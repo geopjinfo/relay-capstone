@@ -1,4 +1,6 @@
 import type {
+  AiSpend,
+  AiSpendBreakdown,
   ErrorBody,
   FailureStats,
   GradedStats,
@@ -6,6 +8,8 @@ import type {
   WorkflowStats,
 } from '@relay/contract';
 import type {
+  AiSpendRequest,
+  SpendTotals,
   StatsRequest,
   StatsService,
   WorkflowStatsRequest,
@@ -19,6 +23,18 @@ export interface StatsController {
   ): Promise<HttpResult<GradedStats | ProductionStats | ErrorBody>>;
   byWorkflow(req: WorkflowStatsRequest): Promise<HttpResult<WorkflowStats | ErrorBody>>;
   failures(req: WorkflowStatsRequest): Promise<HttpResult<FailureStats | ErrorBody>>;
+  aiSpend(req: AiSpendRequest): Promise<HttpResult<AiSpend | ErrorBody>>;
+  aiSpendBreakdown(req: AiSpendRequest): Promise<HttpResult<AiSpendBreakdown | ErrorBody>>;
+}
+
+function spendTotals(t: SpendTotals) {
+  return {
+    calls: t.calls,
+    prompt_tokens: t.promptTokens,
+    completion_tokens: t.completionTokens,
+    cost_micros: t.costMicros,
+    unpriced_calls: t.unpricedCalls,
+  };
 }
 
 /** succeeded / (succeeded + failed + cancelled), or null when none has ended. */
@@ -97,6 +113,48 @@ export function createStatsController(service: StatsService): StatsController {
             workflow_ids: [...g.workflowIds],
             recent_run_ids: [...g.recentRunIds],
           })),
+        },
+      };
+    },
+    async aiSpend(req) {
+      const res = await service.aiSpend(req);
+      if (!res.ok) return toErrorResult(res.error);
+      const { from, to, spend } = res.value;
+      return {
+        status: SUCCESS_STATUS.getAiSpend,
+        body: {
+          from,
+          to,
+          total: spendTotals(spend.total),
+          workflows: spend.workflows.map((w) => ({
+            workflow_id: w.workflowId,
+            ...spendTotals(w),
+          })),
+          runs: spend.runs.map((r) => ({
+            run_id: r.runId,
+            workflow_id: r.workflowId,
+            ...spendTotals(r),
+          })),
+        },
+      };
+    },
+    async aiSpendBreakdown(req) {
+      const res = await service.aiSpendBreakdown(req);
+      if (!res.ok) return toErrorResult(res.error);
+      const { from, to, breakdown } = res.value;
+      return {
+        status: SUCCESS_STATUS.getAiSpendBreakdown,
+        body: {
+          from,
+          to,
+          total: spendTotals(breakdown.total),
+          models: breakdown.models.map((m) => ({ model: m.model, ...spendTotals(m) })),
+          nodes: breakdown.nodes.map((n) => ({
+            workflow_id: n.workflowId,
+            node_id: n.nodeId,
+            ...spendTotals(n),
+          })),
+          days: breakdown.days.map((d) => ({ day: d.day, ...spendTotals(d) })),
         },
       };
     },

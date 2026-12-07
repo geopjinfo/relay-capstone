@@ -209,6 +209,36 @@ describe('profile and flag registry', () => {
     ).toMatchObject({ value: true, source: 'env' });
   });
 
+  it('REQ-281: the cost ledger is opt-in for production workers and refused under graded', () => {
+    const graded = resolveProfile({ RELAY_COST_LEDGER: 'true' }, 'worker');
+    expect(graded.ok ? [] : graded.issues).toEqual([
+      expect.objectContaining({ path: 'RELAY_COST_LEDGER' }),
+    ]);
+    const env = { RELAY_PROFILE: 'production' };
+    const defaults = resolveProfile(env, 'worker');
+    const enabled = resolveProfile({ ...env, RELAY_COST_LEDGER: 'true' }, 'worker');
+    expect(
+      defaults.ok && defaults.flags.find(({ name }) => name === 'RELAY_COST_LEDGER'),
+    ).toMatchObject({ value: false, source: 'default' });
+    expect(
+      enabled.ok && enabled.flags.find(({ name }) => name === 'RELAY_COST_LEDGER'),
+    ).toMatchObject({ value: true, source: 'env' });
+  });
+
+  it('REQ-417: AI budgets are opt-in for the production api and refused under graded', () => {
+    expect(issuesOf({ RELAY_AI_BUDGETS: 'true' })).toEqual([
+      expect.objectContaining({ path: 'RELAY_AI_BUDGETS' }),
+    ]);
+    const env = { RELAY_PROFILE: 'production' };
+    const defaults = resolveProfile(env, 'api');
+    const enabled = resolveProfile({ ...env, RELAY_AI_BUDGETS: 'true' }, 'api');
+    expect(defaults.ok && flagOn(defaults.flags, 'RELAY_AI_BUDGETS')).toBe(false);
+    expect(enabled.ok && flagOn(enabled.flags, 'RELAY_AI_BUDGETS')).toBe(true);
+    // Workers read it too: they hold each AI step against the budgets (part two).
+    const worker = resolveProfile({ ...env, RELAY_AI_BUDGETS: 'true' }, 'worker');
+    expect(worker.ok && flagOn(worker.flags, 'RELAY_AI_BUDGETS')).toBe(true);
+  });
+
   it('REQ-238: failure routing is opt-in for the production api and forced off under graded', () => {
     const env = { RELAY_PROFILE: 'production' };
     const defaults = resolveProfile(env, 'api');

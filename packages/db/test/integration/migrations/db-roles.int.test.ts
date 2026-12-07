@@ -60,6 +60,12 @@ const INSERT_APPROVAL = `INSERT INTO approvals (id, run_id, node_id, step_seq, m
 // migration grants what it needs, so nothing is reachable by accident.
 const EXPECTED: Record<Role, Record<string, string[]>> = {
   relay_api: {
+    // The cost ledger and its prices are read only (REQ-281): workers write the ledger, the
+    // owner writes prices.
+    ai_cost_ledger: ['SELECT'],
+    ai_prices: ['SELECT'],
+    // Admins set and remove budgets; changing one is a column grant (checked below; REQ-417).
+    ai_budgets: ['DELETE', 'INSERT', 'SELECT'],
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
     // Append-only versions and votes (REQ-287): nothing changes or deletes a row.
     approval_policies: ['INSERT', 'SELECT'],
@@ -77,6 +83,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // through column grants (checked below).
     connection_versions: ['INSERT', 'SELECT'],
     connections: ['INSERT', 'SELECT'],
+    // Consent and disconnect write the grant (REQ-466 part two); nothing deletes one.
+    connection_grants: ['INSERT', 'SELECT'],
     // Integrations (REQ-493): versions, defs and operations are added, never rewritten.
     integration_defs: ['INSERT', 'SELECT'],
     integration_operations: ['INSERT', 'SELECT'],
@@ -144,6 +152,13 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workspaces: ['SELECT'],
   },
   relay_worker: {
+    // Appends a row per model call in the result checkpoint (REQ-281); never changes one.
+    ai_cost_ledger: ['INSERT', 'SELECT'],
+    ai_prices: ['SELECT'],
+    // Read to hold spend against them (REQ-417).
+    ai_budgets: ['SELECT'],
+    // Holds an AI attempt's most it can cost and drops the hold when it commits (REQ-417).
+    ai_budget_holds: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     approvals: ['INSERT', 'SELECT'],
     // The sealer reads every workspace's events and appends seals (REQ-215).
     audit_events: ['SELECT'],
@@ -151,6 +166,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Read only, to resolve a pinned connection version at step time (REQ-460).
     connection_versions: ['SELECT'],
     connections: ['SELECT'],
+    // The OAuth2 token cache (REQ-466): a token and its refresh lease are column grants.
+    connection_tokens: ['INSERT', 'SELECT'],
+    // OAuth2 consents (REQ-466 part two): refreshing and revoking are column grants.
+    connection_grants: ['SELECT'],
     jobs: ['SELECT', 'UPDATE'],
     runs: ['SELECT', 'UPDATE'],
     // Read only, to resolve a pinned secret version at step time (REQ-223).
@@ -220,10 +239,13 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('connections', 'integrations', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'connections', 'integrations', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
+      { table_name: 'ai_budgets', column_name: 'limit_micros', privilege_type: 'UPDATE' },
+      { table_name: 'ai_budgets', column_name: 'updated_at', privilege_type: 'UPDATE' },
+      { table_name: 'ai_budgets', column_name: 'updated_by', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_checked_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_error', privilege_type: 'UPDATE' },

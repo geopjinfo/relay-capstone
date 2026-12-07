@@ -307,6 +307,19 @@ function executorFor(
   }
 }
 
+/**
+ * Records each attachment the worker would fetch as an outbound GET and answers with no bytes,
+ * so the builder sees which URLs would be read and nothing is fetched (REQ-463).
+ */
+function simulatedAttachmentClient(sent: { current: OutboundRequest[] }): SideEffectClient {
+  return {
+    send(request) {
+      sent.current.push(request);
+      return Promise.resolve({ status: 200, body: new Uint8Array(0), replayed: false });
+    },
+  };
+}
+
 /** The sender a simulated email shows; a worker uses its own RELAY_EMAIL_FROM. */
 export const SIMULATED_EMAIL_FROM = 'relay@simulated.invalid';
 
@@ -330,6 +343,15 @@ function simulatedEmailTransport(
           to: message.to,
           subject: message.subject,
           text: message.text,
+          ...(message.html === undefined ? {} : { html: message.html }),
+          ...(message.attachments === undefined
+            ? {}
+            : {
+                attachments: message.attachments.map((a) => ({
+                  filename: a.filename,
+                  bytes: a.content.byteLength,
+                })),
+              }),
           ...(message.replyTo === undefined ? {} : { reply_to: message.replyTo }),
         },
         idempotencyKey: options.idempotencyKey,
@@ -449,6 +471,7 @@ export async function simulate(
       ? sendEmailExecutor({
           transport: simulatedEmailTransport(emailSent, world),
           from: SIMULATED_EMAIL_FROM,
+          attachmentClient: simulatedAttachmentClient(emailSent),
         })
       : null;
 

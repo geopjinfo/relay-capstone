@@ -44,9 +44,14 @@ export interface SlackLinkService {
    * account to their Relay account.
    */
   preview(code: string): Promise<Result<SlackLinkPreview>>;
+  /**
+   * Spends the code for the signed-in person. With `expected`, the account the console showed,
+   * a code for any other account is refused and stays unspent.
+   */
   link(
     userId: string,
     code: string,
+    expected: SlackAccount | null,
     log: Logger,
     source: AuditSource,
   ): Promise<Result<SlackLinkView>>;
@@ -111,8 +116,17 @@ export function createSlackLinkService(deps: SlackLinkServiceDeps): SlackLinkSer
         return found === null ? invalidCode() : ok(found);
       }),
 
-    link: (userId, code, log, source) =>
+    link: (userId, code, expected, log, source) =>
       uow.transaction(async (repos): Promise<Result<SlackLinkView>> => {
+        if (expected !== null) {
+          const shown = await repos.slackLinks.preview(hashSlackLinkCode(code));
+          if (shown === null) return invalidCode();
+          if (shown.teamId !== expected.teamId || shown.userId !== expected.userId)
+            return fail(
+              'slack_link_invalid',
+              'This link is for another Slack account than the one you confirmed; press a button in Slack for a new one',
+            );
+        }
         const redeemed = await repos.slackLinks.redeem(hashSlackLinkCode(code), userId);
         if (redeemed === null) return invalidCode();
         const { account, previousUserId } = redeemed;

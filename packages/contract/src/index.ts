@@ -221,9 +221,14 @@ export {
   ProductionDecisionResponse,
 } from './approvals.js';
 export {
+  SLACK_APPROVE_ACTION,
+  SLACK_REASON_ACTION,
+  SLACK_REJECT_ACTION,
+  SlackButtonValue,
   SlackId,
   SlackLink,
   SlackLinkCode,
+  SlackLinkConfirm,
   SlackLinkList,
   SlackLinkParams,
   SlackLinkPreview,
@@ -286,6 +291,18 @@ export {
   type ProfileResult,
 } from './flags.js';
 export {
+  AI_BUDGET_MAX_MICROS,
+  AiBudget,
+  AiBudgetChange,
+  AiBudgetKeyQuery,
+  AiBudgets,
+  AiBudgetScope,
+  AiBudgetUpdate,
+} from './ai-budgets.js';
+export {
+  AiSpend,
+  AiSpendBreakdown,
+  AiSpendQuery,
   FailureGroup,
   FailureStats,
   FailureStatsQuery,
@@ -409,6 +426,9 @@ export {
   CONNECTION_TYPES,
   Connection,
   ConnectionCheck,
+  ConnectionConsent,
+  ConnectionConsentCallbackQuery,
+  ConnectionConsentStart,
   ConnectionIdempotency,
   ConnectionList,
   ConnectionName,

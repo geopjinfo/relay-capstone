@@ -104,6 +104,19 @@ export const EXTENSION_CATALOG_FILE: {
           templatable: true,
           description: 'plain-text body',
         }),
+        html: Object.freeze({
+          type: 'string',
+          required: false,
+          templatable: true,
+          description: 'HTML body sent beside text; values from templates are HTML-escaped',
+        }),
+        attachments: Object.freeze({
+          type: 'object',
+          required: false,
+          templatable: true,
+          description:
+            'up to 10 files, each a file name and the http or https URL the worker fetches it from',
+        }),
         reply_to: Object.freeze({ type: 'string', required: false, templatable: true }),
         credential: Object.freeze({
           type: 'object',
@@ -113,7 +126,7 @@ export const EXTENSION_CATALOG_FILE: {
       }),
       output: Object.freeze({ delivered: 'boolean', message_id: 'string', transport: 'string' }),
       notes:
-        'to is a single plain address; a list, a display name or a line break fails the step with invalid_email. Line breaks in subject become spaces. A worker with RELAY_EMAIL_ALLOWED_DOMAINS refuses other recipient domains with recipient_not_allowed, and one with no transport fails with email_unavailable. Resend dedupes on the step key for 24 hours. SMTP has no such key: the step key becomes the Message-ID, and a crash after the server accepted the message sends it again with the same Message-ID.',
+        'to is a single plain address; a list, a display name or a line break fails the step with invalid_email. Line breaks in subject become spaces. A worker with RELAY_EMAIL_ALLOWED_DOMAINS refuses other recipient domains with recipient_not_allowed, and one with no transport fails with email_unavailable. Resend dedupes on the step key for 24 hours. SMTP has no such key: the step key becomes the Message-ID, and a crash after the server accepted the message sends it again with the same Message-ID. Attachments are fetched before the send, at most 10 MiB in all, or the step fails with invalid_attachment; the output then adds attachments: [{filename, bytes}]. Templates in html are escaped for element text and quoted attributes only (REQ-463).',
     }),
   ]),
 });

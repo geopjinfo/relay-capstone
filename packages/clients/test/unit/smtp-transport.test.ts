@@ -96,6 +96,30 @@ describe('SMTP transport (REQ-627)', () => {
     ]);
   });
 
+  it('REQ-463: passes html and each attachment as bytes, with file and URL access still off', async () => {
+    const f = fake((mail) => Promise.resolve({ messageId: mail.messageId }));
+    const transport = new SmtpTransport({
+      url: 'smtps://mail.shop.test',
+      requireTls: false,
+      timeoutMs: 1_000,
+      connect: f.connect,
+    });
+    const content = new Uint8Array([0, 255, 37, 80]);
+    await transport.send(
+      { ...message, html: '<p>Thanks.</p>', attachments: [{ filename: 'a.pdf', content }] },
+      options,
+    );
+    const mail = f.seen[0]?.mail;
+    expect(mail).toMatchObject({
+      html: '<p>Thanks.</p>',
+      disableFileAccess: true,
+      disableUrlAccess: true,
+    });
+    expect(
+      mail?.attachments?.map((a) => [a.filename, Buffer.isBuffer(a.content), [...a.content]]),
+    ).toEqual([['a.pdf', true, [0, 255, 37, 80]]]);
+  });
+
   it('REQ-627: smtps defaults to 465 with TLS from the start; no user means no auth', async () => {
     const f = fake((mail) => Promise.resolve({ messageId: mail.messageId }));
     await new SmtpTransport({

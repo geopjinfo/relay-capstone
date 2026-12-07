@@ -331,7 +331,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     graded: 'forced_off',
     // Off by default: it needs a Slack app's signing secret and the console's public URL.
     defaults: { graded: false, production: false },
-    readBy: ['api'],
+    readBy: ['api', 'worker'],
     reportInGraded: false,
   },
   {
@@ -341,6 +341,24 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_COST_LEDGER',
+    description:
+      'AI cost ledger: workers record each model call with its tokens and cost in micro-dollars, from the provider when it says, else the versioned price table; the api serves the spend at /stats/ai-spend (REQ-281)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_AI_BUDGETS',
+    description:
+      "AI budgets: monthly spend limits per workspace and per workflow and a per-run cap, kept nested, set at /ai/budgets with this month's spend from the cost ledger; workers hold each AI step's most expensive outcome against them and fail it ai_budget_exceeded when it doesn't fit; needs RELAY_COST_LEDGER (REQ-417)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
     reportInGraded: false,
   },
 ];
@@ -384,6 +402,8 @@ export const FLAG_NAMES = [
   'RELAY_APPROVAL_POLICIES',
   'RELAY_SLACK_APPROVALS',
   'RELAY_OPENAPI_IMPORT',
+  'RELAY_COST_LEDGER',
+  'RELAY_AI_BUDGETS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

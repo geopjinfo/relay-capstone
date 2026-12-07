@@ -1,4 +1,6 @@
 import type {
+  AiSpend,
+  AiSpendBreakdown,
   FailureGroup,
   RunStats,
   StatsBucket,
@@ -7,6 +9,8 @@ import type {
   WorkflowRunStats,
 } from '@relay/db';
 import { fail, ok, type Result } from './result.js';
+
+export type { SpendTotals } from '@relay/db';
 
 const DAY_MS = 86_400_000;
 const DAY_US = 86_400_000_000n;
@@ -56,12 +60,32 @@ export interface FailureStatsView {
   readonly groups: readonly FailureGroup[];
 }
 
+export interface AiSpendRequest extends WorkflowStatsRequest {
+  readonly runId?: string;
+}
+
+export interface AiSpendView {
+  readonly from: string;
+  readonly to: string;
+  readonly spend: AiSpend;
+}
+
+export interface AiSpendBreakdownView {
+  readonly from: string;
+  readonly to: string;
+  readonly breakdown: AiSpendBreakdown;
+}
+
 export interface StatsService {
   get(req: StatsRequest): Promise<Result<StatsView>>;
   /** Per workflow, over the same capped window (REQ-250). */
   byWorkflow(req: WorkflowStatsRequest): Promise<Result<WorkflowStatsView>>;
   /** Failed runs by error code over the same capped window: the dead-letter view (REQ-238). */
   failures(req: WorkflowStatsRequest): Promise<Result<FailureStatsView>>;
+  /** AI spend from the cost ledger over the same capped window (REQ-281). */
+  aiSpend(req: AiSpendRequest): Promise<Result<AiSpendView>>;
+  /** The same spend by model, by step and by UTC day (REQ-418). */
+  aiSpendBreakdown(req: AiSpendRequest): Promise<Result<AiSpendBreakdownView>>;
 }
 
 export function createStatsService(deps: {
@@ -126,6 +150,40 @@ export function createStatsService(deps: {
             from,
             to,
             ...(req.workflowId === undefined ? {} : { workflowId: req.workflowId }),
+          }),
+        }),
+      );
+    },
+    aiSpend(req) {
+      const w = windowOf(req);
+      if (!w.ok) return Promise.resolve({ ok: false, error: w.error });
+      const { from, to } = w.value;
+      return deps.uow.transaction(async (repos) =>
+        ok({
+          from,
+          to,
+          spend: await repos.stats.aiSpend({
+            from,
+            to,
+            ...(req.workflowId === undefined ? {} : { workflowId: req.workflowId }),
+            ...(req.runId === undefined ? {} : { runId: req.runId }),
+          }),
+        }),
+      );
+    },
+    aiSpendBreakdown(req) {
+      const w = windowOf(req);
+      if (!w.ok) return Promise.resolve({ ok: false, error: w.error });
+      const { from, to } = w.value;
+      return deps.uow.transaction(async (repos) =>
+        ok({
+          from,
+          to,
+          breakdown: await repos.stats.aiSpendBreakdown({
+            from,
+            to,
+            ...(req.workflowId === undefined ? {} : { workflowId: req.workflowId }),
+            ...(req.runId === undefined ? {} : { runId: req.runId }),
           }),
         }),
       );

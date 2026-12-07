@@ -1370,6 +1370,26 @@ Depends on REQ-237. Decision D-1140.
 - The upstream `provider` and `usage.cost` of a reply are copied to the call's `meta` as `upstream_provider` and `usage_cost_usd`, which the trace keeps (feeds REQ-281).
 - Built and tested against recorded OpenRouter shapes; no test calls OpenRouter, and the graded profile is unchanged (D-592).
 
+### REQ-281 Cost ledger and spend roll-ups (v2 Should, G6, size M)
+
+Dependencies REQ-280 and REQ-288. Decisions D-1349 onward. Built in two parts: the ledger and price table, then the spend roll-ups. Budgets that stop a call, with their reserve-then-settle, limits and alerts, are REQ-417's, which reads this ledger.
+
+Part one, the ledger and the versioned price table (D-1349):
+
+- With `RELAY_COST_LEDGER` on (production only, off by default, refused under graded), the worker books every model call an AI step makes in `ai_cost_ledger`: workspace, workflow, run, `step_seq`, attempt, call (1, or 2 for the repair), node, the model asked for and the one that answered, prompt and completion tokens, and the cost in micro-dollars. A failed step's calls are booked too.
+- The rows are written in the step's result checkpoint, after its fence, in the same transaction that adds the tokens to the run, so the tokens a run adds and the ledger's tokens for that run never disagree and a lost lease books nothing. A recovered run starts with its source's `ai_tokens_used` (REQ-581) but books only its own calls, so a run's ledger matches its tokens summed over its `recovery_of` chain. A call already on the books is never booked twice.
+- The cost is the provider's when it reports one: Prism-lite's `x-prism-cost-usd` (what the gateway charged, zero on a cache hit), else OpenRouter's `usage.cost`, as plain decimals under $10,000, rounded up to a micro-dollar. Anything else is not trusted, and the call is priced from `ai_prices` instead: the newest price already in force for the model that answered, else for the one asked for, rounded up. A model with no price is booked `unpriced` with no cost. Each row says which (`provider`, `price_table`, `unpriced`) and, for the table, which price row.
+- `ai_prices` is versioned: a price is never changed, a new one is a new row with a later `effective_from`. It ships with the pinned `gpt-6-luna` under both ids (D-590) and the local mock model at zero. Only the database owner writes it; the api and workers read it.
+- The ledger is append-only (workers insert, nothing updates or deletes) and has no foreign key to `runs`, so spend stays on the books after retention deletes a run. The api can read only its own workspace's rows.
+- With the flag off, the worker writes nothing new, and the graded profile is unchanged.
+
+Part two, spend roll-ups (D-1351):
+
+- With `RELAY_COST_LEDGER` on (production only), `GET /stats/ai-spend` sums the workspace's booked calls created in `[from, to)`, the same window as `/stats/workflows` (default the 24 hours before now, at most 31 days): calls, prompt and completion tokens, cost in micro-dollars as a string of digits (so a large sum never rounds), and how many calls were unpriced. It answers the total, per workflow and per run, the dearest first, at most 100 workflows and 100 runs.
+- All three levels come from one statement, so the workflows sum to the total and a workflow's runs sum to that workflow whenever neither list is cut. `workflowId` or `runId` narrows all three. An empty window answers zeros.
+- It needs `runs:read`: a viewer sees usage. Another workspace's rows are never counted. A window over 31 days, a `to` not after `from`, or a malformed `runId` is 400 `invalid_request`.
+- With the flag off, and always under graded, the route is 404 and the graded OpenAPI document is unchanged.
+
 ### REQ-273 SLOs, alerts, dashboards, log shipping and retention (v2 Must, G5)
 - Three SLOs over 30 days: availability (the api's metrics endpoint answers 99.5% of scrapes), request errors (99.5% of api requests answer without a 5xx) and schedule-to-start (95% of claims within 2 s of the job being due). Their SLIs are Prometheus recording rules over 5 minutes, 30 minutes, 1 hour, 6 hours, 3 days and 30 days, built only from metrics the api and worker define (REQ-209); the health and readiness probes aren't requests, and an idle queue counts as 0 bad, never 100% (D-332).
 - Each SLO has multi-window burn-rate alerts: a page at 14.4x the budget over 1 hour (and 5 minutes), a page at 6x over 6 hours (and 30 minutes), and a ticket at 1x over 3 days (and 6 hours), held 2 minutes, 15 minutes and 1 hour. The cause alerts SAD section 12 designed are deployed beside them, with `RelayApiDown`, `RelayNoWorkers` and `RelayDatabasePoolWaiting`; every alert carries `severity` and names its RUNBOOK section. Prometheus sends them to Alertmanager, which groups them by alert and SLO, routes `page` and `ticket` to their own receivers, inhibits a ticket while its SLO pages and the api's SLO burns while `RelayApiDown` fires; the receivers have no integration until an operator adds one, with its secret in a mounted file. The availability alerts need most of their long window scraped, so a cold start doesn't page. promtool unit tests prove that every burn alert and cause alert fires and stays quiet as designed (`pnpm obs:check`).
@@ -2445,6 +2465,43 @@ Part three:
 - Every check that gets past the refusals writes one audit row, `connection_checked`, with the version, the origin, the outcome, the response status and the error code; never the credential, the url's path or the body. A refused check sends nothing and writes no row. A check url with user info is a 400.
 - `GET /connections/{name}/usage` lists the published workflows whose serving version names the connection in an `http_request` header, by id, at most 200, with `truncated` when there are more.
 
+### REQ-466 OAuth2 connections, part one: client credentials (v2 Must, G10, size M)
+
+Depends on REQ-460 and REQ-465. Decision D-1343. Part two adds the authorization code grant with PKCE and the console consent flow (state and verifier in a short-lived `__Host-` cookie, refresh tokens, revoked consent on the connection) and the refresh-once answer to a 401.
+
+- With `RELAY_CONNECTIONS` on, `PUT /connections/{name}` takes the type `oauth2_client_credentials`. Its `config` is `token_url` (https, or http only to a loopback host), `client_id` (1 to 256 printable ASCII characters, spaces only inside), an optional `scope` (space-separated, at most 1,000 characters), an optional `audience` (at most 500), and `client_auth`: `basic` (the default, RFC 6749 section 2.3.1) or `body`. Its `secrets` are `client_secret`, write-only like every credential. Anything else is a 400.
+- The client secret goes only to `token_url`. The access token goes only to the version's `allowed_origins`, and only as `Authorization: Bearer <token>`, as a bearer connection does; in any other header the step fails with `connection_unusable`.
+- The worker keeps one access token per connection version, sealed under the workspace data key and bound to the workspace, the name and the version, in `connection_tokens`. A stored token is reused until its refresh time: a minute before it expires, or halfway through its life when it lives two minutes or less, by the database's clock. Otherwise one worker takes a 30-second refresh lease on that row in a single statement, posts `grant_type=client_credentials` (with `scope` and `audience` when set) to `token_url` with no transaction open, then stores the new token and clears the lease in one statement that checks it still holds the lease. A worker that finds the lease held waits up to 5 seconds for the new token, then fails the step as transient `connection_token_failed`, so two workers never ask for a token at once.
+- The token call goes through the SSRF guard, with the worker's `HTTP_TIMEOUT_MS` capped at 25 seconds so it ends inside the lease, no redirects and at most 64 KiB read. A 200 JSON answer needs a non-empty `access_token` that is a valid header value and `token_type` `bearer` (any case); `expires_in` (a positive integer of seconds, or a string of digits, at most 30 days) defaults to 3,600. A 5xx, 429, timeout or lost connection is transient `connection_token_failed`; any other answer, a 408 or a redirect included, is permanent `connection_token_failed`, whose message names the status and the answer's `error` code (at most 100 characters) and never its other text. Nothing is sent to the step's own URL until a token is in hand.
+- A new version, a disable or a key rotation needs nothing else: the cache is keyed by version, and a disabled connection fails with `connection_disabled` before any token call. No token, client secret or token answer reaches a log line, an audit row, the step's resolved input or its trace.
+- `POST /connections/{name}/check` on this type gets a fresh token the same way (not from the cache), then sends its GET with it; a failed token call records `failing` with `last_error` `token: HTTP <status>` for a non-200, or `token: <code>` with the client's code otherwise (`destination_blocked`, `upstream_timeout`, `upstream_network`, `upstream_invalid_response`). The token call and the GET each get the check's own timeout.
+- A run that pins an `oauth2_client_credentials` version needs the engine feature `oauth2_connections`, which only workers from this change declare, so an older worker never claims it; with `RELAY_CONNECTIONS` on, the api refuses to start while a live worker lacks it. A recovery child keeps the need of the run it recovers.
+- Migration 0066 adds `connection_tokens`; the worker role holds SELECT, INSERT and UPDATE on it, the api role nothing. Graded serves no connection routes, so nothing changes there.
+
+### REQ-466 OAuth2 connections, part two: authorization code with consent (v2 Must, G10, size M)
+
+Depends on REQ-466 part one. Decision D-1345. Part three adds the console's Connect and Disconnect buttons and the one refresh after a 401 from the step's target.
+
+- With `RELAY_CONNECTIONS` on, `PUT /connections/{name}` takes the type `oauth2_authorization_code`: part one's `config` plus `authorize_url` (same URL rules as `token_url`), and `client_secret` in `secrets`. A version holds no token; the person's consent does.
+- `POST /connections/{name}/consent` (`secrets:manage`, a signed-in session only, not an API key) needs `RELAY_PUBLIC_URL`, else it answers 503 `consent_unavailable`. It answers 200 with the provider's `authorize_url` carrying `response_type=code`, `client_id`, `redirect_uri` (`{RELAY_PUBLIC_URL}/connections/oauth/callback`), `scope`, `audience`, a random `state` and an S256 PKCE `code_challenge`, and sets a `__Host-relay_oauth_consent` cookie (10 minutes, HttpOnly, Secure, SameSite=Lax) holding the state, the verifier, the connection name and the version consented on, as sign-in does (D-289). A connection of another type, disabled or missing, is refused before anything is set.
+- `GET /connections/oauth/callback` needs the same session and permission. Its `state` must equal the cookie's and the cookie must be under 10 minutes old; the version must still be current. It then posts `grant_type=authorization_code` with the code, the `redirect_uri` and the `code_verifier` to `token_url`, through the SSRF guard with no transaction open, with part one's answer rules. It stores the access token and any `refresh_token` sealed in `connection_grants`, one row per connection, replacing an earlier grant, with an audit row `connection_consented` that holds neither. Every outcome redirects to `{RELAY_PUBLIC_URL}/console/#/integrations?connection={name}&consent=granted` or `&consent={reason}` (`consent_state_mismatch`, `consent_denied`, `consent_version_changed`, `consent_exchange_failed`, `consent_unavailable`), clears the cookie, and logs only the reason; the request log drops the callback's query.
+- `POST /connections/{name}/disconnect` (`secrets:manage`) drops both tokens and marks the grant `revoked` with reason `disconnected`, audited as `connection_disconnected`; a disabled connection can still be disconnected. Disconnecting a connection with no live grant changes nothing. A `PUT` that changes the type away from `oauth2_authorization_code` drops the tokens the same way in its own write, and its `connection_version_added` audit row says `consent_revoked: true`.
+- `GET /connections/{name}` on this type adds `consent`: `none`, `granted` with `granted_at`, or `revoked` with `revoked_at` and a reason (`disconnected`, `invalid_grant`, `expired`). Nothing else about the grant is shown.
+- The worker uses the grant's access token until its refresh time (part one's margin). Then one worker takes the grant row's 30-second lease in one statement and posts `grant_type=refresh_token` with the pinned version's client credentials, with no transaction open, and stores the new access token, and the new refresh token when the provider rotates it, fenced on the lease. A new consent clears the lease, so a refresh that raced it stores nothing.
+- A step fails permanently with `connection_consent_required` when there is no grant, it is revoked, it has no refresh token once the access token is due, or the pinned version's `client_id` or `token_url` differs from the one consented on. A refresh answered `400 invalid_grant` marks the grant `revoked` with reason `invalid_grant` (fenced on the lease) and fails the same way. Other refresh failures follow part one's transient and permanent rules as `connection_token_failed`.
+- `POST /connections/{name}/check` on this type answers 422 `connection_check_refused`: the consent's status is its check (part three keeps it so, D-1347). A run that pins this type needs the engine feature `oauth2_consent`, which part-one workers don't declare, so they never claim it. No token, refresh token, code, verifier or state reaches a log line, an audit row or a step.
+- Migration 0067 adds `connection_grants`: the api role holds SELECT, INSERT and UPDATE of every column but the key (consent and disconnect), the worker role SELECT and UPDATE of the token, lease and revocation columns only.
+
+### REQ-466 OAuth2 connections, part three: Connect in the console and one refresh after a 401 (v2 Must, G10, size S)
+
+Depends on REQ-466 part two and REQ-476. Decision D-1347.
+
+- On `#/integrations`, an owner or admin on a signed-in session, with connections Ready, sees a Sign-in connections section: each `oauth2_authorization_code` connection with its consent (Connected, Not connected, Disconnected, Sign-in ran out, Provider ended the sign-in, or Disabled). Anyone else, a token tab, or connections off, sees no section and makes no `/connections` request.
+- Connect calls `POST /connections/{name}/consent` and sends the browser to the `authorize_url` it answers. Disconnect asks first, then calls `POST /connections/{name}/disconnect` and reads the list again. A disabled connection has neither button.
+- Back from the provider, `#/integrations?connection={name}&consent={outcome}` shows one status sentence for each outcome the callback sends; an unknown outcome shows nothing.
+- When a step's target answers 401 and the step sent an OAuth2 access token (either type), the worker makes that stored token due, only while it is still the stored one, gets a token as usual (one refresh among all workers, under the lease), and sends the call once more within the same attempt, with the same idempotency key. A second 401 stands as the step's result. A token another worker already replaced costs no second refresh. A grant with no refresh token is not made due (so a 401 never ends the consent), and a call whose re-resolved token is the one refused is not sent again. Both calls stay in the step's attempts. A 401 to any other connection type is not sent again.
+- Nothing new reaches a log line, audit row or step: the worker logs only that it is refreshing and sending once more.
+
 ### REQ-476 Integrations catalog page (v2 Must, G10, size S)
 
 Depends on REQ-432 and REQ-460 part one. Decision D-1276.
@@ -2468,7 +2525,7 @@ Depends on REQ-207, REQ-268 and REQ-460. Decisions D-1277 (part one: signing and
 - With connections off nothing changes, and the graded `http_request` is unchanged.
 ### REQ-461 Slack interactive approvals (v2 Must, G10, size M, GR)
 
-Depends on REQ-214, REQ-238, REQ-440 and REQ-460. Decisions D-1330 to D-1332. Production profile only, behind `RELAY_SLACK_APPROVALS` (off by default, refused under graded), which needs `RELAY_SLACK_SIGNING_SECRET`, an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`) and `RELAY_WEBHOOKS`.
+Depends on REQ-214, REQ-238, REQ-440 and REQ-460. Decisions D-1330 to D-1332 and D-1354. Production profile only, behind `RELAY_SLACK_APPROVALS` (off by default, refused under graded), which needs `RELAY_SLACK_SIGNING_SECRET`, an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`) and `RELAY_WEBHOOKS`.
 
 Part one (link and identity):
 
@@ -2488,7 +2545,12 @@ Part two (interactions, D-1332):
 - Reject needs a reason typed in the message's box; without one the reply asks for it and nothing is decided. The reason is stored as the decision's comment.
 - A decision replaces the message with who decided (as a Slack mention), the run, the workflow, the step and the reason, with `&`, `<` and `>` escaped. A press on an approval decided elsewhere, or a second press, replaces it with the approval's final state. A vote that leaves an N-of-M approval pending, and a repeat vote by the same person, are answered privately and keep the buttons.
 
-Part three (the message and the console link page) follows on this branch's successor.
+Part three (the message and the console link page, D-1354):
+
+- With the flag on, the worker posts a Slack endpoint's `run.waiting_approval` event as a message people can act on: the event's line, an optional reason box (`relay_reason`, up to 1,000 characters) and Approve (`relay_approve`) and Reject (`relay_reject`) buttons whose value is `{"r","n"}` for the run and the gate node. All text is `plain_text`. With the flag off, for any other event, for the test message, or when the run or node id can't be a button value, the endpoint gets the plain `{text}` as before. The body is signed like any delivery.
+- The link and approvals addresses in Slack's private replies are `{RELAY_PUBLIC_URL}/console/#/link/slack/{code}` and `{RELAY_PUBLIC_URL}/console/#/approvals`. A press on a gate with a form gets the approvals address and decides nothing.
+- `POST /slack/links` also takes `slack_team_id` and `slack_user_id`, together or not at all (400 otherwise). Given, a code for any other Slack account is 422 `slack_link_invalid` and stays unspent.
+- `#/link/slack/{code}` is a signed-in session's page (a token tab gets Page not found and calls nothing). It previews the code, shows the Slack user and workspace with their ids and the expiry, warns that a link someone else sent would let their Slack presses decide as you, and links only when the person confirms, sending the account it showed. An unknown, spent, expired or refused code says to press in Slack again; with the flag off it says Slack approvals aren't on; another failure shows the error and the confirm can be sent again. The tab title is "Link Slack · Relay", without the code.
 
 ### REQ-463 Email node and channel, part one: email notification channels (v2 Must, G10, size M)
 
@@ -2500,6 +2562,18 @@ Depends on REQ-440, REQ-626 and REQ-627. Decisions D-1340 onward. `send_email` (
 - No transport, a refused domain or a transport error is a failed attempt with the reason on the delivery (`email_unavailable`, `recipient_not_allowed`, or the transport's code). It retries on the webhook schedule, and an endpoint failing for the whole window is disabled, as for any endpoint. Nothing is posted over HTTP for an email channel.
 - The console's create form offers "Send as: Email", asks for an email address, refuses anything but one plain address before sending, and sends `mailto:` and the address. An edit shows the address without `mailto:`, and the list labels the row "Email channel".
 - Graded serves no webhook routes, so its OpenAPI document is unchanged.
+
+### REQ-463 Email node and channel, part two: HTML body and attachments (v2 Must, G10, size M)
+
+Depends on REQ-626 and REQ-627. Decision D-1342. Part one (email notification channels) is its own change.
+
+- With `RELAY_EXT_CATALOG` on, `send_email` takes two more optional params. `html` (templatable) is an HTML body sent beside `text`, which stays required for mail clients that show only text. Every value a template puts into `html` is HTML-escaped (`&`, `<`, `>`, `"` and `'`), so run data and model output show as text and can't add markup; the author's own markup is sent as written. An `html` over 200,000 characters after templates fails the step permanently with `invalid_email`.
+- `attachments` is an object of up to 10 entries, each a file name and the http or https URL the worker fetches the file from (templatable, so a URL can come from run data; names can't). Publish refuses, as 422 `invalid_param_type` at `nodes.<i>.params.attachments`, more than 10 entries, a name that is empty, over 255 characters, `.` or `..`, or holds a slash, a backslash, a control character or a bidi control, a value that isn't a string, and a value that isn't an http or https URL (for a templated one, when the text before its first template already names another scheme). An empty object is the same as no attachments.
+- Before sending, the worker fetches each URL with a GET through its outbound client: the SSRF guard, `HTTP_TIMEOUT_MS` and no redirects apply, and nothing else is sent with it (no key, no credential). The files together may be at most 10 MiB; reading stops past it and the step fails permanently with `invalid_attachment` naming the file. A templated URL that isn't http or https, or that resolves to nothing usable, fails the same way. A fetch that fails keeps its code, class and status, so a timeout or a 5xx is retried with the same step key, and its error names the file; the file host's response body is never kept. Nothing is sent until every file is in hand.
+- Resend gets `html` and each file as base64 `content` with its name; SMTP gets `html` and each file as a part with its name. Both infer the content type from the name. The step's output adds `attachments: [{filename, bytes}]` when it had any; file contents are never stored.
+- A run whose snapshot has a `send_email` with `html` or `attachments` needs the new engine feature `send_email_rich`, which a worker declares with `send_email_step`; the api's start guard maps it to `RELAY_EXT_CATALOG`. An older worker never claims such a run, so it can't drop the HTML or the files.
+- The builder's simulator records each would-fetch as an outbound GET and each file as zero bytes, and fetches and sends nothing.
+- Known limits: a file is fetched again on every attempt, so a URL whose content changes between attempts sends what the last fetch got (Resend refuses a reused key with a different body, permanently). A templated URL is stored in the step's resolved input like any other value, so a signed URL should be short-lived. Escaping keeps a value from adding markup only in element text or a quoted attribute: a template in an unquoted attribute or inside `<style>` can still add attributes or CSS, and one in an author's `href` can still be a `javascript:` link. Files go in name order as JavaScript keeps object keys, so names that are whole numbers come first.
 
 ## v2 G12 developer experience
 
@@ -2666,6 +2740,53 @@ Part five, the console page (D-1187):
 - A 403 says the sign-in can't read the log; any other failure shows the api's error.
 
 The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.
+
+### REQ-417 Budgets and limits (v2 Must, G8, size M)
+
+Dependencies REQ-281, REQ-123 and REQ-124. Decisions D-1352 onward. Built in parts: setting and reading budgets; the worker holding spend against them with Prism-lite's reserve-then-settle and the step code `ai_budget_exceeded`; alerts at 80% and 100% through REQ-238; then requests and tokens per minute per workspace and per connection, which needs REQ-411's provider connections.
+
+Part one, budgets (D-1352):
+
+- With `RELAY_AI_BUDGETS` on (production only, off by default, refused under graded and without `RELAY_COST_LEDGER`), a workspace keeps budgets in micro-dollars in `ai_budgets`: one for the workspace and one per workflow, each per calendar month in UTC, and a cap per run, either for every run in the workspace or for one workflow's runs. Each is at most $1,000,000,000.
+- `GET /ai/budgets` answers the month's start and every budget with its limit, who set it and when, and, for the workspace and each workflow, the spend booked in the cost ledger since the month started (a run cap has none). Amounts are strings of digits. It needs `runs:read`: viewers see budgets as they see spend.
+- `PUT /ai/budgets` sets one budget (`{scope, workflow_id?, limit_micros}`) and answers `{before, after}`; `DELETE /ai/budgets?scope=…&workflowId=…` removes one and answers the same, 404 when none is set. A workflow budget needs a `workflow_id` and the workspace budget refuses one (400); a workflow this workspace doesn't have is 404.
+- Budgets stay nested, workspace ⊇ workflow ⊇ run: a workflow budget is at most the workspace's, a run cap for every workflow is at most the workspace's and every workflow budget, and a workflow's run cap at most that workflow's budget. A change that breaks this, in either direction, is 422 `budget_not_nested` naming each pair, and changes nothing. Changes in one workspace are serialized, so two admins can't each pass the check and together break it.
+- Only owners and admins change budgets, from a signed-in session (`ai:manage`; no API key can), and each change is an `ai_budget_changed` audit event with the scope, workflow, and the limit before and after.
+- With the flag off, and always under graded, the routes are 404 and the graded OpenAPI document is unchanged. Nothing yet stops a call: the worker reads budgets from part two.
+
+Part two, holds in the worker (D-1353):
+
+- With `RELAY_AI_BUDGETS` on the workers too (they refuse it without `RELAY_COST_LEDGER`), every `ai` step attempt, before it calls the model and after its cancel check, holds the most it can cost in `ai_budget_holds` (migration 0070) in its own fenced transaction: both of its calls, the repair resending the prompt with a full reply and the errors, priced at `AI_MODEL`'s price in force. The prompt is counted at three characters a token, as Prism-lite does.
+- The hold fits when, for every budget covering the run (the workspace's, its workflow's, and the run caps for every workflow and for its own), spend booked this UTC month (for a run cap, this run's) plus live holds of other attempts plus this hold is at most the limit. A model with no price holds nothing, but a budget already spent still stops it.
+- If it doesn't fit, the step fails permanent `ai_budget_exceeded` without calling the model, and the run ends `failed`. The message names the budget, its limit, what is spent and held, and what the step could cost.
+- Holds in one workspace are taken one at a time, so two workers can't both fit into the last of a budget. A retry of the same attempt replaces its own hold.
+- The attempt's result checkpoint books the real cost in the ledger and drops the hold in the same transaction, on every outcome, cancel included. A hold left by a crash or a lost lease stops counting after both calls' timeouts plus a lease, and is cleared by the next hold in that workspace.
+- A gateway's 402 (budget) stays a permanent failure and its 429 (rate limit) a retried one, as REQ-054 classifies them.
+- With the flag off, and always under graded, nothing is held and no step is refused.
+
+### REQ-418 Cost and usage page (v2 Must, G8, size M)
+
+Dependencies REQ-126, REQ-281 and REQ-248. Decisions D-1380 onward. Console "AI usage": spend, tokens, calls, error and fallback rates and p50/p95 latency by workspace, workflow, node, route, connection and model over time; per-run cost on run detail; CSV export; panels for the forecast (REQ-429), anomaly flags (REQ-598) and insights (REQ-599). Built in parts: the page over the REQ-281 spend roll-ups; per-run cost on run detail; the api's breakdowns by node, model, route and connection with a daily series, latency and error and fallback rates; then the forecast, flag and insight panels as those REQs land.
+
+Part one, the page (D-1380):
+
+- A signed-in session opens `#/ai/usage`, titled "AI usage". A token tab gets a line asking for a session and makes no call. The main nav shows an "AI usage" link only in production with `RELAY_COST_LEDGER` on, read from the flags the shell already fetched; anywhere else the page says the usage page is off and calls nothing.
+- The page reads `GET /stats/ai-spend` once for the chosen window: the last hour, 24 hours, 7 days or 30 days (30 days by default, inside the api's 31-day cap). The window sits in the URL as `?range=`; an unknown value falls back to the default.
+- It shows the window's total cost, calls, prompt and completion tokens and unpriced calls; a table of workflows, dearest first, with calls, tokens, cost and share of the total, each linking to its workflow; and a table of the dearest runs, each linking to its run. When the api cut a list at 100 the page says the list is cut and the rows may not add up to the total. Costs are shown from the api's micro-dollar digits with no floating point.
+- "Download CSV" saves both tables as one CSV file named for the window, with cost as exact dollars. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, so a workflow id can't run as a spreadsheet formula.
+- No spend in the window shows an empty state. A 403 says the sign-in can't read usage; any other error shows the api's message and code. The page passes axe.
+
+Part two, cost on the run page (D-1381):
+
+- In production with `RELAY_COST_LEDGER` on, a signed-in session's run page shows "AI cost" beside "AI tokens" for a run that used tokens, read from `GET /stats/ai-spend?runId=…` over a window from the run's creation. The window ends at the api's clock, or 31 days after creation for an older run, which the line then says. Calls with no price show as "N unpriced"; a run with tokens but no booked calls (the ledger was off when it ran) shows "not booked".
+- The cost is read again whenever the run's token count changes while the page polls, and never otherwise. A failed read shows "unknown" without a banner, since the cost is a hint beside the run. A run with no tokens, a token tab, the graded profile and the flag off make no call.
+
+Part three, spend splits in the api (D-1382):
+
+- With `RELAY_COST_LEDGER` on, `GET /stats/ai-spend/breakdown` takes the same query as `GET /stats/ai-spend` (the same window rules, at most 31 days, `workflowId` or `runId` to narrow, `runs:read`) and answers the total with three splits from one snapshot: by the model that answered (`models`), by step (`nodes`, a workflow and node id), and by UTC calendar day (`days`, `YYYY-MM-DD`, oldest first, days with no call left out). Models and steps are the dearest first, at most 100 each; the days are never cut.
+- Each split sums to the total while it isn't cut, in calls, tokens, unpriced calls and cost; cost stays digits in micro-dollars. A call at 23:59:59.999999 UTC counts on its own day.
+- An empty window answers zeros and empty splits. A bad window or run id is 400 `invalid_request`. With the flag off, and always under graded, the route is 404 and the graded OpenAPI document is unchanged.
+- The ledger holds no route, connection, latency or error, so splits by route and connection and the latency and error and fallback rates wait on the provider connections and routes (REQ-411, REQ-415) and the gateway's request log; the console panels for these splits are the next part.
 
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 

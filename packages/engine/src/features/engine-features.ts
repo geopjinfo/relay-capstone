@@ -1,4 +1,5 @@
 import { usesHttpRequestParams } from '../executors/http-request-params.js';
+import { usesSendEmailRich } from '../executors/send-email-params.js';
 import {
   FAILURE_TRIGGER,
   isExtensionNodeType,
@@ -31,6 +32,12 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * send a flagged input to the model (D-1197).
  * `http_request_params` is needed by a run whose snapshot has an `http_request` with `query`,
  * `response`, `timeout_ms` or `max_response_bytes` (REQ-465): an older worker would drop them.
+ * `send_email_rich` is needed by a run whose snapshot has a `send_email` with `html` or
+ * `attachments` (REQ-463, D-1342), for the same reason.
+ * `oauth2_connections` is needed by a run that pinned an `oauth2_client_credentials` connection
+ * version (REQ-466), and `oauth2_consent` by one that pinned an `oauth2_authorization_code` one
+ * (part two): an older worker fails the step as `connection_unusable`. The insert derives them
+ * from the pinned versions' types, since the pin map alone doesn't carry them.
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -46,6 +53,9 @@ export const ENGINE_FEATURES = [
   'ai_input_guard',
   'ai_input_guard_approval',
   'http_request_params',
+  'send_email_rich',
+  'oauth2_connections',
+  'oauth2_consent',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -119,5 +129,6 @@ export function requiredFeatures(run: {
     needs.push('connection_refs');
   }
   if (run.snapshot?.nodes?.some(usesHttpRequestParams) === true) needs.push('http_request_params');
+  if (run.snapshot?.nodes?.some(usesSendEmailRich) === true) needs.push('send_email_rich');
   return needs.sort();
 }

@@ -41,6 +41,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   ai_output_invalid: 'permanent',
   // REQ-234: the run's budget is spent; a retry would only spend more.
   ai_token_cap: 'permanent',
+  // REQ-417: the budget is spent until an admin raises it or the month turns; a retry can't fit.
+  ai_budget_exceeded: 'permanent',
   response_too_large: 'permanent',
   upstream_invalid_response: 'permanent',
   invalid_comparison: 'permanent',
@@ -54,6 +56,10 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   // neither changes on its own.
   connection_disabled: 'permanent',
   connection_unusable: 'permanent',
+  // REQ-466: a token endpoint that is down or busy may answer next time; a refusal won't.
+  connection_token_failed: 'caller',
+  // REQ-466 part two: only a person consenting again fixes a missing or refused grant.
+  connection_consent_required: 'permanent',
   // REQ-497: the same program on the same input fails the same way.
   code_error: 'permanent',
   // REQ-623: the same value and routing give the same answer on every try.
@@ -67,6 +73,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   invalid_email: 'permanent',
   recipient_not_allowed: 'permanent',
   email_unavailable: 'permanent',
+  // REQ-463: a bad name or URL, or files over the budget, are the same on every try.
+  invalid_attachment: 'permanent',
   upstream_timeout: 'caller',
   upstream_network: 'caller',
   upstream_http: 'caller',

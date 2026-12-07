@@ -125,6 +125,27 @@ describe('console router', () => {
     expect(at('/approvals/x', true).name).toBe('not_found');
   });
 
+  it('REQ-461: #/link/slack/{code} is the Slack link page for a session and not found for a token tab', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    const code = 'Ab-_'.repeat(10) + 'xyz';
+    const route = { name: 'slack_link', code } as const;
+    expect(hrefFor(route)).toBe(`#/link/slack/${code}`);
+    expect(at(`/link/slack/${code}`, true)).toEqual(route);
+    expect(at(`/link/slack/${code}`, false)).toEqual({
+      name: 'not_found',
+      hash: `#/link/slack/${code}`,
+    });
+    expect(parseHash(`#/link/slack/${code}`).name).toBe('not_found');
+    expect(at('/link/slack', true).name).toBe('not_found');
+    expect(at(`/link/slack/${code}/x`, true).name).toBe('not_found');
+    // The code is a credential for a minute or ten: it stays out of the tab title.
+    expect(titleFor(route)).toBe('Link Slack · Relay');
+    expect(sectionOf(route)).toBeNull();
+  });
+
   it('REQ-476: #/integrations is the catalog for a session and not found for a token tab', () => {
     const at = (path: string, signedIn: boolean) => {
       const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));

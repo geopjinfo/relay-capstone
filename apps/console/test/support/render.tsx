@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { SessionView } from '@relay/contract';
-import { render, type RenderResult } from '@testing-library/react';
+import { render, screen, type RenderResult } from '@testing-library/react';
 import type { ApiClient } from '../../src/api/api-fetch.js';
 import type { TokenStore } from '../../src/api/token-store.js';
 import { createApiClient } from '../../src/api/api-fetch.js';
@@ -84,4 +84,19 @@ export function renderSignedIn(
   const queryClient = createQueryClient();
   const view = render(<App services={{ client, tokens, sessions }} queryClient={queryClient} />);
   return { ...view, tokens, client, queryClient, calls: fake.calls };
+}
+
+/**
+ * Waits for a signed-in page's h1 before a test looks for a control on it. The page is a lazy
+ * route chunk, a control such as Re-run or Run now often sits in a second one, and React holds
+ * each Suspense reveal for about 300 ms. Under coverage load the two together can pass one findBy
+ * window, so a test waits for the page first and the control second (issue #440).
+ */
+export function pageHeading(name: string | RegExp): Promise<HTMLElement> {
+  return screen.findByRole('heading', { level: 1, name });
+}
+
+/** The signed-in run page at `#/runs/{id}` has shown its heading. */
+export function openRun(id: string): Promise<HTMLElement> {
+  return pageHeading(new RegExp(`^Run ${id}\\b`));
 }

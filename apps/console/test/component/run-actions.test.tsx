@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { runOf, workflowFor } from '../support/fixtures.js';
-import { renderConsole, renderSignedIn } from '../support/render.js';
+import { openRun, pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
 
 const WF = 'wf_slow_fulfillment';
 const posts = (calls: Recorded[]) => calls.filter((c) => c.method === 'POST');
@@ -41,6 +41,7 @@ describe('run now on a workflow page (signed in)', () => {
           json(202, { run_id: 'run_new_1', status: 'queued' }),
       }),
     });
+    await pageHeading(workflowFor(WF).name);
     await user.click(await screen.findByRole('button', { name: 'Run now' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveTextContent('Its steps really run');
@@ -87,6 +88,7 @@ describe('run now on a workflow page (signed in)', () => {
       }),
     });
     const start = async () => {
+      await pageHeading(workflowFor(WF).name);
       await user.click(await screen.findByRole('button', { name: 'Run now' }));
       await user.click(
         within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Start run' }),
@@ -117,6 +119,7 @@ describe('run now on a workflow page (signed in)', () => {
       hash: `#/workflows/${WF}`,
       routes: workflowRoutes(workflowFor(WF)),
     });
+    await pageHeading(workflowFor(WF).name);
     const button = await screen.findByRole('button', { name: 'Run now' });
     await user.click(button);
     await screen.findByRole('alertdialog');
@@ -143,6 +146,7 @@ describe('run now on a workflow page (signed in)', () => {
       hash: `#/workflows/${WF}`,
       routes: workflowRoutes({ ...workflowFor(WF), status: 'draft' }),
     });
+    await pageHeading(workflowFor(WF).name);
     const button = await screen.findByRole('button', { name: 'Run now' });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription("A draft can't run. Publish it first.");
@@ -157,6 +161,7 @@ describe('run now on a workflow page (signed in)', () => {
           apiError(422, 'invalid_request', 'input is missing order_id'),
       }),
     });
+    await pageHeading(workflowFor(WF).name);
     const button = await screen.findByRole('button', { name: 'Run now' });
     await user.click(button);
     await user.click(
@@ -204,6 +209,7 @@ describe('run actions on run detail (signed in)', () => {
         [`GET ${previewPath}`]: () => response,
       },
     });
+    await openRun('run_done');
     await user.click(await screen.findByRole('button', { name: 'Re-run' }));
     const dialog = within(await screen.findByRole('alertdialog'));
     expect(dialog.getByRole('button', { name: 'Re-run' })).toBeDisabled();
@@ -238,6 +244,7 @@ describe('run actions on run detail (signed in)', () => {
           .mockReturnValueOnce(json(200, preview)),
       },
     });
+    await openRun('run_done');
     const open = await screen.findByRole('button', { name: 'Re-run' });
     await user.click(open);
     const firstDialog = within(await screen.findByRole('alertdialog'));
@@ -261,6 +268,7 @@ describe('run actions on run detail (signed in)', () => {
           .mockReturnValueOnce(apiError(503, 'database_busy', 'Try again', { 'retry-after': '2' })),
       },
     });
+    await openRun('run_done');
     const open = await screen.findByRole('button', { name: 'Re-run' });
     const previewCalls = () => calls.filter((call) => call.path === previewPath);
     expect(previewCalls()).toHaveLength(0);
@@ -304,6 +312,7 @@ describe('run actions on run detail (signed in)', () => {
           }),
       },
     });
+    await openRun('run_done');
     await user.click(await screen.findByRole('button', { name: 'Re-run' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveTextContent('Side effects this run made may happen again.');
@@ -338,6 +347,7 @@ describe('run actions on run detail (signed in)', () => {
           }),
       },
     });
+    await openRun('run_done');
     await user.click(await screen.findByRole('button', { name: 'Re-run' }));
     const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('radio', { name: 'The version that serves now' }));
@@ -365,6 +375,7 @@ describe('run actions on run detail (signed in)', () => {
         'POST /runs/run_done/rerun': () => apiError(403, 'forbidden', 'your role cannot re-run'),
       },
     });
+    await openRun('run_done');
     const button = await screen.findByRole('button', { name: 'Re-run' });
     await user.click(button);
     await user.click(
@@ -394,6 +405,7 @@ describe('run actions on run detail (signed in)', () => {
         'POST /runs/run_done/rerun': () => apiError(422, 'invalid_request', 'bad input'),
       },
     });
+    await openRun('run_done');
     await user.click(await screen.findByRole('button', { name: 'Re-run' }));
     let dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('radio', { name: 'The version that serves now' }));
@@ -427,6 +439,7 @@ describe('run actions on run detail (signed in)', () => {
           }),
       },
     });
+    await openRun('run_done');
     await user.click(await screen.findByRole('button', { name: 'Re-run' }));
     await user.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Re-run' }),
@@ -458,6 +471,7 @@ describe('run actions on run detail (signed in)', () => {
         },
       },
     });
+    await openRun('run_1');
     await user.click(await screen.findByRole('button', { name: 'Cancel run' }));
     // A signed-in cancel confirms first (REQ-362).
     await user.click(
@@ -473,6 +487,7 @@ describe('run actions on run detail (signed in)', () => {
       hash: '#/runs/run_1',
       routes: { 'GET /runs/run_1': () => json(200, runOf(WF)) },
     });
+    await openRun('run_1');
     expect(await screen.findByRole('button', { name: 'Cancel run' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Re-run' })).toBeNull();
   });

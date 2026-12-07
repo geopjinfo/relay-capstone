@@ -3,10 +3,12 @@ import type { JSX } from 'react';
 import { INTEGRATIONS, integrationStatus, type IntegrationStatus } from '../app/integrations.js';
 import { hrefFor } from '../app/router.js';
 import { SETTINGS_PAGES } from '../app/settings.js';
+import { useWorkspaceRole } from '../app/use-signed-in.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { TechnicalDetails } from '../components/technical-details.js';
 import { useBootFlagsQuery } from '../hooks/use-profile.js';
+import { ConsentConnections, type ConsentReturn } from './consent-connections.js';
 
 const STATE_LABELS = {
   ready: 'Ready',
@@ -20,9 +22,19 @@ const STATE_STYLES = {
   not_in_profile: 'border-border text-fg-muted',
 } as const satisfies Record<IntegrationStatus['state'], string>;
 
-export function IntegrationsPage(): JSX.Element {
+const CONNECTIONS = INTEGRATIONS.find((i) => i.id === 'connections');
+
+export function IntegrationsPage(props: { back?: ConsentReturn }): JSX.Element {
   // The shell reads the same flags; one parsed cache entry serves both.
   const boot = useBootFlagsQuery();
+  const role = useWorkspaceRole();
+  // Only admins may sign connections in, and only where connections are on: anyone else would
+  // get a 403 or 404 for the list (REQ-466 part three).
+  const consent =
+    boot.data !== undefined &&
+    CONNECTIONS !== undefined &&
+    integrationStatus(CONNECTIONS, boot.data).state === 'ready' &&
+    (role === 'owner' || role === 'admin');
   return (
     <section aria-labelledby="integrations-title" className="grid gap-4">
       <h1 id="integrations-title" className="m-0">
@@ -38,6 +50,7 @@ export function IntegrationsPage(): JSX.Element {
       ) : (
         <IntegrationList boot={boot.data} />
       )}
+      {consent && <ConsentConnections back={props.back ?? {}} />}
     </section>
   );
 }

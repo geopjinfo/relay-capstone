@@ -405,6 +405,10 @@ export interface WorkerConfig {
   };
   /** RELAY_ENFORCE_LIMITS: AI steps get the run's remaining max_ai_tokens (REQ-234). */
   readonly enforceLimits: boolean;
+  /** RELAY_COST_LEDGER: each AI model call is recorded with its cost (REQ-281). */
+  readonly costLedger: boolean;
+  /** RELAY_AI_BUDGETS: each AI step holds the most it can cost against the budgets (REQ-417). */
+  readonly aiBudgets: boolean;
   /** RELAY_NOTIFY_WAKE on: the LISTEN session's connection (REQ-236); null polls only. */
   readonly notifyWake: {
     readonly connectionString: string;
@@ -463,6 +467,12 @@ export function loadWorkerConfig(
     !flagOn(profile.flags, 'RELAY_SECRETS')
       ? [{ path: 'RELAY_CONNECTIONS', message: 'needs RELAY_SECRETS=true' }]
       : []),
+    // A hold is dropped when the ledger books the real cost (REQ-417); without it spend never counts.
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_BUDGETS') &&
+    !flagOn(profile.flags, 'RELAY_COST_LEDGER')
+      ? [{ path: 'RELAY_AI_BUDGETS', message: 'needs RELAY_COST_LEDGER=true' }]
+      : []),
     // Receivers' URLs are user input: never send to them without the SSRF guard (REQ-268).
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_WEBHOOKS') &&
@@ -508,6 +518,8 @@ export function loadWorkerConfig(
     profile: profile.profile,
     flags: profile.flags,
     enforceLimits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS'),
+    costLedger: flagOn(profile.flags, 'RELAY_COST_LEDGER'),
+    aiBudgets: flagOn(profile.flags, 'RELAY_AI_BUDGETS'),
     notifyWake: flagOn(profile.flags, 'RELAY_NOTIFY_WAKE')
       ? {
           connectionString: e.DATABASE_LISTEN_URL ?? e.DATABASE_URL,

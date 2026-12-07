@@ -1,3 +1,4 @@
+import type { WorkspaceRole } from '@relay/contract';
 import { use, useSyncExternalStore } from 'react';
 import { useToken } from '../hooks/use-token.js';
 import { SessionsContext } from './shell.js';
@@ -13,4 +14,14 @@ export function useSignedIn(): boolean {
   const session = useSyncExternalStore(sessions.subscribe, sessions.get);
   const token = useToken();
   return token === null && session.status === 'signed_in';
+}
+
+/** The signed-in person's workspace role, or null on a token tab or before sign-in. */
+export function useWorkspaceRole(): WorkspaceRole | null {
+  const sessions = use(SessionsContext);
+  if (sessions === null) throw new Error('useWorkspaceRole needs a SessionsContext');
+  const session = useSyncExternalStore(sessions.subscribe, sessions.get);
+  const token = useToken();
+  if (token !== null || session.status !== 'signed_in') return null;
+  return session.session.workspace_role ?? null;
 }

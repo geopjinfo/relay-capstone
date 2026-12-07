@@ -4,19 +4,13 @@ import type {
   ConnectionCheck,
   ConnectionList,
   ConnectionUsage,
-  ConnectionSummary as WireSummary,
-  ConnectionVersion as WireVersion,
   ErrorBody,
   PutConnectionRequest,
 } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
-import type {
-  ConnectionDetail,
-  ConnectionService,
-  ConnectionSummaryView,
-  ConnectionVersionView,
-} from '../services/connection-service.js';
+import type { ConnectionService } from '../services/connection-service.js';
+import { toSummary, toWire } from './connection-wire.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 export interface ConnectionController {
@@ -44,39 +38,6 @@ export interface ConnectionController {
   /** Names and declared idempotency support only, for editors in the builder (REQ-480). */
   catalog(): Promise<HttpResult<CatalogConnections | ErrorBody>>;
 }
-
-const iso = (d: Date | null) => (d === null ? null : d.toISOString());
-
-function toSummary(s: ConnectionSummaryView): WireSummary {
-  return {
-    name: s.name,
-    type: s.type,
-    status: s.status,
-    current_version: s.currentVersion,
-    allowed_origins: [...s.allowedOrigins],
-    idempotency: s.idempotency,
-    last_checked_at: iso(s.lastCheckedAt),
-    last_error: s.lastError,
-    updated_at: s.updatedAt.toISOString(),
-  };
-}
-
-function toVersion(v: ConnectionVersionView): WireVersion {
-  return {
-    version: v.version,
-    type: v.type,
-    config: { ...v.config },
-    allowed_origins: [...v.allowedOrigins],
-    idempotency: v.idempotency,
-    secrets_from_version: v.secretsFrom,
-    created_at: v.createdAt.toISOString(),
-  };
-}
-
-const toWire = (d: ConnectionDetail): Connection => ({
-  ...toSummary(d.summary),
-  versions: d.versions.map(toVersion),
-});
 
 export function createConnectionController(service: ConnectionService): ConnectionController {
   return {

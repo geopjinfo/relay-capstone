@@ -312,4 +312,32 @@ describe('send_email over SMTP (REQ-627)', () => {
     expect(step.rows[0]?.status).toBe('failed');
     expect(step.rows[0]?.error).toMatchObject({ code: 'upstream_http', status: 502 });
   });
+
+  it('REQ-463: html and attachments arrive as an HTML part and named files with their bytes', async () => {
+    const pdf = Buffer.from('%PDF-1.4 relay test\n', 'latin1');
+    await transport().send(
+      {
+        from: FROM,
+        to: 'ana@example.com',
+        subject: 'Invoice',
+        text: 'Your invoice is attached.',
+        html: '<p>Your invoice is <b>attached</b>.</p>',
+        attachments: [{ filename: 'invoice.pdf', content: new Uint8Array(pdf) }],
+      },
+      { idempotencyKey: 'run_rich:1', credential: null, signal: new AbortController().signal },
+    );
+    const field = (value: unknown, key: string): unknown =>
+      typeof value === 'object' && value !== null && key in value
+        ? Object.getOwnPropertyDescriptor(value, key)?.value
+        : undefined;
+    const list = field(await (await fetch(`${apiUrl}/api/v1/messages`)).json(), 'messages');
+    const id = field(Array.isArray(list) ? list[0] : undefined, 'ID');
+    expect(typeof id).toBe('string');
+    const detail: unknown = await (await fetch(`${apiUrl}/api/v1/message/${String(id)}`)).json();
+    expect(String(field(detail, 'HTML'))).toContain('<b>attached</b>');
+    expect(String(field(detail, 'Text'))).toContain('Your invoice is attached.');
+    expect(field(detail, 'Attachments')).toMatchObject([
+      { FileName: 'invoice.pdf', ContentType: 'application/pdf', Size: pdf.length },
+    ]);
+  });
 });

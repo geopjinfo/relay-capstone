@@ -129,6 +129,74 @@ export const FailureStats = z.strictObject({
   groups: z.array(FailureGroup).max(100),
 });
 
+/** `GET /stats/ai-spend` query (REQ-281): the same window, optionally one workflow or one run. */
+export const AiSpendQuery = WorkflowStatsQuery.extend({
+  runId: z
+    .string()
+    .regex(/^run_[A-Za-z0-9_-]{1,120}$/)
+    .optional()
+    .describe('Only this run; default every run with spend in the window'),
+});
+
+const SpendTotals = {
+  calls: z.int().nonnegative().describe('Model calls booked'),
+  prompt_tokens: z.int().nonnegative(),
+  completion_tokens: z.int().nonnegative(),
+  cost_micros: z
+    .string()
+    .regex(/^\d{1,30}$/)
+    .describe('Micro-dollars as digits; unpriced calls add nothing'),
+  unpriced_calls: z.int().nonnegative().describe('Calls with no provider cost and no price'),
+};
+
+/**
+ * AI spend booked in [from, to) (REQ-281): the total, per workflow and per run, from one
+ * snapshot, so the workflows sum to the total and a workflow's runs to that workflow while
+ * neither list is cut. Each list is the dearest first, at most 100.
+ */
+export const AiSpend = z.strictObject({
+  from: Timestamp,
+  to: Timestamp,
+  total: z.strictObject(SpendTotals),
+  workflows: z.array(z.strictObject({ workflow_id: z.string(), ...SpendTotals })).max(100),
+  runs: z
+    .array(z.strictObject({ run_id: z.string(), workflow_id: z.string(), ...SpendTotals }))
+    .max(100),
+});
+
+/**
+ * AI spend in [from, to) split another three ways (REQ-418 part three), from one snapshot: by the
+ * model that answered, by step (workflow and node), and by UTC day. Each split sums to the total
+ * while it isn't cut; models and steps are the dearest first, at most 100, days oldest first.
+ */
+export const AiSpendBreakdown = z.strictObject({
+  from: Timestamp,
+  to: Timestamp,
+  total: z.strictObject(SpendTotals),
+  models: z
+    .array(
+      z.strictObject({ model: z.string().describe('The model that answered'), ...SpendTotals }),
+    )
+    .max(100),
+  nodes: z
+    .array(z.strictObject({ workflow_id: z.string(), node_id: z.string(), ...SpendTotals }))
+    .max(100),
+  days: z
+    .array(
+      z.strictObject({
+        day: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .describe('UTC calendar day; days with no call are left out'),
+        ...SpendTotals,
+      }),
+    )
+    .max(32),
+});
+
+export type AiSpendQuery = z.infer<typeof AiSpendQuery>;
+export type AiSpend = z.infer<typeof AiSpend>;
+export type AiSpendBreakdown = z.infer<typeof AiSpendBreakdown>;
 export type FailureStatsQuery = z.infer<typeof FailureStatsQuery>;
 export type FailureGroup = z.infer<typeof FailureGroup>;
 export type FailureStats = z.infer<typeof FailureStats>;

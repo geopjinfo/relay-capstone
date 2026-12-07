@@ -101,6 +101,16 @@ export class ResendTransport implements EmailTransport {
           to: [message.to],
           subject: message.subject,
           text: message.text,
+          ...(message.html === undefined ? {} : { html: message.html }),
+          // Resend takes a file as base64 content and infers its type from the name (REQ-463).
+          ...(message.attachments === undefined
+            ? {}
+            : {
+                attachments: message.attachments.map((a) => ({
+                  filename: a.filename,
+                  content: Buffer.from(a.content).toString('base64'),
+                })),
+              }),
           ...(message.replyTo === undefined ? {} : { reply_to: message.replyTo }),
         },
         idempotencyKey: options.idempotencyKey,

@@ -27,6 +27,19 @@ describe('classifyHttpStatus', () => {
   });
 });
 
+describe('gateway budget and rate answers (REQ-417)', () => {
+  it("REQ-417: a gateway's 402 budget refusal is permanent and its 429 rate limit is retried", () => {
+    expect(classifyHttpStatus(402)).toBe('permanent');
+    expect(classifyHttpStatus(429)).toBe('transient');
+  });
+
+  it('REQ-417: ai_budget_exceeded is never retried, whatever class it carries', () => {
+    expect(decideRetry(failed('ai_budget_exceeded', 'transient'), 1, policy)).toEqual({
+      kind: 'give_up',
+    });
+  });
+});
+
 describe('retry policy', () => {
   it('REQ-054: maxAttempts is HTTP_MAX_RETRIES + 1', () => {
     expect(policy.maxAttempts).toBe(6);

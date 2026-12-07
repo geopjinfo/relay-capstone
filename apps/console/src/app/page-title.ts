@@ -25,10 +25,14 @@ export function titleFor(route: Route): string {
       return `Approvals · ${PRODUCT}`;
     case 'approval_card':
       return `Approval ${route.approvalId} · ${PRODUCT}`;
+    case 'slack_link':
+      return `Link Slack · ${PRODUCT}`;
     case 'audit':
       return `Audit log · ${PRODUCT}`;
     case 'ai_requests':
       return `AI requests · ${PRODUCT}`;
+    case 'ai_usage':
+      return `AI usage · ${PRODUCT}`;
     case 'integrations':
       return `Integrations · ${PRODUCT}`;
     case 'support_desk':
@@ -62,9 +66,11 @@ export function sectionOf(route: Route): NavSection | null {
     case 'audit':
       return 'audit';
     case 'ai_requests':
+    case 'ai_usage':
       return 'ai';
     case 'integrations':
       return 'integrations';
+    case 'slack_link':
     case 'support_desk':
     case 'settings':
     case 'not_found':

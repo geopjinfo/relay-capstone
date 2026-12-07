@@ -134,7 +134,15 @@ describe('catalog overlay', () => {
     expect(email?.sideEffect).toBe(true);
     expect(email?.requiresApproval).toBe(false);
     expect(email?.requiredParams).toEqual(['to', 'subject', 'text']);
-    expect(email?.templatableParams).toEqual(['to', 'subject', 'text', 'reply_to']);
+    // REQ-463: html and attachments are templatable too.
+    expect(email?.templatableParams).toEqual([
+      'to',
+      'subject',
+      'text',
+      'html',
+      'attachments',
+      'reply_to',
+    ]);
     expect(on.pack.nodeTypes).not.toContain('send_email');
   });
 
