@@ -67,7 +67,11 @@ export function blockedBy(err: unknown): DestinationBlockedError | undefined {
 }
 
 /** A failure to send or read: a refused request is permanent; a timeout, abort or connection error is transient (REQ-054). */
-export function transportError(err: unknown, timeout: AbortSignal, signal: AbortSignal): UpstreamError {
+export function transportError(
+  err: unknown,
+  timeout: AbortSignal,
+  signal: AbortSignal,
+): UpstreamError {
   if (err instanceof UpstreamError) return err;
   // Nothing was sent, and the same URL resolves the same way next time, so retrying can't help.
   const blocked = blockedBy(err);

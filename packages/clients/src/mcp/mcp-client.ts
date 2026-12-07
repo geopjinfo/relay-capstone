@@ -62,13 +62,15 @@ function printable(text: string): string {
 /** Why the exchange's latest JSON-RPC request failed below the SDK, if it did. */
 interface Seen {
   failure: UpstreamError | null;
+  /** Our own deadline or abort, which mcpError names from the signals. */
+  readonly aborted: () => boolean;
 }
 
-/** Whether a JSON-RPC body is a request (it has an id), not a notification. */
+/** Whether a JSON-RPC body is a request (a method and an id), not a notification or a reply. */
 function isRequestBody(body: string): boolean {
   try {
     const parsed: unknown = JSON.parse(body);
-    return isRecord(parsed) && 'id' in parsed;
+    return isRecord(parsed) && 'id' in parsed && 'method' in parsed;
   } catch {
     return false;
   }
@@ -114,7 +116,7 @@ function cappedResponse(
       } catch (err) {
         // Dropped mid-answer: the same server may answer whole next time. Our own abort (the
         // deadline, a lost lease) is told apart by mcpError from the signals instead.
-        if (!(err instanceof Error && err.name === 'AbortError'))
+        if (!seen.aborted())
           note(
             seen,
             new UpstreamError(
@@ -168,7 +170,7 @@ async function withClient<T>(
 ): Promise<T> {
   const timeout = AbortSignal.timeout(opts.timeoutMs);
   const signal = AbortSignal.any([opts.signal, timeout]);
-  const seen: Seen = { failure: null };
+  const seen: Seen = { failure: null, aborted: () => signal.aborted };
   const fetchVia = async (url: string | URL, init?: RequestInit): Promise<Response> => {
     // The SDK sends JSON-RPC as a string body; anything else is a bug here, not a request.
     const body = init?.body;
@@ -204,7 +206,11 @@ async function withClient<T>(
       throw failed;
     }
     if (tracked && (status < 200 || status >= 300)) note(seen, httpFailure(status));
-    return cappedResponse(res, opts.maxResponseBytes, tracked ? seen : { failure: null });
+    return cappedResponse(
+      res,
+      opts.maxResponseBytes,
+      tracked ? seen : { failure: null, aborted: () => signal.aborted },
+    );
   };
   const transport = new StreamableHTTPClientTransport(new URL(server.url), {
     fetch: fetchVia,
