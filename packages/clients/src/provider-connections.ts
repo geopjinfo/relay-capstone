@@ -89,7 +89,9 @@ const OpenRouterRouting = z.strictObject({
   zdr: z.boolean().optional(),
 });
 
-const isOpenRouter = (baseUrl: string) => URL.parse(baseUrl)?.hostname === 'openrouter.ai';
+// A trailing dot names the same host to DNS, so it must not slip past the pin.
+const isOpenRouter = (baseUrl: string) =>
+  URL.parse(baseUrl)?.hostname.replace(/\.$/, '') === 'openrouter.ai';
 
 export const ProviderAllowlist = z
   .array(
@@ -119,7 +121,7 @@ export type ProviderAllowlist = z.infer<typeof ProviderAllowlist>;
 export const ProviderModel = z.strictObject({
   model: Model,
   structuredOutput: z.boolean(),
-  contextTokens: z.int().positive().nullable(),
+  contextTokens: z.int().positive().max(100_000_000).nullable(),
   inputPerMillion: z.int().positive(),
   outputPerMillion: z.int().positive(),
 });

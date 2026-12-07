@@ -3,6 +3,7 @@ import * as clients from '@relay/clients';
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../src/app.js';
+import { loadPrismConfig } from '../../src/config.js';
 import type {
   ConnectionRepository,
   StoredConnection,
@@ -64,7 +65,7 @@ function connections() {
     newId: randomUUID,
     log: { warn: () => undefined },
   });
-  return { service, complete };
+  return { service, complete, repo };
 }
 
 async function registered(service: ReturnType<typeof connections>['service']) {
@@ -79,7 +80,8 @@ async function registered(service: ReturnType<typeof connections>['service']) {
 
 describe('model catalog (REQ-414)', () => {
   it('REQ-414: a connection lists its models with structured-output support, context size and price from the allowlist', async () => {
-    const { service } = connections();
+    const s = connections();
+    const { service } = s;
     const id = await registered(service);
     expect(await service.models(workspace, id)).toEqual({
       connectionId: id,
@@ -100,6 +102,25 @@ describe('model catalog (REQ-414)', () => {
         },
       ],
     });
+    const narrowed = createProviderConnections({
+      repo: s.repo,
+      cipher: clients.createLocalSecretCipher(Buffer.alloc(32, 9)),
+      allowlist: [
+        {
+          provider: 'router',
+          baseUrl: ROUTER,
+          routing: PIN,
+          prices: { 'vendor/plain': prices['vendor/plain'] },
+        },
+      ],
+      probe: () => Promise.resolve(true),
+      complete: vi.fn(),
+      newId: randomUUID,
+      log: { warn: () => undefined },
+    });
+    expect((await narrowed.models(workspace, id))?.models.map((m) => m.model)).toEqual([
+      'vendor/plain',
+    ]);
     expect(await service.models(randomUUID(), id)).toBeUndefined();
     expect(await service.models(workspace, randomUUID())).toBeUndefined();
   });
@@ -134,6 +155,18 @@ describe('model catalog (REQ-414)', () => {
     const other = { ...entry, baseUrl: 'https://models.example.com/v1' };
     expect(parse(other)).toBe(true);
     expect(parse({ ...other, routing: PIN })).toBe(false);
+    expect(parse({ ...entry, baseUrl: 'https://openrouter.ai./api/v1' })).toBe(false);
+    const production = (value: unknown) =>
+      loadPrismConfig({
+        PRISM_DATABASE_URL: 'postgres://localhost/prism',
+        RELAY_PROFILE: 'production',
+        PRISM_PROVIDER_CONNECTIONS: 'true',
+        PRISM_ADMIN_TOKEN: randomUUID(),
+        PRISM_PROVIDER_KEK: Buffer.alloc(32, 1).toString('base64'),
+        PRISM_PROVIDER_ALLOWLIST: JSON.stringify([value]),
+      });
+    expect(production({ ...entry, routing: PIN }).providerConnections).toBeDefined();
+    expect(() => production(entry)).toThrow(/PRISM_PROVIDER_ALLOWLIST/);
     expect(
       parse({
         ...other,
