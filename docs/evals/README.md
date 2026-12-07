@@ -7,10 +7,10 @@ A run file records what a reader needs to trust or repeat the numbers: the pinne
 
 ## Publishing a TrustDesk run
 
-1. Start Relay on the real model and TrustDesk, as in [examples/support-triage/README.md](../../examples/support-triage/README.md#real-model-eval), from a clean checkout of the commit you mean to publish.
+1. Start Relay on the real model and TrustDesk, as in [examples/support-triage/README.md](../../examples/support-triage/README.md#trustdesk-eval), from a clean checkout of the commit you mean to publish.
 2. Run `pnpm eval:trustdesk --out <dir>/r1.json` three times, to `r1.json`, `r2.json` and `r3.json`, outside the repo.
-3. Read the spend for the three runs (the provider's dashboard, or `GET /stats/ai-spend` with `RELAY_COST_LEDGER` on).
-4. With the worker's `AI_MODEL`, `AI_BASE_URL` and `AI_PROVIDER_ROUTING` exported, run `pnpm eval:publish --suite trustdesk --release <release> --cost-usd <spend> <dir>/r1.json <dir>/r2.json <dir>/r3.json`.
+3. Read the spend for the three runs from the provider's dashboard (OpenRouter's activity page, or the vendor's usage page). The eval stack runs graded, where Relay's cost ledger is off.
+4. With the worker's `AI_MODEL`, `AI_BASE_URL` and `AI_PROVIDER_ROUTING` exported, run `pnpm eval:publish --suite trustdesk --release <tag> --cost-usd <spend> <dir>/r1.json <dir>/r2.json <dir>/r3.json`.
 5. Commit the new run file and page.
 
-It refuses uncommitted changes, reports from different data or prompts, a mock or swapped model, a floating alias, a missing pin on OpenRouter, and spend past the cap. Exit 0 written, 2 refused.
+It refuses uncommitted changes, reports from different data or prompts or whose case scores don't add up to their totals, a mock, local or swapped model, a floating alias, a missing pin on OpenRouter, a release that isn't a tag such as `v2.0.0`, and spend past the cap. Any refusal exits 2 and writes nothing; 0 means both files were written.

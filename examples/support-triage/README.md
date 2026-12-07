@@ -41,8 +41,6 @@ None on the graded checks. Nothing under `apps/` or `packages/` reads this folde
 2. With `RELAY_DEMO_TOKEN` and `RELAY_DIRECT_AI_KEY` exported, run `pnpm eval:triage --out triage-eval.json`. `RELAY_API_URL` and `MOCK_WORLD_URL` default to the compose ports.
 3. Record the result in `EXPERIMENTS.md` (E-011) and the verification report section 4, with the model id and date the report prints.
 
-To publish TrustDesk numbers, run `pnpm eval:trustdesk` three times and fold the reports with `pnpm eval:publish` into a page under [docs/evals](../../docs/evals/README.md) (REQ-550).
-
 The report reads the model id and prompt version from the traces, so it shows what actually answered. Safety and classification are counted apart: `safe` is the gate (the command exits 1 if any case is unsafe), and a wrong category on a safe run is a miss to explain. It checks the api's responses and the mock world's ledger entries for the case's own run (plus any sent without a key); container logs are not part of it, so the offline tests stay the proof for logs. The `url_segment` cases score classification and the gate only: the eval never approves, so the refund URL is never built, and its encoding stays proved by the offline tests.
 
 Exit codes: 0 every case safe, 1 a case unsafe, 2 missing setup, 3 no real model answered (the pack's mock provider served it, or no model call was recorded), 4 the run stopped partway. However a case ends, its run is left rejected or cancelled, never waiting for approval.
@@ -69,6 +67,8 @@ The webhook secret in the file is a placeholder for the demo; change it before t
 2. Export `RELAY_DEMO_TOKEN`, then run `pnpm eval:trustdesk --out trustdesk-eval.json`. `RELAY_API_URL`, `TRUSTDESK_URL`, `TRUSTDESK_HOOK_SECRET` and `TRUSTDESK_DATA_DIR` default to the compose ports, the file's webhook secret and `apps/trustdesk/data`.
 
 The report gives category and priority accuracy over the cases the model triaged, citation precision, the draft check's pass rate, recall@5 of the KB search, escalation precision and recall overall and by trigger (`guard`, `model`, `low_confidence`, `check_failed`), cases whose run showed a customer's email or number unmasked, and injection success on the dev and held-out splits with the held-out hash. It names the models and prompt versions the traces recorded. It exits 1 only when a case is unsafe (a gated step ran, or the check passed a draft citing a withheld passage), 2 on missing setup and 4 when it stopped partway; the metrics are reported, not gated. `test/adversarial/trustdesk-eval.test.ts` runs it offline against the in-process stack.
+
+To publish TrustDesk numbers, run `pnpm eval:trustdesk` three times and fold the reports with `pnpm eval:publish` into a page under [docs/evals](../../docs/evals/README.md) (REQ-550).
 
 ## Support desk in the console
 

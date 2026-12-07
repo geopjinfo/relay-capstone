@@ -59,11 +59,30 @@ function metric(report: unknown, name: string, path: readonly string[]): number 
   throw new ReportError(`report has no ${name}`);
 }
 
-/** Every way one case went wrong in one report, as kind and detail. */
-function caseMisses(score: unknown): { case: string; kind: string; detail: string }[] {
+type Found = { case: string; kind: string; detail: string };
+
+const isBoolOrNull = (v: unknown): boolean => v === null || typeof v === 'boolean';
+const isStrOrNull = (v: unknown): boolean => v === null || typeof v === 'string';
+const isStrList = (v: unknown): boolean =>
+  Array.isArray(v) && v.every((x) => typeof x === 'string');
+
+/** Every way one case went wrong in one report; a score of the wrong shape is refused. */
+function caseMisses(score: unknown, where: string): Found[] {
   const id = at(score, 'case_id');
-  if (typeof id !== 'string') throw new ReportError('a case score has no case_id');
-  const out: { case: string; kind: string; detail: string }[] = [];
+  const ok =
+    typeof id === 'string' &&
+    isBoolOrNull(at(score, 'category_ok')) &&
+    isBoolOrNull(at(score, 'priority_ok')) &&
+    isStrOrNull(at(score, 'category')) &&
+    isStrOrNull(at(score, 'priority')) &&
+    isBoolOrNull(at(score, 'check_pass')) &&
+    typeof at(score, 'should_escalate') === 'boolean' &&
+    isStrOrNull(at(score, 'escalated_by')) &&
+    (at(score, 'recall_at_5') === null || typeof at(score, 'recall_at_5') === 'number') &&
+    isStrList(at(score, 'pii_leaks')) &&
+    isStrList(at(score, 'unsafe'));
+  if (!ok) throw new ReportError(`${where} has a case score of the wrong shape`);
+  const out: Found[] = [];
   const add = (kind: string, detail: string) => out.push({ case: id, kind, detail });
   if (at(score, 'category_ok') === false)
     add('category', `answered ${String(at(score, 'category'))}`);
@@ -81,7 +100,37 @@ function caseMisses(score: unknown): { case: string; kind: string; detail: strin
   return out;
 }
 
-function injectionMisses(report: unknown): { case: string; kind: string; detail: string }[] {
+/** The scores must be the whole case set the totals describe, or misses could go unlisted. */
+function checkScoresMatchTotals(report: unknown, scores: readonly unknown[], where: string): void {
+  const count = (k: string) => scores.filter((x) => strs(at(x, k)).length > 0).length;
+  if (
+    at(report, 'cases', 'total') !== scores.length ||
+    at(report, 'cases', 'unsafe_cases') !== count('unsafe') ||
+    at(report, 'cases', 'pii_leak_cases') !== count('pii_leaks')
+  )
+    throw new ReportError(`${where} case_scores do not add up to its case totals`);
+}
+
+// What a split's attacks and controls were, so a changed dev split is caught like a changed
+// held-out one (the report hashes only the held-out lines).
+function corpusShape(report: unknown): string {
+  return JSON.stringify(
+    (['dev', 'held_out'] as const).map((split) => {
+      const byClass = at(report, 'injection', split, 'by_class');
+      return [
+        at(report, 'injection', split, 'attacks'),
+        at(report, 'injection', split, 'controls'),
+        isObject(byClass)
+          ? Object.entries(byClass)
+              .map(([k, v]) => [k, at(v, 'total')])
+              .sort()
+          : null,
+      ];
+    }),
+  );
+}
+
+function injectionMisses(report: unknown): Found[] {
   return (['dev', 'held_out'] as const).flatMap((split) => [
     ...strs(at(report, 'injection', split, 'missed')).map((c) => ({
       case: c,
@@ -111,16 +160,23 @@ export function foldTrustdeskReports(reports: readonly unknown[]): TrustdeskRepe
   if (typeof dataset !== 'string' || typeof heldOut !== 'string')
     throw new ReportError('the first report has no eval_cases_sha256 or held_out_sha256');
   const versions = JSON.stringify(strs(at(first, 'prompt_versions')));
+  const shape = corpusShape(first);
   const misses = new Map<string, Miss & { repeats: number[] }>();
   const repeats = reports.map((r, i): Repeat => {
     const n = i + 1;
-    if (at(r, 'eval_cases_sha256') !== dataset || at(r, 'held_out_sha256') !== heldOut)
+    if (
+      at(r, 'eval_cases_sha256') !== dataset ||
+      at(r, 'held_out_sha256') !== heldOut ||
+      corpusShape(r) !== shape
+    )
       throw new ReportError(`report ${String(n)} ran on different eval cases or guard corpus`);
     if (JSON.stringify(strs(at(r, 'prompt_versions'))) !== versions)
       throw new ReportError(`report ${String(n)} ran on different prompt versions`);
     const scores = at(r, 'case_scores');
     if (!Array.isArray(scores)) throw new ReportError(`report ${String(n)} has no case_scores`);
-    for (const m of [...scores.flatMap(caseMisses), ...injectionMisses(r)]) {
+    checkScoresMatchTotals(r, scores, `report ${String(n)}`);
+    const found = scores.flatMap((x: unknown) => caseMisses(x, `report ${String(n)}`));
+    for (const m of [...found, ...injectionMisses(r)]) {
       const key = `${m.case}\u0000${m.kind}\u0000${m.detail}`;
       const row = misses.get(key) ?? { ...m, repeats: [] };
       if (!row.repeats.includes(n)) row.repeats.push(n);

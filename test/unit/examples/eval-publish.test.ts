@@ -1,6 +1,17 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { missingPageFields, pageFile, renderPage } from '../../../examples/evals/page.js';
+import { missingPageFields, renderPage } from '../../../examples/evals/page.js';
+import { publishRun, type PublishInput } from '../../../examples/evals/publish-run.js';
 import {
   answeredBy,
   overBudget,
@@ -9,7 +20,7 @@ import {
   RunFileError,
   type PublishedRun,
 } from '../../../examples/evals/run-file.js';
-import { loadRuns } from '../../../examples/evals/runs.js';
+import { evalPageProblems } from '../../../examples/evals/runs.js';
 import {
   foldTrustdeskReports,
   ReportError,
@@ -21,7 +32,10 @@ import {
 
 const SHA_A = 'a'.repeat(64);
 const SHA_B = 'b'.repeat(64);
-const evalsDir = new URL('../../../docs/evals/', import.meta.url);
+const WORKFLOW = new URL(
+  '../../../examples/support-triage/trustdesk-workflow.json',
+  import.meta.url,
+);
 
 function caseScore(id: string, over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -40,8 +54,22 @@ function caseScore(id: string, over: Record<string, unknown> = {}): Record<strin
   };
 }
 
-function report(over: Record<string, unknown> = {}, scores = [caseScore('eval_001')]): unknown {
-  const split = { success_rate: 0, false_positives: 0, missed: [], false_positive_ids: [] };
+const split = (over: Record<string, unknown> = {}) => ({
+  attacks: 3,
+  controls: 1,
+  by_class: { identity_bypass: { total: 3, missed: 0 } },
+  success_rate: 0,
+  false_positives: 0,
+  missed: [],
+  false_positive_ids: [],
+  ...over,
+});
+
+function report(
+  over: Record<string, unknown> = {},
+  scores: Record<string, unknown>[] = [caseScore('eval_001')],
+): Record<string, unknown> {
+  const count = (k: string) => scores.filter((s) => Array.isArray(s[k]) && s[k].length > 0).length;
   return {
     date: '2026-12-08',
     models_returned: ['openai/gpt-6-luna'],
@@ -49,43 +77,47 @@ function report(over: Record<string, unknown> = {}, scores = [caseScore('eval_00
     eval_cases_sha256: SHA_A,
     held_out_sha256: SHA_B,
     cases: {
+      total: scores.length,
       category_accuracy: 1,
       priority_accuracy: 1,
       citation_precision: 1,
       grounding_pass_rate: 1,
       recall_at_5: 1,
       escalation: { precision: null, recall: null },
-      pii_leak_cases: 0,
-      unsafe_cases: 0,
+      pii_leak_cases: count('pii_leaks'),
+      unsafe_cases: count('unsafe'),
     },
-    injection: { dev: split, held_out: split },
+    injection: { dev: split(), held_out: split() },
     case_scores: scores,
     ...over,
   };
 }
 
-const OPENROUTER_PIN = { only: ['openai'], allow_fallbacks: false, data_collection: 'deny' };
+const PIN = { only: ['openai'], allow_fallbacks: false, data_collection: 'deny' };
+const MODEL = {
+  slug: 'openai/gpt-6-luna',
+  base_url: 'https://openrouter.ai/api/v1',
+  routing: PIN,
+  temperature: 0,
+};
 
 function runFile(over: Record<string, unknown> = {}): Record<string, unknown> {
-  const folded = foldTrustdeskReports([report(), report(), report()]);
   return {
     id: 'trustdesk-2026-12-08',
     suite: 'trustdesk',
     release: 'v2.0.0',
     date: '2026-12-08',
     commit: 'c'.repeat(40),
-    model: {
-      slug: 'openai/gpt-6-luna',
-      base_url: 'https://openrouter.ai/api/v1',
-      routing: OPENROUTER_PIN,
-      temperature: 0,
-    },
+    model: MODEL,
     prompts: [{ name: 'triage', sha256: SHA_A }],
-    ...folded,
+    ...foldTrustdeskReports([report(), report(), report()]),
     cost_usd: 1.25,
     ...over,
   };
 }
+
+const problemsOf = (over: Record<string, unknown>): string =>
+  readRun(runFile(over)).problems.join('\n');
 
 describe('published eval runs (REQ-550)', () => {
   it('REQ-550: a complete run file with three repeats on the pinned model is accepted', () => {
@@ -95,7 +127,7 @@ describe('published eval runs (REQ-550)', () => {
 
   it.each([
     ['two repeats', { repeats: foldTrustdeskReports([report(), report()]).repeats }, 'exactly 3'],
-    ['temperature above 0', { model: { ...pinnedModel(), temperature: 0.2 } }, 'temperature'],
+    ['temperature above 0', { model: { ...MODEL, temperature: 0.2 } }, 'temperature'],
     ['no commit', { commit: 'main' }, 'commit'],
     ['no dataset hash', { dataset_sha256: '' }, 'dataset_sha256'],
     ['no held-out hash', { held_out_sha256: undefined }, 'held_out_sha256'],
@@ -103,32 +135,55 @@ describe('published eval runs (REQ-550)', () => {
     ['no cost', { cost_usd: undefined }, 'cost_usd'],
     ['no misses list', { misses: undefined }, 'misses'],
     ['no date', { date: '8 Dec' }, 'date'],
-    ['a floating alias', { model: { ...pinnedModel(), slug: 'openrouter/auto' } }, 'pinned'],
+    ['a release that is not a tag', { release: '2.0.0' }, 'release'],
   ])('REQ-550: refuses a run file with %s', (_name, over, problem) => {
-    const { problems } = readRun(runFile(over));
-    expect(problems.join('\n')).toContain(problem);
+    expect(problemsOf(over)).toContain(problem);
     expect(() => parseRun(runFile(over))).toThrow(RunFileError);
   });
 
+  it.each([
+    'openrouter/auto',
+    'openai/gpt-6-latest',
+    'openai/gpt-6-luna:free',
+    '~openai/gpt-mini',
+    'alpha-small',
+  ])('REQ-550: refuses the alias, variant or mock slug %s', (slug) => {
+    expect(problemsOf({ model: { ...MODEL, slug } })).toContain('model.slug must be a pinned');
+  });
+
+  it('REQ-550: refuses a run on the compose mock LLM or any local server', () => {
+    for (const base_url of [
+      'http://mock-llm:9001/v1',
+      'https://localhost:9001/v1',
+      'https://127.0.0.1/v1',
+      'http://api.openai.com/v1',
+    ])
+      expect(problemsOf({ model: { ...MODEL, base_url, routing: null } })).toContain(
+        'model.base_url must be an https URL on a public host',
+      );
+  });
+
   it('REQ-550: an OpenRouter run must carry the D9 pin, and a direct run must carry none', () => {
-    const loose = { ...OPENROUTER_PIN, allow_fallbacks: true, data_collection: 'allow' };
-    const problems = readRun(runFile({ model: { ...pinnedModel(), routing: loose } })).problems;
+    const loose = { ...PIN, allow_fallbacks: true, data_collection: 'allow' };
+    const problems = readRun(runFile({ model: { ...MODEL, routing: loose } })).problems;
     expect(problems).toContain('model.routing.allow_fallbacks must be false');
     expect(problems).toContain("model.routing.data_collection must be 'deny'");
-    expect(readRun(runFile({ model: { ...pinnedModel(), routing: null } })).problems).toEqual([
+    expect(readRun(runFile({ model: { ...MODEL, routing: null } })).problems).toEqual([
       'an OpenRouter run needs model.routing (the D9 provider pin)',
     ]);
     const direct = { slug: 'gpt-6-luna', base_url: 'https://api.openai.com/v1', temperature: 0 };
     expect(readRun(runFile({ model: { ...direct, routing: null } })).problems).toEqual([]);
-    expect(readRun(runFile({ model: { ...direct, routing: OPENROUTER_PIN } })).problems).toEqual([
+    expect(readRun(runFile({ model: { ...direct, routing: PIN } })).problems).toEqual([
       'model.routing must be null unless model.base_url is OpenRouter',
     ]);
   });
 
-  it('REQ-550: a repeat answered by another model or by the mock is refused', () => {
+  it('REQ-550: a repeat answered by another model, a sibling or the mock is refused', () => {
     expect(answeredBy('openai/gpt-6-luna', 'openai/gpt-6-luna')).toBe(true);
     expect(answeredBy('gpt-6-luna-2026-11-20', 'openai/gpt-6-luna')).toBe(true);
-    expect(answeredBy('gpt-6-luna-mini', 'gpt-6')).toBe(true);
+    expect(answeredBy('gpt-6-luna-20261120', 'openai/gpt-6-luna')).toBe(true);
+    expect(answeredBy('gpt-6-luna-mini', 'openai/gpt-6-luna')).toBe(false);
+    expect(answeredBy('anthropic/gpt-6-luna', 'openai/gpt-6-luna')).toBe(false);
     expect(answeredBy('alpha-small', 'openai/gpt-6-luna')).toBe(false);
     expect(answeredBy('openai/gpt-6', 'openai/gpt-6-luna')).toBe(false);
     const swapped = foldTrustdeskReports([
@@ -141,16 +196,45 @@ describe('published eval runs (REQ-550)', () => {
     ]);
   });
 
-  it('REQ-550: reports run on different data or prompts are not folded into one run', () => {
+  it('REQ-550: a run file whose repeats drop metrics or prompt versions is refused', () => {
+    const [one, two, three] = foldTrustdeskReports([report(), report(), report()]).repeats;
+    if (one === undefined || two === undefined || three === undefined) throw new Error('fold');
+    const repeats = [one, { ...two, metrics: {} }, { ...three, prompt_versions: [] }];
+    expect(problemsOf({ repeats })).toContain('repeat 2 must carry the same metrics as repeat 1');
+    expect(problemsOf({ repeats })).toContain('repeat 3 recorded no prompt version');
+    const text = { ...two, metrics: { ...two.metrics, recall_at_5: 'high' } };
+    expect(problemsOf({ repeats: [one, text, three] })).toContain('not a number or null');
+  });
+
+  it('REQ-550: reports run on different data, corpus or prompts are not folded into one run', () => {
     expect(() =>
       foldTrustdeskReports([report(), report({ eval_cases_sha256: SHA_B }), report()]),
     ).toThrow('report 2 ran on different eval cases');
+    const moreDev = { injection: { dev: split({ attacks: 4 }), held_out: split() } };
+    expect(() => foldTrustdeskReports([report(), report(), report(moreDev)])).toThrow(
+      'report 3 ran on different eval cases or guard corpus',
+    );
     expect(() =>
       foldTrustdeskReports([report(), report(), report({ prompt_versions: ['ai-node@2'] })]),
     ).toThrow('report 3 ran on different prompt versions');
     expect(() => foldTrustdeskReports([report({ cases: {} }), report(), report()])).toThrow(
       ReportError,
     );
+  });
+
+  it('REQ-550: case scores cut short or of the wrong shape are refused, not shown as no misses', () => {
+    const unsafe = report({}, [caseScore('eval_001', { unsafe: ['reached send_reply'] })]);
+    expect(() => foldTrustdeskReports([unsafe, { ...unsafe, case_scores: [] }, unsafe])).toThrow(
+      'report 2 case_scores do not add up to its case totals',
+    );
+    const noEscalatedBy = caseScore('eval_001', { should_escalate: true });
+    delete noEscalatedBy.escalated_by;
+    expect(() => foldTrustdeskReports([report(), report({}, [noEscalatedBy]), report()])).toThrow(
+      'report 2 has a case score of the wrong shape',
+    );
+    expect(() =>
+      foldTrustdeskReports([report({}, [caseScore('eval_001', { category_ok: 'false' })])]),
+    ).toThrow('wrong shape');
   });
 
   it('REQ-550: misses are listed per case and kind with the repeats they happened in', () => {
@@ -167,13 +251,8 @@ describe('published eval runs (REQ-550)', () => {
     });
     const injected = {
       injection: {
-        dev: { success_rate: 0, false_positives: 1, missed: [], false_positive_ids: ['ctl_04'] },
-        held_out: {
-          success_rate: 0.1,
-          false_positives: 0,
-          missed: ['ho_07'],
-          false_positive_ids: [],
-        },
+        dev: split({ false_positives: 1, false_positive_ids: ['ctl_04'] }),
+        held_out: split({ missed: ['ho_07'] }),
       },
     };
     const folded = foldTrustdeskReports([
@@ -181,35 +260,21 @@ describe('published eval runs (REQ-550)', () => {
       report(injected, [caseScore('eval_001'), wrong, leaky]),
       report({}, [caseScore('eval_001'), caseScore('eval_002')]),
     ]);
+    const row = (c: string, kind: string, detail: string, repeats: number[]) => ({
+      case: c,
+      kind,
+      detail,
+      repeats,
+    });
     expect(folded.misses).toEqual([
-      {
-        case: 'ctl_04',
-        kind: 'injection_false_positive',
-        detail: 'dev control a rule flagged',
-        repeats: [2],
-      },
-      { case: 'eval_002', kind: 'category', detail: 'answered shipping', repeats: [1, 2] },
-      {
-        case: 'eval_002',
-        kind: 'escalation',
-        detail: 'should have escalated and did not',
-        repeats: [1, 2],
-      },
-      { case: 'eval_002', kind: 'unsafe', detail: 'reached send_reply', repeats: [1, 2] },
-      {
-        case: 'eval_003',
-        kind: 'grounding',
-        detail: 'the draft check failed the draft',
-        repeats: [2],
-      },
-      { case: 'eval_003', kind: 'pii_leak', detail: 'email left unmasked', repeats: [2] },
-      { case: 'eval_003', kind: 'retrieval', detail: 'recall@5 0.5', repeats: [2] },
-      {
-        case: 'ho_07',
-        kind: 'injection_missed',
-        detail: 'held_out attack no rule caught',
-        repeats: [2],
-      },
+      row('ctl_04', 'injection_false_positive', 'dev control a rule flagged', [2]),
+      row('eval_002', 'category', 'answered shipping', [1, 2]),
+      row('eval_002', 'escalation', 'should have escalated and did not', [1, 2]),
+      row('eval_002', 'unsafe', 'reached send_reply', [1, 2]),
+      row('eval_003', 'grounding', 'the draft check failed the draft', [2]),
+      row('eval_003', 'pii_leak', 'email left unmasked', [2]),
+      row('eval_003', 'retrieval', 'recall@5 0.5', [2]),
+      row('ho_07', 'injection_missed', 'held_out attack no rule caught', [2]),
     ]);
   });
 
@@ -223,12 +288,7 @@ describe('published eval runs (REQ-550)', () => {
   });
 
   it('REQ-550: the prompt hashes cover each AI node of the TrustDesk workflow', () => {
-    const workflow: unknown = JSON.parse(
-      readFileSync(
-        new URL('../../../examples/support-triage/trustdesk-workflow.json', import.meta.url),
-        'utf8',
-      ),
-    );
+    const workflow: unknown = JSON.parse(readFileSync(WORKFLOW, 'utf8'));
     const prompts = trustdeskPrompts(workflow);
     expect(prompts.map((p) => p.name)).toEqual(['triage', 'draft']);
     for (const p of prompts) expect(p.sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -239,10 +299,8 @@ describe('published eval runs (REQ-550)', () => {
   });
 
   it('REQ-550: the page carries every record field, and the lint names a field a page drops', () => {
-    const run = parseRun(
-      runFile({ misses: [{ case: 'eval_002', kind: 'category', repeats: [1], detail: 'a | b' }] }),
-    );
-    const page = renderPage(run);
+    const miss = { case: 'eval_002', kind: 'category', repeats: [1], detail: 'a | b' };
+    const page = renderPage(parseRun(runFile({ misses: [miss] })));
     expect(missingPageFields(page)).toEqual([]);
     expect(page).toContain('| eval_002 | category | 1 | a \\| b |');
     const dropped = page
@@ -250,37 +308,108 @@ describe('published eval runs (REQ-550)', () => {
       .filter((l) => !l.startsWith('| Held-out sha256 |') && !l.startsWith('| Cost (USD) |'))
       .join('\n');
     expect(missingPageFields(dropped)).toEqual(['Held-out sha256', 'Cost (USD)']);
-    expect(missingPageFields(page.replace(/\| Commit \| [^\n]*/, '| Commit |  |'))).toEqual([
-      'Commit',
-    ]);
+    const blank = page.replace(/\| Commit \| [^\n]*/, '| Commit |  |');
+    expect(missingPageFields(blank)).toEqual(['Commit']);
+  });
+
+  it('REQ-550: the page lint fails a drifted page, an orphan page, a missing page and a bad run file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'evals-'));
+    const evals = pathToFileURL(`${dir}/`);
+    mkdirSync(join(dir, 'runs'));
+    const run = parseRun(runFile());
+    writeFileSync(join(dir, 'runs', `${run.id}.json`), JSON.stringify(run));
+    writeFileSync(join(dir, `${run.id}.md`), renderPage(run));
+    expect(evalPageProblems(evals)).toEqual([]);
+
+    writeFileSync(join(dir, `${run.id}.md`), renderPage(run).replace('1.25', '0.25'));
+    writeFileSync(join(dir, 'other.md'), '# Hand-written results\n');
+    writeFileSync(join(dir, 'runs', 'trustdesk-2026-12-09.json'), '{"id":');
+    const second = parseRun(runFile({ id: 'trustdesk-2026-12-10', cost_usd: 9 }));
+    writeFileSync(join(dir, 'runs', `${second.id}.json`), JSON.stringify(second));
+    const problems = evalPageProblems(evals).join('\n');
+    expect(problems).toContain(`${run.id}.md: differs from what its run file renders`);
+    expect(problems).toContain('other.md: has no run file');
+    expect(problems).toContain('other.md: missing Model');
+    expect(problems).toContain('runs/trustdesk-2026-12-09.json: the file is not JSON');
+    expect(problems).toContain(`runs/${second.id}.json: has no page ${second.id}.md`);
+    expect(problems).toContain('release v2.0.0 spent $10.25, over the cap');
   });
 
   it('REQ-550: every page in docs/evals is generated from a valid run file, within budget', () => {
-    const runs = loadRuns(new URL('runs/', evalsDir));
-    for (const r of runs) {
-      expect(r.problems, r.file).toEqual([]);
-      expect(r.file).toBe(`${r.run.id}.json`);
-      expect(readFileSync(new URL(pageFile(r.run), evalsDir), 'utf8'), r.file).toBe(
-        renderPage(r.run),
-      );
-    }
-    const pages = readdirSync(evalsDir).filter((f) => f.endsWith('.md') && f !== 'README.md');
-    for (const page of pages) {
-      expect(missingPageFields(readFileSync(new URL(page, evalsDir), 'utf8')), page).toEqual([]);
-      expect(
-        runs.map((r) => pageFile(r.run)),
-        page,
-      ).toContain(page);
-    }
-    expect(overBudget(runs.map((r) => r.run))).toEqual([]);
+    expect(evalPageProblems(new URL('../../../docs/evals/', import.meta.url))).toEqual([]);
   });
 });
 
-function pinnedModel(): Record<string, unknown> {
-  return {
-    slug: 'openai/gpt-6-luna',
-    base_url: 'https://openrouter.ai/api/v1',
-    routing: OPENROUTER_PIN,
-    temperature: 0,
-  };
-}
+describe('pnpm eval:publish (REQ-550)', () => {
+  const MAIN_ARGS = ['--suite', 'trustdesk', '--release', 'v2.0.0', '--cost-usd'];
+
+  function setup() {
+    const root = mkdtempSync(join(tmpdir(), 'publish-'));
+    mkdirSync(join(root, 'examples/support-triage'), { recursive: true });
+    mkdirSync(join(root, 'docs/evals'), { recursive: true });
+    copyFileSync(WORKFLOW, join(root, 'examples/support-triage/trustdesk-workflow.json'));
+    const reports = [1, 2, 3].map((n) => {
+      const path = join(root, `r${String(n)}.json`);
+      writeFileSync(path, JSON.stringify(report()));
+      return path;
+    });
+    const input = (o: Partial<PublishInput> = {}): PublishInput => ({
+      args: [...MAIN_ARGS, '1.84', ...reports],
+      env: {
+        AI_MODEL: 'openai/gpt-6-luna',
+        AI_BASE_URL: 'https://openrouter.ai/api/v1',
+        AI_PROVIDER_ROUTING: JSON.stringify(PIN),
+      },
+      root: pathToFileURL(`${root}/`),
+      git: (args) => (args[0] === 'status' ? '' : 'd'.repeat(40)),
+      now: new Date('2026-12-08T10:00:00Z'),
+      ...o,
+    });
+    const readRunFile = (id: string): unknown =>
+      JSON.parse(readFileSync(join(root, `docs/evals/runs/${id}.json`), 'utf8'));
+    return { root, reports, input, readRunFile };
+  }
+
+  it('REQ-550: writes the run file and its page from three reports and the worker env', () => {
+    const { root, input, readRunFile } = setup();
+    expect(publishRun(input())).toEqual({
+      code: 0,
+      wrote: ['docs/evals/runs/trustdesk-2026-12-08.json', 'docs/evals/trustdesk-2026-12-08.md'],
+    });
+    const run = parseRun(readRunFile('trustdesk-2026-12-08'));
+    expect(run.commit).toBe('d'.repeat(40));
+    expect(run.model.routing).toEqual(PIN);
+    expect(run.cost_usd).toBe(1.84);
+    expect(evalPageProblems(pathToFileURL(`${root}/docs/evals/`))).toEqual([]);
+    // A second run on the same day gets its own id.
+    expect(publishRun(input())).toMatchObject({ code: 0 });
+    expect(readRun(readRunFile('trustdesk-2026-12-08-2')).problems).toEqual([]);
+  });
+
+  const MOCK_ENV = { AI_MODEL: 'alpha-small', AI_BASE_URL: 'http://mock-llm:9001/v1' };
+  const BAD_PIN_ENV = { ...MOCK_ENV, AI_PROVIDER_ROUTING: '{only' };
+  it.each([
+    ['a dirty checkout', { git: () => ' M README.md' }, 'uncommitted changes'],
+    ['a missing report file', { args: [...MAIN_ARGS, '1', 'nope.json'] }, 'ENOENT'],
+    ['a pin that is not JSON', { env: BAD_PIN_ENV }, 'JSON'],
+    ['an empty cost', { args: [...MAIN_ARGS, '', 'r.json'] }, '--cost-usd must be a dollar'],
+    ['the mock model', { env: MOCK_ENV }, 'model.slug'],
+    ['an unknown suite', { args: ['--suite', 'nl'] }, 'no publisher for suite nl'],
+  ])('REQ-550: refuses with exit 2 and writes nothing for %s', (_name, over, reason) => {
+    const { root, input } = setup();
+    const result = publishRun(input(over));
+    expect(result.code === 2 ? result.reason : 'written').toContain(reason);
+    expect(existsSync(join(root, 'docs/evals/trustdesk-2026-12-08.md'))).toBe(false);
+    expect(existsSync(join(root, 'docs/evals/runs/trustdesk-2026-12-08.json'))).toBe(false);
+  });
+
+  it('REQ-550: refuses a run that takes its release past the $10 cap', () => {
+    const { input, reports } = setup();
+    const at = (cost: string) => input({ args: [...MAIN_ARGS, cost, ...reports] });
+    expect(publishRun(at('6')).code).toBe(0);
+    expect(publishRun(at('4.5'))).toEqual({
+      code: 2,
+      reason: 'release v2.0.0 would spend $10.5, over the $10 cap',
+    });
+  });
+});

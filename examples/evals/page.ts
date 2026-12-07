@@ -50,6 +50,7 @@ export function renderPage(run: PublishedRun): string {
   ];
   const names = Object.keys(run.repeats[0]?.metrics ?? {});
   const lines = [
+    `<!-- doc: vetted ${run.date} -->`,
     `<!-- Generated from docs/evals/runs/${run.id}.json by pnpm eval:publish. Do not edit. -->`,
     `# ${SUITE_TITLES[run.suite]} on ${run.model.slug}, ${run.date}`,
     '',

@@ -69,6 +69,7 @@ const SHA256 = /^[0-9a-f]{64}$/;
 const COMMIT = /^[0-9a-f]{40}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
+const RELEASE = /^v\d+\.\d+\.\d+(-[0-9a-z.]+)?$/;
 
 export class RunFileError extends Error {
   constructor(readonly problems: readonly string[]) {
@@ -77,23 +78,49 @@ export class RunFileError extends Error {
 }
 
 /** The model part of a slug: `openai/gpt-6-luna` and `gpt-6-luna` both give `gpt-6-luna`. */
-const modelPart = (slug: string): string => slug.slice(slug.indexOf('/') + 1);
+const splitSlug = (slug: string): { vendor: string | null; name: string } => {
+  const i = slug.indexOf('/');
+  return i === -1
+    ? { vendor: null, name: slug }
+    : { vendor: slug.slice(0, i), name: slug.slice(i + 1) };
+};
+const SNAPSHOT = /^-(\d{4}-\d{2}-\d{2}|\d{8})$/;
 
 /**
- * True when a model a trace returned is the pinned slug, allowing a vendor prefix and a dated
- * snapshot suffix. A mock or a silent swap to another model fails it.
+ * True when a model a trace returned is the pinned slug: a vendor prefix may be missing on one
+ * side (but never differ), and a dated snapshot suffix may follow. A sibling model such as
+ * `-mini`, or a mock, fails it.
  */
 export function answeredBy(returned: string, slug: string): boolean {
-  const want = modelPart(slug);
-  const got = modelPart(returned);
-  return got === want || got.startsWith(`${want}-`);
+  const want = splitSlug(slug);
+  const got = splitSlug(returned);
+  if (want.vendor !== null && got.vendor !== null && want.vendor !== got.vendor) return false;
+  if (got.name === want.name) return true;
+  return got.name.startsWith(want.name) && SNAPSHOT.test(got.name.slice(want.name.length));
+}
+
+// The pack's mock LLM and Prism-lite's mock targets answer as `<word>-small` or `<word>-large`.
+const MOCK_SLUG = /^[a-z]+-(small|large)$/;
+const isOpenRouter = (host: string): boolean =>
+  host === OPENROUTER_HOST || host.endsWith(`.${OPENROUTER_HOST}`);
+
+/** A real model is reached over https on a public name, never the compose mock or a loopback. */
+function baseUrlProblems(base: string): string[] {
+  if (!URL.canParse(base)) return ['model.base_url must be a URL'];
+  const u = new URL(base);
+  const host = u.hostname;
+  const local =
+    !host.includes('.') || host === 'localhost' || /^(127\.|10\.|192\.168\.|\[)/.test(host);
+  return u.protocol !== 'https:' || local
+    ? ['model.base_url must be an https URL on a public host, not a mock or local server']
+    : [];
 }
 
 function routingProblems(model: Json): string[] {
   const base = typeof model.base_url === 'string' ? model.base_url : '';
   const host = URL.canParse(base) ? new URL(base).hostname : '';
   const r = model.routing;
-  if (host !== OPENROUTER_HOST) {
+  if (!isOpenRouter(host)) {
     return r === null ? [] : ['model.routing must be null unless model.base_url is OpenRouter'];
   }
   if (!isObject(r)) return ['an OpenRouter run needs model.routing (the D9 provider pin)'];
@@ -124,7 +151,7 @@ function readRepeat(r: unknown): Repeat {
   const metrics: Record<string, number | null> = {};
   if (isObject(o.metrics))
     for (const [k, x] of Object.entries(o.metrics))
-      if (typeof x === 'number' || x === null) metrics[k] = x;
+      metrics[k] = typeof x === 'number' && Number.isFinite(x) ? x : x === null ? null : Number.NaN;
   return {
     date: text(o, 'date'),
     models_returned: strs(o.models_returned),
@@ -155,7 +182,10 @@ export function readRun(v: unknown): { run: PublishedRun; problems: string[] } {
   const suite = SUITES.find((x) => x === o.suite);
   need(ID.test(text(o, 'id')), 'id must be lower-case letters, digits and dashes');
   need(suite !== undefined, `suite must be one of ${SUITES.join(', ')}`);
-  need(text(o, 'release').trim() !== '', 'release must name the release the spend counts against');
+  need(
+    RELEASE.test(text(o, 'release')),
+    'release must be the release tag the spend counts against, such as v2.0.0',
+  );
   need(DAY.test(text(o, 'date')), 'date must be YYYY-MM-DD');
   need(COMMIT.test(text(o, 'commit')), 'commit must be a full 40-character sha');
   need(SHA256.test(text(o, 'dataset_sha256')), 'dataset_sha256 must be a sha256');
@@ -165,11 +195,11 @@ export function readRun(v: unknown): { run: PublishedRun; problems: string[] } {
   const slug = text(model, 'slug');
   need(isObject(o.model), 'model is missing');
   need(
-    slug !== '' && !/-latest$|^openrouter\/auto$|:/.test(slug),
-    'model.slug must be a pinned model, not an alias or a variant',
+    slug !== '' && !/-latest$|^openrouter\/auto$|:|^~/.test(slug) && !MOCK_SLUG.test(slug),
+    'model.slug must be a pinned real model, not a mock, an alias or a variant',
   );
   need(model.temperature === 0, 'model.temperature must be 0');
-  need(URL.canParse(text(model, 'base_url')), 'model.base_url must be a URL');
+  out.push(...baseUrlProblems(text(model, 'base_url')));
   out.push(...routingProblems(model));
 
   const prompts = Array.isArray(o.prompts) ? o.prompts : [];
@@ -181,8 +211,19 @@ export function readRun(v: unknown): { run: PublishedRun; problems: string[] } {
 
   const repeats = Array.isArray(o.repeats) ? o.repeats.map(readRepeat) : [];
   need(repeats.length === REPEATS, `repeats must hold exactly ${String(REPEATS)} runs`);
+  const metricNames = JSON.stringify(Object.keys(repeats[0]?.metrics ?? {}));
   repeats.forEach((r, i) => {
     const n = String(i + 1);
+    const names = Object.keys(r.metrics);
+    need(
+      names.length > 0 && JSON.stringify(names) === metricNames,
+      `repeat ${n} must carry the same metrics as repeat 1`,
+    );
+    need(
+      Object.values(r.metrics).every((x) => x === null || Number.isFinite(x)),
+      `repeat ${n} has a metric that is not a number or null`,
+    );
+    need(r.prompt_versions.length > 0, `repeat ${n} recorded no prompt version`);
     need(r.models_returned.length > 0, `repeat ${n} recorded no model answer`);
     const other = r.models_returned.filter((m) => !answeredBy(m, slug));
     need(other.length === 0, `repeat ${n} was answered by ${other.join(', ')}, not ${slug}`);
