@@ -1,8 +1,15 @@
 -- Up Migration
 -- Node retry policies (REQ-584, D-1476). Versioned per workflow and node like approval policies
--- (0056): a run follows the newest version created before the run was, so starting a run writes
+-- (0056): a run follows the newest version created no later than the run, so starting a run writes
 -- nothing here. The bounds match the engine's NODE_RETRY_BOUNDS; the api checks them first.
 SET lock_timeout = '5s';
+
+-- A CHECK can't hold a subquery, so uniqueness of the codes goes through this function. It stays
+-- executable by PUBLIC: every role that inserts a row evaluates the check, and it reads no table.
+CREATE FUNCTION relay_text_array_unique(a text[]) RETURNS boolean
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+  SET search_path = pg_catalog
+  AS $$ SELECT cardinality(a) = (SELECT count(DISTINCT c) FROM unnest(a) AS c) $$;
 
 CREATE TABLE retry_policies (
   workspace_id text NOT NULL,
@@ -16,6 +23,7 @@ CREATE TABLE retry_policies (
   retry_on     text[] NOT NULL CHECK (
     retry_on <@ ARRAY['connection_token_failed', 'secret_unavailable', 'upstream_http',
                       'upstream_network', 'upstream_timeout']::text[]
+    AND relay_text_array_unique(retry_on)
   ),
   created_by   text NOT NULL,
   -- The write's own time, as in 0056, so a run inserted while the write was open is not

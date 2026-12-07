@@ -89,6 +89,7 @@ describe('retry policies (production, RELAY_RETRY_POLICIES)', () => {
       { max_attempts: 11 },
       { max_attempts: 0 },
       { base_ms: 99 },
+      { base_ms: 60_001, cap_ms: 900_000 },
       { cap_ms: 900_001 },
       { base_ms: 2_000, cap_ms: 1_000 },
       { retry_on: ['ai_output_invalid'] },
@@ -99,8 +100,26 @@ describe('retry policies (production, RELAY_RETRY_POLICIES)', () => {
     }
   });
 
+  it('REQ-584: the edges of every bound are accepted', async () => {
+    let version = (await list()).find((p) => p.node_id === 'confirm')?.version ?? 0;
+    for (const edge of [
+      { max_attempts: 1, base_ms: 100, cap_ms: 100 },
+      { max_attempts: 10, base_ms: 60_000, cap_ms: 900_000 },
+    ]) {
+      const res = await put('confirm', body(version, edge));
+      expect(res.statusCode, res.body).toBe(200);
+      version += 1;
+    }
+  });
+
   it('REQ-584: an unknown workflow, an unknown step or one that never calls out is a 404', async () => {
     expect((await put('create_shipment', body(0), 'wf_nope')).statusCode).toBe(404);
+    const listMissing = await h.app.inject({
+      method: 'GET',
+      url: '/workflows/wf_nope/retry-policies',
+      headers: AUTH,
+    });
+    expect(listMissing.statusCode).toBe(404);
     expect((await put('nope', body(0))).statusCode).toBe(404);
     const delay = await put('pack_delay', body(0));
     expect(delay.statusCode).toBe(404);

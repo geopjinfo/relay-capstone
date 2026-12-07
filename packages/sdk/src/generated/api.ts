@@ -88500,7 +88500,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** @description Appends the next version of a step's retry policy. A run follows the newest version created before it started, so runs already going keep theirs. A step with no policy retries by the worker-wide rule. */
+    /** @description Appends the next version of a step's retry policy. A run follows the newest version created no later than it, so runs already going keep theirs. A step with no policy retries by the worker-wide rule. */
     put: {
       parameters: {
         query?: never;

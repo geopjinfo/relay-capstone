@@ -114,10 +114,19 @@ describe('retry policy repository', () => {
         [wf],
       );
     await expect(insert(`11, 100, 100, '{}'`)).rejects.toThrow(/check constraint/);
+    await expect(insert(`0, 100, 100, '{}'`)).rejects.toThrow(/check constraint/);
+    await expect(insert(`2, 60001, 900000, '{}'`)).rejects.toThrow(/check constraint/);
+    await expect(insert(`2, 100, 100, '{upstream_http,upstream_http}'`)).rejects.toThrow(
+      /check constraint/,
+    );
     await expect(insert(`2, 99, 100, '{}'`)).rejects.toThrow(/check constraint/);
     await expect(insert(`2, 500, 400, '{}'`)).rejects.toThrow(/check constraint/);
     await expect(insert(`2, 100, 900001, '{}'`)).rejects.toThrow(/check constraint/);
     await expect(insert(`2, 100, 100, '{ai_output_invalid}'`)).rejects.toThrow(/check constraint/);
-    await expect(insert(`10, 60000, 900000, '{upstream_http}'`)).resolves.toBeDefined();
+    await expect(
+      insert(
+        `10, 60000, 900000, '{connection_token_failed,secret_unavailable,upstream_http,upstream_network,upstream_timeout}'`,
+      ),
+    ).resolves.toBeDefined();
   });
 });

@@ -303,4 +303,24 @@ describe('node retry policies in the worker (REQ-584)', () => {
     expect((await drive(runId, client)).status).toBe('failed');
     expect(client.sent).toHaveLength(1);
   });
+
+  it('REQ-584: a failure whose run was cancelled meanwhile ends cancelled, never retried', async () => {
+    const def = definition();
+    await publish(def);
+    await setPolicy(def.id, 0, {
+      maxAttempts: 5,
+      baseMs: 100,
+      capMs: 100,
+      retryOn: ['upstream_timeout'],
+    });
+    const runId = await trigger(def);
+    const client: SideEffectClient = {
+      async send() {
+        await uow.transaction(async (r) => ({ ok: true, v: await r.runs.requestCancel(runId) }));
+        throw timeout();
+      },
+    };
+    expect((await drive(runId, client)).status).toBe('cancelled');
+    expect(await stepOf(runId)).toMatchObject({ status: 'failed', attempt: 1 });
+  });
 });
