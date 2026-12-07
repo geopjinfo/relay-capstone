@@ -254,6 +254,8 @@ export function createWorkflowService(deps: {
   readonly failureRouting?: boolean;
   /** RELAY_AI_INPUT_GUARD: a definition may carry a `guards` block (REQ-499). */
   readonly aiInputGuard?: boolean;
+  /** RELAY_AGENT_NODE: the extension's `agent` node may be published (REQ-286). */
+  readonly agentNode?: boolean;
   /**
    * False under the graded profile: a `guards` block is refused as the unknown key v1 saw it, so
    * the graded contract, codes included, stays v1's (REQ-085, REQ-499).
@@ -320,6 +322,7 @@ export function createWorkflowService(deps: {
     priority: deps.priority === true,
     failureRouting: deps.failureRouting === true,
     aiInputGuard: deps.aiInputGuard === true,
+    agentNode: deps.agentNode === true,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
     enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens', 'timeout_seconds'] : [],
     extension: deps.extension ?? null,

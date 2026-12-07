@@ -74,6 +74,8 @@ export const API_ERROR_CODES = [
   'teams_unavailable',
   'spec_refused',
   'budget_not_nested',
+  'key_rotation_in_progress',
+  'key_limit_reached',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -106,6 +108,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'teams_unavailable',
   'spec_refused',
   'budget_not_nested',
+  'key_rotation_in_progress',
+  'key_limit_reached',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

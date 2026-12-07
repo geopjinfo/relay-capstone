@@ -139,6 +139,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /runs/:runId/erase': on('data:manage'),
   'POST /data/erasure': on('data:manage'),
   'GET /approvals': on('approvals:read'),
+  // The decisions log reads what the list already shows, so it takes the same scope (REQ-371).
+  'GET /approvals/decisions': on('approvals:read'),
+  'GET /approvals/decisions/export': on('approvals:read'),
   'GET /approvals/:approvalId': on('approvals:read', 'approval'),
   'POST /approvals/:approvalId/approve': on('approvals:decide', 'approval'),
   'POST /approvals/:approvalId/reject': on('approvals:decide', 'approval'),
@@ -146,6 +149,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // Who approves a gate is as strong as the gate itself, so it takes what publishing takes.
   'GET /workflows/:workflowId/approval-policies': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/approval-policies/:nodeId': on('workflows:publish', 'workflow'),
+  // A retry policy changes what a published step does to the outside world, like publishing.
+  'GET /workflows/:workflowId/retry-policies': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/retry-policies/:nodeId': on('workflows:publish', 'workflow'),
   'POST /api-keys': on('keys:manage'),
   'GET /api-keys': on('keys:manage'),
   'GET /api-keys/:keyId': on('keys:manage'),
@@ -187,6 +193,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /ai/connections': on('provider_connections:manage'),
   'POST /ai/connections/:connectionId/test': on('provider_connections:manage'),
   'PUT /ai/connections/:connectionId/enabled': on('provider_connections:manage'),
+  'GET /ai/connections/:connectionId/keys': on('provider_connections:manage'),
+  'POST /ai/connections/:connectionId/keys': on('provider_connections:manage'),
+  'POST /ai/connections/:connectionId/keys/:keyId/revoke': on('provider_connections:manage'),
   'GET /ai/capture': on('ai:manage'),
   'PUT /ai/capture': on('ai:manage'),
   'GET /ai/requests/:requestId/content': on('ai:manage'),

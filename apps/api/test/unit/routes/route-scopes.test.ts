@@ -357,6 +357,7 @@ describe('route scopes', () => {
       RELAY_OPENAPI_IMPORT: 'true',
       RELAY_COST_LEDGER: 'true',
       RELAY_AI_BUDGETS: 'true',
+      RELAY_RETRY_POLICIES: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
       RELAY_EXT_CATALOG: 'true',
@@ -540,6 +541,73 @@ describe('route scopes', () => {
     }
   });
 
+  it('REQ-412: key routes need an admin session, use its workspace, and never echo a key', async () => {
+    const workspaceId = 'ws_provider_keys';
+    const connectionId = randomUUID();
+    const list = { connectionId, keys: [] };
+    const connection = vi
+      .fn<GatewayAdmin['connection']>()
+      .mockResolvedValue({ kind: 'ok', body: list });
+    const api = await platformRoutesFor(
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_AI_GATEWAY: 'true',
+        RELAY_PROVIDER_CONNECTIONS: 'true',
+        AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+        AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+      },
+      {
+        sessions: {
+          find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+          touch: () => undefined,
+        },
+        access: {
+          workspaceId,
+          accessOf: () =>
+            Promise.resolve({ role: 'admin' as const, grants: new Map(), caps: new Map() }),
+          workflowOf: () => Promise.resolve(null),
+        },
+      },
+      { connection, listRequests: vi.fn(), ...captureStubs() },
+    );
+    const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    const url = `/ai/connections/${connectionId}/keys`;
+    const apiKey = `sk-${randomUUID()}`;
+    try {
+      expect((await api.inject({ url })).statusCode).toBe(401);
+      const listed = await api.inject({ url, headers });
+      expect(listed.statusCode, listed.body).toBe(200);
+      expect(listed.headers['cache-control']).toBe('no-store');
+      expect(connection).toHaveBeenLastCalledWith(workspaceId, {
+        operation: 'keys',
+        id: connectionId,
+      });
+      const bad = await api.inject({
+        method: 'POST',
+        url,
+        headers: { ...headers, 'content-type': 'application/json' },
+        payload: `{"apiKey":"${apiKey}"`,
+      });
+      expect(bad.statusCode).toBe(400);
+      expect(bad.body).not.toContain(apiKey);
+      // The pool never connects, so the audit row can't be written: a 500, not a success.
+      const unaudited = await api.inject({ method: 'POST', url, headers, payload: { apiKey } });
+      expect(connection).toHaveBeenLastCalledWith(workspaceId, {
+        operation: 'rotate',
+        id: connectionId,
+        input: { apiKey },
+      });
+      expect(unaudited.statusCode).toBe(500);
+      expect(unaudited.body).not.toContain(apiKey);
+      expect(
+        (await api.inject({ method: 'POST', url: `${url}/not-a-uuid/revoke`, headers })).statusCode,
+      ).toBe(400);
+    } finally {
+      await api.close();
+    }
+  });
+
   it('REQ-411, REQ-424: prompt capture and call text stay with the default workspace once logs are per workspace', async () => {
     const env = {
       RELAY_PROFILE: 'production',
@@ -686,12 +754,16 @@ describe('route scopes', () => {
       'POST /wait-events': 'runs:write',
       'POST /waitpoints/:waitpointId/complete': 'runs:write',
       'GET /approvals': 'approvals:read',
+      'GET /approvals/decisions': 'approvals:read',
+      'GET /approvals/decisions/export': 'approvals:read',
       'GET /approvals/:approvalId': 'approvals:read',
       'POST /approvals/:approvalId/approve': 'approvals:decide',
       'POST /approvals/:approvalId/reject': 'approvals:decide',
       'GET /approvals/:approvalId/votes': 'approvals:read',
       'GET /workflows/:workflowId/approval-policies': 'workflows:read',
       'PUT /workflows/:workflowId/approval-policies/:nodeId': 'workflows:write',
+      'GET /workflows/:workflowId/retry-policies': 'workflows:read',
+      'PUT /workflows/:workflowId/retry-policies/:nodeId': 'workflows:write',
       'POST /api-keys': 'no_key',
       'GET /api-keys': 'no_key',
       'GET /api-keys/:keyId': 'no_key',
@@ -741,6 +813,9 @@ describe('route scopes', () => {
       'POST /ai/connections': 'no_key',
       'POST /ai/connections/:connectionId/test': 'no_key',
       'PUT /ai/connections/:connectionId/enabled': 'no_key',
+      'GET /ai/connections/:connectionId/keys': 'no_key',
+      'POST /ai/connections/:connectionId/keys': 'no_key',
+      'POST /ai/connections/:connectionId/keys/:keyId/revoke': 'no_key',
       'GET /ai/capture': 'no_key',
       'PUT /ai/capture': 'no_key',
       'GET /ai/requests/:requestId/content': 'no_key',
@@ -899,6 +974,9 @@ describe('route scopes', () => {
         'POST /ai/connections',
         'POST /ai/connections/:connectionId/test',
         'PUT /ai/connections/:connectionId/enabled',
+        'GET /ai/connections/:connectionId/keys',
+        'POST /ai/connections/:connectionId/keys',
+        'POST /ai/connections/:connectionId/keys/:keyId/revoke',
         'GET /ai/capture',
         'PUT /ai/capture',
         'GET /ai/requests/:requestId/content',

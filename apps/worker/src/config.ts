@@ -108,7 +108,10 @@ export const WORKER_ENV_SCHEMA = z
     RETRY_BASE_MS: int().default(2_000),
     RETRY_CAP_MS: int().default(30_000),
     UPSTREAM_MAX_RESPONSE_BYTES: int().default(1_048_576),
-    AI_PROVIDER: z.enum(['mock', 'direct', 'prism']).default('mock'),
+    AI_PROVIDER: z.enum(['mock', 'direct', 'prism', 'recorded']).default('mock'),
+    // REQ-551: the answers file `recorded` replays, and the file a direct worker records into.
+    AI_RECORDINGS_FILE: z.preprocess(blankIsUnset, z.string().min(1).optional()),
+    AI_RECORD_TO: z.preprocess(blankIsUnset, z.string().min(1).optional()),
     AI_BASE_URL: url.default('http://localhost:9001/v1'),
     AI_MODEL: z.string().min(1),
     AI_API_KEY: z.string().min(1),
@@ -289,6 +292,15 @@ export const WORKER_ENV_SCHEMA = z
         'must name one model, not openrouter/auto, a ~ alias or a :free, :nitro or :floor variant',
       );
     }
+    if (env.AI_PROVIDER === 'recorded' && env.AI_RECORDINGS_FILE === undefined) {
+      issue('AI_RECORDINGS_FILE', 'is required with AI_PROVIDER=recorded');
+    }
+    if (env.AI_PROVIDER !== 'recorded' && env.AI_RECORDINGS_FILE !== undefined) {
+      issue('AI_RECORDINGS_FILE', 'needs AI_PROVIDER=recorded');
+    }
+    if (env.AI_PROVIDER !== 'direct' && env.AI_RECORD_TO !== undefined) {
+      issue('AI_RECORD_TO', 'needs AI_PROVIDER=direct');
+    }
     // Prism-lite answers 400 to fields its hold doesn't cover, and the mock ignores them (REQ-288).
     if (env.AI_PROVIDER !== 'direct') {
       for (const [key, set] of [
@@ -367,7 +379,11 @@ export interface WorkerConfig {
     readonly maxResponseBytes: number;
   };
   readonly ai: {
-    readonly provider: 'mock' | 'direct' | 'prism';
+    readonly provider: 'mock' | 'direct' | 'prism' | 'recorded';
+    /** AI_RECORDINGS_FILE (REQ-551): the answers `recorded` replays; null otherwise. */
+    readonly recordingsFile: string | null;
+    /** AI_RECORD_TO (REQ-551): a direct worker appends each answer here; null when unset. */
+    readonly recordTo: string | null;
     readonly baseUrl: string;
     readonly model: string;
     readonly apiKey: string;
@@ -421,6 +437,8 @@ export interface WorkerConfig {
   readonly costLedger: boolean;
   /** RELAY_AI_BUDGETS: each AI step holds the most it can cost against the budgets (REQ-417). */
   readonly aiBudgets: boolean;
+  /** RELAY_RETRY_POLICIES: a failed attempt retries by its run's pinned node policy (REQ-584). */
+  readonly retryPolicies: boolean;
   /** RELAY_NOTIFY_WAKE on: the LISTEN session's connection (REQ-236); null polls only. */
   readonly notifyWake: {
     readonly connectionString: string;
@@ -433,8 +451,9 @@ export class ConfigError extends Error {
   constructor(
     readonly variables: readonly string[],
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
   }
 }
 
@@ -525,6 +544,26 @@ export function loadWorkerConfig(
     parsed.data.AI_PROVIDER !== 'prism'
       ? [{ path: 'RELAY_AI_GATEWAY', message: 'needs AI_PROVIDER=prism' }]
       : []),
+    // Graded answers come from the pack's mock; replayed answers would change what it grades (REQ-551).
+    ...(parsed.success &&
+    profile.ok &&
+    profile.profile === 'graded' &&
+    parsed.data.AI_PROVIDER === 'recorded'
+      ? [{ path: 'AI_PROVIDER', message: 'recorded is refused under the graded profile' }]
+      : []),
+    ...(parsed.success &&
+    profile.ok &&
+    profile.profile === 'graded' &&
+    parsed.data.AI_RECORD_TO !== undefined
+      ? [{ path: 'AI_RECORD_TO', message: 'is refused under the graded profile' }]
+      : []),
+    // A replay costs nothing, so booking its recorded usage would show spend that never happened.
+    ...(parsed.success &&
+    profile.ok &&
+    parsed.data.AI_PROVIDER === 'recorded' &&
+    flagOn(profile.flags, 'RELAY_COST_LEDGER')
+      ? [{ path: 'RELAY_COST_LEDGER', message: 'is refused with AI_PROVIDER=recorded' }]
+      : []),
     ...(parsed.success &&
     profile.ok &&
     profile.profile === 'production' &&
@@ -550,6 +589,7 @@ export function loadWorkerConfig(
     enforceLimits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS'),
     costLedger: flagOn(profile.flags, 'RELAY_COST_LEDGER'),
     aiBudgets: flagOn(profile.flags, 'RELAY_AI_BUDGETS'),
+    retryPolicies: flagOn(profile.flags, 'RELAY_RETRY_POLICIES'),
     notifyWake: flagOn(profile.flags, 'RELAY_NOTIFY_WAKE')
       ? {
           connectionString: e.DATABASE_LISTEN_URL ?? e.DATABASE_URL,
@@ -594,6 +634,8 @@ export function loadWorkerConfig(
     },
     ai: {
       provider: e.AI_PROVIDER,
+      recordingsFile: e.AI_RECORDINGS_FILE ?? null,
+      recordTo: e.AI_RECORD_TO ?? null,
       baseUrl: e.AI_BASE_URL,
       model: e.AI_MODEL,
       apiKey: e.AI_API_KEY,
