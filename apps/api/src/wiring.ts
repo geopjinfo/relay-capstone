@@ -245,6 +245,7 @@ import { createFailureRouter, type FailureRouteOutcome } from './services/failur
 import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
+import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createAiRequestController } from './controllers/ai-request-controller.js';
 import { createAiRequestService } from './services/ai-request-service.js';
@@ -341,6 +342,8 @@ export interface Wiring {
   readonly oidc?: OidcProvider;
   /** False only with RELAY_OIDC_MFA=idp (REQ-276); absent requires the ID token to show MFA. */
   readonly oidcRequireMfa?: boolean;
+  /** The Google Workspace domain and group roles from RELAY_OIDC_* (REQ-472). */
+  readonly oidcPolicy?: { readonly hostedDomain?: string; readonly groupRoles?: GroupRoles };
   /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
   readonly aiGateway?: GatewayAdmin;
   /** Seals secrets; main.ts passes it only when RELAY_SECRETS is on (REQ-223). */
@@ -1079,6 +1082,12 @@ export function wireApi(w: Wiring): WiredApi {
                       createOidcLoginService({
                         provider: w.oidc,
                         requireMfa: w.oidcRequireMfa ?? true,
+                        ...(w.oidcPolicy?.hostedDomain === undefined
+                          ? {}
+                          : { hostedDomain: w.oidcPolicy.hostedDomain }),
+                        ...(w.oidcPolicy?.groupRoles === undefined
+                          ? {}
+                          : { groupRoles: w.oidcPolicy.groupRoles }),
                         uow: loginUow,
                         lifetimes,
                         ...sessionPolicy,

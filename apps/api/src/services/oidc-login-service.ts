@@ -13,7 +13,10 @@ import {
 } from '../lib/oidc-client.js';
 import type { OidcFlow } from '../lib/oidc-flow.js';
 import { roleAllows } from '../lib/permissions.js';
+import { mappable, roleForGroups, type GroupRoles } from '../lib/oidc-presets.js';
+import { recordAudit } from './audit.js';
 import {
+  authSource,
   createAuthSampler,
   createRefusalWriter,
   DEFAULT_AUTH_SAMPLER,
@@ -82,7 +85,7 @@ export function createOidcLoginService(deps: {
   readonly provider: OidcProvider;
   readonly uow: UnitOfWork<{
     readonly users: UserRepository;
-    readonly access: Pick<AccessRepository, 'accessOf'>;
+    readonly access: Pick<AccessRepository, 'accessOf' | 'setRole'>;
     readonly sessions: SessionRepository;
     readonly audit: Pick<AuditRepository, 'append'>;
   }>;
@@ -99,6 +102,13 @@ export function createOidcLoginService(deps: {
    * provider enforces it (`idp`); absent is true, so the safe side is the default.
    */
   readonly requireMfa?: boolean;
+  /** Google Workspace (REQ-472): an account whose `hd` isn't this domain is refused. */
+  readonly hostedDomain?: string;
+  /**
+   * Group roles (REQ-472, D-1492): at each sign-in a member's workspace role becomes the highest
+   * one their groups map to. No mapped group leaves it as it is, and an owner is never changed.
+   */
+  readonly groupRoles?: GroupRoles;
 }): OidcLoginService {
   const now = deps.now ?? Date.now;
   const lifetimesFor = deps.lifetimesFor ?? (() => Promise.resolve(deps.lifetimes));
@@ -163,6 +173,10 @@ export function createOidcLoginService(deps: {
     if (deps.requireMfa !== false && !account.mfa) {
       return refuse('mfa_required', 'the ID token shows no second factor (amr)');
     }
+    // Google signs in any Google account, so the Workspace domain is the tenant check.
+    if (deps.hostedDomain !== undefined && account.hostedDomain !== deps.hostedDomain) {
+      return refuse('no_account', 'account is not in the Google Workspace domain');
+    }
     const requireTotp = (await deps.requireTotpForAdmins?.()) ?? false;
     return deps.uow.transaction(async ({ users, sessions, audit, access }) => {
       const linkedUser = await users.findByIdentity(account.issuer, account.subject);
@@ -188,6 +202,21 @@ export function createOidcLoginService(deps: {
         user = candidate;
       }
       if (user.disabledAt !== null) return refuse('no_account', 'user is disabled', user.id);
+      if (deps.groupRoles !== undefined) {
+        const member = await access.accessOf(user.id);
+        const mapped = roleForGroups(account.groups, deps.groupRoles);
+        // Only an existing member's role moves: groups never add someone to the workspace.
+        if (member !== null && mapped !== null && mappable(member.role) && member.role !== mapped) {
+          await access.setRole(user.id, mapped);
+          await recordAudit(audit, authSource(attempt.trail ?? NO_TRAIL, user.id), {
+            area: 'members',
+            action: 'role_set',
+            targetType: 'user',
+            targetId: user.id,
+            summary: { before: { role: member.role }, after: { role: mapped }, via: 'oidc_groups' },
+          });
+        }
+      }
       if (requireTotp) {
         const member = await access.accessOf(user.id);
         if (

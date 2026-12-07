@@ -848,6 +848,18 @@ The browser lands on the console (`/console/`) signed in, or on its sign-in page
 | `mfa_required` | `mfa_required` | The ID token's `amr` shows one factor or none. Turn on MFA at the provider for that person, or, if the provider enforces it without sending `amr`, set `RELAY_OIDC_MFA=idp` |
 | `no_account` | `no_account` | The account proved itself but no enabled user matches: no user with that email, the email isn't verified, the user is disabled, the user has local login (link by hand, above), or the user is already linked to another account at this provider |
 
+### OIDC provider presets and group roles
+
+`RELAY_OIDC_PRESET` fills in the issuer for the three providers most teams use (REQ-472, D-1492). Register Relay as a web app with the redirect URI above, then:
+
+| Provider | Set | Notes |
+|---|---|---|
+| Google Workspace | `RELAY_OIDC_PRESET=google`, `RELAY_OIDC_HOSTED_DOMAIN=acme.example` | Google signs in any Google account, so set the Workspace domain: an account whose `hd` isn't it is `no_account`. Google ID tokens carry no groups and usually no `amr`, so enforce 2-Step Verification for the Workspace and set `RELAY_OIDC_MFA=idp` |
+| Microsoft Entra ID | `RELAY_OIDC_PRESET=entra`, `RELAY_OIDC_TENANT=<tenant id or verified domain>` | The issuer is `https://login.microsoftonline.com/<tenant>/v2.0`; multi-tenant issuers are refused. Add the `email` optional claim. For group roles, add the groups claim under Token configuration (it carries group object ids) or use app roles with `RELAY_OIDC_GROUPS_CLAIM=roles` |
+| Okta | `RELAY_OIDC_PRESET=okta`, `RELAY_OIDC_DOMAIN=acme.okta.com` | The org authorization server by default; set `RELAY_OIDC_ISSUER=https://acme.okta.com/oauth2/<id>` for a custom one. With group roles Relay asks for the `groups` scope; add a groups claim filter to the app |
+
+**Group roles.** `RELAY_OIDC_GROUP_ROLES='{"relay-admins":"admin","relay-approvers":"approver"}'` makes the provider the source of each member's workspace role: at every sign-in it becomes the highest role their groups map to, and the change is an `members` audit row `role_set` with `via: oidc_groups`. No mapped group leaves the role as it is, so remove someone in Relay (or disable them) to take access away. Owners are never changed and groups never add a member: people are still created first, as above. A role changed in Settings lasts only until that person's next sign-in.
+
 ### Workspace invitations
 
 In production, open **Settings → Admin → Access → Members and roles** as an owner or admin. Enter the invitee's email and role, then copy the one-time token from the result and send it privately. Relay does not send email. Reissuing an invitation invalidates the previous token for that address. The token expires 24 hours after issuance.

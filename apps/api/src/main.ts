@@ -165,7 +165,16 @@ const wired = wireApi({
   instance: config.instance,
   ...(config.oidc === null
     ? {}
-    : { oidc: createOidcProvider(config.oidc), oidcRequireMfa: config.oidc.mfa === 'amr' }),
+    : {
+        oidc: createOidcProvider(config.oidc),
+        oidcRequireMfa: config.oidc.mfa === 'amr',
+        oidcPolicy: {
+          ...(config.oidc.hostedDomain === undefined
+            ? {}
+            : { hostedDomain: config.oidc.hostedDomain }),
+          ...(config.oidc.groupRoles === undefined ? {} : { groupRoles: config.oidc.groupRoles }),
+        },
+      }),
   ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
   ...(config.slack === null ? {} : { slack: config.slack }),
   publicUrl: config.publicUrl,

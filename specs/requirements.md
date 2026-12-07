@@ -1791,6 +1791,15 @@ Depends on REQ-430 and REQ-215. Decision D-1251.
 - Org values are not covered: their history sits in the acting workspace's audit trail, and an org rollback waits on the org admin screens (REQ-449).
 - Settings → Admin → Limits and Security give each setting a Show history button that loads its history on first open and lists each version as before, after, who and when. Every version but the newest has "Roll back to version N", and each has "Restore this section to before version N", which sends the observed version of every key in that section. A rollback is disabled while the organization binds the value; a section restore stays available, since it covers the section's other keys. A 409 says the value changed first and reloads; a 403 or 422 shows the API's message.
 
+### REQ-472 OIDC provider presets (v2 Should, G10, size S)
+
+Depends on REQ-211 and REQ-436. Decision D-1492. Production only, with `RELAY_OIDC_LOGIN` on.
+
+- `RELAY_OIDC_PRESET` is `google`, `entra` or `okta` and supplies the issuer, so `RELAY_OIDC_ISSUER` may be left out. Google's is `https://accounts.google.com`. Entra ID's is `https://login.microsoftonline.com/{tenant}/v2.0` from `RELAY_OIDC_TENANT`, a tenant id or verified domain; `common`, `organizations` and `consumers` are refused, since a multi-tenant issuer could link the wrong account. Okta's is `https://{RELAY_OIDC_DOMAIN}`, or a `/oauth2/` server under it named by `RELAY_OIDC_ISSUER`. Any other issuer beside a preset is refused at start.
+- `RELAY_OIDC_HOSTED_DOMAIN`, with `google` only, names the Workspace domain: a sign-in whose ID token `hd` is absent or different is `no_account`, compared without case.
+- `RELAY_OIDC_GROUP_ROLES` maps 1 to 100 group names or ids to `admin`, `editor`, `approver` or `viewer` (never `owner`), read from `RELAY_OIDC_GROUPS_CLAIM` (default `groups`, string members only). At each sign-in an existing member's role becomes the highest role their groups map to, in the sign-in's transaction, audited as `members` `role_set` with `via: oidc_groups`. No mapped group leaves the role unchanged; an owner is never changed; a user with no membership is never added. With `okta` the authorization request adds the `groups` scope. It is refused with `google`.
+- Without a preset, sign-in is unchanged.
+
 ### REQ-436 Sign-in and security policy settings (v2 Must, G9, size M)
 
 Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
