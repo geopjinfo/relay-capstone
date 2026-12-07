@@ -299,11 +299,45 @@ describe('operation tags and auth', () => {
         { get: { responses: {} } },
       ]),
     );
-    // 20 alternatives of 5 long names on 2,000 operations come to about 20 MB of output.
+    // 20 alternatives of 5 long names on 2,000 operations come to about 20 MB of output. Pad each
+    // step's output so the steps alone stay half the security list under the cap, and it tips them over.
+    const securityBytes = OPENAPI_IMPORT_LIMITS.maxOperations * 20 * 5 * 100;
+    const padPerStep = Math.ceil(
+      (OPENAPI_IMPORT_LIMITS.maxOutputBytes - securityBytes / 2) /
+        OPENAPI_IMPORT_LIMITS.maxOperations,
+    );
+    const padded = Object.fromEntries(
+      Object.keys(paths).map((p) => [
+        p,
+        {
+          get: {
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': {
+                    schema: {
+                      type: 'string',
+                      // The step's output schema and its run-time check each carry the enum.
+                      enum: Array.from(
+                        { length: 50 },
+                        (_, v) => `${String(v)}${'x'.repeat(Math.floor(padPerStep / 100))}`,
+                      ),
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      ]),
+    );
+    const alone = importOpenApi(spec({ paths: padded, components: { securitySchemes } }));
+    expect(alone.ok ? 'ok' : alone.code).toBe('ok');
     const wide = importOpenApi(
       spec({
         security: Array.from({ length: 20 }, () => all),
-        paths,
+        paths: padded,
         components: { securitySchemes },
       }),
     );
