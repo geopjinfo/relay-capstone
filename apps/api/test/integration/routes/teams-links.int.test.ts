@@ -280,6 +280,19 @@ describe('/teams/links (production, RELAY_TEAMS_APPROVALS on)', () => {
     ]);
   });
 
+  it('REQ-462: removing a membership leaves the link in place', async () => {
+    const m = await member();
+    const who = aad();
+    await confirm(m.headers, await offer(who), who);
+    await h.db.deleteFrom('workspace_memberships').where('user_id', '=', m.id).execute();
+    const kept = await h.db
+      .selectFrom('teams_user_links')
+      .select('user_id')
+      .where('aad_object_id', '=', who)
+      .execute();
+    expect(kept).toEqual([{ user_id: m.id }]);
+  });
+
   it('REQ-462: a malformed code is a 400 and an unknown one a 422', async () => {
     const m = await member();
     const who = aad();

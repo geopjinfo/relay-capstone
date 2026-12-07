@@ -65,12 +65,17 @@ export const hashTeamsLinkCode = (code: string): Buffer =>
   createHash('sha256').update(code, 'utf8').digest();
 
 // Display text only: control and bidi characters go, so a name can't spoof the confirm page.
-const plainName = (v: string): string =>
-  v
-    .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 200) || 'unknown';
+// Cut by code point, so a name never ends in half an emoji.
+export const plainName = (v: string): string =>
+  Array.from(
+    v
+      .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  )
+    .slice(0, 200)
+    .join('')
+    .trim() || 'unknown';
 
 const invalidCode = () =>
   fail(
