@@ -152,11 +152,6 @@ export const EXTENSION_CATALOG_FILE: {
         query: Object.freeze({ type: 'object', required: false, templatable: true }),
         header: Object.freeze({ type: 'object', required: false, templatable: true }),
         body: Object.freeze({ type: 'object', required: false, templatable: true }),
-        auth: Object.freeze({
-          type: 'object',
-          required: false,
-          description: 'credential headers, each as {"$connection": "NAME"}',
-        }),
       }),
       output: Object.freeze({ status: 'number', body: 'object|array|string|number|boolean|null' }),
       notes:

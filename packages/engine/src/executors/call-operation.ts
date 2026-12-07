@@ -4,14 +4,12 @@ import type {
   OperationSource,
   PinnedOperation,
 } from '../ports/operation-source.js';
+export { READ_METHODS } from '../ports/operation-source.js';
 import type { OutboundRequest, SideEffectClient } from '../ports/side-effect-client.js';
 import { compileInputSchema } from '../schema/json-schema.js';
 import type { StepErrorCode, StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
 import { sendFailure, sentRecord } from './http-call.js';
-
-/** Methods that only read: no step key, no dispatching row (D-004). */
-export const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** The methods a call_operation step names, as it pins them (REQ-494). TRACE is never sent. */
 export const CALL_OPERATION_METHODS = [
@@ -97,12 +95,15 @@ function fail(code: StepErrorCode, message: string): Extract<StepResult, { kind:
   return { kind: 'failed', class: 'permanent', error: { code, message } };
 }
 
-/** The first server the worker can call: an absolute http(s) URL with no `{variable}` left in it. */
+/** The first server the worker can call: absolute http(s), no `{variable}`, query or fragment. */
 function serverOf(op: PinnedOperation): URL | null {
   for (const raw of op.servers) {
     if (raw.includes('{')) continue;
     const url = URL.parse(raw);
-    if (url !== null && (url.protocol === 'https:' || url.protocol === 'http:')) return url;
+    if (url === null || (url.protocol !== 'https:' && url.protocol !== 'http:')) continue;
+    // Spec text: a query or fragment here would swallow the operation path appended after it.
+    if (url.search !== '' || url.hash !== '') continue;
+    return url;
   }
   return null;
 }
@@ -116,7 +117,8 @@ function buildUrl(op: PinnedOperation, server: URL, path: unknown, query: unknow
   const filled = op.path.replace(/\{([^{}]+)\}/g, (_match, name: string) => {
     const value = Object.hasOwn(values, name) ? values[name] : undefined;
     // A dot segment, even percent-encoded, is folded away by URL parsing: another resource.
-    if (!isScalar(value) || value === '.' || value === '..') {
+    // An empty value would merge two segments: another resource, often a write.
+    if (!isScalar(value) || value === '' || value === '.' || value === '..') {
       missing.push(name);
       return '';
     }
@@ -125,10 +127,10 @@ function buildUrl(op: PinnedOperation, server: URL, path: unknown, query: unknow
   if (missing.length > 0) {
     return {
       ok: false,
-      message: `path parameter ${missing[0] ?? ''} needs a string, number or boolean other than . or ..`,
+      message: `path parameter ${missing[0] ?? ''} needs a string, number or boolean other than empty, . or ..`,
     };
   }
-  const base = server.href.replace(/\/+$/, '');
+  const base = `${server.origin}${server.pathname.replace(/\/+$/, '')}`;
   const url = URL.parse(`${base}${filled.startsWith('/') ? '' : '/'}${filled}`);
   if (url === null) return { ok: false, message: 'the operation path does not make a URL' };
   if (isObject(query)) {
@@ -162,11 +164,14 @@ function buildHeaders(header: unknown, auth: unknown): Headers {
   ] as const) {
     if (values === undefined) continue;
     if (!isObject(values)) return { ok: false, message: `${group} must be an object` };
+    const seen = new Set<string>();
     for (const [raw, value] of Object.entries(values)) {
       const name = raw.toLowerCase();
       if (!HEADER_NAME.test(name) || RESERVED_HEADERS.has(name)) {
         return { ok: false, message: `${group} can't set the ${raw.slice(0, 60)} header` };
       }
+      if (seen.has(name)) return { ok: false, message: `${group} names ${name} twice` };
+      seen.add(name);
       // A credential is a string once the worker opened it; anything else never resolved.
       if (group === 'auth' ? typeof value !== 'string' : !isScalar(value)) {
         return {
@@ -211,10 +216,23 @@ export function callOperationExecutor(deps: {
       if (ctx.workspaceId === undefined) {
         return fail('operation_unavailable', `${label}: the run has no workspace to read it from`);
       }
-      const op = await deps.operations.get(
-        { workspaceId: ctx.workspaceId, integration, version, operation },
-        ctx.signal,
-      );
+      let op: PinnedOperation | null;
+      try {
+        op = await deps.operations.get(
+          { workspaceId: ctx.workspaceId, integration, version, operation },
+          ctx.signal,
+        );
+      } catch (err) {
+        // A database blip is worth a retry, like a secret read that failed (REQ-223).
+        return {
+          kind: 'failed',
+          class: 'transient',
+          error: {
+            code: 'operation_unavailable',
+            message: `${label}: reading it failed: ${err instanceof Error ? err.message : String(err)}`,
+          },
+        };
+      }
       if (op === null) return fail('operation_unavailable', `${label} is not imported`);
       if (!isSendable(op.method) || op.method !== method) {
         return fail(
@@ -266,7 +284,8 @@ export function callOperationExecutor(deps: {
       try {
         const response = await deps.client.send(request, ctx.signal);
         // No body (a 204, a HEAD) has nothing to check; the spec's schema is for the JSON one.
-        const mismatch = response.body === null ? null : problemOf(output.validate, response.body);
+        const empty = response.body === null || response.body === '';
+        const mismatch = empty ? null : problemOf(output.validate, response.body);
         if (mismatch !== null) {
           return {
             ...fail('output_mismatch', `${label} answered ${String(response.status)}: ${mismatch}`),

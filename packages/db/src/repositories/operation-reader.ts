@@ -34,17 +34,18 @@ export function createOperationReader(db: Kysely<Database>): OperationSource {
   return {
     async get(ref: OperationRef): Promise<PinnedOperation | null> {
       const row = await db
-        .selectFrom('integration_operations as o')
-        .innerJoin('integration_versions as v', (j) =>
+        // Versions before operations, the order writes and migrations take them (D-1513).
+        .selectFrom('integration_versions as v')
+        .innerJoin('integration_operations as o', (j) =>
           j
-            .onRef('v.workspace_id', '=', 'o.workspace_id')
-            .onRef('v.name', '=', 'o.name')
-            .onRef('v.version', '=', 'o.version'),
+            .onRef('o.workspace_id', '=', 'v.workspace_id')
+            .onRef('o.name', '=', 'v.name')
+            .onRef('o.version', '=', 'v.version'),
         )
         .select(['o.method', 'o.path', 'o.params_check', 'o.output_check', 'v.servers'])
-        .where('o.workspace_id', '=', ref.workspaceId)
-        .where('o.name', '=', ref.integration)
-        .where('o.version', '=', ref.version)
+        .where('v.workspace_id', '=', ref.workspaceId)
+        .where('v.name', '=', ref.integration)
+        .where('v.version', '=', ref.version)
         .where('o.operation_id', '=', ref.operation)
         .executeTakeFirst();
       if (row === undefined) return null;

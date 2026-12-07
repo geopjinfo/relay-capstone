@@ -163,6 +163,20 @@ describe('catalog overlay', () => {
     expect(on.pack.nodeTypes).not.toContain('call_operation');
   });
 
+  it('REQ-494: an app can load the extension catalog without call_operation, as if it were unknown', () => {
+    const loaded = loadCatalogs(readPackJson('node_catalog.json'), {
+      extension: true,
+      omitNodeTypes: ['call_operation'],
+    });
+    expect(loaded.extension?.nodeTypes).toEqual([
+      'code',
+      'match_input',
+      'wait_event',
+      'send_email',
+    ]);
+    expect(loaded.extension?.has('call_operation')).toBe(false);
+  });
+
   it('REQ-207: with the extension off, a broken extension file is never read', () => {
     const off = loadCatalogs(readPackJson('node_catalog.json'), {
       extension: false,

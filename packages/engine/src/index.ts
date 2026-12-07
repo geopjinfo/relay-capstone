@@ -29,7 +29,12 @@ export {
   type TriggerType,
 } from './catalog/catalog.js';
 export { EXTENSION_CATALOG_FILE } from './catalog/extension-catalog.js';
-export { loadCatalog, loadCatalogs, loadExtensionCatalog } from './catalog/load-catalog.js';
+export {
+  extensionFileWithout,
+  loadCatalog,
+  loadCatalogs,
+  loadExtensionCatalog,
+} from './catalog/load-catalog.js';
 export { stepSpec } from './catalog/step-spec.js';
 export {
   onFailureSchema,

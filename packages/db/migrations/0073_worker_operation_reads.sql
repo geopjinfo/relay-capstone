@@ -2,8 +2,8 @@
 -- REQ-494 part three, D-1514. A call_operation step reads its pinned operation when it runs, in
 -- any workspace (the worker filters by the run's), as it reads connections. Only the columns a
 -- call needs: the servers, and each operation's method, path and checks. The worker writes neither
--- table, and never reads the spec's text, defs or full schemas. Grants and policies only: no lock
--- on the tables' rows.
+-- table, and never reads the spec's text, defs or full schemas. Grants and policies only: CREATE
+-- POLICY holds each table's ACCESS EXCLUSIVE lock for a moment, within lock_timeout.
 SET lock_timeout = '5s';
 
 GRANT SELECT (workspace_id, name, version, servers) ON integration_versions TO relay_worker;

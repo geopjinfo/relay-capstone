@@ -234,11 +234,35 @@ export function loadCatalogs(
     /** Tests pass their own; the apps use the shipped one. Never read when `extension` is off. */
     readonly extensionFile?: unknown;
     readonly extensionTypes?: ExtensionTypes;
+    /** Extension node types left out, as if unknown: call_operation without its flag (REQ-494). */
+    readonly omitNodeTypes?: readonly string[];
   },
 ): LoadedCatalogs {
   const pack = loadCatalog(packRaw);
+  const omit = opts.omitNodeTypes ?? [];
+  const types = opts.extensionTypes ?? EXTENSION_TYPES;
   const extension = opts.extension
-    ? loadExtensionCatalog(opts.extensionFile ?? EXTENSION_CATALOG_FILE, opts.extensionTypes)
+    ? loadExtensionCatalog(
+        extensionFileWithout(opts.extensionFile ?? EXTENSION_CATALOG_FILE, omit),
+        { ...types, nodes: types.nodes.filter((t) => !omit.includes(t)) },
+      )
     : null;
   return Object.freeze({ pack, extension });
+}
+
+/** The extension file without these node types; anything that isn't the file's shape is returned as is. */
+export function extensionFileWithout(raw: unknown, omit: readonly string[]): unknown {
+  if (omit.length === 0 || typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return raw;
+  }
+  const nodes: unknown = Reflect.get(raw, 'nodes');
+  if (!Array.isArray(nodes)) return raw;
+  return {
+    ...raw,
+    nodes: nodes.filter((n: unknown) => {
+      const type: unknown =
+        typeof n === 'object' && n !== null ? Reflect.get(n, 'type') : undefined;
+      return typeof type !== 'string' || !omit.includes(type);
+    }),
+  };
 }

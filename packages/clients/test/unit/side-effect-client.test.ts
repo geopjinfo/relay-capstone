@@ -90,7 +90,7 @@ describe('HttpSideEffectClient', () => {
     expect(seen?.headers).not.toHaveProperty('idempotency-key');
   });
 
-  it('REQ-494: a PATCH sends its body and key; a HEAD sends no body, and its content-length is not a body over the cap', async () => {
+  it('REQ-494: a PATCH sends its body and key; a HEAD sends no body, and its content-length is not a body over the cap; OPTIONS goes out', async () => {
     const { pool, http } = client({ maxResponseBytes: 16 });
     let patched: unknown;
     pool.intercept({ path: '/orders/1', method: 'PATCH' }).reply((opts) => {
@@ -126,6 +126,10 @@ describe('HttpSideEffectClient', () => {
     );
     expect(res).toEqual({ status: 200, body: '', replayed: false });
     expect(head).toBeUndefined();
+    pool.intercept({ path: '/orders', method: 'OPTIONS' }).reply(204, '');
+    await expect(
+      http.send({ method: 'OPTIONS', url: 'http://world.test/orders', headers: {} }, signal),
+    ).resolves.toMatchObject({ status: 204 });
   });
 
   it.each([

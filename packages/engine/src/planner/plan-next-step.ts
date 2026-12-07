@@ -1,4 +1,4 @@
-import { READ_METHODS } from '../executors/call-operation.js';
+import { READ_METHODS } from '../ports/operation-source.js';
 import { withHttpRequestParams } from '../executors/http-request-params.js';
 import type { Catalog, ExtensionCatalog, NodeSpec, StepType } from '../catalog/catalog.js';
 import { stepSpec } from '../catalog/step-spec.js';

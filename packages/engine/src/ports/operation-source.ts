@@ -2,6 +2,9 @@
 export type OperationMethod =
   'GET' | 'PUT' | 'POST' | 'DELETE' | 'OPTIONS' | 'HEAD' | 'PATCH' | 'TRACE';
 
+/** Methods that only read: no step key, no dispatching row (D-004). */
+export const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 /** Which operation a `call_operation` step runs: pinned by version in the definition (REQ-494). */
 export interface OperationRef {
   readonly workspaceId: string;

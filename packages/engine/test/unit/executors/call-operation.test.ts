@@ -99,6 +99,8 @@ const operations = new FakeOperations({
   'payments@2#create_charge': charge,
   'files@1#get_file': lookup,
   'files@1#trace_it': { ...lookup, method: 'TRACE' },
+  // A spec that documents a body on a GET: the check passes it, the executor still won't send it.
+  'files@1#search': { ...lookup, paramsCheck: { type: 'object' } },
   'files@1#nowhere': { ...lookup, servers: ['/v1', 'https://{region}.example.test'] },
 });
 
@@ -231,6 +233,99 @@ describe('call_operation (REQ-494 part three)', () => {
     expect(messages[5]).toBe(
       'payments v2 create_charge: auth header authorization has no credential',
     );
+    expect(client.requests).toEqual([]);
+  });
+
+  it('REQ-494: each value rule fails invalid_params before sending: GET body, empty or dot path values, non-scalar values, a reserved spec header and a credential named twice', async () => {
+    const client = new FakeSideEffectClient();
+    const exec = callOperationExecutor({ client, operations });
+    const file = { integration: 'files', version: 1, operation: 'get_file', method: 'GET' };
+    const results = [
+      await exec.execute(
+        planned({ ...file, operation: 'search', path: { name: 'a' }, body: { x: 1 } }),
+        ctx,
+      ),
+      await exec.execute(planned({ ...file, path: { name: '' } }), ctx),
+      await exec.execute(planned({ ...file, path: { name: '.' } }), ctx),
+      await exec.execute(planned({ ...file, path: { name: 'a' }, query: { page: { n: 1 } } }), ctx),
+      await exec.execute(
+        planned(
+          { ...chargeParams, header: { 'x-request-tag': ['a'] } },
+          { customer: 'c', amount: 1 },
+        ),
+        ctx,
+      ),
+      await exec.execute(
+        planned({ ...chargeParams, header: { Host: 'evil.test' } }, { customer: 'c', amount: 1 }),
+        ctx,
+      ),
+    ];
+    const step = planned(chargeParams, { customer: 'c', amount: 1 });
+    results.push(
+      await exec.execute(
+        { ...step, input: { ...step.input, auth: { Authorization: 'a', authorization: 'b' } } },
+        ctx,
+      ),
+    );
+    expect(results.map((r) => (r.kind === 'failed' ? r.error.code : r.kind))).toEqual(
+      Array.from({ length: results.length }, () => 'invalid_params'),
+    );
+    expect(results.map((r) => (r.kind === 'failed' ? r.error.message : ''))).toEqual([
+      'files v1 search: a GET request sends no body',
+      'files v1 get_file: path parameter name needs a string, number or boolean other than empty, . or ..',
+      'files v1 get_file: path parameter name needs a string, number or boolean other than empty, . or ..',
+      expect.stringContaining('files v1 get_file: /query/page'),
+      expect.stringContaining('payments v2 create_charge: /header/x-request-tag'),
+      expect.stringContaining('payments v2 create_charge: /header'),
+      'payments v2 create_charge: auth names authorization twice',
+    ]);
+    expect(client.requests).toEqual([]);
+  });
+
+  it('REQ-494: a server with a query or fragment is skipped, and an empty 2xx text body is not checked', async () => {
+    const tricky = new FakeOperations({
+      'files@1#get_file': {
+        ...lookup,
+        servers: [
+          'https://a.example.test/v1?key=1',
+          'https://b.example.test/#x',
+          'https://c.example.test/api/',
+        ],
+        outputCheck: { type: 'object' },
+      },
+    });
+    const client = new FakeSideEffectClient().answer({ status: 204, body: '', replayed: false });
+    const result = await callOperationExecutor({ client, operations: tricky }).execute(
+      planned({
+        integration: 'files',
+        version: 1,
+        operation: 'get_file',
+        method: 'GET',
+        path: { name: 'a' },
+      }),
+      ctx,
+    );
+    expect(result).toMatchObject({ kind: 'succeeded', output: { status: 204, body: '' } });
+    expect(client.requests[0]?.url).toBe('https://c.example.test/api/files/a');
+  });
+
+  it('REQ-494: a failed read of the operation fails transient, so the step retries', async () => {
+    const broken: OperationSource = {
+      get: () => Promise.reject(new Error('connection terminated')),
+    };
+    const client = new FakeSideEffectClient();
+    const result = await callOperationExecutor({ client, operations: broken }).execute(
+      planned(chargeParams, { customer: 'c', amount: 1 }),
+      ctx,
+    );
+    expect(result).toEqual({
+      kind: 'failed',
+      class: 'transient',
+      error: {
+        code: 'operation_unavailable',
+        message: 'payments v2 create_charge: reading it failed: connection terminated',
+      },
+    });
     expect(client.requests).toEqual([]);
   });
 
