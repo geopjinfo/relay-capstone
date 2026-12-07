@@ -1,7 +1,7 @@
-import { createGatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   API_KEY_SCOPES,
   ErrorBody,
@@ -17,6 +17,7 @@ import { buildApi, type ApiDeps, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { catalogFilesFor } from '../../../src/lib/catalog-files.js';
+import { createGatewayAdmin, type GatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
 import {
   NO_KEY,
   ROUTE_PERMISSIONS,
@@ -30,6 +31,8 @@ const packFile: unknown = JSON.parse(
 );
 const catalog = loadCatalog(packFile);
 
+const captureStubs = () => ({ getCapture: vi.fn(), setCapture: vi.fn(), getContent: vi.fn() });
+
 const ENV = {
   NODE_ENV: 'test',
   DATABASE_URL: 'postgres://relay:relay@127.0.0.1:1/relay',
@@ -40,6 +43,7 @@ const ENV = {
 async function platformRoutesFor(
   env: Record<string, string>,
   auth: Pick<ApiDeps, 'sessions' | 'access' | 'apiKeys'> = {},
+  gateway?: GatewayAdmin,
 ): Promise<{
   routes: string[];
   inject: RelayFastify['inject'];
@@ -75,7 +79,9 @@ async function platformRoutesFor(
     ...(config.secrets === null
       ? {}
       : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
-    ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
+    ...(config.aiGateway === null
+      ? {}
+      : { aiGateway: gateway ?? createGatewayAdmin(config.aiGateway) }),
     ...(config.slack === null ? {} : { slack: config.slack }),
   });
   const seen: string[] = [];
@@ -336,6 +342,8 @@ describe('route scopes', () => {
       RELAY_SETUP_WIZARD: 'true',
       RELAY_WORKSPACE_PROJECTS: 'true',
       RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      RELAY_LOCAL_LOGIN: 'true',
       RELAY_APPROVAL_POLICIES: 'true',
       RELAY_OPENAPI_IMPORT: 'true',
       RELAY_COST_LEDGER: 'true',
@@ -343,7 +351,6 @@ describe('route scopes', () => {
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
       RELAY_EXT_CATALOG: 'true',
-      RELAY_LOCAL_LOGIN: 'true',
       RELAY_SLACK_APPROVALS: 'true',
       RELAY_SLACK_SIGNING_SECRET: 's'.repeat(32),
       RELAY_PUBLIC_URL: 'https://relay.example.com',
@@ -351,6 +358,243 @@ describe('route scopes', () => {
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
     expect(Object.keys(ROUTE_SCOPES).sort()).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
+  });
+
+  it('REQ-411: production proxies registration from a workspace admin and hides the routes when disabled', async () => {
+    const env = {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+      AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+    };
+    const workspaceId = 'ws_provider_test';
+    const auth = {
+      sessions: {
+        find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+        touch: () => undefined,
+      },
+      access: {
+        workspaceId,
+        accessOf: () =>
+          Promise.resolve({ role: 'admin' as const, grants: new Map(), caps: new Map() }),
+        workflowOf: () => Promise.resolve(null),
+      },
+    };
+    const fields = {
+      provider: 'provider',
+      baseUrl: 'https://models.example.com/v1',
+      models: ['chat'],
+    };
+    const key = randomUUID();
+    const summary = {
+      ...fields,
+      id: randomUUID(),
+      enabled: false,
+      keyLastFour: key.slice(-4),
+      keyFingerprint: 'a'.repeat(64),
+    };
+    const connection = vi
+      .fn<GatewayAdmin['connection']>()
+      .mockResolvedValue({ kind: 'ok', body: summary });
+    const gateway: GatewayAdmin = { connection, listRequests: vi.fn(), ...captureStubs() };
+    const disabled = await platformRoutesFor(env, auth, gateway);
+    const enabled = await platformRoutesFor(
+      { ...env, RELAY_PROVIDER_CONNECTIONS: 'true' },
+      auth,
+      gateway,
+    );
+    const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    const request = {
+      method: 'POST' as const,
+      url: '/ai/connections',
+      headers,
+      payload: { ...fields, apiKey: key },
+    };
+    try {
+      expect((await disabled.inject(request)).statusCode).toBe(404);
+      expect((await enabled.inject({ ...request, headers: {} })).statusCode).toBe(401);
+      const invalid = await enabled.inject({
+        ...request,
+        payload: { ...request.payload, baseUrl: 'not a URL' },
+      });
+      expect(invalid.statusCode).toBe(400);
+      expect(invalid.body).not.toContain(key);
+      expect(connection).not.toHaveBeenCalled();
+      const result = await enabled.inject(request);
+      expect(result.statusCode).toBe(200);
+      expect(result.headers['cache-control']).toBe('no-store');
+      expect(result.json()).toEqual(summary);
+      expect(result.body).not.toContain(key);
+      expect(connection).toHaveBeenCalledWith(workspaceId, {
+        operation: 'register',
+        input: request.payload,
+      });
+      connection.mockResolvedValueOnce({ kind: 'ok', body: { ...summary, apiKey: key } });
+      const unsafe = await enabled.inject(request);
+      expect(unsafe.statusCode).toBe(500);
+      expect(unsafe.body).not.toContain(key);
+    } finally {
+      await Promise.all([enabled.close(), disabled.close()]);
+    }
+  });
+
+  it('REQ-411: synchronously sends sanitized registration errors for oversized and unsupported bodies', async () => {
+    const connection = vi.fn<GatewayAdmin['connection']>();
+    const api = await platformRoutesFor(
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_AI_GATEWAY: 'true',
+        RELAY_PROVIDER_CONNECTIONS: 'true',
+        AI_GATEWAY_ADMIN_URL: 'http://localhost:9',
+        AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+      },
+      {
+        sessions: {
+          find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+          touch: () => undefined,
+        },
+        access: {
+          workspaceId: 'ws_default',
+          accessOf: () => Promise.resolve({ role: 'admin', grants: new Map(), caps: new Map() }),
+          workflowOf: () => Promise.resolve(null),
+        },
+      },
+      { connection, listRequests: vi.fn(), ...captureStubs() },
+    );
+    const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    const key = randomUUID();
+    const send = (type: string, payload: string) =>
+      api.inject({
+        method: 'POST',
+        url: '/ai/connections',
+        headers: { ...headers, 'content-type': type },
+        payload,
+      });
+    try {
+      const oversized = await send(
+        'application/json',
+        JSON.stringify({ apiKey: key.repeat(1_000) }),
+      );
+      expect(oversized.statusCode).toBe(413);
+      expect(oversized.body).not.toContain(key);
+      const unsupported = await send('application/octet-stream', key);
+      expect(unsupported.statusCode).toBe(400);
+      expect(unsupported.body).not.toContain(key);
+      expect(connection).not.toHaveBeenCalled();
+    } finally {
+      await api.close();
+    }
+  });
+
+  it('REQ-411: forwards the session workspace for request searches and rejects caller-supplied scope', async () => {
+    const workspaceId = 'ws_provider_viewer';
+    const listRequests = vi
+      .fn<GatewayAdmin['listRequests']>()
+      .mockResolvedValue({ kind: 'ok', body: { requests: [], next_cursor: null } });
+    const api = await platformRoutesFor(
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_AI_GATEWAY: 'true',
+        AI_GATEWAY_ADMIN_URL: 'http://localhost:9',
+        AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+      },
+      {
+        sessions: {
+          find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+          touch: () => undefined,
+        },
+        access: {
+          workspaceId,
+          accessOf: () => Promise.resolve({ role: 'viewer', grants: new Map(), caps: new Map() }),
+          workflowOf: () => Promise.resolve(null),
+        },
+      },
+      { connection: vi.fn(), listRequests, ...captureStubs() },
+    );
+    const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}` };
+    try {
+      expect(
+        (await api.inject({ url: '/ai/requests?workspace_id=ws_other', headers })).statusCode,
+      ).toBe(400);
+      expect(listRequests).not.toHaveBeenCalled();
+      expect((await api.inject({ url: '/ai/requests?limit=1', headers })).statusCode).toBe(200);
+      expect(listRequests).toHaveBeenCalledWith({ workspace_id: workspaceId, limit: '1' });
+    } finally {
+      await api.close();
+    }
+  });
+
+  it('REQ-411, REQ-424: prompt capture and call text stay with the default workspace once logs are per workspace', async () => {
+    const env = {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+      AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+    };
+    const authFor = (workspaceId: string) => ({
+      sessions: {
+        find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+        touch: () => undefined,
+      },
+      access: {
+        workspaceId,
+        accessOf: () =>
+          Promise.resolve({ role: 'owner' as const, grants: new Map(), caps: new Map() }),
+        workflowOf: () => Promise.resolve(null),
+      },
+    });
+    const id = randomUUID();
+    const content = {
+      request_id: id,
+      created_at: '2026-12-05T09:00:00.000001Z',
+      messages: [{ role: 'user', content: 'hi' }],
+      answer: null,
+    };
+    const getCapture = vi.fn<GatewayAdmin['getCapture']>().mockResolvedValue({
+      kind: 'ok',
+      body: { enabled: false, retention_days: 7, updated_at: '2026-12-05T10:00:00.000000Z' },
+    });
+    const setCapture = vi.fn<GatewayAdmin['setCapture']>();
+    const getContent = vi
+      .fn<GatewayAdmin['getContent']>()
+      .mockResolvedValue({ kind: 'ok', body: content });
+    const gateway: GatewayAdmin = {
+      connection: vi.fn(),
+      listRequests: vi.fn(),
+      getCapture,
+      setCapture,
+      getContent,
+    };
+    const other = await platformRoutesFor(env, authFor('ws_provider_test'), gateway);
+    const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    try {
+      for (const req of [
+        { method: 'GET' as const, url: '/ai/capture' },
+        { method: 'PUT' as const, url: '/ai/capture', payload: { enabled: true } },
+        { method: 'GET' as const, url: `/ai/requests/${id}/content` },
+      ]) {
+        const res = await other.inject({ ...req, headers });
+        expect(res.statusCode, `${req.method} ${req.url}`).toBe(404);
+        expect(res.body).not.toContain('hi');
+      }
+      expect(getCapture).not.toHaveBeenCalled();
+      expect(setCapture).not.toHaveBeenCalled();
+      expect(getContent).not.toHaveBeenCalled();
+    } finally {
+      await other.close();
+    }
+    const home = await platformRoutesFor(env, authFor('ws_default'), gateway);
+    try {
+      expect((await home.inject({ url: '/ai/capture', headers })).statusCode).toBe(200);
+      expect(getCapture).toHaveBeenCalledTimes(1);
+    } finally {
+      await home.close();
+    }
   });
 
   it('REQ-212, REQ-281, REQ-368, REQ-417, REQ-446, REQ-461, REQ-466: every platform route has its expected key scope', () => {
@@ -409,6 +653,7 @@ describe('route scopes', () => {
       'GET /stats': 'runs:read',
       'GET /stats/failures': 'runs:read',
       'GET /stats/ai-spend': 'runs:read',
+      'GET /stats/ai-spend/breakdown': 'runs:read',
       'GET /ai/budgets': 'runs:read',
       'PUT /ai/budgets': 'no_key',
       'DELETE /ai/budgets': 'no_key',
@@ -475,6 +720,10 @@ describe('route scopes', () => {
       'DELETE /workspace/members/:userId': 'no_key',
       'POST /workspace/invites': 'no_key',
       'GET /ai/requests': 'no_key',
+      'GET /ai/connections': 'no_key',
+      'POST /ai/connections': 'no_key',
+      'POST /ai/connections/:connectionId/test': 'no_key',
+      'PUT /ai/connections/:connectionId/enabled': 'no_key',
       'GET /ai/capture': 'no_key',
       'PUT /ai/capture': 'no_key',
       'GET /ai/requests/:requestId/content': 'no_key',
@@ -625,6 +874,10 @@ describe('route scopes', () => {
         'GET /audit-events/verify',
         'GET /audit-events/export',
         'GET /ai/requests',
+        'GET /ai/connections',
+        'POST /ai/connections',
+        'POST /ai/connections/:connectionId/test',
+        'PUT /ai/connections/:connectionId/enabled',
         'GET /ai/capture',
         'PUT /ai/capture',
         'GET /ai/requests/:requestId/content',

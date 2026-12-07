@@ -74,6 +74,36 @@ describe('budget reservation', () => {
     expect(await meter.settle(randomUUID(), 1n)).toBe(false);
   });
 
+  it('REQ-411: charges workspace provider usage in full and refuses later holds over budget', async () => {
+    const key = await db.seedKey(`pk_${randomUUID()}`, {
+      workspaceId: 'ws_provider',
+      monthlyBudgetMicros: 600n,
+    });
+    const [admission] = await admitMany(key, 1, 100n);
+    if (admission?.kind !== 'admitted') throw new Error('provider hold refused');
+    expect(await meter.settle(admission.reservationId, 700n, true)).toBe(true);
+    expect(await meter.settle(admission.reservationId, 700n, true)).toBe(false);
+    expect(await usage(db.pool, key.id)).toEqual({ spent: 700n, reserved: 0n });
+    expect((await admitMany(key, 1, 0n))[0]?.kind).toBe('budget_exhausted');
+  });
+
+  it('REQ-411: posts a known provider cost once even if the sweeper released its hold', async () => {
+    const key = await db.seedKey(`pk_${randomUUID()}`, { workspaceId: 'ws_provider' });
+    const [admission] = await admitMany(key, 1, 100n);
+    if (admission?.kind !== 'admitted') throw new Error('provider hold refused');
+    const id = admission.reservationId;
+    await db.pool.query(
+      "UPDATE prism.reservations SET expires_at = now() - interval '1 second' WHERE id = $1",
+      [id],
+    );
+    await meter.sweep(10);
+    expect(await meter.reservationStatus(id)).toBe('expired');
+    expect(await usage(db.pool, key.id)).toEqual({ spent: 0n, reserved: 0n });
+    expect(await meter.settle(id, 125n, true)).toBe(true);
+    expect(await meter.settle(id, 125n, true)).toBe(false);
+    expect(await usage(db.pool, key.id)).toEqual({ spent: 125n, reserved: 0n });
+  });
+
   it('REQ-529: a reservation reports where it ended up, so a lost settle reply can be told apart', async () => {
     const key = await db.seedKey(`pk_${randomUUID()}`);
     const [held, settled] = [randomUUID(), randomUUID()];

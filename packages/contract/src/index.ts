@@ -310,6 +310,7 @@ export {
 } from './ai-budgets.js';
 export {
   AiSpend,
+  AiSpendBreakdown,
   AiSpendQuery,
   FailureGroup,
   FailureStats,
@@ -464,6 +465,9 @@ export {
   INTEGRATION_SPEC_MAX_CHARS,
   PutIntegrationRequest,
   SkippedOperation,
+  integrationSourceUrl,
+  INTEGRATION_URL_MAX_CHARS,
+  IntegrationSpecUrl,
 } from './integrations.js';
 export {
   CompleteWaitpointRequest,

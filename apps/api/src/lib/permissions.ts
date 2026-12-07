@@ -23,6 +23,7 @@ export const ACTIONS = [
   'webhooks:manage',
   'audit:read',
   'ai:read',
+  'provider_connections:manage',
   'ai:manage',
   'data:manage',
   'settings:manage',
@@ -90,6 +91,7 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'audit:read': NO_KEY,
   // Call metadata spans every workflow's runs and costs; a person reads it in the console.
   'ai:read': NO_KEY,
+  'provider_connections:manage': NO_KEY,
   // Capture and call text hold every prompt the workspace sent; a leaked key must not turn it on
   // or read it (REQ-424).
   'ai:manage': NO_KEY,
@@ -124,6 +126,7 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'runs:read': 'viewer',
   'approvals:read': 'viewer',
   'ai:read': 'viewer',
+  'provider_connections:manage': 'admin',
   'approvals:decide': 'approver',
   'workflows:write': 'editor',
   'workflows:publish': 'editor',

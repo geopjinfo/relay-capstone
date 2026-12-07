@@ -29,7 +29,7 @@ export function integrationRoutes(controller: IntegrationController): RouteRegis
         schema: {
           tags: ['integrations'],
           description:
-            'Imports an OpenAPI 3.0 or 3.1 spec, JSON or YAML, as the next version of the integration. 201 when a version was stored; 200 when the spec is byte for byte the current version and nothing changed.',
+            'Imports an OpenAPI 3.0 or 3.1 spec, JSON or YAML, as the next version of the integration: sent inline as `spec`, or fetched once from an https `url` through the SSRF guard (no redirects, 5 MB, 15 s). 201 when a version was stored; 200 when the spec is byte for byte the current version and nothing changed.',
           params: IntegrationParams,
           body: PutIntegrationRequest,
           response: {
@@ -46,7 +46,7 @@ export function integrationRoutes(controller: IntegrationController): RouteRegis
       async (req, reply) =>
         sendResult(
           reply,
-          await controller.put(req.params.name, req.body.spec, req.log, auditSourceFor(req)),
+          await controller.put(req.params.name, req.body, req.log, auditSourceFor(req)),
         ),
     );
     app.get(

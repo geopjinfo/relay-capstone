@@ -22,6 +22,7 @@ import {
   type OtlpExport,
   resolveSecretFiles,
 } from '@relay/clients';
+import { secureGatewayAdminUrl, type GatewayAdminSettings } from './lib/gateway-admin-client.js';
 
 /** `10.0.0.5`, `10.0.0.0/8`, `::1` or `fd00::/8`. */
 function isAddressOrRange(entry: string): boolean {
@@ -164,6 +165,10 @@ export const API_ENV_SCHEMA = z
         'must not carry a user or password',
       )
       .optional(),
+    AI_GATEWAY_TRUSTED_LOCAL_ADMIN_ORIGIN: z
+      .url({ protocol: /^http$/ })
+      .refine((value) => URL.parse(value)?.origin === value, 'must be an exact HTTP origin')
+      .optional(),
     AI_GATEWAY_ADMIN_TOKEN: z.string().min(32).optional(),
     AI_GATEWAY_TIMEOUT_MS: int(100, 60_000).default(5_000),
     // The secrets store's KEK (REQ-223, D-310); required and used only with RELAY_SECRETS on.
@@ -282,11 +287,7 @@ export interface ApiConfig {
   readonly rateLimits: RateLimitPolicy | null;
   readonly settingsEnv: SettingsEnv;
   /** The gateway's admin API, set only when RELAY_AI_GATEWAY is on (REQ-419). The token is never logged. */
-  readonly aiGateway: {
-    readonly adminUrl: string;
-    readonly adminToken: string;
-    readonly timeoutMs: number;
-  } | null;
+  readonly aiGateway: GatewayAdminSettings | null;
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
   /** What System health reports about this process (REQ-433). Never a key, only where it came from. */
@@ -496,6 +497,37 @@ export function loadApiConfig(
       ? teamsIssues(parsed.data, profile.flags, flagOn(profile.flags, 'RELAY_SLACK_APPROVALS'))
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
+    !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
+      ? [{ path: 'RELAY_AI_GATEWAY', message: 'is required with RELAY_PROVIDER_CONNECTIONS=true' }]
+      : []),
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
+    !flagOn(profile.flags, 'RELAY_LOCAL_LOGIN') &&
+    !flagOn(profile.flags, 'RELAY_OIDC_LOGIN')
+      ? [
+          {
+            path: 'RELAY_PROVIDER_CONNECTIONS',
+            message: 'needs RELAY_LOCAL_LOGIN or RELAY_OIDC_LOGIN',
+          },
+        ]
+      : []),
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_GATEWAY') &&
+    parsed.data.AI_GATEWAY_ADMIN_URL !== undefined &&
+    !secureGatewayAdminUrl(
+      new URL(parsed.data.AI_GATEWAY_ADMIN_URL),
+      parsed.data.AI_GATEWAY_TRUSTED_LOCAL_ADMIN_ORIGIN,
+    )
+      ? [
+          {
+            path: 'AI_GATEWAY_ADMIN_URL',
+            message: 'needs HTTPS, loopback HTTP or the trusted local admin origin',
+          },
+        ]
+      : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_AI_GATEWAY')
       ? (['AI_GATEWAY_ADMIN_URL', 'AI_GATEWAY_ADMIN_TOKEN'] as const)
           .filter((name) => parsed.data[name] === undefined)
@@ -575,6 +607,9 @@ export function loadApiConfig(
             adminUrl: e.AI_GATEWAY_ADMIN_URL,
             adminToken: e.AI_GATEWAY_ADMIN_TOKEN,
             timeoutMs: e.AI_GATEWAY_TIMEOUT_MS,
+            ...(e.AI_GATEWAY_TRUSTED_LOCAL_ADMIN_ORIGIN === undefined
+              ? {}
+              : { trustedLocalOrigin: e.AI_GATEWAY_TRUSTED_LOCAL_ADMIN_ORIGIN }),
           }
         : null,
     teams:

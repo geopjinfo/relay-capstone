@@ -151,7 +151,8 @@ import { teamsActivityRoutes, type TeamsTokenVerifier } from './routes/teams-act
 import { createBotFrameworkVerifier } from './lib/bot-framework-token.js';
 import { integrationRoutes } from './routes/integration-routes.js';
 import { createIntegrationController } from './controllers/integration-controller.js';
-import { createIntegrationService } from './services/integration-service.js';
+import { createIntegrationService, type SpecFetcher } from './services/integration-service.js';
+import { createSpecFetcher } from './spec-fetcher.js';
 import {
   createSpecImporter,
   IMPORT_WORKER_LIMITS,
@@ -250,6 +251,7 @@ import { createFailureRouter, type FailureRouteOutcome } from './services/failur
 import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
+import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createAiRequestController } from './controllers/ai-request-controller.js';
 import { createAiRequestService } from './services/ai-request-service.js';
@@ -309,6 +311,8 @@ export interface Wiring {
   };
   /** How a PUT /integrations spec is imported (REQ-493); defaults to a worker thread per import. */
   readonly specImporter?: SpecImporter;
+  /** How PUT /integrations fetches a spec URL; defaults to the SSRF guard with no allowlist. */
+  readonly specFetcher?: SpecFetcher;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
@@ -884,6 +888,9 @@ export function wireApi(w: Wiring): WiredApi {
   const aiRoutes =
     flagOn(flags.flags, 'RELAY_AI_GATEWAY') && w.aiGateway !== undefined
       ? [
+          ...(flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS')
+            ? [providerConnectionRoutes(w.aiGateway)]
+            : []),
           aiRequestRoutes(
             createAiRequestController(
               createAiRequestService({ gateway: w.aiGateway, logger: w.logger }),
@@ -897,6 +904,7 @@ export function wireApi(w: Wiring): WiredApi {
                 logger: w.logger,
               }),
             ),
+            DEFAULT_SCOPE.workspaceId,
           ),
         ]
       : [];
@@ -948,6 +956,7 @@ export function wireApi(w: Wiring): WiredApi {
                 }),
                 hooks,
               ),
+              fetcher: w.specFetcher ?? createSpecFetcher(createSsrfGuardedAgent({ allow: [] })),
               importer:
                 w.specImporter ??
                 createSpecImporter(IMPORT_WORKER_LIMITS, (err) => {
