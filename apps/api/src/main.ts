@@ -1,6 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { closeRedis, createRedisRateLimitBuckets, openRedis } from '@relay/adapters-redis';
+import {
+  closeRedis,
+  createRedisEventBus,
+  createRedisRateLimitBuckets,
+  openRedis,
+  type RedisEventBus,
+} from '@relay/adapters-redis';
 import { OpenAiCompatibleProvider } from '@relay/clients';
 import {
   createDb,
@@ -9,11 +17,14 @@ import {
   createUnitOfWork,
   createWorkerPresenceRepository,
   pendingApprovalCount,
+  type RunEvent,
   weakDatabaseCredential,
 } from '@relay/db';
+import type { EventBus } from '@relay/platform';
 import { flagOn } from '@relay/contract';
 import { loadCatalogs } from '@relay/engine';
 import { buildApi } from './app.js';
+import { runEventCodec } from './adapters/run-event-codec.js';
 import { bindCompiler } from './services/compile-binding.js';
 import { apiKeyEnvFor } from './lib/api-key.js';
 import { catalogFilesFor } from './lib/catalog-files.js';
@@ -141,18 +152,25 @@ const purgePool =
         },
       });
 const purgeDb = purgePool === null ? null : createDb(purgePool, dbOptions);
-// REQ-587: rate limit buckets on Redis, with Postgres as the fallback while it doesn't answer.
-// Rate limits are its only user so far, so with them off nothing connects.
+// REQ-587: rate limit buckets and the run feed's fan-out on Redis, with Postgres as the fallback
+// while it doesn't answer. With neither feature on, nothing connects.
+const eventStreamOn = config.profile === 'production' && flagOn(config.flags, 'RELAY_EVENT_STREAM');
+const openRedisFor = (url: string, name: string) =>
+  openRedis({
+    url,
+    name,
+    onError: (err) => {
+      logger.warn({ err, client: name }, 'Redis connection error; Postgres serves meanwhile');
+    },
+  });
 const redis =
-  config.redis === null || config.rateLimits === null
+  config.redis === null || (config.rateLimits === null && !eventStreamOn)
     ? null
-    : openRedis({
-        url: config.redis.url,
-        name: 'relay-api',
-        onError: (err) => {
-          logger.warn({ err }, 'Redis connection error; rate limits count in Postgres meanwhile');
-        },
-      });
+    : openRedisFor(config.redis.url, 'relay-api');
+const redisFeed =
+  config.redis === null || !eventStreamOn ? null : openRedisFor(config.redis.url, 'relay-api-feed');
+// Set when the wiring builds the event stream, which happens only with RELAY_EVENT_STREAM on.
+const fanOut: { bus: RedisEventBus<RunEvent> | null } = { bus: null };
 const wired = wireApi({
   db,
   catalog,
@@ -169,7 +187,28 @@ const wired = wireApi({
   },
   loginThrottle: config.auth.loginThrottle,
   rateLimits: config.rateLimits,
-  ...(redis === null ? {} : { redisRateLimitBuckets: createRedisRateLimitBuckets(redis) }),
+  ...(redis === null || config.rateLimits === null
+    ? {}
+    : { redisRateLimitBuckets: createRedisRateLimitBuckets(redis) }),
+  ...(redis === null || redisFeed === null
+    ? {}
+    : {
+        fanOutEvents: (postgres: EventBus<RunEvent>) => {
+          fanOut.bus = createRedisEventBus({
+            source: postgres,
+            publisher: redis,
+            subscriber: redisFeed,
+            codec: runEventCodec,
+            instanceId: `${hostname()}:${String(process.pid)}:${randomUUID().slice(0, 8)}`,
+            pollMs: config.changeFeed.pollMs,
+            log: logger,
+            onFallback: () => {
+              metrics.adapterFallback('event_bus');
+            },
+          });
+          return fanOut.bus;
+        },
+      }),
   settingsEnv: config.settingsEnv,
   maxReadyJobs: config.maxReadyJobs,
   priorityOffsetMs: config.priorityOffsetMs,
@@ -293,9 +332,11 @@ const shutdown = createShutdown({
       await retentionJob?.stop();
       await purgePool?.end();
     },
-    () => {
+    // After the server, so no stream reads it; it hands its lease back before the clients go.
+    async () => {
+      await fanOut.bus?.stop();
       if (redis !== null) closeRedis(redis);
-      return Promise.resolve();
+      if (redisFeed !== null) closeRedis(redisFeed);
     },
     () => db.destroy(),
     () => metricsServer.close(),
@@ -315,6 +356,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 
 await app.listen({ host: config.http.host, port: config.http.port });
 changeFeed.start();
+fanOut.bus?.start();
 // Schedules (REQ-233): every replica polls, with no leader; SKIP LOCKED keeps them apart.
 if (wired.scheduler !== undefined) {
   // Rows for workflows published before 0023 or while the flag was off; stale rows go.

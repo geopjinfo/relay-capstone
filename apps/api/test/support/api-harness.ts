@@ -1,4 +1,4 @@
-import type { RateLimitBuckets } from '@relay/platform';
+import type { EventBus, RateLimitBuckets } from '@relay/platform';
 import { readFileSync } from 'node:fs';
 import type { ApprovalExpirySweeper } from '../../src/services/approval-expiry-service.js';
 import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
@@ -12,6 +12,7 @@ import {
   createUnitOfWork,
   loadSeeds,
   type Database,
+  type RunEvent,
 } from '@relay/db';
 import { loadCatalogs } from '@relay/engine';
 import { flagOn } from '@relay/contract';
@@ -110,6 +111,8 @@ export async function startApi(
     readonly purgeLogin?: boolean;
     /** Redis buckets for RELAY_ADAPTERS=redis (REQ-587), built by the test as main.ts would. */
     readonly redisRateLimitBuckets?: RateLimitBuckets;
+    /** Fans the run feed out over Redis (REQ-587a), as main.ts does with RELAY_ADAPTERS=redis. */
+    readonly fanOutEvents?: (postgres: EventBus<RunEvent>) => EventBus<RunEvent>;
   } = {},
 ): Promise<ApiHarness> {
   const tdb = opts.database ?? (await createTestDatabase());
@@ -160,6 +163,7 @@ export async function startApi(
     ...(opts.redisRateLimitBuckets === undefined
       ? {}
       : { redisRateLimitBuckets: opts.redisRateLimitBuckets }),
+    ...(opts.fanOutEvents === undefined ? {} : { fanOutEvents: opts.fanOutEvents }),
     settingsEnv: config.settingsEnv,
     maxReadyJobs: config.maxReadyJobs,
     priorityOffsetMs: config.priorityOffsetMs,

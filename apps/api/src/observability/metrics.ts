@@ -23,7 +23,7 @@ export interface ApiMetrics {
   /** One request refused by a rate limit (REQ-260), by bucket scope. */
   rateLimited(scope: RateScope): void;
   /** One call a Redis adapter handed to its Postgres fallback (REQ-587), by port. */
-  adapterFallback(port: 'rate_limit'): void;
+  adapterFallback(port: 'rate_limit' | 'event_bus'): void;
   /** One trigger refused by queue admission (REQ-261), by trigger type. */
   queueFull(triggerType: 'manual' | 'webhook' | 'recovery'): void;
   /**

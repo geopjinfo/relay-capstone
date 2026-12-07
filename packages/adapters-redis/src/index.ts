@@ -13,3 +13,10 @@ export {
   redisBucketKey,
   type RedisRateLimitOptions,
 } from './rate-limit-buckets.js';
+export {
+  createRedisEventBus,
+  DEFAULT_EVENT_KEY_PREFIX,
+  type EventCodec,
+  type RedisEventBus,
+  type RedisEventBusOptions,
+} from './event-bus.js';

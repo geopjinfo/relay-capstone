@@ -151,8 +151,8 @@ export const API_ENV_SCHEMA = z
       .optional(),
     AI_GATEWAY_ADMIN_TOKEN: z.string().min(32).optional(),
     AI_GATEWAY_TIMEOUT_MS: int(100, 60_000).default(5_000),
-    // Where rate limit buckets live (REQ-587, D-1450). Postgres is the default and graded's only
-    // choice; redis needs RELAY_REDIS_URL and still falls back to Postgres while Redis is down.
+    // Where rate limit buckets and the run feed's fan-out live (REQ-587, REQ-587a). Postgres is the
+    // default and graded's only choice; redis needs RELAY_REDIS_URL and falls back to Postgres.
     RELAY_ADAPTERS: z.enum(['postgres', 'redis']).default('postgres'),
     RELAY_REDIS_URL: z
       .url({ protocol: /^rediss?$/ })
