@@ -5,10 +5,14 @@ import {
   type ProviderAllowlist,
   type ProviderConnection,
   type ProviderConnectionInput,
+  type ProviderKeyInput,
+  type ProviderKeyList,
   type SecretCipher,
 } from '../provider-connection-dependencies.js';
 import type {
   ConnectionRepository,
+  KeyChange,
+  SealedKey,
   StoredConnection,
 } from '../repositories/connection-repository.js';
 import type { UpstreamCall, UpstreamResult } from './ports.js';
@@ -59,20 +63,68 @@ export function createProviderConnections({
 
   async function withCredential<T>(
     row: StoredConnection,
+    key: SealedKey,
     send: (apiKey: string) => Promise<T>,
   ): Promise<T> {
-    const dataKey = await cipher.unwrap(row.workspaceId, row);
+    const dataKey = await cipher.unwrap(row.workspaceId, key);
     let apiKey: string;
     try {
       apiKey = cipher.open(
         dataKey,
-        credentialRef(row.workspaceId, row.id, row.secretRef),
-        row.ciphertext,
+        credentialRef(row.workspaceId, row.id, key.secretRef),
+        key.ciphertext,
       );
     } finally {
       dataKey.fill(0);
     }
     return send(apiKey);
+  }
+
+  async function seal(workspaceId: string, connectionId: string, apiKey: string) {
+    const secretRef = newId();
+    const { dataKey, wrapped } = await cipher.newKey(workspaceId);
+    let ciphertext: Buffer;
+    try {
+      ciphertext = cipher.seal(
+        dataKey,
+        credentialRef(workspaceId, connectionId, secretRef),
+        apiKey,
+      );
+    } finally {
+      dataKey.fill(0);
+    }
+    return {
+      ...wrapped,
+      secretRef,
+      ciphertext,
+      keyLastFour: apiKey.slice(-4),
+      keyFingerprint: hashKey(apiKey),
+    };
+  }
+
+  /** The provider refused the key itself; any other failure says nothing about the key. */
+  const refusedKey = (result: UpstreamResult) =>
+    result.kind === 'failed' && (result.status === 401 || result.status === 403);
+
+  /**
+   * The current key, then once the previous key if the provider refused the current one during a
+   * rotation (REQ-412). Each refusal is recorded on the key that got it.
+   */
+  async function callWithKeys(row: StoredConnection, request: UpstreamCall) {
+    const first = await withCredential(row, row, (apiKey) =>
+      complete(row.baseUrl, apiKey, request),
+    );
+    if (!refusedKey(first)) return first;
+    await repo.recordKeyError(row.workspaceId, row.secretRef, 'auth_failed');
+    if (row.previous === null) return first;
+    const previous = row.previous;
+    const second = await withCredential(row, previous, (apiKey) =>
+      complete(row.baseUrl, apiKey, request),
+    );
+    if (refusedKey(second)) {
+      await repo.recordKeyError(row.workspaceId, previous.secretRef, 'auth_failed');
+    }
+    return second;
   }
 
   return {
@@ -81,24 +133,12 @@ export function createProviderConnections({
 
       const { apiKey, ...metadata } = input;
       const id = newId();
-      const secretRef = newId();
-      const { dataKey, wrapped } = await cipher.newKey(workspaceId);
-      let ciphertext: Buffer;
-      try {
-        ciphertext = cipher.seal(dataKey, credentialRef(workspaceId, id, secretRef), apiKey);
-      } finally {
-        dataKey.fill(0);
-      }
       const row = {
         ...metadata,
-        ...wrapped,
+        ...(await seal(workspaceId, id, apiKey)),
         workspaceId,
         id,
-        secretRef,
-        ciphertext,
         enabled: false,
-        keyLastFour: apiKey.slice(-4),
-        keyFingerprint: hashKey(apiKey),
       };
       return (await repo.insert(row)) ? summary(row) : null;
     },
@@ -112,8 +152,32 @@ export function createProviderConnections({
     async test(workspaceId: string, id: string) {
       const row = await repo.find(workspaceId, id);
       if (row === undefined) return undefined;
-      if (!allModelsAllowed(row)) return { ok: false };
-      return { ok: await withCredential(row, (apiKey) => probe(row.baseUrl, apiKey, row.models)) };
+      if (row.currentRevoked || !allModelsAllowed(row)) return { ok: false };
+      const ok = await withCredential(row, row, (apiKey) => probe(row.baseUrl, apiKey, row.models));
+      await repo.recordKeyError(workspaceId, row.secretRef, ok ? null : 'probe_failed');
+      return { ok };
+    },
+    async rotate(
+      workspaceId: string,
+      id: string,
+      input: ProviderKeyInput,
+    ): Promise<Exclude<KeyChange, 'ok'> | ProviderKeyList> {
+      const key = await seal(workspaceId, id, input.apiKey);
+      const change = await repo.rotate(workspaceId, id, key);
+      if (change !== 'ok') return change;
+      return { connectionId: id, keys: (await repo.keys(workspaceId, id)) ?? [] };
+    },
+    async revoke(
+      workspaceId: string,
+      id: string,
+      keyId: string,
+    ): Promise<ProviderKeyList | undefined> {
+      if ((await repo.revoke(workspaceId, id, keyId)) === 'not_found') return undefined;
+      return { connectionId: id, keys: (await repo.keys(workspaceId, id)) ?? [] };
+    },
+    async keys(workspaceId: string, id: string): Promise<ProviderKeyList | undefined> {
+      const keys = await repo.keys(workspaceId, id);
+      return keys === undefined ? undefined : { connectionId: id, keys };
     },
     async resolve(workspaceId: string, selector: string) {
       const slash = selector.indexOf('/');
@@ -125,7 +189,9 @@ export function createProviderConnections({
       if (!parsed.success) return undefined;
       const [id, model] = parsed.data;
       const row = await repo.find(workspaceId, id);
-      if (row?.enabled !== true || !row.models.includes(model)) return undefined;
+      if (row?.enabled !== true || row.currentRevoked || !row.models.includes(model)) {
+        return undefined;
+      }
       const prices = allowed(row)?.prices;
       const price =
         prices !== undefined && Object.hasOwn(prices, model) ? prices[model] : undefined;
@@ -141,8 +207,7 @@ export function createProviderConnections({
       };
       return {
         target,
-        call: (request: UpstreamCall) =>
-          withCredential(row, (apiKey) => complete(row.baseUrl, apiKey, request)),
+        call: (request: UpstreamCall) => callWithKeys(row, request),
       };
     },
   };

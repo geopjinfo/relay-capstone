@@ -2696,6 +2696,17 @@ Dependencies REQ-223, REQ-213 and REQ-205. Decision D-910 and [ADR-0006](../docs
 - Admins can test a saved connection and enable or disable it. A test uses the stored credential for a bounded probe through the outbound destination guard and returns only its result. The provider and base URL must match the operator's allowlist at registration and when used.
 - The gateway uses the authenticated virtual key's workspace to resolve a selected connection and model. Only enabled connections and explicitly allowed models receive completion calls. Existing add-on aliases continue to serve unscoped virtual keys.
 
+### REQ-412 Key rotation and revocation (v2 Must, G8, size S)
+
+Depends on REQ-411. Decision D-1520. Built in two parts: the gateway (part one), then the api proxy and its audit rows (part two).
+
+- A connection holds at most two active keys. Rotating adds a write-only key that becomes the connection's current key; the key it replaces stays active as the previous key until it is revoked. A third active key is refused (`rotation_in_progress`) until one is revoked. A connection keeps at most 50 keys, revoked ones included (`key_limit`).
+- Calls use the current key. If the provider refuses it (401 or 403) and a previous key is active, the same call is sent once more with the previous key, inside the same budget hold.
+- Revoking a key takes effect on the next call: every call reads the key state. Revoking the current key promotes the previous one when there is one; revoking the only active key leaves the connection with no usable key, so its calls fail until a new key is rotated in.
+- Each key shows its state (`current`, `previous` or `revoked`), its last four characters, its fingerprint, when it was added and revoked, and the last error with its time. A provider refusal on a call or a failed test records `auth_failed` or `probe_failed` on that key; a passing test clears it.
+- Rotating or revoking never changes the connection's id, so a `connectionId/model` selector, and any route version built on it, stays the same.
+- Part two: the api proxies `POST /ai/connections/{connectionId}/keys` and `POST /ai/connections/{connectionId}/keys/{keyId}/revoke` behind `provider_connections:manage`, and each writes one `audit_events` row, `ai_connection_key_rotated` or `ai_connection_key_revoked`, naming the connection and key but never the key itself (REQ-424).
+
 ### REQ-419 Request log (v2 Must, G8, size S)
 
 Decisions D-810 onward. Built in parts (D-810): the step link, the gateway's searchable log, prompt capture, then the api route and console page. Each part's criteria are below; the REQ is done when all four have landed.
