@@ -73,19 +73,61 @@ export type ProviderKeyList = z.infer<typeof ProviderKeyList>;
 const ModelPrice = z.strictObject({
   inputPerMillion: z.int().positive().max(1_000_000_000),
   outputPerMillion: z.int().positive().max(1_000_000_000),
+  // What the model can do, as the operator vouches for it (REQ-414); unset means no.
+  structuredOutput: z.boolean().optional(),
+  contextTokens: z.int().positive().max(100_000_000).optional(),
 });
+
+// OpenRouter's provider routing object, sent as `provider` on every call (REQ-288, REQ-414).
+const OpenRouterRouting = z.strictObject({
+  only: z.array(z.string().min(1).max(100)).min(1).max(20),
+  order: z.array(z.string().min(1).max(100)).min(1).max(20).optional(),
+  ignore: z.array(z.string().min(1).max(100)).max(20).optional(),
+  allow_fallbacks: z.literal(false),
+  require_parameters: z.boolean().optional(),
+  data_collection: z.literal('deny'),
+  zdr: z.boolean().optional(),
+});
+
+const isOpenRouter = (baseUrl: string) => URL.parse(baseUrl)?.hostname === 'openrouter.ai';
 
 export const ProviderAllowlist = z
   .array(
-    z.strictObject({
-      provider: Provider,
-      baseUrl: BaseUrl,
-      // OpenAI-compatible unless the operator says the base URL speaks the Messages API (REQ-413).
-      api: z.enum(['openai', 'anthropic']).optional(),
-      prices: z.record(Model, ModelPrice).refine((prices) => Object.keys(prices).length > 0),
-    }),
+    z
+      .strictObject({
+        provider: Provider,
+        baseUrl: BaseUrl,
+        // OpenAI-compatible unless the operator says the base URL speaks the Messages API (REQ-413).
+        api: z.enum(['openai', 'anthropic']).optional(),
+        prices: z.record(Model, ModelPrice).refine((prices) => Object.keys(prices).length > 0),
+        routing: OpenRouterRouting.optional(),
+      })
+      // OpenRouter keeps the provider pin (only, no fallbacks, no data collection) on every
+      // call, and no other base URL may carry one, since only OpenRouter reads it.
+      .refine((entry) => isOpenRouter(entry.baseUrl) === (entry.routing !== undefined), {
+        path: ['routing'],
+        error: 'routing is required for openrouter.ai and allowed nowhere else',
+      })
+      .refine((entry) => entry.routing === undefined || entry.api !== 'anthropic', {
+        path: ['api'],
+        error: 'routing needs the openai api',
+      }),
   )
   .min(1);
 export type ProviderAllowlist = z.infer<typeof ProviderAllowlist>;
+
+export const ProviderModel = z.strictObject({
+  model: Model,
+  structuredOutput: z.boolean(),
+  contextTokens: z.int().positive().nullable(),
+  inputPerMillion: z.int().positive(),
+  outputPerMillion: z.int().positive(),
+});
+export type ProviderModel = z.infer<typeof ProviderModel>;
+export const ProviderModelList = z.strictObject({
+  connectionId: z.uuid(),
+  models: z.array(ProviderModel).max(100),
+});
+export type ProviderModelList = z.infer<typeof ProviderModelList>;
 
 export const ProviderConnectionSelector = z.tuple([z.uuid(), Model]);

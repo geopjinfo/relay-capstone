@@ -2752,6 +2752,14 @@ Depends on REQ-411. Decision D-1522.
 - Both adapters answer in one shape: an OpenAI completion with the text as the message content (thinking blocks dropped), `finish_reason` normalised (`stop`, `length`, `content_filter`), and usage as prompt and completion tokens, cached prompt tokens counted as prompt tokens. A tool call or paused turn is an invalid completion.
 - Both adapters map provider errors to the same Prism failures: 429 rate limited, 408 timeout, 5xx (including 529 overloaded) unavailable, any other non-2xx rejected with its status (so a 401 or 403 still triggers the REQ-412 key fallback), a redirect or a body that isn't a completion unavailable, and a body that echoes the key unavailable.
 
+### REQ-414 Model catalog and capability check (v2 Must, G8, size M)
+
+Depends on REQ-413 and REQ-288. Decision D-1523. Built in two parts: the catalog and the OpenRouter pin (part one), then the gateway admitting `json_schema` requests on models that support them (part two). REQ-415 refuses a route step on a model without structured output, using this catalog.
+
+- Each allowlisted model may say whether it supports structured output (`structuredOutput`, default no) and its context size (`contextTokens`), next to its price.
+- `GET /admin/workspaces/{workspaceId}/connections/{connectionId}/models` on the gateway, and `GET /ai/connections/{connectionId}/models` on the api behind `provider_connections:manage` for a session only, list the connection's registered models that the allowlist still prices, each with `structuredOutput`, `contextTokens` (or null), and its input and output price; an unknown connection is a 404.
+- An allowlist entry on `openrouter.ai` must carry `routing` with the D9 pin: a non-empty `only`, `allow_fallbacks: false` and `data_collection: "deny"`, and no other base URL may carry `routing`; anything else stops the gateway at startup. The pin is sent as `provider` on every call through such a connection, replacing any `provider` the caller sent.
+
 ### REQ-419 Request log (v2 Must, G8, size S)
 
 Decisions D-810 onward. Built in parts (D-810): the step link, the gateway's searchable log, prompt capture, then the api route and console page. Each part's criteria are below; the REQ is done when all four have landed.

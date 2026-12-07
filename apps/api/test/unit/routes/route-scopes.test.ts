@@ -594,6 +594,71 @@ describe('route scopes', () => {
     }
   });
 
+  it("REQ-414: a connection's model catalog needs an admin session, uses its workspace, and passes only a valid list", async () => {
+    const workspaceId = 'ws_model_catalog';
+    const connectionId = randomUUID();
+    const catalog = {
+      connectionId,
+      models: [
+        {
+          model: 'vendor/chat',
+          structuredOutput: true,
+          contextTokens: 128_000,
+          inputPerMillion: 100,
+          outputPerMillion: 200,
+        },
+      ],
+    };
+    const connection = vi
+      .fn<GatewayAdmin['connection']>()
+      .mockResolvedValueOnce({ kind: 'ok', body: catalog })
+      .mockResolvedValueOnce({ kind: 'not_found' })
+      .mockResolvedValueOnce({ kind: 'ok', body: { ...catalog, models: [{ model: 'x' }] } });
+    const api = await platformRoutesFor(
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_AI_GATEWAY: 'true',
+        RELAY_PROVIDER_CONNECTIONS: 'true',
+        AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+        AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+      },
+      {
+        sessions: {
+          find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+          touch: () => undefined,
+        },
+        access: {
+          workspaceId,
+          accessOf: () =>
+            Promise.resolve({ role: 'admin' as const, grants: new Map(), caps: new Map() }),
+          workflowOf: () => Promise.resolve(null),
+        },
+      },
+      { connection, listRequests: vi.fn(), ...captureStubs() },
+    );
+    const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    const url = `/ai/connections/${connectionId}/models`;
+    try {
+      expect((await api.inject({ url })).statusCode).toBe(401);
+      const listed = await api.inject({ url, headers });
+      expect(listed.statusCode, listed.body).toBe(200);
+      expect(listed.json()).toEqual(catalog);
+      expect(listed.headers['cache-control']).toBe('no-store');
+      expect(connection).toHaveBeenLastCalledWith(workspaceId, {
+        operation: 'models',
+        id: connectionId,
+      });
+      expect((await api.inject({ url, headers })).statusCode).toBe(404);
+      expect((await api.inject({ url, headers })).statusCode).toBe(500);
+      expect((await api.inject({ url: '/ai/connections/nope/models', headers })).statusCode).toBe(
+        400,
+      );
+    } finally {
+      await api.close();
+    }
+  });
+
   it('REQ-411, REQ-424: prompt capture and call text stay with the default workspace once logs are per workspace', async () => {
     const env = {
       RELAY_PROFILE: 'production',
@@ -791,6 +856,7 @@ describe('route scopes', () => {
       'POST /ai/connections': 'no_key',
       'POST /ai/connections/:connectionId/test': 'no_key',
       'PUT /ai/connections/:connectionId/enabled': 'no_key',
+      'GET /ai/connections/:connectionId/models': 'no_key',
       'GET /ai/connections/:connectionId/keys': 'no_key',
       'POST /ai/connections/:connectionId/keys': 'no_key',
       'POST /ai/connections/:connectionId/keys/:keyId/revoke': 'no_key',
@@ -948,6 +1014,7 @@ describe('route scopes', () => {
         'POST /ai/connections',
         'POST /ai/connections/:connectionId/test',
         'PUT /ai/connections/:connectionId/enabled',
+        'GET /ai/connections/:connectionId/models',
         'GET /ai/connections/:connectionId/keys',
         'POST /ai/connections/:connectionId/keys',
         'POST /ai/connections/:connectionId/keys/:keyId/revoke',

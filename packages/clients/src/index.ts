@@ -88,5 +88,7 @@ export {
   ProviderKey,
   ProviderKeyInput,
   ProviderKeyList,
+  ProviderModel,
+  ProviderModelList,
   ProviderKeyParams,
 } from './provider-connections.js';

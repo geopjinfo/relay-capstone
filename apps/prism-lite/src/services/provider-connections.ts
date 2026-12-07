@@ -7,6 +7,7 @@ import {
   type ProviderConnectionInput,
   type ProviderKeyInput,
   type ProviderKeyList,
+  type ProviderModelList,
   type SecretCipher,
 } from '../provider-connection-dependencies.js';
 import type {
@@ -138,7 +139,13 @@ export function createProviderConnections({
    * rotation (REQ-412), within what is left of the attempt's time so the hold still covers it.
    * Each refusal is recorded on the key that got it, after the calls.
    */
-  async function callWithKeys(row: StoredConnection, request: UpstreamCall) {
+  async function callWithKeys(row: StoredConnection, original: UpstreamCall) {
+    const routing = allowed(row)?.routing;
+    // The operator's provider pin rides on every OpenRouter call, whatever the caller sent.
+    const request =
+      routing === undefined
+        ? original
+        : { ...original, body: { ...original.body, provider: routing } };
     const started = now();
     const first = await withCredential(row, row, (apiKey) =>
       complete(row.baseUrl, apiKey, request, apiOf(row)),
@@ -208,6 +215,27 @@ export function createProviderConnections({
     ): Promise<ProviderKeyList | undefined> {
       if ((await repo.revoke(workspaceId, id, keyId)) === 'not_found') return undefined;
       return { connectionId: id, keys: (await repo.keys(workspaceId, id)) ?? [] };
+    },
+    /** The connection's models with what the allowlist says they can do and cost (REQ-414). */
+    async models(workspaceId: string, id: string): Promise<ProviderModelList | undefined> {
+      const row = await repo.find(workspaceId, id);
+      if (row === undefined) return undefined;
+      const prices = allowed(row)?.prices ?? {};
+      const models = row.models.flatMap((model) => {
+        if (!Object.hasOwn(prices, model)) return [];
+        const p = prices[model];
+        if (p === undefined) return [];
+        return [
+          {
+            model,
+            structuredOutput: p.structuredOutput ?? false,
+            contextTokens: p.contextTokens ?? null,
+            inputPerMillion: p.inputPerMillion,
+            outputPerMillion: p.outputPerMillion,
+          },
+        ];
+      });
+      return { connectionId: id, models };
     },
     async keys(workspaceId: string, id: string): Promise<ProviderKeyList | undefined> {
       const keys = await repo.keys(workspaceId, id);
