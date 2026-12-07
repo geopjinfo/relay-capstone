@@ -1225,6 +1225,11 @@ Depends on REQ-237. Decision D-1140.
 - Schedules reads each published schedule's cron, time zone, overlap and catch-up policies, next and last fire and pause status. Authorized users can confirm pause and resume from the next occurrence. The published workflow defines the schedule.
 - Sign-in, the user menu and settings pages reflow at 320 CSS px in light and dark. Settings support keyboard navigation, with focus starting on Cancel in destructive confirmations and returning to the triggering control on cancellation.
 
+### REQ-255 Workflow editor is the no-code builder (v2 Must, G4b)
+Decision D-1421. Met by the builder REQs under ADR-0004 (REQ-310 to REQ-332).
+- A signed-in session edits a workflow in the builder at `#/workflows/{id}/builder` (REQ-315), which the workflow page links to as "Open in builder". The builder draws the definition on the canvas, edits it through the Steps list and form panel, checks it and publishes it through the update path.
+- The workflow page shows the definition read-only and offers no textarea for it. A JSON textarea for the definition exists only as the hidden per-user Developer view, REQ-324 (v2 Should), which is not built.
+
 ### REQ-256 WCAG 2.2 AA and responsive checks (v2 Must, G4b, size M)
 - Playwright and axe-core report zero WCAG 2.2 A and AA violations, including colour contrast, on every console route in Chromium in light and dark at desktop width and at 320 CSS px.
 - Every route reflows at 320 CSS px in both themes without page-level horizontal scrolling or clipped controls. Content that needs two dimensions, such as data tables and graphs, stays within its own viewport. Horizontally scrolling tables have named, keyboard-focusable scroll regions.
