@@ -91,13 +91,14 @@ describe('GET /integrations/{name}/diff (production profile, RELAY_OPENAPI_IMPOR
       to_version: 2,
       breaking: true,
       added: [],
-      removed: [{ id: 'refund', name: 'refund', method: 'post', path: '/refunds' }],
+      removed: [{ id: 'refund', name: 'refund', method: 'post', path: '/refunds', tags: [] }],
       changed: [
         {
           id: 'getOrder',
           name: 'Get an order',
           method: 'get',
           path: '/orders/{id}',
+          tags: [],
           breaking: true,
           truncated: false,
           changes: [

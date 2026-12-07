@@ -349,7 +349,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     graded: 'forced_off',
     // Off by default: it needs a Bot Framework app registration and the console's public URL.
     defaults: { graded: false, production: false },
-    readBy: ['api'],
+    readBy: ['api', 'worker'],
     reportInGraded: false,
   },
   {
@@ -374,6 +374,32 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     name: 'RELAY_AI_BUDGETS',
     description:
       "AI budgets: monthly spend limits per workspace and per workflow and a per-run cap, kept nested, set at /ai/budgets with this month's spend from the cost ledger; workers hold each AI step's most expensive outcome against them and fail it ai_budget_exceeded when it doesn't fit; needs RELAY_COST_LEDGER (REQ-417)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_TEMPLATES',
+    description: 'Workflow templates (REQ-340)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_AGENT_NODE',
+    description:
+      "The extension catalog's agent node may be published: a bounded loop where every model turn and tool call is its own step, and tools that write wait for an approval per call; needs RELAY_EXT_CATALOG (REQ-286)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_RETRY_POLICIES',
+    description:
+      'Node retry policies: versioned attempts, backoff and retryable codes per node, kept outside the definition and pinned per run; the api needs every live worker to read them (REQ-584)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api', 'worker'],
@@ -424,6 +450,9 @@ export const FLAG_NAMES = [
   'RELAY_OPENAPI_IMPORT',
   'RELAY_COST_LEDGER',
   'RELAY_AI_BUDGETS',
+  'RELAY_TEMPLATES',
+  'RELAY_AGENT_NODE',
+  'RELAY_RETRY_POLICIES',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

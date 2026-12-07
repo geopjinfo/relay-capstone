@@ -67,6 +67,11 @@ const V2_LINES: Readonly<Record<string, readonly string[]>> = {
   api: [
     '      # The images set NODE_ENV=production, which needs an explicit profile (REQ-201, D-271).',
     '      RELAY_PROFILE: ${RELAY_PROFILE:-graded}',
+    // Postgres unless set, and graded refuses redis (REQ-587).
+    '      # REQ-587: `RELAY_ADAPTERS=redis` with `--profile scale` (production only). The api falls',
+    "      # back to Postgres while Valkey is down, so it doesn't wait for it.",
+    '      RELAY_ADAPTERS: ${RELAY_ADAPTERS:-postgres}',
+    '      RELAY_REDIS_URL: redis://valkey:6379',
   ],
   worker: ['      RELAY_PROFILE: ${RELAY_PROFILE:-graded}'],
 };

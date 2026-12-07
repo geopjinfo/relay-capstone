@@ -12,6 +12,8 @@ export interface DiffOperation {
   readonly path: string;
   readonly params_schema: unknown;
   readonly output_schema: unknown;
+  /** Its security alternatives; leave out on either side when one version's are unknown. */
+  readonly security?: unknown;
 }
 
 /** The defs each side's schemas refer to as `#/$defs/<name>`. */
@@ -22,6 +24,7 @@ export interface DiffDefs {
 
 export const CHANGE_KINDS = [
   'endpoint_changed',
+  'auth_changed',
   'type_changed',
   'values_changed',
   'property_added',
@@ -782,6 +785,20 @@ export function createOperationDiffer(
           breaking: true,
           message: () =>
             `${before.method.toUpperCase()} ${before.path} is now ${after.method.toUpperCase()} ${after.path}`,
+        });
+      if (
+        before.security !== undefined &&
+        after.security !== undefined &&
+        JSON.stringify(before.security) !== JSON.stringify(after.security)
+      )
+        found.push({
+          where: 'endpoint',
+          def: null,
+          pointer: '',
+          kind: 'auth_changed',
+          // A connection set up for the old schemes may not carry the new ones.
+          breaking: true,
+          message: () => 'the authentication it accepts changed',
         });
       try {
         for (const dir of ['params', 'output'] as const) {

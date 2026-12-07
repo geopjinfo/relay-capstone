@@ -178,6 +178,26 @@ export type {
   TokenUsage,
 } from './types.js';
 export { aiExecutor, aiMessages, PROMPT_VERSION, type AiExecutorDeps } from './executors/ai.js';
+export {
+  AGENT_PROMPT_VERSION,
+  AGENT_TOOL_STEP,
+  agentExecutor,
+  agentLoopState,
+  agentMessages,
+  agentToolExecutor,
+  agentTurnSchema,
+  type AgentExchange,
+  type AgentTurn,
+  type StepHistoryEntry,
+} from './executors/agent.js';
+export {
+  AGENT_DEFAULT_TURNS,
+  AGENT_MAX_TOOLS,
+  AGENT_MAX_TURNS,
+  readAgentParams,
+  type AgentParams,
+  type AgentTool,
+} from './executors/agent-params.js';
 export { codeExecutor, randomSeedFor, type CodeExecutorDeps } from './executors/code.js';
 export {
   checkMatchInputParams,
@@ -251,7 +271,12 @@ export {
   classifyHttpStatus,
   decideRetry,
   equalJitterMs,
+  NODE_RETRY_BOUNDS,
+  nodeRetryPolicy,
+  nodeRetryPolicyProblems,
+  RETRYABLE_STEP_CODES,
   retryPolicy,
+  type NodeRetryPolicyInput,
   type RetryDecision,
   type RetryPolicy,
 } from './retry/retry-policy.js';

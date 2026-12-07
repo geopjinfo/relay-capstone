@@ -38,6 +38,7 @@ function op(
   output: unknown,
   defNames: string[],
   path = `/${id}`,
+  security: string[][] = [],
 ): NewIntegrationOperation {
   return {
     id,
@@ -50,6 +51,8 @@ function op(
     paramsCheck: {},
     outputCheck: {},
     defNames,
+    tags: [],
+    security,
   };
 }
 
@@ -72,6 +75,7 @@ function store(
       sourceUrl: null,
       skipped: [],
       warnings: [],
+      authSchemes: [],
       defs: new Map(Object.entries(defs)),
       operations,
     });
@@ -80,7 +84,7 @@ function store(
 }
 
 describe('IntegrationRepository.diffSides', () => {
-  it('REQ-495: loads schemas only for operations whose schemas, endpoint or reached defs changed', async () => {
+  it('REQ-495: loads schemas only for operations whose schemas, endpoint, security or reached defs changed', async () => {
     const Pet = { type: 'object', properties: { name: { type: 'string' } } };
     const Tag = { type: 'string' };
     await store('Shop', 'a', { Pet, Tag }, [
@@ -90,6 +94,7 @@ describe('IntegrationRepository.diffSides', () => {
       op('ownSchema', { type: 'string' }, []),
       op('untouchedDef', ref('Tag'), ['Tag']),
       op('gone', { type: 'string' }, []),
+      op('authMoved', { type: 'string' }, [], '/authMoved', [['key']]),
     ]);
     // Key order differs in the stored schema of `same`; jsonb compares by value.
     await store('Shop', 'b', { Pet: { ...Pet, required: ['name'] }, Tag }, [
@@ -99,6 +104,7 @@ describe('IntegrationRepository.diffSides', () => {
       op('ownSchema', { type: 'integer' }, []),
       op('untouchedDef', ref('Tag'), ['Tag']),
       op('fresh', { type: 'string' }, []),
+      op('authMoved', { type: 'string' }, [], '/authMoved', [['oauth']]),
     ]);
 
     const sides = await read((r) => r.diffSides('Shop', 1, 2));
@@ -112,10 +118,13 @@ describe('IntegrationRepository.diffSides', () => {
       'ownSchema',
       'untouchedDef',
       'gone',
+      'authMoved',
     ]);
     expect(sides.after.operations.map((o) => o.id)).toContain('fresh');
-    expect(loaded(sides.before)).toEqual(['viaDef', 'moved', 'ownSchema']);
-    expect(loaded(sides.after)).toEqual(['viaDef', 'moved', 'ownSchema']);
+    expect(loaded(sides.before)).toEqual(['viaDef', 'moved', 'ownSchema', 'authMoved']);
+    expect(loaded(sides.after)).toEqual(['viaDef', 'moved', 'ownSchema', 'authMoved']);
+    expect(sides.after.authKnown).toBe(true);
+    expect(sides.after.operations.find((o) => o.id === 'authMoved')?.security).toEqual([['oauth']]);
     // Only the defs the loaded operations reach come back.
     expect([...sides.after.defs.keys()]).toEqual(['Pet']);
     expect(sides.after.defs.get('Pet')).toEqual({ ...Pet, required: ['name'] });

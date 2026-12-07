@@ -117,6 +117,23 @@ describe('AI attempts', () => {
     expect(document.querySelector('script')).toBeNull();
   });
 
+  it('REQ-551: a replayed answer says when and on which model it was recorded; a live one says nothing', async () => {
+    const replayed = call(1, {
+      model_returned: 'openai/gpt-6-luna',
+      meta: { 'x-relay-recorded': 'Recorded on openai/gpt-6-luna, 2026-12-01' },
+    });
+    await openClassify(runWith([replayed]));
+    expect(fact('Answer', screen.getByRole('region', { name: 'Call 1' }))).toBe(
+      'Recorded on openai/gpt-6-luna, 2026-12-01 (a replay, no model was called)',
+    );
+  });
+
+  it('REQ-551: a live answer has no recorded line', async () => {
+    await openClassify(runWith([call(1)]));
+    const first = screen.getByRole('region', { name: 'Call 1' });
+    expect(within(first).queryByText('Answer', { selector: 'dt' })).toBeNull();
+  });
+
   it('REQ-084: the run page with model calls open has no axe violations', async () => {
     await openClassify(runWith([bad, call(2)]));
     expect(await axeViolations(document.body)).toEqual([]);

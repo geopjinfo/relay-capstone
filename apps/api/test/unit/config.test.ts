@@ -476,6 +476,130 @@ describe('api config', () => {
     ).not.toContain('sekret-value');
   });
 
+  it('REQ-472: a provider preset supplies the issuer and checks what it needs', () => {
+    const SSO = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      NODE_ENV: 'production',
+      RELAY_PROFILE: 'production',
+      RELAY_OIDC_LOGIN: 'true',
+      RELAY_OIDC_CLIENT_ID: 'relay',
+      RELAY_OIDC_CLIENT_SECRET: 'not-a-real-secret',
+      RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+    };
+    const issuerOf = (env: Record<string, string>) =>
+      loadApiConfig({ ...SSO, ...env }).oidc?.issuer.href;
+    expect(issuerOf({ RELAY_OIDC_PRESET: 'google' })).toBe('https://accounts.google.com/');
+    const TENANT = '72F988BF-86F1-41AF-91AB-2D7CD011DB47';
+    expect(issuerOf({ RELAY_OIDC_PRESET: 'entra', RELAY_OIDC_TENANT: TENANT })).toBe(
+      'https://login.microsoftonline.com/72f988bf-86f1-41af-91ab-2d7cd011db47/v2.0',
+    );
+    expect(
+      issuerOf({
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_ISSUER: 'https://ACCOUNTS.google.com/',
+      }),
+    ).toBe('https://accounts.google.com/');
+    expect(issuerOf({ RELAY_OIDC_PRESET: 'okta', RELAY_OIDC_DOMAIN: 'acme.okta.com' })).toBe(
+      'https://acme.okta.com/',
+    );
+    expect(
+      issuerOf({
+        RELAY_OIDC_PRESET: 'okta',
+        RELAY_OIDC_DOMAIN: 'acme.okta.com',
+        RELAY_OIDC_ISSUER: 'https://acme.okta.com/oauth2/default',
+      }),
+    ).toBe('https://acme.okta.com/oauth2/default');
+    const refused = (env: Record<string, string>) => errorFor({ ...SSO, ...env }).variables;
+    for (const tenant of [
+      'common',
+      'organizations',
+      'consumers',
+      'contoso.onmicrosoft.com',
+      '9188040d-6c67-4c5b-b112-36a304b66dad',
+      'not a tenant',
+    ])
+      expect(refused({ RELAY_OIDC_PRESET: 'entra', RELAY_OIDC_TENANT: tenant }), tenant).toEqual([
+        'RELAY_OIDC_TENANT',
+      ]);
+    expect(refused({ RELAY_OIDC_PRESET: 'okta' })).toEqual(['RELAY_OIDC_DOMAIN']);
+    for (const issuer of [
+      'https://evil.example/oauth2/default',
+      'https://acme.okta.com.evil.example/oauth2/default',
+      'https://acme.okta.com@evil.example/oauth2/default',
+      'https://acme.okta.com/oauth2/../../evil',
+      'https://acme.okta.com/oauth2/a/b',
+      'https://acme.okta.com/other',
+    ])
+      expect(
+        refused({
+          RELAY_OIDC_PRESET: 'okta',
+          RELAY_OIDC_DOMAIN: 'acme.okta.com',
+          RELAY_OIDC_ISSUER: issuer,
+        }),
+        issuer,
+      ).toEqual(['RELAY_OIDC_ISSUER']);
+    expect(
+      refused({ RELAY_OIDC_PRESET: 'google', RELAY_OIDC_ISSUER: 'https://idp.example.com' }),
+    ).toEqual(['RELAY_OIDC_ISSUER']);
+    // No preset still needs the issuer, as before.
+    expect(refused({})).toEqual(['RELAY_OIDC_ISSUER']);
+  });
+
+  it('REQ-472: the Workspace domain needs Google, and group roles parse, never to owner', () => {
+    const SSO = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      NODE_ENV: 'production',
+      RELAY_PROFILE: 'production',
+      RELAY_OIDC_LOGIN: 'true',
+      RELAY_OIDC_ISSUER: 'https://idp.example.com',
+      RELAY_OIDC_CLIENT_ID: 'relay',
+      RELAY_OIDC_CLIENT_SECRET: 'not-a-real-secret',
+      RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+    };
+    expect(
+      loadApiConfig({
+        ...SSO,
+        RELAY_OIDC_ISSUER: 'https://accounts.google.com',
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_HOSTED_DOMAIN: 'Acme.example',
+      }).oidc?.hostedDomain,
+    ).toBe('acme.example');
+    expect(errorFor({ ...SSO, RELAY_OIDC_HOSTED_DOMAIN: 'acme.example' }).variables).toEqual([
+      'RELAY_OIDC_HOSTED_DOMAIN',
+    ]);
+    expect(
+      errorFor({
+        ...SSO,
+        RELAY_OIDC_ISSUER: 'https://accounts.google.com',
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_HOSTED_DOMAIN: 'not a domain',
+      }).variables,
+    ).toEqual(['RELAY_OIDC_HOSTED_DOMAIN']);
+    const mapped = loadApiConfig({
+      ...SSO,
+      RELAY_OIDC_GROUP_ROLES: '{"ops":"admin","finance":"approver"}',
+    }).oidc;
+    expect([...(mapped?.groupRoles ?? [])]).toEqual([
+      ['ops', 'admin'],
+      ['finance', 'approver'],
+    ]);
+    expect(mapped?.groupsClaim).toBe('groups');
+    for (const bad of ['{"ops":"owner"}', '{}', '[]', 'nope', '{"":"viewer"}'])
+      expect(errorFor({ ...SSO, RELAY_OIDC_GROUP_ROLES: bad }).variables, bad).toEqual([
+        'RELAY_OIDC_GROUP_ROLES',
+      ]);
+    expect(
+      errorFor({
+        ...SSO,
+        RELAY_OIDC_ISSUER: 'https://accounts.google.com',
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_GROUP_ROLES: '{"ops":"admin"}',
+      }).variables,
+    ).toEqual(['RELAY_OIDC_GROUP_ROLES']);
+  });
+
   it('REQ-276: SSO requires MFA in the ID token unless the operator vouches for the provider, and max_age defaults to the session lifetime', () => {
     const OIDC = {
       ...BASE,
@@ -538,6 +662,49 @@ describe('api config', () => {
       errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_TRUSTED_PROXIES: '127.0.0.1' }).variables,
     ).toEqual(['RELAY_TRUSTED_PROXIES']);
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).http.trustedProxies).toEqual([]);
+  });
+
+  it('REQ-587: redis adapters need a redis URL, read it from a file, and are refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(PROD).redis).toBeNull();
+    expect(
+      loadApiConfig({ ...PROD, RELAY_REDIS_URL: 'redis://valkey:6379' }).redis,
+      'a URL alone keeps Postgres',
+    ).toBeNull();
+    expect(
+      loadApiConfig({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'rediss://cache:6380' })
+        .redis,
+    ).toEqual({ url: 'rediss://cache:6380' });
+    expect(
+      loadApiConfig(
+        { ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL_FILE: '/run/secrets/redis' },
+        (p) => (p === '/run/secrets/redis' ? 'redis://:pw@valkey:6379\n' : ''),
+      ).redis,
+    ).toEqual({ url: 'redis://:pw@valkey:6379' });
+    expect(errorFor({ ...PROD, RELAY_ADAPTERS: 'redis' }).variables).toEqual(['RELAY_REDIS_URL']);
+    expect(
+      errorFor({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'http://valkey:6379' })
+        .variables,
+    ).toEqual(['RELAY_REDIS_URL']);
+    expect(
+      loadApiConfig({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'redis://valkey:6379/2' })
+        .redis,
+    ).toEqual({ url: 'redis://valkey:6379/2' });
+    expect(
+      errorFor({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'redis://valkey:6379/cache' })
+        .variables,
+    ).toEqual(['RELAY_REDIS_URL']);
+    expect(errorFor({ ...PROD, RELAY_ADAPTERS: 'memcached' }).variables).toEqual([
+      'RELAY_ADAPTERS',
+    ]);
+    expect(
+      errorFor({
+        ...BASE,
+        RELAY_DEMO_TOKEN: 'dev',
+        RELAY_ADAPTERS: 'redis',
+        RELAY_REDIS_URL: 'redis://valkey:6379',
+      }).variables,
+    ).toEqual(['RELAY_ADAPTERS']);
   });
 
   it('REQ-070: every schema key has a line in .env.example', () => {
@@ -873,7 +1040,7 @@ describe('api secrets from files (REQ-276)', () => {
     );
     expect(c.auth.relayDemoToken).toBe(STRONG);
     expect(c.oidc?.clientSecret).toBe('oidc-secret');
-    expect(c.compilerAi?.apiKey).toBe('ai-key');
+    expect(c.compilerAi?.mode === 'direct' && c.compilerAi.apiKey).toBe('ai-key');
     let err: unknown;
     try {
       loadApiConfig(

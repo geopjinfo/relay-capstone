@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  readTeamsActivity,
-  TeamsActivityBody,
-  teamsServiceUrl,
-} from '../../../src/lib/teams-activity.js';
+import { readTeamsActivity, TeamsActivityBody } from '../../../src/lib/teams-activity.js';
 
 const TENANT = '11111111-2222-3333-4444-555555555555';
 const BOT = '28:bot-app-id';
@@ -117,25 +113,6 @@ describe('Teams activities (REQ-462)', () => {
         TENANT,
       ),
     ).toEqual({ ok: false, reason: 'malformed' });
-  });
-
-  it('REQ-462: only https on the Bot Connector hosts makes a service URL, normalised to end in a slash', () => {
-    expect(teamsServiceUrl('https://smba.trafficmanager.net/amer')).toBe(
-      'https://smba.trafficmanager.net/amer/',
-    );
-    expect(teamsServiceUrl('https://SMBA.trafficmanager.net:443/amer/')).toBe(
-      'https://smba.trafficmanager.net/amer/',
-    );
-    for (const bad of [
-      'http://smba.trafficmanager.net/amer/',
-      'https://smba.trafficmanager.net.evil.com/',
-      'https://user:pw@smba.trafficmanager.net/',
-      'https://smba.trafficmanager.net:8443/',
-      'https://smba.trafficmanager.net/amer/?x=1',
-      'not a url',
-    ]) {
-      expect(teamsServiceUrl(bad), bad).toBeNull();
-    }
   });
 
   it('REQ-462: names lose control and bidi characters and are capped', () => {

@@ -27,3 +27,4 @@ export {
   type SchemaChange,
   type SpecDiff,
 } from './diff.js';
+export { AUTH_LIMITS, type AuthConnectionType, type AuthScheme } from './auth.js';

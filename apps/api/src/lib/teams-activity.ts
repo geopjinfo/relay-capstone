@@ -1,15 +1,5 @@
+import { teamsServiceUrl } from '@relay/contract';
 import { z } from 'zod';
-
-/**
- * The hosts the Bot Connector serves Teams from, in Microsoft's public and GCC clouds. A stored
- * service URL is where the bot later sends its own token (REQ-462 part two), so an activity that
- * names any other host is refused even with a valid token.
- */
-export const TEAMS_SERVICE_HOSTS: ReadonlySet<string> = new Set([
-  'smba.trafficmanager.net',
-  'smba.onyx.prod.teams.trafficmanager.net',
-  'smba.infra.gcc.teams.microsoft.com',
-]);
 
 const Id = z.string().min(1).max(512);
 const Account = z.looseObject({ id: Id, name: z.string().max(1_000).optional() });
@@ -63,23 +53,6 @@ export type TeamsEvent =
 
 /** Why an activity with a good token is still refused. */
 export type TeamsRefusal = 'not_teams' | 'other_tenant' | 'service_url' | 'malformed';
-
-/** `https://<allowed host>[:443]/<path>`, normalised to end in one slash; null otherwise. */
-export function teamsServiceUrl(raw: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== 'https:' || url.username !== '' || url.password !== '') return null;
-  if (url.port !== '' && url.port !== '443') return null;
-  if (url.search !== '' || url.hash !== '' || !TEAMS_SERVICE_HOSTS.has(url.hostname)) return null;
-  const path = url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`;
-  // The table's CHECK holds a path to 256 characters; a longer one is refused here, not as a 500.
-  if (path.length > 256) return null;
-  return `https://${url.hostname}${path}`;
-}
 
 /**
  * Whether the activity repeats its token's serviceUrl claim, up to a trailing slash. Hosts are

@@ -6,6 +6,7 @@ import {
   IntegrationList,
   IntegrationOperation,
   IntegrationOperationParams,
+  IntegrationOperationQuery,
   IntegrationParams,
   PutIntegrationRequest,
 } from '@relay/contract';
@@ -73,13 +74,17 @@ export function integrationRoutes(controller: IntegrationController): RouteRegis
         schema: {
           tags: ['integrations'],
           description:
-            "One operation of the integration's current version. A step checks values only with params_check and output_check, in the input_schema grammar; the full schemas and defs are for the builder and docs.",
+            "One operation of the integration's current version, or of `version` when given (a step pins one). A step checks values only with params_check and output_check, in the input_schema grammar; the full schemas and defs are for the builder and docs.",
           params: IntegrationOperationParams,
+          querystring: IntegrationOperationQuery,
           response: { 200: IntegrationOperation, ...reads },
         },
       },
       async (req, reply) =>
-        sendResult(reply, await controller.operation(req.params.name, req.params.operation_id)),
+        sendResult(
+          reply,
+          await controller.operation(req.params.name, req.params.operation_id, req.query.version),
+        ),
     );
     app.get(
       '/integrations/:name/diff',

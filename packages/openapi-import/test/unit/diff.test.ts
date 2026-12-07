@@ -792,4 +792,14 @@ describe('createOperationDiffer on hostile shapes', () => {
     );
     expect(d?.breaking).toBe(true);
   });
+
+  it('REQ-495: a change to the security an operation accepts is breaking, and only compared when both sides know it', async () => {
+    const differ = createOperationDiffer({ before: {}, after: {} });
+    const withAuth = (security: unknown) => ({ ...op('x', {}), security });
+    expect(await differ.diff(withAuth([['key']]), withAuth([['oauth']]))).toMatchObject({
+      breaking: true,
+      changes: [{ where: 'endpoint', kind: 'auth_changed', breaking: true }],
+    });
+    expect(await differ.diff(op('x', {}), withAuth([['oauth']]))).toBeNull();
+  });
 });

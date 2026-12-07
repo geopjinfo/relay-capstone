@@ -32,6 +32,7 @@ const MIGRATIONS = [
   '0014_request_workspaces',
   '0015_backfill_request_workspaces',
   '0016_index_request_workspaces',
+  '0017_provider_keys',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -117,6 +118,10 @@ describe('prism migrate', () => {
       await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0014_request_workspaces';
         ALTER TABLE prism.requests DROP COLUMN workspace_id;
+        ALTER TABLE prism.provider_credentials
+          DROP COLUMN connection_id, DROP COLUMN key_last_four, DROP COLUMN key_fingerprint,
+          DROP COLUMN created_at, DROP COLUMN revoked_at, DROP COLUMN last_error,
+          DROP COLUMN last_error_at;
       `);
       const keys = createKeyRepository(upgrade.pool);
       await keys.upsert({

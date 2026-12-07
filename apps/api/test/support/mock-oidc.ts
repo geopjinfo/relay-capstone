@@ -15,6 +15,10 @@ export interface MockAccount {
   readonly amr?: readonly unknown[] | null;
   /** Seconds since the person last signed in at the provider; absent is 0, null omits auth_time. */
   readonly authAgeSeconds?: number | null;
+  /** Extra claims a preset reads (REQ-472): Google's `hd`, a groups list. */
+  readonly hd?: string;
+  readonly groups?: readonly unknown[];
+  readonly roles?: readonly unknown[];
 }
 
 interface Grant {
