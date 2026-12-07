@@ -1,0 +1,34 @@
+# Site analytics on (REQ-403, D-1509): counted from Caddy's own access log, so nothing leaves
+# this server and the page still runs no script and sets no cookie.
+@cta path /hit/cta/*
+respond @cta 204
+
+# Only page loads and call-to-action pings are logged; every other request stays out.
+@untracked not path / /index.html /hit/cta/*
+log_skip @untracked
+# A browser that asks not to be tracked is not counted at all.
+@dnt header DNT 1
+log_skip @dnt
+@gpc header Sec-GPC 1
+log_skip @gpc
+
+# The log keeps the time, method, path and status: no address, header, agent, referrer or query
+# string, which could carry a campaign tag or an identifier.
+log {
+	output stdout
+	format filter {
+		wrap json
+		request>uri regexp \?.*$ ""
+		request>remote_ip delete
+		request>remote_port delete
+		request>client_ip delete
+		request>headers delete
+		request>tls delete
+		request>host delete
+		request>proto delete
+		resp_headers delete
+		user_id delete
+		size delete
+		bytes_read delete
+	}
+}

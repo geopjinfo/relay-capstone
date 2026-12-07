@@ -1,0 +1,106 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { tally } from '../../analytics/tally.js';
+
+// The real Caddy from the site image (REQ-403): what the analytics log keeps and what it skips.
+const siteDir = fileURLToPath(new URL('../..', import.meta.url));
+const read = (path: string): string => readFileSync(join(siteDir, path), 'utf8');
+const CADDY_IMAGE = /ARG CADDY_IMAGE=(\S+)/.exec(read('Dockerfile'))?.[1] ?? 'missing';
+
+async function caddy(analytics: 'on' | 'off'): Promise<StartedTestContainer> {
+  return (
+    new GenericContainer(CADDY_IMAGE)
+      .withEnvironment({ RELAY_SITE_ANALYTICS: analytics })
+      .withCopyContentToContainer([
+        { content: read('Caddyfile'), target: '/etc/caddy/Caddyfile' },
+        { content: read('analytics/on.caddy'), target: '/etc/caddy/analytics/on.caddy' },
+        { content: read('analytics/off.caddy'), target: '/etc/caddy/analytics/off.caddy' },
+        { content: '<!doctype html><title>t</title>', target: '/srv/index.html' },
+        { content: 'body{}', target: '/srv/assets/site.css' },
+      ])
+      .withExposedPorts(8080)
+      // A health probe on / would itself count as a page view.
+      .withWaitStrategy(Wait.forLogMessage(/serving initial configuration/))
+      .start()
+  );
+}
+
+const base = (c: StartedTestContainer): string =>
+  `http://${c.getHost()}:${String(c.getMappedPort(8080))}`;
+
+async function logs(c: StartedTestContainer): Promise<string[]> {
+  // Caddy writes the access log as it answers; give the last line a moment to arrive.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const stream = await c.logs();
+  const lines: string[] = [];
+  await new Promise<void>((resolve) => {
+    stream.on('data', (chunk: Buffer | string) => lines.push(...String(chunk).split('\n')));
+    setTimeout(() => {
+      stream.destroy();
+      resolve();
+    }, 300);
+  });
+  return lines.filter((l) => l.includes('http.log.access'));
+}
+
+let onBox: StartedTestContainer | undefined;
+let offBox: StartedTestContainer | undefined;
+
+beforeAll(async () => {
+  [onBox, offBox] = await Promise.all([caddy('on'), caddy('off')]);
+}, 180_000);
+
+afterAll(async () => {
+  await Promise.all([onBox?.stop(), offBox?.stop()]);
+});
+
+const visit = async (c: StartedTestContainer): Promise<void> => {
+  const url = base(c);
+  const agent = { 'user-agent': 'Probe/1.0 secret-agent', referer: 'https://elsewhere.test/' };
+  await fetch(`${url}/?utm_source=mail&uid=42`, { headers: agent });
+  await fetch(`${url}/assets/site.css`, { headers: agent });
+  const ping = await fetch(`${url}/hit/cta/hero-docs`, {
+    method: 'POST',
+    headers: { ...agent, 'ping-to': 'https://github.com/' },
+    body: 'PING',
+  });
+  expect(ping.status).toBe(204);
+  await fetch(`${url}/`, { headers: { ...agent, dnt: '1' } });
+  await fetch(`${url}/`, { headers: { ...agent, 'sec-gpc': '1' } });
+  await fetch(`${url}/hit/cta/nav-docs`, { method: 'POST', headers: { 'sec-gpc': '1' } });
+};
+
+describe('site analytics in Caddy (REQ-403)', () => {
+  it('REQ-403: on, logs one page view and one click, nothing for DNT, GPC or assets', async () => {
+    if (onBox === undefined) throw new Error('not started');
+    await visit(onBox);
+    const lines = await logs(onBox);
+    expect(lines).toHaveLength(2);
+    const counted = tally(lines);
+    expect(counted.skipped).toBe(0);
+    expect(counted.days).toHaveLength(1);
+    expect(counted.days[0]?.views).toBe(1);
+    expect(counted.days[0]?.clicks['hero-docs']).toBe(1);
+    expect(counted.days[0]?.clicks['nav-docs']).toBe(0);
+  }, 30_000);
+
+  it('REQ-403: on, the log keeps no address, agent, referrer, query string or cookie', async () => {
+    if (onBox === undefined) throw new Error('not started');
+    const text = (await logs(onBox)).join('\n');
+    expect(text).not.toMatch(/remote_ip|client_ip|remote_port|headers|user_id/);
+    expect(text).not.toMatch(/Probe|secret-agent|elsewhere|utm_source|uid=42|172\.|127\.0\.0\.1/);
+    const res = await fetch(`${base(onBox)}/`);
+    expect(res.headers.get('set-cookie')).toBeNull();
+  }, 30_000);
+
+  it('REQ-403: off, nothing is logged and there is no hit endpoint', async () => {
+    if (offBox === undefined) throw new Error('not started');
+    await fetch(`${base(offBox)}/`);
+    const ping = await fetch(`${base(offBox)}/hit/cta/hero-docs`, { method: 'POST' });
+    expect(ping.status).not.toBe(204);
+    expect(await logs(offBox)).toEqual([]);
+  }, 30_000);
+});

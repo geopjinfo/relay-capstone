@@ -5,6 +5,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { CONSOLE_CSP_STRICT } from '../../../apps/api/src/console.js';
+import { analytics } from '../../../apps/site/plugins/analytics.js';
 import { seo } from '../../../apps/site/plugins/seo.js';
 import { siteConfig } from '../../../apps/site/vite.config.js';
 
@@ -18,21 +19,29 @@ const TYPES: Record<string, string> = {
 
 export interface SiteServer {
   readonly url: string;
+  /** Paths the page pinged, in order (REQ-403); empty unless built with analytics on. */
+  readonly hits: string[];
   close(): Promise<void>;
 }
 
 /** Builds the landing page and serves it with the headers Caddy sends that matter here. */
-export async function serveSite(): Promise<SiteServer> {
+export async function serveSite(options: { analytics?: boolean } = {}): Promise<SiteServer> {
   const outDir = mkdtempSync(join(tmpdir(), 'relay-site-'));
   await build({
     ...siteConfig,
-    plugins: [seo('http://127.0.0.1')],
+    plugins: [seo('http://127.0.0.1'), analytics(options.analytics ?? false)],
     root: SITE,
     configFile: false,
     logLevel: 'silent',
     build: { ...siteConfig.build, outDir, emptyOutDir: true },
   });
+  const hits: string[] = [];
   const server: Server = createServer((req, res) => {
+    if (req.method === 'POST' && req.url?.startsWith('/hit/cta/') === true) {
+      hits.push(req.url);
+      res.writeHead(204).end();
+      return;
+    }
     const path = normalize(new URL(req.url ?? '/', 'http://x').pathname).replace(/^\/+/, '');
     const file = join(outDir, path === '' ? 'index.html' : path);
     try {
@@ -51,6 +60,7 @@ export async function serveSite(): Promise<SiteServer> {
   if (address === null || typeof address === 'string') throw new Error('no port');
   return {
     url: `http://127.0.0.1:${String(address.port)}/`,
+    hits,
     close: () =>
       new Promise<void>((resolve) => {
         server.close(() => {

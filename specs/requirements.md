@@ -1764,6 +1764,14 @@ Decisions D-1266 onward. Builds on REQ-368's preview and REQ-480's badge.
 - Each answer stays inside the engine's behaviour and the ADR-0003 claims: a crash resumes from the saved step and re-sends with the same key ("at most once" for a service that honours it), the AI picks only declared options with one repair attempt, data stays in the operator's Postgres, and `docker compose up` runs it with the mock AI once a strong `RELAY_DEMO_TOKEN` is in `.env`.
 - The footer links the docs, the changelog, the repository's security page and the licence, and names the Apache-2.0 licence.
 
+### REQ-403 Privacy-friendly analytics (v2 Could, G7h)
+Depends on REQ-390. Decision D-1509.
+- Off by default. One build-time switch, `RELAY_SITE_ANALYTICS` (`on` or `off`, anything else fails the build), turns it on for the page and for Caddy together; the site image and compose default to `off`.
+- Self-hosted and cookie-free: counts come from the site's own Caddy access log. The page still ships no script, sets no cookie, uses no storage and talks to no other origin, so the strict CSP is unchanged.
+- Only page views and call-to-action clicks are counted. Page views are `GET /` answered 200; each marked call to action (header Docs and Source, hero See it run and Read the docs) carries a same-origin `ping` to `/hit/cta/<name>`, which Caddy answers 204. Off, the page has no ping and Caddy logs nothing and has no hit path.
+- A request with `DNT: 1` or `Sec-GPC: 1` isn't logged. The log keeps only time, method, path (query string removed) and status: no address, port, header, user agent, referrer or TLS detail.
+- `pnpm site:stats` reads the log on stdin and prints views and clicks per UTC day with totals; it counts only the known call-to-action names and reports lines that aren't access records.
+
 ### REQ-396 Two audiences (v2 Should, G7h)
 - Two columns side by side from 48 rem wide, stacked on a phone. "For ops teams": the Simple view's plain words, one approvals inbox with recorded decisions, and failures that say what is safe and what to do, with no developer terms. "For developers": the REST API with its OpenAPI document and typed client, the CLI (validate, publish, trigger, tail), webhook triggers with a shared secret or HMAC-SHA256 Standard Webhooks signatures, OpenTelemetry and Prometheus, and Postgres as the only dependency.
 
