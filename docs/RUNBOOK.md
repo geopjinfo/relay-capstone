@@ -977,7 +977,7 @@ With `RELAY_EVENT_STREAM` on too (REQ-587a), one api replica holds `relay:events
 
 ### Scale benchmark
 
-`pnpm bench:scale` (REQ-588) measures a whole stack per arm: it brings up the `relay-bench` project on the core ports (5432, 8080, 8081, 9210), so stop the dev stack first, and it takes about 40 minutes for the default 1, 3 and 10 workers on both adapter sets. Build the images first (`docker compose build`). `--streams 0` measures throughput alone; the default also holds 5,000 event streams. Add `--out file.json` and record the run in EXPERIMENTS.md next to E-024. An arm that stops answering leaves no stack behind unless `--keep` is given.
+`pnpm bench:scale` (REQ-588) measures a whole stack per arm: it brings up the `relay-bench` project on the core ports (5432, 8080, 8081, 9210), so stop the dev stack first, and it takes 25 to 40 minutes for the default 1, 3 and 10 workers on both adapter sets. Build the images first (`docker compose build`). `--streams 0` measures throughput alone; the default also holds 5,000 event streams. Add `--out file.json` and record the run in EXPERIMENTS.md next to E-024. Every arm, including one that fails, removes its stack unless `--keep` is given, and a failed arm is listed with its reason.
 
 ## Queue admission
 

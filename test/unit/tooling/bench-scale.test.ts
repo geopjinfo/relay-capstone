@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  BENCH_DEFAULTS,
   armRow,
+  failedRow,
   cpuBusy,
   markdownTable,
   metricValue,
@@ -133,6 +135,28 @@ describe('REQ-588: bench:scale verdict', () => {
       '| redis | 3 | 30 runs/s | 41.2 runs/s | 90 ms | 25% of samples, max 1 | n/a | 5000 of 5000 | 0 | passed |',
     );
     expect(lines[3]).toContain('FAILED');
+  });
+
+  it('REQ-588: an arm that read no runs back cannot pass', () => {
+    expect(row({ runs_by_status: {} }).pass).toBe(false);
+    expect(row({ runs_by_status: { unfinished: 0 } }).pass).toBe(false);
+  });
+
+  it('REQ-588: an arm that threw is listed as failed with its reason', () => {
+    const failed = failedRow('postgres', 10, 'compose up timed out');
+    expect(failed).toMatchObject({ pass: false, runs: 0, error: 'compose up timed out' });
+    expect(markdownTable([failed]).split('\n')[2]).toContain('| FAILED: compose up timed out |');
+  });
+
+  it('REQ-588: by default both adapter sets run at 1, 3 and 10 workers with 5,000 streams and 200 ms upstream', () => {
+    expect(BENCH_DEFAULTS).toMatchObject({
+      adapters: 'postgres,redis',
+      workers: '1,3,10',
+      streams: '5000',
+      latencyMs: '200',
+      sampleMs: 100,
+    });
+    expect(parseCounts(BENCH_DEFAULTS.stagesPerWorker)).toEqual([5, 10, 15, 20]);
   });
 
   it('REQ-588: pnpm bench:scale runs the script', () => {

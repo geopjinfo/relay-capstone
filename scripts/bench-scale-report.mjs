@@ -1,6 +1,19 @@
 // The arithmetic behind `pnpm bench:scale` (REQ-588), kept apart from the script so it can be
 // tested without a running stack.
 
+/** REQ-588's run: both adapter sets at 1, 3 and 10 workers, 5,000 streams, 200 ms upstream. */
+export const BENCH_DEFAULTS = {
+  adapters: 'postgres,redis',
+  workers: '1,3,10',
+  concurrency: '4',
+  // Offered runs/s per worker for each stage, so every worker count is pushed past its slots.
+  stagesPerWorker: '5,10,15,20',
+  stageSeconds: '30',
+  latencyMs: '200',
+  streams: '5000',
+  sampleMs: 100,
+};
+
 /** `1,3,10` as positive whole numbers, or null when any entry isn't one. */
 export function parseCounts(text) {
   const counts = String(text)
@@ -43,7 +56,8 @@ export const ADMITTED_SHARE = 0.99;
 export function cpuBusy(before, after) {
   const parse = (line) =>
     typeof line === 'string' && line.startsWith('cpu ')
-      ? line.trim().split(/\s+/).slice(1).map(Number)
+      ? // guest and guest_nice are already inside user and nice.
+        line.trim().split(/\s+/).slice(1, 9).map(Number)
       : null;
   const a = parse(before);
   const b = parse(after);
@@ -76,8 +90,12 @@ export function armRow({ adapters, workers, load, notify, cpu = null, sse, fallb
   const atSustained = keptUp.at(-1);
   const byStatus = load.runs_by_status ?? {};
   const settled = Object.entries(byStatus).filter(([status]) => status !== 'unfinished');
+  const runs = settled.reduce((sum, [, n]) => sum + n, 0);
+  // An arm that read no runs back proves nothing, so it can't pass.
   const runsOk =
-    (byStatus.unfinished ?? 0) === 0 && settled.every(([status]) => status === 'succeeded');
+    runs > 0 &&
+    (byStatus.unfinished ?? 0) === 0 &&
+    settled.every(([status]) => status === 'succeeded');
   const dupOk = load.duplication_check?.exit_code === 0;
   return {
     adapters,
@@ -85,13 +103,32 @@ export function armRow({ adapters, workers, load, notify, cpu = null, sse, fallb
     peak_completed_rps: load.peak_completed_rps,
     sustained_rps: atSustained?.offered_rps ?? null,
     schedule_to_start_p95_ms: atSustained?.schedule_to_start_ms.p95 ?? null,
-    runs: settled.reduce((sum, [, n]) => sum + n, 0),
+    runs,
     notify_lock: notify,
     cpu_busy: cpu,
     sse,
     adapter_fallbacks: fallbacks,
     duplication_check_exit: load.duplication_check?.exit_code ?? null,
     pass: runsOk && dupOk && sse.held === sse.target && sse.opened === sse.target,
+  };
+}
+
+/** An arm that threw before it could measure: listed, failed, with the reason. */
+export function failedRow(adapters, workers, reason) {
+  return {
+    adapters,
+    workers,
+    peak_completed_rps: null,
+    sustained_rps: null,
+    schedule_to_start_p95_ms: null,
+    runs: 0,
+    notify_lock: notifyLockReport([]),
+    cpu_busy: null,
+    sse: { target: 0, opened: 0, held: 0, refused: 0, run_frames: 0 },
+    adapter_fallbacks: null,
+    duplication_check_exit: null,
+    pass: false,
+    error: reason,
   };
 }
 
@@ -105,13 +142,17 @@ export function markdownTable(rows) {
       r.adapters,
       r.workers,
       r.sustained_rps === null ? 'none' : `${r.sustained_rps} runs/s`,
-      `${r.peak_completed_rps} runs/s`,
+      r.peak_completed_rps === null ? 'none' : `${r.peak_completed_rps} runs/s`,
       r.schedule_to_start_p95_ms === null ? 'n/a' : `${r.schedule_to_start_p95_ms} ms`,
       `${String(Math.round((r.notify_lock.share_with_waiters ?? 0) * 1_000) / 10)}% of samples, max ${String(r.notify_lock.max_waiters ?? 0)}`,
       r.cpu_busy === null ? 'n/a' : `${String(Math.round(r.cpu_busy * 100))}%`,
       `${r.sse.held} of ${r.sse.target}`,
-      String(r.adapter_fallbacks),
-      r.duplication_check_exit === 0 ? 'passed' : 'FAILED',
+      r.adapter_fallbacks === null ? 'n/a' : String(r.adapter_fallbacks),
+      r.error !== undefined
+        ? `FAILED: ${r.error}`
+        : r.duplication_check_exit === 0
+          ? 'passed'
+          : 'FAILED',
     ].join(' | '),
   );
   return [head, rule, ...lines.map((l) => `| ${l} |`)].join('\n');

@@ -14,8 +14,10 @@ import { parseArgs } from 'node:util';
 import pg from 'pg';
 import { docker } from './drill-helpers.mjs';
 import {
+  BENCH_DEFAULTS,
   armRow,
   cpuBusy,
+  failedRow,
   markdownTable,
   metricValue,
   notifyLockReport,
@@ -29,7 +31,7 @@ const WORLD = 'http://127.0.0.1:9210';
 const DATABASE_URL = 'postgres://relay:relay@127.0.0.1:5432/relay';
 // Matches the api's per-caller stream cap (DEFAULT_EVENT_STREAM.maxPerCaller).
 const STREAMS_PER_KEY = 20;
-const SAMPLE_MS = 100;
+const SAMPLE_MS = BENCH_DEFAULTS.sampleMs;
 // Backends waiting on the lock every NOTIFY commit takes (AccessExclusiveLock on object 0 of
 // pg_database, shown as wait_event 'object').
 const NOTIFY_WAITERS = `SELECT count(*)::int AS n FROM pg_stat_activity
@@ -39,14 +41,13 @@ const argv = process.argv.slice(2);
 const { values: opt } = parseArgs({
   args: argv[0] === '--' ? argv.slice(1) : argv,
   options: {
-    adapters: { type: 'string', default: 'postgres,redis' },
-    workers: { type: 'string', default: '1,3,10' },
-    concurrency: { type: 'string', default: '4' },
-    // Offered runs/s per worker for each stage, so every worker count is pushed past its slots.
-    'stages-per-worker': { type: 'string', default: '5,10,15,20' },
-    'stage-seconds': { type: 'string', default: '30' },
-    'latency-ms': { type: 'string', default: '200' },
-    streams: { type: 'string', default: '5000' },
+    adapters: { type: 'string', default: BENCH_DEFAULTS.adapters },
+    workers: { type: 'string', default: BENCH_DEFAULTS.workers },
+    concurrency: { type: 'string', default: BENCH_DEFAULTS.concurrency },
+    'stages-per-worker': { type: 'string', default: BENCH_DEFAULTS.stagesPerWorker },
+    'stage-seconds': { type: 'string', default: BENCH_DEFAULTS.stageSeconds },
+    'latency-ms': { type: 'string', default: BENCH_DEFAULTS.latencyMs },
+    streams: { type: 'string', default: BENCH_DEFAULTS.streams },
     out: { type: 'string' },
     keep: { type: 'boolean', default: false },
   },
@@ -60,8 +61,13 @@ function fail(message) {
 const adapters = parseAdapters(opt.adapters) ?? fail('--adapters takes postgres and/or redis');
 const workerCounts = parseCounts(opt.workers) ?? fail('--workers takes counts like 1,3,10');
 const perWorker = parseCounts(opt['stages-per-worker']) ?? fail('--stages-per-worker takes rates');
-const [concurrency] = parseCounts(opt.concurrency) ?? fail('--concurrency takes a count');
-const [stageSeconds] = parseCounts(opt['stage-seconds']) ?? fail('--stage-seconds takes seconds');
+/** One positive whole number, so `--concurrency 4,5` is refused rather than read as 4. */
+const one = (text, message) => {
+  const counts = parseCounts(text);
+  return counts?.length === 1 ? counts[0] : fail(message);
+};
+const concurrency = one(opt.concurrency, '--concurrency takes one count');
+const stageSeconds = one(opt['stage-seconds'], '--stage-seconds takes one number of seconds');
 // 0 measures throughput alone; the default is REQ-588's 5,000 live console connections.
 const streamTarget = /^(0|[1-9]\d*)$/.test(opt.streams)
   ? Number(opt.streams)
@@ -143,7 +149,10 @@ function openStream(base, key) {
       headers: { authorization: `Bearer ${key}`, accept: 'text/event-stream' },
     });
     stream.req = req;
+    // An api that takes the connection but never answers counts as refused, not a hang.
+    const noAnswer = setTimeout(() => req.destroy(new Error('no response headers')), 10_000);
     req.on('response', (res) => {
+      clearTimeout(noAnswer);
       stream.status = res.statusCode ?? 0;
       if (stream.status !== 200) {
         res.resume();
@@ -162,6 +171,7 @@ function openStream(base, key) {
       resolve(stream);
     });
     req.on('error', () => {
+      clearTimeout(noAnswer);
       stream.held = false;
       resolve(stream);
     });
@@ -184,6 +194,7 @@ async function holdStreams(demoToken, target) {
 function sampleNotifyLock(client) {
   const samples = [];
   let stopped = false;
+  // A failed sample ends sampling; the arm reports how many it got rather than crash.
   const done = (async () => {
     while (!stopped) {
       const started = Date.now();
@@ -191,7 +202,9 @@ function sampleNotifyLock(client) {
       samples.push(rows[0].n);
       await sleep(Math.max(0, SAMPLE_MS - (Date.now() - started)));
     }
-  })();
+  })().catch((err) => {
+    console.error(`bench:scale: NOTIFY sampling stopped: ${err.message}`);
+  });
   // Safe to call twice: the second call waits on the same loop and gets the same samples.
   return async () => {
     stopped = true;
@@ -259,6 +272,15 @@ function fallbacks(env) {
   return total;
 }
 
+/** Null when an api is gone, so the arm still reports what it measured. */
+function fallbacksOrNull(env) {
+  try {
+    return fallbacks(env);
+  } catch {
+    return null;
+  }
+}
+
 async function runArm(mode, workers) {
   const demoToken = randomBytes(32).toString('base64');
   const env = {
@@ -268,11 +290,13 @@ async function runArm(mode, workers) {
     WORKER_POOL_MAX: String(concurrency + 1),
   };
   compose(env, 'down', '-v', '--remove-orphans');
-  compose(env, 'up', '-d', '--wait', '--scale', `worker=${String(workers)}`);
   const db = new pg.Client({ connectionString: DATABASE_URL });
-  await db.connect();
+  // A backend dropped on a saturated host must fail this arm, not crash the run.
+  db.on('error', (err) => console.error(`bench:scale: sampler connection: ${err.message}`));
   let streams = [];
   try {
+    compose(env, 'up', '-d', '--wait', '--scale', `worker=${String(workers)}`);
+    await db.connect();
     const loadKey = await mintKey(demoToken, 'bench-load', [
       'workflows:read',
       'runs:read',
@@ -300,13 +324,13 @@ async function runArm(mode, workers) {
         notify: notifyLockReport(samples),
         cpu,
         sse,
-        fallbacks: mode === 'redis' ? fallbacks(env) : 0,
+        fallbacks: mode === 'redis' ? fallbacksOrNull(env) : 0,
       }),
       load,
     };
   } finally {
     for (const s of streams) s.req.destroy();
-    await db.end();
+    await db.end().catch(() => undefined);
     if (!opt.keep) compose(env, 'down', '-v', '--remove-orphans');
   }
 }
@@ -323,9 +347,9 @@ for (const workers of workerCounts) {
       if (!arm.row.pass) failed = true;
     } catch (err) {
       failed = true;
-      console.error(
-        `bench:scale: arm ${mode} x ${String(workers)} failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      const reason = err instanceof Error ? err.message : String(err);
+      console.error(`bench:scale: arm ${mode} x ${String(workers)} failed: ${reason}`);
+      arms.push({ row: failedRow(mode, workers, reason), load: null });
     }
   }
 }

@@ -29,10 +29,21 @@ export interface ArmRow {
   readonly notify_lock: NotifyLock;
   readonly cpu_busy: number | null;
   readonly sse: SseHeld;
-  readonly adapter_fallbacks: number;
+  readonly adapter_fallbacks: number | null;
   readonly duplication_check_exit: number | null;
   readonly pass: boolean;
+  readonly error?: string;
 }
+export declare const BENCH_DEFAULTS: {
+  readonly adapters: string;
+  readonly workers: string;
+  readonly concurrency: string;
+  readonly stagesPerWorker: string;
+  readonly stageSeconds: string;
+  readonly latencyMs: string;
+  readonly streams: string;
+  readonly sampleMs: number;
+};
 export declare function parseCounts(text: string): number[] | null;
 export declare function parseAdapters(text: string): ('postgres' | 'redis')[] | null;
 export declare function notifyLockReport(samples: readonly number[]): NotifyLock;
@@ -46,6 +57,11 @@ export declare function armRow(arm: {
   notify: NotifyLock;
   cpu?: number | null;
   sse: SseHeld;
-  fallbacks: number;
+  fallbacks: number | null;
 }): ArmRow;
+export declare function failedRow(
+  adapters: 'postgres' | 'redis',
+  workers: number,
+  reason: string,
+): ArmRow;
 export declare function markdownTable(rows: readonly ArmRow[]): string;
