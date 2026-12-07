@@ -82,6 +82,10 @@ const TENANT_TABLES = [
   'ai_budget_holds',
   // Where the Teams bot is installed (REQ-462).
   'teams_conversations',
+  // Node retry policies (REQ-584): the api writes them, workers read them.
+  'retry_policies',
+  'teams_user_links',
+  'teams_link_codes',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -383,6 +387,23 @@ beforeAll(async () => {
             ('ws_other', '11111111-2222-3333-4444-555555555555', '19:a@thread.tacv2', 'channel',
              'https://smba.trafficmanager.net/emea/', 'General')`,
   );
+  // A Teams link and a link code in each workspace (REQ-462 part three).
+  await db.pool.query(
+    `INSERT INTO teams_user_links (workspace_id, tenant_id, aad_object_id, user_id)
+     VALUES ('ws_default', '11111111-2222-3333-4444-555555555555',
+             '00000000-0000-4000-8000-000000000001', 'usr_rls_home'),
+            ('ws_other', '11111111-2222-3333-4444-555555555555',
+             '00000000-0000-4000-8000-000000000001', 'usr_rls_other')`,
+  );
+  await db.pool.query(
+    `INSERT INTO teams_link_codes
+       (code_hash, workspace_id, tenant_id, aad_object_id, user_name, expires_at)
+     VALUES ($1, 'ws_default', '11111111-2222-3333-4444-555555555555',
+             '00000000-0000-4000-8000-000000000002', 'u', now() + interval '10 minutes'),
+            ($2, 'ws_other', '11111111-2222-3333-4444-555555555555',
+             '00000000-0000-4000-8000-000000000002', 'u', now() + interval '10 minutes')`,
+    [Buffer.alloc(32, 9), Buffer.alloc(32, 10)],
+  );
   // A booked model call in each workspace (REQ-281); the ledger has no key to runs.
   await db.pool.query(
     `INSERT INTO ai_cost_ledger (workspace_id, workflow_id, run_id, step_seq, attempt, call_no,
@@ -394,6 +415,14 @@ beforeAll(async () => {
   await db.pool.query(
     `INSERT INTO ai_budgets (workspace_id, scope, limit_micros)
      VALUES ('ws_default', 'workspace', 1000000), ('ws_other', 'workspace', 2000000)`,
+  );
+  // A retry policy in each workspace (REQ-584).
+  await db.pool.query(
+    `INSERT INTO retry_policies
+       (workspace_id, workflow_id, node_id, version, max_attempts, base_ms, cap_ms, retry_on, created_by)
+     VALUES ('ws_default', $1, 'call', 1, 2, 100, 100, '{}', 'usr_x'),
+            ('ws_other', $2, 'call', 1, 2, 100, 100, '{}', 'usr_x')`,
+    [homeWf, otherWf],
   );
   // A live hold in each workspace (REQ-417 part two).
   await db.pool.query(

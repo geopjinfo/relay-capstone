@@ -13,6 +13,7 @@ import type { CaptureStore, UpstreamResult } from '../../src/services/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
 import type {
   ConnectionRepository,
+  NewConnection,
   StoredConnection,
 } from '../../src/repositories/connection-repository.js';
 import {
@@ -39,8 +40,8 @@ const env = { PRISM_DATABASE_URL: 'postgres://localhost/prism' };
 
 function fixture(allowlist = [origin]) {
   const rows: StoredConnection[] = [];
-  const insert = vi.fn((row: StoredConnection) => {
-    rows.push(row);
+  const insert = vi.fn((row: NewConnection) => {
+    rows.push({ ...row, currentRevoked: false, previous: null });
     return Promise.resolve(true);
   });
   const repo: ConnectionRepository = {
@@ -56,6 +57,10 @@ function fixture(allowlist = [origin]) {
       rows[index] = updated;
       return Promise.resolve(updated);
     },
+    rotate: () => Promise.resolve('ok' as const),
+    revoke: () => Promise.resolve('ok' as const),
+    keys: () => Promise.resolve([]),
+    recordKeyError: () => Promise.resolve(),
   };
   const probe = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
   const complete = vi.fn<() => Promise<UpstreamResult>>().mockResolvedValue({
@@ -71,6 +76,7 @@ function fixture(allowlist = [origin]) {
     probe,
     complete,
     newId: randomUUID,
+    log: { warn: () => undefined },
   });
   return { service, repo, insert, rows, probe, complete, cipher };
 }
@@ -486,6 +492,7 @@ describe('provider connections', () => {
       probe,
       complete,
       newId: randomUUID,
+      log: { warn: () => undefined },
       allowlist: [{ ...origin, prices: { other: prices['vendor/chat'] } }],
     });
     expect(await configured.test(workspace, id)).toEqual({ ok: false });

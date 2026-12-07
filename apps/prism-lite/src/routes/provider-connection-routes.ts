@@ -5,6 +5,9 @@ import {
   ProviderConnectionEnabled,
   ProviderConnectionInput,
   ProviderConnectionParams,
+  ProviderKeyInput,
+  type ProviderKeyList,
+  ProviderKeyParams,
 } from '../provider-connection-dependencies.js';
 import type { PrismFastify } from './chat-routes.js';
 
@@ -20,6 +23,13 @@ interface ConnectionAdmin {
     enabled: boolean,
   ): Promise<ProviderConnection | undefined>;
   test(workspaceId: string, id: string): Promise<{ readonly ok: boolean } | undefined>;
+  keys(workspaceId: string, id: string): Promise<ProviderKeyList | undefined>;
+  rotate(
+    workspaceId: string,
+    id: string,
+    input: ProviderKeyInput,
+  ): Promise<ProviderKeyList | 'not_found' | 'rotation_in_progress' | 'key_limit'>;
+  revoke(workspaceId: string, id: string, keyId: string): Promise<ProviderKeyList | undefined>;
 }
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
@@ -118,6 +128,61 @@ export function providerConnectionRoutes(
         );
         if (out === undefined)
           return reply.code(404).send(error('not_found', 'connection not found'));
+        return reply.send(out);
+      },
+    );
+    routes.get<{ Params: { workspaceId: string; connectionId: string } }>(
+      `${record}/keys`,
+      async (req, reply) => {
+        const scope = Workspace.safeParse(req.params.workspaceId);
+        const params = ProviderConnectionParams.safeParse({
+          connectionId: req.params.connectionId,
+        });
+        if (!scope.success || !params.success)
+          return reply.code(400).send(error('invalid_request', 'invalid connection'));
+        const out = await service.keys(scope.data, params.data.connectionId);
+        if (out === undefined)
+          return reply.code(404).send(error('not_found', 'connection not found'));
+        return reply.send(out);
+      },
+    );
+
+    routes.post<{ Params: { workspaceId: string; connectionId: string } }>(
+      `${record}/keys`,
+      { bodyLimit: 16_384 },
+      async (req, reply) => {
+        const scope = Workspace.safeParse(req.params.workspaceId);
+        const params = ProviderConnectionParams.safeParse({
+          connectionId: req.params.connectionId,
+        });
+        const body = ProviderKeyInput.safeParse(req.body);
+        if (!scope.success || !params.success || !body.success)
+          return reply.code(400).send(error('invalid_request', 'invalid key request'));
+        const out = await service.rotate(scope.data, params.data.connectionId, body.data);
+        if (out === 'not_found')
+          return reply.code(404).send(error('not_found', 'connection not found'));
+        if (out === 'rotation_in_progress')
+          return reply
+            .code(409)
+            .send(error(out, 'the connection already has two active keys; revoke one first'));
+        if (out === 'key_limit')
+          return reply.code(409).send(error(out, 'the connection has reached its key limit'));
+        return reply.send(out);
+      },
+    );
+
+    routes.post<{ Params: { workspaceId: string; connectionId: string; keyId: string } }>(
+      `${record}/keys/:keyId/revoke`,
+      async (req, reply) => {
+        const scope = Workspace.safeParse(req.params.workspaceId);
+        const params = ProviderKeyParams.safeParse({
+          connectionId: req.params.connectionId,
+          keyId: req.params.keyId,
+        });
+        if (!scope.success || !params.success)
+          return reply.code(400).send(error('invalid_request', 'invalid key'));
+        const out = await service.revoke(scope.data, params.data.connectionId, params.data.keyId);
+        if (out === undefined) return reply.code(404).send(error('not_found', 'key not found'));
         return reply.send(out);
       },
     );

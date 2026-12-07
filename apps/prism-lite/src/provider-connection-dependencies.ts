@@ -11,6 +11,10 @@ export {
   ProviderConnectionInput,
   ProviderConnectionParams,
   ProviderConnectionSelector,
+  ProviderKey,
+  ProviderKeyInput,
+  ProviderKeyList,
+  ProviderKeyParams,
 } from '@relay/clients';
 export type { SecretCipher } from '@relay/engine';
 /* eslint-enable @typescript-eslint/no-restricted-imports */
