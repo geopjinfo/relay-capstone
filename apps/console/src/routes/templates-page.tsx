@@ -290,7 +290,7 @@ function Preview(props: { summary: TemplateSummary; onClose: () => void }): JSX.
     >
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 scrim" />
-        <Dialog.Popup className="fixed top-0 right-0 grid h-full w-[36rem] max-w-full content-start gap-3 overflow-y-auto border-l border-border-strong bg-surface p-4 text-fg">
+        <Dialog.Popup className="fixed top-0 right-0 grid h-full w-[36rem] max-w-full content-start gap-3 overflow-y-auto rounded-dialog border-l border-border-strong bg-surface p-4 text-fg">
           <Dialog.Title className="m-0 text-lg">{summary.name}</Dialog.Title>
           <Dialog.Description className="m-0 text-sm text-fg-muted">
             {summary.description ?? 'A ready-made workflow.'}
