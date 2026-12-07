@@ -65189,11 +65189,11 @@ export interface paths {
                 failing_since: string | null;
                 id: string;
                 /** @enum {string} */
-                kind: 'standard' | 'slack' | 'teams' | 'email';
+                kind: 'standard' | 'slack' | 'teams' | 'email' | 'teams_bot';
                 secret_version: number;
                 /** Format: date-time */
                 updated_at: string;
-                /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
+                /** @description For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address */
                 url: string;
                 workflow_id: string | null;
               }[];
@@ -65591,10 +65591,10 @@ export interface paths {
               | 'run.cancelled'
             )[];
             /**
-             * @description standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL. email: the same message as an email to a mailto: address
+             * @description standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL. email: the same message as an email to a mailto: address. teams_bot: the message posted by Relay's Teams bot to a conversation it is installed in, at that conversation's Bot Connector URL (needs RELAY_TEAMS_APPROVALS)
              * @enum {string}
              */
-            kind?: 'standard' | 'slack' | 'teams' | 'email';
+            kind?: 'standard' | 'slack' | 'teams' | 'email' | 'teams_bot';
             url: string;
             /** @description Only runs of this workflow */
             workflow_id?: string | null;
@@ -65626,12 +65626,12 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams' | 'email';
+              kind: 'standard' | 'slack' | 'teams' | 'email' | 'teams_bot';
               secret: string;
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
+              /** @description For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -66423,11 +66423,11 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams' | 'email';
+              kind: 'standard' | 'slack' | 'teams' | 'email' | 'teams_bot';
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
+              /** @description For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -67617,11 +67617,11 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams' | 'email';
+              kind: 'standard' | 'slack' | 'teams' | 'email' | 'teams_bot';
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
+              /** @description For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -69825,12 +69825,12 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams' | 'email';
+              kind: 'standard' | 'slack' | 'teams' | 'email' | 'teams_bot';
               secret: string;
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
+              /** @description For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };

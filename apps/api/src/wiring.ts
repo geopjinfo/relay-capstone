@@ -1643,11 +1643,13 @@ function webhookEndpointRoutesFor(
         webhooks: createWebhookRepository(ex, DEFAULT_SCOPE),
         secrets: createSecretRepository(ex, DEFAULT_SCOPE),
         audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        teamsConversations: createTeamsConversationRepository(ex, DEFAULT_SCOPE),
       }),
       hooks,
     ),
     cipher: w.secretCipher,
     workspaceId: DEFAULT_SCOPE.workspaceId,
+    teamsBot: w.teams !== undefined,
   });
   return [webhookEndpointRoutes(createWebhookController(service))];
 }

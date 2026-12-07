@@ -121070,9 +121070,9 @@
                 "type": "object",
                 "properties": {
                   "kind": {
-                    "description": "standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL. email: the same message as an email to a mailto: address",
+                    "description": "standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL. email: the same message as an email to a mailto: address. teams_bot: the message posted by Relay's Teams bot to a conversation it is installed in, at that conversation's Bot Connector URL (needs RELAY_TEAMS_APPROVALS)",
                     "type": "string",
-                    "enum": ["standard", "slack", "teams", "email"]
+                    "enum": ["standard", "slack", "teams", "email", "teams_bot"]
                   },
                   "url": {
                     "anyOf": [
@@ -121121,10 +121121,13 @@
                   "type": "object",
                   "properties": {
                     "id": { "type": "string" },
-                    "kind": { "type": "string", "enum": ["standard", "slack", "teams", "email"] },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["standard", "slack", "teams", "email", "teams_bot"]
+                    },
                     "url": {
                       "type": "string",
-                      "description": "For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address"
+                      "description": "For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address"
                     },
                     "description": { "type": "string" },
                     "event_types": {
@@ -122114,11 +122117,11 @@
                           "id": { "type": "string" },
                           "kind": {
                             "type": "string",
-                            "enum": ["standard", "slack", "teams", "email"]
+                            "enum": ["standard", "slack", "teams", "email", "teams_bot"]
                           },
                           "url": {
                             "type": "string",
-                            "description": "For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address"
+                            "description": "For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address"
                           },
                           "description": { "type": "string" },
                           "event_types": {
@@ -122666,10 +122669,13 @@
                   "type": "object",
                   "properties": {
                     "id": { "type": "string" },
-                    "kind": { "type": "string", "enum": ["standard", "slack", "teams", "email"] },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["standard", "slack", "teams", "email", "teams_bot"]
+                    },
                     "url": {
                       "type": "string",
-                      "description": "For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address"
+                      "description": "For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address"
                     },
                     "description": { "type": "string" },
                     "event_types": {
@@ -123477,10 +123483,13 @@
                   "type": "object",
                   "properties": {
                     "id": { "type": "string" },
-                    "kind": { "type": "string", "enum": ["standard", "slack", "teams", "email"] },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["standard", "slack", "teams", "email", "teams_bot"]
+                    },
                     "url": {
                       "type": "string",
-                      "description": "For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address"
+                      "description": "For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address"
                     },
                     "description": { "type": "string" },
                     "event_types": {
@@ -125183,10 +125192,13 @@
                   "type": "object",
                   "properties": {
                     "id": { "type": "string" },
-                    "kind": { "type": "string", "enum": ["standard", "slack", "teams", "email"] },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["standard", "slack", "teams", "email", "teams_bot"]
+                    },
                     "url": {
                       "type": "string",
-                      "description": "For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address"
+                      "description": "For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address"
                     },
                     "description": { "type": "string" },
                     "event_types": {

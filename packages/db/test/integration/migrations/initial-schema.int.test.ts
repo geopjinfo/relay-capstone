@@ -110,6 +110,7 @@ describe('initial migration', () => {
       '0069_ai_budgets',
       '0070_ai_budget_holds',
       '0071_teams_conversations',
+      '0072_webhook_teams_bot_kind',
     ]);
   });
 
