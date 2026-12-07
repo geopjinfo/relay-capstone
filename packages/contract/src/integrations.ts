@@ -174,7 +174,11 @@ export const IntegrationSchemaChange = z.strictObject({
     .describe(
       "The shared def the change is in, by its new name; null for the operation's own schema",
     ),
-  pointer: z.string().describe('A JSON pointer into that def or schema'),
+  pointer: z
+    .string()
+    .describe(
+      'A JSON pointer into that def or schema; a property name over 120 characters is cut and ends in …',
+    ),
   kind: z.enum(INTEGRATION_CHANGE_KINDS),
   breaking: z
     .boolean()

@@ -119056,7 +119056,7 @@
                                 },
                                 "pointer": {
                                   "type": "string",
-                                  "description": "A JSON pointer into that def or schema"
+                                  "description": "A JSON pointer into that def or schema; a property name over 120 characters is cut and ends in …"
                                 },
                                 "kind": {
                                   "type": "string",

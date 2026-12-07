@@ -711,4 +711,37 @@ describe('createOperationDiffer on hostile shapes', () => {
     expect(await differ.diff(op('x', same), op('x', same))).toBeNull();
     expect(pauses).toBeGreaterThan(5);
   });
+
+  it('REQ-495: a megabyte-long property name is cut in pointers and messages, and its length is charged', async () => {
+    const long = 'n'.repeat(1_000_000);
+    const children = Object.fromEntries(
+      Array.from({ length: 6000 }, (_, i) => [`c${String(i)}`, {}]),
+    );
+    const differ = createOperationDiffer({ before: {}, after: {} });
+    const started = performance.now();
+    const d = await differ.diff(
+      op('x', { type: 'object', properties: { [long]: { type: 'object', properties: children } } }),
+      op('x', { type: 'object', properties: { [long]: { type: 'object' } } }),
+    );
+    expect(performance.now() - started).toBeLessThan(3_000);
+    expect(d?.changes).toHaveLength(50);
+    expect(d?.truncated).toBe(true);
+    for (const c of d?.changes ?? []) {
+      expect(c.pointer.length).toBeLessThan(400);
+      expect(c.message.length).toBeLessThan(400);
+    }
+  });
+
+  it('REQ-495: a ref beside items is not merged with a def that has prefixItems, so the change is found', async () => {
+    const defs = {
+      before: {},
+      after: { P: { type: 'array', prefixItems: [{ type: 'string' }] } },
+    };
+    const differ = createOperationDiffer(defs);
+    const d = await differ.diff(
+      op('x', { type: 'array', prefixItems: [{ type: 'string' }], items: { type: 'integer' } }),
+      op('x', { $ref: '#/$defs/P', items: { type: 'integer' } }),
+    );
+    expect(d).not.toBeNull();
+  });
 });

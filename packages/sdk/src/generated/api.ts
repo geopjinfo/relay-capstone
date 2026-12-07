@@ -35920,7 +35920,7 @@ export interface paths {
                     | 'composition_changed'
                     | 'not_compared';
                   message: string;
-                  /** @description A JSON pointer into that def or schema */
+                  /** @description A JSON pointer into that def or schema; a property name over 120 characters is cut and ends in … */
                   pointer: string;
                   /**
                    * @description params is what a step sends, output what it reads back

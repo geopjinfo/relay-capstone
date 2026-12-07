@@ -40,11 +40,15 @@ export interface SchemaChange {
   /** `params` is what a step sends, `output` what it reads back. */
   readonly where: 'endpoint' | 'params' | 'output';
   /**
-   * The def the change is in, by its name in the new version; null when it is in the operation's
-   * own schema. A def shared by many operations is reported under each of them.
+   * The def the change is in, by its name in the new version (the old one's when only the old
+   * side was a def); null when it is in the operation's own schema. A def shared by many
+   * operations is reported under each of them.
    */
   readonly def: string | null;
-  /** A JSON pointer into that def or schema, such as `/properties/body/properties/id`. */
+  /**
+   * A JSON pointer into that def or schema, such as `/properties/body/properties/id`. A property
+   * name over 120 characters is cut and ends in `…`, and messages cut a place past 300.
+   */
   readonly pointer: string;
   readonly kind: ChangeKind;
   /** True when a step that worked against the old version can fail or misread against the new. */
@@ -97,8 +101,26 @@ interface Found {
   readonly message: string;
 }
 
+/** Changes kept up to a cap per kind of severity, so a huge list never sits in memory. */
+class Collected<T extends { readonly breaking: boolean }> {
+  readonly breaking: T[] = [];
+  readonly other: T[] = [];
+  /** Every change pushed, kept or not. */
+  count = 0;
+  constructor(private readonly cap: number) {}
+  push(f: T): void {
+    this.count += 1;
+    const list = f.breaking ? this.breaking : this.other;
+    if (list.length < this.cap) list.push(f);
+  }
+  /** Breaking first, so a cut list still shows them. */
+  all(): T[] {
+    return [...this.breaking, ...this.other];
+  }
+}
+
 interface Walk {
-  readonly out: Found[];
+  readonly out: Collected<Found>;
   /** Pairs met with a ref on either side, by their key in the graph. */
   readonly edges: Set<string>;
   /** The def being walked, for messages; null for an operation's own schema. */
@@ -114,7 +136,7 @@ interface Target {
 }
 
 interface Pair {
-  readonly changes: readonly Found[];
+  readonly changes: Collected<Found>;
   readonly edges: ReadonlySet<string>;
 }
 
@@ -169,7 +191,17 @@ const LOWER = new Set<string>(LOWER_BOUNDS);
 const BOUNDS = new Set<string>([...LOWER_BOUNDS, ...UPPER_BOUNDS, 'multipleOf']);
 const LISTS = ['allOf', 'anyOf', 'oneOf'] as const;
 // Keywords whose meaning depends on the other keywords beside them.
-const NEIGHBOUR_READERS = ['additionalProperties', 'unevaluatedProperties', 'unevaluatedItems'];
+const NEIGHBOUR_READERS = [
+  'additionalProperties',
+  'unevaluatedProperties',
+  'unevaluatedItems',
+  'items',
+  'prefixItems',
+  'contains',
+  'if',
+  'then',
+  'else',
+];
 const REF_PREFIX = '#/$defs/';
 
 /**
@@ -203,6 +235,14 @@ export function canonicalJson(
 
 const escapeToken = (token: string): string => token.replaceAll('~', '~0').replaceAll('/', '~1');
 
+/** Longest property name a pointer or message carries; a longer one is cut and ends in `…`. */
+const MAX_NAME = 120;
+/** Longest place name in a message. */
+const MAX_LABEL = 300;
+
+const clipName = (name: string): string =>
+  name.length <= MAX_NAME ? name : `${name.slice(0, MAX_NAME - 1)}…`;
+
 /** `/properties/body/properties/id` as `body.id`, the way a template names it. */
 function shown(pointer: string): string {
   if (pointer === '') return 'the whole value';
@@ -224,8 +264,15 @@ function shown(pointer: string): string {
 
 /** Where a change is, for a message: `Order.items[].sku`, or `body.qty` outside any def. */
 function label(walk: Walk, pointer: string): string {
-  if (walk.def === null) return shown(pointer);
-  return pointer === '' ? walk.def : `${walk.def}.${shown(pointer)}`;
+  const text =
+    walk.def === null
+      ? shown(pointer)
+      : pointer === ''
+        ? walk.def
+        : `${walk.def}.${shown(pointer)}`;
+  return text.length <= MAX_LABEL
+    ? text
+    : `${text.slice(0, MAX_LABEL / 2)}…${text.slice(text.length - MAX_LABEL / 2 + 1)}`;
 }
 
 /** True when `x` is a whole multiple of `m`, allowing for float error in a decimal ratio. */
@@ -354,7 +401,7 @@ export function createOperationDiffer(
     if (known !== undefined) return known;
     const t = targets.get(key);
     if (t === undefined) throw new Error(`no pair ${key}`);
-    const walk: Walk = { out: [], edges: new Set(), def: t.def };
+    const walk: Walk = { out: new Collected(maxChanges), edges: new Set(), def: t.def };
     const before = resolve(t.before, defs.before);
     const after = resolve(t.after, defs.after);
     if (before === LOOP || after === LOOP)
@@ -389,6 +436,11 @@ export function createOperationDiffer(
   function charge(units: number): void {
     comparisons += units;
     if (comparisons > maxComparisons) throw new OutOfBudget();
+  }
+  /** A property name as a pointer token, cut to MAX_NAME; reading a long name costs its length. */
+  function token(name: string): string {
+    charge(Math.floor(name.length / 64));
+    return escapeToken(clipName(name));
   }
   const memo = new WeakMap<object, string>();
   const canon = (v: unknown): string => canonicalJson(v, charge, memo);
@@ -463,6 +515,8 @@ export function createOperationDiffer(
   }
 
   function compareObjects(a: Obj, b: Obj, dir: Direction, pointer: string, walk: Walk): void {
+    // Messages print the place, so a long one costs its length.
+    charge(Math.floor(pointer.length / 64));
     const where = label(walk, pointer);
     // params: a step's old values must still be accepted. output: what comes back must still be
     // something the step's readers were told to expect.
@@ -585,7 +639,7 @@ export function createOperationDiffer(
       v === undefined || v === true || (isObject(v) && Object.keys(v).length === 0);
     const othersFree = free(b['additionalProperties']) && free(b['unevaluatedProperties']);
     for (const name of Object.keys(pa)) {
-      const at = `${pointer}/properties/${escapeToken(name)}`;
+      const at = `${pointer}/properties/${token(name)}`;
       if (!Object.hasOwn(pb, name)) {
         walk.out.push({
           pointer: at,
@@ -613,7 +667,7 @@ export function createOperationDiffer(
     }
     for (const name of Object.keys(pb)) {
       if (Object.hasOwn(pa, name)) continue;
-      const at = `${pointer}/properties/${escapeToken(name)}`;
+      const at = `${pointer}/properties/${token(name)}`;
       const required = rb.has(name);
       walk.out.push({
         pointer: at,
@@ -628,18 +682,18 @@ export function createOperationDiffer(
     for (const name of ra)
       if (!rb.has(name) && !Object.hasOwn(pa, name))
         walk.out.push({
-          pointer: `${pointer}/properties/${escapeToken(name)}`,
+          pointer: `${pointer}/properties/${token(name)}`,
           kind: 'required_changed',
           breaking: !params,
-          message: `${label(walk, `${pointer}/properties/${escapeToken(name)}`)} is now optional`,
+          message: `${label(walk, `${pointer}/properties/${token(name)}`)} is now optional`,
         });
     for (const name of rb)
       if (!ra.has(name) && !Object.hasOwn(pb, name))
         walk.out.push({
-          pointer: `${pointer}/properties/${escapeToken(name)}`,
+          pointer: `${pointer}/properties/${token(name)}`,
           kind: 'required_changed',
           breaking: params,
-          message: `${label(walk, `${pointer}/properties/${escapeToken(name)}`)} is now required`,
+          message: `${label(walk, `${pointer}/properties/${token(name)}`)} is now required`,
         });
 
     if (closedA !== closedB) {
@@ -700,7 +754,9 @@ export function createOperationDiffer(
 
   return {
     async diff(before, after) {
-      const found: (Found & { where: SchemaChange['where']; def: string | null })[] = [];
+      const found = new Collected<Found & { where: SchemaChange['where']; def: string | null }>(
+        maxChanges,
+      );
       if (before.method !== after.method || before.path !== after.path)
         found.push({
           where: 'endpoint',
@@ -712,7 +768,7 @@ export function createOperationDiffer(
         });
       try {
         for (const dir of ['params', 'output'] as const) {
-          const root: Walk = { out: [], edges: new Set(), def: null };
+          const root: Walk = { out: new Collected(maxChanges), edges: new Set(), def: null };
           compare(
             dir === 'params' ? before.params_schema : before.output_schema,
             dir === 'params' ? after.params_schema : after.output_schema,
@@ -720,7 +776,8 @@ export function createOperationDiffer(
             '',
             root,
           );
-          for (const f of root.out) found.push({ ...f, where: dir, def: null });
+          for (const f of root.out.all()) found.push({ ...f, where: dir, def: null });
+          found.count += root.out.count - root.out.breaking.length - root.out.other.length;
           // Every pair the schema reaches, once, each with its own changes.
           const seen = new Set<string>(root.edges);
           const queue = [...root.edges];
@@ -732,7 +789,11 @@ export function createOperationDiffer(
             }
             const reached = pair(key);
             const def = targets.get(key)?.def ?? null;
-            for (const f of reached.changes) found.push({ ...f, where: dir, def });
+            for (const f of reached.changes.all()) found.push({ ...f, where: dir, def });
+            found.count +=
+              reached.changes.count -
+              reached.changes.breaking.length -
+              reached.changes.other.length;
             for (const next of reached.edges)
               if (!seen.has(next)) {
                 seen.add(next);
@@ -751,17 +812,15 @@ export function createOperationDiffer(
           message: 'too large to compare in one diff; treat it as breaking',
         });
       }
-      if (found.length === 0) return null;
-      // Breaking first, so a cut list still shows them.
-      const sorted = [...found].sort((x, y) => Number(y.breaking) - Number(x.breaking));
-      const listed = sorted.slice(0, Math.min(maxChanges, listable));
+      if (found.count === 0) return null;
+      const listed = found.all().slice(0, Math.min(maxChanges, listable));
       listable -= listed.length;
       return {
         id: after.id,
         name: after.name,
         method: after.method,
         path: after.path,
-        breaking: sorted.some((f) => f.breaking),
+        breaking: found.breaking.length > 0,
         changes: listed.map((f) => ({
           where: f.where,
           def: f.def,
@@ -770,7 +829,7 @@ export function createOperationDiffer(
           breaking: f.breaking,
           message: f.message,
         })),
-        truncated: sorted.length > listed.length,
+        truncated: found.count > listed.length,
       };
     },
   };
