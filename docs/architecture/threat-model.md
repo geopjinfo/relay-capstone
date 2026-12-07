@@ -252,7 +252,7 @@ Prism-lite already sits here as an add-on under `AI_PROVIDER=prism`: the worker 
 | T | The controller kills Postgres, the api or another host's containers | It reaches Docker only through a filtered proxy that allows `kill` on containers labelled `relay.chaos=allowed`, and nothing else | Built (REQ-491): the gate is the only process with the socket and checks the label itself (D-1453) |
 | R | A visitor says the demo showed a duplicate it didn't have | The counters read runs, kills and duplicates from the mock-world ledger, the same source as the drill's duplication check | Planned (REQ-490) |
 | I | The demo leaks runs from other visitors or real data | The demo runs Mock AI with no BYOK, seeded data only, a nightly reset, and a session that can't read runs it didn't start | Planned (REQ-486) |
-| D | Visitors kill workers in a loop so the demo never finishes a run | One kill per 30 s globally, and a rate-limited run pool | Kill limit built in the gate (REQ-491). Run pool planned (REQ-490) |
+| D | Visitors kill workers in a loop so the demo never finishes a run | One kill per 30 s globally, and a rate-limited run pool | Partial (REQ-491): the gate allows one kill per 30 s; the rate-limited run pool is planned (REQ-490) |
 | E | The kill switch ships in a production or graded image | `apps/chaos` is its own service under a demo-only compose profile; an image test proves it's absent from the production and graded images, and neither api nor worker has a route to it | Built (REQ-491): it runs only from `compose.demo.yaml`, and tests check the api, worker, core compose and Helm chart carry no trace of it |
 
 ### B15 Git flow and CI deploys (v2)
