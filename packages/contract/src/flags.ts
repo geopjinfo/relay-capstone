@@ -414,6 +414,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_GIT_WORKFLOWS',
+    description:
+      "Workflows kept in Git: /workflows/{id}/git-source links a workflow to a file in a repository, and a linked workflow refuses definition edits that don't send the Relay-Git-Commit header (REQ-504)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -463,6 +472,7 @@ export const FLAG_NAMES = [
   'RELAY_AGENT_NODE',
   'RELAY_RETRY_POLICIES',
   'RELAY_MCP_CLIENT',
+  'RELAY_GIT_WORKFLOWS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

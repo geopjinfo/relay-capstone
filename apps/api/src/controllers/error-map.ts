@@ -38,6 +38,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   workflow_already_exists: 409,
   workflow_changed: 409,
   workflow_not_published: 409,
+  workflow_managed_in_git: 409,
   idempotency_key_reused: 422,
   input_invalid: 422,
   approval_already_decided: 409,
@@ -123,6 +124,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   workflow_already_exists: 'Create with an id that is taken',
   workflow_changed: 'An edit landed while publishing or triggering; retry the same call',
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',
+  workflow_managed_in_git:
+    'Workflow update, publish, rollback or builder commit: the workflow is managed in Git and the request sent no Relay-Git-Commit header; change the file and deploy it, or detach it at DELETE /workflows/{id}/git-source (REQ-504, production profile)',
   input_invalid:
     "Trigger: the body does not match the serving version's usage.input_schema; details name the first field that fails (production profile, REQ-622)",
   idempotency_key_reused:

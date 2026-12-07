@@ -118,6 +118,7 @@ describe('initial migration', () => {
       '0077_teams_account_links',
       '0078_validate_teams_account_links',
       '0079_mcp_connections',
+      '0080_workflow_git_sources',
     ]);
   });
 

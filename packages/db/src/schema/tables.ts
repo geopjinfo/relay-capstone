@@ -754,6 +754,18 @@ export interface ApprovalPoliciesTable {
 }
 
 /** One version of a node's retry policy (REQ-584); append-only like approval policies. */
+/** The repository file that manages a workflow (REQ-504); one row per workflow. */
+export interface WorkflowGitSourcesTable {
+  workspace_id: string;
+  workflow_id: string;
+  repository: string;
+  path: string;
+  ref: string;
+  commit_sha: string;
+  updated_by: string;
+  updated_at: Generated<Date>;
+}
+
 export interface RetryPoliciesTable {
   workspace_id: string;
   workflow_id: string;
@@ -872,6 +884,7 @@ export interface Database {
   approval_votes: ApprovalVotesTable;
   approval_answers: ApprovalAnswersTable;
   retry_policies: RetryPoliciesTable;
+  workflow_git_sources: WorkflowGitSourcesTable;
   org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;

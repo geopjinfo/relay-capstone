@@ -197,6 +197,9 @@ import { approvalPolicyRoutes } from './routes/approval-policy-routes.js';
 import { createRetryPolicyService } from './services/retry-policy-service.js';
 import { createRetryPolicyController } from './controllers/retry-policy-controller.js';
 import { retryPolicyRoutes } from './routes/retry-policy-routes.js';
+import { createGitSourceService } from './services/git-source-service.js';
+import { createGitSourceController } from './controllers/git-source-controller.js';
+import { gitSourceRoutes } from './routes/git-source-routes.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import {
@@ -748,6 +751,8 @@ export function wireApi(w: Wiring): WiredApi {
   const securityEvents =
     flags.profile === 'production' ? createSecurityEvents(w.metrics) : undefined;
   const eventsDep = securityEvents === undefined ? {} : { events: securityEvents };
+  // Workflows kept in Git (REQ-504): production only; the guard reads a link only with it on.
+  const gitWorkflows = flags.profile === 'production' && flagOn(flags.flags, 'RELAY_GIT_WORKFLOWS');
   const workflows = createWorkflowService({
     uow,
     workspaceId: DEFAULT_SCOPE.workspaceId,
@@ -760,6 +765,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...eventsDep,
     ...publishFlags,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+    gitWorkflows,
     enforceLimits,
     // New production workflows mask emails, phones and cards in AI prompts unless they say otherwise.
     ...(flags.profile === 'production' ? { defaultRedaction: DEFAULT_REDACTION } : {}),
@@ -1268,7 +1274,11 @@ export function wireApi(w: Wiring): WiredApi {
           catalogRoutes(createCatalogController(w.catalogFiles, createMemoryCache())),
           builderRoutes(
             createBuilderController(
-              createBuilderService({ uow, liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT') }),
+              createBuilderService({
+                uow,
+                liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+                gitWorkflows,
+              }),
             ),
           ),
           sampleRoutes(createSampleController(createSampleService({ uow }))),
@@ -1524,6 +1534,9 @@ export function wireApi(w: Wiring): WiredApi {
               createRetryPolicyController(createRetryPolicyService({ uow: retryUow })),
             ),
           ]),
+      ...(gitWorkflows
+        ? [gitSourceRoutes(createGitSourceController(createGitSourceService({ uow })))]
+        : []),
       approvalRoutes(
         createApprovalController(approvalService),
         // Decision comments are v2 (REQ-214); graded keeps the v1 empty body.

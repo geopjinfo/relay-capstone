@@ -282,6 +282,13 @@ export {
   RetryPolicyParams,
 } from './retry-policies.js';
 export {
+  GIT_COMMIT_HEADER,
+  GIT_COMMIT_PATTERN,
+  GitSource,
+  GitSourceResponse,
+  PutGitSourceRequest,
+} from './git-sources.js';
+export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
   CompileRefusalResponse,
