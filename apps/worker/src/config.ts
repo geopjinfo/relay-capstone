@@ -209,7 +209,14 @@ export const WORKER_ENV_SCHEMA = z
     // channel belongs to the workspace, not to a step, so it has no credential reference of its own.
     RELAY_EMAIL_CHANNEL_CREDENTIAL: optionalBlankIsUnset(z.string().min(1).max(4_096)),
     RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
-    RELAY_PUBLIC_URL: z.url({ protocol: /^https$/ }).optional(),
+    // The api's rule for the same variable: the console URL links are built on, nothing after it.
+    RELAY_PUBLIC_URL: z
+      .url({ protocol: /^https$/ })
+      .refine((v) => {
+        const u = new URL(v);
+        return u.search === '' && u.hash === '';
+      }, 'must have no query or fragment')
+      .optional(),
     // Recipient domains a step may send to, comma-separated; empty allows any.
     RELAY_EMAIL_ALLOWED_DOMAINS: z
       .string()

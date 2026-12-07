@@ -586,15 +586,17 @@ describe('approval repository', () => {
     expect((await read(lease.runId, 'gate')).id).toBeNull();
   });
 
-  it("REQ-464: pendingStepAt names the pending gate's step, and nothing once decided", async () => {
+  it("REQ-464: pendingGateAt names the pending gate's step and opening, and nothing once decided", async () => {
     const lease = await claimedRun();
     const { approvalId } = await pause(lease, 1);
     const read = (runId: string, nodeId: string) =>
       uow.transaction(async (r) => ({
         ok: true,
-        step: await r.approvals.pendingStepAt(runId, nodeId),
+        step: await r.approvals.pendingGateAt(runId, nodeId),
       }));
-    expect((await read(lease.runId, 'gate')).step).toBe(1);
+    const open = (await read(lease.runId, 'gate')).step;
+    expect(open?.stepSeq).toBe(1);
+    expect(Math.abs((open?.openedAt.getTime() ?? 0) - Date.now())).toBeLessThan(60_000);
     expect((await read(lease.runId, 'other')).step).toBeNull();
     await decide(approvalId, 'approved');
     expect((await read(lease.runId, 'gate')).step).toBeNull();

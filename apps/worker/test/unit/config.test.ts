@@ -704,8 +704,11 @@ describe('email approval links (REQ-464)', () => {
       errorFor(Object.fromEntries(Object.entries(READY).filter(([k]) => k !== name))).variables;
     expect(without('RELAY_APPROVAL_LINK_SECRET')).toEqual(['RELAY_APPROVAL_LINK_SECRET']);
     expect(without('RELAY_PUBLIC_URL')).toEqual(['RELAY_PUBLIC_URL']);
-    expect(errorFor({ ...READY, RELAY_PUBLIC_URL: 'http://relay.example.com' }).variables).toEqual([
-      'RELAY_PUBLIC_URL',
-    ]);
+    for (const url of [
+      'http://relay.example.com',
+      'https://relay.example.com/#x',
+      'https://relay.example.com/?a=1',
+    ])
+      expect(errorFor({ ...READY, RELAY_PUBLIC_URL: url }).variables).toEqual(['RELAY_PUBLIC_URL']);
   });
 });

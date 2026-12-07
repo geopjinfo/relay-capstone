@@ -513,7 +513,7 @@ function approvalLinksFor(
     publicUrl: links.publicUrl,
     ttlSeconds: APPROVAL_LINK_TTL_SECONDS,
     sign: (claims) => signApprovalLink(links.secret, claims),
-    async gateStep(workspaceId, runId, nodeId) {
+    async pendingGate(workspaceId, runId, nodeId) {
       const uow = createUnitOfWork(
         db,
         (ex) => ({ approvals: createApprovalRepository(ex, { workspaceId }) }),
@@ -521,7 +521,7 @@ function approvalLinksFor(
       );
       const { value } = await uow.transaction(async ({ approvals }) => ({
         ok: true,
-        value: await approvals.pendingStepAt(runId, nodeId),
+        value: await approvals.pendingGateAt(runId, nodeId),
       }));
       return value;
     },

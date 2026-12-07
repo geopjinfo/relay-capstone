@@ -68,8 +68,12 @@ export interface ApprovalLinks {
     readonly email: string;
     readonly expiresAt: number;
   }): string;
-  /** The pending gate's step_seq, or null once it was decided, closed or never reached. */
-  gateStep(workspaceId: string, runId: string, nodeId: string): Promise<number | null>;
+  /** The pending gate's step_seq and when it opened, or null once decided, closed or never reached. */
+  pendingGate(
+    workspaceId: string,
+    runId: string,
+    nodeId: string,
+  ): Promise<{ readonly stepSeq: number; readonly openedAt: Date } | null>;
 }
 
 export interface WebhookSenderDeps {
@@ -257,7 +261,23 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
         error: 'recipient_not_allowed: the domain is not in RELAY_EMAIL_ALLOWED_DOMAINS',
       };
     const text = notificationText(d.payload);
-    const body = text + (await approvalLinkLines(d, to));
+    let links: string;
+    try {
+      links = await approvalLinkLines(d, to);
+    } catch (err) {
+      // A failed gate read is retried on the delivery's backoff like any failed send, so a lasting
+      // database fault dead-letters the delivery instead of failing the pass forever.
+      deps.log.warn(
+        { webhook_id: d.endpointId, delivery_id: d.id, err },
+        'approval link gate read failed',
+      );
+      return {
+        kind: 'failed',
+        status: null,
+        error: 'approval_links_unavailable: gate read failed',
+      };
+    }
+    const body = text + links;
     try {
       const receipt = await email.transport.send(
         { from: email.from, to, subject: `Relay: ${text}`.slice(0, 200), text: body },
@@ -281,15 +301,19 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
   /**
    * Approve and Reject links for a pending approval's email (REQ-464, D-1497), signed for this
    * channel's address and the gate's exact step. A gate decided before the send gets none: the
-   * links would only answer "already decided".
+   * links would only answer "already decided". The expiry counts from when the gate opened, so
+   * every retry of the delivery signs the same tokens and sends the same body under its
+   * idempotency key; a gate older than the link lifetime gets none.
    */
   async function approvalLinkLines(d: ClaimedDelivery, to: string): Promise<string> {
     const links = deps.approvalLinks;
     const gate = links === undefined ? null : approvalGateOf(d.payload);
     if (links === undefined || gate === null) return '';
-    const stepSeq = await links.gateStep(d.workspaceId, gate.runId, gate.nodeId);
-    if (stepSeq === null) return '';
-    const expiresAt = Math.floor(now() / 1_000) + links.ttlSeconds;
+    const open = await links.pendingGate(d.workspaceId, gate.runId, gate.nodeId);
+    if (open === null) return '';
+    const { stepSeq } = open;
+    const expiresAt = Math.floor(open.openedAt.getTime() / 1_000) + links.ttlSeconds;
+    if (expiresAt <= Math.floor(now() / 1_000)) return '';
     const url = (decision: 'approve' | 'reject') =>
       `${links.publicUrl}/console/#/approvals/confirm?t=${links.sign({
         ...gate,
