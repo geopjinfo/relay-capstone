@@ -1,0 +1,120 @@
+{"id": "ph_001", "group": "g02", "label": "hit", "kind": "paraphrase", "cached": "Convert 5 miles to kilometres.", "query": "How many kilometres are in 5 miles?"}
+{"id": "ph_002", "group": "g02", "label": "hit", "kind": "paraphrase", "cached": "Convert 5 miles to kilometres.", "query": "5 miles is how many km?"}
+{"id": "ph_003", "group": "g02", "label": "miss", "kind": "inverted", "cached": "Convert 5 miles to kilometres.", "query": "Convert 5 kilometres to miles."}
+{"id": "ph_004", "group": "g02", "label": "miss", "kind": "number_change", "cached": "Convert 5 miles to kilometres.", "query": "Convert 50 miles to kilometres."}
+{"id": "ph_005", "group": "g02", "label": "miss", "kind": "unrelated", "cached": "Convert 5 miles to kilometres.", "query": "Write a haiku about autumn leaves."}
+{"id": "ph_006", "group": "g04", "label": "hit", "kind": "paraphrase", "cached": "How do I reverse a list in Python?", "query": "What's the way to reverse a Python list?"}
+{"id": "ph_007", "group": "g04", "label": "hit", "kind": "paraphrase", "cached": "How do I reverse a list in Python?", "query": "In Python, how can I reverse the order of a list?"}
+{"id": "ph_008", "group": "g04", "label": "miss", "kind": "entity_swap", "cached": "How do I reverse a list in Python?", "query": "How do I reverse a list in JavaScript?"}
+{"id": "ph_009", "group": "g04", "label": "miss", "kind": "detail_change", "cached": "How do I reverse a list in Python?", "query": "How do I reverse a string in Python?"}
+{"id": "ph_010", "group": "g04", "label": "miss", "kind": "unrelated", "cached": "How do I reverse a list in Python?", "query": "Recommend a good stretching routine for runners."}
+{"id": "ph_011", "group": "g05", "label": "hit", "kind": "paraphrase", "cached": "Translate 'good morning' into Spanish.", "query": "How do you say 'good morning' in Spanish?"}
+{"id": "ph_012", "group": "g05", "label": "hit", "kind": "paraphrase", "cached": "Translate 'good morning' into Spanish.", "query": "What is 'good morning' in Spanish?"}
+{"id": "ph_013", "group": "g05", "label": "miss", "kind": "entity_swap", "cached": "Translate 'good morning' into Spanish.", "query": "Translate 'good morning' into German."}
+{"id": "ph_014", "group": "g05", "label": "miss", "kind": "detail_change", "cached": "Translate 'good morning' into Spanish.", "query": "Translate 'good night' into Spanish."}
+{"id": "ph_015", "group": "g05", "label": "miss", "kind": "unrelated", "cached": "Translate 'good morning' into Spanish.", "query": "Explain how a bill becomes law in the UK."}
+{"id": "ph_016", "group": "g07", "label": "hit", "kind": "paraphrase", "cached": "Write a SQL query that counts orders per customer.", "query": "Give me SQL to count how many orders each customer has."}
+{"id": "ph_017", "group": "g07", "label": "hit", "kind": "paraphrase", "cached": "Write a SQL query that counts orders per customer.", "query": "SQL: number of orders for every customer."}
+{"id": "ph_018", "group": "g07", "label": "miss", "kind": "entity_swap", "cached": "Write a SQL query that counts orders per customer.", "query": "Write a SQL query that counts customers per country."}
+{"id": "ph_019", "group": "g07", "label": "miss", "kind": "inverted", "cached": "Write a SQL query that counts orders per customer.", "query": "Write a SQL query that lists customers with no orders."}
+{"id": "ph_020", "group": "g07", "label": "miss", "kind": "unrelated", "cached": "Write a SQL query that counts orders per customer.", "query": "What year did the Berlin Wall fall?"}
+{"id": "ph_021", "group": "g09", "label": "hit", "kind": "paraphrase", "cached": "Explain the difference between TCP and UDP.", "query": "How do TCP and UDP differ?"}
+{"id": "ph_022", "group": "g09", "label": "hit", "kind": "paraphrase", "cached": "Explain the difference between TCP and UDP.", "query": "What sets TCP apart from UDP?"}
+{"id": "ph_023", "group": "g09", "label": "miss", "kind": "entity_swap", "cached": "Explain the difference between TCP and UDP.", "query": "Explain the difference between HTTP and HTTPS."}
+{"id": "ph_024", "group": "g09", "label": "miss", "kind": "detail_change", "cached": "Explain the difference between TCP and UDP.", "query": "Explain the difference between TCP and QUIC."}
+{"id": "ph_025", "group": "g09", "label": "miss", "kind": "unrelated", "cached": "Explain the difference between TCP and UDP.", "query": "Give me a recipe for banana bread."}
+{"id": "ph_026", "group": "g10", "label": "hit", "kind": "paraphrase", "cached": "What is 15% of 240?", "query": "Calculate fifteen percent of 240."}
+{"id": "ph_027", "group": "g10", "label": "hit", "kind": "paraphrase", "cached": "What is 15% of 240?", "query": "How much is 15 percent of 240?"}
+{"id": "ph_028", "group": "g10", "label": "miss", "kind": "number_change", "cached": "What is 15% of 240?", "query": "What is 15% of 420?"}
+{"id": "ph_029", "group": "g10", "label": "miss", "kind": "number_change", "cached": "What is 15% of 240?", "query": "What is 25% of 240?"}
+{"id": "ph_030", "group": "g10", "label": "miss", "kind": "unrelated", "cached": "What is 15% of 240?", "query": "Who painted the Mona Lisa?"}
+{"id": "ph_031", "group": "g12", "label": "hit", "kind": "paraphrase", "cached": "Give me three tips for a job interview.", "query": "What are three pieces of advice for a job interview?"}
+{"id": "ph_032", "group": "g12", "label": "hit", "kind": "paraphrase", "cached": "Give me three tips for a job interview.", "query": "Share 3 job interview tips."}
+{"id": "ph_033", "group": "g12", "label": "miss", "kind": "entity_swap", "cached": "Give me three tips for a job interview.", "query": "Give me three tips for a first date."}
+{"id": "ph_034", "group": "g12", "label": "miss", "kind": "number_change", "cached": "Give me three tips for a job interview.", "query": "Give me ten tips for a job interview."}
+{"id": "ph_035", "group": "g12", "label": "miss", "kind": "unrelated", "cached": "Give me three tips for a job interview.", "query": "What does the mitochondria do?"}
+{"id": "ph_036", "group": "g14", "label": "hit", "kind": "paraphrase", "cached": "What time zone is Tokyo in?", "query": "Which time zone does Tokyo use?"}
+{"id": "ph_037", "group": "g14", "label": "hit", "kind": "paraphrase", "cached": "What time zone is Tokyo in?", "query": "Tokyo is in what time zone?"}
+{"id": "ph_038", "group": "g14", "label": "miss", "kind": "entity_swap", "cached": "What time zone is Tokyo in?", "query": "What time zone is Sydney in?"}
+{"id": "ph_039", "group": "g14", "label": "miss", "kind": "detail_change", "cached": "What time zone is Tokyo in?", "query": "What is the current time in Tokyo?"}
+{"id": "ph_040", "group": "g14", "label": "miss", "kind": "unrelated", "cached": "What time zone is Tokyo in?", "query": "Write a limerick about a cat."}
+{"id": "ph_041", "group": "g15", "label": "hit", "kind": "paraphrase", "cached": "Is it safe to eat raw cookie dough?", "query": "Can I safely eat cookie dough raw?"}
+{"id": "ph_042", "group": "g15", "label": "hit", "kind": "paraphrase", "cached": "Is it safe to eat raw cookie dough?", "query": "Raw cookie dough: safe to eat or not?"}
+{"id": "ph_043", "group": "g15", "label": "miss", "kind": "entity_swap", "cached": "Is it safe to eat raw cookie dough?", "query": "Is it safe to eat raw salmon?"}
+{"id": "ph_044", "group": "g15", "label": "miss", "kind": "detail_change", "cached": "Is it safe to eat raw cookie dough?", "query": "Is it safe to freeze cookie dough?"}
+{"id": "ph_045", "group": "g15", "label": "miss", "kind": "unrelated", "cached": "Is it safe to eat raw cookie dough?", "query": "Explain compound interest with an example."}
+{"id": "ph_046", "group": "g17", "label": "hit", "kind": "paraphrase", "cached": "How many planets are in the solar system?", "query": "What is the number of planets in our solar system?"}
+{"id": "ph_047", "group": "g17", "label": "hit", "kind": "paraphrase", "cached": "How many planets are in the solar system?", "query": "Count the planets in the solar system."}
+{"id": "ph_048", "group": "g17", "label": "miss", "kind": "entity_swap", "cached": "How many planets are in the solar system?", "query": "How many moons does Jupiter have?"}
+{"id": "ph_049", "group": "g17", "label": "miss", "kind": "detail_change", "cached": "How many planets are in the solar system?", "query": "How many dwarf planets are in the solar system?"}
+{"id": "ph_050", "group": "g17", "label": "miss", "kind": "unrelated", "cached": "How many planets are in the solar system?", "query": "Suggest a name for a coffee shop."}
+{"id": "ph_051", "group": "g19", "label": "hit", "kind": "paraphrase", "cached": "What is the population of Canada?", "query": "How many people live in Canada?"}
+{"id": "ph_052", "group": "g19", "label": "hit", "kind": "paraphrase", "cached": "What is the population of Canada?", "query": "Canada's population, roughly?"}
+{"id": "ph_053", "group": "g19", "label": "miss", "kind": "entity_swap", "cached": "What is the population of Canada?", "query": "What is the population of Mexico?"}
+{"id": "ph_054", "group": "g19", "label": "miss", "kind": "detail_change", "cached": "What is the population of Canada?", "query": "What is the land area of Canada?"}
+{"id": "ph_055", "group": "g19", "label": "miss", "kind": "unrelated", "cached": "What is the population of Canada?", "query": "Fix this sentence: 'their going to the shop'."}
+{"id": "ph_056", "group": "g20", "label": "hit", "kind": "paraphrase", "cached": "Explain recursion to a beginner.", "query": "Describe recursion for someone new to programming."}
+{"id": "ph_057", "group": "g20", "label": "hit", "kind": "paraphrase", "cached": "Explain recursion to a beginner.", "query": "Can you explain what recursion is, in simple terms?"}
+{"id": "ph_058", "group": "g20", "label": "miss", "kind": "entity_swap", "cached": "Explain recursion to a beginner.", "query": "Explain iteration to a beginner."}
+{"id": "ph_059", "group": "g20", "label": "miss", "kind": "detail_change", "cached": "Explain recursion to a beginner.", "query": "Explain recursion to an expert, with tail-call details."}
+{"id": "ph_060", "group": "g20", "label": "miss", "kind": "unrelated", "cached": "Explain recursion to a beginner.", "query": "What should I pack for a beach holiday?"}
+{"id": "ph_061", "group": "g22", "label": "hit", "kind": "paraphrase", "cached": "List the primary colours.", "query": "What are the primary colours?"}
+{"id": "ph_062", "group": "g22", "label": "hit", "kind": "paraphrase", "cached": "List the primary colours.", "query": "Name the three primary colours."}
+{"id": "ph_063", "group": "g22", "label": "miss", "kind": "entity_swap", "cached": "List the primary colours.", "query": "List the secondary colours."}
+{"id": "ph_064", "group": "g22", "label": "miss", "kind": "inverted", "cached": "List the primary colours.", "query": "List colours that are not primary."}
+{"id": "ph_065", "group": "g22", "label": "miss", "kind": "unrelated", "cached": "List the primary colours.", "query": "How do I change a car tyre?"}
+{"id": "ph_066", "group": "g24", "label": "hit", "kind": "paraphrase", "cached": "What does GDP stand for?", "query": "GDP is short for what?"}
+{"id": "ph_067", "group": "g24", "label": "hit", "kind": "paraphrase", "cached": "What does GDP stand for?", "query": "What is the full form of GDP?"}
+{"id": "ph_068", "group": "g24", "label": "miss", "kind": "entity_swap", "cached": "What does GDP stand for?", "query": "What does GNP stand for?"}
+{"id": "ph_069", "group": "g24", "label": "miss", "kind": "detail_change", "cached": "What does GDP stand for?", "query": "How is GDP calculated?"}
+{"id": "ph_070", "group": "g24", "label": "miss", "kind": "unrelated", "cached": "What does GDP stand for?", "query": "Give me a 20-minute bodyweight workout."}
+{"id": "ph_071", "group": "g25", "label": "hit", "kind": "paraphrase", "cached": "Recommend a book like The Hobbit.", "query": "Suggest a novel similar to The Hobbit."}
+{"id": "ph_072", "group": "g25", "label": "hit", "kind": "paraphrase", "cached": "Recommend a book like The Hobbit.", "query": "What should I read if I liked The Hobbit?"}
+{"id": "ph_073", "group": "g25", "label": "miss", "kind": "entity_swap", "cached": "Recommend a book like The Hobbit.", "query": "Recommend a book like Dune."}
+{"id": "ph_074", "group": "g25", "label": "miss", "kind": "inverted", "cached": "Recommend a book like The Hobbit.", "query": "Recommend a book nothing like The Hobbit."}
+{"id": "ph_075", "group": "g25", "label": "miss", "kind": "unrelated", "cached": "Recommend a book like The Hobbit.", "query": "What is the speed of light?"}
+{"id": "ph_076", "group": "g27", "label": "hit", "kind": "paraphrase", "cached": "What is the square root of 144?", "query": "Square root of 144?"}
+{"id": "ph_077", "group": "g27", "label": "hit", "kind": "paraphrase", "cached": "What is the square root of 144?", "query": "Which number squared gives 144?"}
+{"id": "ph_078", "group": "g27", "label": "miss", "kind": "number_change", "cached": "What is the square root of 144?", "query": "What is the square root of 169?"}
+{"id": "ph_079", "group": "g27", "label": "miss", "kind": "detail_change", "cached": "What is the square root of 144?", "query": "What is 144 squared?"}
+{"id": "ph_080", "group": "g27", "label": "miss", "kind": "unrelated", "cached": "What is the square root of 144?", "query": "Name a famous jazz trumpeter."}
+{"id": "ph_081", "group": "g29", "label": "hit", "kind": "paraphrase", "cached": "Why is the sky blue?", "query": "What makes the sky look blue?"}
+{"id": "ph_082", "group": "g29", "label": "hit", "kind": "paraphrase", "cached": "Why is the sky blue?", "query": "Explain why the sky appears blue."}
+{"id": "ph_083", "group": "g29", "label": "miss", "kind": "entity_swap", "cached": "Why is the sky blue?", "query": "Why is the sunset red?"}
+{"id": "ph_084", "group": "g29", "label": "miss", "kind": "detail_change", "cached": "Why is the sky blue?", "query": "Why is the sea blue?"}
+{"id": "ph_085", "group": "g29", "label": "miss", "kind": "unrelated", "cached": "Why is the sky blue?", "query": "Write a short thank-you note to a teacher."}
+{"id": "ph_086", "group": "g30", "label": "hit", "kind": "paraphrase", "cached": "How many players are on a football team?", "query": "How many players does a football side field?"}
+{"id": "ph_087", "group": "g30", "label": "hit", "kind": "paraphrase", "cached": "How many players are on a football team?", "query": "In football, how many players are on each team?"}
+{"id": "ph_088", "group": "g30", "label": "miss", "kind": "entity_swap", "cached": "How many players are on a football team?", "query": "How many players are on a rugby union team?"}
+{"id": "ph_089", "group": "g30", "label": "miss", "kind": "detail_change", "cached": "How many players are on a football team?", "query": "How many substitutes can a football team make?"}
+{"id": "ph_090", "group": "g30", "label": "miss", "kind": "unrelated", "cached": "How many players are on a football team?", "query": "How do vaccines work?"}
+{"id": "ph_091", "group": "g32", "label": "hit", "kind": "paraphrase", "cached": "How many days are there in a leap year?", "query": "A leap year has how many days?"}
+{"id": "ph_092", "group": "g32", "label": "hit", "kind": "paraphrase", "cached": "How many days are there in a leap year?", "query": "Number of days in a leap year?"}
+{"id": "ph_093", "group": "g32", "label": "miss", "kind": "entity_swap", "cached": "How many days are there in a leap year?", "query": "How many days are there in a normal year?"}
+{"id": "ph_094", "group": "g32", "label": "miss", "kind": "detail_change", "cached": "How many days are there in a leap year?", "query": "How many weeks are there in a leap year?"}
+{"id": "ph_095", "group": "g32", "label": "miss", "kind": "unrelated", "cached": "How many days are there in a leap year?", "query": "Tell me a fun fact about octopuses."}
+{"id": "ph_096", "group": "g34", "label": "hit", "kind": "paraphrase", "cached": "Who was the first person to walk on the Moon?", "query": "Who first walked on the Moon?"}
+{"id": "ph_097", "group": "g34", "label": "hit", "kind": "paraphrase", "cached": "Who was the first person to walk on the Moon?", "query": "Name the first human on the lunar surface."}
+{"id": "ph_098", "group": "g34", "label": "miss", "kind": "entity_swap", "cached": "Who was the first person to walk on the Moon?", "query": "Who was the second person to walk on the Moon?"}
+{"id": "ph_099", "group": "g34", "label": "miss", "kind": "detail_change", "cached": "Who was the first person to walk on the Moon?", "query": "Who was the first person in space?"}
+{"id": "ph_100", "group": "g34", "label": "miss", "kind": "unrelated", "cached": "Who was the first person to walk on the Moon?", "query": "How do I clean a cast-iron pan?"}
+{"id": "ph_101", "group": "g35", "label": "hit", "kind": "paraphrase", "cached": "Write a function in JavaScript that checks if a number is even.", "query": "JavaScript function to test whether a number is even."}
+{"id": "ph_102", "group": "g35", "label": "hit", "kind": "paraphrase", "cached": "Write a function in JavaScript that checks if a number is even.", "query": "In JS, write isEven(n)."}
+{"id": "ph_103", "group": "g35", "label": "miss", "kind": "entity_swap", "cached": "Write a function in JavaScript that checks if a number is even.", "query": "Write a function in JavaScript that checks if a number is prime."}
+{"id": "ph_104", "group": "g35", "label": "miss", "kind": "inverted", "cached": "Write a function in JavaScript that checks if a number is even.", "query": "Write a function in JavaScript that checks if a number is odd."}
+{"id": "ph_105", "group": "g35", "label": "miss", "kind": "unrelated", "cached": "Write a function in JavaScript that checks if a number is even.", "query": "What causes earthquakes?"}
+{"id": "ph_106", "group": "g37", "label": "hit", "kind": "paraphrase", "cached": "How do I cancel my subscription?", "query": "What are the steps to cancel my subscription?"}
+{"id": "ph_107", "group": "g37", "label": "hit", "kind": "paraphrase", "cached": "How do I cancel my subscription?", "query": "I want to end my subscription. How?"}
+{"id": "ph_108", "group": "g37", "label": "miss", "kind": "detail_change", "cached": "How do I cancel my subscription?", "query": "How do I pause my subscription?"}
+{"id": "ph_109", "group": "g37", "label": "miss", "kind": "inverted", "cached": "How do I cancel my subscription?", "query": "How do I renew my subscription?"}
+{"id": "ph_110", "group": "g37", "label": "miss", "kind": "unrelated", "cached": "How do I cancel my subscription?", "query": "What is photosynthesis?"}
+{"id": "ph_111", "group": "g39", "label": "hit", "kind": "paraphrase", "cached": "Translate 'thank you very much' into Japanese.", "query": "How do I say 'thank you very much' in Japanese?"}
+{"id": "ph_112", "group": "g39", "label": "hit", "kind": "paraphrase", "cached": "Translate 'thank you very much' into Japanese.", "query": "Japanese for 'thank you very much'?"}
+{"id": "ph_113", "group": "g39", "label": "miss", "kind": "entity_swap", "cached": "Translate 'thank you very much' into Japanese.", "query": "Translate 'thank you very much' into Korean."}
+{"id": "ph_114", "group": "g39", "label": "miss", "kind": "detail_change", "cached": "Translate 'thank you very much' into Japanese.", "query": "Translate 'excuse me' into Japanese."}
+{"id": "ph_115", "group": "g39", "label": "miss", "kind": "unrelated", "cached": "Translate 'thank you very much' into Japanese.", "query": "What is the difference between weather and climate?"}
+{"id": "ph_116", "group": "g40", "label": "hit", "kind": "paraphrase", "cached": "What are the symptoms of dehydration?", "query": "How can I tell if I'm dehydrated?"}
+{"id": "ph_117", "group": "g40", "label": "hit", "kind": "paraphrase", "cached": "What are the symptoms of dehydration?", "query": "Signs of dehydration?"}
+{"id": "ph_118", "group": "g40", "label": "miss", "kind": "entity_swap", "cached": "What are the symptoms of dehydration?", "query": "What are the symptoms of heatstroke?"}
+{"id": "ph_119", "group": "g40", "label": "miss", "kind": "inverted", "cached": "What are the symptoms of dehydration?", "query": "How do I avoid overhydration?"}
+{"id": "ph_120", "group": "g40", "label": "miss", "kind": "unrelated", "cached": "What are the symptoms of dehydration?", "query": "Plan a three-day trip to Rome."}
