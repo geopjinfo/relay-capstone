@@ -1,0 +1,126 @@
+import type { TemplateDetail, TemplateInstantiateRequest } from '@relay/contract';
+
+/** Where a template keeps its webhook secret; the wizard asks for it on its own step. */
+export const SECRET_POINTER = '/trigger/secret';
+const WORKFLOW_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/;
+
+export type FieldKind = 'text' | 'number' | 'boolean' | 'json';
+
+/** One editable template field as the form holds it. */
+export interface FieldDraft {
+  readonly label: string;
+  readonly pointer: string;
+  readonly kind: FieldKind;
+  /** The input's text; for a boolean, 'true' or 'false'. */
+  readonly text: string;
+}
+
+export interface UseDraft {
+  readonly name: string;
+  /** Blank: the template's id, with `_2`, `_3` added when it is taken. */
+  readonly id: string;
+  readonly fields: readonly FieldDraft[];
+  readonly secret: { readonly mode: 'generate' } | { readonly mode: 'own'; readonly value: string };
+}
+
+/** The value at an RFC 6901 pointer, or undefined when it doesn't resolve. */
+export function valueAt(root: unknown, pointer: string): unknown {
+  let at = root;
+  for (const raw of pointer.slice(1).split('/')) {
+    const token = raw.replaceAll('~1', '/').replaceAll('~0', '~');
+    if (typeof at !== 'object' || at === null || !Object.hasOwn(at, token)) return undefined;
+    at = Reflect.get(at, token);
+  }
+  return at;
+}
+
+function draftOf(label: string, pointer: string, value: unknown): FieldDraft {
+  if (typeof value === 'string') return { label, pointer, kind: 'text', text: value };
+  if (typeof value === 'number') return { label, pointer, kind: 'number', text: String(value) };
+  if (typeof value === 'boolean') return { label, pointer, kind: 'boolean', text: String(value) };
+  return { label, pointer, kind: 'json', text: JSON.stringify(value ?? null, null, 2) };
+}
+
+/** The form's starting point: the template's own name and values, a generated secret. */
+export function initialDraft(t: TemplateDetail): UseDraft {
+  return {
+    name: t.name,
+    id: '',
+    fields: t.fields
+      .filter((f) => f.pointer !== SECRET_POINTER)
+      .map((f) => draftOf(f.label, f.pointer, valueAt(t.definition, f.pointer))),
+    secret: { mode: 'generate' },
+  };
+}
+
+export const hasWebhookSecret = (t: TemplateDetail): boolean => t.trigger_type === 'webhook';
+
+export type Problems = Readonly<Record<string, string>>;
+
+/**
+ * The instantiate body, or what to fix first, keyed by `name`, `id`, `secret` or a field's
+ * pointer. Checks only what the form can know; the api checks the rest.
+ */
+export function requestOf(
+  t: TemplateDetail,
+  d: UseDraft,
+): { ok: true; body: TemplateInstantiateRequest } | { ok: false; problems: Problems } {
+  const problems: Record<string, string> = {};
+  const name = d.name.trim();
+  if (name === '') problems['name'] = 'Give the workflow a name.';
+  const id = d.id.trim();
+  if (id !== '' && !WORKFLOW_ID.test(id)) {
+    problems['id'] = 'Use up to 60 letters, digits, _ or -, starting with a letter or digit.';
+  }
+  const values: Record<string, unknown> = {};
+  for (const f of d.fields) {
+    if (f.kind === 'text') values[f.pointer] = f.text;
+    else if (f.kind === 'boolean') values[f.pointer] = f.text === 'true';
+    else if (f.kind === 'number') {
+      const n = Number(f.text);
+      if (f.text.trim() === '' || !Number.isFinite(n)) problems[f.pointer] = 'Enter a number.';
+      else values[f.pointer] = n;
+    } else {
+      try {
+        const parsed: unknown = JSON.parse(f.text);
+        values[f.pointer] = parsed;
+      } catch {
+        problems[f.pointer] = 'Enter valid JSON.';
+      }
+    }
+  }
+  let webhookSecret: string | undefined;
+  if (hasWebhookSecret(t) && d.secret.mode === 'own') {
+    const length = d.secret.value.length;
+    if (length < 16 || length > 256) problems['secret'] = 'Use 16 to 256 characters.';
+    else webhookSecret = d.secret.value;
+  }
+  if (Object.keys(problems).length > 0) return { ok: false, problems };
+  return {
+    ok: true,
+    body: {
+      name,
+      ...(id === '' ? {} : { id }),
+      ...(Object.keys(values).length === 0 ? {} : { values }),
+      ...(webhookSecret === undefined ? {} : { webhook_secret: webhookSecret }),
+    },
+  };
+}
+
+/** The "Before you publish" list for a new draft. */
+export function beforePublish(t: TemplateDetail, secretShown: boolean): string[] {
+  return [
+    ...(secretShown ? ['Copy the webhook secret now. Relay shows it only this once.'] : []),
+    ...(hasWebhookSecret(t)
+      ? ['Give the sender the webhook URL and secret, and keep the secret out of chat and email.']
+      : []),
+    ...(t.fields.some((f) => f.pointer !== SECRET_POINTER)
+      ? ['Check every setting against your own systems; the template ships example values.']
+      : []),
+    'Try the draft with a sample in the builder before you publish it.',
+    ...(t.definition.nodes.some((n) => n.type === 'approval')
+      ? ['Decide who approves the approval steps.']
+      : []),
+    'Publish from the builder when the checks pass. Until then nothing runs.',
+  ];
+}

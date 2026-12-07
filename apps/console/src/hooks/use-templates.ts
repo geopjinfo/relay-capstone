@@ -1,8 +1,18 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import type { SimulationEvent, TemplateDetail, TemplateList } from '@relay/contract';
+import type {
+  SimulationEvent,
+  TemplateDetail,
+  TemplateInstantiateRequest,
+  TemplateList,
+} from '@relay/contract';
 import { useApi } from '../api/api-context.js';
-import { getTemplate, listTemplates, simulateTemplate } from '../api/templates.js';
+import {
+  getTemplate,
+  instantiateTemplate,
+  listTemplates,
+  simulateTemplate,
+} from '../api/templates.js';
 import { queryKeys } from './query-keys.js';
 
 export { thumbnailUrl } from '../api/templates.js';
@@ -37,4 +47,19 @@ export function useTryTemplate(): (
     (id, sample, signal) => simulateTemplate(client, id, sample, signal),
     [client],
   );
+}
+
+/**
+ * "Use this template" (REQ-343). The one-time webhook secret comes back in the mutation's data
+ * only, never the query cache, so it leaves with the page.
+ */
+export function useInstantiateTemplate(id: string) {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: (body: TemplateInstantiateRequest) => instantiateTemplate(client, id, body),
+    onSuccess: () => {
+      void cache.invalidateQueries({ queryKey: queryKeys.workflows() });
+    },
+  });
 }
