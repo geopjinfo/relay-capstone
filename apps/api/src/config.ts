@@ -9,7 +9,7 @@ import {
 } from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import type { OidcSettings } from './lib/oidc-client.js';
-import { OIDC_PRESETS, parseGroupRoles, presetIssuer } from './lib/oidc-presets.js';
+import { HOSTNAME, OIDC_PRESETS, parseGroupRoles, presetIssuer } from './lib/oidc-presets.js';
 import type { RateLimitPolicy } from './lib/rate-limiter.js';
 import type { SettingsEnv } from './services/settings-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
@@ -755,6 +755,11 @@ function presetIssues(e: ApiEnv): { path: string; message: string }[] {
     issues.push({
       path: 'RELAY_OIDC_HOSTED_DOMAIN',
       message: 'is the Google Workspace domain, so it needs RELAY_OIDC_PRESET=google',
+    });
+  else if (e.RELAY_OIDC_HOSTED_DOMAIN !== undefined && !HOSTNAME.test(e.RELAY_OIDC_HOSTED_DOMAIN))
+    issues.push({
+      path: 'RELAY_OIDC_HOSTED_DOMAIN',
+      message: 'must be a domain name, such as acme.example',
     });
   if (e.RELAY_OIDC_GROUP_ROLES !== undefined) {
     if (preset === 'google')

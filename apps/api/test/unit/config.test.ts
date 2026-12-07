@@ -435,9 +435,16 @@ describe('api config', () => {
     const issuerOf = (env: Record<string, string>) =>
       loadApiConfig({ ...SSO, ...env }).oidc?.issuer.href;
     expect(issuerOf({ RELAY_OIDC_PRESET: 'google' })).toBe('https://accounts.google.com/');
+    const TENANT = '72F988BF-86F1-41AF-91AB-2D7CD011DB47';
+    expect(issuerOf({ RELAY_OIDC_PRESET: 'entra', RELAY_OIDC_TENANT: TENANT })).toBe(
+      'https://login.microsoftonline.com/72f988bf-86f1-41af-91ab-2d7cd011db47/v2.0',
+    );
     expect(
-      issuerOf({ RELAY_OIDC_PRESET: 'entra', RELAY_OIDC_TENANT: 'Contoso.onmicrosoft.com' }),
-    ).toBe('https://login.microsoftonline.com/contoso.onmicrosoft.com/v2.0');
+      issuerOf({
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_ISSUER: 'https://ACCOUNTS.google.com/',
+      }),
+    ).toBe('https://accounts.google.com/');
     expect(issuerOf({ RELAY_OIDC_PRESET: 'okta', RELAY_OIDC_DOMAIN: 'acme.okta.com' })).toBe(
       'https://acme.okta.com/',
     );
@@ -449,18 +456,34 @@ describe('api config', () => {
       }),
     ).toBe('https://acme.okta.com/oauth2/default');
     const refused = (env: Record<string, string>) => errorFor({ ...SSO, ...env }).variables;
-    for (const tenant of ['common', 'organizations', 'consumers', 'not a tenant'])
+    for (const tenant of [
+      'common',
+      'organizations',
+      'consumers',
+      'contoso.onmicrosoft.com',
+      '9188040d-6c67-4c5b-b112-36a304b66dad',
+      'not a tenant',
+    ])
       expect(refused({ RELAY_OIDC_PRESET: 'entra', RELAY_OIDC_TENANT: tenant }), tenant).toEqual([
         'RELAY_OIDC_TENANT',
       ]);
     expect(refused({ RELAY_OIDC_PRESET: 'okta' })).toEqual(['RELAY_OIDC_DOMAIN']);
-    expect(
-      refused({
-        RELAY_OIDC_PRESET: 'okta',
-        RELAY_OIDC_DOMAIN: 'acme.okta.com',
-        RELAY_OIDC_ISSUER: 'https://evil.example/oauth2/default',
-      }),
-    ).toEqual(['RELAY_OIDC_ISSUER']);
+    for (const issuer of [
+      'https://evil.example/oauth2/default',
+      'https://acme.okta.com.evil.example/oauth2/default',
+      'https://acme.okta.com@evil.example/oauth2/default',
+      'https://acme.okta.com/oauth2/../../evil',
+      'https://acme.okta.com/oauth2/a/b',
+      'https://acme.okta.com/other',
+    ])
+      expect(
+        refused({
+          RELAY_OIDC_PRESET: 'okta',
+          RELAY_OIDC_DOMAIN: 'acme.okta.com',
+          RELAY_OIDC_ISSUER: issuer,
+        }),
+        issuer,
+      ).toEqual(['RELAY_OIDC_ISSUER']);
     expect(
       refused({ RELAY_OIDC_PRESET: 'google', RELAY_OIDC_ISSUER: 'https://idp.example.com' }),
     ).toEqual(['RELAY_OIDC_ISSUER']);
@@ -491,6 +514,14 @@ describe('api config', () => {
     expect(errorFor({ ...SSO, RELAY_OIDC_HOSTED_DOMAIN: 'acme.example' }).variables).toEqual([
       'RELAY_OIDC_HOSTED_DOMAIN',
     ]);
+    expect(
+      errorFor({
+        ...SSO,
+        RELAY_OIDC_ISSUER: 'https://accounts.google.com',
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_HOSTED_DOMAIN: 'not a domain',
+      }).variables,
+    ).toEqual(['RELAY_OIDC_HOSTED_DOMAIN']);
     const mapped = loadApiConfig({
       ...SSO,
       RELAY_OIDC_GROUP_ROLES: '{"ops":"admin","finance":"approver"}',

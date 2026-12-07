@@ -1623,7 +1623,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `RELAY_OIDC_MFA` | enum `amr` or `idp`. `amr`: an SSO sign-in is refused (`mfa_required`) unless the ID token's `amr` shows `mfa` or methods from two factors (RFC 8176); `idp`: the operator states the provider enforces MFA for every Relay user (REQ-276, D-407) | `amr` | no | api | default |
 | `RELAY_OIDC_MAX_AGE_SECONDS` | int, 60 to 2,592,000: sent as `max_age`; the ID token must carry an `auth_time` no older | `RELAY_SESSION_ABSOLUTE_HOURS` × 3600 | no | api | default |
 | `RELAY_OIDC_PRESET` | enum `google`, `entra` or `okta`: supplies the issuer, so `RELAY_OIDC_ISSUER` may be left out; a different issuer is refused, except an Okta `/oauth2/` server on the same org (REQ-472, D-1492) | none | no | api | unset |
-| `RELAY_OIDC_TENANT` | with `entra`: the tenant id or a verified domain; `common`, `organizations` and `consumers` are refused | none | with `entra` | api | unset |
+| `RELAY_OIDC_TENANT` | with `entra`: the directory (tenant) id GUID; `common`, `organizations`, `consumers` and the consumers tenant's GUID are refused | none | with `entra` | api | unset |
 | `RELAY_OIDC_DOMAIN` | with `okta`: the org host, such as `acme.okta.com` | none | with `okta` | api | unset |
 | `RELAY_OIDC_HOSTED_DOMAIN` | with `google` only: the Workspace domain the ID token's `hd` must name, or the sign-in is `no_account` | none | no | api | unset |
 | `RELAY_OIDC_GROUP_ROLES` | JSON object of 1 to 100 group names or ids to `admin`, `editor`, `approver` or `viewer`; at each sign-in a member's role becomes the highest mapped one, audited as `role_set`; owners and non-members are never changed; refused with `google` | none | no | api | unset |

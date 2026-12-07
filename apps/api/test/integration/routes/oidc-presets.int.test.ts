@@ -7,6 +7,7 @@ import {
   DEFAULT_WORKSPACE_ID,
   type WorkspaceRole,
 } from '@relay/db';
+import { createOidcProvider } from '../../../src/lib/oidc-client.js';
 import { createArgon2Hasher } from '../../../src/lib/password.js';
 import { createUserAdminService } from '../../../src/services/user-admin-service.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
@@ -142,6 +143,25 @@ describe('OIDC group roles (REQ-472)', () => {
     expect(await roleOf(h, owner.id)).toBe('owner');
   });
 
+  it('REQ-472: a second account refused as linked elsewhere can’t change the linked user’s role', async () => {
+    const u = await ssoUser(h, 'viewer');
+    const first = await signIn(h, idp, { sub: 'clash-a', email: u.email, email_verified: true });
+    expect(first.res.headers.location).toBe('/console/');
+    const { res } = await signIn(h, idp, {
+      sub: 'clash-b',
+      email: u.email,
+      email_verified: true,
+      groups: ['relay-admins'],
+    });
+    expect(res.headers.location).toBe('/console/#/sign-in?error=no_account');
+    expect(await roleOf(h, u.id)).toBe('viewer');
+    const sets = await h.tdb.pool.query(
+      `SELECT 1 FROM audit_events WHERE action = 'role_set' AND target_id = $1`,
+      [u.id],
+    );
+    expect(sets.rowCount).toBe(0);
+  });
+
   it('REQ-472: groups never make someone a member of the workspace', async () => {
     seq += 1;
     const res = await createUserAdminService({
@@ -166,6 +186,64 @@ describe('OIDC group roles (REQ-472)', () => {
       groups: ['relay-admins'],
     });
     expect(await roleOf(h, res.value.userId)).toBeUndefined();
+  });
+});
+
+describe('OIDC group roles and refused sign-ins (REQ-472)', () => {
+  let idp: MockIdp;
+  let h: ApiHarness;
+  beforeAll(async () => {
+    idp = await startMockIdp({ redirectUri: REDIRECT });
+    h = await harness(idp, {
+      RELAY_REQUIRE_TOTP_FOR_ADMINS: '1',
+      RELAY_OIDC_GROUP_ROLES: JSON.stringify({ 'relay-admins': 'admin' }),
+    });
+  });
+  afterAll(async () => {
+    await h.close();
+    await idp.close();
+  });
+
+  const roleSets = async (userId: string) =>
+    (
+      await h.tdb.pool.query(
+        `SELECT 1 FROM audit_events WHERE action = 'role_set' AND target_id = $1`,
+        [userId],
+      )
+    ).rowCount;
+
+  it('REQ-472: a group that would make someone an admin without TOTP refuses the sign-in and changes nothing', async () => {
+    const u = await ssoUser(h, 'viewer');
+    const { res } = await signIn(h, idp, {
+      sub: 'totp-1',
+      email: u.email,
+      email_verified: true,
+      groups: ['relay-admins'],
+    });
+    expect(res.headers.location).toBe('/console/#/sign-in?error=totp_enrolment_required');
+    expect(await roleOf(h, u.id)).toBe('viewer');
+    expect(await roleSets(u.id)).toBe(0);
+  });
+
+  it('REQ-472: with Okta and group roles the provider is asked for the groups scope', async () => {
+    const base = {
+      issuer: new URL(idp.issuer),
+      clientId: idp.clientId,
+      clientSecret: idp.clientSecret,
+      redirectUrl: new URL(REDIRECT),
+      allowInsecure: true,
+      timeoutMs: 5_000,
+      mfa: 'amr' as const,
+    };
+    const scopeOf = async (extra: Partial<Parameters<typeof createOidcProvider>[0]>) =>
+      (await createOidcProvider({ ...base, ...extra }).begin(3_600)).url.searchParams.get('scope');
+    expect(await scopeOf({ preset: 'okta', groupRoles: new Map([['g', 'admin']]) })).toBe(
+      'openid email profile groups',
+    );
+    expect(await scopeOf({ preset: 'okta' })).toBe('openid email profile');
+    expect(await scopeOf({ preset: 'entra', groupRoles: new Map([['g', 'admin']]) })).toBe(
+      'openid email profile',
+    );
   });
 });
 

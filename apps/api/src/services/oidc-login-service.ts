@@ -85,7 +85,7 @@ export function createOidcLoginService(deps: {
   readonly provider: OidcProvider;
   readonly uow: UnitOfWork<{
     readonly users: UserRepository;
-    readonly access: Pick<AccessRepository, 'accessOf' | 'setRole'>;
+    readonly access: Pick<AccessRepository, 'accessOf' | 'syncRole'>;
     readonly sessions: SessionRepository;
     readonly audit: Pick<AuditRepository, 'append'>;
   }>;
@@ -202,26 +202,16 @@ export function createOidcLoginService(deps: {
         user = candidate;
       }
       if (user.disabledAt !== null) return refuse('no_account', 'user is disabled', user.id);
-      if (deps.groupRoles !== undefined) {
-        const member = await access.accessOf(user.id);
-        const mapped = roleForGroups(account.groups, deps.groupRoles);
-        // Only an existing member's role moves: groups never add someone to the workspace.
-        if (member !== null && mapped !== null && mappable(member.role) && member.role !== mapped) {
-          await access.setRole(user.id, mapped);
-          await recordAudit(audit, authSource(attempt.trail ?? NO_TRAIL, user.id), {
-            area: 'members',
-            action: 'role_set',
-            targetType: 'user',
-            targetId: user.id,
-            summary: { before: { role: member.role }, after: { role: mapped }, via: 'oidc_groups' },
-          });
-        }
-      }
+      const member = await access.accessOf(user.id);
+      // The role this sign-in will leave: what the groups map to, for a member who isn't an owner.
+      const mapped =
+        deps.groupRoles === undefined || member === null || !mappable(member.role)
+          ? null
+          : roleForGroups(account.groups, deps.groupRoles);
       if (requireTotp) {
-        const member = await access.accessOf(user.id);
         if (
           member !== null &&
-          roleAllows(member.role, 'settings:manage') &&
+          roleAllows(mapped ?? member.role, 'settings:manage') &&
           !(await users.hasTotp(user.id))
         ) {
           return refuse('totp_enrolment_required', 'workspace policy requires Relay TOTP', user.id);
@@ -241,6 +231,19 @@ export function createOidcLoginService(deps: {
             );
           }
         }
+      }
+      // Last, after every refusal: a refused sign-in returns ok: false and still commits, so a
+      // role written earlier would outlive it.
+      if (mapped !== null) {
+        const before = await access.syncRole(user.id, mapped);
+        if (before !== null)
+          await recordAudit(audit, authSource(attempt.trail ?? NO_TRAIL, user.id), {
+            area: 'members',
+            action: 'role_set',
+            targetType: 'user',
+            targetId: user.id,
+            summary: { before: { role: before }, after: { role: mapped }, via: 'oidc_groups' },
+          });
       }
       const signedIn = await openSession(sessions, user, 'oidc', {
         lifetimes,

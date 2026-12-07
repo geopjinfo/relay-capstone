@@ -15,12 +15,19 @@ const RANK: Readonly<Record<MappableRole, number>> = {
   admin: 3,
 };
 
-// A tenant GUID or a verified domain. `common`, `organizations` and `consumers` are multi-tenant
-// issuers: any Entra tenant could prove an email there, so they are refused.
-const ENTRA_TENANT =
-  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?!(?:common|organizations|consumers)$)[a-z0-9-]+(?:\.[a-z0-9-]+)+)$/i;
-const HOSTNAME =
+// A tenant id. Entra's discovery and ID tokens name the tenant by its GUID, so a domain would
+// never match the issuer. The consumers tenant is refused: any personal Microsoft account is in it.
+const ENTRA_TENANT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ENTRA_CONSUMERS = '9188040d-6c67-4c5b-b112-36a304b66dad';
+export const HOSTNAME =
   /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+
+/** Two issuers are the same once parsed: case of the host and a bare trailing slash don't count. */
+function sameIssuer(a: string, b: string): boolean {
+  const x = URL.parse(a);
+  const y = URL.parse(b);
+  return x !== null && y !== null && x.href === y.href;
+}
 
 export const GOOGLE_ISSUER = 'https://accounts.google.com';
 
@@ -43,7 +50,7 @@ export type PresetIssuer =
 export function presetIssuer(input: PresetInput): PresetIssuer {
   switch (input.preset) {
     case 'google':
-      if (input.issuer !== undefined && input.issuer !== GOOGLE_ISSUER)
+      if (input.issuer !== undefined && !sameIssuer(input.issuer, GOOGLE_ISSUER))
         return {
           ok: false,
           path: 'RELAY_OIDC_ISSUER',
@@ -51,15 +58,19 @@ export function presetIssuer(input: PresetInput): PresetIssuer {
         };
       return { ok: true, issuer: GOOGLE_ISSUER };
     case 'entra': {
-      if (input.tenant === undefined || !ENTRA_TENANT.test(input.tenant))
+      if (
+        input.tenant === undefined ||
+        !ENTRA_TENANT.test(input.tenant) ||
+        input.tenant.toLowerCase() === ENTRA_CONSUMERS
+      )
         return {
           ok: false,
           path: 'RELAY_OIDC_TENANT',
           message:
-            'with RELAY_OIDC_PRESET=entra, must be the tenant id or a verified domain, never common, organizations or consumers',
+            'with RELAY_OIDC_PRESET=entra, must be the directory (tenant) id GUID, never common, organizations, consumers or the consumers tenant',
         };
       const issuer = `https://login.microsoftonline.com/${input.tenant.toLowerCase()}/v2.0`;
-      if (input.issuer !== undefined && input.issuer !== issuer)
+      if (input.issuer !== undefined && !sameIssuer(input.issuer, issuer))
         return {
           ok: false,
           path: 'RELAY_OIDC_ISSUER',
@@ -77,7 +88,16 @@ export function presetIssuer(input: PresetInput): PresetIssuer {
       const org = `https://${input.domain.toLowerCase()}`;
       if (input.issuer === undefined) return { ok: true, issuer: org };
       // A custom authorization server lives under the org: https://acme.okta.com/oauth2/<id>.
-      if (input.issuer === org || input.issuer.startsWith(`${org}/oauth2/`))
+      // Parsed first, so another host or a dot segment can't pass as one of the org's paths.
+      const given = URL.parse(input.issuer);
+      if (
+        given !== null &&
+        given.protocol === 'https:' &&
+        given.origin === org &&
+        given.username === '' &&
+        given.password === '' &&
+        (given.pathname === '/' || /^\/oauth2\/[A-Za-z0-9_-]+\/?$/.test(given.pathname))
+      )
         return { ok: true, issuer: input.issuer };
       return {
         ok: false,
@@ -90,8 +110,7 @@ export function presetIssuer(input: PresetInput): PresetIssuer {
 
 export type GroupRoles = ReadonlyMap<string, MappableRole>;
 
-const isMappable = (v: unknown): v is MappableRole =>
-  MAPPABLE_ROLES.some((role) => role === v);
+const isMappable = (v: unknown): v is MappableRole => MAPPABLE_ROLES.some((role) => role === v);
 
 /** RELAY_OIDC_GROUP_ROLES: a JSON object of 1 to 100 group names or ids to a role, or null. */
 export function parseGroupRoles(text: string): GroupRoles | null {
