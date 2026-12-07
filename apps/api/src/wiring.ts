@@ -74,6 +74,7 @@ import {
   teamsBotUrl,
   type ApiKeyEnv,
   type FlagsResponse,
+  type IdempotencySupport,
   type WorkspaceRole,
 } from '@relay/contract';
 import {
@@ -791,6 +792,16 @@ export function wireApi(w: Wiring): WiredApi {
   const securityEvents =
     flags.profile === 'production' ? createSecurityEvents(w.metrics) : undefined;
   const eventsDep = securityEvents === undefined ? {} : { events: securityEvents };
+  // Badges for validate's send lint and the re-run and recovery previews (REQ-481, REQ-482, REQ-582).
+  const declarations = connectionsOn
+    ? connectionDeclarations(
+        createUnitOfWork(
+          w.db,
+          (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
+          hooks,
+        ),
+      )
+    : undefined;
   const workflows = createWorkflowService({
     uow,
     workspaceId: DEFAULT_SCOPE.workspaceId,
@@ -803,6 +814,20 @@ export function wireApi(w: Wiring): WiredApi {
     ...eventsDep,
     ...publishFlags,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+    // A failed read leaves every connection's support unknown, so the send lint can only warn
+    // more, and validate's errors and warnings still come back (REQ-481).
+    ...(declarations === undefined
+      ? {}
+      : {
+          declarations: async () => {
+            try {
+              return await declarations();
+            } catch (err) {
+              w.logger.warn({ err }, 'connection declarations unreadable for validate lint');
+              return new Map<string, IdempotencySupport>();
+            }
+          },
+        }),
     enforceLimits,
     // New production workflows mask emails, phones and cards in AI prompts unless they say otherwise.
     ...(flags.profile === 'production' ? { defaultRedaction: DEFAULT_REDACTION } : {}),
@@ -875,16 +900,6 @@ export function wireApi(w: Wiring): WiredApi {
         )
       : uow;
   const admissionOn = flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION');
-  // Badges for the re-run and recovery previews (REQ-482, REQ-582).
-  const declarations = connectionsOn
-    ? connectionDeclarations(
-        createUnitOfWork(
-          w.db,
-          (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
-          hooks,
-        ),
-      )
-    : undefined;
   const triggerService = createTriggerService({
     uow: triggerUow,
     secrets: secretsOn,
