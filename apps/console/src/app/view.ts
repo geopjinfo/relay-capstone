@@ -48,7 +48,8 @@ const KEYLESS_INPUTS = new Set([
   'file',
 ]);
 
-function takesText(target: EventTarget | null): boolean {
+/** Whether a key press here is typing, so single-key shortcuts must leave it alone. */
+export function takesText(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (
     target.isContentEditable ||

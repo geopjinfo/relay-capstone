@@ -25,7 +25,7 @@ import { CategoryContext, categoryLabel, type CategoryLookup } from './categorie
 import { IdempotencyContext, idempotencyLabel, type StepBadges } from './idempotency-badge.js';
 import { TEST_STATE_LABELS, type TestRun } from '../simulator/test-run.js';
 import { TestRunContext } from './test-run-overlay.js';
-import { CanvasMap, CanvasToolbar } from './canvas-toolbar.js';
+import { CanvasMap, CanvasToolbar, type ViewKeyHandler } from './canvas-toolbar.js';
 import { collapse, pruneCollapsed } from './collapse.js';
 import { edgeRefOf, InsertEdge } from './insert-edge.js';
 import {
@@ -41,7 +41,7 @@ import { FoldContext, StepCard, StepHrefContext, type FoldControls } from './ste
 const NODE_TYPES: NodeTypes = { step: StepCard };
 
 const ZOOM_HELP =
-  'Equals and minus zoom in and out, 0 goes back to actual size and F fits the whole workflow; Ctrl with the mouse wheel zooms too.';
+  'Equals or plus zooms in and minus zooms out, 0 goes back to actual size and F fits the whole workflow; Ctrl with the mouse wheel zooms too.';
 
 // React Flow's default help says cards can be selected, moved and deleted; here they can't.
 const READ_ONLY_HELP = {
@@ -239,6 +239,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const { graph, label, stepHref, mode = 'view', developer = false, onSelectionChange } = props;
   const editing = mode === 'edit';
   const pressedPointers = useRef(new Set<number>());
+  const viewKeys = useRef<ViewKeyHandler | null>(null);
   useEffect(() => {
     if (!editing) return;
     const pointers = pressedPointers.current;
@@ -389,28 +390,29 @@ export function Canvas(props: CanvasProps): JSX.Element {
                 }
               : undefined
           }
-          onKeyDown={
-            editing
-              ? (event) => {
-                  // React Flow has already moved a selected card for an arrow key.
-                  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey)
-                    return;
-                  if (event.shiftKey || !NAV_KEYS.has(event.key)) return;
-                  const card = cardOf(event.target);
-                  if (card === null || card !== event.target) return;
-                  const id = card.dataset['id'];
-                  if (id === undefined) return;
-                  const to = nextStop(readingOrder(nodes), id, event.key);
-                  if (to === undefined || to === id) return;
-                  event.preventDefault();
-                  // Node ids are the author's, so match the attribute rather than build a selector.
-                  const next = [
-                    ...event.currentTarget.querySelectorAll<HTMLElement>('.react-flow__node'),
-                  ].find((el) => el.dataset['id'] === to);
-                  next?.focus();
-                }
-              : undefined
-          }
+          onKeyDown={(event) => {
+            // Bubbling through React, so a control inside the canvas that took the key first wins.
+            if (viewKeys.current?.(event.nativeEvent) === true) {
+              event.preventDefault();
+              return;
+            }
+            if (!editing) return;
+            // React Flow has already moved a selected card for an arrow key.
+            if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+            if (event.shiftKey || !NAV_KEYS.has(event.key)) return;
+            const card = cardOf(event.target);
+            if (card === null || card !== event.target) return;
+            const id = card.dataset['id'];
+            if (id === undefined) return;
+            const to = nextStop(readingOrder(nodes), id, event.key);
+            if (to === undefined || to === id) return;
+            event.preventDefault();
+            // Node ids are the author's, so match the attribute rather than build a selector.
+            const next = [
+              ...event.currentTarget.querySelectorAll<HTMLElement>('.react-flow__node'),
+            ].find((el) => el.dataset['id'] === to);
+            next?.focus();
+          }}
           onPointerDownCapture={
             editing
               ? (event) => {
@@ -450,6 +452,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
               />
             )}
             <CanvasToolbar
+              keysRef={viewKeys}
               {...(editing
                 ? {
                     onTidy: () => {

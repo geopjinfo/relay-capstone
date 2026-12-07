@@ -2253,7 +2253,6 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 
 Not in part one (D-1160): flows that start from a template and from plain English join this suite with the gallery (REQ-342) and the describe flow (REQ-328).
 
-
 ### REQ-515 Zoom, fit and minimap (v2 Should, G7b, size S)
 Decision D-1483.
 - With focus anywhere in a canvas (a card or the canvas toolbar), in the builder and in the read-only graph: `=` or `+` zooms in, `-` zooms out, `0` goes back to actual size (100%) and `F` fits the whole workflow. A key with Ctrl, Cmd or Alt, a key typed in a text field and a key another handler already took are left alone, and the keys don't move focus.

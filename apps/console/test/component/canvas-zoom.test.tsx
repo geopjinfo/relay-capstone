@@ -55,8 +55,8 @@ async function openCanvas(mode: 'edit' | 'view' = 'edit') {
 describe('canvas zoom, fit and map (REQ-515)', () => {
   it('REQ-515: equals, minus, 0 and F zoom in, out, to actual size and fit, from a card', async () => {
     const { card, viewport, user } = await openCanvas();
+    // Fit is queued until React Flow's next render, so give it time before reading.
     await user.click(screen.getByRole('button', { name: 'Fit' }));
-    // React Flow runs a fit on its next render.
     await new Promise((resolve) => setTimeout(resolve, 100));
     const fitted = zoomOf(viewport);
     card.focus();
@@ -151,8 +151,31 @@ describe('canvas zoom, fit and map (REQ-515)', () => {
     );
     expect(screen.getByRole('button', { name: 'Fit' })).toHaveAttribute('aria-keyshortcuts', 'F');
     const help = document.getElementById(card.getAttribute('aria-describedby') ?? '');
-    expect(help).toHaveTextContent('Equals and minus zoom in and out, 0 goes back to actual size');
+    expect(help).toHaveTextContent(
+      'Equals or plus zooms in and minus zooms out, 0 goes back to actual size',
+    );
     expect(help).toHaveTextContent('Ctrl with the mouse wheel zooms too');
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('REQ-515: a button press says the new zoom, and the keys work from a toolbar button', async () => {
+    const { card, container, viewport, user } = await openCanvas();
+    const live = element(container, '[aria-live="polite"]');
+    const zoomIn = screen.getByRole('button', { name: 'Zoom in' });
+    card.focus();
+    await user.keyboard('0');
+    await user.click(screen.getByRole('button', { name: 'Zoom out' }));
+    await waitFor(() => {
+      expect(live).toHaveTextContent(/^Zoom 83%$/);
+    });
+    zoomIn.focus();
+    await user.keyboard('0');
+    await waitFor(() => {
+      expect(zoomOf(viewport)).toBe(1);
+    });
+    expect(zoomIn).toHaveFocus();
+    await waitFor(() => {
+      expect(live).toHaveTextContent(/^Zoom 100%$/);
+    });
   });
 });
