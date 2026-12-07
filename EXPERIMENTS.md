@@ -325,6 +325,44 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Decision:** ceilings of 3 s, 300 ms and 500 ms catch regressions now (D-1161). REQ-326 owns getting typing under 200 ms.
 - **After REQ-326 (D-1240):** the same test on branch `feature/large-flows`, run three times: a key press 30 to 70 ms, selection 70 to 110 ms, open 580 to 760 ms. Settings edits no longer rebuild the canvas. The ceilings are now 200 ms for both.
 
+## E-024 Scale benchmark: Postgres against Redis adapters at 1, 3 and 10 workers (REQ-588)
+
+- **Question:** How far does one host go at 1, 3 and 10 workers, does moving rate limits and the run feed to Redis (REQ-587) change that, where does NOTIFY's commit lock start to bite, and can two apis hold 5,000 live event streams while runs flow?
+- **Setup:** `feature/scale-benchmark` at 77d63678 (REQ-587 and REQ-587a included), images from that tree. `pnpm bench:scale` starts a fresh `relay-bench` stack per arm: 2 apis and N workers under the production profile (rate limits, admission and API keys on, quotas raised to 1,000,000), `WORKER_CONCURRENCY=4`, `DATABASE_POOL_MAX=5`, Postgres 16.16 with default settings, Valkey 9.0.8 for the redis arms, the pack's mock world adding 200 ms to every call. Offered load steps through 5, 10, 15 and 20 runs/s per worker, 30 s each, with `pnpm load --scenario 5` across both apis. NOTIFY lock waiters sampled every 100 ms from `pg_stat_activity`; host CPU from `/proc/stat` over the load. Docker 29.9 on a 4 vCPU (Xeon 2.3 GHz), 16 GB Linux cloud container that also runs the load generator.
+- **Command:** `pnpm bench:scale --streams 0 --out nostream.json` (throughput alone), then `pnpm bench:scale --out 5k.json` (the same with 5,000 `GET /events` streams held, 250 keys of 20, half on each api). About 40 minutes each.
+- **Result, throughput alone:**
+
+  | Adapters | Workers | Sustained | Peak completed | Start p95 at sustained | NOTIFY lock waits | Host CPU | Duplicates |
+  |---|---|---|---|---|---|---|---|
+  | postgres | 1 | 15 runs/s | 17.3 runs/s | 12 ms | 0% of samples | 23% | 0 of 1,500 |
+  | redis | 1 | 15 runs/s | 17.0 runs/s | 12 ms | 0.1%, max 1 | 26% | 0 of 1,500 |
+  | postgres | 3 | 45 runs/s | 47.1 runs/s | 22 ms | 0.5%, max 5 | 59% | 0 of 4,500 |
+  | redis | 3 | 45 runs/s | 46.0 runs/s | 613 ms | 0.2%, max 1 | 62% | 0 of 4,500 |
+  | postgres | 10 | 50 runs/s | 81.1 runs/s | 637 ms | 76.7%, max 19 | 97% | 0 of 9,549 |
+  | redis | 10 | 50 runs/s | 85.1 runs/s | 268 ms | 67.4%, max 19 | 95% | 0 of 10,177 |
+
+- **Result, with 5,000 streams held:**
+
+  | Adapters | Workers | Sustained | Peak completed | Streams held at the end | Redis fallbacks | Host CPU | Duplicates |
+  |---|---|---|---|---|---|---|---|
+  | postgres | 1 | 15 runs/s | 16.2 runs/s | 5,000 | 0 | 54% | 0 |
+  | redis | 1 | 15 runs/s | 16.3 runs/s | 5,000 | 0 | 54% | 0 |
+  | postgres | 3 | 15 runs/s | 22.9 runs/s | 5,000 | 0 | 81% | 0 |
+  | redis | 3 | 15 runs/s | 23.6 runs/s | 5,000 | 44 | 78% | 0 |
+  | postgres | 10 | none | none measured | 0 | 0 | 38% | 0 |
+  | redis | 10 | none | 19.6 runs/s | 2,500 | 51 | 77% | 0 |
+
+  - Sustained is the highest offered rate before the first stage whose own runs' start p95 passed 2 s or that admitted under 99% of what it was offered. At 10 workers every stage from 100 runs/s on was answered partly with 503 and client timeouts, so 50 is sustained even though 81 to 85 runs/s completed.
+  - Every stream carried every run event in the workspace, about 3 per run: 22.5 million frames to the client in each 1-worker arm.
+  - In both 10-worker arms with streams the apis stopped accepting connections partway through (the load generator saw connection refused from the 150 runs/s stage on), so streams dropped and the postgres arm's runs could not be read back. A one-stage re-run at 100 runs/s held all 5,000 streams to the end with each api near 2 GB resident, so the cause is not established.
+- **Reading it:**
+  - This host runs out of CPU before Postgres runs out of anything: 95 to 97% busy at 10 workers, with 40 slots that could otherwise complete about 170 runs/s against a 200 ms upstream (E-013's rule). One worker's 4 slots completed 17 runs/s and three workers' 12 completed 47, both in line with E-013.
+  - Redis adapters made no measurable throughput difference on one host. Rate limit checks and a single change feed poll are a small share of the work here; peak completions differ by 1 to 4 runs/s either way. The redis arm's 613 ms start p95 at 3 workers came at 45 runs/s, within 2 runs/s of that arm's ceiling, where a small difference in the stage moves p95 a lot. The 44 to 51 Redis fallbacks all came in the arms where the host was saturated, and each fell back to Postgres as designed.
+  - NOTIFY's commit lock had waiters in under 1% of samples at up to 47 runs/s, and in two thirds or more of samples at 80+ runs/s, with up to 19 backends waiting at once. Part of that is CPU starvation stretching each holder's commit, so a bigger host would show less, but the wait is real and grows with completion rate.
+  - Event streams, not the queue, were the first limit with consoles open: every run event is serialised and written once per matching stream, so 5,000 workspace-wide streams halved the 3-worker throughput (47 to 23 runs/s) and pushed trigger p99 from 44 ms to 9.8 s.
+  - No arm, including the ones that failed, sent any side effect twice: `duplication_check.py` passed for 40,000 runs in total.
+- **Decision:** keep `RELAY_ADAPTERS=postgres` as the default; REQ-587's adapters stay available for multi-host deployments but bought nothing here. Replace ADR-0008's estimated triggers with these: look at NOTIFY wake-ups once lock waiters show in more than 10% of samples at a steady load, and plan api capacity for live streams by frames per second (streams times run events), about 350,000 frames/s on this 4 vCPU host (23 runs/s, 3 events per run, 5,000 streams). Follow-ups: serialise each event once for all streams, find why the apis stopped answering at 10 workers with 5,000 streams, and have `pnpm load` record 503 error codes. The JSON outputs are kept with the project files, outside the repo.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.
