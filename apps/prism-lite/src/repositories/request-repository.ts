@@ -15,9 +15,9 @@ const INSERT = `
 INSERT INTO prism.requests (
   id, key_id, alias, provider, model, status, error_code, prompt_tokens, completion_tokens,
   cost_micros, fallback, latency_ms, idempotency_key, trace_id, otel_trace_id, cache_hit,
-  cache, route_reason, attempts, charged_micros, charge_status
+  cache, route_reason, attempts, charged_micros, charge_status, workspace_id
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-  $17, $18, $19, $20, $21)`;
+  $17, $18, $19, $20, $21, $22)`;
 
 // Content columns don't exist yet; this list is what search may ever return without capture.
 const SELECT = `
@@ -133,6 +133,9 @@ function whereOf(q: RequestSearch): { sql: string; args: unknown[] } {
     args.push(value);
     terms.push(term(`$${String(args.length)}`));
   };
+  if (q.workspaceId !== undefined) {
+    add((p) => `coalesce(workspace_id, 'ws_default') = ${p}`, q.workspaceId);
+  }
   if (q.from !== undefined) add((p) => `created_at >= ${p}::timestamptz`, q.from);
   if (q.to !== undefined) add((p) => `created_at < ${p}::timestamptz`, q.to);
   if (q.route !== undefined) add((p) => `alias = ${p}`, q.route);
@@ -204,6 +207,7 @@ export function createRequestRepository(pool: pg.Pool): RequestLog & RequestFind
         r.attempts,
         r.chargedMicros.toString(),
         r.chargeStatus,
+        r.workspaceId,
       ]);
     },
     async search(q) {

@@ -1,3 +1,5 @@
+import type { Price } from './prices.js';
+
 /** The providers the gateway has a base URL for. */
 export const PROVIDERS = ['alpha', 'beta'] as const;
 
@@ -5,6 +7,7 @@ export const PROVIDERS = ['alpha', 'beta'] as const;
 export interface Target {
   readonly provider: string;
   readonly model: string;
+  readonly price?: Price;
 }
 
 // The pack mocks serve <name>-small and <name>-large; each alias tries alpha, then beta (REQ-125).

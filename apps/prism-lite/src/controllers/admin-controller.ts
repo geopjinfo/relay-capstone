@@ -43,6 +43,10 @@ const intIn = (min: number, max: number) =>
 // A repeated parameter arrives as an array, which every field refuses.
 const Query = z
   .strictObject({
+    workspace_id: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/)
+      .optional(),
     from: Instant.optional(),
     to: Instant.optional(),
     route: Name.optional(),
@@ -197,6 +201,7 @@ export function createAdminController(
       if (q.cursor !== undefined && cursor === undefined)
         return fail(400, 'invalid_request', 'cursor was not issued by this gateway');
       const search: RequestSearch = {
+        ...(q.workspace_id === undefined ? {} : { workspaceId: q.workspace_id }),
         ...(q.from === undefined ? {} : { from: q.from }),
         ...(q.to === undefined ? {} : { to: q.to }),
         ...(q.route === undefined ? {} : { route: q.route }),

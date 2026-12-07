@@ -2,7 +2,7 @@
 import '../support/dom.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { AiSpend } from '@relay/contract';
+import type { AiSpend, AiSpendBreakdown } from '@relay/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
@@ -81,13 +81,79 @@ const flags = (profile: string, value: boolean): Response =>
       },
     ],
   });
-const ON: Record<string, Responder> = { 'GET /ops/flags': () => flags('production', true) };
 
 const from = (ms: number) => encodeURIComponent(new Date(NOW.getTime() - ms).toISOString());
 const MONTH = `GET /stats/ai-spend?from=${from(30 * 86_400_000)}`;
 const WEEK = `GET /stats/ai-spend?from=${from(7 * 86_400_000)}`;
+const breakdown: AiSpendBreakdown = {
+  ...span,
+  total: spend.total,
+  models: [
+    {
+      model: 'luna',
+      calls: 3,
+      prompt_tokens: 900,
+      completion_tokens: 200,
+      cost_micros: '2000000',
+      unpriced_calls: 0,
+    },
+    {
+      model: 'mini',
+      calls: 1,
+      prompt_tokens: 300,
+      completion_tokens: 100,
+      cost_micros: '1000000',
+      unpriced_calls: 1,
+    },
+  ],
+  nodes: [
+    {
+      workflow_id: 'wf_triage',
+      node_id: 'classify',
+      calls: 3,
+      prompt_tokens: 900,
+      completion_tokens: 200,
+      cost_micros: '2000000',
+      unpriced_calls: 0,
+    },
+    {
+      workflow_id: 'wf_refund',
+      node_id: 'draft',
+      calls: 1,
+      prompt_tokens: 300,
+      completion_tokens: 100,
+      cost_micros: '1000000',
+      unpriced_calls: 1,
+    },
+  ],
+  days: [
+    {
+      day: '2026-11-20',
+      calls: 1,
+      prompt_tokens: 300,
+      completion_tokens: 100,
+      cost_micros: '1000000',
+      unpriced_calls: 1,
+    },
+    {
+      day: '2026-12-01',
+      calls: 3,
+      prompt_tokens: 900,
+      completion_tokens: 200,
+      cost_micros: '2000000',
+      unpriced_calls: 0,
+    },
+  ],
+};
+const SPLIT_MONTH = `GET /stats/ai-spend/breakdown?from=${from(30 * 86_400_000)}`;
+const SPLIT_WEEK = `GET /stats/ai-spend/breakdown?from=${from(7 * 86_400_000)}`;
+const ON: Record<string, Responder> = {
+  'GET /ops/flags': () => flags('production', true),
+  [SPLIT_MONTH]: () => json(200, breakdown),
+  [SPLIT_WEEK]: () => json(200, breakdown),
+};
 const spendCalls = (calls: { path: string }[]) =>
-  calls.map((c) => c.path).filter((p) => p.startsWith('/stats/ai-spend'));
+  calls.map((c) => c.path).filter((p) => p.startsWith('/stats/ai-spend?'));
 const mainNav = () => screen.getByRole('navigation', { name: 'Main' });
 
 describe('REQ-418: AI usage page', () => {
@@ -252,6 +318,8 @@ describe('REQ-418: AI usage page', () => {
   it('REQ-418: the page passes axe with totals and both tables', async () => {
     renderSignedIn({ hash: '#/ai/usage', routes: { ...ON, [MONTH]: () => json(200, spend) } });
     await screen.findByRole('table', { name: 'Dearest runs' });
+    // The splits too, so their captions and hidden bars are checked.
+    await screen.findByRole('table', { name: 'Spend by step, dearest first' });
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
@@ -283,5 +351,78 @@ describe('REQ-418: AI usage page', () => {
     renderSignedIn({ hash: '#/ai/usage', routes: { ...ON, [MONTH]: () => json(200, empty) } });
     await screen.findByText('No AI spend in this window');
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-418: the window is split by UTC day with quiet days as zero, by model and by step', async () => {
+    const { calls } = renderSignedIn({
+      hash: '#/ai/usage',
+      routes: { ...ON, [MONTH]: () => json(200, spend) },
+    });
+    await pageHeading('AI usage');
+    const byDay = await screen.findByRole('table', { name: 'Spend by day, UTC' });
+    const dayRows = within(byDay).getAllByRole('row').slice(1);
+    // 2026-11-06T12:00Z to 2026-12-06T12:00Z touches 31 UTC days.
+    expect(dayRows).toHaveLength(31);
+    const nov20 = dayRows.find(
+      (r) => r.querySelector('time')?.getAttribute('datetime') === '2026-11-20',
+    );
+    expect(nov20).toHaveTextContent('$1.00');
+    const nov21 = dayRows.find(
+      (r) => r.querySelector('time')?.getAttribute('datetime') === '2026-11-21',
+    );
+    expect(nov21).toHaveTextContent('$0.00');
+    // The bar is for the eye: the cost cell says it.
+    for (const bar of byDay.querySelectorAll('svg'))
+      expect(bar).toHaveAttribute('aria-hidden', 'true');
+    const byModel = screen.getByRole('table', {
+      name: 'Spend by model that answered, dearest first',
+    });
+    expect(
+      within(byModel)
+        .getAllByRole('row')
+        .slice(1)
+        .map((r) => r.textContent),
+    ).toEqual(['luna39002000$2.0066.6%', 'mini13001001$1.0033.3%']);
+    const bySteps = screen.getByRole('table', { name: 'Spend by step, dearest first' });
+    expect(within(bySteps).getByRole('link', { name: 'wf_refund' })).toHaveAttribute(
+      'href',
+      '#/workflows/wf_refund',
+    );
+    expect(within(bySteps).getByText('classify').closest('tr')).toHaveTextContent('$2.00');
+    expect(calls.map((c) => c.path)).toContain(SPLIT_MONTH.slice(4));
+  });
+
+  it('REQ-418: a failed split read shows its own error and retry and keeps the totals', async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    renderSignedIn({
+      hash: '#/ai/usage',
+      routes: {
+        ...ON,
+        [MONTH]: () => json(200, spend),
+        [SPLIT_MONTH]: () => {
+          reads += 1;
+          return reads === 1
+            ? apiError(500, 'internal_error', 'Split failed')
+            : json(200, breakdown);
+        },
+      },
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Split failed');
+    expect(screen.getByText('Spend').closest('div')).toHaveTextContent('$3.00');
+    expect(screen.getByRole('table', { name: 'Dearest runs' })).toBeInTheDocument();
+    await user.click(within(alert).getByRole('button'));
+    expect(await screen.findByRole('table', { name: 'Spend by day, UTC' })).toBeInTheDocument();
+    expect(reads).toBe(2);
+  });
+
+  it('REQ-418: no spend in the window reads no splits', async () => {
+    const { calls } = renderSignedIn({
+      hash: '#/ai/usage',
+      routes: { ...ON, [MONTH]: () => json(200, empty) },
+    });
+    await screen.findByText('No AI spend in this window');
+    expect(calls.map((c) => c.path).filter((p) => p.includes('breakdown'))).toEqual([]);
   });
 });
