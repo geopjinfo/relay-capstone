@@ -37,6 +37,8 @@ export function titleFor(route: Route): string {
       return `Integrations · ${PRODUCT}`;
     case 'templates':
       return `Templates · ${PRODUCT}`;
+    case 'template_use':
+      return `Use template ${route.templateId} · ${PRODUCT}`;
     case 'support_desk':
       return `Support desk · ${PRODUCT}`;
     case 'settings':
@@ -73,6 +75,7 @@ export function sectionOf(route: Route): NavSection | null {
     case 'integrations':
       return 'integrations';
     case 'templates':
+    case 'template_use':
       return 'templates';
     case 'slack_link':
     case 'support_desk':
