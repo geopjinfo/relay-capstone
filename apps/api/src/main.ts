@@ -177,6 +177,9 @@ const wired = wireApi({
       }),
   ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
   ...(config.slack === null ? {} : { slack: config.slack }),
+  ...(config.teams === null
+    ? {}
+    : { teams: { appId: config.teams.appId, tenantId: config.teams.tenantId } }),
   publicUrl: config.publicUrl,
   ...(config.secrets === null
     ? {}

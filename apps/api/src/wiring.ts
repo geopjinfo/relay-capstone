@@ -22,6 +22,7 @@ import {
   createConnectionGrantRepository,
   createConnectionRepository,
   createSlackLinkRepository,
+  createTeamsConversationRepository,
   createIntegrationRepository,
   createHierarchyRepository,
   createRepositories,
@@ -144,9 +145,14 @@ import { createSlackLinkController } from './controllers/slack-link-controller.j
 import { slackLinkRoutes } from './routes/slack-link-routes.js';
 import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
 import { createSlackInteractionService } from './services/slack-interaction-service.js';
+import { createTeamsActivityService } from './services/teams-activity-service.js';
+import { createTeamsActivityController } from './controllers/teams-activity-controller.js';
+import { teamsActivityRoutes, type TeamsTokenVerifier } from './routes/teams-activity-routes.js';
+import { createBotFrameworkVerifier } from './lib/bot-framework-token.js';
 import { integrationRoutes } from './routes/integration-routes.js';
 import { createIntegrationController } from './controllers/integration-controller.js';
-import { createIntegrationService } from './services/integration-service.js';
+import { createIntegrationService, type SpecFetcher } from './services/integration-service.js';
+import { createSpecFetcher } from './spec-fetcher.js';
 import {
   createSpecImporter,
   IMPORT_WORKER_LIMITS,
@@ -245,6 +251,7 @@ import { createFailureRouter, type FailureRouteOutcome } from './services/failur
 import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
+import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
 import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createAiRequestController } from './controllers/ai-request-controller.js';
@@ -297,8 +304,16 @@ export interface Wiring {
     readonly publicUrl: string;
     readonly respond?: SlackResponder;
   };
+  /** Teams approvals' bot (REQ-462), from the config; `verifier` is replaced in tests. */
+  readonly teams?: {
+    readonly appId: string;
+    readonly tenantId: string;
+    readonly verifier?: TeamsTokenVerifier;
+  };
   /** How a PUT /integrations spec is imported (REQ-493); defaults to a worker thread per import. */
   readonly specImporter?: SpecImporter;
+  /** How PUT /integrations fetches a spec URL; defaults to the SSRF guard with no allowlist. */
+  readonly specFetcher?: SpecFetcher;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
@@ -876,6 +891,9 @@ export function wireApi(w: Wiring): WiredApi {
   const aiRoutes =
     flagOn(flags.flags, 'RELAY_AI_GATEWAY') && w.aiGateway !== undefined
       ? [
+          ...(flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS')
+            ? [providerConnectionRoutes(w.aiGateway)]
+            : []),
           aiRequestRoutes(
             createAiRequestController(
               createAiRequestService({ gateway: w.aiGateway, logger: w.logger }),
@@ -889,6 +907,7 @@ export function wireApi(w: Wiring): WiredApi {
                 logger: w.logger,
               }),
             ),
+            DEFAULT_SCOPE.workspaceId,
           ),
         ]
       : [];
@@ -940,6 +959,7 @@ export function wireApi(w: Wiring): WiredApi {
                 }),
                 hooks,
               ),
+              fetcher: w.specFetcher ?? createSpecFetcher(createSsrfGuardedAgent({ allow: [] })),
               importer:
                 w.specImporter ??
                 createSpecImporter(IMPORT_WORKER_LIMITS, (err) => {
@@ -1271,6 +1291,7 @@ export function wireApi(w: Wiring): WiredApi {
           batch: 100,
           log: w.logger,
         });
+  const teams = teamsRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_TEAMS_APPROVALS'));
   const slack = slackRoutesFor(w, hooks, {
     on: flagOn(flags.flags, 'RELAY_SLACK_APPROVALS'),
     approvals: approvalService,
@@ -1305,6 +1326,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...loginRoutes,
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
+      ...teams,
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
@@ -1500,6 +1522,67 @@ export function createSlackResponder(dispatcher: ExchangeOptions['dispatcher']):
     );
     if (res.status >= 300) throw new Error(`Slack answered ${String(res.status)} to a reply`);
   };
+}
+
+/** Microsoft's key documents are a few KB; a cap keeps a bad answer from filling memory. */
+const BOT_FRAMEWORK_KEYS_MAX_BYTES = 256 * 1024;
+const BOT_FRAMEWORK_FETCH_TIMEOUT_MS = 5_000;
+
+/** GETs Microsoft's Bot Framework key documents (REQ-462) through the shared, capped exchange. */
+export function createBotFrameworkFetch(
+  dispatcher: ExchangeOptions['dispatcher'],
+): (url: string, signal: AbortSignal) => Promise<unknown> {
+  return async (url, signal) => {
+    const res = await exchange(
+      { method: 'GET', url, headers: { accept: 'application/json' } },
+      {
+        timeoutMs: BOT_FRAMEWORK_FETCH_TIMEOUT_MS,
+        maxResponseBytes: BOT_FRAMEWORK_KEYS_MAX_BYTES,
+        signal,
+        dispatcher,
+      },
+    );
+    if (res.status !== 200 || res.tooLarge || res.unparsedJson || typeof res.body !== 'object') {
+      throw new Error(`GET ${url} gave no usable JSON (status ${String(res.status)})`);
+    }
+    return res.body;
+  };
+}
+
+/**
+ * The Teams bot's messaging endpoint (REQ-462 part one), only with RELAY_TEAMS_APPROVALS on. Its
+ * tokens are checked against Microsoft's published Bot Framework keys.
+ */
+function teamsRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRegistrar[] {
+  if (!on) return [];
+  if (w.teams === undefined) {
+    throw new Error('RELAY_TEAMS_APPROVALS is on but the api was wired without its Teams settings');
+  }
+  const service = createTeamsActivityService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        teamsConversations: createTeamsConversationRepository(ex, DEFAULT_SCOPE),
+        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+  });
+  const logger = w.logger;
+  return [
+    teamsActivityRoutes({
+      controller: createTeamsActivityController(service, w.teams.tenantId),
+      verifier:
+        w.teams.verifier ??
+        createBotFrameworkVerifier({
+          appId: w.teams.appId,
+          fetchJson: createBotFrameworkFetch(createSsrfGuardedAgent({ allow: [] })),
+          onReload: (outcome, err) => {
+            if (outcome === 'failed') logger.error({ err }, 'bot framework keys reload failed');
+          },
+        }),
+    }),
+  ];
 }
 
 /**

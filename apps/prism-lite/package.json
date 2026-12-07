@@ -14,6 +14,7 @@
     "dev": "tsx watch --conditions=@relay/source src/main.ts"
   },
   "dependencies": {
+    "@relay/clients": "workspace:*",
     "fastify": "5.12.8",
     "node-pg-migrate": "9.0.0",
     "pg": "8.23.1",
@@ -21,7 +22,6 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@relay/clients": "workspace:*",
     "@relay/engine": "workspace:*",
     "@types/pg": "8.23.1"
   }

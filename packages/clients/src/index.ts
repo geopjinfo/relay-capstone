@@ -24,6 +24,8 @@ export {
 } from './email/smtp-transport.js';
 export {
   exchange,
+  fetchText,
+  type FetchTextResponse,
   type ExchangeOptions,
   type ExchangeRequest,
   type ExchangeResponse,
@@ -74,3 +76,13 @@ export {
   type OtlpEnv,
   type OtlpExport,
 } from './telemetry/otlp-env.js';
+export {
+  ProviderAllowlist,
+  ProviderConnection,
+  ProviderConnectionEnabled,
+  ProviderConnectionInput,
+  ProviderConnectionList,
+  ProviderConnectionParams,
+  ProviderConnectionSelector,
+  ProviderConnectionTest,
+} from './provider-connections.js';
