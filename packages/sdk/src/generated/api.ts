@@ -59641,6 +59641,10 @@ export interface paths {
           'application/json': {
             /** @description The code from the link Relay posted to you in Slack */
             code: string;
+            /** @description The Slack team the preview showed */
+            slack_team_id?: string;
+            /** @description The Slack user the preview showed */
+            slack_user_id?: string;
           };
         };
       };

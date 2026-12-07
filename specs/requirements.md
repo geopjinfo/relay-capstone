@@ -2525,7 +2525,7 @@ Depends on REQ-207, REQ-268 and REQ-460. Decisions D-1277 (part one: signing and
 - With connections off nothing changes, and the graded `http_request` is unchanged.
 ### REQ-461 Slack interactive approvals (v2 Must, G10, size M, GR)
 
-Depends on REQ-214, REQ-238, REQ-440 and REQ-460. Decisions D-1330 to D-1332. Production profile only, behind `RELAY_SLACK_APPROVALS` (off by default, refused under graded), which needs `RELAY_SLACK_SIGNING_SECRET`, an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`) and `RELAY_WEBHOOKS`.
+Depends on REQ-214, REQ-238, REQ-440 and REQ-460. Decisions D-1330 to D-1332 and D-1354. Production profile only, behind `RELAY_SLACK_APPROVALS` (off by default, refused under graded), which needs `RELAY_SLACK_SIGNING_SECRET`, an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`) and `RELAY_WEBHOOKS`.
 
 Part one (link and identity):
 
@@ -2545,7 +2545,12 @@ Part two (interactions, D-1332):
 - Reject needs a reason typed in the message's box; without one the reply asks for it and nothing is decided. The reason is stored as the decision's comment.
 - A decision replaces the message with who decided (as a Slack mention), the run, the workflow, the step and the reason, with `&`, `<` and `>` escaped. A press on an approval decided elsewhere, or a second press, replaces it with the approval's final state. A vote that leaves an N-of-M approval pending, and a repeat vote by the same person, are answered privately and keep the buttons.
 
-Part three (the message and the console link page) follows on this branch's successor.
+Part three (the message and the console link page, D-1354):
+
+- With the flag on, the worker posts a Slack endpoint's `run.waiting_approval` event as a message people can act on: the event's line, an optional reason box (`relay_reason`, up to 1,000 characters) and Approve (`relay_approve`) and Reject (`relay_reject`) buttons whose value is `{"r","n"}` for the run and the gate node. All text is `plain_text`. With the flag off, for any other event, for the test message, or when the run or node id can't be a button value, the endpoint gets the plain `{text}` as before. The body is signed like any delivery.
+- The link and approvals addresses in Slack's private replies are `{RELAY_PUBLIC_URL}/console/#/link/slack/{code}` and `{RELAY_PUBLIC_URL}/console/#/approvals`. A press on a gate with a form gets the approvals address and decides nothing.
+- `POST /slack/links` also takes `slack_team_id` and `slack_user_id`, together or not at all (400 otherwise). Given, a code for any other Slack account is 422 `slack_link_invalid` and stays unspent.
+- `#/link/slack/{code}` is a signed-in session's page (a token tab gets Page not found and calls nothing). It previews the code, shows the Slack user and workspace with their ids and the expiry, warns that a link someone else sent would let their Slack presses decide as you, and links only when the person confirms, sending the account it showed. An unknown, spent, expired or refused code says to press in Slack again; with the flag off it says Slack approvals aren't on; another failure shows the error and the confirm can be sent again. The tab title is "Link Slack · Relay", without the code.
 
 ### REQ-462 Microsoft Teams interactive approvals (v2 Must, G10, size M, GR)
 
@@ -2758,6 +2763,23 @@ Part two, holds in the worker (D-1353):
 - The attempt's result checkpoint books the real cost in the ledger and drops the hold in the same transaction, on every outcome, cancel included. A hold left by a crash or a lost lease stops counting after both calls' timeouts plus a lease, and is cleared by the next hold in that workspace.
 - A gateway's 402 (budget) stays a permanent failure and its 429 (rate limit) a retried one, as REQ-054 classifies them.
 - With the flag off, and always under graded, nothing is held and no step is refused.
+
+### REQ-418 Cost and usage page (v2 Must, G8, size M)
+
+Dependencies REQ-126, REQ-281 and REQ-248. Decisions D-1380 onward. Console "AI usage": spend, tokens, calls, error and fallback rates and p50/p95 latency by workspace, workflow, node, route, connection and model over time; per-run cost on run detail; CSV export; panels for the forecast (REQ-429), anomaly flags (REQ-598) and insights (REQ-599). Built in parts: the page over the REQ-281 spend roll-ups; per-run cost on run detail; the api's breakdowns by node, model, route and connection with a daily series, latency and error and fallback rates; then the forecast, flag and insight panels as those REQs land.
+
+Part one, the page (D-1380):
+
+- A signed-in session opens `#/ai/usage`, titled "AI usage". A token tab gets a line asking for a session and makes no call. The main nav shows an "AI usage" link only in production with `RELAY_COST_LEDGER` on, read from the flags the shell already fetched; anywhere else the page says the usage page is off and calls nothing.
+- The page reads `GET /stats/ai-spend` once for the chosen window: the last hour, 24 hours, 7 days or 30 days (30 days by default, inside the api's 31-day cap). The window sits in the URL as `?range=`; an unknown value falls back to the default.
+- It shows the window's total cost, calls, prompt and completion tokens and unpriced calls; a table of workflows, dearest first, with calls, tokens, cost and share of the total, each linking to its workflow; and a table of the dearest runs, each linking to its run. When the api cut a list at 100 the page says the list is cut and the rows may not add up to the total. Costs are shown from the api's micro-dollar digits with no floating point.
+- "Download CSV" saves both tables as one CSV file named for the window, with cost as exact dollars. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, so a workflow id can't run as a spreadsheet formula.
+- No spend in the window shows an empty state. A 403 says the sign-in can't read usage; any other error shows the api's message and code. The page passes axe.
+
+Part two, cost on the run page (D-1381):
+
+- In production with `RELAY_COST_LEDGER` on, a signed-in session's run page shows "AI cost" beside "AI tokens" for a run that used tokens, read from `GET /stats/ai-spend?runId=…` over a window from the run's creation. The window ends at the api's clock, or 31 days after creation for an older run, which the line then says. Calls with no price show as "N unpriced"; a run with tokens but no booked calls (the ledger was off when it ran) shows "not booked".
+- The cost is read again whenever the run's token count changes while the page polls, and never otherwise. A failed read shows "unknown" without a banner, since the cost is a hint beside the run. A run with no tokens, a token tab, the graded profile and the flag off make no call.
 
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 

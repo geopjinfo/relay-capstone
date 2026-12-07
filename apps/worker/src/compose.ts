@@ -513,6 +513,7 @@ function startWebhooks(
   // delivery is given back with no attempt counted and goes out after the restart.
   const abort = new AbortController();
   const sender = createWebhookSender({
+    slackApprovals: flagOn(config.flags, 'RELAY_SLACK_APPROVALS'),
     uow: createUnitOfWork(
       db,
       (ex) => ({

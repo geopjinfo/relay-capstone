@@ -221,9 +221,14 @@ export {
   ProductionDecisionResponse,
 } from './approvals.js';
 export {
+  SLACK_APPROVE_ACTION,
+  SLACK_REASON_ACTION,
+  SLACK_REJECT_ACTION,
+  SlackButtonValue,
   SlackId,
   SlackLink,
   SlackLinkCode,
+  SlackLinkConfirm,
   SlackLinkList,
   SlackLinkParams,
   SlackLinkPreview,

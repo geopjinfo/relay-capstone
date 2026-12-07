@@ -112693,6 +112693,16 @@
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_-]{43}$",
                     "description": "The code from the link Relay posted to you in Slack"
+                  },
+                  "slack_team_id": {
+                    "description": "The Slack team the preview showed",
+                    "type": "string",
+                    "pattern": "^[A-Z0-9]{1,32}$"
+                  },
+                  "slack_user_id": {
+                    "description": "The Slack user the preview showed",
+                    "type": "string",
+                    "pattern": "^[A-Z0-9]{1,32}$"
                   }
                 },
                 "required": ["code"],
