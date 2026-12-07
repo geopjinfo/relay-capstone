@@ -17,6 +17,7 @@ import {
 } from './common.js';
 import type { CliConfig, SavedLogin } from './config.js';
 import { diffLines, redactLocal, stableJson } from './definition-json.js';
+import { repoSettings, type GitDeploy } from './git-repo.js';
 
 /** What the server runs for a workflow, as `pull`, `diff` and `deploy` read it (REQ-502). */
 type Remote =
@@ -158,14 +159,100 @@ export async function pull(
   }
   const definition = opts.draft ? remote.stored : remote.definition;
   const version = !opts.draft && remote.kind === 'serving' ? remote.version : null;
-  const target = resolve(
-    io.cwd ?? process.cwd(),
-    opts.out ?? join('relay', 'workflows', `${workflowId}.json`),
-  );
+  const cwd = io.cwd ?? process.cwd();
+  const target =
+    opts.out === undefined ? join(workflowsDir(cwd), `${workflowId}.json`) : resolve(cwd, opts.out);
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, stableJson(definition));
   io.out(`pulled ${workflowId}${versionText(version)} to ${target}`);
   return EXIT.ok;
+}
+
+/** The repository's workflows folder (REQ-504), else `relay/workflows` under the cwd. */
+const workflowsDir = (cwd: string): string =>
+  repoSettings(cwd)?.workflowsDir ?? resolve(cwd, 'relay', 'workflows');
+
+/** Every workflow id the server has, following next_cursor (graded answers one list). */
+async function allWorkflowIds(client: RelayClient): Promise<string[]> {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (;;) {
+    const res = await client.GET('/workflows', {
+      params: { query: { limit: '100', ...(cursor === undefined ? {} : { cursor }) } },
+    });
+    if (res.data === undefined) throw apiFailure(res.response.status, res.error);
+    if (Array.isArray(res.data)) return res.data.map((w) => w.id);
+    ids.push(...res.data.workflows.map((w) => w.id));
+    const next = res.data.next_cursor;
+    if (next === null) return ids;
+    if (seen.has(next))
+      throw new ApiFailure(['the api repeated a page cursor; nothing was pulled']);
+    seen.add(next);
+    cursor = next;
+  }
+}
+
+/**
+ * `relay pull --all` (REQ-504): every workflow's serving version (or draft with --draft) into the
+ * repository's workflows folder, one stable JSON file each. A workflow it can't write is named
+ * and skipped, and the exit is 1 so a script notices.
+ */
+export async function pullAll(
+  client: RelayClient,
+  io: FileIo,
+  opts: { readonly draft: boolean },
+): Promise<ExitCode> {
+  const dir = workflowsDir(io.cwd ?? process.cwd());
+  const ids = await allWorkflowIds(client);
+  let pulled = 0;
+  let skipped = 0;
+  for (const id of ids) {
+    if (!PLAIN_ID.test(id)) {
+      io.err(`skipped ${id}: not a plain name; pull it with --out <file>`);
+      skipped += 1;
+      continue;
+    }
+    const remote = await remoteOf(client, id);
+    if (remote.kind === 'missing') continue;
+    if (!opts.draft && remote.kind === 'draft') {
+      io.err(`skipped ${id}: no serving version; pull --all --draft takes drafts`);
+      skipped += 1;
+      continue;
+    }
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, `${id}.json`),
+      stableJson(opts.draft ? remote.stored : remote.definition),
+    );
+    pulled += 1;
+  }
+  io.out(`pulled ${String(pulled)} workflow${pulled === 1 ? '' : 's'} to ${dir}`);
+  return skipped > 0 ? EXIT.failed : EXIT.ok;
+}
+
+/** Sets the Git link after a deploy (REQ-504); a server without the feature is told, not failed. */
+async function linkGit(
+  client: RelayClient,
+  io: FileIo,
+  workflowId: string,
+  git: GitDeploy | null,
+): Promise<void> {
+  if (git === null) return;
+  const res = await client.PUT('/workflows/{workflowId}/git-source', {
+    params: { path: { workflowId } },
+    body: git,
+  });
+  if (res.data !== undefined) {
+    io.out(`linked ${workflowId} to ${git.path} at ${git.commit.slice(0, 12)} on ${git.ref}`);
+    return;
+  }
+  // The workflow was just deployed, so a 404 is the route: the server keeps no Git links.
+  if (res.response.status === 404) {
+    io.out(`not linked: ${io.config.url} doesn't keep Git links (RELAY_GIT_WORKFLOWS is off)`);
+    return;
+  }
+  throw apiFailure(res.response.status, res.error);
 }
 
 export async function diff(
@@ -249,6 +336,8 @@ export async function deploy(
   io: FileIo,
   file: string,
   force: boolean,
+  /** Set when the file is committed in a repository with a relay config (REQ-504). */
+  git: GitDeploy | null = null,
 ): Promise<ExitCode> {
   const local = await definitionFile(file);
   if (!isDefinition(local)) {
@@ -274,6 +363,7 @@ export async function deploy(
     diffLines(remote.definition, redactLocal(local)).length === 0
   ) {
     io.out(`unchanged ${workflowId}${versionText(remote.version)}`);
+    await linkGit(client, io, workflowId, git);
     return EXIT.ok;
   }
   const saved =
@@ -300,5 +390,6 @@ export async function deploy(
   for (const w of published.data.warnings ?? []) io.out(`warning ${w.code}: ${w.message}`);
   const after = await remoteOf(client, workflowId);
   io.out(`deployed ${workflowId}${after.kind === 'serving' ? versionText(after.version) : ''}`);
+  await linkGit(client, io, workflowId, git);
   return EXIT.ok;
 }
