@@ -17,6 +17,17 @@ export {
   ProviderModel,
   ProviderModelList,
   ProviderKeyParams,
+  ROUTE_MAX_STEPS,
+  RouteAlias,
+  RouteChange,
+  RouteHistory,
+  RouteInput,
+  RouteList,
+  RouteParams,
+  RouteRetire,
+  RouteStep,
+  RouteStepChange,
+  RouteVersion,
 } from '@relay/clients';
 export type { SecretCipher } from '@relay/engine';
 /* eslint-enable @typescript-eslint/no-restricted-imports */

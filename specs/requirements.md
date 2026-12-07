@@ -2761,6 +2761,16 @@ Depends on REQ-413 and REQ-288. Decision D-1523. Built in two parts: the catalog
 - Part two: the gateway's chat route accepts `response_format` of type `json_schema` (a name of letters, digits, `_` or `-`, a plain JSON schema object at most 32 levels deep with no `__proto__`, `constructor` or `prototype` key, optional `strict`, at most 16 KiB) only for a workspace connection model marked `structuredOutput`; for any other model, built-in aliases included, it is a 400 before anything is held or sent. Any other `response_format` is a 400. The hold counts the schema's bytes as prompt tokens, and the format reaches the provider unchanged (or as native structured output through the Messages adapter, REQ-413).
 - An allowlist entry on `openrouter.ai` must carry `routing` with the D9 pin: a non-empty `only`, `allow_fallbacks: false` and `data_collection: "deny"`, and no other base URL may carry `routing`; anything else stops the gateway at startup. The pin is sent as `provider` on every call through such a connection, replacing any `provider` the caller sent.
 
+### REQ-415 Routes (aliases) (v2 Must, G8, size M)
+
+Depends on REQ-414. Decisions D-1525 onward. Built in three parts: versioned routes in the gateway (part one), serving them on calls (part two), then the api routes with audit rows (part three). The console editor is built against part three's api.
+
+- A workspace route has a name (lowercase letters, digits and `-`, starting with a letter, at most 40 characters, so it can never be read as a `connectionId/model` selector) and an ordered chain of 1 to 8 steps. Each step names one of the workspace's connections and one of its catalog models that supports structured output (REQ-414), a timeout from 1 to 120 seconds, and a fallback toggle (on: a failure moves to the next step; off: the call fails at this step). A connection and model appear at most once per route.
+- Every save is a new numbered version; versions are never changed or deleted. A save may name the version it was edited from, and is refused with a 409 (`route_version_conflict`, with the latest version) when another save got there first. Retiring a route adds an empty, retired version; a retired route can be brought back by saving it again.
+- Each save answers with the new version, the version it replaced, and a step diff: steps added, removed, changed (timeout or fallback) and moved (order among the steps both versions share).
+- A workspace holds at most 100 routes and a route at most 1000 versions; past either, a save is a 409.
+- Part one: the gateway serves `GET /admin/workspaces/{workspaceId}/routes` (latest version of each), `GET …/routes/{alias}` (every version, newest first), `POST …/routes/{alias}` and `POST …/routes/{alias}/retire` under the admin token. A step naming another workspace's connection, an unregistered or unpriced model, or a model without structured output is a 400 naming the step.
+
 ### REQ-419 Request log (v2 Must, G8, size S)
 
 Decisions D-810 onward. Built in parts (D-810): the step link, the gateway's searchable log, prompt capture, then the api route and console page. Each part's criteria are below; the REQ is done when all four have landed.

@@ -71,6 +71,7 @@ export async function createPrismPool(
       (
         pg_catalog.to_regclass('prism.provider_connections') IS NOT NULL
         AND pg_catalog.to_regclass('prism.provider_credentials') IS NOT NULL
+        AND pg_catalog.to_regclass('prism.workspace_routes') IS NOT NULL
         AND EXISTS (
           SELECT 1 FROM pg_catalog.pg_attribute
           WHERE attrelid = pg_catalog.to_regclass('prism.provider_credentials')
@@ -89,6 +90,8 @@ export async function createPrismPool(
         AND pg_catalog.has_column_privilege(pg_catalog.to_regclass('prism.provider_connections'), 'enabled', 'UPDATE')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'SELECT')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'INSERT')
+        AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.workspace_routes'), 'SELECT')
+        AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.workspace_routes'), 'INSERT')
         AND (
           SELECT bool_and(pg_catalog.has_column_privilege(pg_catalog.to_regclass(t), c, 'UPDATE'))
           FROM (VALUES
@@ -113,12 +116,12 @@ export async function createPrismPool(
     }
     if (!check.migrations_ready) {
       throw new Error(
-        'Prism database needs migrations 0013_provider_connections, 0014_request_workspaces and 0017_provider_keys (RUNBOOK)',
+        'Prism database needs migrations 0013_provider_connections, 0014_request_workspaces, 0017_provider_keys and 0018_workspace_routes (RUNBOOK)',
       );
     }
     if (!check.provider_grants_ready) {
       throw new Error(
-        'prism_gateway needs the provider connection and credential table grants (RUNBOOK)',
+        'prism_gateway needs the provider connection, credential and route table grants (RUNBOOK)',
       );
     }
     return pool;

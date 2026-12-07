@@ -174,6 +174,8 @@ it('REQ-411: refuses startup without the workspace schema and checks enabled pro
       ['provider_credentials', 'UPDATE (revoked_at)'],
       ['provider_credentials', 'UPDATE (last_error)'],
       ['provider_credentials', 'UPDATE (last_error_at)'],
+      ['workspace_routes', 'SELECT'],
+      ['workspace_routes', 'INSERT'],
     ] as const) {
       await db.pool.query(`REVOKE ${privilege} ON prism.${table} FROM prism_gateway`);
       try {

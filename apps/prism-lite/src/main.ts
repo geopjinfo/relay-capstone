@@ -18,6 +18,8 @@ import { createMeterRepository } from './repositories/meter-repository.js';
 import { createRequestRepository } from './repositories/request-repository.js';
 import { createGatewayService } from './services/gateway-service.js';
 import { createProviderConnections } from './services/provider-connections.js';
+import { createWorkspaceRoutes } from './services/workspace-routes.js';
+import { createRouteRepository } from './repositories/route-repository.js';
 import { createRequestLogService } from './services/request-log-service.js';
 import { startSweeper } from './services/sweep-service.js';
 
@@ -88,6 +90,17 @@ const connections =
           log: logger,
         }),
       };
+// Workspace routes ride on the connections they name (REQ-415).
+const routes =
+  connections === undefined
+    ? undefined
+    : {
+        adminToken: connections.adminToken,
+        service: createWorkspaceRoutes({
+          repo: createRouteRepository(pool),
+          models: (workspaceId, id) => connections.service.models(workspaceId, id),
+        }),
+      };
 const gateway = createGatewayService(config.gateway, {
   keys,
   ...(connections === undefined ? {} : { connections: connections.service }),
@@ -106,6 +119,7 @@ const app = buildApp({
   logger,
   chat: createChatController(gateway),
   ...(connections === undefined ? {} : { connections }),
+  ...(routes === undefined ? {} : { routes }),
   ...(config.adminToken === undefined
     ? {}
     : {
