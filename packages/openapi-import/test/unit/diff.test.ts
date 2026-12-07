@@ -773,4 +773,23 @@ describe('createOperationDiffer on hostile shapes', () => {
     );
     expect(d?.changes[0]?.message.length).toBeLessThan(200);
   });
+
+  it('REQ-495: wording the listed changes costs no budget, so a diff that runs out still answers', async () => {
+    const names = Array.from({ length: 30 }, (_, i) => `${String(i)}${'q'.repeat(6400)}`);
+    const big = Object.fromEntries(
+      Array.from({ length: 50_000 }, (_, i) => [`p${String(i)}`, { type: 'string' }]),
+    );
+    const differ = createOperationDiffer(
+      {
+        before: { Req: { type: 'object' }, Big: { type: 'object', properties: big } },
+        after: { Req: { type: 'object', required: names }, Big: { type: 'object' } },
+      },
+      { maxComparisons: 30_000 },
+    );
+    const d = await differ.diff(
+      op('x', { type: 'object', properties: { b: ref('Big'), r: ref('Req') } }),
+      op('x', { type: 'object', properties: { b: ref('Big'), r: ref('Req') } }),
+    );
+    expect(d?.breaking).toBe(true);
+  });
 });

@@ -620,7 +620,7 @@ export function createOperationDiffer(
         kind: 'bound_changed',
         breaking: params ? tighter : looser,
         message: () =>
-          `${where()} ${key} was ${before === undefined ? 'unset' : canon(before)}, now ${after === undefined ? 'unset' : canon(after)}`,
+          `${where()} ${key} was ${before === undefined ? 'unset' : JSON.stringify(before)}, now ${after === undefined ? 'unset' : JSON.stringify(after)}`,
       });
     }
 
@@ -690,21 +690,25 @@ export function createOperationDiffer(
     }
     // Required names with no property schema still bind what a value must hold.
     for (const name of ra)
-      if (!rb.has(name) && !Object.hasOwn(pa, name))
+      if (!rb.has(name) && !Object.hasOwn(pa, name)) {
+        const at = `${pointer}/properties/${token(name)}`;
         walk.out.push({
-          pointer: `${pointer}/properties/${token(name)}`,
+          pointer: at,
           kind: 'required_changed',
           breaking: !params,
-          message: () => `${label(walk, `${pointer}/properties/${token(name)}`)} is now optional`,
+          message: () => `${label(walk, at)} is now optional`,
         });
+      }
     for (const name of rb)
-      if (!ra.has(name) && !Object.hasOwn(pb, name))
+      if (!ra.has(name) && !Object.hasOwn(pb, name)) {
+        const at = `${pointer}/properties/${token(name)}`;
         walk.out.push({
-          pointer: `${pointer}/properties/${token(name)}`,
+          pointer: at,
           kind: 'required_changed',
           breaking: params,
-          message: () => `${label(walk, `${pointer}/properties/${token(name)}`)} is now required`,
+          message: () => `${label(walk, at)} is now required`,
         });
+      }
 
     if (closedA !== closedB) {
       walk.out.push({
