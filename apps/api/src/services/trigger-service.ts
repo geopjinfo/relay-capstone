@@ -174,8 +174,8 @@ function checkWebhook(
   if (wf === null || trigger?.type !== 'webhook' || trigger.secret === undefined) {
     return noWebhook(workflowId);
   }
-  // A vendor can't add X-Relay-Secret, so its signature, checked later and never skipped, is the
-  // credential instead (REQ-469, D-1540).
+  // A vendor can't add X-Relay-Secret, so its signature, checked by the caller and never skipped,
+  // is the credential instead (REQ-469, D-1540).
   if (trigger.signing_secret !== undefined && isVendorScheme(trigger.signature_scheme)) return null;
   if (secret === undefined || secret === '') {
     return { code: 'webhook_secret_missing', message: 'X-Relay-Secret header is required' };
@@ -266,8 +266,9 @@ export function createTriggerService(deps: {
   /** RELAY_WORKFLOW_USAGE: check the body against the serving version's input_schema (REQ-622). */
   readonly inputCheck?: InputChecker;
   /**
-   * The per-workflow hook limit (REQ-260), asked only once X-Relay-Secret is right, so only
-   * a sender who knows the secret uses it up. Absent: unlimited, as in v1.
+   * The per-workflow hook limit (REQ-260), asked only once the credential is right (X-Relay-Secret,
+   * or a vendor's signature), so only a sender who knows the secret uses it up. Absent: unlimited,
+   * as in v1.
    */
   readonly admitWebhook?: (workflowId: string) => Promise<RateVerdict>;
   /**
