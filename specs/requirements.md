@@ -2343,21 +2343,21 @@ Depends on REQ-341, REQ-335 and REQ-327. Decision D-1424.
 - A card whose trigger or step types are missing from this deployment's `GET /catalog` is disabled: its Preview button is `aria-disabled` and looks disabled, and the card states which types are missing. If the catalog can't be read, no card is disabled and the page says it couldn't check.
 - Preview opens a drawer with the template's plain-English narration (REQ-327), the fields a user can set, and Try it. Try it runs a named sample with `POST /templates/{id}/simulate` and plays the result back one event at a time. Play moves on every 700 ms and stops at the end; Previous, Next and Show the end move by hand; the drawer shows "Showing n of m" and describes each event with the builder's words (REQ-335), and a polite live line reads the current event. Closing the drawer cancels a try in flight, and focus returns to the card's Preview button. A failed try says why. Nothing is stored.
 - Axe finds no violations on the gallery or the open drawer.
-- "Use this template" arrives with REQ-343. Showcases first (REQ-507) waits on REQ-344's templates.
+- Each runnable card and the preview link to "Use this template" (REQ-343). Showcases first (REQ-507) waits on REQ-344's templates.
 
 ### REQ-343 Use-template wizard (v2 Must, G7d, size M)
 
 Depends on REQ-341 and REQ-342. Decision D-1425.
 
 - `#/templates/{id}/use` is a signed-in session's page, reached from "Use this template" on a gallery card or in its preview. A token tab gets no page, and with templates off the page says so and reads nothing.
-- The page asks, in order, for:
+- The page shows these steps in order, all on one page:
   - **Name:** the workflow name (the template's own by default) and an optional id. A blank id gives the template's id, or the next free `_2`, `_3`.
-  - **Settings:** every editable field except the webhook secret, prefilled with the template's value. A string gets a text box, a number a number box, true/false a checkbox, and anything else JSON.
+  - **Settings:** every editable field except the webhook secret, prefilled with the template's value. A string gets a text box, a number a number box (whole numbers only where the template's value is whole), true/false a checkbox, and anything else JSON.
   - **Webhook secret,** for a webhook template: "Make one for me" (the default) or "Use my own" (16 to 256 characters). It warns that editors can replace the secret but nobody can read it back.
   - **Try it** on the template's samples (REQ-342).
   - **Review** of every choice.
-- Create draft sends `POST /templates/{id}/instantiate`. Before sending, the page checks what it can: a blank name, a malformed id, a number that isn't one, invalid JSON, and a short or long secret. It lists those problems in a focused alert, marks each field `aria-invalid` with its message as the description, and sends nothing. A refusal from the api keeps the form and shows why.
-- On success, focus moves to "Draft created", which names the draft and says it isn't published. A generated secret is shown once with a copy button and never stored in the page's cache. A "Before you publish" list follows the template: copy the secret, share the webhook safely, check example settings, try a sample, decide approvers, and publish from the builder. A link opens the draft in the builder.
+- Create draft sends `POST /templates/{id}/instantiate` once; a second press or Enter while it is sending does nothing, and leaving the page while it is sending asks first. Before sending, the page checks what it can: a blank name, a malformed id, a number that isn't one, invalid JSON, and a short or long secret. It lists those problems in a focused alert, marks each field `aria-invalid` with its message as the description, and sends nothing. Changing a field clears its problem. A refusal from the api keeps the form and shows why.
+- On success, focus moves to "Draft created", which names the draft and says it isn't published. A webhook template's URL is shown with a copy button. A generated secret is shown once with a copy button and never kept in the query or mutation cache. A "Before you publish" list follows the template: copy the secret, share the webhook safely, check example settings, try a sample, decide approvers, and publish from the builder. A link opens the draft in the builder.
 - Graded has no templates, so it uses literal secrets only. In production the webhook secret stays the trigger's own secret; secret-store references for step credentials come with the templates that need them (REQ-344).
 - Axe finds no violations on the form, with or without problems shown, or on the result.
 

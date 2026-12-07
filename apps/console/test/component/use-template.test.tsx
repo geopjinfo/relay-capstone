@@ -83,7 +83,7 @@ async function openWizard(id: string, routes: Record<string, Responder> = {}) {
       ...routes,
     },
   });
-  await screen.findByRole('heading', { level: 1, name: /^Use / });
+  await screen.findByRole('button', { name: 'Create draft' });
   return { ...view, sent };
 }
 
@@ -105,7 +105,18 @@ describe('REQ-343: use-template wizard', () => {
 
   it('REQ-343: name, settings and a made-for-me secret become a draft, with the secret shown once', async () => {
     const user = userEvent.setup();
-    const { sent } = await openWizard('wf_support_triage');
+    let answer: (r: Response) => void = () => undefined;
+    const sent: Recorded[] = [];
+    const { queryClient } = await openWizard('wf_support_triage', {
+      'POST /templates/wf_support_triage/instantiate': (call) => {
+        sent.push(call);
+        return new Promise<Response>((resolve) => {
+          answer = resolve;
+        });
+      },
+    });
+    expect(await axeViolations(document.body)).toEqual([]);
+    expect(screen.getByRole('heading', { level: 2, name: 'Try it' })).toBeInTheDocument();
     const name = screen.getByRole('textbox', { name: 'Workflow name' });
     expect(name).toHaveValue(TRIAGE.name);
     await user.clear(name);
@@ -119,8 +130,31 @@ describe('REQ-343: use-template wizard', () => {
     const review = screen.getByRole('region', { name: 'Review' });
     expect(within(review).getByText('#eu-support')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Create draft' }));
+    // A second press while the first is in flight sends nothing.
+    await user.click(await screen.findByRole('button', { name: 'Creating the draft…' }));
+    await user.keyboard('{Enter}');
+    expect(sent).toHaveLength(1);
+    answer(json(201, made(SECRET)));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Draft created' })).toHaveFocus();
+    // The one-time secret is in neither cache.
+    expect(
+      JSON.stringify(
+        queryClient
+          .getQueryCache()
+          .getAll()
+          .map((q) => q.state.data),
+      ),
+    ).not.toContain(SECRET);
+    expect(
+      JSON.stringify(
+        queryClient
+          .getMutationCache()
+          .getAll()
+          .map((m) => m.state.data),
+      ),
+    ).not.toContain(SECRET);
+    expect(screen.getByText(/Webhook URL: .*\/hooks\/wf_support_triage$/)).toBeInTheDocument();
     expect(JSON.parse(sent[0]?.body ?? 'null')).toEqual({
       name: 'EU triage',
       values: { '/nodes/5/params/to': '#eu-support' },
@@ -197,12 +231,13 @@ describe('REQ-343: use-template wizard', () => {
       },
     });
     expect(screen.queryByRole('group', { name: 'Webhook secret' })).not.toBeInTheDocument();
-    const cap = screen.getByRole('textbox', { name: 'Step cap' });
-    expect(cap).toHaveValue('12');
+    const cap = screen.getByRole('spinbutton', { name: 'Step cap' });
+    expect(cap).toHaveValue(12);
     await user.clear(cap);
-    await user.type(cap, 'many');
+    await user.type(cap, '2.5');
     await user.click(screen.getByRole('button', { name: 'Create draft' }));
-    expect(cap).toHaveAccessibleDescription('Enter a number.');
+    expect(cap).toHaveAccessibleDescription('Enter a whole number.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Fix 1 thing');
     await user.clear(cap);
     await user.type(cap, '20');
     await user.click(screen.getByRole('button', { name: 'Create draft' }));
@@ -211,6 +246,35 @@ describe('REQ-343: use-template wizard', () => {
       name: RUNAWAY.name,
       values: { '/limits/max_steps': 20 },
     });
+  });
+
+  it('REQ-343: a long own secret is refused, and switching back clears its problem', async () => {
+    const user = userEvent.setup();
+    const { sent } = await openWizard('wf_support_triage');
+    await user.click(screen.getByRole('radio', { name: 'Use my own' }));
+    await user.click(screen.getByLabelText(/Your secret/));
+    await user.paste('x'.repeat(257));
+    await user.click(screen.getByRole('button', { name: 'Create draft' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Fix 1 thing');
+    expect(screen.getByLabelText(/Your secret/)).toHaveAccessibleDescription(
+      'Use 16 to 256 characters.',
+    );
+    await user.click(screen.getByRole('radio', { name: /Make one for me/ }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(sent).toEqual([]);
+  });
+
+  it('REQ-343: a template that cannot be read says so', async () => {
+    renderSignedIn({
+      hash: '#/templates/wf_gone/use',
+      routes: {
+        ...ON,
+        'GET /templates/wf_gone': () => apiError(404, 'not_found', 'Template wf_gone not found'),
+      },
+    });
+    expect(await screen.findByText(/Template wf_gone not found/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Use a template' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create draft' })).not.toBeInTheDocument();
   });
 
   it('REQ-343: a refused create keeps the form and says why', async () => {

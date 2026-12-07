@@ -4,6 +4,7 @@ import type {
   SimulationEvent,
   TemplateDetail,
   TemplateInstantiateRequest,
+  TemplateInstantiateResponse,
   TemplateList,
 } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
@@ -13,6 +14,7 @@ import {
   listTemplates,
   simulateTemplate,
 } from '../api/templates.js';
+import { TEMPLATE_DRAFT_CREATION } from '../app/settings.js';
 import { queryKeys } from './query-keys.js';
 
 export { thumbnailUrl } from '../api/templates.js';
@@ -50,14 +52,21 @@ export function useTryTemplate(): (
 }
 
 /**
- * "Use this template" (REQ-343). The one-time webhook secret comes back in the mutation's data
- * only, never the query cache, so it leaves with the page.
+ * "Use this template" (REQ-343). The result goes to `issued`, never the mutation cache, and the
+ * mutation is dropped on unmount, so a one-time webhook secret leaves with the page.
  */
-export function useInstantiateTemplate(id: string) {
+export function useInstantiateTemplate(
+  id: string,
+  issued: (made: TemplateInstantiateResponse) => void,
+) {
   const { client } = useApi();
   const cache = useQueryClient();
   return useMutation({
-    mutationFn: (body: TemplateInstantiateRequest) => instantiateTemplate(client, id, body),
+    ...TEMPLATE_DRAFT_CREATION,
+    gcTime: 0,
+    mutationFn: async (body: TemplateInstantiateRequest): Promise<void> => {
+      issued(await instantiateTemplate(client, id, body));
+    },
     onSuccess: () => {
       void cache.invalidateQueries({ queryKey: queryKeys.workflows() });
     },

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { TemplateDetail, TemplateInstantiateResponse } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
+import { TEMPLATE_DRAFT_CREATION, confirmLeavingDuringDraftCreation } from '../app/settings.js';
 import {
   beforePublish,
   hasWebhookSecret,
@@ -14,6 +15,7 @@ import { Button, buttonClass } from '../components/button.js';
 import { CopyButton } from '../components/copy-button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
+import { useCredentialNavigationGuard } from '../hooks/use-credential-navigation-guard.js';
 import { templatesEnabled, useBootFlagsQuery } from '../hooks/use-profile.js';
 import { useInstantiateTemplate, useTemplate } from '../hooks/use-templates.js';
 import { TryIt } from './template-try-it.js';
@@ -31,7 +33,10 @@ export function UseTemplatePage(props: { templateId: string }): JSX.Element {
         <a href={hrefFor({ name: 'templates' })}>Templates</a>
       </p>
       {flags.isPending ? (
-        <Loading />
+        <>
+          <h1 id="use-template-title">Use a template</h1>
+          <Loading />
+        </>
       ) : flags.isError ? (
         <ErrorBanner error={flags.error} onRetry={() => void flags.refetch()} />
       ) : templatesEnabled(flags.data) ? (
@@ -50,7 +55,14 @@ export function UseTemplatePage(props: { templateId: string }): JSX.Element {
 
 function Wizard(props: { templateId: string }): JSX.Element {
   const detail = useTemplate(props.templateId);
-  if (detail.isPending) return <Loading />;
+  if (detail.isPending) {
+    return (
+      <>
+        <h1 id="use-template-title">Use a template</h1>
+        <Loading />
+      </>
+    );
+  }
   if (detail.isError) {
     return (
       <>
@@ -66,7 +78,19 @@ function Form(props: { template: TemplateDetail }): JSX.Element {
   const t = props.template;
   const [draft, setDraft] = useState<UseDraft>(() => initialDraft(t));
   const [problems, setProblems] = useState<Problems>({});
-  const create = useInstantiateTemplate(t.id);
+  const [made, setMade] = useState<TemplateInstantiateResponse | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  // The one-time secret goes to page state only while this page still shows.
+  const create = useInstantiateTemplate(t.id, (result) => {
+    if (mounted.current) setMade(result);
+  });
+  useCredentialNavigationGuard(TEMPLATE_DRAFT_CREATION, confirmLeavingDuringDraftCreation);
   const ids = useId();
   const summary = useRef<HTMLDivElement>(null);
   const shown = Object.keys(problems).length;
@@ -74,9 +98,17 @@ function Form(props: { template: TemplateDetail }): JSX.Element {
     if (shown > 0) summary.current?.focus();
   }, [shown, problems]);
 
-  if (create.data !== undefined) return <Created template={t} made={create.data} />;
+  if (made !== null) return <Created template={t} made={made} />;
 
+  // A field's problem goes once the field changes, so the alert never counts fixed ones.
+  const settle = (key: string): void => {
+    setProblems((p) => {
+      if (p[key] === undefined) return p;
+      return Object.fromEntries(Object.entries(p).filter(([k]) => k !== key));
+    });
+  };
   const setField = (pointer: string, text: string): void => {
+    settle(pointer);
     setDraft((d) => ({
       ...d,
       fields: d.fields.map((f) => (f.pointer === pointer ? { ...f, text } : f)),
@@ -93,6 +125,8 @@ function Form(props: { template: TemplateDetail }): JSX.Element {
     );
 
   const submit = (): void => {
+    // Enter or a second click while sending would make a second draft with its own secret.
+    if (create.isPending) return;
     const built = requestOf(t, draft);
     if (!built.ok) {
       setProblems(built.problems);
@@ -124,7 +158,7 @@ function Form(props: { template: TemplateDetail }): JSX.Element {
       <ol className="m-0 grid list-none gap-3 p-0">
         <li>
           <fieldset className={STEP}>
-            <legend className="font-medium">1. Name</legend>
+            <legend className="font-medium">Name</legend>
             <div className="grid gap-1">
               <label className={LABEL}>
                 Workflow name
@@ -136,6 +170,7 @@ function Form(props: { template: TemplateDetail }): JSX.Element {
                   aria-describedby={describedBy('name')}
                   onChange={(e) => {
                     const name = e.currentTarget.value;
+                    settle('name');
                     setDraft((d) => ({ ...d, name }));
                   }}
                 />
@@ -154,6 +189,7 @@ function Form(props: { template: TemplateDetail }): JSX.Element {
                   aria-describedby={`${fieldId('id')}-hint${problems['id'] === undefined ? '' : ` ${fieldId('id')}-problem`}`}
                   onChange={(e) => {
                     const id = e.currentTarget.value;
+                    settle('id');
                     setDraft((d) => ({ ...d, id }));
                   }}
                 />
@@ -168,7 +204,7 @@ function Form(props: { template: TemplateDetail }): JSX.Element {
         {draft.fields.length > 0 && (
           <li>
             <fieldset className={STEP}>
-              <legend className="font-medium">2. Settings</legend>
+              <legend className="font-medium">Settings</legend>
               {draft.fields.map((f) => (
                 <FieldInput
                   key={f.pointer}
@@ -190,6 +226,7 @@ function Form(props: { template: TemplateDetail }): JSX.Element {
               id={fieldId('secret')}
               problem={problems['secret']}
               onChange={(secret) => {
+                settle('secret');
                 setDraft((d) => ({ ...d, secret }));
               }}
             />
@@ -287,7 +324,8 @@ function FieldInput(props: {
           <input
             {...common}
             className={INPUT}
-            inputMode={f.kind === 'number' ? 'decimal' : undefined}
+            type={f.kind === 'number' ? 'number' : 'text'}
+            step={f.kind === 'number' ? (f.integer === true ? 1 : 'any') : undefined}
             value={f.text}
             onChange={(e) => {
               props.onChange(e.currentTarget.value);
@@ -352,7 +390,7 @@ function SecretStep(props: {
           <input
             id={props.id}
             type="password"
-            autoComplete="off"
+            autoComplete="new-password"
             className={INPUT}
             value={own}
             aria-invalid={props.problem !== undefined}
@@ -377,6 +415,7 @@ function Created(props: {
   made: TemplateInstantiateResponse;
 }): JSX.Element {
   const { workflow, webhook_secret: secret } = props.made;
+  const hookUrl = `${window.location.origin}/hooks/${encodeURIComponent(workflow.id)}`;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
@@ -389,6 +428,12 @@ function Created(props: {
       <p className="m-0">
         {`${workflow.name} is a draft with the id ${workflow.id}. It hasn't been published, so nothing runs yet.`}
       </p>
+      {workflow.trigger_type === 'webhook' && (
+        <p className="m-0 flex flex-wrap items-center gap-2 text-sm">
+          {`Webhook URL: ${hookUrl}`}
+          <CopyButton value={hookUrl} label="Copy the webhook URL" />
+        </p>
+      )}
       {secret !== null && (
         <section
           aria-labelledby="secret-title"

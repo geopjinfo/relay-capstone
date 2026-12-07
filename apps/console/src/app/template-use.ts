@@ -13,6 +13,8 @@ export interface FieldDraft {
   readonly kind: FieldKind;
   /** The input's text; for a boolean, 'true' or 'false'. */
   readonly text: string;
+  /** A number field whose template value is whole, such as a step cap. */
+  readonly integer?: boolean;
 }
 
 export interface UseDraft {
@@ -36,7 +38,15 @@ export function valueAt(root: unknown, pointer: string): unknown {
 
 function draftOf(label: string, pointer: string, value: unknown): FieldDraft {
   if (typeof value === 'string') return { label, pointer, kind: 'text', text: value };
-  if (typeof value === 'number') return { label, pointer, kind: 'number', text: String(value) };
+  if (typeof value === 'number') {
+    return {
+      label,
+      pointer,
+      kind: 'number',
+      text: String(value),
+      integer: Number.isInteger(value),
+    };
+  }
   if (typeof value === 'boolean') return { label, pointer, kind: 'boolean', text: String(value) };
   return { label, pointer, kind: 'json', text: JSON.stringify(value ?? null, null, 2) };
 }
@@ -68,6 +78,7 @@ export function requestOf(
   const problems: Record<string, string> = {};
   const name = d.name.trim();
   if (name === '') problems['name'] = 'Give the workflow a name.';
+  else if (name.length > 200) problems['name'] = 'Use at most 200 characters.';
   const id = d.id.trim();
   if (id !== '' && !WORKFLOW_ID.test(id)) {
     problems['id'] = 'Use up to 60 letters, digits, _ or -, starting with a letter or digit.';
@@ -77,9 +88,12 @@ export function requestOf(
     if (f.kind === 'text') values[f.pointer] = f.text;
     else if (f.kind === 'boolean') values[f.pointer] = f.text === 'true';
     else if (f.kind === 'number') {
-      const n = Number(f.text);
-      if (f.text.trim() === '' || !Number.isFinite(n)) problems[f.pointer] = 'Enter a number.';
-      else values[f.pointer] = n;
+      // Plain decimals only: Number() would also take '0x10', '1e3' and padding.
+      const text = f.text.trim();
+      if (!/^-?\d+(\.\d+)?$/.test(text)) problems[f.pointer] = 'Enter a number.';
+      else if (f.integer === true && text.includes('.')) {
+        problems[f.pointer] = 'Enter a whole number.';
+      } else values[f.pointer] = Number(text);
     } else {
       try {
         const parsed: unknown = JSON.parse(f.text);

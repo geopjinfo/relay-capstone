@@ -91,6 +91,23 @@ describe('use-template form model (REQ-343)', () => {
     ]);
   });
 
+  it('REQ-343: a whole-number setting refuses decimals, and hex or exponents are not numbers', () => {
+    const at = (text: string) => {
+      const d = initialDraft(detail);
+      const built = requestOf(detail, {
+        ...d,
+        fields: d.fields.map((f) => (f.kind === 'number' ? { ...f, text } : f)),
+      });
+      return built.ok
+        ? built.body.values?.['/limits/max_steps']
+        : built.problems['/limits/max_steps'];
+    };
+    expect(at('2.5')).toBe('Enter a whole number.');
+    expect(at('0x10')).toBe('Enter a number.');
+    expect(at('1e3')).toBe('Enter a number.');
+    expect(at(' 7 ')).toBe(7);
+  });
+
   it('REQ-343: sends an own secret and a chosen id', () => {
     const built = requestOf(detail, {
       ...initialDraft(detail),
