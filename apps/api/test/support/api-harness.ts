@@ -1,3 +1,4 @@
+import type { RateLimitBuckets } from '@relay/platform';
 import { readFileSync } from 'node:fs';
 import type { ApprovalExpirySweeper } from '../../src/services/approval-expiry-service.js';
 import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
@@ -113,6 +114,8 @@ export async function startApi(
     readonly teamsFetchJson?: (url: string, signal: AbortSignal) => Promise<unknown>;
     /** false leaves DATABASE_PURGE_URL unset; by default the test login acts as relay_purge. */
     readonly purgeLogin?: boolean;
+    /** Redis buckets for RELAY_ADAPTERS=redis (REQ-587), built by the test as main.ts would. */
+    readonly redisRateLimitBuckets?: RateLimitBuckets;
   } = {},
 ): Promise<ApiHarness> {
   const tdb = opts.database ?? (await createTestDatabase());
@@ -160,6 +163,9 @@ export async function startApi(
     },
     loginThrottle: config.auth.loginThrottle,
     rateLimits: config.rateLimits,
+    ...(opts.redisRateLimitBuckets === undefined
+      ? {}
+      : { redisRateLimitBuckets: opts.redisRateLimitBuckets }),
     settingsEnv: config.settingsEnv,
     maxReadyJobs: config.maxReadyJobs,
     priorityOffsetMs: config.priorityOffsetMs,

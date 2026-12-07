@@ -7,6 +7,8 @@ import {
   type ExchangeOptions,
   type KekSealer,
 } from '@relay/clients';
+import { failoverBuckets } from '@relay/adapters-redis';
+import type { RateLimitBuckets } from '@relay/platform';
 import { UpstreamError } from '@relay/engine';
 import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
@@ -328,6 +330,7 @@ export interface Wiring {
     | 'queueFull'
     | 'bulkItem'
     | 'failureRoute'
+    | 'adapterFallback'
   >;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
@@ -353,6 +356,8 @@ export interface Wiring {
   readonly priorityOffsetMs?: number | null;
   /** Request limits (REQ-260), used only with RELAY_RATE_LIMITS on; the defaults when absent. */
   readonly rateLimits?: RateLimitPolicy | null;
+  /** REQ-587: Redis buckets, with the Postgres ones as their fallback; Postgres only when absent. */
+  readonly redisRateLimitBuckets?: RateLimitBuckets;
   readonly settingsEnv?: SettingsEnv;
   /** argon2id by default; tests may pass a cheaper one. */
   readonly passwords?: PasswordHasher;
@@ -771,7 +776,7 @@ export function wireApi(w: Wiring): WiredApi {
   // Production only, like the events: graded hooks and keys are unlimited, as in v1 (REQ-260).
   const rateLimiter = flagOn(flags.flags, 'RELAY_RATE_LIMITS')
     ? createRateLimiter({
-        repo: mapDatabaseFailures(createRateLimitRepository(w.db)),
+        repo: rateLimitBucketsFor(w),
         policy: ratePolicy,
         limitFor: async (scope) => (await settings.runtime(scope)).value,
         ...(w.metrics === undefined ? {} : { onLimited: (scope) => w.metrics?.rateLimited(scope) }),
@@ -1690,4 +1695,15 @@ function eventRoutesFor(w: Wiring, uow: UnitOfWork<Repositories>, on: boolean): 
   return [
     eventRoutes(createEventController(streams), { defaultWorkspaceId: DEFAULT_SCOPE.workspaceId }),
   ];
+}
+
+function rateLimitBucketsFor(w: Wiring): RateLimitBuckets {
+  const postgres = mapDatabaseFailures(createRateLimitRepository(w.db));
+  if (w.redisRateLimitBuckets === undefined) return postgres;
+  return failoverBuckets(w.redisRateLimitBuckets, postgres, {
+    onFallback: (err) => {
+      w.logger.warn({ err }, 'rate limit check fell back to Postgres: Redis did not answer');
+      w.metrics?.adapterFallback('rate_limit');
+    },
+  });
 }

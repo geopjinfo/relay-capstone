@@ -1008,6 +1008,12 @@ docker compose exec -T postgres psql -U relay -c \
 
 The ids are hashed, so a row doesn't name the address, workflow or key. To check one, hash `scope:id` the way the api does: `printf '%s' 'api_key:key_abc123' | sha256sum` (an IPv6 client's id is its /64, such as `hook_ip:2001:db8:1:2::/64`), then match `encode(bucket_sha256, 'hex')`. To lift a limit early, delete that row; truncating the table forgives everyone. The table is UNLOGGED, so a Postgres crash empties it.
 
+### Rate limits on Redis
+
+With `RELAY_ADAPTERS=redis` and `RELAY_REDIS_URL` (REQ-587), the buckets live on a Redis-compatible server instead of `rate_limit_buckets`. Locally, `RELAY_PROFILE=production RELAY_ADAPTERS=redis docker compose --profile scale up -d` starts Valkey beside the api. A bucket's key is `relay:rl:` plus the same SHA-256 of `scope:id`, in hex, so `docker compose exec valkey valkey-cli --scan --pattern 'relay:rl:*'` lists them, `TTL` shows the window left, and `DEL` lifts one limit early.
+
+When Redis is down or slow, each check counts in Postgres instead, so limits stay on. Watch `relay_adapter_fallbacks_total{port="rate_limit"}` and the warning `rate limit check fell back to Postgres`. A steady count means the api can't reach Redis: check the URL, the password and the network. Nothing needs doing when Redis comes back, because the api retries it every second. Valkey keeps nothing on disk, so a restart forgives everyone.
+
 ## Queue admission
 
 Under `RELAY_PROFILE=production`, `RELAY_QUEUE_ADMISSION` is on by default (REQ-261, D-400). While `RELAY_MAX_READY_JOBS` (10,000) or more jobs are `ready` and due, a manual trigger, webhook or re-run gets 503 `queue_full` with `Retry-After: 30` and starts nothing. Idempotency-Key and webhook-id replays still answer, and schedules still fire.

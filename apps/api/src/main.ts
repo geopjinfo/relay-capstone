@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { closeRedis, createRedisRateLimitBuckets, openRedis } from '@relay/adapters-redis';
 import { OpenAiCompatibleProvider } from '@relay/clients';
 import {
   createDb,
@@ -140,6 +141,18 @@ const purgePool =
         },
       });
 const purgeDb = purgePool === null ? null : createDb(purgePool, dbOptions);
+// REQ-587: rate limit buckets on Redis, with Postgres as the fallback while it doesn't answer.
+// Rate limits are its only user so far, so with them off nothing connects.
+const redis =
+  config.redis === null || config.rateLimits === null
+    ? null
+    : openRedis({
+        url: config.redis.url,
+        name: 'relay-api',
+        onError: (err) => {
+          logger.warn({ err }, 'Redis connection error; rate limits count in Postgres meanwhile');
+        },
+      });
 const wired = wireApi({
   db,
   catalog,
@@ -156,6 +169,7 @@ const wired = wireApi({
   },
   loginThrottle: config.auth.loginThrottle,
   rateLimits: config.rateLimits,
+  ...(redis === null ? {} : { redisRateLimitBuckets: createRedisRateLimitBuckets(redis) }),
   settingsEnv: config.settingsEnv,
   maxReadyJobs: config.maxReadyJobs,
   priorityOffsetMs: config.priorityOffsetMs,
@@ -281,6 +295,10 @@ const shutdown = createShutdown({
     async () => {
       await retentionJob?.stop();
       await purgePool?.end();
+    },
+    () => {
+      if (redis !== null) closeRedis(redis);
+      return Promise.resolve();
     },
     () => db.destroy(),
     () => metricsServer.close(),

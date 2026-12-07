@@ -540,6 +540,49 @@ describe('api config', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).http.trustedProxies).toEqual([]);
   });
 
+  it('REQ-587: redis adapters need a redis URL, read it from a file, and are refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(PROD).redis).toBeNull();
+    expect(
+      loadApiConfig({ ...PROD, RELAY_REDIS_URL: 'redis://valkey:6379' }).redis,
+      'a URL alone keeps Postgres',
+    ).toBeNull();
+    expect(
+      loadApiConfig({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'rediss://cache:6380' })
+        .redis,
+    ).toEqual({ url: 'rediss://cache:6380' });
+    expect(
+      loadApiConfig(
+        { ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL_FILE: '/run/secrets/redis' },
+        (p) => (p === '/run/secrets/redis' ? 'redis://:pw@valkey:6379\n' : ''),
+      ).redis,
+    ).toEqual({ url: 'redis://:pw@valkey:6379' });
+    expect(errorFor({ ...PROD, RELAY_ADAPTERS: 'redis' }).variables).toEqual(['RELAY_REDIS_URL']);
+    expect(
+      errorFor({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'http://valkey:6379' })
+        .variables,
+    ).toEqual(['RELAY_REDIS_URL']);
+    expect(
+      loadApiConfig({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'redis://valkey:6379/2' })
+        .redis,
+    ).toEqual({ url: 'redis://valkey:6379/2' });
+    expect(
+      errorFor({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'redis://valkey:6379/cache' })
+        .variables,
+    ).toEqual(['RELAY_REDIS_URL']);
+    expect(errorFor({ ...PROD, RELAY_ADAPTERS: 'memcached' }).variables).toEqual([
+      'RELAY_ADAPTERS',
+    ]);
+    expect(
+      errorFor({
+        ...BASE,
+        RELAY_DEMO_TOKEN: 'dev',
+        RELAY_ADAPTERS: 'redis',
+        RELAY_REDIS_URL: 'redis://valkey:6379',
+      }).variables,
+    ).toEqual(['RELAY_ADAPTERS']);
+  });
+
   it('REQ-070: every schema key has a line in .env.example', () => {
     const example = readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8');
     const lines = new Set(
