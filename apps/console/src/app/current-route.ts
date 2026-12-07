@@ -61,6 +61,12 @@ export function routeOf(
     case '/integrations':
       if (signedIn) return { name: 'integrations' };
       break;
+    case '/templates':
+      if (signedIn) return { name: 'templates' };
+      break;
+    case '/templates/$templateId/use':
+      if (signedIn) return { name: 'template_use', templateId: params['templateId'] ?? '' };
+      break;
     case '/sign-in':
       return { name: 'sign_in', error: text(search['error']) ?? null };
     case null:

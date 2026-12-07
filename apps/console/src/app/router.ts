@@ -25,6 +25,10 @@ export type Route =
   | { name: 'ai_usage' }
   /** The integrations catalog (REQ-476); a signed-in session only, so not v1's. */
   | { name: 'integrations' }
+  /** The template gallery (REQ-342); a signed-in session only, so not v1's. */
+  | { name: 'templates' }
+  /** The use-template wizard (REQ-343); a signed-in session only. */
+  | { name: 'template_use'; templateId: string }
   | { name: 'support_desk' }
   | { name: 'settings'; page: SettingsPageId }
   | { name: 'not_found'; hash: string };
@@ -126,6 +130,10 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return '#/ai/usage';
     case 'integrations':
       return '#/integrations';
+    case 'templates':
+      return '#/templates';
+    case 'template_use':
+      return `#/templates/${encodeURIComponent(route.templateId)}/use`;
     case 'support_desk':
       return '#/showcases/support';
     case 'sign_in':

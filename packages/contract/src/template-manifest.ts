@@ -14,6 +14,39 @@ const TemplateSample = z.strictObject({
   expected_status: z.enum(['succeeded', 'failed', 'cancelled']),
 });
 
+/**
+ * A showcase template (REQ-507): the gallery and the landing page lead with these, in rank
+ * order, each with a one-paragraph story.
+ */
+const TemplateShowcase = z.strictObject({
+  rank: z.int().min(1).max(3),
+  story: z.string().trim().min(1).max(600),
+});
+
+const SECRET_REF = z.strictObject({ $secret: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/) });
+const isSecretRef = (value: unknown): boolean => SECRET_REF.safeParse(value).success;
+
+function holdsSecretRef(value: unknown): boolean {
+  if (isSecretRef(value)) return true;
+  if (typeof value !== 'object' || value === null) return false;
+  return Object.values(value).some(holdsSecretRef);
+}
+
+/**
+ * The flags a deployment must turn on before a template's definition simulates or publishes
+ * (REQ-507): a guards block needs the input guard, a `$secret` reference the secrets store.
+ * The template test validates each template with only these on, so a missing one fails it.
+ */
+export function templateNeedsFlags(definition: {
+  readonly guards?: unknown;
+  readonly nodes: readonly { readonly params?: unknown }[];
+}): string[] {
+  return [
+    ...(definition.guards === undefined ? [] : ['RELAY_AI_INPUT_GUARD']),
+    ...(definition.nodes.some((n) => holdsSecretRef(n.params)) ? ['RELAY_SECRETS'] : []),
+  ];
+}
+
 function resolvesEditableField(definition: unknown, pointer: string): boolean {
   if (!pointer.startsWith('/') || /~(?![01])/.test(pointer)) return false;
   const tokens = pointer
@@ -42,6 +75,7 @@ export const TemplateManifest = z
     definition: RedactedDefinition,
     fields: z.array(TemplateField),
     samples: z.array(TemplateSample).min(1),
+    showcase: TemplateShowcase.optional(),
   })
   .superRefine(({ definition, fields }, ctx) => {
     for (const [index, { params }] of definition.nodes.entries()) {
@@ -49,11 +83,11 @@ export const TemplateManifest = z
       if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) continue;
       const entries: [string, unknown][] = Object.entries(headers);
       for (const [name, value] of entries) {
-        if (CREDENTIAL_HEADER.test(name) && value !== REDACTED) {
+        if (CREDENTIAL_HEADER.test(name) && value !== REDACTED && !isSecretRef(value)) {
           ctx.addIssue({
             code: 'custom',
             path: ['definition', 'nodes', index, 'params', 'headers', name],
-            message: 'credential headers must use the redaction marker',
+            message: 'credential headers must use the redaction marker or a $secret reference',
           });
         }
       }

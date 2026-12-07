@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { REDACTED, TemplateManifest, flagOn, resolveProfile } from '@relay/contract';
+import {
+  REDACTED,
+  TemplateManifest,
+  flagOn,
+  resolveProfile,
+  templateNeedsFlags,
+} from '@relay/contract';
 import { loadCatalog } from '@relay/engine';
 import { check, resolveConfig } from 'prettier';
 import { describe, expect, it } from 'vitest';
@@ -25,6 +31,14 @@ const manifest = {
   fields: [],
   samples: [{ name: 'Example', fixtures: {}, expected_status: 'succeeded' }],
 };
+
+function validationFor(m: TemplateManifest): { aiInputGuard: boolean; secrets: boolean } {
+  const needs = templateNeedsFlags(m.definition);
+  return {
+    aiInputGuard: needs.includes('RELAY_AI_INPUT_GUARD'),
+    secrets: needs.includes('RELAY_SECRETS'),
+  };
+}
 
 describe('template assets', () => {
   it('REQ-340: every template directory contains a valid manifest with its own id', () => {
@@ -158,7 +172,8 @@ describe('template assets', () => {
         const result = await simulateRequest(
           catalog,
           { ...fixtures, definition: manifest.definition },
-          { validation: {}, stepCeiling: DEFAULT_STEP_CEILING },
+          // Only the flags the template lists are on, so a flag it needs but doesn't list fails.
+          { validation: validationFor(manifest), stepCeiling: DEFAULT_STEP_CEILING },
         );
         if (!result.ok) {
           throw new Error(`${context}: simulation refused (${result.refusal.code})`);
@@ -203,5 +218,68 @@ describe('template assets', () => {
     expect(flagOn(enabled.flags, flag)).toBe(true);
     expect(graded.flags.some(({ name }) => name === flag)).toBe(false);
     expect(resolveProfile({ RELAY_PROFILE: 'graded', [flag]: 'true' }, 'api').ok).toBe(false);
+  });
+
+  it('REQ-507: three showcases, ranked 1 to 3', () => {
+    const showcases = readTemplates().flatMap(({ manifest }) =>
+      manifest.showcase === undefined ? [] : [{ id: manifest.id, ...manifest.showcase }],
+    );
+    expect(showcases.map((s) => [s.rank, s.id]).sort()).toEqual([
+      [1, 'wf_refund_once'],
+      [2, 'wf_triage_guarded'],
+      [3, 'wf_incident_rollback'],
+    ]);
+  });
+
+  it('REQ-507: every showcase sends its side effects only after an approval, once each', async () => {
+    const raw: unknown = JSON.parse(
+      readFileSync(new URL('../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+    );
+    const catalog = loadCatalog(raw);
+    for (const { manifest } of readTemplates()) {
+      if (manifest.showcase === undefined) continue;
+      const happy = manifest.samples[0];
+      if (happy === undefined) throw new Error(`${manifest.id} has no sample`);
+      const result = await simulateRequest(
+        catalog,
+        { ...happy.fixtures, definition: manifest.definition },
+        { validation: validationFor(manifest), stepCeiling: DEFAULT_STEP_CEILING },
+      );
+      if (!result.ok) throw new Error(`${manifest.id}: refused (${result.refusal.code})`);
+      const steps = result.events.flatMap((e) => (e.type === 'step' ? [e] : []));
+      const sending = steps.filter((e) => e.sent.length > 0);
+      expect(sending.length, manifest.id).toBeGreaterThanOrEqual(2);
+      // The run's first send comes after a person said yes, and no step sends twice.
+      const firstApproval = result.events.findIndex((e) => e.type === 'approval');
+      const firstSend = result.events.findIndex((e) => e.type === 'step' && e.sent.length > 0);
+      expect(firstApproval, manifest.id).toBeGreaterThanOrEqual(0);
+      expect(firstApproval, manifest.id).toBeLessThan(firstSend);
+      expect(new Set(sending.map((e) => e.node_id)).size, manifest.id).toBe(sending.length);
+      expect(result.events.at(-1), manifest.id).toMatchObject({ type: 'end', status: 'succeeded' });
+    }
+  });
+
+  it('REQ-507: a credential header may be a $secret reference, and that needs RELAY_SECRETS', () => {
+    const withHeader = (value: unknown) => ({
+      ...manifest,
+      definition: {
+        ...manifest.definition,
+        nodes: [
+          { id: 'step', type: 'notify', params: { headers: { Authorization: value } }, next: null },
+        ],
+      },
+    });
+    const ref = TemplateManifest.safeParse(withHeader({ $secret: 'GITHUB_TOKEN' }));
+    expect(ref.success).toBe(true);
+    if (ref.success) expect(templateNeedsFlags(ref.data.definition)).toEqual(['RELAY_SECRETS']);
+    expect(TemplateManifest.safeParse(withHeader({ $secret: '1bad' })).success).toBe(false);
+    expect(TemplateManifest.safeParse(withHeader({ $secret: 'A', extra: 1 })).success).toBe(false);
+  });
+
+  it('REQ-507: showcase ranks are unique', () => {
+    const ranks = readTemplates().flatMap(({ manifest }) =>
+      manifest.showcase === undefined ? [] : [manifest.showcase.rank],
+    );
+    expect(new Set(ranks).size).toBe(ranks.length);
   });
 });

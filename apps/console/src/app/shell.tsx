@@ -18,7 +18,12 @@ import type { SessionStore } from '../api/session-store.js';
 import { AppShell, EnvironmentBadge } from '../components/app-shell.js';
 import { Button, buttonClass } from '../components/button.js';
 import { PageErrorBoundary } from '../components/error-boundary.js';
-import { useAiRequestsNav, useAiUsageNav, useProfile } from '../hooks/use-profile.js';
+import {
+  useAiRequestsNav,
+  useAiUsageNav,
+  useProfile,
+  useTemplatesNav,
+} from '../hooks/use-profile.js';
 import { useToken } from '../hooks/use-token.js';
 import { clearRunLink, handleSkippedTransitions, nameRunLink } from '../motion/transitions.js';
 import { SignInPage } from '../routes/sign-in-page.js';
@@ -74,6 +79,7 @@ export function Shell(): JSX.Element {
   const route = useCurrentRoute(signedIn);
   const aiNav = useAiRequestsNav(signedIn);
   const usageNav = useAiUsageNav(signedIn);
+  const templatesNav = useTemplatesNav(signedIn);
   const role =
     token === null && session.status === 'signed_in' ? session.session.workspace_role : undefined;
   // Before paint, so a viewer's first page never flashes in the Developer view. A token tab has
@@ -276,6 +282,16 @@ export function Shell(): JSX.Element {
                   label: 'AI usage',
                   href: hrefFor({ name: 'ai_usage' }),
                   current: route.name === 'ai_usage',
+                },
+              ]
+            : []),
+          // Only where the api serves templates: production with RELAY_TEMPLATES on (REQ-342).
+          ...(templatesNav
+            ? [
+                {
+                  label: 'Templates',
+                  href: hrefFor({ name: 'templates' }),
+                  current: section === 'templates',
                 },
               ]
             : []),
