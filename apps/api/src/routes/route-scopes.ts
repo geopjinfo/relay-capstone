@@ -40,6 +40,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /teams/links': on('teams:link'),
   'GET /teams/links': on('teams:link'),
   'DELETE /teams/links/:tenantId/:aadObjectId': on('teams:link'),
+  // Where the bot is installed, for an admin making a teams_bot endpoint (REQ-462).
+  'GET /teams/conversations': on('webhooks:manage'),
   'GET /admin/features': on('features:read'),
   'GET /organization': on('hierarchy:read'),
   'PATCH /organization': on('hierarchy:manage'),

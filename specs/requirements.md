@@ -2695,6 +2695,12 @@ Part three, second piece (presses):
 - A linked person who may decide decides through the approval service as themselves, recorded `decided_via: teams` with their role, with the console's policy checks: an N-of-M vote keeps the buttons and says so, a repeat vote is refused, a gate with a form is sent to the console, and a press on an approval already decided shows where it ended.
 - A refresh only reads: it answers the current state to anyone in the tenant, offers no link and decides nothing. The line shown is the one the card sent back, or a line naming the run, workflow and gate.
 
+Part three, third piece (console):
+
+- `#/link/teams/{code}` (signed-in sessions only; a token tab gets Page not found) previews the code and shows the Teams display name, Entra object id, tenant and when the link ends, warns against a link someone else sent, and links only on confirm, sending the tenant and object id it showed. An unknown, spent or expired code, or one refused at confirm, says to press in Teams again and offers nothing to link; with Teams approvals off the page says so. The tab title is "Link Teams" and never holds the code.
+- `GET /teams/conversations` (admins, `webhooks:manage`, no API key) lists the conversations the bot is installed in now, by name, each with its type and the `teams_bot` URL for it.
+- The outbound webhook form offers "Send as: Teams (Relay bot)" on a create once that list loads (not at all when it fails, such as with Teams approvals off). It then asks for a conversation from the list instead of a URL, says so when the bot is installed nowhere, and sends the conversation's `teams_bot` URL with `kind: teams_bot`.
+
 ### REQ-463 Email node and channel, part one: email notification channels (v2 Must, G10, size M)
 
 Depends on REQ-440, REQ-626 and REQ-627. Decisions D-1340 onward. `send_email` (REQ-626) already sends text with Resend or SMTP; part two adds an HTML body and attachments by reference with a size cap.

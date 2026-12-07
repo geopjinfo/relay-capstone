@@ -69,6 +69,7 @@ import {
   MAX_WAIT_EVENT_DELIVERIES,
   resolveProfile,
   STATS_MAX_WINDOW_DAYS,
+  teamsBotUrl,
   type ApiKeyEnv,
   type FlagsResponse,
   type WorkspaceRole,
@@ -155,6 +156,9 @@ import { createTeamsPressService } from './services/teams-press-service.js';
 import { createTeamsLinkService } from './services/teams-link-service.js';
 import { createTeamsLinkController } from './controllers/teams-link-controller.js';
 import { teamsLinkRoutes } from './routes/teams-link-routes.js';
+import { teamsConversationRoutes } from './routes/teams-conversation-routes.js';
+import { createTeamsConversationController } from './controllers/teams-conversation-controller.js';
+import { createTeamsConversationService } from './services/teams-conversation-service.js';
 import { createTeamsActivityController } from './controllers/teams-activity-controller.js';
 import { teamsActivityRoutes, type TeamsTokenVerifier } from './routes/teams-activity-routes.js';
 import { createBotFrameworkVerifier } from './lib/bot-framework-token.js';
@@ -1684,7 +1688,20 @@ function teamsRoutesFor(
         }),
     }),
   ];
-  return { platform: [teamsLinkRoutes(createTeamsLinkController(links))], open };
+  const conversations = createTeamsConversationService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({ teamsConversations: createTeamsConversationRepository(ex, DEFAULT_SCOPE) }),
+      hooks,
+    ),
+  });
+  return {
+    platform: [
+      teamsLinkRoutes(createTeamsLinkController(links)),
+      teamsConversationRoutes(createTeamsConversationController(conversations, teamsBotUrl)),
+    ],
+    open,
+  };
 }
 
 /**

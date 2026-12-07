@@ -5,6 +5,7 @@ import {
   createWebhook,
   deleteWebhook,
   listWebhookDeliveries,
+  listTeamsConversations,
   listWebhooks,
   redeliverWebhook,
   rotateWebhookSecret,
@@ -28,6 +29,19 @@ export function useWebhooks() {
   return useQuery({
     queryKey: queryKeys.webhooks(),
     queryFn: ({ signal }) => listWebhooks(client, signal),
+  });
+}
+
+/**
+ * The conversations Relay's Teams bot is installed in, for a `teams_bot` endpoint (REQ-462). An
+ * error, a 404 when Teams approvals are off included, means the form doesn't offer the kind.
+ */
+export function useTeamsConversations() {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.teamsConversations(),
+    queryFn: ({ signal }) => listTeamsConversations(client, signal),
+    retry: false,
   });
 }
 

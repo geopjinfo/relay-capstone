@@ -149,7 +149,8 @@ function securityFor(url: string): Record<string, string[]>[] {
     url === '/slack/links' ||
     url.startsWith('/slack/links/') ||
     url === '/teams/links' ||
-    url.startsWith('/teams/links/')
+    url.startsWith('/teams/links/') ||
+    url === '/teams/conversations'
   )
     return [{ session: [] }];
   // Slack's request signature is the credential, checked by the route itself (REQ-461).
