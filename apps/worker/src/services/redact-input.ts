@@ -9,12 +9,38 @@ export { REDACTED };
  * header list is the contract's, the same one the api redacts on read (D-132).
  */
 export function redactInput(input: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const headers = input['headers'];
-  if (typeof headers !== 'object' || headers === null || Array.isArray(headers))
-    return { ...input };
+  const headers = redactHeaders(input['headers']);
+  const tools = redactTools(input['tools']);
+  return {
+    ...input,
+    ...(headers === undefined ? {} : { headers }),
+    ...(tools === undefined ? {} : { tools }),
+  };
+}
+
+function isObject(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function redactHeaders(headers: unknown): Record<string, unknown> | undefined {
+  if (!isObject(headers)) return undefined;
   const safe: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(headers)) {
     safe[name] = CREDENTIAL_HEADER.test(name) ? REDACTED : value;
   }
-  return { ...input, headers: safe };
+  return safe;
+}
+
+/** An agent turn's input carries every tool's literal headers, so they are masked the same way (REQ-286). */
+function redactTools(tools: unknown): Record<string, unknown> | undefined {
+  if (!isObject(tools)) return undefined;
+  return Object.fromEntries(
+    Object.entries(tools).map(([name, tool]) => {
+      if (!isObject(tool) || !isObject(tool['request'])) return [name, tool];
+      const headers = redactHeaders(tool['request']['headers']);
+      return headers === undefined
+        ? [name, tool]
+        : [name, { ...tool, request: { ...tool['request'], headers } }];
+    }),
+  );
 }
