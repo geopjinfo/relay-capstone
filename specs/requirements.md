@@ -1245,6 +1245,15 @@ Depends on REQ-237. Decision D-1140.
 - The Live toggle pauses updates in that tab and releases the lock if it owns the stream. On resume the tab rejoins the channel and, if it acquires the lock, reconnects from its last accepted event id.
 - The REQ-253a live region remains polite and announces at most once every 5 s per subject.
 
+### REQ-254 Command palette and shortcuts (v2 Could, G4b, size M)
+- In a signed-in session, Ctrl+K (Cmd+K on a Mac) opens a modal command palette from anywhere, a text field included. Focus starts in its search and stays inside until it closes; Escape or a click outside closes it and focus goes back where it was. Picking a page moves focus to that page instead.
+- The palette lists every nav page the session has ("Go to Runs"), every Settings page when the nav has Settings, "Switch to Simple view" or "Switch to Developer view", and "Show keyboard shortcuts". Typed words filter by label in any order, ignoring case. Up and Down move the choice, Enter or a click runs it, and an empty result says "No command matches."
+- `G` then a letter jumps to a nav page within 1.5 s: O Overview, W Workflows, R Runs, A Approvals, L Audit log, Q AI requests, U AI usage, I Integrations, S Settings. A letter for a page the nav doesn't show does nothing.
+- `J` and `K` move focus to the next and previous row of the page's list (each table body row or list item with a link or button), starting at the first or last row, and stop at the ends. A page with no list says "No list on this page" through the polite announcer.
+- `?` opens a dialog listing the shortcuts, with a G key per nav page the session has.
+- Single-key shortcuts (WCAG 2.1.4) do nothing in a text field, select or editable area, with Ctrl, Alt or Meta held, on a key repeat, or while any dialog is open. A token tab never listens for any of them.
+- The dialogs use Base UI's Dialog, not Radix. They open and close with dialog motion (160 ms, exits at three quarters, a fade without scale under reduced motion, REQ-347); the results never animate. Their code loads on first use, so the first page doesn't carry it.
+
 ### REQ-257 Audit log page (v2 Must, G1)
 - `#/settings/audit`, linked as "Audit log" in the nav, for a signed-in session only (D-396). A token tab gets neither the link nor a call: the page says the audit log needs a signed-in session.
 - A dense table of REQ-215b's events, newest first: time, actor, action (area and action), target (a link for a workflow or a run), channel and outcome. Under 768 px each row is a card. Load more follows `next_cursor` with the same filters.
