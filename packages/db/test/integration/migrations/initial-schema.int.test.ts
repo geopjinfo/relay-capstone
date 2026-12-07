@@ -111,6 +111,7 @@ describe('initial migration', () => {
       '0070_ai_budget_holds',
       '0071_integration_source_url',
       '0072_teams_conversations',
+      '0073_mcp_connections',
     ]);
   });
 

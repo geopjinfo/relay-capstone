@@ -18,6 +18,7 @@ export const CONNECTION_TYPES = [
   'hmac',
   'oauth2_client_credentials',
   'oauth2_authorization_code',
+  'mcp',
 ] as const;
 export const ConnectionType = z.enum(CONNECTION_TYPES);
 export type ConnectionType = z.infer<typeof ConnectionType>;
@@ -111,6 +112,51 @@ const oauthClientFields = {
   client_auth: z.enum(['basic', 'body']).default('basic'),
 };
 
+/** The most tools one MCP connection allows. */
+export const MCP_TOOLS_MAX = 50;
+// MCP's tool name rule (2025-11-25 spec): 1 to 128 of letters, digits, _, - and .
+const MCP_TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
+
+/** A comma-separated list of MCP tool names: none twice, at most MCP_TOOLS_MAX. */
+const McpToolList = z
+  .string()
+  .max(MCP_TOOLS_MAX * 130)
+  .refine(
+    (v) => {
+      const names = mcpToolNames(v);
+      return (
+        names.length >= 1 &&
+        names.length <= MCP_TOOLS_MAX &&
+        names.every((n) => MCP_TOOL_NAME.test(n)) &&
+        new Set(names).size === names.length
+      );
+    },
+    `must be 1 to ${String(MCP_TOOLS_MAX)} distinct tool names (letters, digits, _ - .), comma-separated`,
+  );
+
+/** The names in an MCP connection's `tools` or `read_only_tools`; the stored form is a string. */
+export function mcpToolNames(list: string | undefined): string[] {
+  return (list ?? '')
+    .split(',')
+    .map((n) => n.trim())
+    .filter((n) => n !== '');
+}
+
+// An MCP server's Streamable HTTP endpoint: https, or http on loopback for a local server.
+const McpUrl = z
+  .string()
+  .max(2048)
+  .refine((v) => {
+    const u = URL.parse(v);
+    return (
+      u !== null &&
+      u.username === '' &&
+      u.password === '' &&
+      u.hash === '' &&
+      (u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK_HOSTS.has(u.hostname)))
+    );
+  }, 'must be an https URL (http only on localhost), with no credentials or fragment');
+
 /**
  * Each type's plain settings (`config`, shown on read) and credentials (`secrets`, write-only).
  * The worker turns bearer, api_key and basic credentials into a request header when a step names
@@ -151,6 +197,21 @@ export const CONNECTION_SHAPES = {
   oauth2_authorization_code: {
     config: z.strictObject({ ...oauthClientFields, authorize_url: TokenUrl }),
     secrets: z.strictObject({ client_secret: Credential }),
+  },
+  // REQ-470: an MCP server's endpoint and the tools a workflow may call there. Only the admin's
+  // read_only_tools skip a per-call approval; a tool's own annotations are never trusted for it.
+  mcp: {
+    config: z
+      .strictObject({
+        url: McpUrl,
+        tools: McpToolList,
+        read_only_tools: McpToolList.optional(),
+      })
+      .refine(
+        (c) => mcpToolNames(c.read_only_tools).every((n) => mcpToolNames(c.tools).includes(n)),
+        { error: 'read_only_tools must all be in tools', path: ['read_only_tools'] },
+      ),
+    secrets: z.strictObject({ token: HeaderCredential.optional() }),
   },
 } as const satisfies Record<
   ConnectionType,
@@ -220,6 +281,7 @@ export const PutConnectionRequest = z.discriminatedUnion('type', [
   putVariant('hmac'),
   putVariant('oauth2_client_credentials'),
   putVariant('oauth2_authorization_code'),
+  putVariant('mcp'),
 ]);
 export type PutConnectionRequest = z.infer<typeof PutConnectionRequest>;
 

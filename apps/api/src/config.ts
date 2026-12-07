@@ -480,6 +480,12 @@ export function loadApiConfig(
     !flagOn(profile.flags, 'RELAY_COST_LEDGER')
       ? [{ path: 'RELAY_AI_BUDGETS', message: 'needs RELAY_COST_LEDGER=true' }]
       : []),
+    // An MCP server's credential and allowlist live in a connection (REQ-470).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_MCP_CLIENT') &&
+    !flagOn(profile.flags, 'RELAY_CONNECTIONS')
+      ? [{ path: 'RELAY_MCP_CLIENT', message: 'needs RELAY_CONNECTIONS=true' }]
+      : []),
     // OAuth2 consent sends the provider back to it (REQ-466); a bad one would refuse every consent.
     ...(parsed.success &&
     profile.ok &&
