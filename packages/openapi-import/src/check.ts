@@ -116,7 +116,8 @@ function reduce(schema: Json, session: Session, depth: number): JsonObject {
         parts.push(p);
       }
     }
-    mergePart(m, part, budget);
+    // At the last level properties aren't written, so their names mustn't use up the budget.
+    mergePart(m, part, budget, depth < session.last);
   }
   const out: Record<string, Json> = Object.fromEntries(m.scalars);
   if (m.properties.size > INPUT_SCHEMA_LIMITS.properties) m.truncated = true;
@@ -182,14 +183,14 @@ function spend(budget: Budget): boolean {
   return true;
 }
 
-function mergePart(m: Merged, part: JsonObject, budget: Budget): void {
+function mergePart(m: Merged, part: JsonObject, budget: Budget, withProperties: boolean): void {
   for (const key of ['type', 'enum', 'const', 'format', ...COUNTS, ...NUMBERS]) {
     const value = part[key];
     if (m.scalars.has(key) || value === undefined) continue;
     const kept = scalarKeyword(key, value);
     if (kept !== undefined) m.scalars.set(key, kept);
   }
-  const props = part['properties'];
+  const props = withProperties ? part['properties'] : undefined;
   if (isJsonObject(props) && tooMany(props)) m.truncated = true;
   else if (isJsonObject(props)) {
     for (const [name, sub] of Object.entries(props)) {
