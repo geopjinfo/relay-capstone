@@ -64,14 +64,17 @@ export function filterBuilderCommands(
 
 /** The keys the builder adds to the console's own (REQ-514), as `?` lists them here. */
 export const BUILDER_SHORTCUTS: readonly { keys: string; does: string }[] = [
-  { keys: 'Ctrl K (Cmd K)', does: 'Open the builder palette: add a step or run an action' },
-  { keys: 'Ctrl Z, Ctrl Shift Z', does: 'Undo, redo' },
+  { keys: 'Ctrl K', does: 'Open the builder palette: add a step or run an action' },
+  { keys: 'Ctrl Z', does: 'Undo (canvas or Steps list; in a field it undoes your typing)' },
+  { keys: 'Ctrl Shift Z, Ctrl Y', does: 'Redo' },
   { keys: 'Ctrl C, Ctrl V', does: 'Copy the selected steps, paste after the selection' },
-  { keys: 'Enter or Space', does: 'Select the focused card; with Shift, add it to the selection' },
-  { keys: 'Arrow keys', does: 'Go to the next card or row; move a selected card' },
-  { keys: 'Delete', does: 'Delete the selected steps (Steps list)' },
+  { keys: 'Enter or Space', does: 'Select the focused card' },
+  { keys: 'Shift Enter', does: 'Add a step to the selection or take it out' },
+  { keys: 'Arrow keys, Home, End', does: 'Go to the next, first or last card or row' },
+  { keys: 'Arrow keys on a selected card', does: 'Move the card' },
+  { keys: 'Delete or Backspace', does: 'Delete the selected steps (Steps list)' },
   { keys: 'Escape', does: 'Clear the selection (Steps list)' },
-  { keys: '?', does: 'Show this list' },
+  { keys: '?', does: 'Show this list (canvas or Steps list)' },
 ];
 
 const POPUP =
@@ -80,6 +83,7 @@ const POPUP =
 function Palette(props: {
   searchId: string;
   commands: readonly BuilderCommand[];
+  notice: string | null;
   onPick: (id: string) => void;
 }): JSX.Element {
   const [query, setQuery] = useState('');
@@ -157,7 +161,8 @@ function Palette(props: {
           ))}
         </ul>
       )}
-      <p role="status" className="m-0 text-sm text-fg-muted">
+      {props.notice !== null && <p className="m-0 text-sm">{props.notice}</p>}
+      <p role="status" className="m-0 text-sm text-fg-muted empty:hidden">
         {shown.length === 0 ? 'Nothing matches.' : ''}
       </p>
     </>
@@ -172,6 +177,8 @@ function Palette(props: {
 export function BuilderPalette(props: {
   open: BuilderDialog;
   commands: readonly BuilderCommand[];
+  /** Said while the catalog loads or after it failed, when no step can be listed. */
+  notice: string | null;
   onOpenChange: (open: BuilderDialog) => void;
   /** Runs a picked command; true when it placed focus itself. */
   onRun: (id: string) => boolean;
@@ -202,6 +209,7 @@ export function BuilderPalette(props: {
             <Palette
               searchId={searchId}
               commands={props.commands}
+              notice={props.notice}
               onPick={(id) => {
                 if (id === 'help') {
                   onOpenChange('help');
@@ -216,7 +224,8 @@ export function BuilderPalette(props: {
             <>
               <Dialog.Title className="m-0 text-base">Builder shortcuts</Dialog.Title>
               <Dialog.Description className="m-0 text-sm text-fg-muted">
-                Single keys work with focus on the canvas or in the Steps list, never in a field.
+                On a Mac, Cmd stands in for Ctrl. Single keys work with focus on the canvas or in
+                the Steps list, never in a field.
               </Dialog.Description>
               <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
                 {BUILDER_SHORTCUTS.map((s) => (

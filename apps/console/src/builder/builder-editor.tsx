@@ -50,6 +50,8 @@ import { IssuesPanel } from './issues-panel.js';
 import { StepIssues } from './step-issues.js';
 import { PublishDialog } from './publish-dialog.js';
 import { BuilderPalette, builderCommands, type BuilderDialog } from './builder-palette.js';
+import { isPaletteKey } from '../app/shortcuts.js';
+import { takesText } from '../app/view.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
 import { rememberStep } from './recent-steps.js';
 import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
@@ -448,33 +450,44 @@ export function BuilderEditor(props: {
   // character typed into a field (WCAG 2.1.4). Taking the key here stops the console's own.
   const onBuilderKey = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (e.defaultPrevented || e.nativeEvent.isComposing) return;
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+    // Keys from a portalled dialog (the step picker, Publish) bubble here through React; that
+    // dialog has the keys while it is open, as the console's own listener does.
+    if (!(e.target instanceof Element) || !e.currentTarget.contains(e.target)) return;
+    if (isPaletteKey(e.nativeEvent)) {
       e.preventDefault();
+      if (catalog.isError) void catalog.refetch();
       setBuilderDialog('palette');
     } else if (
       e.key === '?' &&
       !e.ctrlKey &&
       !e.metaKey &&
       !e.altKey &&
-      e.target instanceof Element &&
+      !takesText(e.target) &&
       e.target.closest('.graph-canvas, [data-step-row]') !== null
     ) {
       e.preventDefault();
       setBuilderDialog('help');
     }
   };
+  // True when the command places focus itself (a new step's heading, the step it deleted from),
+  // so the palette leaves focus alone; otherwise it goes back to where the palette was opened.
   const runCommand = (id: string): boolean => {
     if (id === 'undo') step(undo, 'Undo');
     else if (id === 'redo') step(redo, 'Redo');
-    else if (id === 'delete') startDelete();
     else if (id === 'publish') setPublishing(true);
-    else if (id.startsWith('add:') && addTarget !== null) {
+    else if (id === 'delete') {
+      const direct = !picked.some((p) =>
+        definition.nodes.some((n) => n.id === p && isCondition(n)),
+      );
+      startDelete();
+      return direct;
+    } else if (id.startsWith('add:') && addTarget !== null) {
       const type = id.slice('add:'.length);
       rememberStep(type);
       insert(addTarget, type);
       toHeading();
+      return true;
     }
-    // Focus goes back to where the palette was opened; an action that moves it does so after.
     return false;
   };
 
@@ -763,6 +776,7 @@ export function BuilderEditor(props: {
               })
             : []
         }
+        notice={paletteNotice}
         onOpenChange={setBuilderDialog}
         onRun={runCommand}
       />

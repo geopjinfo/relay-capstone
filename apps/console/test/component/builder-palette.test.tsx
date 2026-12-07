@@ -69,7 +69,9 @@ describe('builder palette and shortcuts (REQ-514)', () => {
     await waitFor(() => {
       expect(canvas.querySelector('[data-id="delay"]')).not.toBeNull();
     });
-    expect(screen.getByRole('heading', { name: 'Step delay' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Step delay' })).toHaveFocus();
+    });
   });
 
   it('REQ-514: with nothing selected a step goes first, and builder actions run from it', async () => {
@@ -94,6 +96,29 @@ describe('builder palette and shortcuts (REQ-514)', () => {
     });
     // Focus went back where the palette was opened.
     expect(card(canvas, 'classify')).toHaveFocus();
+    await openPalette(user);
+    await user.keyboard('redo{Enter}');
+    await waitFor(() => {
+      expect(canvas.querySelector('[data-id="delay"]')).not.toBeNull();
+    });
+  });
+
+  it('REQ-514: Ctrl+K works from a Steps row, and not inside the step picker', async () => {
+    const { user } = await openBuilder();
+    const row = document.querySelector('[data-step-row]');
+    if (!(row instanceof HTMLElement)) throw new Error('no step row');
+    row.focus();
+    await openPalette(user);
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Builder palette' })).toBeNull();
+    });
+    expect(row).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Add a step at the start' }));
+    const picker = await screen.findByRole('alertdialog', { name: 'Add a step' });
+    await user.keyboard('{Control>}k{/Control}');
+    expect(screen.queryByRole('dialog', { name: 'Builder palette' })).toBeNull();
+    expect(picker).toBeInTheDocument();
   });
 
   it('REQ-514: Ctrl+K works from a settings field too, and Escape returns there', async () => {
@@ -133,6 +158,16 @@ describe('builder palette and shortcuts (REQ-514)', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Builder shortcuts' })).toBeNull();
+    });
+
+    // Elsewhere on the page, ? is the console's own list.
+    screen.getByRole('button', { name: 'Publish…' }).focus();
+    await user.keyboard('?');
+    expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Builder shortcuts' })).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
 
     await selectCard(user, card(canvas, 'refund_gate'));

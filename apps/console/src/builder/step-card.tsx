@@ -27,9 +27,10 @@ export const FoldContext = createContext<FoldControls | null>(null);
 // `nodrag` and `nopan` so pressing one neither drags the card nor pans the canvas.
 const FOLD_BUTTON = 'nodrag nopan px-1.5! py-0! text-xs';
 
-// The node selects itself on Enter or Space; a button inside it shouldn't select it too.
-const keepKeys = (e: { stopPropagation: () => void }): void => {
-  e.stopPropagation();
+// The node selects itself on Enter or Space; a button inside it shouldn't select it too. Other
+// keys go on, so the builder's Ctrl+K and ? still work from the button (REQ-514).
+const keepKeys = (e: { key: string; stopPropagation: () => void }): void => {
+  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
 };
 
 const BASE =
