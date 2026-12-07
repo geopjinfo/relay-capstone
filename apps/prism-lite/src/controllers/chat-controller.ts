@@ -4,8 +4,19 @@ import type { ChatReply, GatewayService } from '../services/gateway-service.js';
 
 // OpenAI-compatible, and only fields whose cost the hold covers (D-237, D-1524). A field that could
 // multiply the cost (`n`, tools, `max_completion_tokens`) or isn't listed is a 400, never
-// forwarded: the hold counts message text and max_tokens, nothing else.
+// forwarded: the hold counts message text, max_tokens and a json_schema format, nothing else.
 const MAX_SCHEMA_BYTES = 16_384;
+const MAX_SCHEMA_DEPTH = 32;
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** A plain JSON value no deeper than the limit, with no key a parser would treat specially. */
+function plainJson(value: unknown, depth = 0): boolean {
+  if (depth > MAX_SCHEMA_DEPTH) return false;
+  if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) return true;
+  if (Array.isArray(value)) return value.every((v) => plainJson(v, depth + 1));
+  if (typeof value !== 'object') return false;
+  return Object.entries(value).every(([k, v]) => !UNSAFE_KEYS.has(k) && plainJson(v, depth + 1));
+}
 
 const ChatCompletionRequest = z
   .strictObject({
@@ -32,7 +43,10 @@ const ChatCompletionRequest = z
         type: z.literal('json_schema'),
         json_schema: z.strictObject({
           name: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-          schema: z.record(z.string(), z.unknown()),
+          // Checked on the raw value: a record schema would drop an own __proto__ key unseen.
+          schema: z.custom<Record<string, unknown>>(
+            (v) => typeof v === 'object' && v !== null && !Array.isArray(v) && plainJson(v),
+          ),
           strict: z.boolean().optional(),
         }),
       })

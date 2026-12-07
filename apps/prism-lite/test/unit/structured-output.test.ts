@@ -113,6 +113,10 @@ async function setup() {
   return { chat, complete, meter, smart, plain };
 }
 
+// JSON.parse makes __proto__ an own key, as a request body parser does.
+const protoSchema: unknown = JSON.parse('{"__proto__":{"x":1},"type":"object"}');
+const deep = (n: number): Record<string, unknown> => (n === 0 ? {} : { items: deep(n - 1) });
+
 describe('structured output (REQ-414 part two)', () => {
   it('REQ-414: a json_schema request reaches a model marked for structured output, schema intact', async () => {
     const s = await setup();
@@ -155,10 +159,43 @@ describe('structured output (REQ-414 part two)', () => {
       { type: 'json_schema', json_schema: { name: 'bad name!', schema: {} } },
       { type: 'json_schema', json_schema: { name: 'n' } },
       big,
+      {
+        ...FORMAT,
+        json_schema: {
+          name: 'n',
+          schema: protoSchema,
+        },
+      },
+      { ...FORMAT, json_schema: { name: 'n', schema: { constructor: {} } } },
+      { ...FORMAT, json_schema: { name: 'n', schema: deep(40) } },
     ]) {
       const reply = await s.chat({ model: s.smart, messages, response_format });
       expect(reply.status, JSON.stringify(response_format).slice(0, 60)).toBe(400);
     }
     expect(s.complete).not.toHaveBeenCalled();
+  });
+
+  it('REQ-414: a built-in alias never takes a json_schema request, before any hold or call', async () => {
+    const meter = fakeMeter();
+    const upstream = scriptedUpstream([completion]);
+    const gateway = createGatewayService(
+      { attemptTimeoutMs: 1_000, minAttemptMs: 100, defaultMaxTokens: 100, holdGraceMs: 30_000 },
+      {
+        meter,
+        requests: memoryLog(),
+        upstream,
+        log: pino({ level: 'silent' }),
+        newId: randomUUID,
+        now: () => 0,
+        keys: fakeKeys(),
+      },
+    );
+    const reply = await createChatController(gateway).completions({
+      body: { model: 'fast', messages, response_format: FORMAT },
+      header: (name) => (name === 'authorization' ? `Bearer ${KEY}` : undefined),
+    });
+    expect(reply.status).toBe(400);
+    expect(meter.admits).toHaveLength(0);
+    expect(upstream.calls).toHaveLength(0);
   });
 });
