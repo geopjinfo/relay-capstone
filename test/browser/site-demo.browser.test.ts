@@ -27,6 +27,9 @@ afterAll(async () => {
   await site?.close();
 });
 
+const transcript = (page: Page): Promise<string[]> =>
+  page.locator('[data-demo="transcript"] li').allInnerTexts();
+
 async function open(reducedMotion: 'reduce' | 'no-preference'): Promise<{
   page: Page;
   errors: string[];
@@ -41,12 +44,26 @@ async function open(reducedMotion: 'reduce' | 'no-preference'): Promise<{
   page.on('pageerror', (err) => errors.push(err.message));
   const requests: string[] = [];
   page.on('request', (req) => requests.push(req.url()));
+  // A paused clock moves only when a test says so, so no beat can slip past a Restart press.
+  await page.clock.install();
   await page.goto(`${site.url}#demo-title`);
+  await page.clock.pauseAt(Date.now() + 60_000);
   return { page, errors, requests };
 }
 
-const transcript = (page: Page): Promise<string[]> =>
-  page.locator('[data-demo="transcript"] li').allInnerTexts();
+// The player's beat length (apps/site/src/demo/demo.ts BEAT_MS).
+const BEAT_MS = 1_400;
+
+async function playUntil(page: Page, done: (lines: string[]) => boolean): Promise<void> {
+  for (let beat = 0; beat < 40; beat += 1) {
+    if (done(await transcript(page))) return;
+    await page.clock.runFor(BEAT_MS);
+  }
+  throw new Error(`demo never reached the expected line: ${(await transcript(page)).join(' | ')}`);
+}
+
+const STEP_3 = 'Step 3, approved_notice starts.';
+const closed = (lines: string[]): boolean => /^Nothing was sent twice/.test(lines.at(-1) ?? '');
 
 describe('live run demo (REQ-392)', () => {
   it('REQ-392: plays by keyboard, restarts the worker at step 3 and says nothing was sent twice', async () => {
@@ -57,15 +74,12 @@ describe('live run demo (REQ-392)', () => {
     expect(await transcript(page)).toEqual([]);
     await play.focus();
     await page.keyboard.press('Enter');
-    await expect
-      .poll(() => transcript(page), { timeout: 20_000 })
-      .toContain('Step 3, approved_notice starts.');
+    await playUntil(page, (lines) => lines.includes(STEP_3));
     const restart = page.getByRole('button', { name: 'Restart worker' });
+    expect(await restart.getAttribute('aria-disabled')).toBe('false');
     await restart.focus();
     await page.keyboard.press('Enter');
-    await expect
-      .poll(async () => (await transcript(page)).at(-1) ?? '', { timeout: 20_000 })
-      .toMatch(/^Nothing was sent twice/);
+    await playUntil(page, closed);
     const lines = await transcript(page);
     expect(lines).toContain(
       'Another worker claims the run and picks up at step 3, from the last checkpoint.',
@@ -89,13 +103,16 @@ describe('live run demo (REQ-392)', () => {
   it('REQ-392: axe finds no WCAG 2.2 AA issue with the demo mid-restart and finished', async () => {
     const { page } = await open('reduce');
     await page.getByRole('button', { name: 'Play' }).click();
-    await expect
-      .poll(() => transcript(page), { timeout: 20_000 })
-      .toContain('Step 3, approved_notice starts.');
+    await playUntil(page, (lines) => lines.includes(STEP_3));
     await page.getByRole('button', { name: 'Restart worker' }).click();
+    expect(await transcript(page)).toContain(
+      'Another worker claims the run and picks up at step 3, from the last checkpoint.',
+    );
+    // axe waits on its own timers, so the clock runs while it checks and stops again after.
     const axe = async (): Promise<string[]> => {
       await page.evaluate(AXE);
-      return page.evaluate(async () => {
+      await page.clock.resume();
+      const ids = await page.evaluate(async () => {
         if (window.axe === undefined) throw new Error('axe did not load');
         const result = await window.axe.run(document, {
           runOnly: {
@@ -105,11 +122,11 @@ describe('live run demo (REQ-392)', () => {
         });
         return result.violations.map((v) => v.id);
       });
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1);
+      return ids;
     };
     expect(await axe()).toEqual([]);
-    await expect
-      .poll(async () => (await transcript(page)).at(-1) ?? '', { timeout: 20_000 })
-      .toMatch(/^Nothing was sent twice/);
+    await playUntil(page, closed);
     expect(await axe()).toEqual([]);
     await page.close();
   }, 60_000);
@@ -117,9 +134,16 @@ describe('live run demo (REQ-392)', () => {
   it('REQ-392: under reduced motion the demo steps without animating', async () => {
     const { page, errors } = await open('reduce');
     await page.getByRole('button', { name: 'Play' }).click();
-    await expect.poll(() => transcript(page), { timeout: 10_000 }).toHaveLength(2);
+    await playUntil(page, (lines) => lines.length >= 2);
     const running = await page.evaluate(() =>
-      document.getAnimations().filter((a) => a.effect?.getComputedTiming().activeDuration !== 0),
+      // A button's hover colour fade is a CSS transition, not motion; the demo's own steps
+      // would be script animations.
+      document
+        .getAnimations()
+        .filter(
+          (a) =>
+            !(a instanceof CSSTransition) && a.effect?.getComputedTiming().activeDuration !== 0,
+        ),
     );
     expect(running).toHaveLength(0);
     await page.getByRole('button', { name: 'Pause' }).click();
