@@ -332,8 +332,8 @@ export function Shell(): JSX.Element {
     >
       <AnnouncerProvider>
         <ViewShortcut />
-        <KeyboardShortcuts nav={nav} />
         {shell}
+        <KeyboardShortcuts nav={nav} />
       </AnnouncerProvider>
     </LiveProvider>
   ) : (

@@ -237,11 +237,11 @@ function ShortcutList(props: { nav: readonly NavTarget[] }): JSX.Element {
 export function ShortcutDialogs(props: {
   open: OpenDialog;
   nav: readonly NavTarget[];
-  goTo: (href: string) => boolean;
+  goTo: (href: string) => void;
   onOpenChange: (open: OpenDialog) => void;
 }): JSX.Element {
   // The page picked, gone to only as the popup lets go of focus, so the move isn't fought by
-  // the focus trap; a page change focuses the new page, a refused or same-page pick goes back.
+  // the focus trap; the jump itself then places focus, on the new page or back where it was.
   const pending = useRef<string | null>(null);
   const searchId = useId();
   const { open, onOpenChange } = props;
@@ -259,7 +259,9 @@ export function ShortcutDialogs(props: {
           finalFocus={() => {
             const href = pending.current;
             pending.current = null;
-            return href === null || !props.goTo(href);
+            if (href === null) return true;
+            props.goTo(href);
+            return false;
           }}
           className={POPUP}
         >

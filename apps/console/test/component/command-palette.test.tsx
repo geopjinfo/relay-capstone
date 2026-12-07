@@ -51,7 +51,9 @@ describe('command palette and shortcuts (REQ-254)', () => {
     expect(window.location.hash).toBe('#/runs');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     // The new page takes focus, so the next Tab starts there and not at the top of the document.
-    expect(document.getElementById('main')).toHaveFocus();
+    await waitFor(() => {
+      expect(document.getElementById('main')).toHaveFocus();
+    });
   });
 
   it('REQ-254: a click runs a command, and picking the page already open keeps focus where it was', async () => {
@@ -61,11 +63,16 @@ describe('command palette and shortcuts (REQ-254)', () => {
     const nav = screen.getByRole('link', { name: 'Workflows' });
     nav.focus();
     let dialog = await openPalette(user);
+    const entries = window.history.length;
     await user.click(within(dialog).getByRole('option', { name: /Go to Workflows/ }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
-    expect(nav).toHaveFocus();
+    await waitFor(() => {
+      expect(nav).toHaveFocus();
+    });
+    // No push for the page already open, so Back doesn't seem to do nothing.
+    expect(window.history.length).toBe(entries);
     dialog = await openPalette(user);
     await user.click(within(dialog).getByRole('option', { name: /Go to Appearance/ }));
     await screen.findByLabelText('View');
@@ -151,6 +158,26 @@ describe('command palette and shortcuts (REQ-254)', () => {
     } finally {
       confirm.mockRestore();
     }
+  });
+
+  it('REQ-254: a jump the guarded page allows still lands focus on the new page', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/settings/admin/api-keys',
+      routes: { 'GET /api-keys': () => json(200, { api_keys: [] }) },
+    });
+    await screen.findByLabelText('Key name');
+    await user.keyboard('gw');
+    await pageHeading('Workflows');
+    await waitFor(() => {
+      expect(document.getElementById('main')).toHaveFocus();
+    });
+    await openPalette(user);
+    await user.keyboard('go runs{Enter}');
+    await pageHeading('Runs');
+    await waitFor(() => {
+      expect(document.getElementById('main')).toHaveFocus();
+    });
   });
 
   it('REQ-254: a click outside closes the palette', async () => {

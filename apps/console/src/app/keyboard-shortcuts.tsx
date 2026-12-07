@@ -22,20 +22,35 @@ export type OpenDialog = 'palette' | 'help' | null;
 // Open popups own their keys: dialogs, and menus or listboxes whose typeahead takes letters.
 const POPUP_OPEN = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
+/** Whether the address is at `href`'s page, ignoring the page's own query (filters, ranges). */
+function isAt(href: string): boolean {
+  return window.location.hash.split('?')[0] === href;
+}
+
 /**
  * Moves to a console address through the router, so a page's leave guard (an API key or webhook
- * secret still being issued) can still refuse it, then puts focus on the new page's main region (WCAG 2.4.3).
- * Returns false when the address didn't change, so the caller keeps focus where it was.
+ * secret still being issued) can still refuse it. Once the move has settled, focus goes to the new
+ * page's main region (WCAG 2.4.3), or back to `back` when the move was refused or went nowhere.
  */
-export function useGoTo(): (href: string) => boolean {
+export function useGoTo(): (href: string, back: Element | null) => void {
   const { history } = useRouter();
   return useCallback(
-    (href: string) => {
-      const before = history.location.href;
+    (href: string, back: Element | null) => {
+      const restore = (): void => {
+        if (back instanceof HTMLElement && back.isConnected) back.focus();
+      };
+      // The page already open: a push would only add a history entry Back seems to skip.
+      if (isAt(href)) {
+        restore();
+        return;
+      }
       history.push(href.slice(1));
-      if (history.location.href === before) return false;
-      document.getElementById('main')?.focus();
-      return true;
+      // Blockers run before the move in a microtask, and their confirm is synchronous, so by
+      // the next task the address has changed or the move was refused.
+      setTimeout(() => {
+        if (isAt(href)) document.getElementById('main')?.focus();
+        else restore();
+      }, 0);
     },
     [history],
   );
@@ -60,6 +75,8 @@ export function KeyboardShortcuts(props: { nav: readonly NavTarget[] }): JSX.Ele
     navRef.current = nav;
   }, [nav]);
   const goUntil = useRef(0);
+  // Where focus was when a dialog opened, for a palette jump that ends up not moving.
+  const opener = useRef<Element | null>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -76,6 +93,7 @@ export function KeyboardShortcuts(props: { nav: readonly NavTarget[] }): JSX.Ele
         case 'palette':
         case 'help':
           event.preventDefault();
+          opener.current = document.activeElement;
           setLoaded(true);
           setOpen(shortcut.kind);
           return;
@@ -86,7 +104,7 @@ export function KeyboardShortcuts(props: { nav: readonly NavTarget[] }): JSX.Ele
           const target = goTarget(navRef.current, shortcut.key);
           if (target === null) return;
           event.preventDefault();
-          goTo(target.href);
+          goTo(target.href, document.activeElement);
           return;
         }
         case 'row': {
@@ -116,7 +134,14 @@ export function KeyboardShortcuts(props: { nav: readonly NavTarget[] }): JSX.Ele
     // A chunk that won't load (an old tab after a deploy) costs the palette, not the shell.
     <SectionBoundary fallback="Keyboard shortcuts couldn't load. Reload the page to use them.">
       <Suspense fallback={null}>
-        <ShortcutDialogs open={open} nav={nav} goTo={goTo} onOpenChange={setOpen} />
+        <ShortcutDialogs
+          open={open}
+          nav={nav}
+          goTo={(href) => {
+            goTo(href, opener.current);
+          }}
+          onOpenChange={setOpen}
+        />
       </Suspense>
     </SectionBoundary>
   );
