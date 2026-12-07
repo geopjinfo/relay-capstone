@@ -2,9 +2,11 @@ import { z } from 'zod';
 import { errorBody, PrismError } from '../domain/errors.js';
 import type { ChatReply, GatewayService } from '../services/gateway-service.js';
 
-// OpenAI-compatible, and only fields whose cost the hold covers (D-237). A field that could
+// OpenAI-compatible, and only fields whose cost the hold covers (D-237, D-1524). A field that could
 // multiply the cost (`n`, tools, `max_completion_tokens`) or isn't listed is a 400, never
 // forwarded: the hold counts message text and max_tokens, nothing else.
+const MAX_SCHEMA_BYTES = 16_384;
+
 const ChatCompletionRequest = z
   .strictObject({
     model: z.string().min(1).max(100),
@@ -23,6 +25,21 @@ const ChatCompletionRequest = z
     frequency_penalty: z.number().min(-2).max(2).optional(),
     seed: z.int().optional(),
     user: z.string().max(200).optional(),
+    // Only json_schema, and only on a workspace model the operator marked as supporting it
+    // (REQ-414); the hold counts the schema's bytes as prompt tokens.
+    response_format: z
+      .strictObject({
+        type: z.literal('json_schema'),
+        json_schema: z.strictObject({
+          name: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+          schema: z.record(z.string(), z.unknown()),
+          strict: z.boolean().optional(),
+        }),
+      })
+      .refine((v) => Buffer.byteLength(JSON.stringify(v)) <= MAX_SCHEMA_BYTES, {
+        error: `over ${String(MAX_SCHEMA_BYTES)} bytes`,
+      })
+      .optional(),
   })
   .refine((b) => b.stream_options === undefined || b.stream === true, {
     path: ['stream_options'],
