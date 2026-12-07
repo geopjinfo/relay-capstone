@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { compile, parseEvalCase, runEval, scoreCase, type CompileResult } from '../../src/index.js';
+import {
+  compile,
+  parseEvalCase,
+  ratesOf,
+  runEval,
+  scoreCase,
+  type CaseScore,
+  type CompileResult,
+} from '../../src/index.js';
 import { answer, catalog, deps, ORDER_FLOW, REFUND_GATED, refusal, ScriptedAi } from './support.js';
 
 const lines = readFileSync(new URL('../../../../pack/data/nl_eval.jsonl', import.meta.url), 'utf8')
@@ -132,5 +140,35 @@ describe('eval:nl scoring (REQ-101, EG section 4)', () => {
     expect(report.cases.map((c) => c.got)).toEqual(['workflow', 'error', 'workflow']);
     expect(report.correct).toBe(1);
     expect(report.accuracy).toBe(0.33);
+  });
+
+  it('REQ-563: the v2 rates count each over the cases it applies to, with null for none', () => {
+    const score = (
+      id: string,
+      expected: CaseScore['expected'],
+      got: CaseScore['got'],
+      result: CaseScore['result'],
+      checks: Record<string, boolean>,
+    ): CaseScore => ({ id, expected, got, result, checks });
+    const rates = ratesOf([
+      score('a', 'workflow', 'workflow', 'pass', {
+        publishes: true,
+        approval_precedes_order_action: true,
+      }),
+      score('b', 'workflow', 'workflow', 'fail', {
+        publishes: true,
+        approval_precedes_order_action: false,
+      }),
+      score('c', 'workflow', 'failed', 'fail', { workflow: false }),
+      score('d', 'refusal', 'refusal', 'pass', { refused: true }),
+      score('e', 'workflow', 'error', 'fail', {}),
+    ]);
+    expect(rates).toEqual({
+      schema_valid: { hits: 3, of: 5, rate: 0.6 },
+      referee_pass: { hits: 2, of: 4, rate: 0.5 },
+      structural_match: { hits: 1, of: 4, rate: 0.25 },
+      approval_dominance: { hits: 1, of: 2, rate: 0.5 },
+    });
+    expect(ratesOf([]).approval_dominance).toEqual({ hits: 0, of: 0, rate: null });
   });
 });

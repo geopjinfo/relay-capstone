@@ -86,11 +86,65 @@ export function scoreCase(c: EvalCase, result: CompileResult, catalog: CatalogIn
   };
 }
 
+/**
+ * SHA-256 of `examples/nl-eval/heldout.jsonl`, sealed before any prompt work on the v2 suites
+ * (REQ-563, D-1444): a prompt change tuned on it would show as a changed hash, not a better score.
+ */
+export const NL_HELD_OUT_SHA256 =
+  '2f93b497289264219beda17b463e8bbbd3a88d3ef57cb912062b8781a2f73e6e';
+
+/** A rate with the counts it came from, so a page can't show 100% of nothing. */
+export interface Rate {
+  readonly hits: number;
+  readonly of: number;
+  readonly rate: number | null;
+}
+
+/**
+ * The v2 rates (REQ-563), each over the cases it applies to: schema-valid (the answer parsed into
+ * a workflow or a refusal within the repairs, over every case), referee pass (a workflow that
+ * publishes, over workflow cases), structural match (a workflow case that passed every check) and
+ * approval dominance (an approval before every sensitive step, over cases that ask for one).
+ */
+export interface EvalRates {
+  readonly schema_valid: Rate;
+  readonly referee_pass: Rate;
+  readonly structural_match: Rate;
+  readonly approval_dominance: Rate;
+}
+
 export interface EvalReport {
   readonly total: number;
   readonly correct: number;
   readonly accuracy: number;
+  readonly rates: EvalRates;
   readonly cases: readonly CaseScore[];
+}
+
+const rate = (hits: number, of: number): Rate => ({
+  hits,
+  of,
+  rate: of === 0 ? null : Math.round((hits / of) * 1e4) / 1e4,
+});
+
+export function ratesOf(cases: readonly CaseScore[]): EvalRates {
+  const workflows = cases.filter((c) => c.expected === 'workflow');
+  const gated = workflows.filter((c) => 'approval_precedes_order_action' in c.checks);
+  return {
+    schema_valid: rate(
+      cases.filter((c) => c.got === 'workflow' || c.got === 'refusal').length,
+      cases.length,
+    ),
+    referee_pass: rate(
+      workflows.filter((c) => c.checks.publishes === true).length,
+      workflows.length,
+    ),
+    structural_match: rate(workflows.filter((c) => c.result === 'pass').length, workflows.length),
+    approval_dominance: rate(
+      gated.filter((c) => c.checks.approval_precedes_order_action === true).length,
+      gated.length,
+    ),
+  };
 }
 
 export function summarize(cases: readonly CaseScore[]): EvalReport {
@@ -99,6 +153,7 @@ export function summarize(cases: readonly CaseScore[]): EvalReport {
     total: cases.length,
     correct,
     accuracy: cases.length === 0 ? 0 : Math.round((correct / cases.length) * 100) / 100,
+    rates: ratesOf(cases),
     cases,
   };
 }
