@@ -1,0 +1,54 @@
+# The demo deployment's chaos controls (REQ-491). Only with this overlay and the demo profile:
+#   docker compose -f compose.yaml -f compose.demo.yaml --profile demo up -d
+# The graded and production stacks never load this file, so neither has a chaos service, a
+# Docker socket or a labelled container.
+x-chaos: &chaos
+  build:
+    context: .
+    dockerfile: apps/chaos/Dockerfile
+  image: relay-chaos:local
+  profiles: ["demo"]
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  # Only workers carry the label, so they are the only containers the gate will kill.
+  worker:
+    labels:
+      relay.chaos: allowed
+
+  # The one process with the Docker socket. It allows a SIGKILL to a labelled container and
+  # nothing else, at most once per 30 s, and sits on an internal network only the controller
+  # shares. Root without capabilities, because the socket belongs to root on most hosts.
+  chaos-gate:
+    <<: *chaos
+    command: ["node", "dist/gate-main.js"]
+    user: "0:0"
+    environment:
+      CHAOS_GATE_TOKEN: ${CHAOS_GATE_TOKEN:?set CHAOS_GATE_TOKEN for the demo profile}
+      CHAOS_GATE_PORT: "8097"
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    networks: [chaos]
+
+  # The kill switch the demo page calls. No socket and no published port; the api reaches it
+  # on the default network.
+  chaos:
+    <<: *chaos
+    environment:
+      RELAY_CHAOS_TOKEN: ${RELAY_CHAOS_TOKEN:?set RELAY_CHAOS_TOKEN for the demo profile}
+      CHAOS_GATE_TOKEN: ${CHAOS_GATE_TOKEN:?set CHAOS_GATE_TOKEN for the demo profile}
+      DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+    depends_on:
+      postgres: { condition: service_healthy }
+      chaos-gate: { condition: service_healthy }
+    networks: [default, chaos]
+
+networks:
+  chaos:
+    internal: true

@@ -9,6 +9,8 @@ export const ADDON_TESTS = [
   'packages/nl-compiler/**',
   'apps/prism-lite/**',
   'apps/trustdesk/**',
+  // Demo deployment only (REQ-491): never part of a graded stack.
+  'apps/chaos/**',
   'apps/mcp-server/**',
   'examples/**',
   'apps/api/test/**/compile-*',

@@ -1326,3 +1326,13 @@ A dump restores to the moment it was taken. With WAL archiving you can restore t
 Runs started on the new release are lost.
 
 Drill on 2026-12-01 (E-014): a 5 MB base (51 MB before compression) restored to a chosen second with exactly the 10 runs that existed then (15 at the end), 33 s from the command to a healthy stack, the replaced data kept with its 15 runs, and the smoke test passed. A later drill followed the restored timeline to the live 14 runs. Rollback: a base taken on `v1.0-graded` (9 runs, 2 migrations), an upgrade to main (28 migrations, 3 more runs), then a restore on the v1 images gave back 9 runs and 2 migrations and a green smoke test 36 s after the restore started.
+
+## Chaos controls (demo deployment only)
+
+The demo's Kill worker button (REQ-490, REQ-491) runs from `compose.demo.yaml` only. Never load that file on a production or graded host.
+
+1. Set `RELAY_CHAOS_TOKEN` and `CHAOS_GATE_TOKEN` to two different random values of 32 characters or more (`openssl rand -base64 32`), then `docker compose -f compose.yaml -f compose.demo.yaml --profile demo up -d`.
+2. Check what the gate may kill: `docker compose -f compose.yaml -f compose.demo.yaml exec chaos node -e "fetch('http://chaos-gate:8097/targets',{headers:{authorization:'Bearer '+process.env.CHAOS_GATE_TOKEN}}).then(r=>r.text()).then(console.log)"`. Only `worker` containers should be listed.
+3. Kill the worker holding a run: `POST http://chaos:8096/runs/{runId}/kill-worker` with `Authorization: Bearer $RELAY_CHAOS_TOKEN`, from a container on the compose network. 202 means the gate sent SIGKILL; 409 means the run holds no lease or its worker isn't a labelled container; 429 means another kill happened in the last 30 s.
+
+If the gate answers 502, Docker refused or timed out: `docker compose logs chaos-gate`. If it can't open the socket, the host's socket isn't at `/var/run/docker.sock`; change the mount in the overlay, not `DOCKER_SOCKET` alone.
