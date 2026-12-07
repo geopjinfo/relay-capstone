@@ -103,6 +103,19 @@ export function createChatController(gateway: GatewayService) {
           body: errorBody(err),
         };
       }
+      const pin = input.header('x-prism-route-version');
+      const routeVersion = pin === undefined ? undefined : positiveInt(pin.trim());
+      // A pin that doesn't parse would silently serve the latest version instead (REQ-415).
+      if (
+        pin !== undefined &&
+        (routeVersion === undefined || routeVersion < 1 || routeVersion > 1000)
+      ) {
+        const err = new PrismError(
+          'invalid_request',
+          'x-prism-route-version must be a whole number from 1 to 1000',
+        );
+        return { status: err.status, headers: {}, body: errorBody(err) };
+      }
       const { model, messages, max_tokens: maxTokens, stream, ...rest } = parsed.data;
       // The upstream client sets the stream fields itself (REQ-523).
       const forward = Object.fromEntries(
@@ -120,6 +133,7 @@ export function createChatController(gateway: GatewayService) {
         otelTraceId: otelTraceId(input.header('traceparent')),
         cacheAllowed: input.header('x-prism-cache')?.trim().toLowerCase() === 'allow',
         stream: stream === true,
+        ...(routeVersion === undefined ? {} : { routeVersion }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
       });
     },

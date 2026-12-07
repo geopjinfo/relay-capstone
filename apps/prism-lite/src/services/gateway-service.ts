@@ -28,6 +28,7 @@ import type {
   UpstreamFailure,
   UpstreamStreamResult,
 } from './ports.js';
+import type { RouteVersion } from '../provider-connection-dependencies.js';
 import type { ProviderConnections } from './provider-connections.js';
 
 export interface ChatRequest {
@@ -48,6 +49,8 @@ export interface ChatRequest {
   readonly stream?: boolean;
   /** Aborts when the client goes away; a stream stops and settles then. */
   readonly signal?: AbortSignal;
+  /** `x-prism-route-version`: serve this version of a workspace route, not the latest (REQ-415). */
+  readonly routeVersion?: number;
 }
 
 /** Where a stream's SSE text goes; write resolves once the chunk is handed off. */
@@ -99,11 +102,24 @@ const DEFAULT_RETRY_CAP_MS = 2_000;
 // Worth trying the same target again; a rejected request would be refused again.
 const RETRYABLE: ReadonlySet<UpstreamFailure> = new Set(['rate_limited', 'unavailable', 'timeout']);
 
+/** One place a call may go: a built-in target, a connection model or a route step. */
+interface Leg {
+  readonly target: Target;
+  readonly upstream: Upstream;
+  readonly timeoutMs: number;
+  /** Off: a failure here ends the call instead of moving to the next leg (REQ-415). */
+  readonly fallback: boolean;
+}
+
 export interface GatewayDeps {
   readonly keys: KeyStore;
   readonly meter: Meter;
   readonly upstream: Upstream;
   readonly connections?: Pick<ProviderConnections, 'resolve'>;
+  /** A workspace's named routes (REQ-415); absent, a route name is just an unknown model. */
+  readonly routes?: {
+    find(workspaceId: string, alias: string, version?: number): Promise<RouteVersion | undefined>;
+  };
   /** Absent, no key can stream. */
   readonly streamer?: StreamingUpstream;
   readonly requests: RequestLog;
@@ -450,35 +466,72 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     const alias = workspaceId === undefined ? resolveAlias(req, key, row.id, routed) : req.model;
     row.routeReason = routed.reason ?? null;
     const allowed = key.allowedModels.includes(alias);
-    const selected =
-      workspaceId !== undefined && allowed
-        ? await deps.connections?.resolve(workspaceId, alias)
-        : undefined;
-    const chain =
-      workspaceId === undefined
-        ? chainFor(alias, deps.catalog?.routes)
-        : selected === undefined
+    const schema = req.body['response_format'];
+    const isRoute = workspaceId !== undefined && !alias.includes('/');
+    if (req.routeVersion !== undefined && !isRoute) {
+      throw new PrismError('invalid_request', 'x-prism-route-version applies only to a route name');
+    }
+    let legs: readonly Leg[] | undefined;
+    let routeVersion: number | undefined;
+    if (workspaceId === undefined) {
+      legs = chainFor(alias, deps.catalog?.routes)?.map((target) => ({
+        target,
+        upstream: deps.upstream,
+        timeoutMs: config.attemptTimeoutMs,
+        fallback: true,
+      }));
+    } else if (allowed && isRoute) {
+      const route = await deps.routes?.find(workspaceId, alias, req.routeVersion);
+      if (route === undefined || route.retired) {
+        const which = req.routeVersion === undefined ? '' : ` version ${String(req.routeVersion)}`;
+        throw new PrismError('model_not_allowed', `route ${alias}${which} is not live`);
+      }
+      routeVersion = route.version;
+      legs = await routeLegs(workspaceId, route, schema !== undefined, reservationId);
+      if (legs.length === 0) {
+        throw new PrismError('upstream_unavailable', `route ${alias} has no usable step`);
+      }
+    } else if (allowed) {
+      const selected = await deps.connections?.resolve(workspaceId, alias);
+      // Structured output is the operator's word about one workspace model (REQ-414): a model
+      // not marked for it is refused before anything is held or sent.
+      if (selected !== undefined && schema !== undefined && !selected.structuredOutput) {
+        throw new PrismError(
+          'invalid_request',
+          `model ${alias} does not support structured output`,
+        );
+      }
+      legs =
+        selected === undefined
           ? undefined
-          : [selected.target];
-    if (chain === undefined || !allowed) {
+          : [
+              {
+                target: selected.target,
+                upstream: selected,
+                timeoutMs: config.attemptTimeoutMs,
+                fallback: true,
+              },
+            ];
+    }
+    if (legs === undefined || !allowed) {
       const asked = alias === req.model ? '' : ` (${req.model} chose it)`;
       throw new PrismError(
         'model_not_allowed',
         `model ${alias}${asked} is not allowed for this key`,
       );
     }
-    const schema = req.body['response_format'];
-    // Structured output is the operator's word about one workspace model (REQ-414): a built-in
-    // alias or a model not marked for it is refused before anything is held or sent.
-    if (schema !== undefined && selected?.structuredOutput !== true) {
+    // A built-in alias never has structured output (REQ-414).
+    if (schema !== undefined && workspaceId === undefined) {
       throw new PrismError('invalid_request', `model ${alias} does not support structured output`);
     }
+    const chain = legs.map((l) => l.target);
+    const viaConnection = workspaceId !== undefined;
     const maxTokens = req.maxTokens ?? config.defaultMaxTokens;
     // Only a caller that opted in, and only deterministic calls: an answer at temperature above 0
     // is a sample, and serving it twice would hide that (REQ-280).
     const ttlMs = config.cacheTtlMs ?? 0;
     const cacheHash =
-      selected === undefined &&
+      !viaConnection &&
       deps.cache !== undefined &&
       ttlMs > 0 &&
       req.cacheAllowed === true &&
@@ -508,8 +561,10 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       workspaceId === undefined && key.policy.origin === 'showcase' ? key.policy.maxRetries : 0;
     // The caller's deadline, never longer than one full pass with its retries and waits, so a
     // huge header can't keep a hold alive past what the attempts could use.
-    const fullPassMs =
-      chain.length * ((1 + retries) * config.attemptTimeoutMs + retries * retryCapMs);
+    const fullPassMs = legs.reduce(
+      (ms, leg) => ms + (1 + retries) * leg.timeoutMs + retries * retryCapMs,
+      0,
+    );
     const budgetMs = Math.min(req.deadlineMs ?? fullPassMs, fullPassMs);
     // Nothing would be started, so don't spend a rate slot or a hold on it (REQ-128).
     if (budgetMs < config.minAttemptMs) {
@@ -517,7 +572,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
     const hold = holdMicros(
       chain,
-      selected === undefined
+      !viaConnection
         ? estimatePromptTokens(req.messages)
         : reserveProviderPromptTokens(
             schema === undefined
@@ -555,7 +610,8 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       }
       let last: PrismError = new PrismError('deadline_exceeded', 'no time left for an attempt');
       let attempt = 0;
-      chain: for (const [i, target] of chain.entries()) {
+      chain: for (const [i, leg] of legs.entries()) {
+        const target = leg.target;
         for (let tryNo = 0; tryNo <= retries; tryNo += 1) {
           let backoffMs = 0;
           if (tryNo > 0) {
@@ -566,13 +622,13 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           }
           const left = budgetMs - (deps.now() - started);
           // Whole milliseconds: the clock is fractional, and timers want integers.
-          const timeoutMs = Math.floor(Math.min(config.attemptTimeoutMs, left));
+          const timeoutMs = Math.floor(Math.min(leg.timeoutMs, left));
           // An attempt that can't fit the caller's deadline isn't started (REQ-128).
           if (timeoutMs < config.minAttemptMs) break chain;
           attempt += 1;
           row.attempts += 1;
           const callStarted = deps.now();
-          const result = await (selected ?? deps.upstream).call({ target, body, timeoutMs });
+          const result = await leg.upstream.call({ target, body, timeoutMs });
           deps.log.info(
             {
               request_id: reservationId,
@@ -584,6 +640,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
               upstream_status: result.kind === 'ok' ? 200 : result.status,
               latency_ms: Math.max(0, Math.round(deps.now() - callStarted)),
               backoff_ms: backoffMs,
+              ...(routeVersion === undefined
+                ? {}
+                : { route: alias, route_version: routeVersion, route_step: i }),
             },
             'upstream attempt',
           );
@@ -622,7 +681,12 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
             }
             return {
               status: 200,
-              headers: prismHeaders(target, i > 0, charged, 'miss'),
+              headers: {
+                ...prismHeaders(target, i > 0, charged, 'miss'),
+                ...(routeVersion === undefined
+                  ? {}
+                  : { 'x-prism-route-version': String(routeVersion) }),
+              },
               body: result.body,
             };
           }
@@ -636,13 +700,56 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           // A 4xx from upstream is the request's fault; the next target would refuse it too.
           if (!RETRYABLE.has(result.failure)) break chain;
         }
+        if (!leg.fallback) break;
       }
       throw last;
     } finally {
       // A failed call costs nothing; either way the hold is released (D-237). An open stream
       // settles when it ends instead.
-      if (!handedOver) await settle(row, reservationId, charged, hold, selected !== undefined);
+      if (!handedOver) await settle(row, reservationId, charged, hold, viaConnection);
     }
+  }
+
+  /** A route's steps that can take a call now; the rest are skipped and logged (REQ-415). */
+  async function routeLegs(
+    workspaceId: string,
+    route: RouteVersion,
+    structured: boolean,
+    reservationId: string,
+  ): Promise<Leg[]> {
+    const legs: Leg[] = [];
+    for (const [index, step] of route.steps.entries()) {
+      const selected = await deps.connections?.resolve(
+        workspaceId,
+        `${step.connectionId}/${step.model}`,
+      );
+      const skipped =
+        selected === undefined
+          ? 'unavailable'
+          : structured && !selected.structuredOutput
+            ? 'no_structured_output'
+            : undefined;
+      if (selected === undefined || skipped !== undefined) {
+        deps.log.info(
+          {
+            request_id: reservationId,
+            route: route.alias,
+            route_version: route.version,
+            route_step: index,
+            reason: skipped,
+          },
+          'route step skipped',
+        );
+        continue;
+      }
+      legs.push({
+        target: selected.target,
+        upstream: selected,
+        timeoutMs: step.timeoutMs,
+        fallback: step.fallback,
+      });
+    }
+    return legs;
   }
 
   /** Tries each target until one opens; failover stops once a stream has its first event. */
