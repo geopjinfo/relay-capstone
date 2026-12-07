@@ -6,6 +6,7 @@ import { createLocalSecretCipher } from '@relay/clients';
 import {
   createConnectionReader,
   createConnectionRepository,
+  createConnectionTokenRepository,
   createDb,
   createIntegrationRepository,
   createOperationReader,
@@ -25,15 +26,18 @@ import {
   loadCatalogs,
   retryPolicy,
   validateDefinition,
+  type OperationSource,
   type OutboundRequest,
   type OutboundResponse,
   type SideEffectClient,
+  UpstreamError,
   type WorkflowDefinition,
 } from '@relay/engine';
 import { newRunId } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { declaredFeatures, runnableExtensionTypes } from '../../src/compose.js';
 import { createConnectionResolver } from '../../src/services/connection-resolver.js';
+import { createOAuth2Tokens, type FetchToken } from '../../src/services/oauth2-tokens.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
 import type { RunHandlerContext } from '../../src/services/run-handler.js';
 import { createStepService } from '../../src/services/step-service.js';
@@ -61,8 +65,14 @@ let seq = 0;
 
 class Client implements SideEffectClient {
   readonly sent: OutboundRequest[] = [];
+  /** Answers 401 to this many sends first, as a vendor that revoked a token early. */
+  refuse = 0;
   send(req: OutboundRequest): Promise<OutboundResponse> {
     this.sent.push(req);
+    if (this.sent.length <= this.refuse)
+      return Promise.reject(
+        new UpstreamError('upstream_http', 'permanent', 'upstream answered 401', { status: 401 }),
+      );
     return Promise.resolve({ status: 201, body: { id: 'ch_1' }, replayed: false });
   }
 }
@@ -74,7 +84,16 @@ const ctx = (): RunHandlerContext => ({
   exclusive: (fn) => fn(),
 });
 
-function service(readsOperations = true) {
+interface ServiceOptions {
+  readonly readsOperations?: boolean;
+  /** What the resolver reads operations through; the executor always reads the database. */
+  readonly resolverOperations?: OperationSource;
+  readonly fetchToken?: FetchToken;
+}
+
+function service(o: ServiceOptions = {}) {
+  const cipher = createLocalSecretCipher(KEK);
+  const reads = o.resolverOperations ?? operations;
   return createStepService({
     enforceLimits: false,
     uow,
@@ -89,8 +108,21 @@ function service(readsOperations = true) {
         secretReads: createSecretReader(ex),
         connectionReads: createConnectionReader(ex),
       })),
-      cipher: createLocalSecretCipher(KEK),
-      ...(readsOperations ? { operations } : {}),
+      cipher,
+      ...(o.readsOperations === false ? {} : { operations: reads }),
+      ...(o.fetchToken === undefined
+        ? {}
+        : {
+            tokens: createOAuth2Tokens({
+              uow: createUnitOfWork(kysely, (ex) => ({
+                connectionTokens: createConnectionTokenRepository(ex),
+              })),
+              cipher,
+              fetchToken: o.fetchToken,
+              owner: 'w1',
+              pollMs: 20,
+            }),
+          }),
     }),
   });
 }
@@ -196,10 +228,10 @@ async function trigger(def: WorkflowDefinition, pins: Record<string, number>): P
   return runId;
 }
 
-async function runOnce(runId: string, readsOperations = true) {
+async function runOnce(runId: string, o: ServiceOptions = {}) {
   const lease = await leases.claim();
   if (lease?.runId !== runId) throw new Error('claimed the wrong run');
-  await service(readsOperations).runHandler(lease, ctx());
+  await service(o).runHandler(lease, ctx());
   const step = await db.pool.query<{
     status: string;
     resolved_input: Record<string, unknown>;
@@ -312,6 +344,7 @@ describe('call_operation auth from connections', () => {
     expect(client.sent[0]?.url).toBe(`${SERVER}/v1/charges`);
     expect(client.sent[0]?.headers['authorization']).toBe('Bearer tok-pay-1');
     expect(JSON.stringify(step?.resolved_input)).not.toContain('tok-pay-1');
+    expect(step?.resolved_input['auth']).toEqual({ Authorization: { $connection: 'pay_key' } });
   });
 
   it("REQ-494: a connection that doesn't allow the operation server fails as destination_blocked and sends nothing", async () => {
@@ -353,8 +386,51 @@ describe('call_operation auth from connections', () => {
     const runId = await trigger(charge({ Authorization: { $connection: 'pay_key2' } }), {
       pay_key2: v,
     });
-    const { step } = await runOnce(runId, false);
+    const { step } = await runOnce(runId, { readsOperations: false });
     expect(step?.error?.code).toBe('connection_unusable');
+    expect(client.sent).toEqual([]);
+  });
+
+  it('REQ-494: an OAuth2 token the operation server refuses with a 401 is refreshed and sent once more', async () => {
+    const v = await put('pay_oauth', {
+      type: 'oauth2_client_credentials',
+      config: {
+        token_url: 'https://auth.example.test/oauth/token',
+        client_id: 'relay',
+        client_auth: 'basic',
+      },
+      secrets: { client_secret: 'client-secret-1' },
+    });
+    let calls = 0;
+    const fetchToken: FetchToken = () => {
+      calls += 1;
+      return Promise.resolve({ accessToken: `at-${String(calls)}`, expiresInSeconds: 3_600 });
+    };
+    client.refuse = 1;
+    const runId = await trigger(charge({ Authorization: { $connection: 'pay_oauth' } }), {
+      pay_oauth: v,
+    });
+    const { run, step } = await runOnce(runId, { fetchToken });
+    expect(run?.status).toBe('succeeded');
+    expect(client.sent.map((r) => r.headers['authorization'])).toEqual([
+      'Bearer at-1',
+      'Bearer at-2',
+    ]);
+    // The same step key both times: a target that refused the credential did nothing.
+    expect(new Set(client.sent.map((r) => r.idempotencyKey)).size).toBe(1);
+    expect(JSON.stringify(step)).not.toContain('at-');
+  });
+
+  it('REQ-494: a stored operation the resolver refuses fails as operation_unavailable, not a crash', async () => {
+    const v = await put('pay_key3', { type: 'bearer', secrets: { token: 'tok-pay-3' } });
+    const runId = await trigger(charge({ Authorization: { $connection: 'pay_key3' } }), {
+      pay_key3: v,
+    });
+    const refusing: OperationSource = {
+      get: () => Promise.reject(new Error('stored params_check is not an object')),
+    };
+    const { step } = await runOnce(runId, { resolverOperations: refusing });
+    expect(step?.error?.code).toBe('operation_unavailable');
     expect(client.sent).toEqual([]);
   });
 });

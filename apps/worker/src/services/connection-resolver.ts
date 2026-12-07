@@ -4,8 +4,10 @@ import {
   literalOrigin,
   materializeConnections,
   nodeConnectionRefs,
+  DatabaseFailureError,
   operationOrigin,
   type OperationSource,
+  type PinnedOperation,
   parseCredentials,
   renderHeader,
   requestOrigin,
@@ -183,6 +185,7 @@ export function createConnectionResolver(deps: {
         }
         const input = withoutLookalikes(
           materializeConnections(planned.input, sites, values),
+          // One group per node type (connectionRefGroup), so the first site names it.
           sites[0]?.group ?? 'headers',
           sites.map((s) => s.header),
         );
@@ -294,10 +297,20 @@ async function originOf(
       typeof version !== 'number'
     )
       return failed('invalid_params', 'integration, version and operation name no operation');
-    const op = await operations.get(
-      { workspaceId: run.workspaceId, integration, version, operation },
-      signal,
-    );
+    let op: PinnedOperation | null;
+    try {
+      op = await operations.get(
+        { workspaceId: run.workspaceId, integration, version, operation },
+        signal,
+      );
+    } catch (err) {
+      // As the executor: a database failure hands the lease back, a stored row it refuses fails.
+      if (err instanceof DatabaseFailureError) throw err;
+      return failed(
+        'operation_unavailable',
+        `${integration} v${String(version)} ${operation} could not be read`,
+      );
+    }
     if (op === null)
       return failed(
         'operation_unavailable',

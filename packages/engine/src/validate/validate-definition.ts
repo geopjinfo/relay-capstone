@@ -603,8 +603,9 @@ function checkSecretRefs(node: NodeDef, base: string, issues: IssueList): void {
 }
 
 // With connections on (REQ-460, D-1272), `{"$connection": "NAME"}` is a reference: only an
-// http_request header value, and only on a node whose URL keeps a literal origin, so the worker's
-// check against the connection's allowed origins sees the host the author wrote.
+// http_request header value on a node whose URL keeps a literal origin, so the worker's check
+// against the connection's allowed origins sees the host the author wrote, or a call_operation
+// auth value, whose origin is the pinned operation's server (D-1516).
 function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): void {
   // call_operation's origin is the pinned operation's server, which no template can reach.
   if (
@@ -621,6 +622,7 @@ function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): vo
   // The client sends header names lower-cased, last one winning, so a second spelling of a
   // connection's header could replace the credential with a value the author chose (REQ-465).
   const sites = nodeConnectionRefs(node);
+  // One group per node type (connectionRefGroup), so the first site names it.
   const group = sites[0]?.group ?? 'headers';
   const headers = node.params?.[group];
   if (sites.length > 0 && typeof headers === 'object' && headers !== null) {
