@@ -345,6 +345,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- OpenAPI step checks stay small for self-referencing schemas (REQ-493, D-1298, #466): a schema that refers to itself twice used to write out a 108 KB check of about 3,570 subschemas that took 600 ms to compile. Checks now count a shared def at every place it appears against the 1,000-subschema budget and cut every branch at the same depth, so that schema's check is 25 KB with 840 subschemas.
 - The GitHub `check` job's lint step gets a 6 GiB Node heap, so type-aware ESLint over the whole repo no longer runs out of memory before it reports anything (D-1471).
 - A stored password hash check no longer reads every argon2 failure as a wrong password: only a hash the library can't decode does, and anything else answers sign-in with a 500 `internal_error`, an `auth` audit row with reason `hash_check_failed` and no lockout failure (D-1312). Sign-in answers are unchanged for wrong passwords and malformed hashes.
 - The console sign-in test that signs in with email waits for the user menu, which loads after the first paint (D-872), so it passes when its file runs alone as well as in the full suite (REQ-211).

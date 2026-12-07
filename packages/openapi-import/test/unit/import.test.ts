@@ -913,6 +913,40 @@ describe('importOpenApi', () => {
     }
   });
 
+  it('REQ-493: a schema that refers to itself twice gives a check of bounded size that compiles quickly', () => {
+    // Each level shares one check object, so the visit budget saw it once while the written-out
+    // check repeated it at every place it appears and doubled per level (#466).
+    const tree = {
+      type: 'object',
+      required: ['id'],
+      properties: {
+        id: { type: 'string' },
+        parent: { $ref: '#/components/schemas/Tree' },
+        children: { type: 'array', items: { $ref: '#/components/schemas/Tree' } },
+      },
+    };
+    const s = imported(importOpenApi(oneOp({ $ref: '#/components/schemas/Tree' }, { Tree: tree })));
+    const check = op(s, 'getX').output_check;
+    const written = JSON.stringify(check);
+    expect((written.match(/"type"/g) ?? []).length).toBeLessThanOrEqual(
+      OPENAPI_IMPORT_LIMITS.maxCheckNodes,
+    );
+    const started = performance.now();
+    const compiled = compileCheck(check);
+    // Compiling costs about 50 ms plus 0.2 ms per subschema, so the size bound bounds it too.
+    expect(performance.now() - started).toBeLessThan(1000);
+    if (!compiled.ok) throw new Error(compiled.reason);
+    // Still sound and still useful: nested trees pass, a missing id near the top is caught.
+    const leaf = { id: 'c', children: [] };
+    expect(
+      compiled.validate({
+        value: { id: 'a', parent: leaf, children: [leaf, { id: 'b', children: [leaf] }] },
+      }),
+    ).toBe(true);
+    expect(compiled.validate({ value: { children: [] } })).toBe(false);
+    expect(compiled.validate({ value: { id: 'a', children: [{ children: [] }] } })).toBe(false);
+  });
+
   it('REQ-493: a length cap never splits an emoji into a lone surrogate', () => {
     const wellFormed = (t: string) =>
       !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(t);

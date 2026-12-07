@@ -21,17 +21,39 @@ export function checkSchema(
   defs: Readonly<Record<string, Json>>,
   cache: Map<string, JsonObject> = new Map(),
 ): JsonObject {
-  // Depth 2: compileCheck wraps the check one level down.
-  return reduce(schema, { defs, cache, budget: { nodes: LIMITS.maxCheckNodes } }, 2);
+  // A check that runs out of budget is cut wherever the walk happened to be, so one deep branch
+  // can leave its siblings unchecked. Retrying with a shallower last level cuts every branch at
+  // the same depth instead (#466). Depth 2: compileCheck wraps the check one level down.
+  for (let last: number = INPUT_SCHEMA_LIMITS.depth; ; last -= 1) {
+    const budget = { nodes: LIMITS.maxCheckNodes, cut: false };
+    const out = reduce(schema, { defs, cache, budget, last }, 2);
+    if (!budget.cut || last <= 2) return out;
+  }
 }
 
 interface Session {
   readonly defs: Readonly<Record<string, Json>>;
-  /** Checks for a bare `{$ref}` by def name and depth, shared by every operation of an import. */
+  /** Checks for a bare `{$ref}` by def name, depth and last level, shared by every operation of an import. */
   readonly cache: Map<string, JsonObject>;
-  /** Parts, refs and property names left to visit; each one costs a unit. */
-  readonly budget: { nodes: number };
+  /**
+   * Parts, refs and property names left to visit, and subschemas left to write; each costs a
+   * unit. A cached check costs its written-out size each time it is reused (#466).
+   */
+  readonly budget: Budget;
+  /** The deepest level this attempt checks; its children go unchecked. */
+  readonly last: number;
 }
+
+interface Budget {
+  nodes: number;
+  /** Set once anything was left out for lack of budget. */
+  cut: boolean;
+}
+
+/** Subschemas in a check once written out, where a shared object counts at every place it sits. */
+const writtenSize = new WeakMap<JsonObject, number>();
+const sizeOf = (check: Json | undefined): number =>
+  isJsonObject(check) ? (writtenSize.get(check) ?? 1) : 0;
 
 interface Merged {
   readonly scalars: Map<string, Json>;
@@ -46,11 +68,23 @@ interface Merged {
 function reduce(schema: Json, session: Session, depth: number): JsonObject {
   const { defs, budget } = session;
   const bare = bareRef(schema);
-  const cacheKey = bare === undefined ? undefined : `${bare}@${String(depth)}`;
+  const cacheKey =
+    bare === undefined ? undefined : `${bare}@${String(depth)}/${String(session.last)}`;
   const cached = cacheKey === undefined ? undefined : session.cache.get(cacheKey);
-  if (cached !== undefined) return cached;
-  if (budget.nodes <= 0) return {};
-  budget.nodes -= 1;
+  if (cached !== undefined) {
+    // Reuse is free to build but not to write out or compile, so it spends what it adds.
+    const size = sizeOf(cached);
+    if (budget.nodes < size) {
+      budget.cut = true;
+      return {};
+    }
+    budget.nodes -= size;
+    return cached;
+  }
+  if (!spend(budget)) return {};
+  // Whether this check is whole: only then may other operations reuse it.
+  const cutBefore = budget.cut;
+  budget.cut = false;
   const m: Merged = {
     scalars: new Map(),
     properties: new Map(),
@@ -87,10 +121,12 @@ function reduce(schema: Json, session: Session, depth: number): JsonObject {
   const out: Record<string, Json> = Object.fromEntries(m.scalars);
   if (m.properties.size > INPUT_SCHEMA_LIMITS.properties) m.truncated = true;
   // At the grammar's last level a value's children go unchecked, so it can't be closed either.
-  if (depth >= INPUT_SCHEMA_LIMITS.depth) {
+  if (depth >= session.last) {
     if (m.required.size > 0 && m.required.size <= INPUT_SCHEMA_LIMITS.properties) {
       out['required'] = [...m.required];
     }
+    writtenSize.set(out, 1);
+    if (cutBefore) budget.cut = true;
     return out;
   }
   if (!m.truncated && m.properties.size > 0) {
@@ -108,8 +144,18 @@ function reduce(schema: Json, session: Session, depth: number): JsonObject {
     out['additionalProperties'] = reduce(m.extra, session, depth + 1);
   }
   if (m.items !== undefined) out['items'] = reduce(m.items, session, depth + 1);
+  const props = out['properties'];
+  writtenSize.set(
+    out,
+    1 +
+      (isJsonObject(props) ? Object.values(props).reduce<number>((n, c) => n + sizeOf(c), 0) : 0) +
+      sizeOf(out['additionalProperties']) +
+      sizeOf(out['items']),
+  );
   // A check cut short by the budget is still sound, but too weak to hand to other operations.
-  if (cacheKey !== undefined && budget.nodes > 0) session.cache.set(cacheKey, out);
+  const whole = !wasCut(budget);
+  if (cutBefore) budget.cut = true;
+  if (cacheKey !== undefined && whole) session.cache.set(cacheKey, out);
   return out;
 }
 
@@ -122,13 +168,21 @@ function bareRef(schema: Json): string | undefined {
     : undefined;
 }
 
-function spend(budget: { nodes: number }): boolean {
-  if (budget.nodes <= 0) return false;
+// Read through a call: the nested walks set the flag, which TypeScript's narrowing can't see.
+function wasCut(budget: Budget): boolean {
+  return budget.cut;
+}
+
+function spend(budget: Budget): boolean {
+  if (budget.nodes <= 0) {
+    budget.cut = true;
+    return false;
+  }
   budget.nodes -= 1;
   return true;
 }
 
-function mergePart(m: Merged, part: JsonObject, budget: { nodes: number }): void {
+function mergePart(m: Merged, part: JsonObject, budget: Budget): void {
   for (const key of ['type', 'enum', 'const', 'format', ...COUNTS, ...NUMBERS]) {
     const value = part[key];
     if (m.scalars.has(key) || value === undefined) continue;
