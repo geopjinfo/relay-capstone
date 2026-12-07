@@ -2523,6 +2523,15 @@ Depends on REQ-207, REQ-268 and REQ-460. Decisions D-1277 (part one: signing and
 - With `RELAY_CONNECTIONS` on, publish accepts four more `http_request` params; with it off (and always under graded) they stay `unknown_param`, as in v1. `query` maps up to 50 names to strings, numbers, booleans or templates for one; the worker appends them to the URL after any query it has, encoded. `response` maps 1 to 50 field names (`^[a-z][a-z0-9_]{0,63}$`) to RFC 6901 JSON Pointers into the response body, and the step's output gains `fields` with each value, or null where the pointer finds nothing. `timeout_ms` (100 to 120000) and `max_response_bytes` (1 to 10 MiB) can only shorten the worker's `HTTP_TIMEOUT_MS` and lower its `UPSTREAM_MAX_RESPONSE_BYTES`. Bad values are `invalid_param_type`.
 - A run whose snapshot uses any of them needs the engine feature `http_request_params`, which every worker from this change declares; with `RELAY_CONNECTIONS` on the api refuses to start while a live worker lacks it.
 - With connections off nothing changes, and the graded `http_request` is unchanged.
+
+### REQ-572 HTTP status handling (v2 Should, G10, size S)
+
+Depends on REQ-465. Decision D-1490.
+
+- With `RELAY_CONNECTIONS` on, publish accepts `success_statuses` on `http_request`: a comma-separated string of 1 to 50 tokens, each a status from 200 to 599 or a class `2xx` to `5xx` (lower-case `xx`), such as `"2xx,404,409"`. Spaces around a token are ignored. Anything else, an array included, is `invalid_param_type`. With it off (and always under graded) it stays `unknown_param`, as in v1.
+- The list replaces the 2xx rule: a listed status answers the step with `{status, body}` (plus `fields` when `response` is set), so a condition can branch on `nodes.<id>.output.status`. A status not listed, a 2xx included, fails the step as in v1, with its REQ-054 class. A listed answer still fails `response_too_large` over the cap and `upstream_invalid_response` on JSON that doesn't parse.
+- Redirects are still not followed: a listed `3xx` answers the step without the request going anywhere else.
+- A snapshot whose list publish never checked keeps the 2xx rule. A run whose snapshot sets it needs the engine feature `http_request_params`, like REQ-465's params.
 ### REQ-461 Slack interactive approvals (v2 Must, G10, size M, GR)
 
 Depends on REQ-214, REQ-238, REQ-440 and REQ-460. Decisions D-1330 to D-1332 and D-1354. Production profile only, behind `RELAY_SLACK_APPROVALS` (off by default, refused under graded), which needs `RELAY_SLACK_SIGNING_SECRET`, an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`) and `RELAY_WEBHOOKS`.
