@@ -7,10 +7,7 @@ import { AuditEventList, SESSION_COOKIE } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../apps/api/test/support/api-harness.js';
 import { adminSession, memberSession } from './support/console-session.js';
 
-// The admin area in a real browser against a real api (REQ-447, part one): the setup wizard,
-// each writable section changed by an admin with its audit row, the same sections refused for
-// an editor, the graded profile's read-only area, and axe in both themes. Config export and
-// import (REQ-445) isn't built, so its round-trip waits for it (D-1422).
+// Config export and import (REQ-445) isn't built, so its round-trip waits for part two (D-1422).
 const CONSOLE_DIR = fileURLToPath(new URL('../../apps/console/dist/', import.meta.url));
 const consoleRequire = createRequire(new URL('../../apps/console/package.json', import.meta.url));
 const axeSource = readFileSync(consoleRequire.resolve('axe-core/axe.min.js'), 'utf8');
@@ -42,9 +39,14 @@ interface Served {
 
 async function serve(env: Record<string, string>, seed = true): Promise<Served> {
   const harness = await startApi({ consoleDir: CONSOLE_DIR, env });
-  if (seed) await harness.seed();
-  const bound = await harness.app.listen({ host: '127.0.0.1', port: 0 });
-  return { harness, origin: `http://localhost:${new URL(bound).port}` };
+  try {
+    if (seed) await harness.seed();
+    const bound = await harness.app.listen({ host: '127.0.0.1', port: 0 });
+    return { harness, origin: `http://localhost:${new URL(bound).port}` };
+  } catch (cause) {
+    await harness.close();
+    throw cause;
+  }
 }
 
 let browser: Browser | undefined;
@@ -93,6 +95,8 @@ async function open(
         httpOnly: true,
       },
     ]);
+  // No view transition left running when a check reads the page.
+  await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
   await page.goto(`${served.origin}/console/#${hash}`);
   return page;
 }
@@ -149,9 +153,14 @@ describe('admin area in a real browser (REQ-447)', () => {
           cookies: { [SESSION_COOKIE]: token },
         });
         expect(setup.statusCode, setup.body).toBe(200);
-        expect(setup.json()).toMatchObject({ name: 'Operations', progress: { step: 'complete' } });
-        // A reload lands on the console, not back in the wizard.
+        const builderId = /#\/workflows\/([^/]+)\/builder$/.exec(page.url())?.[1];
+        expect(setup.json()).toMatchObject({
+          name: 'Operations',
+          progress: { step: 'complete', workflow_id: builderId },
+        });
+        // A fresh load reads setup from the api again and opens the console, not the wizard.
         await page.goto(`${wizard.origin}/console/#/settings/admin`);
+        await page.reload();
         await heading(page, 'Admin');
         expect(await page.getByRole('heading', { name: 'Set up your workspace' }).count()).toBe(0);
       } finally {
@@ -172,7 +181,11 @@ describe('admin area in a real browser (REQ-447)', () => {
       await page.getByText('45 days').first().waitFor();
       const retention = await auditRows('retention_changed');
       expect(retention).toHaveLength(1);
-      expect(retention[0]).toMatchObject({ target_type: 'workspace', outcome: 'success' });
+      expect(retention[0]).toMatchObject({
+        target_type: 'workspace',
+        outcome: 'success',
+        summary: { run_retention_days: { after: 45 } },
+      });
 
       for (const [path, title, setting, value] of [
         ['/limits', 'Runtime limits', 'Requests per API key', '450'],
@@ -192,6 +205,13 @@ describe('admin area in a real browser (REQ-447)', () => {
       }
       const settings = await auditRows('setting_changed');
       expect(settings.map((e) => e.target_id).sort()).toEqual(['api_key', 'session_idle_minutes']);
+      const after: Record<string, unknown> = Object.fromEntries(
+        settings.map((e): [string, unknown] => [e.target_id ?? '', e.summary]),
+      );
+      expect(after).toMatchObject({
+        api_key: { value: { after: 450 } },
+        session_idle_minutes: { value: { after: 45 } },
+      });
       for (const row of settings)
         expect(row).toMatchObject({ target_type: 'setting', outcome: 'success' });
     } finally {
@@ -223,28 +243,35 @@ describe('admin area in a real browser (REQ-447)', () => {
         await page.getByText(refusal).waitFor();
         expect(await page.locator('main form').count()).toBe(0);
       }
-      const before = (await auditRows('setting_changed')).length;
+      const before = {
+        settings: (await auditRows('setting_changed')).length,
+        retention: (await auditRows('retention_changed')).length,
+      };
       for (const [url, payload] of [
         ['/settings/runtime/api_key', { version: 1, value: 300 }],
+        ['/settings/runtime/session_idle_minutes', { version: 1, value: 20 }],
         ['/settings/retention', { run_retention_days: 7 }],
       ] as const) {
+        // With the CSRF header, so the 403 is the role check's, not the missing header's.
         const res = await prod().harness.app.inject({
           method: 'PUT',
           url,
+          headers: { 'x-relay-csrf': '1' },
           cookies: { [SESSION_COOKIE]: editorToken },
           payload,
         });
         expect(res.statusCode, res.body).toBe(403);
+        expect(res.body).not.toMatch(/x-relay-csrf/);
       }
-      expect(await auditRows('setting_changed')).toHaveLength(before);
+      expect(await auditRows('setting_changed')).toHaveLength(before.settings);
+      expect(await auditRows('retention_changed')).toHaveLength(before.retention);
     } finally {
       await page.close();
     }
   }, 90_000);
 
   it('REQ-447: the graded profile keeps the admin area read-only', async () => {
-    // Graded has no sign-in, so its only console is the token tab: settings stay out of reach
-    // and the settings routes aren't served (REQ-443).
+    // Graded refuses sign-in, so the token tab is its only console (REQ-443).
     const graded = await serve({});
     try {
       const flags = await graded.harness.app.inject({
@@ -259,7 +286,9 @@ describe('admin area in a real browser (REQ-447)', () => {
         await page.getByRole('button', { name: 'Continue' }).click();
         await page.getByLabel('API token').waitFor({ state: 'detached' });
         for (const [path] of SECTIONS) {
+          // A reload per section, so each check reads that route's own render.
           await page.goto(`${graded.origin}/console/#/settings/admin${path}`);
+          await page.reload();
           await page.getByText('Settings need a signed-in session.').waitFor();
           expect(await page.locator('main form, main input, main select').count()).toBe(0);
         }
@@ -297,6 +326,9 @@ describe('admin area in a real browser (REQ-447)', () => {
           await page.evaluate(() => document.fonts.ready);
           found[title] = await axeViolations(page);
         }
+        expect(
+          await page.locator('html').evaluate((html) => getComputedStyle(html).colorScheme),
+        ).toBe(theme);
         expect(found).toEqual(Object.fromEntries(SECTIONS.map(([, title]) => [title, []])));
       } finally {
         await page.close();
