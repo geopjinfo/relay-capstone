@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createRouteRepository,
   MAX_ROUTES_PER_WORKSPACE,
+  MAX_VERSIONS_PER_ROUTE,
 } from '../../src/repositories/route-repository.js';
 import { createPrismDb } from '../support/prism-db.js';
 
@@ -86,6 +87,20 @@ describe('workspace routes in Postgres (REQ-415)', () => {
       // An existing route still takes new versions at the limit.
       expect(await repo.add('ws_a', 'r1', [step('fast')], 1)).toMatchObject({ kind: 'ok' });
       expect(await repo.list('ws_a')).toHaveLength(MAX_ROUTES_PER_WORKSPACE);
+      // A retired name still holds its place.
+      await repo.add('ws_a', 'r2', [], 1);
+      expect(await repo.add('ws_a', 'one-more', [step()], undefined)).toEqual({
+        kind: 'route_limit',
+      });
+
+      await db.pool.query(
+        `INSERT INTO prism.workspace_routes (workspace_id, alias, version, chain, retired)
+         VALUES ('ws_b', 'long', $1, $2::jsonb, false)`,
+        [MAX_VERSIONS_PER_ROUTE, JSON.stringify([step()])],
+      );
+      expect(await repo.add('ws_b', 'long', [step('fast')], undefined)).toEqual({
+        kind: 'version_limit',
+      });
     } finally {
       await db.drop();
     }

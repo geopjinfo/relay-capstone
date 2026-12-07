@@ -4,7 +4,12 @@ import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../src/app.js';
 import { diffRoute } from '../../src/domain/route-diff.js';
-import type { AddOutcome, RouteRepository } from '../../src/repositories/route-repository.js';
+import {
+  type AddOutcome,
+  MAX_ROUTES_PER_WORKSPACE,
+  MAX_VERSIONS_PER_ROUTE,
+  type RouteRepository,
+} from '../../src/repositories/route-repository.js';
 import { createWorkspaceRoutes } from '../../src/services/workspace-routes.js';
 
 const workspace = 'ws_routes';
@@ -71,6 +76,9 @@ function memoryRepo(): RouteRepository & { rows: clients.RouteVersion[] } {
         return Promise.resolve({ kind: 'conflict', latest: current });
       if (steps.length === 0 && (previous === null || previous.retired))
         return Promise.resolve({ kind: 'not_found' });
+      if (current >= MAX_VERSIONS_PER_ROUTE) return Promise.resolve({ kind: 'version_limit' });
+      if (previous === null && new Set(rows.map((r) => r.alias)).size >= MAX_ROUTES_PER_WORKSPACE)
+        return Promise.resolve({ kind: 'route_limit' });
       const route = {
         alias,
         version: current + 1,
@@ -263,5 +271,56 @@ describe('workspace routes (REQ-415 part one)', () => {
     } finally {
       await app.close();
     }
+  });
+
+  it('REQ-415: a new route past 100 per workspace or a version past 1000 answers 409', async () => {
+    const { repo, routes } = service();
+    const adminToken = randomUUID();
+    const app = buildApp({
+      logger: pino({ level: 'silent' }),
+      chat: { completions: vi.fn() },
+      routes: { adminToken, service: routes },
+    });
+    const headers = { authorization: `Bearer ${adminToken}` };
+    const url = `/admin/workspaces/${workspace}/routes`;
+    const version = (alias: string, n: number, retired = false): clients.RouteVersion => ({
+      alias,
+      version: n,
+      steps: retired ? [] : [step(connA, 'smart')],
+      retired,
+      createdAt: '2026-12-07T23:00:00.000000Z',
+    });
+    try {
+      repo.rows.push(version('full', MAX_VERSIONS_PER_ROUTE));
+      const tooMany = await app.inject({
+        method: 'POST',
+        url: `${url}/full`,
+        headers,
+        payload: { steps: [step(connB, 'smart')] },
+      });
+      expect(tooMany.statusCode).toBe(409);
+      expect(tooMany.json()).toMatchObject({ error: { code: 'route_version_limit' } });
+
+      // Retired names keep their place toward the limit.
+      for (let i = 1; i < MAX_ROUTES_PER_WORKSPACE; i += 1) {
+        repo.rows.push(version(`r${String(i)}`, 1, i % 2 === 0));
+      }
+      const oneMore = await app.inject({
+        method: 'POST',
+        url: `${url}/one-more`,
+        headers,
+        payload: { steps: [step(connA, 'smart')] },
+      });
+      expect(oneMore.statusCode).toBe(409);
+      expect(oneMore.json()).toMatchObject({ error: { code: 'route_limit' } });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('REQ-415: a connection id is taken in lowercase only, so one step cannot appear twice in two cases', () => {
+    const upper = connA.toUpperCase();
+    expect(clients.RouteStep.safeParse(step(upper, 'smart')).success).toBe(false);
+    expect(clients.RouteStep.safeParse(step(connA, 'smart')).success).toBe(true);
   });
 });

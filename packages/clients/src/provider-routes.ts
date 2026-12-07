@@ -10,7 +10,8 @@ export const ROUTE_MIN_STEP_TIMEOUT_MS = 1_000;
 export const ROUTE_MAX_STEP_TIMEOUT_MS = 120_000;
 
 export const RouteStep = z.strictObject({
-  connectionId: z.uuid(),
+  // Lowercase only, as the gateway issues them, so the once-per-route check and the diff compare like for like.
+  connectionId: z.uuid().regex(/^[^A-Z]*$/),
   model: Model,
   timeoutMs: z.int().min(ROUTE_MIN_STEP_TIMEOUT_MS).max(ROUTE_MAX_STEP_TIMEOUT_MS),
   /** When this step fails, try the next one; off means the call fails here. */

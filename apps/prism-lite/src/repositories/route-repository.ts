@@ -100,11 +100,15 @@ export function createRouteRepository(pool: pg.Pool): RouteRepository {
         } else if (current >= MAX_VERSIONS_PER_ROUTE) {
           outcome = { kind: 'version_limit' };
         } else {
-          const count = await client.query<{ n: string }>(
-            `SELECT count(DISTINCT alias) AS n FROM prism.workspace_routes WHERE workspace_id = $1`,
-            [workspaceId],
-          );
-          if (previous === null && Number(count.rows[0]?.n ?? 0) >= MAX_ROUTES_PER_WORKSPACE) {
+          // Retired names still count: their history stays readable and a name can come back.
+          const count =
+            previous === null
+              ? await client.query<{ n: string }>(
+                  `SELECT count(DISTINCT alias) AS n FROM prism.workspace_routes WHERE workspace_id = $1`,
+                  [workspaceId],
+                )
+              : undefined;
+          if (count !== undefined && Number(count.rows[0]?.n ?? 0) >= MAX_ROUTES_PER_WORKSPACE) {
             outcome = { kind: 'route_limit' };
           } else {
             const inserted = await client.query(
