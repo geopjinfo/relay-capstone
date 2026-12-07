@@ -620,6 +620,7 @@ function connectionRoutesFor(
   w: Wiring,
   cipher: SecretCipher,
   hooks: ReturnType<typeof apiHooks>,
+  mcp: boolean,
 ): RouteRegistrar {
   const uow = createUnitOfWork(
     w.db,
@@ -638,6 +639,7 @@ function connectionRoutesFor(
     probe: w.connectionProbe ?? createConnectionProbe(createSsrfGuardedAgent({ allow: [] })),
     tokenProbe:
       w.connectionTokenProbe ?? createConnectionTokenProbe(createSsrfGuardedAgent({ allow: [] })),
+    mcp,
   });
   const consent = createConnectionConsentService({
     uow,
@@ -941,7 +943,7 @@ export function wireApi(w: Wiring): WiredApi {
   }
   const connectionsRoutes =
     flagOn(flags.flags, 'RELAY_CONNECTIONS') && w.secretCipher !== undefined
-      ? [connectionRoutesFor(w, w.secretCipher, hooks)]
+      ? [connectionRoutesFor(w, w.secretCipher, hooks, flagOn(flags.flags, 'RELAY_MCP_CLIENT'))]
       : [];
   // Integrations imported from OpenAPI specs (REQ-493 part two).
   const integrationsRoutes = flagOn(flags.flags, 'RELAY_OPENAPI_IMPORT')

@@ -396,6 +396,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_MCP_CLIENT',
+    description:
+      "MCP client: mcp connections name an MCP server's Streamable HTTP endpoint and the tools workflows may call there, with only the admin's read-only list skipping a per-call approval; needs RELAY_CONNECTIONS (REQ-470)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -443,6 +452,7 @@ export const FLAG_NAMES = [
   'RELAY_AI_BUDGETS',
   'RELAY_TEMPLATES',
   'RELAY_AGENT_NODE',
+  'RELAY_MCP_CLIENT',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

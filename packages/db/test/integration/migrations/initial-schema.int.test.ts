@@ -112,6 +112,7 @@ describe('initial migration', () => {
       '0071_integration_source_url',
       '0072_teams_conversations',
       '0073_webhook_teams_bot_kind',
+      '0073_mcp_connections',
     ]);
   });
 

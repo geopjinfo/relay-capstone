@@ -2568,6 +2568,16 @@ Depends on REQ-432 and REQ-460 part one. Decision D-1276.
 - The Developer view shows the flag names each card needs and the ones still off. The Simple view keeps them behind Technical details (REQ-359).
 - Showing which templates need a connection waits on the template manifest (REQ-340).
 
+### REQ-470 MCP client, part one: mcp connections (v2 Must, G10, size S)
+
+Depends on REQ-460. Promoted to Must by REQ-487. Decision D-1462. Part two adds the MCP client and MCP tools on the agent step (REQ-286): each call its own step_seq, an approval for every call to a tool the admin hasn't marked read-only, and unknown or newly unlisted tools failing closed. Part three carries the proofs and docs.
+
+- Behind the production-only `RELAY_MCP_CLIENT` (refused under graded and without `RELAY_CONNECTIONS`), a connection of type `mcp` names an MCP server's Streamable HTTP endpoint (`url`: https, or http on localhost; no credentials or fragment), the tools a workflow may call there (`tools`: 1 to 50 distinct names in MCP's tool name alphabet, comma-separated) and the admin's read-only subset (`read_only_tools`, optional, every name also in `tools`). The token is optional and sealed like every connection credential.
+- With the flag off, a put of type `mcp` is refused naming the flag, and every other type still stores.
+- The allowed origins must include the server url's own origin, or the put is refused and stores nothing.
+- An mcp connection's token is never a header value: an HTTP step that names one is refused, and a connection check of one is refused before anything is sent.
+- The database checks accept the new type on both connection tables (migration 0073).
+
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
 Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decisions D-1460 (part one: recorded vendor answers and the forgery corpus) and D-1461 (part two: the drills on the production profile). Teams (REQ-462) joins the suite when it lands.
