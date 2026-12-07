@@ -258,6 +258,49 @@ describe('MCP client (REQ-470)', () => {
     expect(err).toMatchObject({ code: 'upstream_timeout', class: 'transient' });
   });
 
+  it('REQ-470: a version probe the server refused with 400 does not decide a later timeout or 503', async () => {
+    answer = (rpc, res) => {
+      if (rpc.method === 'server/discover') {
+        res.writeHead(400, { 'content-type': 'text/plain' }).end('unknown method');
+        return true;
+      }
+      return rpc.method === 'initialize';
+    };
+    const slow = await upstream(listMcpTools({ url }, opts({ timeoutMs: 500 })));
+    expect(seen.map((s) => s.method)).toEqual(
+      expect.arrayContaining(['server/discover', 'initialize']),
+    );
+    expect(slow).toMatchObject({ code: 'upstream_timeout', class: 'transient' });
+    answer = (rpc, res) => {
+      if (rpc.method === 'server/discover') {
+        res.writeHead(400).end();
+        return true;
+      }
+      if (rpc.method !== 'initialize') return false;
+      res.writeHead(503).end();
+      return true;
+    };
+    expect(await upstream(listMcpTools({ url }, opts()))).toMatchObject({
+      code: 'upstream_http',
+      class: 'transient',
+      status: 503,
+    });
+  });
+
+  it('REQ-470: a connection dropped part way through an answer is transient', async () => {
+    answer = (rpc, res) => {
+      if (rpc.method !== 'tools/list') return false;
+      res.writeHead(200, { 'content-type': 'application/json', 'content-length': '5000' });
+      res.write('{"jsonrpc":"2.0","id":');
+      setTimeout(() => res.socket?.destroy(), 20);
+      return true;
+    };
+    expect(await upstream(listMcpTools({ url }, opts()))).toMatchObject({
+      code: 'upstream_network',
+      class: 'transient',
+    });
+  });
+
   it('REQ-470: HTTP 429 and a dropped connection are transient', async () => {
     answer = (rpc, res) => {
       if (rpc.method !== 'tools/list') return false;

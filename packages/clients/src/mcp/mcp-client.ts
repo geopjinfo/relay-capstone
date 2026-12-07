@@ -108,7 +108,27 @@ function cappedResponse(
   let total = 0;
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
-      const next = await chunks.next();
+      let next: IteratorResult<unknown>;
+      try {
+        next = await chunks.next();
+      } catch (err) {
+        // Dropped mid-answer: the same server may answer whole next time. Our own abort (the
+        // deadline, a lost lease) is told apart by mcpError from the signals instead.
+        if (!(err instanceof Error && err.name === 'AbortError'))
+          note(
+            seen,
+            new UpstreamError(
+              'upstream_network',
+              'transient',
+              'MCP server connection dropped mid-answer',
+              {
+                cause: err,
+              },
+            ),
+          );
+        controller.error(err);
+        return;
+      }
       if (next.done === true) {
         controller.close();
         return;
@@ -157,6 +177,9 @@ async function withClient<T>(
     const method = init?.method ?? 'GET';
     // Only a POST carries a request; the optional GET stream may be refused (405) at no cost.
     const tracked = method === 'POST';
+    // Each request starts clean, so a probe the server refused can't speak for a later failure;
+    // a notification doesn't, since a cancel notice follows the very failure it would hide.
+    if (tracked && body != null && isRequestBody(body)) seen.failure = null;
     let res: Awaited<ReturnType<typeof undiciFetch>>;
     try {
       res = await undiciFetch(url, {
@@ -180,13 +203,7 @@ async function withClient<T>(
       if (tracked) note(seen, failed);
       throw failed;
     }
-    // A later answered request clears an earlier refusal (a probe the server didn't know, say);
-    // a notification's 202 doesn't, since a cancel notice follows the very failure it would hide.
-    if (tracked) {
-      if (status >= 200 && status < 300) {
-        if (body != null && isRequestBody(body)) seen.failure = null;
-      } else note(seen, httpFailure(status));
-    }
+    if (tracked && (status < 200 || status >= 300)) note(seen, httpFailure(status));
     return cappedResponse(res, opts.maxResponseBytes, tracked ? seen : { failure: null });
   };
   const transport = new StreamableHTTPClientTransport(new URL(server.url), {
