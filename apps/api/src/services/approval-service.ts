@@ -87,6 +87,11 @@ export interface DecisionInput {
    * session is, and the decision is recorded as made from that chat.
    */
   readonly via?: 'slack' | 'teams';
+  /**
+   * The person confirmed a link from an approval email (REQ-464). They decided in a signed-in
+   * session, so the row says `session`; the audit row says where they came from.
+   */
+  readonly link?: 'email';
 }
 
 /**
@@ -346,6 +351,7 @@ export function createApprovalService(deps: {
                   ...(decider.via === 'slack' || decider.via === 'teams'
                     ? { decided_via: decider.via }
                     : {}),
+                  ...(request.link === undefined ? {} : { link: request.link }),
                 },
               });
               log.info(
@@ -410,6 +416,7 @@ export function createApprovalService(deps: {
           ...(decider.via === 'slack' || decider.via === 'teams'
             ? { decided_via: decider.via }
             : {}),
+          ...(request.link === undefined ? {} : { link: request.link }),
           after: { run_status: run.status },
         },
       });

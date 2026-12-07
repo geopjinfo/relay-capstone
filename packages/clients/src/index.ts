@@ -63,6 +63,14 @@ export {
 } from './http/ssrf-guard.js';
 export { sign, signedHeaders, signingKey } from './webhooks/standard-webhooks.js';
 export {
+  APPROVAL_LINK_MAX_CHARS,
+  APPROVAL_LINK_MAX_SECONDS,
+  signApprovalLink,
+  verifyApprovalLink,
+  type ApprovalLinkCheck,
+  type ApprovalLinkClaims,
+} from './approval-link.js';
+export {
   createLocalKeyWrapper,
   dataKeyAad,
   KeyUnavailableError,

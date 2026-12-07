@@ -84,6 +84,7 @@ async function platformRoutesFor(
       ? {}
       : { aiGateway: gateway ?? createGatewayAdmin(config.aiGateway) }),
     ...(config.slack === null ? {} : { slack: config.slack }),
+    ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
     ...(config.teams === null
       ? {}
       : {
@@ -366,6 +367,8 @@ describe('route scopes', () => {
       RELAY_EXT_CATALOG: 'true',
       RELAY_SLACK_APPROVALS: 'true',
       RELAY_SLACK_SIGNING_SECRET: 's'.repeat(32),
+      RELAY_EMAIL_APPROVALS: 'true',
+      RELAY_APPROVAL_LINK_SECRET: 'l'.repeat(32),
       RELAY_TEAMS_APPROVALS: 'true',
       RELAY_TEAMS_APP_ID: '11111111-2222-4333-8444-555555555555',
       RELAY_TEAMS_APP_PASSWORD: 'p'.repeat(32),
@@ -765,6 +768,8 @@ describe('route scopes', () => {
       'GET /approvals/decisions': 'approvals:read',
       'GET /approvals/decisions/export': 'approvals:read',
       'GET /approvals/:approvalId': 'approvals:read',
+      'POST /approvals/email-links/preview': 'approvals:read',
+      'POST /approvals/email-links/confirm': 'approvals:read',
       'POST /approvals/:approvalId/approve': 'approvals:decide',
       'POST /approvals/:approvalId/reject': 'approvals:decide',
       'GET /approvals/:approvalId/votes': 'approvals:read',

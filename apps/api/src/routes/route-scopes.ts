@@ -151,6 +151,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /approvals/decisions': on('approvals:read'),
   'GET /approvals/decisions/export': on('approvals:read'),
   'GET /approvals/:approvalId': on('approvals:read', 'approval'),
+  // Session only; the service checks approvals:decide on the link's own workflow (REQ-464).
+  'POST /approvals/email-links/preview': on('approvals:read'),
+  'POST /approvals/email-links/confirm': on('approvals:read'),
   'POST /approvals/:approvalId/approve': on('approvals:decide', 'approval'),
   'POST /approvals/:approvalId/reject': on('approvals:decide', 'approval'),
   'GET /approvals/:approvalId/votes': on('approvals:read', 'approval'),

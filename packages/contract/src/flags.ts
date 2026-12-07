@@ -343,6 +343,17 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_EMAIL_APPROVALS',
+    description:
+      'Email approvals: the api confirms signed Approve and Reject links for the signed-in person they were sent to (workers sending them comes in a later part); needs RELAY_APPROVAL_LINK_SECRET and sign-in (REQ-464)',
+    graded: 'forced_off',
+    // Off by default: it needs a link secret shared by the api and workers.
+    defaults: { graded: false, production: false },
+    // The worker signs links in part two; until then only the api reads it.
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_TEAMS_APPROVALS',
     description:
       'Teams approvals: a registered Teams bot posts pending approvals and takes Approve and Reject from linked people; needs sign-in and RELAY_WEBHOOKS (REQ-462)',
@@ -455,6 +466,7 @@ export const FLAG_NAMES = [
   'RELAY_CONNECTIONS',
   'RELAY_APPROVAL_POLICIES',
   'RELAY_SLACK_APPROVALS',
+  'RELAY_EMAIL_APPROVALS',
   'RELAY_TEAMS_APPROVALS',
   'RELAY_OPENAPI_IMPORT',
   'RELAY_COST_LEDGER',

@@ -2721,6 +2721,17 @@ Depends on REQ-207, REQ-268 and REQ-460. Decisions D-1277 (part one: signing and
 - A run whose snapshot uses any of them needs the engine feature `http_request_params`, which every worker from this change declares; with `RELAY_CONNECTIONS` on the api refuses to start while a live worker lacks it.
 - With connections off nothing changes, and the graded `http_request` is unchanged.
 
+### REQ-464 Approval by email link, part one: confirm API (v2 Should, G10, size S, GR)
+
+Depends on REQ-463 and REQ-214. Decision D-1496. Production only, with `RELAY_EMAIL_APPROVALS` on (off by default, refused under graded), which needs `RELAY_APPROVAL_LINK_SECRET` (32 characters or more) and local or OIDC sign-in.
+
+- A link token is `base64url(claims).base64url(HMAC-SHA256)` over run id, gate node id, gate `step_seq`, decision (`approve` or `reject`), the lowercased address it was sent to and an expiry, at most 7 days ahead. A wrong signature, a malformed token or a past expiry is a 422 `approval_link_invalid`.
+- `POST /approvals/email-links/preview {token}` answers the decision, run, node, step, workflow, expiry and the gate's approval id and status, and decides nothing. `POST /approvals/email-links/confirm {token, comment?, form?}` decides. Both are POSTs, so opening a link, or a mail scanner fetching it, never decides; both need a signed-in session (an API key or the demo token is a 403).
+- Only the person whose account email is the link's address may use it (403 otherwise), so a forwarded email decides nothing.
+- The link binds `(run_id, node_id, step_seq)`: an approval at another step or node is a 404, so a link from an earlier loop pass can't decide a later gate.
+- Confirm goes through the same approval service as the console's Approve and Reject: the person needs `approvals:decide` on the run's workflow (403), and policies, self-approval and forms apply (confirm takes `form` answers like the decision API). The row records `decided_via: session` with their user id and role; the audit row adds `link: email`. A link works once: a decided gate answers 409 `approval_already_decided`.
+- Part two sends the links: workers sign them into the email channel's message for `run.waiting_approval`. The console's confirm page (`#/approvals/confirm`) is the console part.
+
 ### REQ-572 HTTP status handling (v2 Should, G10, size S)
 
 Depends on REQ-465. Decision D-1490.
