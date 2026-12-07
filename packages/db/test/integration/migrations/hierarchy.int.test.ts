@@ -63,6 +63,12 @@ it('REQ-448: the upgrade backfills every workspace, retains assignments and vali
       '0071_integration_source_url',
       '0072_teams_conversations',
       '0073_webhook_teams_bot_kind',
+      '0074_approval_decisions_index',
+      '0075_integration_auth',
+      '0076_retry_policies',
+      '0077_teams_account_links',
+      '0078_validate_teams_account_links',
+      '0079_mcp_connections',
     ]);
     expect(await migrate({ databaseUrl: old.url })).toEqual([]);
     expect((await old.pool.query(constraint)).rows).toEqual([{ convalidated: true }]);

@@ -41,6 +41,9 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `agent_step` is needed by a run whose snapshot holds an `agent` node and guards
  * RELAY_AGENT_NODE (REQ-286). The insert derives them
  * from the pinned versions' types, since the pin map alone doesn't carry them.
+ * `retry_policies` is never required by a run; like `enforced_limits` it guards the api's start
+ * with RELAY_RETRY_POLICIES on, so every live worker reads a run's pinned node retry policy and no
+ * run retries by whichever worker happened to claim it (REQ-584).
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -60,6 +63,7 @@ export const ENGINE_FEATURES = [
   'oauth2_connections',
   'oauth2_consent',
   'agent_step',
+  'retry_policies',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */

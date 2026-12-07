@@ -1,6 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { OpenAiCompatibleProvider } from '@relay/clients';
+import {
+  closeRedis,
+  createRedisEventBus,
+  createRedisRateLimitBuckets,
+  openRedis,
+  type RedisEventBus,
+} from '@relay/adapters-redis';
 import {
   createDb,
   createPool,
@@ -8,15 +16,20 @@ import {
   createUnitOfWork,
   createWorkerPresenceRepository,
   pendingApprovalCount,
+  type RunEvent,
   weakDatabaseCredential,
 } from '@relay/db';
+import type { EventBus } from '@relay/platform';
 import { flagOn } from '@relay/contract';
 import { loadCatalogs } from '@relay/engine';
 import { buildApi } from './app.js';
+import { runEventCodec } from './adapters/run-event-codec.js';
 import { bindCompiler } from './services/compile-binding.js';
 import { apiKeyEnvFor } from './lib/api-key.js';
 import { catalogFilesFor } from './lib/catalog-files.js';
+import { loadTemplates } from './lib/template-store.js';
 import { CONSOLE_DIST } from './console.js';
+import { compilerProviderFor, recordedLabelOf } from './compiler-provider.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
 import { createGatewayAdmin } from './lib/gateway-admin-client.js';
 import { createOidcProvider } from './lib/oidc-client.js';
@@ -36,9 +49,7 @@ import { changeFeedRepositories, wireApi, wireLimitsSweeper, wireRetentionJob } 
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
-
-// A model reply holds one workflow; 1 MiB is far above any real one and bounds a runaway.
-const COMPILER_MAX_RESPONSE_BYTES = 1_048_576;
+const TEMPLATES_URL = new URL('../../../templates/', import.meta.url);
 
 // Composition root (CODING_STANDARDS §10): config -> data sources -> services -> routes.
 function configOrExit(): ApiConfig {
@@ -54,6 +65,7 @@ function configOrExit(): ApiConfig {
 
 const config = configOrExit();
 const logger = createLogger(config.log);
+
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
 // The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
 const packCatalog: unknown = JSON.parse(readFileSync(CATALOG_URL, 'utf8'));
@@ -62,6 +74,23 @@ const catalogs = loadCatalogs(packCatalog, {
 });
 const catalog = catalogs.pack;
 logger.info({ extension_catalog: catalogs.extension?.nodeTypes ?? null }, 'node catalogs loaded');
+// Built before the pool, so a recordings file that can't be read or written is reported as the
+// config error it is, even with no database (REQ-551).
+const compiler = compilerOrExit();
+function compilerOrExit(): ReturnType<typeof bindCompiler> {
+  try {
+    return bindCompiler(
+      config.compilerAi,
+      catalogs,
+      (ai) => compilerProviderFor(ai, logger),
+      recordedLabelOf,
+    );
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    process.stderr.write(`${err.message}\n`);
+    process.exit(1);
+  }
+}
 // A default database login on a real deploy is one guess away (REQ-276); warn, don't refuse.
 const weakLogin =
   config.profile === 'production' ? weakDatabaseCredential(config.database.connectionString) : null;
@@ -140,6 +169,25 @@ const purgePool =
         },
       });
 const purgeDb = purgePool === null ? null : createDb(purgePool, dbOptions);
+// REQ-587: rate limit buckets and the run feed's fan-out on Redis, with Postgres as the fallback
+// while it doesn't answer. With neither feature on, nothing connects.
+const eventStreamOn = config.profile === 'production' && flagOn(config.flags, 'RELAY_EVENT_STREAM');
+const openRedisFor = (url: string, name: string) =>
+  openRedis({
+    url,
+    name,
+    onError: (err) => {
+      logger.warn({ err, client: name }, 'Redis connection error; Postgres serves meanwhile');
+    },
+  });
+const redis =
+  config.redis === null || (config.rateLimits === null && !eventStreamOn)
+    ? null
+    : openRedisFor(config.redis.url, 'relay-api');
+const redisFeed =
+  config.redis === null || !eventStreamOn ? null : openRedisFor(config.redis.url, 'relay-api-feed');
+// Set when the wiring builds the event stream, which happens only with RELAY_EVENT_STREAM on.
+const fanOut: { bus: RedisEventBus<RunEvent> | null } = { bus: null };
 const wired = wireApi({
   db,
   catalog,
@@ -156,6 +204,28 @@ const wired = wireApi({
   },
   loginThrottle: config.auth.loginThrottle,
   rateLimits: config.rateLimits,
+  ...(redis === null || config.rateLimits === null
+    ? {}
+    : { redisRateLimitBuckets: createRedisRateLimitBuckets(redis) }),
+  ...(redis === null || redisFeed === null
+    ? {}
+    : {
+        fanOutEvents: (postgres: EventBus<RunEvent>) => {
+          fanOut.bus = createRedisEventBus({
+            source: postgres,
+            publisher: redis,
+            subscriber: redisFeed,
+            codec: runEventCodec,
+            instanceId: `${hostname()}:${String(process.pid)}:${randomUUID().slice(0, 8)}`,
+            pollMs: config.changeFeed.pollMs,
+            log: logger,
+            onFallback: () => {
+              metrics.adapterFallback('event_bus');
+            },
+          });
+          return fanOut.bus;
+        },
+      }),
   settingsEnv: config.settingsEnv,
   maxReadyJobs: config.maxReadyJobs,
   priorityOffsetMs: config.priorityOffsetMs,
@@ -165,7 +235,16 @@ const wired = wireApi({
   instance: config.instance,
   ...(config.oidc === null
     ? {}
-    : { oidc: createOidcProvider(config.oidc), oidcRequireMfa: config.oidc.mfa === 'amr' }),
+    : {
+        oidc: createOidcProvider(config.oidc),
+        oidcRequireMfa: config.oidc.mfa === 'amr',
+        oidcPolicy: {
+          ...(config.oidc.hostedDomain === undefined
+            ? {}
+            : { hostedDomain: config.oidc.hostedDomain }),
+          ...(config.oidc.groupRoles === undefined ? {} : { groupRoles: config.oidc.groupRoles }),
+        },
+      }),
   ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
   ...(config.slack === null ? {} : { slack: config.slack }),
   ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
@@ -180,17 +259,12 @@ const wired = wireApi({
         totpSealer: createLocalKekSealer(config.secrets.current, config.secrets.previous),
       }),
   catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
+  // Read once at startup: a broken manifest stops the api instead of serving a bad template.
+  ...(config.profile === 'production' && flagOn(config.flags, 'RELAY_TEMPLATES')
+    ? { templates: loadTemplates(TEMPLATES_URL) }
+    : {}),
   eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
-  ...bindCompiler(
-    config.compilerAi,
-    catalogs,
-    (ai) =>
-      new OpenAiCompatibleProvider({
-        baseUrl: ai.baseUrl,
-        apiKey: ai.apiKey,
-        maxResponseBytes: COMPILER_MAX_RESPONSE_BYTES,
-      }),
-  ),
+  ...compiler,
 });
 const app = buildApi(config, {
   ...wired,
@@ -283,6 +357,12 @@ const shutdown = createShutdown({
       await retentionJob?.stop();
       await purgePool?.end();
     },
+    // After the server, so no stream reads it; it hands its lease back before the clients go.
+    async () => {
+      await fanOut.bus?.stop();
+      if (redis !== null) closeRedis(redis);
+      if (redisFeed !== null) closeRedis(redisFeed);
+    },
     () => db.destroy(),
     () => metricsServer.close(),
     // Bounded and never rejects: a collector that is down costs a warning, not exit 1.
@@ -301,6 +381,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 
 await app.listen({ host: config.http.host, port: config.http.port });
 changeFeed.start();
+fanOut.bus?.start();
 // Schedules (REQ-233): every replica polls, with no leader; SKIP LOCKED keeps them apart.
 if (wired.scheduler !== undefined) {
   // Rows for workflows published before 0023 or while the flag was off; stale rows go.

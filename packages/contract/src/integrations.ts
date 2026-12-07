@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { JsonObject, Timestamp } from './common.js';
+import { JsonObject, QueryInt, Timestamp } from './common.js';
 import { SECRET_NAME_PATTERN } from './secrets.js';
 
 // Integrations imported from OpenAPI specs (REQ-493 part two). Production profile only, behind
@@ -16,6 +16,10 @@ export const IntegrationParams = z.strictObject({ name: IntegrationName });
 export const IntegrationOperationParams = z.strictObject({
   name: IntegrationName,
   operation_id: z.string().regex(/^[A-Za-z0-9_]{1,120}$/, 'must be an imported operation id'),
+});
+/** `?version=` reads a pinned version, as a step that names one does (REQ-494). */
+export const IntegrationOperationQuery = z.strictObject({
+  version: QueryInt.pipe(z.int().min(1)).optional(),
 });
 
 /** The longest spec URL a put takes, both as sent and as stored once normalised. */
@@ -79,7 +83,56 @@ export const IntegrationOperationSummary = z.strictObject({
   description: z.string().optional(),
   method: z.enum(INTEGRATION_METHODS),
   path: z.string(),
+  /** The spec's tags for the operation, for search (REQ-494). */
+  tags: z.array(z.string()),
 });
+
+/** The connection types an imported security scheme can be carried by (REQ-494, D-1511). */
+export const INTEGRATION_AUTH_CONNECTION_TYPES = [
+  'bearer',
+  'basic',
+  'api_key',
+  'oauth2_client_credentials',
+  'oauth2_authorization_code',
+] as const;
+const AuthConnectionType = z.enum(INTEGRATION_AUTH_CONNECTION_TYPES);
+
+/**
+ * A spec's security scheme as a connection could carry it. Spec text: a URL here is only ever a
+ * suggestion shown to an admin, and a connection's own allowed origins decide where it is sent.
+ */
+export const IntegrationAuthScheme = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('bearer'), connection_types: z.tuple([z.literal('bearer')]) }),
+  z.strictObject({ kind: z.literal('basic'), connection_types: z.tuple([z.literal('basic')]) }),
+  z.strictObject({
+    kind: z.literal('api_key'),
+    connection_types: z.tuple([z.literal('api_key')]),
+    header: z.string(),
+  }),
+  z.strictObject({
+    kind: z.literal('oauth2'),
+    connection_types: z.array(AuthConnectionType),
+    client_credentials: z.strictObject({ token_url: z.string().optional() }).optional(),
+    authorization_code: z
+      .strictObject({ token_url: z.string().optional(), authorization_url: z.string().optional() })
+      .optional(),
+    scopes: z.array(z.string()),
+  }),
+  z.strictObject({
+    kind: z.literal('unsupported'),
+    connection_types: z.tuple([]),
+    reason: z.string(),
+  }),
+]);
+export type IntegrationAuthScheme = z.infer<typeof IntegrationAuthScheme>;
+
+/**
+ * Security schemes in spec order; null for a version imported before they were kept (auth
+ * unknown). A list rather than a map, so a scheme named like `__proto__` survives every parser.
+ */
+const AuthSchemes = z
+  .array(z.strictObject({ name: z.string(), scheme: IntegrationAuthScheme }))
+  .nullable();
 
 export const SkippedOperation = z.strictObject({
   operation: z.string(),
@@ -110,6 +163,7 @@ export const Integration = IntegrationSummary.extend({
   openapi: z.string(),
   source_url: z.string().nullable(),
   servers: z.array(z.string()),
+  auth_schemes: AuthSchemes,
   operations: z.array(IntegrationOperationSummary),
   skipped: z.array(SkippedOperation),
   warnings: z.array(z.string()),
@@ -130,6 +184,14 @@ const Schema = z.union([JsonObject, z.boolean()]);
 export const IntegrationOperation = IntegrationOperationSummary.extend({
   integration: IntegrationName,
   version: z.number().int().min(1),
+  servers: z.array(z.string()),
+  /**
+   * Alternatives by scheme name (`[]` needs no auth), or null when the operation needs auth no
+   * supported scheme can carry. Left out for a version imported before auth was kept.
+   */
+  security: z.array(z.array(z.string())).nullable().optional(),
+  /** The schemes `security` names, the same entries as the integration's `auth_schemes`. */
+  auth_schemes: AuthSchemes,
   params_schema: JsonObject,
   output_schema: Schema,
   params_check: JsonObject,

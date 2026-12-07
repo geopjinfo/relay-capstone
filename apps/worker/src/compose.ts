@@ -1,7 +1,6 @@
 // The worker's object graph (CODING_STANDARDS 1.3), shared by main.ts and the test-only drill
 // entrypoints, so a drill runs the product worker and differs only in what it wraps.
-import { chmodSync, closeSync, openSync, readFileSync, truncateSync } from 'node:fs';
-import { appendFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
@@ -11,8 +10,8 @@ import {
   refreshAccessToken,
   HttpSideEffectClient,
   OpenAiCompatibleProvider,
-  parseRecordings,
-  RecordedAiProvider,
+  loadRecordedProvider,
+  openRecordingFile,
   recordingAiProvider,
   RecordingsError,
   signedHeaders,
@@ -117,7 +116,7 @@ export function aiProviderFor(config: WorkerConfig, logger: Logger): AiProvider 
     if (file === null)
       throw new ConfigError(['AI_RECORDINGS_FILE'], 'AI_RECORDINGS_FILE: is required');
     try {
-      return new RecordedAiProvider(parseRecordings(readFileSync(file, 'utf8')));
+      return loadRecordedProvider(file);
     } catch (err) {
       const why = err instanceof RecordingsError ? err.message : 'cannot be read';
       throw new ConfigError(['AI_RECORDINGS_FILE'], `AI_RECORDINGS_FILE: ${why}`, { cause: err });
@@ -135,28 +134,18 @@ export function aiProviderFor(config: WorkerConfig, logger: Logger): AiProvider 
   });
   const recordTo = ai.recordTo;
   if (recordTo === null) return live;
+  let append: (line: string) => Promise<void>;
   try {
-    // Model output lands here, so only the worker's user may read it, also in a file made earlier.
-    closeSync(openSync(recordTo, 'a', 0o600));
-    chmodSync(recordTo, 0o600);
-    // A line cut short by a crash would join the next answer into one bad line: drop it, as
-    // the loader would.
-    const text = readFileSync(recordTo, 'utf8');
-    if (text !== '' && !text.endsWith('\n'))
-      truncateSync(recordTo, Buffer.byteLength(text.slice(0, text.lastIndexOf('\n') + 1)));
+    append = openRecordingFile(recordTo);
   } catch (err) {
     throw new ConfigError(['AI_RECORD_TO'], 'AI_RECORD_TO: cannot be written', { cause: err });
   }
-  return recordingAiProvider(
-    live,
-    (line) => appendFile(recordTo, line),
-    (err, key) => {
-      logger.error(
-        { err, recording_key: key },
-        'recording an AI answer failed; the answer was still used, record this prompt again',
-      );
-    },
-  );
+  return recordingAiProvider(live, append, (err, key) => {
+    logger.error(
+      { err, recording_key: key },
+      'recording an AI answer failed; the answer was still used, record this prompt again',
+    );
+  });
 }
 
 export interface ComposeOptions {
@@ -253,6 +242,8 @@ export function declaredFeatures(on: {
   readonly secrets: boolean;
   readonly connections?: boolean;
   readonly enforceLimits: boolean;
+  /** RELAY_RETRY_POLICIES: the worker reads each run's pinned node retry policy (REQ-584). */
+  readonly retryPolicies?: boolean;
   readonly recoveryStepCeiling?: number;
   /** The node types this worker's extension catalog lists; each adds its step feature (D-1222, D-1193). */
   readonly extensionNodeTypes?: readonly string[];
@@ -264,6 +255,7 @@ export function declaredFeatures(on: {
       ? (['connection_refs', 'oauth2_connections', 'oauth2_consent'] as const)
       : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
+    ...(on.retryPolicies === true ? (['retry_policies'] as const) : []),
     'priority_credit',
     'failure_routing',
     'ai_input_guard',
@@ -474,6 +466,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ...(connections === null ? {} : { connections }),
     enforceLimits: config.enforceLimits,
     costLedger: config.costLedger,
+    retryPolicies: config.retryPolicies,
     ...(config.aiBudgets
       ? {
           aiBudgets: {
@@ -491,6 +484,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     secrets: secrets !== null,
     connections: connections !== null,
     enforceLimits: config.enforceLimits,
+    retryPolicies: config.retryPolicies,
     extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
   });
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });

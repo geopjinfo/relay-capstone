@@ -170,3 +170,31 @@ export type BootSetting = z.infer<typeof BootSetting>;
 
 export const Setting = z.discriminatedUnion('scope', [WorkspaceSetting, BootSetting]);
 export const SettingsList = z.array(Setting);
+
+// In the order the Limits screen lists them (REQ-442).
+export const LIMIT_KEYS = [
+  'hook_ip',
+  'hook_workflow',
+  'api_key',
+  'rate_window_seconds',
+  'max_ready_jobs',
+  'max_body_bytes',
+] as const;
+export type LimitKey = (typeof LIMIT_KEYS)[number];
+
+export const Limit = z.object({
+  key: z.enum(LIMIT_KEYS),
+  value: z.int(),
+  unit: z.enum(['requests', 'seconds', 'jobs', 'bytes']),
+  source: z.enum(SETTING_SOURCES),
+  // The env variable that sets it; null for one fixed in code.
+  env: z.nullable(z.string()),
+  // The feature flag that turns it on; null when it always applies.
+  flag: z.nullable(z.string()),
+  enforced: z.boolean(),
+  // Whether PUT /settings/runtime/{key} can change it in this workspace.
+  editable: z.boolean(),
+});
+export type Limit = z.infer<typeof Limit>;
+export const LimitsList = z.object({ limits: z.array(Limit) });
+export type LimitsList = z.infer<typeof LimitsList>;
