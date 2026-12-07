@@ -15,7 +15,7 @@ import type { TriggerController } from '../controllers/trigger-controller.js';
 import type { RateLimiter } from '../lib/rate-limiter.js';
 import { hookRateLimit } from './rate-limit-hooks.js';
 import { rawBodyOf } from '../lib/raw-body.js';
-import { basicAuthPassword } from '../lib/inbound-email.js';
+import { inboundSecret } from '../lib/inbound-email.js';
 import { sendResult } from './send-result.js';
 import { auditSourceFor } from './audit-source.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
@@ -262,8 +262,10 @@ export function webhookRoutes(
       async (req, reply) => {
         const res = await controller.inboundEmail(
           req.params.workflowId,
-          joinedHeader(req.headers['x-relay-secret']) ??
-            basicAuthPassword(joinedHeader(req.headers.authorization)),
+          inboundSecret(
+            joinedHeader(req.headers['x-relay-secret']),
+            joinedHeader(req.headers.authorization),
+          ),
           req.body,
           req.log,
         );

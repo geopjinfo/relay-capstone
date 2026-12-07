@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { INBOUND_EMAIL_LIST_MAX, INBOUND_EMAIL_PART_CHARS, PostmarkInbound } from '@relay/contract';
+import {
+  INBOUND_EMAIL_FIELD_CHARS,
+  INBOUND_EMAIL_LIST_MAX,
+  INBOUND_EMAIL_PART_CHARS,
+  PostmarkInbound,
+} from '@relay/contract';
 import {
   basicAuthPassword,
   fromPostmark,
   inboundEmailKey,
+  inboundSecret,
 } from '../../../src/lib/inbound-email.js';
 
 // Shaped like the example on Postmark's inbound webhook page.
@@ -84,10 +90,41 @@ describe('inbound email (REQ-468)', () => {
     expect(email.truncated).toBe(true);
     expect(email.text).toBe('a'.repeat(INBOUND_EMAIL_PART_CHARS - 1));
     expect(email.to).toHaveLength(INBOUND_EMAIL_LIST_MAX);
+    const longFields = fromPostmark(
+      PostmarkInbound.parse({
+        Subject: 's'.repeat(INBOUND_EMAIL_FIELD_CHARS + 1),
+        ReplyTo: 'r'.repeat(5_000),
+        Attachments: [{ Name: 'n'.repeat(5_000) }],
+      }),
+    );
+    expect(longFields.subject).toHaveLength(INBOUND_EMAIL_FIELD_CHARS);
+    expect(longFields.reply_to).toHaveLength(INBOUND_EMAIL_FIELD_CHARS);
+    expect(longFields.attachments[0]?.name).toHaveLength(INBOUND_EMAIL_FIELD_CHARS);
+    expect(longFields.truncated).toBe(true);
     const negative = fromPostmark(
       PostmarkInbound.parse({ Attachments: [{ Name: 'x', ContentLength: -3 }] }),
     );
     expect(negative.attachments[0]?.size).toBe(0);
+  });
+
+  it('REQ-468: NULs are stripped from every kept field instead of refusing the email', () => {
+    const email = fromPostmark(
+      PostmarkInbound.parse({ TextBody: 'a\u0000b', Subject: '\u0000hi', FromName: 'x\u0000' }),
+    );
+    expect(email).toMatchObject({
+      text: 'ab',
+      subject: 'hi',
+      from: { name: 'x' },
+      truncated: false,
+    });
+  });
+
+  it('REQ-468: X-Relay-Secret wins when set, and an empty one falls back to the Basic password', () => {
+    const basic = `Basic ${Buffer.from('relay:pw').toString('base64')}`;
+    expect(inboundSecret('hdr', basic)).toBe('hdr');
+    expect(inboundSecret('', basic)).toBe('pw');
+    expect(inboundSecret(undefined, basic)).toBe('pw');
+    expect(inboundSecret(undefined, undefined)).toBeUndefined();
   });
 
   it('REQ-468: the Basic auth password stands in for X-Relay-Secret; anything else is no secret', () => {

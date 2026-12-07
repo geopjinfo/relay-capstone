@@ -550,6 +550,11 @@ export function createTriggerService(deps: {
     source: AuditSource | null,
     idempotencyKey?: string,
     signed?: SignedRequest,
+    /**
+     * The key alone names the request (REQ-468): an inbound email's message id is the provider's
+     * own, so a retry replays even if the parsed body differs, say after a deploy changed a cap.
+     */
+    keyOnly = false,
   ): Promise<Result<QueuedRun>> =>
     within(runTrace(workflowId), (trace) =>
       deps.uow.transaction(async (repos) => {
@@ -583,7 +588,7 @@ export function createTriggerService(deps: {
             windowSeconds: TRIGGER_KEY_WINDOW_SECONDS,
           });
           if (claim.kind === 'existing') {
-            if (!claim.requestSha256.equals(digest)) {
+            if (!keyOnly && !claim.requestSha256.equals(digest)) {
               return fail(
                 'idempotency_key_reused',
                 'Idempotency-Key was already used with a different request body',
@@ -784,6 +789,7 @@ export function createTriggerService(deps: {
       null,
       key,
       signed,
+      key !== undefined,
     );
   }
 }

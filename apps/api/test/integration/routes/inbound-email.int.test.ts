@@ -47,11 +47,31 @@ describe('inbound email trigger (REQ-468, production, RELAY_INBOUND_EMAIL on)', 
       env: {
         RELAY_PROFILE: 'production',
         RELAY_INBOUND_EMAIL: 'true',
+        RELAY_SECRETS: 'true',
+        RELAY_SECRETS_KEK: Buffer.alloc(32, 4).toString('base64'),
       },
     });
-    for (const id of ['wf_mail', 'wf_mail_big', 'wf_mail_replay']) {
-      expect((await call('POST', '/workflows', definition(id))).statusCode).toBe(201);
-      expect((await call('POST', `/workflows/${id}/publish`)).statusCode).toBe(200);
+    const defs = [
+      definition('wf_mail'),
+      definition('wf_mail_big'),
+      definition('wf_mail_replay'),
+      definition('wf_mail_signed', { signing_secret: 'NOT_USED' }),
+      {
+        ...definition('wf_mail_usage'),
+        usage: {
+          when_to_use: 'A support email.',
+          input_schema: {
+            type: 'object',
+            properties: { subject: { type: 'string', enum: ['Expected subject'] } },
+          },
+        },
+      },
+    ];
+    for (const def of defs) {
+      const created = await call('POST', '/workflows', def);
+      expect(created.statusCode, created.body).toBe(201);
+      const published = await call('POST', `/workflows/${def.id}/publish`);
+      expect(published.statusCode, published.body).toBe(200);
     }
   });
   afterAll(async () => {
@@ -145,6 +165,41 @@ describe('inbound email trigger (REQ-468, production, RELAY_INBOUND_EMAIL on)', 
       attachments: [{ name: 'scan.pdf', content_type: 'application/pdf', size: 2_097_152 }],
     });
     expect(JSON.stringify(input)).not.toContain(content.slice(0, 64));
+  });
+
+  it('REQ-468: a retry of the same MessageID replays even when the parsed body differs', async () => {
+    const auth = { authorization: basic(HOOK_SECRET) };
+    const first = await post('wf_mail_replay', message('pm-drift'), auth);
+    const drifted = await post('wf_mail_replay', message('pm-drift', { Subject: 'changed' }), auth);
+    expect(drifted.statusCode).toBe(200);
+    expect(drifted.headers['idempotent-replayed']).toBe('true');
+    expect(JSON.parse(drifted.body)).toEqual(JSON.parse(first.body));
+  });
+
+  it('REQ-468: a NUL in the email is stripped, not refused', async () => {
+    const res = await post('wf_mail', message('pm-nul', { TextBody: 'a\u0000b' }), {
+      authorization: basic(HOOK_SECRET),
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await runInput(TriggerResponse.parse(JSON.parse(res.body)).run_id)).toMatchObject({
+      text: 'ab',
+    });
+  });
+
+  it('REQ-468: over 10 MiB is 413, a signing_secret trigger refuses the post, and input_schema still applies', async () => {
+    const auth = { authorization: basic(HOOK_SECRET) };
+    const huge = await post(
+      'wf_mail',
+      message('pm-huge', { HtmlBody: 'x'.repeat(10 * 1_048_576) }),
+      auth,
+    );
+    expect(huge.statusCode).toBe(413);
+    const signed = await post('wf_mail_signed', message('pm-signed'), auth);
+    expect(signed.statusCode).toBe(401);
+    expect(errorOf(signed.body).code).toBe('webhook_signature_missing');
+    const usage = await post('wf_mail_usage', message('pm-usage'), auth);
+    expect(usage.statusCode).toBe(422);
+    expect(errorOf(usage.body).code).toBe('input_invalid');
   });
 
   it('REQ-468: a body that is not a Postmark object is 400', async () => {

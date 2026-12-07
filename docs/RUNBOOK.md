@@ -845,10 +845,11 @@ With `RELAY_SCHEDULES` on (production profile, on by default) every api replica 
 
 With `RELAY_INBOUND_EMAIL=true` on the api (production only), a workflow with a webhook trigger can be started by email through Postmark (REQ-468, D-1498).
 
-- **Set up.** In Postmark, open the inbound server's settings and set its webhook URL to `https://relay:<trigger secret>@<api host>/hooks/<workflow id>/email/postmark`. Postmark sends the user and password as Basic auth; the password must be the trigger's `secret`. Send a test email to the server's inbound address and check the run's input.
+- **Set up.** In Postmark, open the inbound server's settings and set its webhook URL to `https://relay:<trigger secret>@<api host>/hooks/<workflow id>/email/postmark`. Postmark sends the user and password as Basic auth; the password must be the trigger's `secret`, so use a secret of letters and digits only (no `@`, `:`, `/` or `%`). Send a test email to the server's inbound address and check the run's input.
 - **The run's input.** `trigger.body` holds `from`, `to`, `cc`, `subject`, `text`, `html`, `stripped_reply`, `message_id` and the attachments by name, type and size. Attachment files are not stored. Use `{{trigger.body.subject}}` and the like in steps.
 - **Treat `from` as untrusted.** Anyone can write any `From`. A workflow that acts on who sent the email has to check that some other way, for example with an approval.
-- **Retries.** Postmark retries anything but a 200 for about 10 hours. A retried message with the same `MessageID` replays the first run, so it starts one run. A 403 stops Postmark's retries; a 401, 404, 413, 422, 429 or 503 does not.
+- **Retries.** Postmark retries anything but a 200 for about 10 hours. A retried message with the same `MessageID` replays the first run, so it starts one run. Only a 403 stops Postmark's retries: a 401, 404, 413, 422, 429 or 503 is retried until Postmark gives up, so fix the setup and the next retry goes through.
+- **Long emails.** The body parts keep 64 Ki characters each and other fields 1 Ki; `truncated: true` on the run's input says something was cut.
 - **413.** The message with its attachments is over 10 MiB. Postmark shows it as an inbound error; there is no way to take it.
 - **A trigger with `signing_secret`** refuses inbound posts (401 `webhook_signature_missing`): Postmark can't sign them. Use a workflow without it.
 

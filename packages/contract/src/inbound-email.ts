@@ -2,8 +2,13 @@ import { z } from 'zod';
 
 /** The most a provider's inbound post may be, attachments' base64 included (REQ-468). */
 export const INBOUND_EMAIL_BODY_BYTES = 10 * 1_048_576;
-/** The most of `text`, `html` or `stripped_reply` a run's trigger body keeps, in characters. */
-export const INBOUND_EMAIL_PART_CHARS = 256 * 1_024;
+/**
+ * The most of `text`, `html` or `stripped_reply` a run's trigger body keeps, in characters, so
+ * all three stay well under the 1 MiB a plain `/hooks` body may be, even in 3-byte characters.
+ */
+export const INBOUND_EMAIL_PART_CHARS = 64 * 1_024;
+/** The most of any other string a run's trigger body keeps: subject, addresses, names, ids. */
+export const INBOUND_EMAIL_FIELD_CHARS = 1_024;
 /** The most addresses kept per list and attachments listed. */
 export const INBOUND_EMAIL_LIST_MAX = 100;
 
