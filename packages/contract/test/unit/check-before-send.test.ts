@@ -146,6 +146,10 @@ describe('check-before-send pattern', () => {
     ).toBe(true);
     // Both branches to the send: the condition decides nothing.
     expect(isCheckedFirst(shaped(gate(ref, 'send', 'send')), 'send')).toBe(false);
+    // A path the engine can't read (an empty segment) proves nothing.
+    expect(
+      isCheckedFirst(shaped(gate({ left: '{{nodes.look.output..count}}' }, 'send', null)), 'send'),
+    ).toBe(false);
     // A condition on something that isn't a GET lookup.
     expect(
       isCheckedFirst(shaped(gate({ left: '{{trigger.body.count}}' }, 'send', null)), 'send'),

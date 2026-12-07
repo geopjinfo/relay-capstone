@@ -59,7 +59,7 @@ const EDGES = ['next', 'on_true', 'on_false'] as const;
 // node id outside them can't be named in a template, and a field must be dotted segments.
 const SEGMENT = /^[^\s.{}[\]]+$/;
 const FIELD = /^[^\s.{}[\]]+(?:\.[^\s.{}[\]]+)*$/;
-const LOOKUP_REF = /\{\{\s*nodes\.([^\s.{}[\]]+)\.output(?:\.[^\s{}[\]]*)?\s*\}\}/g;
+const LOOKUP_REF = /\{\{\s*nodes\.([^\s.{}[\]]+)\.output(?:\.[^\s.{}[\]]+)*\s*\}\}/g;
 
 const methodOf = (node: PatternNode): unknown => node.params?.['method'];
 
