@@ -249,7 +249,13 @@ const wired = wireApi({
   ...(config.slack === null ? {} : { slack: config.slack }),
   ...(config.teams === null
     ? {}
-    : { teams: { appId: config.teams.appId, tenantId: config.teams.tenantId } }),
+    : {
+        teams: {
+          appId: config.teams.appId,
+          tenantId: config.teams.tenantId,
+          publicUrl: config.teams.publicUrl,
+        },
+      }),
   publicUrl: config.publicUrl,
   ...(config.secrets === null
     ? {}

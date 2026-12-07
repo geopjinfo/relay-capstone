@@ -221,6 +221,7 @@ export async function startApi(
           teams: {
             appId: config.teams.appId,
             tenantId: config.teams.tenantId,
+            publicUrl: config.teams.publicUrl,
             verifier: createBotFrameworkVerifier({
               appId: config.teams.appId,
               fetchJson:
