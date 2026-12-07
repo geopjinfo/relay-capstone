@@ -1732,12 +1732,24 @@ Decisions D-1266 onward. Builds on REQ-368's preview and REQ-480's badge.
 - The Trace mark plots itself once as a stepped line (`--ease-progress`, four `--dur-watch` long), its end node fades in, and then it stays still. Under reduced motion it is drawn with no animation. It is decoration, hidden from assistive tech, and animates only `stroke-dashoffset` and `opacity` from the stylesheet, so it needs no script.
 
 ### REQ-392 Live run demo with no server (v2 Must, G7h)
-- Right after the hero, "See it run" leads to a demo of a recorded run of the seeded Expense approval template: a $125 expense goes through `is_large`, waits at the `finance_gate` approval, is approved, and `approved_notice` emails the employee. The not-taken `auto_ok` branch is drawn greyed.
+- Since REQ-508 the demo plays the three showcase recordings in tabs; the rules below hold for each tab with a Restart worker moment. As first built, "See it run" led to a demo of a recorded run of the seeded Expense approval template: a $125 expense goes through `is_large`, waits at the `finance_gate` approval, is approved, and `approved_notice` emails the employee. The not-taken `auto_ok` branch is drawn greyed.
 - The recording comes from the real simulator (REQ-333) running the template's first sample, and a test runs it again and fails if the committed fixture differs; `pnpm --filter @relay/site demo:record` writes it again. The DAG on the page has exactly the template's nodes and edges. Nothing on the page calls a server.
 - Play steps the run on the SVG DAG, one beat at a time, and Pause holds it; at the end the button offers Replay. A Live/Paused line says which. Each beat adds one line to a transcript (a `log`), so every step has text.
 - Restart worker, while the run plays and a step is running or waiting, stops the worker on that step. The transcript says the lease runs out and another worker picks up at the last checkpoint's step (step 3 when pressed during the email), the step runs again (a wait keeps waiting), and the run ends with "Nothing was sent twice": because the repeated step kept its idempotency key, or because no step had sent anything yet. It works once a play.
 - Without the script the section reads as the finished run: every node drawn done and the whole transcript listed, with no controls. The script is the page's only one: an external module, deferred, under 30 KB gzip, using `motion/mini` `animate` only for a fade and a 4 px rise on a node as it changes; under reduced motion it steps with no animation. Nothing plays until the visitor presses Play, and nothing loops.
 - The controls work by keyboard, the transcript lines pass the claims check, and axe finds no issue with the demo mounted.
+
+### REQ-508 Showcase switcher on the landing page (v2 Must, G7h)
+
+Depends on REQ-392 and REQ-507. Decision D-1580.
+
+- The landing demo has three tabs, one per showcase in REQ-507's rank order: Refund with no double charge, Support triage with injection defence, and Incident to rollback. Each tab plays a recording of its template on the same SVG DAG, with a caption, Play/Pause/Replay and a transcript line per beat.
+- Each recording comes from the real simulator running the showcase's sample, laid out by a test-only recorder. The fixtures are JSON files served next to the page (`/demo/refund.json`, `/demo/triage.json`, `/demo/incident.json`). A test records them again and fails if a committed fixture differs, and `pnpm --filter @relay/site demo:record` writes them again.
+- A tab's fixture is fetched only when the tab opens, once per page view, from the same origin. Nothing else is requested, so the page script stays under the 30 KB gzip cap (REQ-400). A fixture that fails to load or doesn't have the expected shape leaves the tab saying it couldn't load the recording, and nothing plays.
+- Refund and Incident have Restart worker (REQ-392's rules). The refund close credits the key when the resumed step sent under one: "Nothing was sent twice: the step that ran again kept its key, and the service it calls honours it."
+- Triage has Try an injection instead. It plays a second recording, in which the input guard holds `classify` before any model sees the ticket, a person rejects it, and the run ends cancelled. Opening the tab again starts from the normal ticket.
+- Deep links `/#refund`, `/#triage` and `/#incident` open their tab, and the hash follows the open tab without adding history entries. Tabs follow the ARIA tabs pattern: arrow keys, Home and End move between them, and only the open tab is in the Tab order.
+- Without the script, the section reads as the finished refund run, its graph and full transcript in the HTML, with no tabs or controls. Every transcript line, caption and hint passes the claims check, and axe finds no issue mid-restart or at the end.
 
 ### REQ-393 Proof points (v2 Must, G7h)
 - Below the hero, the page lists the five parts of the brand promise in ADR-0003's order: Every run finishes, Without repeating a step, You decide, The AI stays in bounds, You can show how.

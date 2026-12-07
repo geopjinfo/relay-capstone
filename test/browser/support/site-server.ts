@@ -13,6 +13,7 @@ const TYPES: Record<string, string> = {
   '.html': 'text/html',
   '.css': 'text/css',
   '.js': 'text/javascript',
+  '.json': 'application/json',
   '.woff2': 'font/woff2',
   '.png': 'image/png',
 };

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "demo:record": "cd ../.. && RELAY_RECORD_DEMO=1 vitest run apps/site/test/unit/demo-run.test.ts && prettier --write apps/site/src/demo/expense-run.ts"
+    "demo:record": "cd ../.. && RELAY_RECORD_DEMO=1 vitest run apps/site/test/unit/demo-run.test.ts && prettier --write apps/site/public/demo"
   },
   "devDependencies": {
     "@relay/contract": "workspace:*",

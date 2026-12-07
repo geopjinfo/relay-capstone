@@ -1,0 +1,131 @@
+{
+  "id": "incident",
+  "template": "wf_incident_rollback",
+  "title": "Incident to rollback",
+  "moment": "restart",
+  "graph": {
+    "entry": "summarize",
+    "nodes": [
+      {
+        "id": "summarize",
+        "label": "AI",
+        "x": 170,
+        "y": 0
+      },
+      {
+        "id": "wants_rollback",
+        "label": "Condition",
+        "x": 340,
+        "y": 0
+      },
+      {
+        "id": "rollback_gate",
+        "label": "Approval",
+        "x": 510,
+        "y": 0
+      },
+      {
+        "id": "status_watch",
+        "label": "Notify: chat",
+        "x": 510,
+        "y": 70
+      },
+      {
+        "id": "open_revert",
+        "label": "HTTP request",
+        "x": 680,
+        "y": 0
+      },
+      {
+        "id": "status_rolled_back",
+        "label": "Notify: chat",
+        "x": 850,
+        "y": 0
+      }
+    ],
+    "edges": [
+      {
+        "from": "summarize",
+        "to": "wants_rollback"
+      },
+      {
+        "from": "wants_rollback",
+        "to": "rollback_gate"
+      },
+      {
+        "from": "wants_rollback",
+        "to": "status_watch"
+      },
+      {
+        "from": "rollback_gate",
+        "to": "open_revert"
+      },
+      {
+        "from": "open_revert",
+        "to": "status_rolled_back"
+      }
+    ]
+  },
+  "run": {
+    "trigger": "An alert arrives on the webhook: Checkout error rate 14% (threshold 2%) since 10:42 UTC.",
+    "events": [
+      {
+        "kind": "step",
+        "seq": 1,
+        "node": "summarize",
+        "type": "ai",
+        "status": "succeeded",
+        "next": "wants_rollback",
+        "keys": [],
+        "note": "severity: sev1, roll_back: yes"
+      },
+      {
+        "kind": "step",
+        "seq": 2,
+        "node": "wants_rollback",
+        "type": "condition",
+        "status": "succeeded",
+        "next": "rollback_gate",
+        "keys": []
+      },
+      {
+        "kind": "approval",
+        "node": "rollback_gate",
+        "decision": "approve",
+        "guard": false
+      },
+      {
+        "kind": "step",
+        "seq": 3,
+        "node": "rollback_gate",
+        "type": "approval",
+        "status": "succeeded",
+        "next": "open_revert",
+        "keys": []
+      },
+      {
+        "kind": "step",
+        "seq": 4,
+        "node": "open_revert",
+        "type": "http_request",
+        "status": "succeeded",
+        "next": "status_rolled_back",
+        "keys": ["sim:4"]
+      },
+      {
+        "kind": "step",
+        "seq": 5,
+        "node": "status_rolled_back",
+        "type": "notify",
+        "status": "succeeded",
+        "next": null,
+        "keys": ["sim:5"]
+      },
+      {
+        "kind": "end",
+        "status": "succeeded",
+        "steps": 5
+      }
+    ]
+  }
+}
