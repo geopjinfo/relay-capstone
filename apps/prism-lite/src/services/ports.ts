@@ -1,37 +1,20 @@
 import type { Target } from '../domain/aliases.js';
 import type { VirtualKey } from '../domain/keys.js';
 import type { Price } from '../domain/prices.js';
+import type { UpstreamCall, UpstreamResult } from '../domain/upstream.js';
+
+export type {
+  ChatBody,
+  UpstreamCall,
+  UpstreamFailure,
+  UpstreamResult,
+} from '../domain/upstream.js';
 
 /** The alias chains and prices the gateway serves, read once at start (REQ-521). */
 export interface Catalog {
   readonly routes: Readonly<Record<string, readonly Target[]>>;
   readonly prices: Readonly<Record<string, Price>>;
 }
-
-/** The request body as validated, minus `model`, which each target sets for itself. */
-export type ChatBody = Readonly<Record<string, unknown>>;
-
-export interface UpstreamCall {
-  readonly target: Target;
-  readonly body: ChatBody;
-  readonly timeoutMs: number;
-}
-
-export type UpstreamFailure = 'rate_limited' | 'unavailable' | 'timeout' | 'rejected';
-
-export type UpstreamResult =
-  | {
-      readonly kind: 'ok';
-      readonly body: Readonly<Record<string, unknown>>;
-      /** Undefined when the provider sent no usable token counts. */
-      readonly usage: { readonly prompt: number; readonly completion: number } | undefined;
-    }
-  | {
-      readonly kind: 'failed';
-      readonly failure: UpstreamFailure;
-      readonly status: number;
-      readonly message: string;
-    };
 
 export interface Upstream {
   call(req: UpstreamCall): Promise<UpstreamResult>;

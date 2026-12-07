@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { createSsrfGuardedAgent, exchange } from '../provider-connection-dependencies.js';
-import type { UpstreamCall, UpstreamResult } from '../services/ports.js';
+import type { UpstreamCall, UpstreamResult } from '../domain/upstream.js';
 import { interpretCompletion } from './upstream-client.js';
 
 const Completion = z.object({
