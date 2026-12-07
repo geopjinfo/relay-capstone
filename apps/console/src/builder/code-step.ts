@@ -16,6 +16,8 @@ function typeOf(value: unknown): string {
   return typeof value;
 }
 
+const own = (o: Json, k: string): unknown => (Object.hasOwn(o, k) ? o[k] : undefined);
+
 function merge(a: Json, b: Json): Json {
   if (JSON.stringify(a) === JSON.stringify(b)) return a;
   const types = [a['type'], b['type']];
@@ -26,8 +28,8 @@ function merge(a: Json, b: Json): Json {
     const keys = [...new Set([...Object.keys(pa), ...Object.keys(pb)])];
     const properties = Object.fromEntries(
       keys.map((k) => {
-        const x = pa[k];
-        const y = pb[k];
+        const x = own(pa, k);
+        const y = own(pb, k);
         return [k, isObject(x) && isObject(y) ? merge(x, y) : isObject(x) ? x : y];
       }),
     );
@@ -35,7 +37,9 @@ function merge(a: Json, b: Json): Json {
     const ra = Array.isArray(a['required']) ? a['required'] : [];
     const rb = Array.isArray(b['required']) ? b['required'] : [];
     const required = ra.filter((k) => rb.includes(k));
-    return { type: 'object', properties, required };
+    // Strict unless either side came from a cut sample, so item order can't loosen it.
+    const open = a['additionalProperties'] === true || b['additionalProperties'] === true;
+    return { type: 'object', properties, required, additionalProperties: open };
   }
   return {};
 }
@@ -80,6 +84,8 @@ export interface InputHint {
    */
   readonly type: string | null;
   readonly sample?: string;
+  /** A string that isn't one whole reference: it renders as text. */
+  readonly text: boolean;
 }
 
 const WHOLE_REF = /^\{\{\s*([^{}\s]+)\s*\}\}$/;
@@ -112,16 +118,17 @@ export function inputHints(
     const seen = Object.hasOwn(resolved, key) ? typeOf(resolved[key]) : null;
     const ref = typeof value === 'string' ? WHOLE_REF.exec(value)?.[1] : undefined;
     if (ref === undefined) {
-      const literal = typeof value === 'string' ? 'string' : typeOf(value);
-      return { key, from: null, type: seen ?? literal };
+      const text = typeof value === 'string';
+      return { key, from: null, type: seen ?? (text ? 'string' : typeOf(value)), text };
     }
     const found = findField(sources, ref);
-    if (found === null) return { key, from: ref, type: seen };
+    if (found === null) return { key, from: ref, type: seen, text: false };
     const { source, field } = found;
     return {
       key,
       from: `${source.name} › ${field.label}`,
       type: seen,
+      text: false,
       ...(field.sample === undefined ? {} : { sample: field.sample }),
     };
   });
@@ -142,32 +149,42 @@ export function indentText(
   if (start === end && !outdent) {
     return {
       text: text.slice(0, start) + INDENT + text.slice(end),
-      start: start + 2,
-      end: start + 2,
+      start: start + INDENT.length,
+      end: start + INDENT.length,
     };
   }
   const lineStart = text.lastIndexOf('\n', start - 1) + 1;
   // A selection that ends at a line's start doesn't take that line along.
-  const lastEnd = end > start && text[end - 1] === '\n' ? end - 1 : end;
+  const selEnd = end > start && text[end - 1] === '\n' ? end - 1 : end;
+  // Whole lines, so a caret inside the last line's indent still sees all of it.
+  const found = text.indexOf('\n', selEnd);
+  const lastEnd = found === -1 ? text.length : found;
   const lines = text.slice(lineStart, lastEnd).split('\n');
-  let first = 0;
-  let total = 0;
-  const changed = lines.map((line, i) => {
-    if (!outdent) {
-      if (i === 0) first = INDENT.length;
-      total += INDENT.length;
-      return INDENT + line;
-    }
-    const cut = line.startsWith(INDENT) ? 2 : line.startsWith(' ') ? 1 : 0;
-    if (i === 0) first = -cut;
-    total -= cut;
-    return line.slice(cut);
+  const shifts = lines.map((line) => {
+    if (!outdent) return INDENT.length;
+    return line.startsWith(INDENT) ? -2 : line.startsWith(' ') ? -1 : 0;
   });
-  const next = text.slice(0, lineStart) + changed.join('\n') + text.slice(lastEnd);
+  const changed = lines.map((line, i) => {
+    const shift = shifts[i] ?? 0;
+    return shift >= 0 ? INDENT.slice(0, shift) + line : line.slice(-shift);
+  });
+  // Moves an offset with its line's change; an offset inside removed spaces lands at the text.
+  const map = (at: number): number => {
+    let old = lineStart;
+    let moved = lineStart;
+    for (let i = 0; i < lines.length; i += 1) {
+      const len = lines[i]?.length ?? 0;
+      const shift = shifts[i] ?? 0;
+      if (at <= old + len) return moved + Math.max(0, at - old + shift);
+      old += len + 1;
+      moved += len + shift + 1;
+    }
+    return at + (moved - old);
+  };
   return {
-    text: next,
-    start: Math.max(lineStart, start + first),
-    end: Math.max(lineStart, end + total),
+    text: text.slice(0, lineStart) + changed.join('\n') + text.slice(lastEnd),
+    start: map(start),
+    end: map(end),
   };
 }
 

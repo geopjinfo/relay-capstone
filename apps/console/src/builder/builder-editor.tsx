@@ -202,6 +202,7 @@ export function BuilderEditor(props: {
   // The code editor's "Run with sample" asks the Simulation panel to run up to its step (REQ-498).
   const [simAsk, setSimAsk] = useState<{ node: string; n: number } | null>(null);
   const [simBusy, setSimBusy] = useState(false);
+  const [simAskFailed, setSimAskFailed] = useState(false);
   const overlay = useMemo(
     () =>
       simulation !== null && simulation.definition === definition
@@ -584,8 +585,11 @@ export function BuilderEditor(props: {
                     codeRun: {
                       last: lastStepEvent(simulation, only.id),
                       stale: simulation !== null && simulation.definition !== definition,
+                      ran: simulation !== null,
+                      failed: simAskFailed,
                       busy: simBusy,
                       onRun: () => {
+                        setSimAskFailed(false);
                         setSimAsk((a) => ({ node: only.id, n: (a?.n ?? 0) + 1 }));
                       },
                     },
@@ -690,9 +694,16 @@ export function BuilderEditor(props: {
         workflowId={props.workflowId}
         selected={only?.id ?? null}
         result={simulation}
-        onResult={setSimulation}
+        onResult={(next) => {
+          setSimulation(next);
+          // A newer result from any button replaces the code editor's failed run.
+          if (next !== null) setSimAskFailed(false);
+        }}
         ask={simAsk}
         onBusyChange={setSimBusy}
+        onAskSettled={(ok) => {
+          setSimAskFailed(!ok);
+        }}
       />
       <Narration definition={definition} names={typeNames} />
       <PublishDialog

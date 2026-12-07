@@ -37,7 +37,17 @@ describe('code step helpers (REQ-498)', () => {
         type: 'object',
         properties: { n: { type: 'number' }, k: { type: 'string' } },
         required: ['n'],
+        additionalProperties: false,
       },
+    });
+    // Key order doesn't loosen a merged item.
+    expect(
+      inferSchema([
+        { a: 1, b: 2 },
+        { b: 2, a: 1 },
+      ]),
+    ).toMatchObject({
+      items: { additionalProperties: false, required: ['a', 'b'] },
     });
     expect(inferSchema([])).toEqual({ type: 'array' });
     expect(inferSchema(['a', 1])).toEqual({ type: 'array', items: {} });
@@ -62,10 +72,10 @@ describe('code step helpers (REQ-498)', () => {
       gone: '{{nodes.x.output.y}}',
     };
     expect(inputHints(input, SOURCES)).toEqual([
-      { key: 'order', from: 'Input › Order id', type: null, sample: 'ord_1' },
-      { key: 'note', from: null, type: 'string' },
-      { key: 'n', from: null, type: 'integer' },
-      { key: 'gone', from: 'nodes.x.output.y', type: null },
+      { key: 'order', from: 'Input › Order id', type: null, text: false, sample: 'ord_1' },
+      { key: 'note', from: null, type: 'string', text: true },
+      { key: 'n', from: null, type: 'integer', text: false },
+      { key: 'gone', from: 'nodes.x.output.y', type: null, text: false },
     ]);
     // A simulated run's resolved input says what the code really got.
     expect(inputHints(input, SOURCES, { order: 12 })[0]?.type).toBe('integer');
@@ -82,6 +92,10 @@ describe('code step helpers (REQ-498)', () => {
       end: 10,
     });
     expect(indentText('  one\n two', 2, 10, true)).toEqual({ text: 'one\ntwo', start: 0, end: 7 });
+    // A caret inside a line's indent still outdents the whole indent.
+    expect(indentText('  foo', 0, 0, true)).toEqual({ text: 'foo', start: 0, end: 0 });
+    expect(indentText('  foo', 2, 2, true)).toEqual({ text: 'foo', start: 0, end: 0 });
+    expect(indentText('a\n  two', 0, 3, true)).toEqual({ text: 'a\ntwo', start: 0, end: 2 });
     // A selection ending at the start of a line leaves that line alone.
     expect(indentText(text, 0, 4, false).text).toBe('  one\ntwo\nthree');
   });

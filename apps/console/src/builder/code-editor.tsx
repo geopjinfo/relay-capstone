@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import type { SimulationEvent } from '@relay/contract';
 import { Button } from '../components/button.js';
+import { JsonView } from '../components/json-view.js';
 import { caretPosition, indentText, inferSchema, inputHints } from './code-step.js';
 import type { DataSource } from './data-sources.js';
 import type { NodeDef } from './edits.js';
@@ -14,6 +15,10 @@ export interface CodeRun {
   readonly last: CodeStepEvent | null;
   /** The draft changed since that result. */
   readonly stale: boolean;
+  /** A simulation result is on screen, whether or not it reached this step. */
+  readonly ran: boolean;
+  /** The last run asked for here didn't start or didn't finish; the Simulation panel says why. */
+  readonly failed: boolean;
   /** Runs the simulator up to this step with the Simulation panel's trigger and settings. */
   readonly onRun: () => void;
   readonly busy: boolean;
@@ -144,7 +149,7 @@ export function CodeEditor(props: {
               <li key={h.key}>
                 <code>{`input.${h.key}`}</code>
                 {h.type !== null && <span className="text-fg-muted">{`: ${h.type}`}</span>}
-                {h.from === null ? ' (text)' : ` from ${h.from}`}
+                {h.from !== null ? ` from ${h.from}` : h.text ? ' (text)' : ' (fixed value)'}
                 {h.sample !== undefined && (
                   <span className="text-fg-muted">{`, for example ${h.sample}`}</span>
                 )}
@@ -155,28 +160,42 @@ export function CodeEditor(props: {
       </section>
       {run !== undefined && (
         <div className="grid gap-1">
+          {/* Never disabled: a button disabled under focus drops focus to the page. */}
           <Button
             variant="secondary"
             className="justify-self-start"
-            disabled={run.busy}
-            onClick={run.onRun}
+            aria-disabled={run.busy}
+            onClick={() => {
+              if (!run.busy) run.onRun();
+            }}
           >
             {run.busy ? 'Running…' : 'Run code with sample'}
           </Button>
           <p className="m-0 text-xs text-fg-muted">
             Runs the simulator up to this step with the Simulation panel’s trigger body.
           </p>
+          {run.failed && (
+            <p role="alert" className="m-0 text-xs text-danger-text">
+              The sample run didn’t finish. The Simulation panel says why.
+            </p>
+          )}
+          {last === null && run.ran && !run.failed && (
+            <p className="m-0 text-xs">
+              The last sample run didn’t reach this step. The Simulation panel shows where it
+              stopped.
+            </p>
+          )}
           {last !== null && (
             <div className="grid gap-1" role="group" aria-label="Last sample run">
-              {run.stale && (
+              {(run.stale || run.failed) && (
                 <p className="m-0 text-xs">This result is from before your last edit.</p>
               )}
               {last.status === 'succeeded' ? (
                 <>
                   <p className="m-0 text-xs">This step returned:</p>
-                  <pre className="m-0 max-h-48 overflow-auto rounded-control bg-subtle p-2 text-xs">
-                    {JSON.stringify(output, null, 2)}
-                  </pre>
+                  <div className="max-h-48 overflow-auto rounded-control bg-subtle p-2 text-xs [&_pre]:m-0">
+                    <JsonView value={output} label="Output of the last sample run" />
+                  </div>
                   <Button
                     variant="secondary"
                     className="justify-self-start"
@@ -190,7 +209,9 @@ export function CodeEditor(props: {
                 </>
               ) : (
                 <p className="m-0 text-xs text-danger-text">
-                  {`This step would fail: ${last.error?.message ?? last.status}`}
+                  {last.status === 'failed'
+                    ? `This step would fail: ${last.error?.message ?? 'no reason given'}`
+                    : `This step would stop at status ${last.status}.`}
                 </p>
               )}
             </div>

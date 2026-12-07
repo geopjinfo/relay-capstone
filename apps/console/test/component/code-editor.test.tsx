@@ -84,7 +84,12 @@ const shapeEvent = (output: unknown) => ({
   at_ms: 1,
 });
 
-async function openCodeStep() {
+const SHAPE_RUN = [
+  shapeEvent({ total: 42, lines: [{ sku: 'a', qty: 1 }] }),
+  { type: 'end', status: 'stopped', node_id: 'shape', steps_executed: 1, at_ms: 1 },
+];
+
+async function openCodeStep(answers: (() => Response)[] = [() => ndjson(SHAPE_RUN)]) {
   const sent: unknown[] = [];
   const view = renderSignedIn({
     hash: `#/workflows/${WF}/builder`,
@@ -93,10 +98,8 @@ async function openCodeStep() {
       'GET /catalog': () => json(200, { nodes: [CODE], triggers: [] }),
       'POST /sandbox/simulate': (call: Recorded) => {
         sent.push(JSON.parse(call.body ?? 'null'));
-        return ndjson([
-          shapeEvent({ total: 42, lines: [{ sku: 'a', qty: 1 }] }),
-          { type: 'end', status: 'stopped', node_id: 'shape', steps_executed: 1, at_ms: 1 },
-        ]);
+        const answer = answers[Math.min(sent.length, answers.length) - 1];
+        return answer === undefined ? ndjson(SHAPE_RUN) : answer();
       },
     },
   });
@@ -153,7 +156,8 @@ describe('code step editor (REQ-498)', () => {
     const { settings, user, sent } = await openCodeStep();
     await user.click(within(settings).getByRole('button', { name: 'Run code with sample' }));
     const last = await within(settings).findByRole('group', { name: 'Last sample run' });
-    expect(sent[0]).toMatchObject({ stop_after: 'shape' });
+    // The Simulation panel's own trigger body goes with it, as its own buttons send it.
+    expect(sent[0]).toMatchObject({ stop_after: 'shape', trigger: { body: {} } });
     expect(within(last).getByText(/"total": 42/)).toBeInTheDocument();
     const hints = within(settings).getByRole('region', { name: 'What input holds' });
     expect(within(hints).getAllByText(': string')).toHaveLength(2);
@@ -189,5 +193,78 @@ describe('code step editor (REQ-498)', () => {
     });
     // Still the generic JSON field, so the author edits the inferred schema in place.
     expect(schemaBox).not.toHaveAttribute('readonly');
+  });
+
+  it('REQ-498: nothing runs until asked, and the panel’s own run still works', async () => {
+    const { user, sent } = await openCodeStep();
+    expect(sent).toHaveLength(0);
+    const panel = screen.getByRole('region', { name: 'Simulation' });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await within(panel).findByRole('region', { name: 'Simulation result' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toHaveProperty('stop_after');
+  });
+
+  it('REQ-498: an edit after the run marks the result as older than the draft', async () => {
+    const { settings, user, code } = await openCodeStep();
+    await user.click(within(settings).getByRole('button', { name: 'Run code with sample' }));
+    const last = await within(settings).findByRole('group', { name: 'Last sample run' });
+    await user.click(code);
+    await user.keyboard('x');
+    expect(
+      within(last).getByText('This result is from before your last edit.'),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-498: a failing step says why, and a run that never reaches it says so', async () => {
+    const failed = {
+      ...shapeEvent(undefined),
+      status: 'failed',
+      error: { code: 'code_error', message: 'input.total is not a number' },
+    };
+    const { settings, user } = await openCodeStep([
+      () =>
+        ndjson([
+          failed,
+          { type: 'end', status: 'failed', node_id: 'shape', steps_executed: 1, at_ms: 1 },
+        ]),
+      () => ndjson([{ type: 'end', status: 'failed', node_id: null, steps_executed: 0, at_ms: 1 }]),
+    ]);
+    const button = within(settings).getByRole('button', { name: 'Run code with sample' });
+    await user.click(button);
+    expect(
+      await within(settings).findByText('This step would fail: input.total is not a number'),
+    ).toBeInTheDocument();
+    await user.click(button);
+    expect(
+      await within(settings).findByText(/The last sample run didn’t reach this step/),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-498: a run that can’t start says so beside the button', async () => {
+    const { settings, user } = await openCodeStep([() => new Response('nope', { status: 500 })]);
+    await user.click(within(settings).getByRole('button', { name: 'Run code with sample' }));
+    expect(await within(settings).findByRole('alert')).toHaveTextContent(
+      'The sample run didn’t finish. The Simulation panel says why.',
+    );
+  });
+
+  it('REQ-498: using the output as the schema is one undo step', async () => {
+    const { settings, user } = await openCodeStep();
+    await user.click(within(settings).getByRole('button', { name: 'Run code with sample' }));
+    const last = await within(settings).findByRole('group', { name: 'Last sample run' });
+    await user.click(
+      within(last).getByRole('button', { name: 'Use this output as the output schema' }),
+    );
+    const schemaBox = within(settings).getByRole('textbox', { name: 'output_schema' });
+    expect(schemaBox).not.toHaveValue('{}');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('region', { name: /^Settings/ })).getByRole('textbox', {
+          name: 'output_schema',
+        }),
+      ).toHaveValue('{}');
+    });
   });
 });
