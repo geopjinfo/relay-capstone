@@ -1,6 +1,8 @@
 import {
   ErrorBody,
   Integration,
+  IntegrationDiff,
+  IntegrationDiffQuery,
   IntegrationList,
   IntegrationOperation,
   IntegrationOperationParams,
@@ -78,6 +80,21 @@ export function integrationRoutes(controller: IntegrationController): RouteRegis
       },
       async (req, reply) =>
         sendResult(reply, await controller.operation(req.params.name, req.params.operation_id)),
+    );
+    app.get(
+      '/integrations/:name/diff',
+      {
+        schema: {
+          tags: ['integrations'],
+          description:
+            'What changed between two stored versions (REQ-495): operations added, removed and changed, each change marked breaking when a step that worked against the older version can fail or misread against the newer. Defaults compare the current version with the one before it.',
+          params: IntegrationParams,
+          querystring: IntegrationDiffQuery,
+          response: { 200: IntegrationDiff, ...reads, 429: ErrorBody },
+        },
+      },
+      async (req, reply) =>
+        sendResult(reply, await controller.diff(req.params.name, req.query.from, req.query.to)),
     );
   };
 }

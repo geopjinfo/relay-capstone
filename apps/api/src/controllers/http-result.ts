@@ -109,6 +109,7 @@ export const SUCCESS_STATUS = {
   listIntegrations: 200,
   getIntegration: 200,
   getIntegrationOperation: 200,
+  diffIntegrationVersions: 200,
   createWebhook: 201,
   listWebhooks: 200,
   getWebhook: 200,

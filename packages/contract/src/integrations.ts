@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { JsonObject, Timestamp } from './common.js';
+import { JsonObject, QueryInt, Timestamp } from './common.js';
 import { SECRET_NAME_PATTERN } from './secrets.js';
 
 // Integrations imported from OpenAPI specs (REQ-493 part two). Production profile only, behind
@@ -137,3 +137,66 @@ export const IntegrationOperation = IntegrationOperationSummary.extend({
   defs: z.record(z.string(), Schema),
 });
 export type IntegrationOperation = z.infer<typeof IntegrationOperation>;
+
+/** `GET /integrations/{name}/diff` query (REQ-495): the two versions to compare. */
+export const IntegrationDiffQuery = z.strictObject({
+  from: QueryInt.pipe(z.int().min(1))
+    .optional()
+    .describe('The older version; default the version before `to`'),
+  to: QueryInt.pipe(z.int().min(1))
+    .optional()
+    .describe('The newer version; default the current one'),
+});
+export type IntegrationDiffQuery = z.infer<typeof IntegrationDiffQuery>;
+
+export const INTEGRATION_CHANGE_KINDS = [
+  'endpoint_changed',
+  'type_changed',
+  'values_changed',
+  'property_added',
+  'property_removed',
+  'required_changed',
+  'closed_changed',
+  'bound_changed',
+  'format_changed',
+  'deprecated',
+  'composition_changed',
+  'not_compared',
+] as const;
+
+export const IntegrationSchemaChange = z.strictObject({
+  where: z
+    .enum(['endpoint', 'params', 'output'])
+    .describe('params is what a step sends, output what it reads back'),
+  def: z
+    .string()
+    .nullable()
+    .describe(
+      "The shared def the change is in, by its new name; null for the operation's own schema",
+    ),
+  pointer: z.string().describe('A JSON pointer into that def or schema'),
+  kind: z.enum(INTEGRATION_CHANGE_KINDS),
+  breaking: z
+    .boolean()
+    .describe('True when a step that worked against the older version can fail or misread now'),
+  message: z.string(),
+});
+
+export const IntegrationOperationChange = IntegrationOperationSummary.extend({
+  breaking: z.boolean(),
+  changes: z.array(IntegrationSchemaChange),
+  /** True when more changes were found than `changes` lists. */
+  truncated: z.boolean(),
+});
+
+export const IntegrationDiff = z.strictObject({
+  integration: IntegrationName,
+  from_version: z.number().int().min(1),
+  to_version: z.number().int().min(1),
+  /** True when an operation was removed or changed in a breaking way. */
+  breaking: z.boolean(),
+  added: z.array(IntegrationOperationSummary),
+  removed: z.array(IntegrationOperationSummary),
+  changed: z.array(IntegrationOperationChange),
+});
+export type IntegrationDiff = z.infer<typeof IntegrationDiff>;

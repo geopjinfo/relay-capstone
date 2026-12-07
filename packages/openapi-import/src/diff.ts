@@ -1,0 +1,658 @@
+import { isObject } from './document.js';
+import type { HttpMethod } from './import.js';
+
+// Schemas are read as plain values, so ones parsed from storage need no cast to be compared.
+type Obj = Readonly<Record<string, unknown>>;
+
+/** One side of an operation as a diff reads it: where it is sent and its two full schemas. */
+export interface DiffOperation {
+  readonly id: string;
+  readonly name: string;
+  readonly method: HttpMethod;
+  readonly path: string;
+  readonly params_schema: unknown;
+  readonly output_schema: unknown;
+}
+
+/** The defs each side's schemas refer to as `#/$defs/<name>`. */
+export interface DiffDefs {
+  readonly before: Readonly<Record<string, unknown>>;
+  readonly after: Readonly<Record<string, unknown>>;
+}
+
+export const CHANGE_KINDS = [
+  'endpoint_changed',
+  'type_changed',
+  'values_changed',
+  'property_added',
+  'property_removed',
+  'required_changed',
+  'closed_changed',
+  'bound_changed',
+  'format_changed',
+  'deprecated',
+  'composition_changed',
+  'not_compared',
+] as const;
+export type ChangeKind = (typeof CHANGE_KINDS)[number];
+
+export interface SchemaChange {
+  /** `params` is what a step sends, `output` what it reads back. */
+  readonly where: 'endpoint' | 'params' | 'output';
+  /**
+   * The def the change is in, by its name in the new version; null when it is in the operation's
+   * own schema. A def shared by many operations is reported under each of them.
+   */
+  readonly def: string | null;
+  /** A JSON pointer into that def or schema, such as `/properties/body/properties/id`. */
+  readonly pointer: string;
+  readonly kind: ChangeKind;
+  /** True when a step that worked against the old version can fail or misread against the new. */
+  readonly breaking: boolean;
+  readonly message: string;
+}
+
+export interface OperationDiff {
+  readonly id: string;
+  readonly name: string;
+  readonly method: HttpMethod;
+  readonly path: string;
+  readonly breaking: boolean;
+  readonly changes: readonly SchemaChange[];
+  /** True when more changes were found than `changes` holds. */
+  readonly truncated: boolean;
+}
+
+export const DIFF_LIMITS = Object.freeze({
+  /** Changes listed per operation. */
+  maxChangesPerOperation: 50,
+  /** Changes listed across one diff; later operations still say whether they break. */
+  maxChangesListed: 2000,
+  /** Subschema pairs one diff compares, across all its operations, before it stops looking. */
+  maxComparisons: 500_000,
+});
+
+/**
+ * Compares operations across versions, sharing one budget and one cache of compared def pairs, so
+ * a def that many operations use is walked once per direction (REQ-495, D-1530). A change inside
+ * a def is reported against the def, under every operation that reaches it.
+ */
+export interface OperationDiffer {
+  /** Null when the two sides are the same. */
+  diff(before: DiffOperation, after: DiffOperation): OperationDiff | null;
+}
+
+type Direction = 'params' | 'output';
+
+interface Found {
+  readonly pointer: string;
+  readonly kind: ChangeKind;
+  readonly breaking: boolean;
+  readonly message: string;
+}
+
+interface Walk {
+  readonly out: Found[];
+  /** Def pairs met as a ref on both sides, as `<direction>\0<before name>\0<after name>`. */
+  readonly edges: Set<string>;
+  /** The def being walked, for messages; null for an operation's own schema. */
+  readonly def: string | null;
+}
+
+interface Pair {
+  readonly changes: readonly Found[];
+  readonly edges: ReadonlySet<string>;
+}
+
+class OutOfBudget extends Error {}
+
+// No validation meaning, so a change to one is never reported. `deprecated` is reported on its own.
+const ANNOTATIONS = new Set([
+  'title',
+  'description',
+  'default',
+  'examples',
+  'readOnly',
+  'writeOnly',
+  'deprecated',
+  '$comment',
+]);
+// Handled one by one below; any other keyword that differs is reported as a composition change.
+const COMPARED = new Set([
+  '$ref',
+  'type',
+  'enum',
+  'const',
+  'properties',
+  'required',
+  'additionalProperties',
+  'items',
+  'format',
+  'allOf',
+  'anyOf',
+  'oneOf',
+  ...ANNOTATIONS,
+]);
+const LOWER_BOUNDS = [
+  'minimum',
+  'exclusiveMinimum',
+  'minLength',
+  'minItems',
+  'minProperties',
+  'minContains',
+] as const;
+const UPPER_BOUNDS = [
+  'maximum',
+  'exclusiveMaximum',
+  'maxLength',
+  'maxItems',
+  'maxProperties',
+  'maxContains',
+] as const;
+const LOWER = new Set<string>(LOWER_BOUNDS);
+const BOUNDS = new Set<string>([...LOWER_BOUNDS, ...UPPER_BOUNDS, 'multipleOf']);
+const LISTS = ['allOf', 'anyOf', 'oneOf'] as const;
+const REF_PREFIX = '#/$defs/';
+
+/** JSON with object keys sorted, so two equal values always print the same. */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((v: unknown) => canonicalJson(v)).join(',')}]`;
+  if (isObject(value)) {
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k] ?? null)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+const escapeToken = (token: string): string => token.replaceAll('~', '~0').replaceAll('/', '~1');
+
+/** `/properties/body/properties/id` as `body.id`, the way a template names it. */
+function shown(pointer: string): string {
+  if (pointer === '') return 'the whole value';
+  const parts = pointer
+    .split('/')
+    .slice(1)
+    .map((t) => t.replaceAll('~1', '/').replaceAll('~0', '~'));
+  const out: string[] = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i] ?? '';
+    if (part === 'properties' && i + 1 < parts.length) {
+      out.push(parts[i + 1] ?? '');
+      i += 1;
+    } else if (part === 'items') out.push('[]');
+    else out.push(`(${part})`);
+  }
+  return out.join('.').replaceAll('.[]', '[]');
+}
+
+/** Where a change is, for a message: `Order.items[].sku`, or `body.qty` outside any def. */
+function label(walk: Walk, pointer: string): string {
+  if (walk.def === null) return shown(pointer);
+  return pointer === '' ? walk.def : `${walk.def}.${shown(pointer)}`;
+}
+
+function typesOf(schema: Obj): Set<string> | null {
+  const t = schema['type'];
+  if (typeof t === 'string') return new Set([t]);
+  if (Array.isArray(t)) return new Set(t.filter((x): x is string => typeof x === 'string'));
+  return null;
+}
+
+/** True when every value of type `t` is also of some type in `set` (integer is a number). */
+const covered = (t: string, set: ReadonlySet<string>): boolean =>
+  set.has(t) || (t === 'integer' && set.has('number'));
+
+function valuesOf(schema: Obj): Map<string, unknown> | null {
+  if ('const' in schema) {
+    const c = schema['const'] ?? null;
+    return new Map([[canonicalJson(c), c]]);
+  }
+  const e = schema['enum'];
+  if (!Array.isArray(e)) return null;
+  return new Map(e.map((v): [string, unknown] => [canonicalJson(v), v]));
+}
+
+const typeLabel = (set: ReadonlySet<string> | null): string =>
+  set === null ? 'any type' : [...set].sort().join(' or ');
+
+const listLabel = (values: readonly string[]): string =>
+  values.length <= 5
+    ? values.join(', ')
+    : `${values.slice(0, 5).join(', ')} and ${String(values.length - 5)} more`;
+
+function requiredOf(schema: Obj): Set<string> {
+  const r = schema['required'];
+  return new Set(Array.isArray(r) ? r.filter((x): x is string => typeof x === 'string') : []);
+}
+
+function propertiesOf(schema: Obj): Obj {
+  const p = schema['properties'];
+  return isObject(p) ? p : {};
+}
+
+/** A ref alone (or with annotations beside it) stands for its target. */
+function refName(schema: unknown): string | null {
+  if (!isObject(schema)) return null;
+  const ref = schema['$ref'];
+  if (typeof ref !== 'string' || !ref.startsWith(REF_PREFIX)) return null;
+  for (const key of Object.keys(schema)) if (key !== '$ref' && !ANNOTATIONS.has(key)) return null;
+  return ref.slice(REF_PREFIX.length).replaceAll('~1', '/').replaceAll('~0', '~');
+}
+
+/** `true` and `{}` accept anything; `false` nothing. As an object, so the walk has one shape. */
+function asObject(schema: unknown): Obj | false {
+  if (schema === false) return false;
+  return isObject(schema) ? schema : {};
+}
+
+export function createOperationDiffer(
+  defs: DiffDefs,
+  limits: {
+    readonly maxComparisons?: number;
+    readonly maxChangesPerOperation?: number;
+    readonly maxChangesListed?: number;
+  } = {},
+): OperationDiffer {
+  const maxComparisons = limits.maxComparisons ?? DIFF_LIMITS.maxComparisons;
+  const maxChanges = limits.maxChangesPerOperation ?? DIFF_LIMITS.maxChangesPerOperation;
+  let listable = limits.maxChangesListed ?? DIFF_LIMITS.maxChangesListed;
+  let comparisons = 0;
+  // Each def pair's own changes and the def pairs it refers to, by direction. A ref never leads
+  // into its def during a walk: the pair is walked once, and an operation collects the pairs it
+  // reaches afterwards, so cycles and shared defs cost nothing extra.
+  const pairs = new Map<string, Pair>();
+
+  function pair(key: string, dir: Direction, beforeRef: string, afterRef: string): Pair {
+    const known = pairs.get(key);
+    if (known !== undefined) return known;
+    const walk: Walk = { out: [], edges: new Set(), def: afterRef };
+    compare(defs.before[beforeRef] ?? false, defs.after[afterRef] ?? false, dir, '', walk);
+    const made = { changes: walk.out, edges: walk.edges };
+    pairs.set(key, made);
+    return made;
+  }
+
+  function compare(
+    before: unknown,
+    after: unknown,
+    dir: Direction,
+    pointer: string,
+    walk: Walk,
+  ): void {
+    comparisons += 1;
+    if (comparisons > maxComparisons) throw new OutOfBudget();
+    const beforeRef = refName(before);
+    const afterRef = refName(after);
+    if (beforeRef !== null && afterRef !== null) {
+      walk.edges.add(`${dir}\u0000${beforeRef}\u0000${afterRef}`);
+      return;
+    }
+    // One side inlined: that side is finite, so following the other side's ref ends with it.
+    if (beforeRef !== null) {
+      compare(defs.before[beforeRef] ?? false, after, dir, pointer, walk);
+      return;
+    }
+    if (afterRef !== null) {
+      compare(before, defs.after[afterRef] ?? false, dir, pointer, walk);
+      return;
+    }
+    const a = asObject(before);
+    const b = asObject(after);
+    if (a === false || b === false) {
+      if (a === b) return;
+      // A side that accepts nothing: going there takes every value away, coming from it adds them.
+      const narrowed = b === false;
+      walk.out.push({
+        pointer,
+        kind: 'type_changed',
+        breaking: dir === 'params' ? narrowed : !narrowed,
+        message: `${label(walk, pointer)} ${narrowed ? 'now accepts no value' : 'now accepts values where it took none'}`,
+      });
+      return;
+    }
+    compareObjects(a, b, dir, pointer, walk);
+  }
+
+  function compareObjects(a: Obj, b: Obj, dir: Direction, pointer: string, walk: Walk): void {
+    const where = label(walk, pointer);
+    // params: a step's old values must still be accepted. output: what comes back must still be
+    // something the step's readers were told to expect.
+    const params = dir === 'params';
+
+    const ta = typesOf(a);
+    const tb = typesOf(b);
+    const sameTypes =
+      ta === null || tb === null
+        ? ta === tb
+        : ta.size === tb.size && [...ta].every((t) => tb.has(t));
+    if (!sameTypes) {
+      const lost = ta === null ? tb !== null : tb !== null && [...ta].some((t) => !covered(t, tb));
+      const gained =
+        tb === null ? ta !== null : ta !== null && [...tb].some((t) => !covered(t, ta));
+      walk.out.push({
+        pointer,
+        kind: 'type_changed',
+        breaking: params ? lost : gained,
+        message: `${where} was ${typeLabel(ta)}, now ${typeLabel(tb)}`,
+      });
+    }
+
+    const va = valuesOf(a);
+    const vb = valuesOf(b);
+    if (va !== null || vb !== null) {
+      const dropped = va === null ? [] : [...va.keys()].filter((k) => vb !== null && !vb.has(k));
+      const added = vb === null ? [] : [...vb.keys()].filter((k) => va !== null && !va.has(k));
+      if (va === null) {
+        walk.out.push({
+          pointer,
+          kind: 'values_changed',
+          breaking: params,
+          message: `${where} now takes only ${listLabel([...(vb?.keys() ?? [])])}`,
+        });
+      } else if (vb === null) {
+        walk.out.push({
+          pointer,
+          kind: 'values_changed',
+          breaking: !params,
+          message: `${where} is no longer limited to a list of values`,
+        });
+      } else {
+        if (dropped.length > 0)
+          walk.out.push({
+            pointer,
+            kind: 'values_changed',
+            breaking: params,
+            message: `${where} no longer has ${listLabel(dropped)}`,
+          });
+        if (added.length > 0)
+          walk.out.push({
+            pointer,
+            kind: 'values_changed',
+            breaking: !params,
+            message: `${where} adds ${listLabel(added)}`,
+          });
+      }
+    }
+
+    if (a['format'] !== b['format']) {
+      const fa = typeof a['format'] === 'string' ? a['format'] : 'none';
+      const fb = typeof b['format'] === 'string' ? b['format'] : 'none';
+      // A format added narrows what a value may be; one dropped widens it.
+      const narrowed = fb !== 'none';
+      walk.out.push({
+        pointer,
+        kind: 'format_changed',
+        breaking: params ? narrowed : fa !== 'none',
+        message: `${where} format was ${fa}, now ${fb}`,
+      });
+    }
+
+    for (const key of BOUNDS) {
+      if (canonicalJson(a[key] ?? null) === canonicalJson(b[key] ?? null)) continue;
+      const before = a[key];
+      const after = b[key];
+      const tighter =
+        after !== undefined &&
+        (before === undefined ||
+          key === 'multipleOf' ||
+          (typeof before === 'number' &&
+            typeof after === 'number' &&
+            (LOWER.has(key) ? after > before : after < before)));
+      walk.out.push({
+        pointer,
+        kind: 'bound_changed',
+        breaking: params ? tighter : !tighter,
+        message: `${where} ${key} was ${before === undefined ? 'unset' : canonicalJson(before)}, now ${after === undefined ? 'unset' : canonicalJson(after)}`,
+      });
+    }
+
+    if (a['deprecated'] !== true && b['deprecated'] === true)
+      walk.out.push({
+        pointer,
+        kind: 'deprecated',
+        breaking: false,
+        message: `${where} is now deprecated`,
+      });
+
+    const pa = propertiesOf(a);
+    const pb = propertiesOf(b);
+    const ra = requiredOf(a);
+    const rb = requiredOf(b);
+    const closedA = a['additionalProperties'] === false;
+    const closedB = b['additionalProperties'] === false;
+    for (const name of Object.keys(pa)) {
+      const at = `${pointer}/properties/${escapeToken(name)}`;
+      if (!Object.hasOwn(pb, name)) {
+        walk.out.push({
+          pointer: at,
+          kind: 'property_removed',
+          // A closed object refuses the name a step still sends; an output field a step reads is gone.
+          breaking: params ? closedB : true,
+          message: params
+            ? `${label(walk, at)} is no longer taken`
+            : `${label(walk, at)} is no longer returned`,
+        });
+        continue;
+      }
+      if (ra.has(name) !== rb.has(name)) {
+        const nowRequired = rb.has(name);
+        walk.out.push({
+          pointer: at,
+          kind: 'required_changed',
+          breaking: params ? nowRequired : !nowRequired,
+          message: nowRequired
+            ? `${label(walk, at)} is now required`
+            : `${label(walk, at)} is now optional`,
+        });
+      }
+      compare(pa[name] ?? true, pb[name] ?? true, dir, at, walk);
+    }
+    for (const name of Object.keys(pb)) {
+      if (Object.hasOwn(pa, name)) continue;
+      const at = `${pointer}/properties/${escapeToken(name)}`;
+      const required = rb.has(name);
+      walk.out.push({
+        pointer: at,
+        kind: 'property_added',
+        breaking: params && required,
+        message: params
+          ? `${label(walk, at)} is new${required ? ' and required' : ''}`
+          : `${label(walk, at)} is newly returned`,
+      });
+    }
+    // Required names with no property schema still bind what a value must hold.
+    for (const name of rb)
+      if (!ra.has(name) && !Object.hasOwn(pb, name))
+        walk.out.push({
+          pointer: `${pointer}/properties/${escapeToken(name)}`,
+          kind: 'required_changed',
+          breaking: params,
+          message: `${label(walk, `${pointer}/properties/${escapeToken(name)}`)} is now required`,
+        });
+
+    if (closedA !== closedB) {
+      walk.out.push({
+        pointer,
+        kind: 'closed_changed',
+        breaking: params && closedB,
+        message: closedB
+          ? `${where} no longer allows properties it doesn't list`
+          : `${where} now allows properties it doesn't list`,
+      });
+    } else if (
+      isObject(a['additionalProperties'] ?? null) ||
+      isObject(b['additionalProperties'] ?? null)
+    ) {
+      compare(
+        a['additionalProperties'] ?? true,
+        b['additionalProperties'] ?? true,
+        dir,
+        `${pointer}/additionalProperties`,
+        walk,
+      );
+    }
+
+    if ('items' in a || 'items' in b)
+      compare(a['items'] ?? true, b['items'] ?? true, dir, `${pointer}/items`, walk);
+
+    for (const key of LISTS) {
+      const la = a[key];
+      const lb = b[key];
+      if (la === undefined && lb === undefined) continue;
+      if (Array.isArray(la) && Array.isArray(lb) && la.length === lb.length) {
+        // Same shape: each part compared with its counterpart is enough to keep the whole sound.
+        la.forEach((part, i) => {
+          compare(part, lb[i] ?? true, dir, `${pointer}/${key}/${String(i)}`, walk);
+        });
+        continue;
+      }
+      walk.out.push({
+        pointer,
+        kind: 'composition_changed',
+        breaking: true,
+        message: `${where} ${key} changed shape; whether old values still fit isn't checked`,
+      });
+    }
+
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (COMPARED.has(key) || BOUNDS.has(key)) continue;
+      if (canonicalJson(a[key] ?? null) === canonicalJson(b[key] ?? null)) continue;
+      walk.out.push({
+        pointer,
+        kind: 'composition_changed',
+        breaking: true,
+        message: `${where} ${key} changed; whether old values still fit isn't checked`,
+      });
+    }
+  }
+
+  return {
+    diff(before, after) {
+      const found: (Found & { where: SchemaChange['where']; def: string | null })[] = [];
+      if (before.method !== after.method || before.path !== after.path)
+        found.push({
+          where: 'endpoint',
+          def: null,
+          pointer: '',
+          kind: 'endpoint_changed',
+          breaking: true,
+          message: `${before.method.toUpperCase()} ${before.path} is now ${after.method.toUpperCase()} ${after.path}`,
+        });
+      try {
+        for (const dir of ['params', 'output'] as const) {
+          const root: Walk = { out: [], edges: new Set(), def: null };
+          compare(
+            dir === 'params' ? before.params_schema : before.output_schema,
+            dir === 'params' ? after.params_schema : after.output_schema,
+            dir,
+            '',
+            root,
+          );
+          for (const f of root.out) found.push({ ...f, where: dir, def: null });
+          // Every def pair the schema reaches, once, each with its own changes.
+          const seen = new Set<string>(root.edges);
+          const queue = [...root.edges];
+          for (let key = queue.pop(); key !== undefined; key = queue.pop()) {
+            comparisons += 1;
+            if (comparisons > maxComparisons) throw new OutOfBudget();
+            const [, beforeRef = '', afterRef = ''] = key.split('\u0000');
+            const reached = pair(key, dir, beforeRef, afterRef);
+            for (const f of reached.changes) found.push({ ...f, where: dir, def: afterRef });
+            for (const next of reached.edges)
+              if (!seen.has(next)) {
+                seen.add(next);
+                queue.push(next);
+              }
+          }
+        }
+      } catch (err) {
+        if (!(err instanceof OutOfBudget)) throw err;
+        found.push({
+          where: 'endpoint',
+          def: null,
+          pointer: '',
+          kind: 'not_compared',
+          breaking: true,
+          message: 'too large to compare in one diff; treat it as breaking',
+        });
+      }
+      if (found.length === 0) return null;
+      // Breaking first, so a cut list still shows them.
+      const sorted = [...found].sort((x, y) => Number(y.breaking) - Number(x.breaking));
+      const listed = sorted.slice(0, Math.min(maxChanges, listable));
+      listable -= listed.length;
+      return {
+        id: after.id,
+        name: after.name,
+        method: after.method,
+        path: after.path,
+        breaking: sorted.some((f) => f.breaking),
+        changes: listed.map((f) => ({
+          where: f.where,
+          def: f.def,
+          pointer: f.pointer,
+          kind: f.kind,
+          breaking: f.breaking,
+          message: f.message,
+        })),
+        truncated: sorted.length > listed.length,
+      };
+    },
+  };
+}
+
+export interface OperationRef {
+  readonly id: string;
+  readonly name: string;
+  readonly method: HttpMethod;
+  readonly path: string;
+}
+
+export interface SpecDiff {
+  readonly added: readonly OperationRef[];
+  readonly removed: readonly OperationRef[];
+  readonly changed: readonly OperationDiff[];
+  /** True when any operation was removed or changed in a breaking way. */
+  readonly breaking: boolean;
+}
+
+const ref = (o: DiffOperation): OperationRef => ({
+  id: o.id,
+  name: o.name,
+  method: o.method,
+  path: o.path,
+});
+
+/** Two whole versions compared by operation id: added, removed and changed, in spec order. */
+export function diffSpecs(
+  before: {
+    readonly operations: readonly DiffOperation[];
+    readonly defs: Readonly<Record<string, unknown>>;
+  },
+  after: {
+    readonly operations: readonly DiffOperation[];
+    readonly defs: Readonly<Record<string, unknown>>;
+  },
+): SpecDiff {
+  const differ = createOperationDiffer({ before: before.defs, after: after.defs });
+  const old = new Map(before.operations.map((o) => [o.id, o]));
+  const now = new Set(after.operations.map((o) => o.id));
+  const added: OperationRef[] = [];
+  const changed: OperationDiff[] = [];
+  for (const o of after.operations) {
+    const was = old.get(o.id);
+    if (was === undefined) {
+      added.push(ref(o));
+      continue;
+    }
+    const d = differ.diff(was, o);
+    if (d !== null) changed.push(d);
+  }
+  const removed = before.operations.filter((o) => !now.has(o.id)).map(ref);
+  return {
+    added,
+    removed,
+    changed,
+    breaking: removed.length > 0 || changed.some((c) => c.breaking),
+  };
+}
