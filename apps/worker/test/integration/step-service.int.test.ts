@@ -12,6 +12,8 @@ import {
 import { FakeAiProvider } from '@relay/engine/testing';
 import {
   aiExecutor,
+  nodeModelKey,
+  type NodeModels,
   approvalExecutor,
   conditionExecutor,
   delayExecutor,
@@ -1161,7 +1163,8 @@ describe('step attempts and tokens', () => {
     beforeAll(async () => {
       await db.pool.query(
         `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
-         VALUES ('budget-test-model', now() - interval '1 day', 1000000, 1000000, 'test')`,
+         VALUES ('budget-test-model', now() - interval '1 day', 1000000, 1000000, 'test'),
+                ('budget-pricey-model', now() - interval '1 day', 1000000000, 1000000000, 'test')`,
       );
     });
     beforeEach(async () => {
@@ -1213,6 +1216,66 @@ describe('step attempts and tokens', () => {
       expect((await readState(runId)).run?.status).toBe('succeeded');
       expect(await ledger(runId)).toHaveLength(1);
       expect(await holdsOf(runId)).toBe(0);
+    });
+
+    it("REQ-289: a node's own model is the one called, booked and priced for its hold", async () => {
+      await budget('workspace', '', 1_000_000);
+      const def = definition([triage]);
+      const models: NodeModels = {
+        byNode: new Map([[nodeModelKey(def.id, 'classify'), 'budget-pricey-model']]),
+        allowed: new Set(['budget-test-model', 'budget-pricey-model']),
+      };
+      const fits = new FakeAiProvider({ mode: 'canned' });
+      const other = await trigger(definition([triage]), { message: 'hi' });
+      await claim(other).then((lease) =>
+        service(
+          2,
+          {
+            ai: aiExecutor({
+              provider: fits,
+              model: 'budget-test-model',
+              maxTokens: 512,
+              timeoutMs: 15_000,
+              models,
+            }),
+          },
+          false,
+          true,
+          { ...HOLDS, models },
+        ).runHandler(lease, ctx()),
+      );
+      // Another workflow's node has no choice: the default model is called and the hold fits.
+      expect(fits.calls.map((c) => c.model)).toEqual(['budget-test-model']);
+      expect((await readState(other)).run?.status).toBe('succeeded');
+
+      const provider = new FakeAiProvider({ mode: 'canned' });
+      const runId = await trigger(def, { message: 'hi' });
+      await claim(runId).then((lease) =>
+        service(2, { ai: ai(provider) }, false, true, { ...HOLDS, models }).runHandler(
+          lease,
+          ctx(),
+        ),
+      );
+      // The same budget can't hold the pricier model's worst case, so nothing is called.
+      expect(provider.calls).toHaveLength(0);
+      expect((await readState(runId)).run?.error).toMatchObject({ code: 'ai_budget_exceeded' });
+
+      // Without budgets the same node calls its own model, as the worker passes the workflow id.
+      const chosen = new FakeAiProvider({ mode: 'canned' });
+      const free = await trigger(def, { message: 'hi' });
+      await claim(free).then((lease) =>
+        service(2, {
+          ai: aiExecutor({
+            provider: chosen,
+            model: 'budget-test-model',
+            maxTokens: 512,
+            timeoutMs: 15_000,
+            models,
+          }),
+        }).runHandler(lease, ctx()),
+      );
+      expect(chosen.calls.map((c) => c.model)).toEqual(['budget-pricey-model']);
+      expect((await readState(free)).run?.status).toBe('succeeded');
     });
 
     it('REQ-417: live holds of steps running elsewhere count against the budget, expired ones do not', async () => {

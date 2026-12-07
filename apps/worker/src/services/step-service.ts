@@ -14,6 +14,7 @@ import {
   isNodeType,
   nodeConnectionRefs,
   nodeSecretRefs,
+  modelFor,
   planNextStep,
   resumeApproval,
   resumeDelay,
@@ -769,6 +770,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       ...trace,
       // A seeded code step's clock: fixed per run, so every attempt and reclaim reads the same.
       runCreatedAtMs: p.run.createdAt.getTime(),
+      workflowId: p.run.workflowId,
     };
     const first = await executor.execute(toRun, {
       ...options,
@@ -1001,7 +1003,16 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       if (cancelled !== null) return cancelled;
     }
     if (deps.aiBudgets !== undefined && planned.nodeType === 'ai' && planned.result === undefined) {
-      const refused = await holdBudget(lease, ctx, planned, attempt, deps.aiBudgets);
+      const refused = await holdBudget(lease, ctx, planned, attempt, {
+        ...deps.aiBudgets,
+        // Priced at the model this node will ask for, not AI_MODEL (REQ-289).
+        model: modelFor(
+          deps.aiBudgets.models,
+          deps.aiBudgets.model,
+          p.run.workflowId,
+          planned.node.id,
+        ).model,
+      });
       if (refused !== null) return commitResult(lease, ctx, p, planned, refused, attempt, null);
     }
     if (isAborted(ctx)) return { done: true, aborted: true };

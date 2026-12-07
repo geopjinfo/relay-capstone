@@ -6,6 +6,7 @@ import type { AiProvider, ChatMessage } from '../ports/ai-provider.js';
 import { compileOutputSchema } from '../schema/json-schema.js';
 import type { AiCallRecord, InputGuardRecord, StepResult, TokenUsage } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
+import { modelFor, type NodeModels } from './node-models.js';
 import { upstreamFailure } from './upstream-failure.js';
 
 /** Version of the wrapper below (system and repair messages); a wording change bumps it and reruns the evals (REQ-078). */
@@ -20,8 +21,10 @@ const SCHEMA_CACHE_SIZE = 128;
 
 export interface AiExecutorDeps {
   readonly provider: AiProvider;
-  /** AI_MODEL: recorded as modelRequested on every call. */
+  /** AI_MODEL: recorded as modelRequested on every call that has no per-node choice. */
   readonly model: string;
+  /** Per-node choices and their allowlist (REQ-289); absent sends AI_MODEL on every call. */
+  readonly models?: NodeModels;
   /** AI_MAX_TOKENS, sent on every call (REQ-075, D-085). */
   readonly maxTokens: number;
   /** AI_TIMEOUT_MS, sent as the deadline; the provider owns the timer. */
@@ -144,6 +147,17 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
     return validate;
   }
 
+  function nodeModel(step: PlannedStep, ctx: ExecutionContext) {
+    if (deps.models === undefined) return { ok: true, model: deps.model };
+    if (ctx.workflowId === undefined) {
+      throw new DomainError(
+        'unreachable',
+        `ai step ${String(step.stepSeq)} has per-node models configured but no workflow id`,
+      );
+    }
+    return modelFor(deps.models, deps.model, ctx.workflowId, step.node.id);
+  }
+
   const unguarded: NodeExecutor = {
     type: 'ai',
     async execute(step: PlannedStep, ctx: ExecutionContext): Promise<StepResult> {
@@ -167,6 +181,18 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
       }
 
       const checker: ValidateFunction = validate;
+      const model = nodeModel(step, ctx);
+      if (!model.ok) {
+        // Refused before any call, so a model the operator didn't allow is never billed.
+        return {
+          kind: 'failed',
+          class: 'permanent',
+          error: {
+            code: 'ai_model_not_allowed',
+            message: `node ${step.node.id} asks for model '${model.model}', which the provider config doesn't allow`,
+          },
+        };
+      }
       const stepKey = keyFor(step.runId, step.stepSeq);
       const calls: AiCallRecord[] = [];
       // REQ-234: a call starts only while the run has budget left, so the run total passes the
@@ -190,7 +216,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
       async function call(n: 1 | 2, messages: readonly ChatMessage[]): Promise<Checked> {
         const response = await deps.provider.complete(
           {
-            model: deps.model,
+            model: model.model,
             messages,
             temperature: TEMPERATURE,
             maxTokens: deps.maxTokens,
@@ -206,7 +232,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
           kind: 'ai_call',
           call: n,
           promptVersion: PROMPT_VERSION,
-          modelRequested: deps.model,
+          modelRequested: model.model,
           modelReturned: response.model,
           messages,
           rawText: response.text,

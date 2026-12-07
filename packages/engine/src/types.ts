@@ -15,6 +15,7 @@ export type StepErrorCode =
   | 'ai_output_invalid'
   | 'ai_token_cap'
   | 'ai_budget_exceeded'
+  | 'ai_model_not_allowed'
   | 'response_too_large'
   | 'upstream_timeout'
   | 'upstream_network'

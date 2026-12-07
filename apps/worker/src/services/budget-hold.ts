@@ -1,10 +1,12 @@
-import type { StepResult } from '@relay/engine';
+import type { NodeModels, StepResult } from '@relay/engine';
 import type { BudgetShortfall, HoldRequest } from '@relay/db';
 
 /** The worker's AI settings a hold is priced from (REQ-417). */
 export interface AiBudgetHolds {
-  /** AI_MODEL: the model every call asks for, priced from ai_prices. */
+  /** The model the attempt's calls ask for, priced from ai_prices: AI_MODEL or the node's choice. */
   readonly model: string;
+  /** Per-node choices (REQ-289), so the hold is priced at the model the node will use. */
+  readonly models?: NodeModels;
   /** AI_MAX_TOKENS: the most a call can answer with. */
   readonly maxTokens: number;
   /** AI_TIMEOUT_MS: how long one call can take. */

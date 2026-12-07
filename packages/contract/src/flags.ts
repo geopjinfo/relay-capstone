@@ -361,6 +361,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_AI_NODE_MODELS',
+    description:
+      'ai nodes may ask for a model other than AI_MODEL: AI_NODE_MODELS maps workflow_id/node_id to a model on AI_MODEL_ALLOWLIST, and a model off the list refuses start (REQ-289)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['worker'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -404,6 +413,7 @@ export const FLAG_NAMES = [
   'RELAY_OPENAPI_IMPORT',
   'RELAY_COST_LEDGER',
   'RELAY_AI_BUDGETS',
+  'RELAY_AI_NODE_MODELS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

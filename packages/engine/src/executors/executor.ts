@@ -14,6 +14,8 @@ export interface ExecutionContext {
   readonly aiTokensLeft?: number;
   /** The run's `trace_id`, when it has one; the ai executor passes it to the provider (REQ-419). */
   readonly traceId?: string;
+  /** The run's workflow id; per-node model choices are keyed by it (REQ-289). */
+  readonly workflowId?: string;
   /** The run's created_at in epoch ms: a seeded code step's fixed clock, the same on every attempt (REQ-497). */
   readonly runCreatedAtMs?: number;
   /**
