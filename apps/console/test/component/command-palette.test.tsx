@@ -3,7 +3,7 @@ import '../support/dom.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Run, RunList } from '@relay/contract';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { json } from '../support/fake-api.js';
 import { runOf, summaryOf } from '../support/fixtures.js';
@@ -50,6 +50,26 @@ describe('command palette and shortcuts (REQ-254)', () => {
     await pageHeading('Runs');
     expect(window.location.hash).toBe('#/runs');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // The new page takes focus, so the next Tab starts there and not at the top of the document.
+    expect(document.getElementById('main')).toHaveFocus();
+  });
+
+  it('REQ-254: a click runs a command, and picking the page already open keeps focus where it was', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({ hash: '#/workflows' });
+    await pageHeading('Workflows');
+    const nav = screen.getByRole('link', { name: 'Workflows' });
+    nav.focus();
+    let dialog = await openPalette(user);
+    await user.click(within(dialog).getByRole('option', { name: /Go to Workflows/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(nav).toHaveFocus();
+    dialog = await openPalette(user);
+    await user.click(within(dialog).getByRole('option', { name: /Go to Appearance/ }));
+    await screen.findByLabelText('View');
+    expect(window.location.hash).toBe('#/settings/appearance');
   });
 
   it('REQ-254: arrows move the choice, every typed word must match, and no match says so', async () => {
@@ -57,12 +77,12 @@ describe('command palette and shortcuts (REQ-254)', () => {
     renderSignedIn({ hash: '#/workflows' });
     await pageHeading('Workflows');
     const dialog = await openPalette(user, '{Meta>}k{/Meta}');
-    await user.keyboard('settings keys');
+    await user.keyboard('appearance go');
     expect(
       within(dialog)
         .getAllByRole('option')
         .map((o) => o.textContent),
-    ).toEqual(['Settings: API keys']);
+    ).toEqual(['Go to Appearance']);
     await user.clear(within(dialog).getByRole('combobox'));
     await user.keyboard('go to');
     await user.keyboard('{ArrowDown}');
@@ -101,7 +121,85 @@ describe('command palette and shortcuts (REQ-254)', () => {
     expect(window.localStorage.getItem('relay.appearance.view')).toBe('simple');
   });
 
-  it('REQ-254: G then a letter jumps to that nav page, and G alone does nothing after the wait', async () => {
+  it('REQ-254: jumps go through the router, so a key still being issued can refuse them', async () => {
+    const user = userEvent.setup();
+    const pendingKey = new Promise<Response>(() => undefined);
+    renderSignedIn({
+      hash: '#/settings/admin/api-keys',
+      routes: {
+        'GET /api-keys': () => json(200, { api_keys: [] }),
+        'POST /api-keys': () => pendingKey,
+      },
+    });
+    await user.type(await screen.findByLabelText('Key name'), 'Deploy');
+    await user.click(screen.getByLabelText('runs:read'));
+    await user.click(screen.getByRole('button', { name: 'Create API key' }));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    try {
+      document.body.focus();
+      await user.keyboard('gw');
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(window.location.hash).toBe('#/settings/admin/api-keys');
+      await openPalette(user);
+      await user.keyboard('go runs{Enter}');
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(window.location.hash).toBe('#/settings/admin/api-keys');
+      expect(screen.getByRole('button', { name: 'Create API key' })).toBeInTheDocument();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it('REQ-254: a click outside closes the palette', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({ hash: '#/workflows' });
+    await pageHeading('Workflows');
+    await openPalette(user);
+    await user.click(document.body);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
+  it('REQ-254: Ctrl+K opens the palette from a text field too', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({ hash: '#/runs', routes: runsRoute });
+    await pageHeading('Runs');
+    await user.click(screen.getByRole('textbox', { name: 'Run ID starts with' }));
+    await openPalette(user);
+  });
+
+  it('REQ-254: the letter after G must come within 1.5 s', async () => {
+    const user = userEvent.setup();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      renderSignedIn({ hash: '#/workflows' });
+      await pageHeading('Workflows');
+      await user.keyboard('g');
+      vi.setSystemTime(Date.now() + 1_600);
+      await user.keyboard('a');
+      expect(window.location.hash).toBe('#/workflows');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('REQ-254: G then a letter typed into a field types it and goes nowhere', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({ hash: '#/runs', routes: runsRoute });
+    await pageHeading('Runs');
+    const search = screen.getByRole('textbox', { name: 'Run ID starts with' });
+    await user.keyboard('g');
+    search.focus();
+    await user.keyboard('w');
+    expect(search).toHaveValue('w');
+    expect(window.location.hash).toMatch(/^#\/runs/);
+  });
+
+  it('REQ-254: G then a letter jumps to that nav page', async () => {
     const user = userEvent.setup();
     renderSignedIn({ hash: '#/workflows', routes: runsRoute });
     await pageHeading('Workflows');

@@ -3,7 +3,7 @@ import { useId, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { useAnnounce } from '../app/announcer.js';
 import type { OpenDialog } from '../app/keyboard-shortcuts.js';
 import { hrefFor } from '../app/router.js';
-import { SETTINGS_PAGES, type SettingsPageId } from '../app/settings.js';
+import { buttonClass } from './button.js';
 import { GO_KEYS, type NavTarget } from '../app/shortcuts.js';
 import { toggleView, useView } from '../app/view.js';
 
@@ -16,11 +16,6 @@ export interface Command {
   readonly run: { kind: 'href'; href: string } | { kind: 'view' } | { kind: 'help' };
 }
 
-const SETTINGS_IN_PALETTE = Object.keys(SETTINGS_PAGES).filter(
-  (page): page is Exclude<SettingsPageId, 'admin'> =>
-    page !== 'admin' && Object.hasOwn(SETTINGS_PAGES, page),
-);
-
 /** The palette's commands, nav pages first, in the nav's order (REQ-254). */
 export function commandsFor(nav: readonly NavTarget[], view: 'simple' | 'developer'): Command[] {
   const pages: Command[] = nav.map((item) => {
@@ -32,21 +27,21 @@ export function commandsFor(nav: readonly NavTarget[], view: 'simple' | 'develop
       run: { kind: 'href', href: item.href },
     };
   });
-  // Settings pages only where the nav has Settings: a signed-in session's (REQ-257).
-  const settings: Command[] = nav.some((item) => item.label === 'Settings')
-    ? SETTINGS_IN_PALETTE.map((page) => {
-        const href = hrefFor({ name: 'settings', page });
-        return {
-          id: `go:${href}`,
-          label: `Settings: ${SETTINGS_PAGES[page]}`,
+  // Appearance is every signed-in member's own; the admin pages stay behind Settings, which
+  // knows which of them this role and deployment may open.
+  const appearance: Command[] = nav.some((item) => item.label === 'Settings')
+    ? [
+        {
+          id: 'go:appearance',
+          label: 'Go to Appearance',
           hint: '',
-          run: { kind: 'href', href },
-        };
-      })
+          run: { kind: 'href', href: hrefFor({ name: 'settings', page: 'appearance' }) },
+        },
+      ]
     : [];
   return [
     ...pages,
-    ...settings,
+    ...appearance,
     {
       id: 'view',
       label: view === 'simple' ? 'Switch to Developer view' : 'Switch to Simple view',
@@ -83,7 +78,8 @@ const POPUP =
 function Palette(props: {
   searchId: string;
   nav: readonly NavTarget[];
-  onDone: (navigated: boolean) => void;
+  /** Closes the palette, then goes to `href` when one is given. */
+  onDone: (href: string | null) => void;
   onHelp: () => void;
 }): JSX.Element {
   const [query, setQuery] = useState('');
@@ -99,8 +95,7 @@ function Palette(props: {
   const run = (command: Command): void => {
     switch (command.run.kind) {
       case 'href':
-        window.location.hash = command.run.href;
-        props.onDone(true);
+        props.onDone(command.run.href);
         return;
       case 'view':
         presses.current += 1;
@@ -108,7 +103,7 @@ function Palette(props: {
           `palette-view:${String(presses.current)}`,
           toggleView() === 'simple' ? 'Simple view' : 'Developer view',
         );
-        props.onDone(false);
+        props.onDone(null);
         return;
       case 'help':
         props.onHelp();
@@ -169,6 +164,8 @@ function Palette(props: {
               id={`${listId}-${command.id}`}
               role="option"
               aria-selected={i === at}
+              // Arrows move the choice past a short screen's edge; keep it in sight.
+              ref={i === at ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
               onPointerMove={() => {
                 setActive(i);
               }}
@@ -185,11 +182,10 @@ function Palette(props: {
           ))}
         </ul>
       )}
-      {shown.length === 0 && (
-        <p role="status" className="m-0 text-sm text-fg-muted">
-          No command matches.
-        </p>
-      )}
+      {/* Mounted empty, so the text arriving in it is what a screen reader announces. */}
+      <p role="status" className="m-0 text-sm text-fg-muted empty:hidden">
+        {shown.length === 0 ? 'No command matches.' : ''}
+      </p>
     </>
   );
 }
@@ -227,9 +223,7 @@ function ShortcutList(props: { nav: readonly NavTarget[] }): JSX.Element {
         ))}
       </dl>
       <div className="flex justify-end">
-        <Dialog.Close className="rounded-control border border-border-strong px-3 py-1">
-          Close
-        </Dialog.Close>
+        <Dialog.Close className={buttonClass('secondary')}>Close</Dialog.Close>
       </div>
     </>
   );
@@ -243,10 +237,12 @@ function ShortcutList(props: { nav: readonly NavTarget[] }): JSX.Element {
 export function ShortcutDialogs(props: {
   open: OpenDialog;
   nav: readonly NavTarget[];
+  goTo: (href: string) => boolean;
   onOpenChange: (open: OpenDialog) => void;
 }): JSX.Element {
-  // Read once as the popup closes: a page change places focus itself, anything else goes back.
-  const navigated = useRef(false);
+  // The page picked, gone to only as the popup lets go of focus, so the move isn't fought by
+  // the focus trap; a page change focuses the new page, a refused or same-page pick goes back.
+  const pending = useRef<string | null>(null);
   const searchId = useId();
   const { open, onOpenChange } = props;
   return (
@@ -261,9 +257,9 @@ export function ShortcutDialogs(props: {
         <Dialog.Popup
           initialFocus={() => (open === 'palette' ? document.getElementById(searchId) : true)}
           finalFocus={() => {
-            const back = !navigated.current;
-            navigated.current = false;
-            return back;
+            const href = pending.current;
+            pending.current = null;
+            return href === null || !props.goTo(href);
           }}
           className={POPUP}
         >
@@ -271,8 +267,8 @@ export function ShortcutDialogs(props: {
             <Palette
               searchId={searchId}
               nav={props.nav}
-              onDone={(moved) => {
-                navigated.current = moved;
+              onDone={(href) => {
+                pending.current = href;
                 onOpenChange(null);
               }}
               onHelp={() => {

@@ -23,7 +23,11 @@ export const GO_KEYS: Readonly<Record<string, string>> = {
 export const GO_WINDOW_MS = 1_500;
 
 export type Shortcut =
-  { kind: 'palette' } | { kind: 'help' } | { kind: 'go' } | { kind: 'row'; step: 1 | -1 };
+  | { kind: 'palette' }
+  | { kind: 'help' }
+  | { kind: 'go' }
+  | { kind: 'go_to'; key: string }
+  | { kind: 'row'; step: 1 | -1 };
 
 /** Ctrl+K or Cmd+K, wherever focus is: it types nothing, so a text field can't lose a key. */
 function isPaletteKey(event: KeyboardEvent): boolean {
@@ -39,11 +43,14 @@ function isPaletteKey(event: KeyboardEvent): boolean {
  * What a key press asks for (REQ-254), or null. Single keys are WCAG 2.1.4 character
  * shortcuts, so they never fire in a text field or with Ctrl, Alt or Meta held.
  */
-export function shortcutFor(event: KeyboardEvent): Shortcut | null {
+export function shortcutFor(event: KeyboardEvent, afterGo = false): Shortcut | null {
   if (event.defaultPrevented || event.isComposing) return null;
   if (isPaletteKey(event)) return { kind: 'palette' };
   if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return null;
   if (takesText(event.target)) return null;
+  // The key after `G` is itself a single-key shortcut, so it passes the same guards first.
+  if (afterGo && !event.shiftKey && /^[a-z]$/i.test(event.key))
+    return { kind: 'go_to', key: event.key };
   // `?` is Shift+/ on most layouts, so Shift is allowed for it alone.
   if (event.key === '?') return { kind: 'help' };
   if (event.shiftKey) return null;
@@ -70,7 +77,8 @@ export function rowTargets(main: HTMLElement): HTMLElement[] {
   const targets: HTMLElement[] = [];
   for (const row of rows) {
     const target = row.querySelector<HTMLElement>('a[href], button:not(:disabled)');
-    if (target !== null) targets.push(target);
+    // An outer item whose first link sits in a nested item would list that link twice.
+    if (target !== null && !targets.includes(target)) targets.push(target);
   }
   return targets;
 }

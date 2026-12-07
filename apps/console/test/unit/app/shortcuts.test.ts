@@ -37,6 +37,15 @@ describe('keyboard shortcuts (REQ-254)', () => {
     expect(shortcutFor(press('j', {}, checkbox))).toEqual({ kind: 'row', step: 1 });
   });
 
+  it('REQ-254: the key after G passes the same guards as any single key', () => {
+    const input = document.createElement('input');
+    expect(shortcutFor(press('r'), true)).toEqual({ kind: 'go_to', key: 'r' });
+    expect(shortcutFor(press('r', {}, input), true)).toBeNull();
+    expect(shortcutFor(press('r', { isComposing: true }), true)).toBeNull();
+    expect(shortcutFor(press('R', { shiftKey: true }), true)).toBeNull();
+    expect(shortcutFor(press('r', { repeat: true }), true)).toBeNull();
+  });
+
   it('REQ-254: G X only reaches pages the nav has', () => {
     expect(goTarget(NAV, 'r')?.href).toBe('#/runs');
     expect(goTarget(NAV, 'R')?.href).toBe('#/runs');
@@ -60,18 +69,24 @@ describe('keyboard shortcuts (REQ-254)', () => {
     expect(nextRow(targets, main.querySelector('button'), 1)).toBe(b);
     expect(nextRow(targets, b ?? null, 1)).toBeNull();
     expect(nextRow([], null, 1)).toBeNull();
+    // A nested list's link is listed once, so J can't get stuck on it.
+    const nested = document.createElement('main');
+    nested.innerHTML = '<ul><li><ul><li><a href="#/x">x</a></li></ul></li></ul>';
+    expect(rowTargets(nested)).toHaveLength(1);
   });
 
-  it('REQ-254: palette words match in any order, and settings pages come only with Settings', () => {
+  it('REQ-254: palette words match in any order, and Appearance comes only with Settings', () => {
     const all = commandsFor(NAV, 'developer');
-    expect(filterCommands(all, 'keys api').map((c) => c.label)).toEqual(['Settings: API keys']);
+    expect(filterCommands(all, 'appearance to').map((c) => c.label)).toEqual(['Go to Appearance']);
+    // Admin pages depend on role and deployment, so the palette leaves them to Settings.
+    expect(all.some((c) => c.label.includes('API keys'))).toBe(false);
     expect(filterCommands(all, '  ').length).toBe(all.length);
     expect(all.find((c) => c.id === 'view')?.label).toBe('Switch to Simple view');
     expect(commandsFor(NAV, 'simple').find((c) => c.id === 'view')?.label).toBe(
       'Switch to Developer view',
     );
     const noSettings = commandsFor(NAV.slice(0, 2), 'developer');
-    expect(noSettings.some((c) => c.label.startsWith('Settings:'))).toBe(false);
+    expect(noSettings.some((c) => c.label === 'Go to Appearance')).toBe(false);
     expect(noSettings.find((c) => c.label === 'Go to Runs')?.hint).toBe('G R');
   });
 });
