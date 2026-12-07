@@ -52884,7 +52884,7 @@ export interface paths {
                       node_id: string;
                       step_seq: number;
                     }[];
-                    /** @description The failed step, which runs again in the new run under a new key */
+                    /** @description The failed step, which runs again in the new run under a new key; for a checked-first send, its lookup and check first */
                     runs_again: {
                       /** @description The step's idempotency badge within one run (REQ-480); null for a step with no side effect */
                       badge: {
@@ -52894,6 +52894,11 @@ export interface paths {
                         /** @enum {string} */
                         support: 'honoured' | 'not_honoured' | 'unknown';
                       } | null;
+                      /**
+                       * @description The send may have landed; the new run sends it only if the lookup before it says it did not (REQ-481)
+                       * @enum {boolean}
+                       */
+                      checked_first?: true;
                       node_id: string;
                       step_seq: number;
                     }[];
@@ -52947,7 +52952,7 @@ export interface paths {
                       node_id: string;
                       step_seq: number;
                     }[];
-                    /** @description The failed step, which runs again in the new run under a new key */
+                    /** @description The failed step, which runs again in the new run under a new key; for a checked-first send, its lookup and check first */
                     runs_again: {
                       /** @description The step's idempotency badge within one run (REQ-480); null for a step with no side effect */
                       badge: {
@@ -52957,6 +52962,11 @@ export interface paths {
                         /** @enum {string} */
                         support: 'honoured' | 'not_honoured' | 'unknown';
                       } | null;
+                      /**
+                       * @description The send may have landed; the new run sends it only if the lookup before it says it did not (REQ-481)
+                       * @enum {boolean}
+                       */
+                      checked_first?: true;
                       node_id: string;
                       step_seq: number;
                     }[];

@@ -96488,12 +96488,17 @@
                                       { "type": "null" }
                                     ],
                                     "description": "The step's idempotency badge within one run (REQ-480); null for a step with no side effect"
+                                  },
+                                  "checked_first": {
+                                    "description": "The send may have landed; the new run sends it only if the lookup before it says it did not (REQ-481)",
+                                    "type": "boolean",
+                                    "enum": [true]
                                   }
                                 },
                                 "required": ["node_id", "step_seq", "badge"],
                                 "additionalProperties": false
                               },
-                              "description": "The failed step, which runs again in the new run under a new key"
+                              "description": "The failed step, which runs again in the new run under a new key; for a checked-first send, its lookup and check first"
                             },
                             "gates_asked_again": {
                               "type": "array",
@@ -96650,12 +96655,17 @@
                                       { "type": "null" }
                                     ],
                                     "description": "The step's idempotency badge within one run (REQ-480); null for a step with no side effect"
+                                  },
+                                  "checked_first": {
+                                    "description": "The send may have landed; the new run sends it only if the lookup before it says it did not (REQ-481)",
+                                    "type": "boolean",
+                                    "enum": [true]
                                   }
                                 },
                                 "required": ["node_id", "step_seq", "badge"],
                                 "additionalProperties": false
                               },
-                              "description": "The failed step, which runs again in the new run under a new key"
+                              "description": "The failed step, which runs again in the new run under a new key; for a checked-first send, its lookup and check first"
                             },
                             "gates_asked_again": {
                               "type": "array",

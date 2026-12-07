@@ -117,6 +117,7 @@ describe('initial migration', () => {
       '0076_retry_policies',
       '0077_teams_account_links',
       '0078_validate_teams_account_links',
+      '0080_check_first_recovery',
     ]);
   });
 

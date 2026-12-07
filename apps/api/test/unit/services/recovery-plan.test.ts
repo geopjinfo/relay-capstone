@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { isCheckedFirst } from '@relay/contract';
 import { loadCatalog, loadCatalogs, type WorkflowDefinition } from '@relay/engine';
 import { describe, expect, it } from 'vitest';
 import { planRecovery, type RecoveryStep } from '../../../src/services/recovery-plan.js';
@@ -237,6 +238,156 @@ describe('failed-run recovery planning', () => {
     expect(planRecovery(run, [shape, lookup, total], catalog, 8)).toEqual({
       outcome: 'ineligible',
       reason: 'invalid_boundary',
+    });
+  });
+});
+
+describe('REQ-481: recovery of a checked-first send', () => {
+  // gate -> refund_lookup -> refund_check -> refund, the shape `addCheckFirst` builds.
+  const checked: WorkflowDefinition = {
+    ...snapshot,
+    nodes: [
+      { id: 'gate', type: 'approval', params: { message: 'Refund?' }, next: 'refund_lookup' },
+      {
+        id: 'refund_lookup',
+        type: 'http_request',
+        params: { method: 'GET', url: 'https://shop.example/orders/1' },
+        next: 'refund_check',
+      },
+      {
+        id: 'refund_check',
+        type: 'condition',
+        params: {
+          left: '{{nodes.refund_lookup.output.body.status}}',
+          op: 'not_equals',
+          right: 'refunded',
+        },
+        on_true: 'refund',
+        on_false: null,
+      },
+      { id: 'refund', type: 'order_action', params: {}, next: null },
+    ],
+  };
+  it('REQ-481: the fixture is the shape the contract helper recognises', () => {
+    expect(isCheckedFirst(checked, 'refund')).toBe(true);
+  });
+  const lookup: RecoveryStep = {
+    stepSeq: 2,
+    nodeId: 'refund_lookup',
+    nodeType: 'http_request',
+    status: 'succeeded',
+    idempotencyKey: null,
+  };
+  const check: RecoveryStep = {
+    stepSeq: 3,
+    nodeId: 'refund_check',
+    nodeType: 'condition',
+    status: 'succeeded',
+    idempotencyKey: null,
+  };
+  const send: RecoveryStep = {
+    stepSeq: 4,
+    nodeId: 'refund',
+    nodeType: 'order_action',
+    status: 'failed',
+    idempotencyKey: 'run_a:4',
+    dispatchState: 'unknown',
+  };
+  const planChecked = (
+    steps: RecoveryStep[] = [gate, lookup, check, send],
+    definition: WorkflowDefinition = checked,
+    ceiling = 8,
+  ) =>
+    planRecovery(
+      {
+        status: 'failed',
+        snapshot: definition,
+        stepsExecuted: steps.length,
+        currentNodeId: 'refund',
+        workflowVersion: 1,
+        secretPins: {},
+        error: null,
+      },
+      steps,
+      catalog,
+      ceiling,
+    );
+
+  it('REQ-481: a send that may have landed restarts at the lookup that checks it', () => {
+    expect(planChecked()).toEqual({
+      outcome: 'eligible',
+      restart: { node_id: 'refund_lookup', step_seq: 2 },
+      carried_step_count: 1,
+      gate: { node_id: 'gate', step_seq: 1, action: 'reask' },
+      skipped_effects: [],
+      // 8 - 1 carried - the re-asked gate - lookup, check and the send.
+      remaining_steps: 3,
+      continuation: {
+        gateStepSeq: 2,
+        gateNodeId: 'gate',
+        message: gate.approvalMessage,
+        targetNodeId: 'refund_lookup',
+      },
+    });
+    // A dispatch still pending at the failure counts the same as unknown.
+    expect(planChecked([gate, lookup, check, { ...send, dispatchState: 'pending' }])).toMatchObject(
+      { restart: { node_id: 'refund_lookup', step_seq: 2 } },
+    );
+  });
+
+  it('REQ-481: a send proved not to have landed still restarts at itself', () => {
+    expect(
+      planChecked([gate, lookup, check, { ...send, dispatchState: 'no_effect' }]),
+    ).toMatchObject({ restart: { node_id: 'refund', step_seq: 4 }, carried_step_count: 3 });
+  });
+
+  it('REQ-481: stays refused when the send is not checked first or the run did not just pass the check', () => {
+    // The plain graph from part one: no lookup and condition in front of the send.
+    expect(
+      plan([gate, read, { ...boundary, idempotencyKey: 'run_a:3', dispatchState: 'unknown' }]),
+    ).toMatchObject({ reason: 'unknown_dispatch_outcome' });
+    // Another way into the send makes the pattern incomplete.
+    const bypass = {
+      ...checked,
+      nodes: checked.nodes.map((n) => (n.id === 'gate' ? { ...n, next: 'refund' } : n)),
+    };
+    expect(planChecked([gate, { ...send, stepSeq: 2 }], bypass)).toMatchObject({
+      reason: 'unknown_dispatch_outcome',
+    });
+    // The two steps before the send must be the lookup and its check, in that order.
+    const swapped = [gate, { ...check, stepSeq: 2 }, { ...lookup, stepSeq: 3 }, send];
+    expect(planChecked(swapped)).toMatchObject({ reason: 'unknown_dispatch_outcome' });
+    expect(
+      planChecked([
+        { ...gate, stepSeq: 1 },
+        { ...check, stepSeq: 2 },
+        { ...send, stepSeq: 3 },
+      ]),
+    ).toMatchObject({ reason: 'unknown_dispatch_outcome' });
+  });
+
+  it('REQ-481: refuses when the cap leaves no room for the lookup, the check and the send', () => {
+    expect(planChecked(undefined, checked, 4)).toEqual({
+      outcome: 'ineligible',
+      reason: 'step_cap',
+    });
+    expect(planChecked(undefined, checked, 5)).toMatchObject({ remaining_steps: 0 });
+  });
+
+  it('REQ-481: a sensitive send with no gate to re-ask stays refused', () => {
+    const noGate = {
+      ...checked,
+      entry: 'refund_lookup',
+      nodes: checked.nodes.filter((n) => n.id !== 'gate'),
+    };
+    const steps = [
+      { ...lookup, stepSeq: 1 },
+      { ...check, stepSeq: 2 },
+      { ...send, stepSeq: 3 },
+    ];
+    expect(planChecked(steps, noGate)).toEqual({
+      outcome: 'ineligible',
+      reason: 'fresh_approval_required',
     });
   });
 });
