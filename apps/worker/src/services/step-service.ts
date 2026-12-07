@@ -1222,6 +1222,13 @@ function usageOf(prior: Prior, result: StepResult): Pick<StepWrite, 'attempts' |
 }
 
 function unauthorized(result: StepResult): boolean {
+  if (result.kind === 'succeeded')
+    // A step whose success_statuses lists 401 (REQ-572, D-1490) still gets its token refreshed.
+    return (
+      typeof result.output === 'object' &&
+      result.output !== null &&
+      Reflect.get(result.output, 'status') === 401
+    );
   return (
     result.kind === 'failed' && result.error.code === 'upstream_http' && result.error.status === 401
   );
@@ -1229,7 +1236,8 @@ function unauthorized(result: StepResult): boolean {
 
 /** `second` carrying the call records of `first` ahead of its own. */
 function withEarlierCalls(first: StepResult, second: StepResult): StepResult {
-  const earlier = first.kind === 'failed' ? (first.attempts ?? []) : [];
+  const earlier =
+    first.kind === 'failed' || first.kind === 'succeeded' ? (first.attempts ?? []) : [];
   if (earlier.length === 0) return second;
   if (second.kind === 'failed' || second.kind === 'succeeded' || second.kind === 'wait_approval')
     return { ...second, attempts: [...earlier, ...(second.attempts ?? [])] };

@@ -31,7 +31,8 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `ai_input_guard_approval` is also needed under `require_approval`: a part-one worker would
  * send a flagged input to the model (D-1197).
  * `http_request_params` is needed by a run whose snapshot has an `http_request` with `query`,
- * `response`, `timeout_ms` or `max_response_bytes` (REQ-465): an older worker would drop them.
+ * `response`, `timeout_ms`, `max_response_bytes` (REQ-465) or `success_statuses` (REQ-572): an
+ * older worker would drop them.
  * `send_email_rich` is needed by a run whose snapshot has a `send_email` with `html` or
  * `attachments` (REQ-463, D-1342), for the same reason.
  * `oauth2_connections` is needed by a run that pinned an `oauth2_client_credentials` connection
