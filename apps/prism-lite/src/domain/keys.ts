@@ -25,6 +25,7 @@ export const RELAY_KEY_POLICY: KeyPolicy = Object.freeze({
 
 export interface VirtualKey {
   readonly id: string;
+  readonly workspaceId?: string;
   readonly enabled: boolean;
   readonly allowedModels: readonly string[];
   readonly rpmLimit: number;

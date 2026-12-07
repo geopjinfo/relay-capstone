@@ -1,0 +1,159 @@
+import { ErrorBody } from '@relay/contract';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { z } from 'zod';
+import type { RouteRegistrar } from '../app.js';
+import { errorBody, toErrorResult } from '../controllers/http-result.js';
+import {
+  type ConnectionRequest,
+  type GatewayAdmin,
+  ProviderConnection,
+  ProviderConnectionEnabled,
+  ProviderConnectionInput,
+  ProviderConnectionList,
+  ProviderConnectionParams,
+  ProviderConnectionTest,
+} from '../lib/gateway-admin-client.js';
+import { actorOf } from './auth-prehandler.js';
+import { sendResult } from './send-result.js';
+
+const errors = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
+const lookupErrors = { ...errors, 404: ErrorBody };
+
+export function providerConnectionRoutes(
+  gateway: Pick<GatewayAdmin, 'connection'>,
+): RouteRegistrar {
+  async function proxy(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    request: ConnectionRequest,
+    schema: z.ZodType,
+  ): Promise<FastifyReply> {
+    void reply.header('cache-control', 'no-store');
+    const actor = actorOf(req);
+    if (actor?.kind !== 'session') {
+      return sendResult(
+        reply,
+        toErrorResult({ code: 'forbidden', message: 'An admin session is required' }),
+      );
+    }
+    const response = await gateway.connection(actor.workspaceId, request);
+    if (response.kind === 'refused') {
+      return sendResult(
+        reply,
+        toErrorResult({
+          code: 'invalid_request',
+          message: 'Provider URL or model is not allowlisted',
+        }),
+      );
+    }
+    if (response.kind === 'connection_limit') {
+      return sendResult(
+        reply,
+        toErrorResult({
+          code: 'invalid_request',
+          message: 'Workspace provider connection limit reached',
+        }),
+      );
+    }
+    if (response.kind === 'not_found') {
+      return sendResult(
+        reply,
+        toErrorResult({ code: 'not_found', message: 'Connection not found' }),
+      );
+    }
+    if (response.kind === 'ok') {
+      const parsed = schema.safeParse(response.body);
+      if (parsed.success) return reply.code(200).send(parsed.data);
+    }
+    req.log.warn('provider connection request unavailable');
+    return sendResult(reply, toErrorResult({ code: 'internal_error', message: 'Internal error' }));
+  }
+
+  return (app) => {
+    app.get(
+      '/ai/connections',
+      {
+        schema: {
+          tags: ['ai'],
+          description: 'List provider connections for the signed-in workspace.',
+          response: { 200: ProviderConnectionList, ...errors },
+        },
+      },
+      async (req, reply) => proxy(req, reply, { operation: 'list' }, ProviderConnectionList),
+    );
+
+    app.post(
+      '/ai/connections',
+      {
+        bodyLimit: 16_384,
+        errorHandler(error, req, reply) {
+          if (error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+            void reply
+              .code(413)
+              .send(
+                errorBody({ code: 'payload_too_large', message: 'Body is over the 16 KiB limit' }),
+              );
+            return;
+          }
+          if (error.statusCode === 400 || error.statusCode === 415) {
+            void reply
+              .code(400)
+              .send(errorBody({ code: 'invalid_request', message: 'Invalid provider connection' }));
+            return;
+          }
+          req.log.error('provider connection registration failed');
+          void reply
+            .code(500)
+            .send(errorBody({ code: 'internal_error', message: 'Internal error' }));
+        },
+        schema: {
+          tags: ['ai'],
+          description: 'Register a disabled provider connection with a write-only key.',
+          body: ProviderConnectionInput,
+          response: { 200: ProviderConnection, 413: ErrorBody, ...errors },
+        },
+      },
+      async (req, reply) =>
+        proxy(req, reply, { operation: 'register', input: req.body }, ProviderConnection),
+    );
+
+    app.post(
+      '/ai/connections/:connectionId/test',
+      {
+        schema: {
+          tags: ['ai'],
+          description: 'Test a provider connection with its stored credential.',
+          params: ProviderConnectionParams,
+          response: { 200: ProviderConnectionTest, ...lookupErrors },
+        },
+      },
+      async (req, reply) =>
+        proxy(
+          req,
+          reply,
+          { operation: 'test', id: req.params.connectionId },
+          ProviderConnectionTest,
+        ),
+    );
+
+    app.put(
+      '/ai/connections/:connectionId/enabled',
+      {
+        schema: {
+          tags: ['ai'],
+          description: 'Enable or disable a provider connection.',
+          params: ProviderConnectionParams,
+          body: ProviderConnectionEnabled,
+          response: { 200: ProviderConnection, ...lookupErrors },
+        },
+      },
+      async (req, reply) =>
+        proxy(
+          req,
+          reply,
+          { operation: 'setEnabled', id: req.params.connectionId, enabled: req.body.enabled },
+          ProviderConnection,
+        ),
+    );
+  };
+}

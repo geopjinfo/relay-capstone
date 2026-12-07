@@ -3,7 +3,13 @@ import { chainFor, type Target } from '../domain/aliases.js';
 import { errorBody, PrismError, StreamFailure, type PrismErrorCode } from '../domain/errors.js';
 import { hashKey, type VirtualKey } from '../domain/keys.js';
 import { AUTO_MODEL, routeAuto } from '../domain/router/router.js';
-import { costMicros, estimatePromptTokens, formatUsd, holdMicros } from '../domain/prices.js';
+import {
+  costMicros,
+  estimatePromptTokens,
+  formatUsd,
+  holdMicros,
+  reserveProviderPromptTokens,
+} from '../domain/prices.js';
 import { captureText } from '../domain/secret-refs.js';
 import type {
   CachedReply,
@@ -22,6 +28,7 @@ import type {
   UpstreamFailure,
   UpstreamStreamResult,
 } from './ports.js';
+import type { ProviderConnections } from './provider-connections.js';
 
 export interface ChatRequest {
   readonly apiKey: string | undefined;
@@ -96,6 +103,7 @@ export interface GatewayDeps {
   readonly keys: KeyStore;
   readonly meter: Meter;
   readonly upstream: Upstream;
+  readonly connections?: Pick<ProviderConnections, 'resolve'>;
   /** Absent, no key can stream. */
   readonly streamer?: StreamingUpstream;
   readonly requests: RequestLog;
@@ -216,7 +224,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
 
   /** Only an authenticated caller's call, after its log row: like the row, a loss is logged. */
   async function capture(row: RequestRow, req: ChatRequest, answer: string | null): Promise<void> {
-    if (row.keyId === null || !(await capturing())) return;
+    // Capture is one gateway-wide switch read back through the default workspace, so a
+    // workspace connection's prompts are never stored where another workspace could turn it on.
+    if (row.keyId === null || row.workspaceId !== null || !(await capturing())) return;
     try {
       await deps.capture?.write({
         requestId: row.id,
@@ -246,6 +256,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       const row: MutableRow = {
         id,
         keyId: null,
+        workspaceId: null,
         alias: req.model,
         provider: null,
         model: null,
@@ -302,7 +313,11 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   async function mayAsk(apiKey: string | undefined): Promise<boolean> {
     const key = apiKey === undefined ? undefined : await deps.keys.findByHash(hashKey(apiKey));
     if (key?.enabled !== true) return true;
-    return key.policy.stream && deps.streamer !== undefined;
+    return canStream(key);
+  }
+
+  function canStream(key: VirtualKey): boolean {
+    return key.workspaceId === undefined && key.policy.stream && deps.streamer !== undefined;
   }
 
   /**
@@ -315,23 +330,23 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     reservationId: string,
     charged: bigint,
     hold: bigint,
+    fullCost = false,
   ): Promise<void> {
     try {
       let settled: boolean;
       let retried = false;
       try {
-        settled = await deps.meter.settle(reservationId, charged);
+        settled = await deps.meter.settle(reservationId, charged, fullCost);
       } catch {
         retried = true;
-        settled = await deps.meter.settle(reservationId, charged);
+        settled = await deps.meter.settle(reservationId, charged, fullCost);
       }
       if (
         settled ||
         (retried && (await deps.meter.reservationStatus(reservationId)) === 'settled')
       ) {
         row.chargeStatus = 'settled';
-        // The meter charges LEAST(actual, hold); the row says the same.
-        row.chargedMicros = charged < hold ? charged : hold;
+        row.chargedMicros = fullCost || charged < hold ? charged : hold;
       } else {
         row.chargeStatus = 'expired';
         deps.log.warn(
@@ -425,14 +440,27 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   ): Promise<ChatReply> {
     const key = await authenticate(req.apiKey);
     row.keyId = key.id;
+    // Before any throw below, so a refused call's row is still the key's workspace's.
+    const workspaceId = key.workspaceId;
+    row.workspaceId = workspaceId ?? null;
     // Checked again here: the key's policy may have changed since chat()'s first look.
-    if (req.stream === true && !key.policy.stream) {
+    if (req.stream === true && !canStream(key)) {
       throw new PrismError('invalid_request', 'streaming is not enabled for this key');
     }
-    const alias = resolveAlias(req, key, row.id, routed);
+    const alias = workspaceId === undefined ? resolveAlias(req, key, row.id, routed) : req.model;
     row.routeReason = routed.reason ?? null;
-    const chain = chainFor(alias, deps.catalog?.routes);
-    if (chain === undefined || !key.allowedModels.includes(alias)) {
+    const allowed = key.allowedModels.includes(alias);
+    const selected =
+      workspaceId !== undefined && allowed
+        ? await deps.connections?.resolve(workspaceId, alias)
+        : undefined;
+    const chain =
+      workspaceId === undefined
+        ? chainFor(alias, deps.catalog?.routes)
+        : selected === undefined
+          ? undefined
+          : [selected.target];
+    if (chain === undefined || !allowed) {
       const asked = alias === req.model ? '' : ` (${req.model} chose it)`;
       throw new PrismError(
         'model_not_allowed',
@@ -444,6 +472,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     // is a sample, and serving it twice would hide that (REQ-280).
     const ttlMs = config.cacheTtlMs ?? 0;
     const cacheHash =
+      selected === undefined &&
       deps.cache !== undefined &&
       ttlMs > 0 &&
       req.cacheAllowed === true &&
@@ -469,7 +498,8 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       }
     }
     // Relay keys stay one pass whatever the row says: Relay owns their retries (REQ-128).
-    const retries = key.policy.origin === 'showcase' ? key.policy.maxRetries : 0;
+    const retries =
+      workspaceId === undefined && key.policy.origin === 'showcase' ? key.policy.maxRetries : 0;
     // The caller's deadline, never longer than one full pass with its retries and waits, so a
     // huge header can't keep a hold alive past what the attempts could use.
     const fullPassMs =
@@ -481,7 +511,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
     const hold = holdMicros(
       chain,
-      estimatePromptTokens(req.messages),
+      selected === undefined
+        ? estimatePromptTokens(req.messages)
+        : reserveProviderPromptTokens(req.messages),
       maxTokens,
       deps.catalog?.prices,
     );
@@ -530,7 +562,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           attempt += 1;
           row.attempts += 1;
           const callStarted = deps.now();
-          const result = await deps.upstream.call({ target, body, timeoutMs });
+          const result = await (selected ?? deps.upstream).call({ target, body, timeoutMs });
           deps.log.info(
             {
               request_id: reservationId,
@@ -551,7 +583,13 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
             charged =
               usage === undefined
                 ? hold
-                : costMicros(target.model, usage.prompt, usage.completion, deps.catalog?.prices);
+                : costMicros(
+                    target.model,
+                    usage.prompt,
+                    usage.completion,
+                    deps.catalog?.prices,
+                    target.price,
+                  );
             row.provider = target.provider;
             row.model = target.model;
             row.promptTokens = usage?.prompt ?? null;
@@ -593,7 +631,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     } finally {
       // A failed call costs nothing; either way the hold is released (D-237). An open stream
       // settles when it ends instead.
-      if (!handedOver) await settle(row, reservationId, charged, hold);
+      if (!handedOver) await settle(row, reservationId, charged, hold, selected !== undefined);
     }
   }
 

@@ -38,6 +38,7 @@ function harness(
   const rows: NewAuditEvent[] = [];
   const lines: string[] = [];
   const gateway: GatewayAdmin = {
+    connection: () => Promise.reject(new Error('not called')),
     listRequests: () => Promise.reject(new Error('not called')),
     getCapture: () => Promise.resolve(opts.view ?? { kind: 'ok', body: OFF }),
     setCapture(change) {
