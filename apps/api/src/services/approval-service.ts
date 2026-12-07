@@ -87,6 +87,11 @@ export interface DecisionInput {
    * the decision is recorded as made from Slack.
    */
   readonly via?: 'slack';
+  /**
+   * The person confirmed a link from an approval email (REQ-464). They decided in a signed-in
+   * session, so the row says `session`; the audit row says where they came from.
+   */
+  readonly link?: 'email';
 }
 
 /**
@@ -344,6 +349,7 @@ export function createApprovalService(deps: {
                   required: policy.requiredApprovals,
                   ...(request.comment === undefined ? {} : { comment: request.comment }),
                   ...(decider.via === 'slack' ? { decided_via: decider.via } : {}),
+                  ...(request.link === undefined ? {} : { link: request.link }),
                 },
               });
               log.info(
@@ -406,6 +412,7 @@ export function createApprovalService(deps: {
           ...(request.comment === undefined ? {} : { comment: request.comment }),
           // The source's channel is the api; this says the person pressed a Slack button.
           ...(decider.via === 'slack' ? { decided_via: decider.via } : {}),
+          ...(request.link === undefined ? {} : { link: request.link }),
           after: { run_status: run.status },
         },
       });

@@ -4,6 +4,7 @@ import {
   exchange,
   exchangeAuthorizationCode,
   fetchClientCredentialsToken,
+  verifyApprovalLink,
   type ExchangeOptions,
   type KekSealer,
 } from '@relay/clients';
@@ -143,6 +144,9 @@ import { createSlackLinkService } from './services/slack-link-service.js';
 import { createSlackInteractionController } from './controllers/slack-interaction-controller.js';
 import { createSlackLinkController } from './controllers/slack-link-controller.js';
 import { slackLinkRoutes } from './routes/slack-link-routes.js';
+import { emailApprovalLinkRoutes } from './routes/email-approval-link-routes.js';
+import { createEmailApprovalLinkController } from './controllers/email-approval-link-controller.js';
+import { createEmailApprovalLinkService } from './services/email-approval-link-service.js';
 import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
 import { createSlackInteractionService } from './services/slack-interaction-service.js';
 import { createTeamsActivityService } from './services/teams-activity-service.js';
@@ -303,6 +307,8 @@ export interface Wiring {
     readonly publicUrl: string;
     readonly respond?: SlackResponder;
   };
+  /** Email approval links' shared secret (REQ-464), from the config. */
+  readonly emailApprovals?: { readonly linkSecret: string };
   /** Teams approvals' bot (REQ-462), from the config; `verifier` is replaced in tests. */
   readonly teams?: {
     readonly appId: string;
@@ -1283,6 +1289,11 @@ export function wireApi(w: Wiring): WiredApi {
           log: w.logger,
         });
   const teams = teamsRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_TEAMS_APPROVALS'));
+  const emailLinks = emailApprovalRoutesFor(w, hooks, {
+    on: flagOn(flags.flags, 'RELAY_EMAIL_APPROVALS'),
+    approvals: approvalService,
+    access,
+  });
   const slack = slackRoutesFor(w, hooks, {
     on: flagOn(flags.flags, 'RELAY_SLACK_APPROVALS'),
     approvals: approvalService,
@@ -1482,6 +1493,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...secretsRoutes,
       ...connectionsRoutes,
       ...slack.platform,
+      ...emailLinks,
       ...integrationsRoutes,
       ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
@@ -1580,6 +1592,36 @@ function teamsRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRe
  * Slack approvals (REQ-461), only with RELAY_SLACK_APPROVALS on: a signed-in user's links, and
  * the public interactions endpoint Slack signs.
  */
+function emailApprovalRoutesFor(
+  w: Wiring,
+  hooks: UnitOfWorkHooks,
+  deps: {
+    readonly on: boolean;
+    readonly approvals: ApprovalService;
+    readonly access: AccessResolver;
+  },
+): RouteRegistrar[] {
+  if (!deps.on) return [];
+  if (w.emailApprovals === undefined) {
+    throw new Error('RELAY_EMAIL_APPROVALS is on but the api was wired without its link secret');
+  }
+  const secret = w.emailApprovals.linkSecret;
+  const service = createEmailApprovalLinkService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        approvals: createApprovalRepository(ex, DEFAULT_SCOPE),
+        users: createUserRepository(ex),
+      }),
+      hooks,
+    ),
+    approvals: deps.approvals,
+    access: deps.access,
+    verify: (token, nowSeconds) => verifyApprovalLink(secret, token, nowSeconds),
+  });
+  return [emailApprovalLinkRoutes(createEmailApprovalLinkController(service))];
+}
+
 function slackRoutesFor(
   w: Wiring,
   hooks: UnitOfWorkHooks,

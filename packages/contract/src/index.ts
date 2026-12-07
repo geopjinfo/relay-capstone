@@ -221,6 +221,11 @@ export {
   ProductionDecisionResponse,
 } from './approvals.js';
 export {
+  EmailApprovalLinkConfirm,
+  EmailApprovalLinkPreview,
+  EmailApprovalLinkRequest,
+} from './email-approval-links.js';
+export {
   SLACK_APPROVE_ACTION,
   SLACK_REASON_ACTION,
   SLACK_REJECT_ACTION,

@@ -147,6 +147,7 @@ function securityFor(url: string): Record<string, string[]>[] {
     url.startsWith('/projects/') ||
     url === '/workflows/:workflowId/project' ||
     url === '/slack/links' ||
+    url.startsWith('/approvals/email-links/') ||
     url.startsWith('/slack/links/')
   )
     return [{ session: [] }];

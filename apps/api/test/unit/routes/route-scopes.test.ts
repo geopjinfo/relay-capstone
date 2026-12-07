@@ -83,6 +83,7 @@ async function platformRoutesFor(
       ? {}
       : { aiGateway: gateway ?? createGatewayAdmin(config.aiGateway) }),
     ...(config.slack === null ? {} : { slack: config.slack }),
+    ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
   });
   const seen: string[] = [];
   // A hook in the platform group, ahead of the real routes, records each route as it is added.
@@ -353,6 +354,8 @@ describe('route scopes', () => {
       RELAY_EXT_CATALOG: 'true',
       RELAY_SLACK_APPROVALS: 'true',
       RELAY_SLACK_SIGNING_SECRET: 's'.repeat(32),
+      RELAY_EMAIL_APPROVALS: 'true',
+      RELAY_APPROVAL_LINK_SECRET: 'l'.repeat(32),
       RELAY_PUBLIC_URL: 'https://relay.example.com',
     });
     await api.close();
@@ -674,6 +677,8 @@ describe('route scopes', () => {
       'POST /waitpoints/:waitpointId/complete': 'runs:write',
       'GET /approvals': 'approvals:read',
       'GET /approvals/:approvalId': 'approvals:read',
+      'POST /approvals/email-links/preview': 'approvals:read',
+      'POST /approvals/email-links/confirm': 'approvals:read',
       'POST /approvals/:approvalId/approve': 'approvals:decide',
       'POST /approvals/:approvalId/reject': 'approvals:decide',
       'GET /approvals/:approvalId/votes': 'approvals:read',

@@ -552,6 +552,15 @@ With `RELAY_SLACK_APPROVALS=true` (production profile only) people link their Sl
 - **The approval message (D-1354).** Add a Slack notification channel (REQ-440, `kind: slack`) with an incoming webhook URL from the same Slack app whose signing secret Relay holds, subscribed to `run.waiting_approval`. With the flag on, workers post each pending approval there with a reason box and Approve and Reject buttons; the flag is read by workers too, so set it on both. A webhook from another Slack app shows the buttons, but its presses are refused as unsigned.
 - **The link page.** The private note's link opens `#/link/slack/<code>` in the console. The person signs in if they aren't, checks the Slack user and workspace it shows, and confirms; the console sends that account with the code, so a code for any other account is refused and stays unspent.
 
+## Email approval links
+
+`RELAY_EMAIL_APPROVALS=true` (production, off by default) turns on `POST /approvals/email-links/preview` and `/confirm` (REQ-464). Set `RELAY_APPROVAL_LINK_SECRET` to 32 or more random characters (`openssl rand -base64 48`, or `RELAY_APPROVAL_LINK_SECRET_FILE`) and give every api and worker the same one. A link decides nothing until the signed-in person it was emailed to confirms it, and only if they may decide that workflow's approvals; a forwarded email is refused. Rotating the secret voids every link already sent: people then decide in the console. To find decisions made from a link:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT target_id, actor_id, occurred_at FROM audit_events WHERE summary->>'link' = 'email' ORDER BY id DESC LIMIT 20"
+```
+
 ## Teams approvals
 
 With `RELAY_TEAMS_APPROVALS=true` (production profile only) a Teams bot will post pending approvals and take Approve and Reject from linked people (REQ-462, D-1355). Part one records where the bot is installed; the card and presses come in parts two and three.

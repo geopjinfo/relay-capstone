@@ -69,6 +69,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   consent_unavailable: 503,
   teams_unavailable: 503,
   slack_link_invalid: 422,
+  approval_link_invalid: 422,
   spec_refused: 422,
   budget_not_nested: 422,
   webhook_signature_missing: 401,
@@ -176,6 +177,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Connection consent: RELAY_PUBLIC_URL is not set, so there is no address for the provider to send the person back to (REQ-466, production profile)',
   teams_unavailable:
     "Teams activity: the Bot Framework signing keys could not be loaded, so the token can't be checked; the Bot Connector retries (REQ-462, production profile)",
+  approval_link_invalid:
+    'Email approval link: the link is malformed, not signed by this deployment or past its expiry; open the approval in Relay instead (REQ-464, production profile)',
   slack_link_invalid:
     'Slack link: the code is unknown, already used or past its 10 minutes; press a button in Slack again for a new link (REQ-461, production profile)',
   spec_refused:

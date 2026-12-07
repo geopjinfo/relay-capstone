@@ -744,6 +744,32 @@ describe('slack approvals config (REQ-461)', () => {
   });
 });
 
+describe('email approval links config (REQ-464)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_LOCAL_LOGIN: 'true',
+    RELAY_EMAIL_APPROVALS: 'true',
+    RELAY_APPROVAL_LINK_SECRET: 'x'.repeat(32),
+  };
+
+  it('REQ-464: the flag reads its link secret, needs one of 32 characters or more, and needs sign-in', () => {
+    expect(loadApiConfig(READY).emailApprovals).toEqual({ linkSecret: 'x'.repeat(32) });
+    expect(loadApiConfig({ ...READY, RELAY_EMAIL_APPROVALS: 'false' }).emailApprovals).toBeNull();
+    const without = (name: keyof typeof READY) =>
+      errorFor(Object.fromEntries(Object.entries(READY).filter(([k]) => k !== name))).variables;
+    expect(without('RELAY_APPROVAL_LINK_SECRET')).toEqual(['RELAY_APPROVAL_LINK_SECRET']);
+    expect(without('RELAY_LOCAL_LOGIN')).toEqual(['RELAY_EMAIL_APPROVALS']);
+    expect(errorFor({ ...READY, RELAY_APPROVAL_LINK_SECRET: 'short' }).variables).toEqual([
+      'RELAY_APPROVAL_LINK_SECRET',
+    ]);
+    expect(
+      errorFor({ ...READY, RELAY_PROFILE: 'graded', RELAY_LOCAL_LOGIN: 'false' }).variables,
+    ).toContain('RELAY_EMAIL_APPROVALS');
+  });
+});
+
 describe('teams approvals config (REQ-462)', () => {
   const kek = Buffer.alloc(32, 8).toString('base64');
   const APP = '0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0';
