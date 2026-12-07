@@ -29,11 +29,11 @@ describe.each(['api', 'worker'])('apps/%s/Dockerfile', (app) => {
   it('REQ-091: ships production dependencies only, from a frozen lockfile', () => {
     expect(lines.join('\n')).toMatch(/pnpm install --frozen-lockfile/);
     expect(lines.join('\n')).toMatch(new RegExp(`--filter @relay/${app} deploy --prod`));
-    // The runtime stage copies only the deployed app, the pack data, the console bundle and
-    // the licence files (REQ-485).
+    // The runtime stage copies only the deployed app, the pack data, the console bundle, the
+    // checked-in templates (REQ-341) and the licence files (REQ-485).
     for (const copy of runtime.filter((l) => l.startsWith('COPY ')))
       expect(copy).toMatch(
-        /--from=build \/(out|src\/pack\/data|src\/apps\/console\/dist|src\/LICENSE \/src\/NOTICE)/,
+        /--from=build \/(out|src\/pack\/data|src\/apps\/console\/dist|src\/templates |src\/LICENSE \/src\/NOTICE)/,
       );
   });
 

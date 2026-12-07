@@ -561,7 +561,7 @@ describe('approval repository', () => {
         comment: 'Wrong amount',
       },
     });
-    // Only these four ways exist; a person's id and role still need a person's way in.
+    // Only these ways exist; a person's id and role still need a person's way in.
     await expect(
       db.pool.query(`UPDATE approvals SET decided_via = 'email' WHERE id = $1`, [approvalId]),
     ).rejects.toMatchObject({ constraint: 'approvals_decided_via_check' });
@@ -569,6 +569,30 @@ describe('approval repository', () => {
       db.pool.query(`UPDATE approvals SET decided_via = 'api_key' WHERE id = $1`, [approvalId]),
     ).rejects.toMatchObject({ constraint: 'approvals_decision_identity_check' });
     // A Slack decision always carries the person's role.
+    await expect(
+      db.pool.query(`UPDATE approvals SET decided_role = NULL WHERE id = $1`, [approvalId]),
+    ).rejects.toMatchObject({ constraint: 'approvals_decision_identity_check' });
+  });
+
+  it('REQ-462: a Teams decision is recorded as a person, with the user id and role', async () => {
+    const user = `usr_${String(++seq)}`;
+    await db.pool.query(`INSERT INTO users (id, email) VALUES ($1, $2)`, [
+      user,
+      `${user}@example.com`,
+    ]);
+    const lease = await claimedRun();
+    const { approvalId } = await pause(lease, 1);
+    const res = await decide(approvalId, 'approved', {
+      by: user,
+      via: 'teams',
+      userId: user,
+      role: 'approver',
+    });
+    expect(res).toMatchObject({
+      ok: true,
+      approval: { decidedVia: 'teams', decidedByUserId: user, decidedRole: 'approver' },
+    });
+    // A Teams decision always carries the person's role.
     await expect(
       db.pool.query(`UPDATE approvals SET decided_role = NULL WHERE id = $1`, [approvalId]),
     ).rejects.toMatchObject({ constraint: 'approvals_decision_identity_check' });

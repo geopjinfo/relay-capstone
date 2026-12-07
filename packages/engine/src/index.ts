@@ -57,6 +57,7 @@ export {
 export {
   MAX_CODE_SOURCE_BYTES,
   validateDefinition,
+  WEBHOOK_SIGNATURE_SCHEMES,
   type PublishError,
   type PublishErrorCode,
   type PublishIssue,
@@ -271,7 +272,12 @@ export {
   classifyHttpStatus,
   decideRetry,
   equalJitterMs,
+  NODE_RETRY_BOUNDS,
+  nodeRetryPolicy,
+  nodeRetryPolicyProblems,
+  RETRYABLE_STEP_CODES,
   retryPolicy,
+  type NodeRetryPolicyInput,
   type RetryDecision,
   type RetryPolicy,
 } from './retry/retry-policy.js';
