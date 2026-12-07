@@ -42,7 +42,7 @@ function credentialsAs(node: NodeDef, value: string): NodeDef {
   return { ...node, params: { ...node.params, headers: safe } };
 }
 
-function depthWithin(value: unknown, max: number): boolean {
+export function depthWithin(value: unknown, max: number): boolean {
   const stack: { readonly v: unknown; readonly depth: number }[] = [{ v: value, depth: 0 }];
   for (let top = stack.pop(); top !== undefined; top = stack.pop()) {
     if (top.v === null || typeof top.v !== 'object') continue;

@@ -1,4 +1,4 @@
-import { exchange, type ProviderConnectionInput } from '@relay/clients';
+import { exchange, type ProviderConnectionInput, type ProviderKeyInput } from '@relay/clients';
 import { isIP } from 'node:net';
 import { UpstreamError } from '@relay/engine';
 import { z } from 'zod';
@@ -10,6 +10,9 @@ export {
   ProviderConnectionList,
   ProviderConnectionParams,
   ProviderConnectionTest,
+  ProviderKeyInput,
+  ProviderKeyList,
+  ProviderKeyParams,
 } from '@relay/clients';
 
 export interface GatewayAdminSettings {
@@ -33,11 +36,22 @@ export type ConnectionRequest =
   | { readonly operation: 'list' }
   | { readonly operation: 'register'; readonly input: ProviderConnectionInput }
   | { readonly operation: 'test'; readonly id: string }
-  | { readonly operation: 'setEnabled'; readonly id: string; readonly enabled: boolean };
+  | { readonly operation: 'setEnabled'; readonly id: string; readonly enabled: boolean }
+  | { readonly operation: 'keys'; readonly id: string }
+  | { readonly operation: 'rotate'; readonly id: string; readonly input: ProviderKeyInput }
+  | { readonly operation: 'revoke'; readonly id: string; readonly keyId: string };
 
 export type ConnectionAnswer =
   | { readonly kind: 'ok'; readonly body: unknown }
-  | { readonly kind: 'refused' | 'not_found' | 'unavailable' | 'connection_limit' };
+  | {
+      readonly kind:
+        | 'refused'
+        | 'not_found'
+        | 'unavailable'
+        | 'connection_limit'
+        | 'rotation_in_progress'
+        | 'key_limit';
+    };
 
 export interface GatewayAdmin {
   connection(workspaceId: string, request: ConnectionRequest): Promise<ConnectionAnswer>;
@@ -56,6 +70,9 @@ export interface GatewayAdmin {
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 
 const ConnectionLimitError = z.object({ error: z.object({ code: z.literal('connection_limit') }) });
+const KeyConflict = z.object({
+  error: z.object({ code: z.enum(['rotation_in_progress', 'key_limit']) }),
+});
 
 function codeOf(body: unknown): string | undefined {
   if (typeof body !== 'object' || body === null || !('error' in body)) return undefined;
@@ -146,6 +163,19 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
           url.pathname += `/${encodeURIComponent(request.id)}/enabled`;
           json = { enabled: request.enabled };
           break;
+        case 'keys':
+          method = 'GET';
+          url.pathname += `/${encodeURIComponent(request.id)}/keys`;
+          break;
+        case 'rotate':
+          method = 'POST';
+          url.pathname += `/${encodeURIComponent(request.id)}/keys`;
+          json = request.input;
+          break;
+        case 'revoke':
+          method = 'POST';
+          url.pathname += `/${encodeURIComponent(request.id)}/keys/${encodeURIComponent(request.keyId)}/revoke`;
+          break;
       }
       try {
         const response = await exchange(
@@ -172,9 +202,14 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
         }
         if (
           response.status === 404 &&
-          (request.operation === 'test' || request.operation === 'setEnabled')
+          request.operation !== 'list' &&
+          request.operation !== 'register'
         ) {
           return { kind: 'not_found' };
+        }
+        if (response.status === 409 && request.operation === 'rotate') {
+          const conflict = KeyConflict.safeParse(response.body);
+          if (conflict.success) return { kind: conflict.data.error.code };
         }
         if (response.status === 200 && !response.tooLarge && !response.unparsedJson) {
           return { kind: 'ok', body: response.body };

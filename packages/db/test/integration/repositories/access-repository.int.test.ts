@@ -165,3 +165,28 @@ it('REQ-435: a direct membership delete retries instead of waiting on the worksp
     holding.release();
   }
 });
+
+it('REQ-472: syncRole changes only an existing non-owner membership and never adds one', async () => {
+  const none = await newUser();
+  expect(await inScope((a) => a.syncRole(none, 'admin'))).toBeNull();
+  expect(await inScope((a) => a.accessOf(none))).toBeNull();
+
+  const owner = await newUser();
+  await inScope((a) => a.setRole(owner, 'owner'));
+  expect(await inScope((a) => a.syncRole(owner, 'viewer'))).toBeNull();
+  expect((await inScope((a) => a.accessOf(owner)))?.role).toBe('owner');
+
+  const member = await newUser();
+  await inScope((a) => a.setRole(member, 'viewer'));
+  expect(await inScope((a) => a.syncRole(member, 'viewer'))).toBeNull();
+  expect(await inScope((a) => a.syncRole(member, 'editor'))).toBe('viewer');
+  expect((await inScope((a) => a.accessOf(member)))?.role).toBe('editor');
+  // Another workspace's membership is out of scope.
+  expect(await inScope((a) => a.syncRole(member, 'admin'), 'ws_other')).toBeNull();
+  expect(await inScope((a) => a.accessOf(member), 'ws_other')).toBeNull();
+
+  // A removal that commits first wins: the sync sees no row and adds none back.
+  await inScope((a) => a.removeMember(member));
+  expect(await inScope((a) => a.syncRole(member, 'admin'))).toBeNull();
+  expect(await inScope((a) => a.accessOf(member))).toBeNull();
+});
