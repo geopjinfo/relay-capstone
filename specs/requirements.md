@@ -1269,6 +1269,17 @@ Decision D-1421. Met by the builder REQs under ADR-0004 (REQ-310 to REQ-332).
 - Export as CSV or JSONL is a link to `GET /audit-events/export` with the same filters, sent with the session cookie. With no time range the page says an export over 50,000 events is refused.
 - A workflow's detail page shows its audit history (`targetId` = the workflow id) for a signed-in session, linking each event to the audit log. Without `audit:read` the audit log says only admins and owners can read it, with no table or export links, and the workflow page's history shows one quiet line; neither shows an error. The history loads as a lazy chunk. API key and member history come with REQ-252's settings screens.
 
+### REQ-371 Decisions log, api part (v2 Should, G7, size S)
+
+Depends on REQ-214 and REQ-225. Decision D-1491. Production profile only; graded has no such route, and `GET /approvals/decisions` there is the v1 approval lookup that answers 404.
+
+- `GET /approvals/decisions` lists decided approvals (`approved` and `rejected`; pending and closed rows never appear), newest decision first, with ties broken by id descending. Each row is the production approval object.
+- Filters, each optional, combined with AND: `decider` (exact match on `decided_by` or `decided_by_user_id`), `workflowId`, `outcome` (`approved` or `rejected`), `from` (decided at or after) and `to` (decided before). Paged by `limit` (1 to 200, default 50) and an opaque `cursor` keyed on the decision time and id, so nothing is skipped or repeated; a cursor this api didn't issue is 400 `invalid_request`.
+- `GET /approvals/decisions/export` answers the same filters as one CSV file (`text/csv`, `approval-decisions.csv`), newest first: id, decided_at, status, the decider fields, comment, workflow, run, node, step_seq, message and created_at. Any cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, after leading spaces, gets a leading `'` (OWASP CSV injection). More than 10,000 matching decisions is 422 `range_too_large`.
+- Each export writes an `approvals` audit row `decisions_exported` with the row count and the filter, never the rows.
+- Both routes take `approvals:read`, like the approvals list, and read under the workspace's row-level security. A partial index on decided rows, `(workspace_id, decided_at, id)`, serves the newest-first read.
+- The console page (P16) is the console lane's part.
+
 ## v2 G5 scale and operations
 
 ### REQ-260 Postgres rate limiter (v2 Must, G5)

@@ -59,6 +59,7 @@ import {
 } from '@relay/db';
 import {
   AUDIT_EXPORT_MAX,
+  DECISION_LOG_EXPORT_MAX,
   AUDIT_VERIFY_MAX,
   flagOn,
   MAX_WAIT_EVENT_DELIVERIES,
@@ -252,6 +253,9 @@ import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
+import { decisionLogRoutes } from './routes/decision-log-routes.js';
+import { createDecisionLogController } from './controllers/decision-log-controller.js';
+import { createDecisionLogService } from './services/decision-log-service.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createAiRequestController } from './controllers/ai-request-controller.js';
 import { createAiRequestService } from './services/ai-request-service.js';
@@ -1228,6 +1232,16 @@ export function wireApi(w: Wiring): WiredApi {
                 pageKey: toAuditPageKey,
                 exportMax: AUDIT_EXPORT_MAX,
                 verifyMax: AUDIT_VERIFY_MAX,
+              }),
+            ),
+          ),
+          decisionLogRoutes(
+            createDecisionLogController(
+              createDecisionLogService({
+                uow,
+                workspaceId: DEFAULT_SCOPE.workspaceId,
+                pageKey: toApprovalPageKey,
+                exportMax: DECISION_LOG_EXPORT_MAX,
               }),
             ),
           ),

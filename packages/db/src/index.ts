@@ -81,6 +81,8 @@ export {
   type DecidedVia,
   type Decider,
   type Decision,
+  type DecisionLogFilter,
+  type DecisionLogPage,
   type GateApproval,
   type NewApproval,
   pendingApprovalCount,

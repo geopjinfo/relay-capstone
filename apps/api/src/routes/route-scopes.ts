@@ -135,6 +135,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /runs/:runId/erase': on('data:manage'),
   'POST /data/erasure': on('data:manage'),
   'GET /approvals': on('approvals:read'),
+  // The decisions log reads what the list already shows, so it takes the same scope (REQ-371).
+  'GET /approvals/decisions': on('approvals:read'),
+  'GET /approvals/decisions/export': on('approvals:read'),
   'GET /approvals/:approvalId': on('approvals:read', 'approval'),
   'POST /approvals/:approvalId/approve': on('approvals:decide', 'approval'),
   'POST /approvals/:approvalId/reject': on('approvals:decide', 'approval'),

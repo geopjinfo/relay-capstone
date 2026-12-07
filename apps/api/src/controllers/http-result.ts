@@ -81,6 +81,8 @@ export const SUCCESS_STATUS = {
   getAiRequestContent: 200,
   verifyAudit: 200,
   exportAudit: 200,
+  listDecisions: 200,
+  exportDecisions: 200,
   simulate: 200,
   getApiKey: 200,
   revokeApiKey: 200,
