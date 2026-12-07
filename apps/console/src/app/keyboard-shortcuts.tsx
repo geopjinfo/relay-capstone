@@ -2,6 +2,7 @@ import { useRouter } from '@tanstack/react-router';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { SectionBoundary } from '../components/section-boundary.js';
 import { useAnnounce } from './announcer.js';
+import { onShortcutHelp } from './shortcut-help.js';
 import {
   goTarget,
   GO_WINDOW_MS,
@@ -66,6 +67,8 @@ export function KeyboardShortcuts(props: { nav: readonly NavTarget[] }): JSX.Ele
   const [open, setOpen] = useState<OpenDialog>(null);
   // Mounted on first open and kept, so a second open doesn't wait on the chunk again.
   const [loaded, setLoaded] = useState(false);
+  // Set only while the list was opened from the Help menu; a key-opened dialog clears it.
+  const [returnTo, setReturnTo] = useState<HTMLElement | null>(null);
   const announce = useAnnounce();
   const goTo = useGoTo();
   const { nav } = props;
@@ -77,6 +80,17 @@ export function KeyboardShortcuts(props: { nav: readonly NavTarget[] }): JSX.Ele
   const goUntil = useRef(0);
   // Where focus was when a dialog opened, for a palette jump that ends up not moving.
   const opener = useRef<Element | null>(null);
+
+  // The Help menu's "Keyboard shortcuts" (REQ-364).
+  useEffect(
+    () =>
+      onShortcutHelp((back) => {
+        setReturnTo(back);
+        setLoaded(true);
+        setOpen('help');
+      }),
+    [],
+  );
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -94,6 +108,7 @@ export function KeyboardShortcuts(props: { nav: readonly NavTarget[] }): JSX.Ele
         case 'help':
           event.preventDefault();
           opener.current = document.activeElement;
+          setReturnTo(null);
           setLoaded(true);
           setOpen(shortcut.kind);
           return;
@@ -141,6 +156,7 @@ export function KeyboardShortcuts(props: { nav: readonly NavTarget[] }): JSX.Ele
             goTo(href, opener.current);
           }}
           onOpenChange={setOpen}
+          returnTo={returnTo}
         />
       </Suspense>
     </SectionBoundary>
