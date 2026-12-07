@@ -112,15 +112,34 @@ export function agentLoopState(
     : { kind: 'tool', turn, call: pending, exchanges };
 }
 
-/** The input of a tool call's row: a plain HTTP request the http client sends (D-1473). */
+/** Keys sorted at every level, so a first send and a re-send from the stored row send the same bytes. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (!isObject(value)) return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((k) => [k, canonical(value[k])]),
+  );
+}
+
+/**
+ * The input of a tool call's row: a plain HTTP request the http client sends (D-1473). Only the
+ * schema's declared properties go out, in a fixed key order.
+ */
 export function toolCallInput(tool: AgentTool, call: ToolCall): Readonly<Record<string, unknown>> {
+  const declared = tool.inputSchema['properties'];
+  const names = isObject(declared) ? Object.keys(declared) : [];
+  const args = canonical(
+    Object.fromEntries(Object.entries(call.arguments).filter(([k]) => names.includes(k))),
+  );
   return {
     tool: tool.name,
     method: tool.method,
     url: tool.url,
     ...(Object.keys(tool.headers).length === 0 ? {} : { headers: tool.headers }),
     // A read sends scalar arguments as the query; a write sends them as the JSON body.
-    ...(tool.method === 'GET' ? { query: call.arguments } : { body: call.arguments }),
+    ...(tool.method === 'GET' ? { query: args } : { body: args }),
   };
 }
 

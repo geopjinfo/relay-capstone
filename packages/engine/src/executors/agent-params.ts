@@ -86,8 +86,11 @@ function readTool(
   )
     bad(`${at}.description`, `description is 1 to ${String(DESCRIPTION_MAX)} characters`);
   const schema = raw['input_schema'];
-  if (!isObject(schema) || schema['type'] !== 'object') {
-    bad(`${at}.input_schema`, 'input_schema is a JSON Schema with type "object"');
+  if (!isObject(schema) || schema['type'] !== 'object' || !isObject(schema['properties'])) {
+    bad(`${at}.input_schema`, 'input_schema is a JSON Schema with type "object" and properties');
+  } else if (schema['additionalProperties'] !== false) {
+    // Closed, so the model can't add a parameter the publisher never listed.
+    bad(`${at}.input_schema`, 'input_schema must set additionalProperties to false');
   } else {
     const compiled = compileOutputSchema(schema);
     if (!compiled.ok)
@@ -105,8 +108,18 @@ function readTool(
   const method = request['method'];
   if (!isMethod(method)) bad(`${at}.request.method`, `method is one of ${METHODS.join(', ')}`);
   const url = request['url'];
-  if (typeof url !== 'string' || !absoluteHttpUrl(url))
+  if (typeof url !== 'string' || !absoluteHttpUrl(url)) {
     bad(`${at}.request.url`, 'url is a literal absolute http or https URL, with no templates');
+  } else if (method === 'GET' && isObject(schema) && isObject(schema['properties'])) {
+    // An argument named like a fixed query key would repeat it, and many servers take the last.
+    const fixed = new URL(url).searchParams;
+    for (const name of Object.keys(schema['properties']))
+      if (fixed.has(name))
+        bad(
+          `${at}.request.url`,
+          `the url's query already sets "${name}", which is also an argument`,
+        );
+  }
   const headers: Record<string, string> = {};
   const rawHeaders = request['headers'];
   if (rawHeaders !== undefined) {

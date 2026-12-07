@@ -47,6 +47,7 @@ function def(id: string): Record<string, unknown> {
                 type: 'object',
                 properties: { order_id: { type: 'string' } },
                 required: ['order_id'],
+                additionalProperties: false,
               },
               request: { method: 'GET', url: 'http://localhost:9210/orders' },
             },

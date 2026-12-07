@@ -12,6 +12,7 @@ import {
 import {
   agentExecutor,
   agentToolExecutor,
+  conditionExecutor,
   extensionStepFeatures,
   httpRequestExecutor,
   loadCatalogs,
@@ -100,6 +101,7 @@ function service(provider: AiProvider, client: SideEffectClient) {
   const executors: Record<string, NodeExecutor> = {
     agent: agentExecutor({ provider, model: 'alpha-small', maxTokens: 512, timeoutMs: 5_000 }),
     agent_tool: agentToolExecutor(http),
+    condition: conditionExecutor,
     order_action: orderActionExecutor({ client, mockWorldUrl: 'http://localhost:9210' }),
   };
   return createStepService({
@@ -294,7 +296,17 @@ describe('agent step in the worker', () => {
   });
 
   it('REQ-286: every model turn and tool call is its own row and step_seq, under the agent node', async () => {
-    const runId = await start(definition());
+    const runId = await start(
+      definition([
+        {
+          id: 'check',
+          type: 'condition',
+          params: { left: '{{nodes.agent.output.result.decision}}', op: 'equals', right: 'refund' },
+          on_true: null,
+          on_false: null,
+        },
+      ]),
+    );
     const receiver = new Receiver();
     const provider = new ScriptedProvider([call('lookup_order'), finish]);
     await drive(runId, provider, receiver);
@@ -310,8 +322,11 @@ describe('agent step in the worker', () => {
       [1, 'agent', 'agent', 'succeeded', null],
       [2, 'agent', 'agent_tool', 'succeeded', null],
       [3, 'agent', 'agent', 'succeeded', null],
+      [4, 'check', 'condition', 'succeeded', null],
     ]);
-    expect(await run(runId)).toMatchObject({ status: 'succeeded', steps_executed: 3 });
+    expect(await run(runId)).toMatchObject({ status: 'succeeded', steps_executed: 4 });
+    // A later step reads the finished result.
+    expect((await rows(runId))[3]).toMatchObject({ node_id: 'check', output: { result: true } });
     expect((await rows(runId))[2]?.output).toEqual({
       status: 'final',
       turn: 2,

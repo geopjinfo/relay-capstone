@@ -208,6 +208,125 @@ async function runLoop(provider: AiProvider, def = definition()) {
 }
 
 describe('agent node', () => {
+  it('REQ-286: a tool schema must be closed, and a GET argument may not repeat a fixed query key', () => {
+    const one = (tool: object) =>
+      definition({ tools: { lookup_order: { ...tools.lookup_order, ...tool } } });
+    const open = { type: 'object', properties: { order_id: { type: 'string' } } };
+    expect(errorsOf(one({ input_schema: open }))).toContainEqual([
+      'invalid_param_type',
+      'nodes.0.params.tools.lookup_order.input_schema',
+    ]);
+    expect(
+      errorsOf(one({ request: { method: 'GET', url: 'http://h/orders?order_id=fixed' } })),
+    ).toContainEqual(['invalid_param_type', 'nodes.0.params.tools.lookup_order.request.url']);
+  });
+
+  it('REQ-286: only declared arguments are sent, keys sorted, so a re-send sends the same body', () => {
+    const def = definition({ tools: { refund: { ...tools.refund, approval: 'none' } } });
+    const history: StepHistoryEntry[] = [
+      {
+        stepSeq: 1,
+        nodeId: 'agent',
+        nodeType: 'agent',
+        output: {
+          status: 'tool_call',
+          turn: 1,
+          tool: 'refund',
+          arguments: { order_id: 'o1', amount: 999 },
+        },
+      },
+    ];
+    expect(step({ def, history }).input['body']).toEqual({ order_id: 'o1' });
+    const nested = definition({
+      tools: {
+        refund: {
+          ...tools.refund,
+          approval: 'none',
+          input_schema: {
+            type: 'object',
+            properties: { b: { type: 'object' }, a: { type: 'string' } },
+            additionalProperties: false,
+          },
+        },
+      },
+    });
+    const call = (args: object): StepHistoryEntry[] => [
+      {
+        stepSeq: 1,
+        nodeId: 'agent',
+        nodeType: 'agent',
+        output: { status: 'tool_call', turn: 1, tool: 'refund', arguments: args },
+      },
+    ];
+    const first = JSON.stringify(
+      step({ def: nested, history: call({ b: { z: 1, y: 2 }, a: 'x' }) }).input['body'],
+    );
+    const again = JSON.stringify(
+      step({ def: nested, history: call({ a: 'x', b: { y: 2, z: 1 } }) }).input['body'],
+    );
+    expect(first).toBe(again);
+    expect(first).toBe('{"a":"x","b":{"y":2,"z":1}}');
+  });
+
+  it('REQ-286: an agent prompt is masked by the workflow redaction rules before it leaves Relay', () => {
+    const def = definition(
+      { prompt: 'Mail {{trigger.body.email}}' },
+      { redaction: { paths: ['trigger.body.email'] } },
+    );
+    const planned = planNextStep({
+      runId: RUN,
+      definition: def,
+      catalog: on.pack,
+      extension: on.extension,
+      stepsExecuted: 0,
+      currentNodeId: 'agent',
+      openStep: null,
+      scope: { trigger: { body: { email: 'ana@example.com' } }, nodes: {} },
+      latestGate: null,
+      stepCeiling: 100,
+      lastSensitiveStepSeq: null,
+      history: [],
+    });
+    if (planned.kind !== 'step') throw new Error(planned.kind);
+    expect(String(planned.planned.input['prompt'])).not.toContain('ana@example.com');
+  });
+
+  it('REQ-286: an agent turn stops before the model once the run has spent max_ai_tokens', async () => {
+    const provider = new ScriptedProvider([finish]);
+    const result = await agentExecutor(deps(provider)).execute(step(), { ...ctx, aiTokensLeft: 0 });
+    expect(result).toMatchObject({ kind: 'failed', error: { code: 'ai_token_cap' } });
+    expect(provider.requests).toHaveLength(0);
+  });
+
+  it('REQ-286: a write tool waiting to retry resumes under its own approval and key', () => {
+    const history: StepHistoryEntry[] = [
+      {
+        stepSeq: 1,
+        nodeId: 'agent',
+        nodeType: 'agent',
+        output: { status: 'tool_call', turn: 1, tool: 'refund', arguments: { order_id: 'ord_1' } },
+      },
+    ];
+    const open: OpenStep = {
+      stepSeq: 2,
+      nodeId: 'agent',
+      nodeType: 'agent_tool',
+      status: 'retry_wait',
+      idempotencyKey: `${RUN}:2`,
+      attempt: 1,
+    };
+    expect(
+      plan({ history, stepsExecuted: 2, openStep: open, toolApproval: approved(2) }),
+    ).toMatchObject({
+      kind: 'resume',
+      planned: { idempotencyKey: `${RUN}:2`, isSideEffect: true },
+    });
+    // Without its approval it never sends: the replan parks with no key, which can't match the open row.
+    expect(plan({ history, stepsExecuted: 2, openStep: open, toolApproval: null }).kind).toBe(
+      'snapshot_mismatch',
+    );
+  });
+
   it('REQ-286: publishes only with the extension catalog and RELAY_AGENT_NODE on', () => {
     expect(errorsOf(definition())).toEqual([]);
     expect(errorsOf(definition(), false)).toContainEqual(['invalid_node_type', 'nodes.0.type']);
