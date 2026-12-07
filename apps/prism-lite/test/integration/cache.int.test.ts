@@ -55,6 +55,7 @@ describe('prism cache repository', () => {
 
   it('REQ-280: the request log records a cache hit', async () => {
     await createRequestRepository(db.pool).write({
+      workspaceId: null,
       id: 'req-cache-1',
       keyId: k1,
       alias: 'fast',

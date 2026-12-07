@@ -16,6 +16,7 @@ import { loadCatalogs } from '@relay/engine';
 import { flagOn } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import type { SlackResponder } from '../../src/routes/slack-interaction-routes.js';
+import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js';
 import { loadApiConfig } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
 import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
@@ -108,6 +109,8 @@ export async function startApi(
     readonly eventStream?: Partial<EventStreamTuning>;
     /** Where Slack replies go (REQ-461); by default they are dropped. */
     readonly slackRespond?: SlackResponder;
+    /** Serves the Bot Framework metadata and keys (REQ-462); by default nothing is reachable. */
+    readonly teamsFetchJson?: (url: string, signal: AbortSignal) => Promise<unknown>;
     /** false leaves DATABASE_PURGE_URL unset; by default the test login acts as relay_purge. */
     readonly purgeLogin?: boolean;
   } = {},
@@ -185,6 +188,19 @@ export async function startApi(
           slack: {
             ...config.slack,
             respond: opts.slackRespond ?? (() => Promise.resolve()),
+          },
+        }),
+    ...(config.teams === null
+      ? {}
+      : {
+          teams: {
+            appId: config.teams.appId,
+            tenantId: config.teams.tenantId,
+            verifier: createBotFrameworkVerifier({
+              appId: config.teams.appId,
+              fetchJson:
+                opts.teamsFetchJson ?? (() => Promise.reject(new Error('no Bot Framework here'))),
+            }),
           },
         }),
     ...(config.secrets === null

@@ -1,0 +1,60 @@
+{
+  "source": "https://resend.com/docs/api-reference/errors and https://resend.com/docs/api-reference/emails/send-email",
+  "note": "Answers from POST https://api.resend.com/emails. The sent body is the send-email reference's example. Error bodies take Resend's { statusCode, message, name } shape with the names and statuses its errors reference lists; the message text is ours, not Resend's wording.",
+  "answers": {
+    "sent": {
+      "status": 200,
+      "body": {
+        "id": "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"
+      }
+    },
+    "concurrent_idempotent_requests": {
+      "status": 409,
+      "body": {
+        "statusCode": 409,
+        "message": "Same idempotency key used while original request is still in progress.",
+        "name": "concurrent_idempotent_requests"
+      }
+    },
+    "invalid_idempotent_request": {
+      "status": 409,
+      "body": {
+        "statusCode": 409,
+        "message": "Same idempotency key used with a different request payload.",
+        "name": "invalid_idempotent_request"
+      }
+    },
+    "missing_required_field": {
+      "status": 422,
+      "body": {
+        "statusCode": 422,
+        "message": "Missing `to` field.",
+        "name": "missing_required_field"
+      }
+    },
+    "missing_api_key": {
+      "status": 401,
+      "body": {
+        "statusCode": 401,
+        "message": "Missing API key in the authorization header.",
+        "name": "missing_api_key"
+      }
+    },
+    "rate_limit_exceeded": {
+      "status": 429,
+      "body": {
+        "statusCode": 429,
+        "message": "Too many requests. Please limit the number of requests per second.",
+        "name": "rate_limit_exceeded"
+      }
+    },
+    "application_error": {
+      "status": 500,
+      "body": {
+        "statusCode": 500,
+        "message": "An unexpected error occurred.",
+        "name": "application_error"
+      }
+    }
+  }
+}

@@ -3,7 +3,7 @@ import { Timestamp } from './common.js';
 
 /**
  * The fixed bounds a node retry policy sits inside (REQ-584). The engine's NODE_RETRY_BOUNDS and
- * migration 0072's checks hold the same numbers; a contract test keeps them equal.
+ * migration 0073's checks hold the same numbers; a contract test keeps them equal.
  */
 export const RETRY_POLICY_MAX_ATTEMPTS = 10;
 export const RETRY_POLICY_MIN_BASE_MS = 100;
