@@ -31,6 +31,7 @@ const FULL_PRODUCTION = {
   RELAY_OPENAPI_IMPORT: 'true',
   RELAY_COST_LEDGER: 'true',
   RELAY_AI_BUDGETS: 'true',
+  RELAY_TEMPLATES: 'true',
   AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
   AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
 };
