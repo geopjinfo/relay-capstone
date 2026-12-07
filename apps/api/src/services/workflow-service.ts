@@ -1,4 +1,5 @@
 import {
+  connectionsIn,
   idempotencyLabel,
   isCheckedFirst,
   isSendNode,
@@ -655,7 +656,16 @@ export function createWorkflowService(deps: {
             extension: deps.extension ?? null,
             ...(deps.outputFields === undefined ? {} : { outputFields: deps.outputFields }),
           }),
-          ...unprotectedSends(definition, (await deps.declarations?.()) ?? new Map()),
+          ...unprotectedSends(
+            definition,
+            // Only a send through a connection needs its declaration, so most validates read nothing.
+            deps.declarations !== undefined &&
+              definition.nodes.some(
+                (n) => isSendNode(n) && connectionsIn(n.params?.['headers']).length > 0,
+              )
+              ? await deps.declarations()
+              : new Map(),
+          ),
         ],
       };
     },

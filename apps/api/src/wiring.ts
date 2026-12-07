@@ -71,6 +71,7 @@ import {
   STATS_MAX_WINDOW_DAYS,
   type ApiKeyEnv,
   type FlagsResponse,
+  type IdempotencySupport,
   type WorkspaceRole,
 } from '@relay/contract';
 import {
@@ -762,7 +763,20 @@ export function wireApi(w: Wiring): WiredApi {
     ...eventsDep,
     ...publishFlags,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
-    ...(declarations === undefined ? {} : { declarations }),
+    // A failed read leaves every connection's support unknown, so the send lint can only warn
+    // more, and validate's errors and warnings still come back (REQ-481).
+    ...(declarations === undefined
+      ? {}
+      : {
+          declarations: async () => {
+            try {
+              return await declarations();
+            } catch (err) {
+              w.logger.warn({ err }, 'connection declarations unreadable for validate lint');
+              return new Map<string, IdempotencySupport>();
+            }
+          },
+        }),
     enforceLimits,
     // New production workflows mask emails, phones and cards in AI prompts unless they say otherwise.
     ...(flags.profile === 'production' ? { defaultRedaction: DEFAULT_REDACTION } : {}),

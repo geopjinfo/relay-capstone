@@ -2,6 +2,8 @@
 // builder chunk can import it as it does the idempotency badge. The pattern is ordinary nodes: a
 // GET lookup, then a condition that sends only when the lookup found nothing, so no engine change.
 
+import { SIDE_EFFECT_NODE_TYPES } from './idempotency.js';
+
 /** The node shape the pattern reads and writes; a parsed workflow definition's nodes fit it. */
 export interface PatternNode {
   readonly id: string;
@@ -48,20 +50,23 @@ export type CheckFirstResult<D extends PatternDefinition> =
     }
   | {
       readonly ok: false;
-      readonly reason: 'not_a_send' | 'already_checked' | 'id_taken' | 'bad_field';
+      readonly reason:
+        'not_a_send' | 'already_checked' | 'id_taken' | 'bad_id' | 'self_loop' | 'bad_field';
     };
 
 const EDGES = ['next', 'on_true', 'on_false'] as const;
-// The engine's template path grammar after `nodes.<id>.output.`; anything else wouldn't resolve.
-const FIELD = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
-const LOOKUP_REF = /\{\{\s*nodes\.([A-Za-z0-9_-]+)\.output(?:\.[A-Za-z0-9_.-]+)?\s*\}\}/g;
+// The engine's template path segments (resolve.ts): no whitespace, dots, braces or brackets. A
+// node id outside them can't be named in a template, and a field must be dotted segments.
+const SEGMENT = /^[^\s.{}[\]]+$/;
+const FIELD = /^[^\s.{}[\]]+(?:\.[^\s.{}[\]]+)*$/;
+const LOOKUP_REF = /\{\{\s*nodes\.([^\s.{}[\]]+)\.output(?:\.[^\s{}[\]]*)?\s*\}\}/g;
 
 const methodOf = (node: PatternNode): unknown => node.params?.['method'];
 
 /** A request that changes something: every side effect but an HTTP GET, which is a read. */
 export function isSendNode(node: PatternNode): boolean {
-  if (node.type === 'http_request') return methodOf(node) !== 'GET';
-  return node.type === 'notify' || node.type === 'order_action';
+  if (!SIDE_EFFECT_NODE_TYPES.includes(node.type)) return false;
+  return node.type !== 'http_request' || methodOf(node) !== 'GET';
 }
 
 const isLookup = (node: PatternNode | undefined): boolean =>
@@ -74,24 +79,31 @@ function lookupsReferenced(condition: PatternNode): string[] {
   return texts.flatMap((t) => [...t.matchAll(LOOKUP_REF)].map((m) => m[1] ?? ''));
 }
 
+const edgesInto = (def: PatternDefinition, id: string): PatternNode[] =>
+  def.nodes.filter((n) => EDGES.some((e) => n[e] === id));
+
 /**
- * Whether every way into the send passes a condition on a GET lookup's output that leads to the
- * send on one branch only. That shape skips the send when the lookup says it already happened.
- * It is best effort (D-1542): a step resumed in `dispatching` after a crash sends without asking
- * again, so this narrows the window across runs, it never proves zero duplicates.
+ * Whether every way into the send passes a condition that leads to the send on one branch only,
+ * and every way into that condition is a GET lookup the condition reads, straight before it. So
+ * the condition always reads a fresh answer, never one left from an earlier pass of a loop. It is
+ * best effort (D-1542): a step resumed in `dispatching` after a crash sends without asking again,
+ * and nothing proves the lookup asks about this send, so it never proves zero duplicates.
  */
 export function isCheckedFirst(def: PatternDefinition, sendId: string): boolean {
   if (def.entry === sendId) return false;
-  const byId = new Map(def.nodes.map((n) => [n.id, n]));
-  const into = def.nodes.filter((n) => EDGES.some((e) => n[e] === sendId));
+  const into = edgesInto(def, sendId);
   if (into.length === 0) return false;
-  return into.every(
-    (n) =>
-      n.type === 'condition' &&
-      n.next == null &&
-      (n.on_true === sendId) !== (n.on_false === sendId) &&
-      lookupsReferenced(n).some((id) => id !== sendId && isLookup(byId.get(id))),
-  );
+  return into.every((c) => {
+    if (c.type !== 'condition' || c.next != null) return false;
+    if ((c.on_true === sendId) === (c.on_false === sendId)) return false;
+    if (def.entry === c.id) return false;
+    const read = new Set(lookupsReferenced(c));
+    const feeders = edgesInto(def, c.id);
+    return (
+      feeders.length > 0 &&
+      feeders.every((l) => l.id !== sendId && read.has(l.id) && isLookup(l) && l.next === c.id)
+    );
+  });
 }
 
 function freeId(taken: ReadonlySet<string>, wanted: string): string | null {
@@ -112,6 +124,9 @@ export function addCheckFirst<D extends PatternDefinition>(
   const send = def.nodes[index];
   if (send === undefined || !isSendNode(send)) return { ok: false, reason: 'not_a_send' };
   if (isCheckedFirst(def, sendId)) return { ok: false, reason: 'already_checked' };
+  if (!SEGMENT.test(sendId)) return { ok: false, reason: 'bad_id' };
+  // After the check, "already sent" goes where the send goes, which here is the check again.
+  if (send.next === sendId) return { ok: false, reason: 'self_loop' };
   if (!FIELD.test(lookup.field)) return { ok: false, reason: 'bad_field' };
   const taken = new Set(def.nodes.map((n) => n.id));
   const lookupId = freeId(taken, `${sendId}_lookup`);

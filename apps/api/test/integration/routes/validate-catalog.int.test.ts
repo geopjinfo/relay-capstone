@@ -364,3 +364,56 @@ describe('validate and catalog endpoints', () => {
     expect([validate.statusCode, catalog.statusCode]).toEqual([404, 404]);
   });
 });
+
+describe('validate send lint with connections (REQ-481)', () => {
+  it('REQ-481: a send through a connection is linted by what the connection declares now', async () => {
+    const h = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_SECRETS: 'true',
+        RELAY_CONNECTIONS: 'true',
+        RELAY_SECRETS_KEK: Buffer.alloc(32, 4).toString('base64'),
+      },
+    });
+    try {
+      const putConnection = (idempotency: string) =>
+        h.app.inject({
+          method: 'PUT',
+          url: '/connections/CRM',
+          headers: JSON_HEADERS,
+          payload: JSON.stringify({
+            type: 'bearer',
+            config: {},
+            secrets: { token: 'tok_test_only' },
+            allowed_origins: ['https://crm.example'],
+            idempotency,
+          }),
+        });
+      const def = base('wf_v_conn_send', [
+        {
+          id: 'a',
+          type: 'http_request',
+          params: {
+            method: 'POST',
+            url: 'https://crm.example/notes',
+            headers: { Authorization: { $connection: 'CRM' } },
+            body: { note: 'hi' },
+          },
+          next: null,
+        },
+      ]);
+      const codes = async () =>
+        ValidateResponse.parse(
+          JSON.parse((await post(h, '/workflows/validate', def)).body),
+        ).lint.map((l) => [l.code, l.message.split(':')[0]]);
+      expect((await putConnection('not_honoured')).statusCode).toBe(201);
+      expect(await codes()).toEqual([['unprotected_send', 'May repeat']]);
+      expect((await putConnection('honoured')).statusCode).toBe(201);
+      expect(await codes()).toEqual([]);
+      expect((await putConnection('unknown')).statusCode).toBe(201);
+      expect(await codes()).toEqual([['unprotected_send', 'May repeat, not known']]);
+    } finally {
+      await h.close();
+    }
+  });
+});

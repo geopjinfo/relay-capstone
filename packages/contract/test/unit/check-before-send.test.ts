@@ -161,6 +161,57 @@ describe('check-before-send pattern', () => {
     expect(isCheckedFirst(def('send', [post('send')]), 'send')).toBe(false);
   });
 
+  it("REQ-481: refuses a send id a template can't name and a send that loops to itself", () => {
+    expect(addCheckFirst(def('crm.note', [post('crm.note')]), 'crm.note', LOOKUP)).toEqual({
+      ok: false,
+      reason: 'bad_id',
+    });
+    expect(addCheckFirst(def('send', [post('send', 'send')]), 'send', LOOKUP)).toEqual({
+      ok: false,
+      reason: 'self_loop',
+    });
+  });
+
+  it('REQ-481: a loop back into the send goes through the check every time', () => {
+    const looped = def('send', [
+      post('send', 'again'),
+      { id: 'again', type: 'delay', params: { seconds: 1 }, next: 'send' },
+    ]);
+    const result = addCheckFirst(looped, 'send', LOOKUP);
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.definition.nodes.find((n) => n.id === 'again')?.next).toBe('send_lookup');
+    expect(isCheckedFirst(result.definition, 'send')).toBe(true);
+  });
+
+  it('REQ-481: a condition reached without passing its lookup again reads a stale answer, so it does not count', () => {
+    const lookup: PatternNode = {
+      id: 'look',
+      type: 'http_request',
+      params: { method: 'GET', url: 'https://x.test' },
+      next: 'gate',
+    };
+    const gate: PatternNode = {
+      id: 'gate',
+      type: 'condition',
+      params: { left: '{{nodes.look.output.body.count}}', op: 'equals', right: '0' },
+      on_true: 'send',
+      on_false: null,
+    };
+    // The loop comes back to the condition, skipping the lookup.
+    const back: PatternNode = { id: 'back', type: 'delay', params: { seconds: 1 }, next: 'gate' };
+    expect(isCheckedFirst(def('look', [lookup, gate, post('send', 'back'), back]), 'send')).toBe(
+      false,
+    );
+    // A step between the lookup and the condition: the condition's way in isn't the lookup.
+    const between: PatternNode = { id: 'mid', type: 'delay', params: { seconds: 1 }, next: 'gate' };
+    expect(
+      isCheckedFirst(
+        def('look', [{ ...lookup, next: 'mid' }, between, gate, post('send')]),
+        'send',
+      ),
+    ).toBe(false);
+  });
+
   it('REQ-481: every side effect but an HTTP GET is a send', () => {
     expect(isSendNode(post('a'))).toBe(true);
     expect(isSendNode({ id: 'a', type: 'http_request', params: { method: 'GET' } })).toBe(false);

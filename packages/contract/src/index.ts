@@ -291,6 +291,7 @@ export { FeatureFlagsResponse } from './feature-flags.js';
 export {
   IDEMPOTENCY_SOURCES,
   IDEMPOTENCY_SUPPORT,
+  connectionsIn,
   idempotencyLabel,
   isIdempotencySupport,
   SIDE_EFFECT_NODE_TYPES,
