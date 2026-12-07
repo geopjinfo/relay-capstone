@@ -1650,6 +1650,43 @@ describe('a 401 from the step target (REQ-466 part three)', () => {
     expect(endpoint.calls).toHaveLength(2);
   });
 
+  it('REQ-572: a step that lists 401 in success_statuses still gets a refused OAuth2 token refreshed once', async () => {
+    const v1 = await oauthConnection('crm_listed');
+    const endpoint = tokenEndpoint();
+    const base = callWith({ Authorization: { $connection: 'crm_listed' } });
+    const listed: WorkflowDefinition = {
+      ...base,
+      nodes: base.nodes.map((n) => ({
+        ...n,
+        params: { ...n.params, success_statuses: '2xx,4xx' },
+      })),
+    };
+    const runId = await trigger(listed, { crm_listed: v1 });
+    let left = 1;
+    const answering: SideEffectClient = {
+      send(req) {
+        sent.push(req);
+        if (left > 0 && req.successStatuses?.includes(401) === true) {
+          left -= 1;
+          return Promise.resolve({ status: 401, body: { error: 'revoked' }, replayed: false });
+        }
+        return Promise.resolve({ status: 200, body: { ok: true }, replayed: false });
+      },
+    };
+    await oauthService(endpoint.fetchToken, 'w1', undefined, answering).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    const { run, step } = await stepOf(runId);
+    expect(run?.status).toBe('succeeded');
+    expect(step?.attempts).toEqual([
+      expect.objectContaining({ kind: 'http_call', status: 401 }),
+      expect.objectContaining({ kind: 'http_call', status: 200 }),
+    ]);
+    expect(sent).toHaveLength(2);
+    expect(endpoint.calls).toHaveLength(2);
+  });
+
   it('REQ-466: a 401 to a plain bearer connection is not sent again', async () => {
     const v1 = await put('plain_401', { type: 'bearer', secrets: { token: 'tok-plain' } });
     const runId = await trigger(callWith({ Authorization: { $connection: 'plain_401' } }), {

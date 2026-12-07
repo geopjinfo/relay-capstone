@@ -1,37 +1,20 @@
 import type { Target } from '../domain/aliases.js';
 import type { VirtualKey } from '../domain/keys.js';
 import type { Price } from '../domain/prices.js';
+import type { UpstreamCall, UpstreamResult } from '../domain/upstream.js';
+
+export type {
+  ChatBody,
+  UpstreamCall,
+  UpstreamFailure,
+  UpstreamResult,
+} from '../domain/upstream.js';
 
 /** The alias chains and prices the gateway serves, read once at start (REQ-521). */
 export interface Catalog {
   readonly routes: Readonly<Record<string, readonly Target[]>>;
   readonly prices: Readonly<Record<string, Price>>;
 }
-
-/** The request body as validated, minus `model`, which each target sets for itself. */
-export type ChatBody = Readonly<Record<string, unknown>>;
-
-export interface UpstreamCall {
-  readonly target: Target;
-  readonly body: ChatBody;
-  readonly timeoutMs: number;
-}
-
-export type UpstreamFailure = 'rate_limited' | 'unavailable' | 'timeout' | 'rejected';
-
-export type UpstreamResult =
-  | {
-      readonly kind: 'ok';
-      readonly body: Readonly<Record<string, unknown>>;
-      /** Undefined when the provider sent no usable token counts. */
-      readonly usage: { readonly prompt: number; readonly completion: number } | undefined;
-    }
-  | {
-      readonly kind: 'failed';
-      readonly failure: UpstreamFailure;
-      readonly status: number;
-      readonly message: string;
-    };
 
 export interface Upstream {
   call(req: UpstreamCall): Promise<UpstreamResult>;
@@ -85,8 +68,8 @@ export interface Meter {
     readonly holdMicros: bigint;
     readonly holdForMs: number;
   }): Promise<Admission>;
-  /** Charges the real cost, capped at the hold. False when the sweeper expired it first. */
-  settle(reservationId: string, actualMicros: bigint): Promise<boolean>;
+  /** Charges the cost once. Workspace provider calls can charge past the hold or its expiry. */
+  settle(reservationId: string, actualMicros: bigint, fullCost?: boolean): Promise<boolean>;
   /**
    * Where a reservation ended up, or undefined when there is no such row. After a settle whose
    * reply was lost, this tells a commit that landed from a hold the sweeper took (REQ-529).
@@ -96,6 +79,7 @@ export interface Meter {
 
 export interface RequestRow {
   readonly id: string;
+  readonly workspaceId: string | null;
   readonly keyId: string | null;
   readonly alias: string | null;
   readonly provider: string | null;
@@ -118,7 +102,7 @@ export interface RequestRow {
   readonly routeReason: string | null;
   /** Upstream calls started, fallbacks included. */
   readonly attempts: number;
-  /** What the ledger took: the cost capped at the hold when settled, else 0 (REQ-529). */
+  /** What the ledger took when settled, else 0 (REQ-529). */
   readonly chargedMicros: bigint;
   readonly chargeStatus: ChargeStatus;
 }
@@ -142,6 +126,7 @@ export interface RequestCursor {
 
 /** The admin search's filters, combined with AND (REQ-419). */
 export interface RequestSearch {
+  readonly workspaceId?: string;
   readonly from?: string;
   readonly to?: string;
   readonly route?: string;
@@ -163,7 +148,13 @@ export interface RequestSearch {
  */
 export interface StoredRequest extends Omit<
   RequestRow,
-  'costMicros' | 'cache' | 'routeReason' | 'attempts' | 'chargedMicros' | 'chargeStatus'
+  | 'workspaceId'
+  | 'costMicros'
+  | 'cache'
+  | 'routeReason'
+  | 'attempts'
+  | 'chargedMicros'
+  | 'chargeStatus'
 > {
   /** UTC with microseconds, so a cursor built from it keeps the row order. */
   readonly createdAt: string;

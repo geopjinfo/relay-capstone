@@ -249,4 +249,85 @@ describe('HttpSideEffectClient per-call caps (REQ-465)', () => {
       http.send({ method: 'GET', url: 'http://world.test/big', headers: {}, binary: true }, signal),
     ).rejects.toMatchObject({ code: 'response_too_large', class: 'permanent' });
   });
+
+  it('REQ-572: a status the request lists is an answer; one it doesn’t list still throws, 2xx included', async () => {
+    const { pool, http } = client();
+    pool
+      .intercept({ path: '/customers/c_9', method: 'GET' })
+      .reply(404, { error: 'no such customer' }, json);
+    const res = await http.send(
+      {
+        method: 'GET',
+        url: 'http://world.test/customers/c_9',
+        headers: {},
+        successStatuses: [200, 404],
+      },
+      signal,
+    );
+    expect(res).toEqual({ status: 404, body: { error: 'no such customer' }, replayed: false });
+    pool.intercept({ path: '/customers/c_8', method: 'GET' }).reply(201, { id: 'c_8' }, json);
+    await expect(
+      http.send(
+        {
+          method: 'GET',
+          url: 'http://world.test/customers/c_8',
+          headers: {},
+          successStatuses: [404],
+        },
+        signal,
+      ),
+    ).rejects.toMatchObject({ code: 'upstream_http', class: 'permanent', status: 201 });
+    pool.intercept({ path: '/busy', method: 'GET' }).reply(503, 'later');
+    await expect(
+      http.send(
+        { method: 'GET', url: 'http://world.test/busy', headers: {}, successStatuses: [404] },
+        signal,
+      ),
+    ).rejects.toMatchObject({ code: 'upstream_http', class: 'transient', status: 503 });
+  });
+
+  it('REQ-572: a listed 3xx answers the step, and the redirect is still not followed', async () => {
+    const { pool, http } = client();
+    pool
+      .intercept({ path: '/moved', method: 'GET' })
+      .reply(302, '', { headers: { location: 'http://evil.test/steal' } });
+    const evil = agent.get('http://evil.test');
+    let reached = false;
+    evil
+      .intercept({ path: '/steal', method: 'GET' })
+      .reply(() => {
+        reached = true;
+        return { statusCode: 200, data: '' };
+      })
+      .persist();
+    const res = await http.send(
+      {
+        method: 'GET',
+        url: 'http://world.test/moved',
+        headers: { authorization: 'Bearer secret' },
+        successStatuses: [302],
+      },
+      signal,
+    );
+    expect(res.status).toBe(302);
+    expect(reached).toBe(false);
+  });
+
+  it('REQ-572: a listed status still fails on a body over the cap or JSON that doesn’t parse', async () => {
+    const { pool, http } = client({ maxResponseBytes: 8 });
+    pool.intercept({ path: '/big', method: 'GET' }).reply(409, 'x'.repeat(9));
+    await expect(
+      http.send(
+        { method: 'GET', url: 'http://world.test/big', headers: {}, successStatuses: [409] },
+        signal,
+      ),
+    ).rejects.toMatchObject({ code: 'response_too_large', class: 'permanent', status: 409 });
+    pool.intercept({ path: '/bad', method: 'GET' }).reply(409, '{nope', json);
+    await expect(
+      http.send(
+        { method: 'GET', url: 'http://world.test/bad', headers: {}, successStatuses: [409] },
+        signal,
+      ),
+    ).rejects.toMatchObject({ code: 'upstream_invalid_response', status: 409 });
+  });
 });

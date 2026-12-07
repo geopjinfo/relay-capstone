@@ -8,6 +8,9 @@ import type {
   UnitOfWork,
 } from '@relay/db';
 import {
+  AGENT_TOOL_STEP,
+  agentMessages,
+  readAgentParams,
   decideRetry,
   DomainError,
   equalJitterMs,
@@ -28,6 +31,7 @@ import {
   type PlannedStep,
   type RequestSigning,
   type RetryPolicy,
+  type StepHistoryEntry,
   type StepError,
   type StepResult,
   type TemplateScope,
@@ -99,6 +103,8 @@ interface Progress {
   /** What earlier attempts of the open row recorded, so a retry appends instead of replacing. */
   openPrior: Prior;
   readonly outputs: Record<string, { readonly output: unknown }>;
+  /** Every succeeded row in step order: an agent node's loop is read from these (REQ-286). */
+  readonly history: StepHistoryEntry[];
   /** The run's AI tokens so far: loaded with the run, then kept up to date by this claim. */
   aiTokensUsed: number;
 }
@@ -368,6 +374,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       openStep: loaded.open === null ? null : toOpenStep(loaded.open),
       openPrior: priorOf(loaded.steps, loaded.open?.stepSeq),
       outputs: outputsOf(loaded.steps),
+      history: historyOf(loaded.steps),
       aiTokensUsed: loaded.run.aiTokensUsed,
     };
   }
@@ -397,6 +404,33 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
               nodeId: row.row.nodeId,
               stepSeq: row.row.stepSeq,
               status: row.row.status,
+            },
+    };
+  }
+
+  /**
+   * The approval bound to an open agent tool call (REQ-286, D-1474): parked for it, or already
+   * past it and being re-sent or retried under the same key. Bound to the row's own step_seq, so
+   * no other approval in the run counts. A fresh call has no row, so it has no approval yet.
+   */
+  async function toolApprovalRead(p: Progress): Promise<{ toolApproval?: GateRow | null }> {
+    const open = p.openStep;
+    if (open?.nodeType !== AGENT_TOOL_STEP) return {};
+    const stepSeq = open.stepSeq;
+    const read = await uow.transaction(async (repos) => ({
+      ok: true,
+      row: await repos.approvals.atStep(p.run.id, stepSeq),
+    }));
+    return {
+      toolApproval:
+        read.row === null
+          ? null
+          : {
+              approvalId: read.row.id,
+              runId: read.row.runId,
+              nodeId: read.row.nodeId,
+              stepSeq: read.row.stepSeq,
+              status: read.row.status,
             },
     };
   }
@@ -502,7 +536,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     attempt: number,
     settings: AiBudgetHolds,
   ): Promise<StepResult | null> {
-    const req = attemptHold(planned.input, settings, lease.leaseMs, {
+    const req = attemptHold(holdInput(planned), settings, lease.leaseMs, {
       stepSeq: planned.stepSeq,
       attempt,
     });
@@ -623,7 +657,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         ? ledgerCalls({ stepSeq: planned.stepSeq, nodeId: planned.node.id }, attempt, result)
         : [];
 
-    const holds = deps.aiBudgets !== undefined && planned.nodeType === 'ai';
+    const holds = deps.aiBudgets !== undefined && isModelStep(planned);
     const res = await ctx.exclusive(
       () =>
         uow.transaction(async (repos) => {
@@ -674,6 +708,12 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       p.openStep = null;
       p.openPrior = NO_PRIOR;
       p.outputs[planned.node.id] = { output: result.output };
+      p.history.push({
+        stepSeq: planned.stepSeq,
+        nodeId: planned.node.id,
+        nodeType: planned.nodeType,
+        output: result.output,
+      });
     }
     return { done: res.done };
   }
@@ -758,7 +798,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     // Anything other than a StepResult (a thrown non-upstream error) is a runner bug (D-059).
     const cap = p.run.snapshot.limits.max_ai_tokens;
     const budget =
-      deps.enforceLimits === true && planned.nodeType === 'ai' && cap !== undefined
+      deps.enforceLimits === true && isModelStep(planned) && cap !== undefined
         ? { aiTokensLeft: Math.max(0, cap - p.aiTokensUsed) }
         : {};
     const trace = p.run.traceId === null ? {} : { traceId: p.run.traceId };
@@ -847,6 +887,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       stepCeiling,
       ...(await gateReads(p)),
       ...(await guardApprovalRead(p)),
+      ...(await toolApprovalRead(p)),
+      history: p.history,
       ...(p.run.recoveryContinuation == null
         ? {}
         : { recoveryContinuation: p.run.recoveryContinuation }),
@@ -970,8 +1012,13 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         null,
       );
     }
-    // An approved guarded ai step goes on to call the model under the same row (REQ-499).
-    if (open?.status === 'waiting' && planned.nodeType !== 'ai') {
+    // An approved guarded ai step goes on to call the model under the same row (REQ-499), and an
+    // approved agent tool call goes on to dispatch under its row (REQ-286).
+    if (
+      open?.status === 'waiting' &&
+      planned.nodeType !== 'ai' &&
+      planned.nodeType !== AGENT_TOOL_STEP
+    ) {
       // The job was due (delay) or requeued by approve: the row ends succeeded, uncounted.
       const result = await resumeWaiting(planned);
       const continuation = p.run.recoveryContinuation;
@@ -1000,7 +1047,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       const cancelled = await cancelBeforeExecute(lease, ctx);
       if (cancelled !== null) return cancelled;
     }
-    if (deps.aiBudgets !== undefined && planned.nodeType === 'ai' && planned.result === undefined) {
+    if (deps.aiBudgets !== undefined && isModelStep(planned) && planned.result === undefined) {
       const refused = await holdBudget(lease, ctx, planned, attempt, deps.aiBudgets);
       if (refused !== null) return commitResult(lease, ctx, p, planned, refused, attempt, null);
     }
@@ -1107,6 +1154,40 @@ function outputsOf(steps: readonly StepRecord[]): Record<string, { readonly outp
   const outputs: Record<string, { readonly output: unknown }> = {};
   for (const s of steps) if (s.status === 'succeeded') outputs[s.nodeId] = { output: s.output };
   return outputs;
+}
+
+function historyOf(steps: readonly StepRecord[]): StepHistoryEntry[] {
+  return steps.flatMap((s) =>
+    s.status === 'succeeded'
+      ? [{ stepSeq: s.stepSeq, nodeId: s.nodeId, nodeType: s.nodeType, output: s.output }]
+      : [],
+  );
+}
+
+/** A step that calls the model: limits, budgets and the cost ledger treat both alike (REQ-286). */
+function isModelStep(planned: PlannedStep): boolean {
+  return planned.nodeType === 'ai' || planned.nodeType === 'agent';
+}
+
+/**
+ * What a budget hold sizes the attempt from. An agent turn sends its whole transcript and tool
+ * list, so it is sized from those messages rather than the prompt alone.
+ */
+function holdInput(planned: PlannedStep): Readonly<Record<string, unknown>> {
+  const turn = planned.agentTurn;
+  const prompt = planned.input['prompt'];
+  const schema = planned.input['output_schema'];
+  const { agent } = readAgentParams(planned.input);
+  if (turn === undefined || agent === null || typeof prompt !== 'string' || !isPlainObject(schema))
+    return planned.input;
+  const text = agentMessages(prompt, agent.tools, schema, turn)
+    .map((m) => m.content)
+    .join('\n');
+  return { prompt: text, output_schema: schema };
+}
+
+function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function scopeOf(p: Progress): TemplateScope {
@@ -1222,6 +1303,13 @@ function usageOf(prior: Prior, result: StepResult): Pick<StepWrite, 'attempts' |
 }
 
 function unauthorized(result: StepResult): boolean {
+  if (result.kind === 'succeeded')
+    // A step whose success_statuses lists 401 (REQ-572, D-1490) still gets its token refreshed.
+    return (
+      typeof result.output === 'object' &&
+      result.output !== null &&
+      Reflect.get(result.output, 'status') === 401
+    );
   return (
     result.kind === 'failed' && result.error.code === 'upstream_http' && result.error.status === 401
   );
@@ -1229,7 +1317,8 @@ function unauthorized(result: StepResult): boolean {
 
 /** `second` carrying the call records of `first` ahead of its own. */
 function withEarlierCalls(first: StepResult, second: StepResult): StepResult {
-  const earlier = first.kind === 'failed' ? (first.attempts ?? []) : [];
+  const earlier =
+    first.kind === 'failed' || first.kind === 'succeeded' ? (first.attempts ?? []) : [];
   if (earlier.length === 0) return second;
   if (second.kind === 'failed' || second.kind === 'succeeded' || second.kind === 'wait_approval')
     return { ...second, attempts: [...earlier, ...(second.attempts ?? [])] };

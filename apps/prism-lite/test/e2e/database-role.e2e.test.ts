@@ -143,3 +143,41 @@ it('REQ-521: a production gateway exits before listening while any showcase key 
     await db.pool.query('ALTER ROLE prism_gateway NOLOGIN PASSWORD NULL');
   }
 }, 30_000);
+
+it('REQ-411: refuses startup without the workspace schema and checks enabled provider grants', async () => {
+  const db = database();
+  await migratePrism({ databaseUrl: db.url });
+  await db.pool.query(`ALTER ROLE prism_gateway LOGIN PASSWORD '${password}'`);
+  const start = (enabled: boolean) =>
+    createPrismPool(urlAs('prism_gateway'), enabled).then((pool) => pool.end());
+  try {
+    await db.pool.query(
+      'ALTER TABLE prism.keys RENAME COLUMN workspace_id TO missing_workspace_id',
+    );
+    try {
+      await expect(start(false)).rejects.toThrow(/0013_provider_connections/);
+    } finally {
+      await db.pool.query(
+        'ALTER TABLE prism.keys RENAME COLUMN missing_workspace_id TO workspace_id',
+      );
+    }
+    await expect(start(true)).resolves.toBeUndefined();
+    for (const [table, privilege] of [
+      ['provider_credentials', 'SELECT'],
+      ['provider_credentials', 'INSERT'],
+      ['provider_connections', 'SELECT'],
+      ['provider_connections', 'INSERT'],
+      ['provider_connections', 'UPDATE (enabled)'],
+    ] as const) {
+      await db.pool.query(`REVOKE ${privilege} ON prism.${table} FROM prism_gateway`);
+      try {
+        await expect(start(false)).resolves.toBeUndefined();
+        await expect(start(true)).rejects.toThrow(/provider.*grants/i);
+      } finally {
+        await db.pool.query(`GRANT ${privilege} ON prism.${table} TO prism_gateway`);
+      }
+    }
+  } finally {
+    await db.pool.query('ALTER ROLE prism_gateway NOLOGIN PASSWORD NULL');
+  }
+}, 30_000);
