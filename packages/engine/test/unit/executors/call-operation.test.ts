@@ -366,7 +366,8 @@ describe('call_operation (REQ-494 part three)', () => {
       class: 'permanent',
       error: {
         code: 'operation_unavailable',
-        message: 'payments v2 create_charge could not be read: stored params_check is not an object',
+        message:
+          'payments v2 create_charge could not be read: stored params_check is not an object',
       },
     });
     expect(client.requests).toEqual([]);

@@ -224,7 +224,7 @@ export function callOperationExecutor(deps: {
           ctx.signal,
         );
       } catch (err) {
-        // A database failure goes up: the worker lets the lease lapse and retries the run (SAD 9g).
+        // A database failure goes up: the worker hands the lease back and retries the run (SAD 9g).
         if (err instanceof DatabaseFailureError) throw err;
         const detail = err instanceof Error ? err.message : String(err);
         return fail('operation_unavailable', `${label} could not be read: ${detail}`);
