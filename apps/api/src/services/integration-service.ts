@@ -352,7 +352,9 @@ export function createIntegrationService(deps: {
         return busy('a version diff is already running; try again shortly');
       diffing += 1;
       try {
-        return await deps.uow.transaction(async ({ integrations }) => {
+        // Read inside the transaction, compare after it: the walk is CPU work and shouldn't hold a
+        // pooled connection open. Versions are append-only, so nothing read can change after.
+        const read = await deps.uow.transaction(async ({ integrations }) => {
           const current = await integrations.currentVersion(name);
           if (current === null) return notFound(`integration ${name}`);
           const to = toAsked ?? current;
@@ -365,39 +367,39 @@ export function createIntegrationService(deps: {
           const sides = await integrations.diffSides(name, from, to);
           if (sides === null)
             return notFound(`version ${String(from)} or ${String(to)} of integration ${name}`);
-          const { before, after } = sides;
-          const differ = createOperationDiffer({ before: defsOf(before), after: defsOf(after) });
-          const oldOps = diffOperations(before);
-          const newOps = diffOperations(after);
-          const oldIds = new Set(before.operations.map((o) => o.id));
-          const newIds = new Set(after.operations.map((o) => o.id));
-          const changed: IntegrationDiff['changed'] = [];
-          for (const o of after.operations) {
-            const was = oldOps.get(o.id);
-            const now = newOps.get(o.id);
-            if (was === undefined || now === undefined) continue;
-            const d = differ.diff(was, now);
-            if (d !== null)
-              changed.push({
-                ...toOperationSummary(o),
-                breaking: d.breaking,
-                changes: d.changes.map((c) => ({ ...c })),
-                truncated: d.truncated,
-              });
-          }
-          const added = after.operations.filter((o) => !oldIds.has(o.id)).map(toOperationSummary);
-          const removed = before.operations
-            .filter((o) => !newIds.has(o.id))
-            .map(toOperationSummary);
-          return ok({
-            integration: name,
-            from_version: from,
-            to_version: to,
-            breaking: removed.length > 0 || changed.some((c) => c.breaking),
-            added,
-            removed,
-            changed,
-          });
+          return ok({ from, to, ...sides });
+        });
+        if (!read.ok) return read;
+        const { from, to, before, after } = read.value;
+        const differ = createOperationDiffer({ before: defsOf(before), after: defsOf(after) });
+        const oldOps = diffOperations(before);
+        const newOps = diffOperations(after);
+        const oldIds = new Set(before.operations.map((o) => o.id));
+        const newIds = new Set(after.operations.map((o) => o.id));
+        const changed: IntegrationDiff['changed'] = [];
+        for (const o of after.operations) {
+          const was = oldOps.get(o.id);
+          const now = newOps.get(o.id);
+          if (was === undefined || now === undefined) continue;
+          const d = differ.diff(was, now);
+          if (d !== null)
+            changed.push({
+              ...toOperationSummary(o),
+              breaking: d.breaking,
+              changes: d.changes.map((c) => ({ ...c })),
+              truncated: d.truncated,
+            });
+        }
+        const added = after.operations.filter((o) => !oldIds.has(o.id)).map(toOperationSummary);
+        const removed = before.operations.filter((o) => !newIds.has(o.id)).map(toOperationSummary);
+        return ok({
+          integration: name,
+          from_version: from,
+          to_version: to,
+          breaking: removed.length > 0 || changed.some((c) => c.breaking),
+          added,
+          removed,
+          changed,
         });
       } finally {
         diffing -= 1;

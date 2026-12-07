@@ -440,3 +440,174 @@ describe('createOperationDiffer listing cap', () => {
     expect(third).toMatchObject({ breaking: true, truncated: true });
   });
 });
+
+describe('createOperationDiffer keyword coverage', () => {
+  const op = (params: unknown, output: unknown = {}) => ({
+    id: 'x',
+    name: 'x',
+    method: 'post' as const,
+    path: '/x',
+    params_schema: params,
+    output_schema: output,
+  });
+  const changes = (
+    before: unknown,
+    after: unknown,
+    where: 'params' | 'output',
+    defs: { before?: Record<string, unknown>; after?: Record<string, unknown> } = {},
+  ) => {
+    const differ = createOperationDiffer({ before: defs.before ?? {}, after: defs.after ?? {} });
+    const d =
+      where === 'params'
+        ? differ.diff(op(before), op(after))
+        : differ.diff(op({}, before), op({}, after));
+    return (d?.changes ?? []).map((c) => [c.kind, c.breaking, c.message]);
+  };
+
+  it('REQ-495: a format added breaks what a step sends, and one dropped breaks what it reads', () => {
+    expect(changes({ type: 'string' }, { type: 'string', format: 'email' }, 'params')).toEqual([
+      ['format_changed', true, 'the whole value format was none, now email'],
+    ]);
+    expect(changes({ type: 'string', format: 'uuid' }, { type: 'string' }, 'output')).toEqual([
+      ['format_changed', true, 'the whole value format was uuid, now none'],
+    ]);
+    expect(changes({ type: 'string', format: 'uuid' }, { type: 'string' }, 'params')).toEqual([
+      ['format_changed', false, 'the whole value format was uuid, now none'],
+    ]);
+  });
+
+  it('REQ-495: closing an object breaks requests, and a dropped field breaks unless other names stay free', () => {
+    expect(
+      changes({ type: 'object' }, { type: 'object', additionalProperties: false }, 'params'),
+    ).toEqual([
+      ['closed_changed', true, "the whole value no longer allows properties it doesn't list"],
+    ]);
+    const props = { a: { type: 'integer' }, b: { type: 'string' } };
+    const drop = (rest: Record<string, unknown>) =>
+      changes(
+        { type: 'object', properties: props, ...rest },
+        { type: 'object', properties: { b: props.b }, ...rest },
+        'params',
+      );
+    expect(drop({})).toEqual([['property_removed', false, 'a is no longer taken']]);
+    expect(drop({ additionalProperties: { type: 'string' } })).toEqual([
+      ['property_removed', true, 'a is no longer taken'],
+    ]);
+    expect(drop({ unevaluatedProperties: false })).toEqual([
+      ['property_removed', true, 'a is no longer taken'],
+    ]);
+  });
+
+  it('REQ-495: true and false schemas, items and additionalProperties schemas are compared', () => {
+    expect(
+      changes(
+        { type: 'object', properties: { a: true } },
+        { type: 'object', properties: { a: false } },
+        'params',
+      ),
+    ).toEqual([['type_changed', true, 'a now accepts no value']]);
+    expect(
+      changes(
+        { type: 'array', items: { type: 'string' } },
+        { type: 'array', items: { type: 'integer' } },
+        'output',
+      ),
+    ).toEqual([['type_changed', true, '[] was string, now integer']]);
+    expect(
+      changes(
+        { type: 'object', additionalProperties: { type: 'integer' } },
+        { type: 'object', additionalProperties: { type: 'number' } },
+        'output',
+      ),
+    ).toEqual([['type_changed', true, '(additionalProperties) was integer, now number']]);
+  });
+
+  it('REQ-495: multipleOf is tighter only when the new value is a multiple of the old', () => {
+    const m = (before: number, after: number, where: 'params' | 'output') =>
+      changes(
+        { type: 'integer', multipleOf: before },
+        { type: 'integer', multipleOf: after },
+        where,
+      )[0]?.[1];
+    expect([m(2, 4, 'params'), m(2, 4, 'output')]).toEqual([true, false]);
+    expect([m(4, 2, 'params'), m(4, 2, 'output')]).toEqual([false, true]);
+    expect([m(2, 3, 'params'), m(2, 3, 'output')]).toEqual([true, true]);
+  });
+
+  it('REQ-495: a required name with no property schema that is dropped breaks what a step reads', () => {
+    expect(changes({ type: 'object', required: ['a'] }, { type: 'object' }, 'output')).toEqual([
+      ['required_changed', true, 'a is now optional'],
+    ]);
+  });
+
+  it('REQ-495: a const beside an enum narrows it to the const', () => {
+    expect(
+      changes(
+        { type: 'string', enum: ['a', 'b'] },
+        { type: 'string', enum: ['a', 'b'], const: 'a' },
+        'params',
+      ),
+    ).toEqual([['values_changed', true, 'the whole value no longer has "b"']]);
+  });
+
+  it('REQ-495: a ref on one side is followed into its def, and a ref beside keywords is compared as both', () => {
+    const defs = {
+      before: { A: { type: 'string' }, B: { type: 'string' } },
+      after: { A: { type: 'integer' }, B: { type: 'string' } },
+    };
+    // One side a ref, the other inline.
+    expect(changes({ $ref: '#/$defs/B' }, { type: 'integer' }, 'output', defs)).toEqual([
+      ['type_changed', true, 'the whole value was string, now integer'],
+    ]);
+    // A 3.1 ref with siblings: the def's change and the sibling's change are both found.
+    expect(
+      changes(
+        { $ref: '#/$defs/A', minLength: 1 },
+        { $ref: '#/$defs/A', minLength: 2 },
+        'params',
+        defs,
+      ),
+    ).toEqual([
+      ['bound_changed', true, 'the whole value minLength was 1, now 2'],
+      ['type_changed', true, 'A was string, now integer'],
+    ]);
+    // Repointing a ref with siblings compares the two defs.
+    expect(
+      changes(
+        { $ref: '#/$defs/B', minLength: 1 },
+        { $ref: '#/$defs/A', minLength: 1 },
+        'params',
+        defs,
+      ),
+    ).toEqual([['type_changed', true, 'A was string, now integer']]);
+  });
+
+  it('REQ-495: defs that only point at each other end the walk instead of recursing forever', () => {
+    const defs = { before: { A: { $ref: '#/$defs/B' }, B: { $ref: '#/$defs/A' } }, after: {} };
+    expect(changes({ $ref: '#/$defs/A' }, { type: 'object' }, 'params', defs)).toEqual([
+      [
+        'composition_changed',
+        true,
+        "the whole value refers to itself with no schema between; whether old values still fit isn't checked",
+      ],
+    ]);
+  });
+
+  it('REQ-495: work on large unknown keywords counts against the budget, so a hostile pair stops early', () => {
+    const big = {
+      not: { enum: Array.from({ length: 1000 }, (_, i) => `${'x'.repeat(200)}${String(i)}`) },
+    };
+    const props = Object.fromEntries(
+      Array.from({ length: 20_000 }, (_, i) => [`p${String(i)}`, { $ref: '#/$defs/Big' }]),
+    );
+    const bare = Object.fromEntries(Object.keys(props).map((k) => [k, {}]));
+    const differ = createOperationDiffer({ before: { Big: big }, after: {} });
+    const started = performance.now();
+    const d = differ.diff(
+      op({}, { type: 'object', properties: props }),
+      op({}, { type: 'object', properties: bare }),
+    );
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(d?.breaking).toBe(true);
+  });
+});

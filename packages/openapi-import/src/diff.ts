@@ -68,8 +68,12 @@ export const DIFF_LIMITS = Object.freeze({
   maxChangesPerOperation: 50,
   /** Changes listed across one diff; later operations still say whether they break. */
   maxChangesListed: 2000,
-  /** Subschema pairs one diff compares, across all its operations, before it stops looking. */
-  maxComparisons: 500_000,
+  /**
+   * Work one diff may do across all its operations before it stops looking: one unit per
+   * subschema pair or def pair visited and per JSON node printed to compare values (a long string
+   * counts once per 64 characters). Stripe's spec against itself takes under a million.
+   */
+  maxComparisons: 2_000_000,
 });
 
 /**
@@ -154,14 +158,33 @@ const BOUNDS = new Set<string>([...LOWER_BOUNDS, ...UPPER_BOUNDS, 'multipleOf'])
 const LISTS = ['allOf', 'anyOf', 'oneOf'] as const;
 const REF_PREFIX = '#/$defs/';
 
-/** JSON with object keys sorted, so two equal values always print the same. */
-export function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map((v: unknown) => canonicalJson(v)).join(',')}]`;
-  if (isObject(value)) {
-    const keys = Object.keys(value).sort();
-    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k] ?? null)}`).join(',')}}`;
+/**
+ * JSON with object keys sorted, so two equal values always print the same. `charge` is called
+ * with the work each node costs, and `memo` keeps an object's text so a shared one prints once.
+ */
+export function canonicalJson(
+  value: unknown,
+  charge: (units: number) => void = () => undefined,
+  memo: WeakMap<object, string> = new WeakMap(),
+): string {
+  if (typeof value !== 'object' || value === null) {
+    const text = JSON.stringify(value);
+    charge(1 + Math.floor(text.length / 64));
+    return text;
   }
-  return JSON.stringify(value);
+  const known = memo.get(value);
+  if (known !== undefined) return known;
+  charge(1);
+  let text: string;
+  if (Array.isArray(value)) {
+    text = `[${value.map((v: unknown) => canonicalJson(v, charge, memo)).join(',')}]`;
+  } else {
+    const obj: Obj = isObject(value) ? value : {};
+    const keys = Object.keys(obj).sort();
+    text = `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k] ?? null, charge, memo)}`).join(',')}}`;
+  }
+  memo.set(value, text);
+  return text;
 }
 
 const escapeToken = (token: string): string => token.replaceAll('~', '~0').replaceAll('/', '~1');
@@ -202,14 +225,18 @@ function typesOf(schema: Obj): Set<string> | null {
 const covered = (t: string, set: ReadonlySet<string>): boolean =>
   set.has(t) || (t === 'integer' && set.has('number'));
 
-function valuesOf(schema: Obj): Map<string, unknown> | null {
+function valuesOf(schema: Obj, canon: (v: unknown) => string): Map<string, unknown> | null {
+  const e = schema['enum'];
+  const listed = Array.isArray(e)
+    ? new Map(e.map((v: unknown): [string, unknown] => [canon(v), v]))
+    : null;
   if ('const' in schema) {
     const c = schema['const'] ?? null;
-    return new Map([[canonicalJson(c), c]]);
+    const key = canon(c);
+    // With both, only a value in each can pass.
+    return listed === null || listed.has(key) ? new Map([[key, c]]) : new Map();
   }
-  const e = schema['enum'];
-  if (!Array.isArray(e)) return null;
-  return new Map(e.map((v): [string, unknown] => [canonicalJson(v), v]));
+  return listed;
 }
 
 const typeLabel = (set: ReadonlySet<string> | null): string =>
@@ -237,6 +264,18 @@ function refName(schema: unknown): string | null {
   if (typeof ref !== 'string' || !ref.startsWith(REF_PREFIX)) return null;
   for (const key of Object.keys(schema)) if (key !== '$ref' && !ANNOTATIONS.has(key)) return null;
   return ref.slice(REF_PREFIX.length).replaceAll('~1', '/').replaceAll('~0', '~');
+}
+
+function hasRefWithSiblings(schema: unknown): boolean {
+  return isObject(schema) && typeof schema['$ref'] === 'string' && refName(schema) === null;
+}
+
+/** `{$ref, ...rest}` as the ref alone and the rest; anything else as `true` and itself. */
+function splitRef(schema: unknown): [unknown, unknown] {
+  if (!isObject(schema) || typeof schema['$ref'] !== 'string') return [true, schema];
+  const rest: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(schema)) if (k !== '$ref') rest[k] = v;
+  return [{ $ref: schema['$ref'] }, rest];
 }
 
 /** `true` and `{}` accept anything; `false` nothing. As an object, so the walk has one shape. */
@@ -272,28 +311,57 @@ export function createOperationDiffer(
     return made;
   }
 
+  function charge(units: number): void {
+    comparisons += units;
+    if (comparisons > maxComparisons) throw new OutOfBudget();
+  }
+  const memo = new WeakMap<object, string>();
+  const canon = (v: unknown): string => canonicalJson(v, charge, memo);
+
   function compare(
     before: unknown,
     after: unknown,
     dir: Direction,
     pointer: string,
     walk: Walk,
+    // Refs followed on one side since the walk last went into a subschema, to stop a ref cycle.
+    followed: ReadonlySet<string> = new Set(),
   ): void {
-    comparisons += 1;
-    if (comparisons > maxComparisons) throw new OutOfBudget();
+    charge(1);
+    // A ref beside other keywords means both must hold: compare the ref and the rest apart, like
+    // an allOf of two parts.
+    if (hasRefWithSiblings(before) || hasRefWithSiblings(after)) {
+      const [refA, restA] = splitRef(before);
+      const [refB, restB] = splitRef(after);
+      compare(refA, refB, dir, pointer, walk, followed);
+      compare(restA, restB, dir, pointer, walk, followed);
+      return;
+    }
     const beforeRef = refName(before);
     const afterRef = refName(after);
     if (beforeRef !== null && afterRef !== null) {
       walk.edges.add(`${dir}\u0000${beforeRef}\u0000${afterRef}`);
       return;
     }
-    // One side inlined: that side is finite, so following the other side's ref ends with it.
-    if (beforeRef !== null) {
-      compare(defs.before[beforeRef] ?? false, after, dir, pointer, walk);
-      return;
-    }
-    if (afterRef !== null) {
-      compare(before, defs.after[afterRef] ?? false, dir, pointer, walk);
+    // One side inlined: follow the other side's ref into its def, once per def until the walk
+    // goes deeper, since defs that only point at each other never get there.
+    const oneSided =
+      beforeRef !== null ? `b:${beforeRef}` : afterRef !== null ? `a:${afterRef}` : null;
+    if (oneSided !== null) {
+      if (followed.has(oneSided)) {
+        walk.out.push({
+          pointer,
+          kind: 'composition_changed',
+          breaking: true,
+          message: `${label(walk, pointer)} refers to itself with no schema between; whether old values still fit isn't checked`,
+        });
+        return;
+      }
+      const next = new Set(followed).add(oneSided);
+      if (beforeRef !== null)
+        compare(defs.before[beforeRef] ?? false, after, dir, pointer, walk, next);
+      else if (afterRef !== null)
+        compare(before, defs.after[afterRef] ?? false, dir, pointer, walk, next);
       return;
     }
     const a = asObject(before);
@@ -337,8 +405,8 @@ export function createOperationDiffer(
       });
     }
 
-    const va = valuesOf(a);
-    const vb = valuesOf(b);
+    const va = valuesOf(a, canon);
+    const vb = valuesOf(b, canon);
     if (va !== null || vb !== null) {
       const dropped = va === null ? [] : [...va.keys()].filter((k) => vb !== null && !vb.has(k));
       const added = vb === null ? [] : [...vb.keys()].filter((k) => va !== null && !va.has(k));
@@ -388,21 +456,29 @@ export function createOperationDiffer(
     }
 
     for (const key of BOUNDS) {
-      if (canonicalJson(a[key] ?? null) === canonicalJson(b[key] ?? null)) continue;
+      if (canon(a[key] ?? null) === canon(b[key] ?? null)) continue;
       const before = a[key];
       const after = b[key];
-      const tighter =
-        after !== undefined &&
-        (before === undefined ||
-          key === 'multipleOf' ||
-          (typeof before === 'number' &&
-            typeof after === 'number' &&
-            (LOWER.has(key) ? after > before : after < before)));
+      let tighter = after !== undefined && before === undefined;
+      let looser = after === undefined && before !== undefined;
+      if (typeof before === 'number' && typeof after === 'number') {
+        if (key === 'multipleOf') {
+          // 2 to 4 drops values; 4 to 2 adds them; 2 to 3 does both.
+          tighter = !Number.isInteger(before / after);
+          looser = !Number.isInteger(after / before);
+        } else {
+          tighter = LOWER.has(key) ? after > before : after < before;
+          looser = !tighter;
+        }
+      } else if (before !== undefined && after !== undefined) {
+        tighter = true;
+        looser = true;
+      }
       walk.out.push({
         pointer,
         kind: 'bound_changed',
-        breaking: params ? tighter : !tighter,
-        message: `${where} ${key} was ${before === undefined ? 'unset' : canonicalJson(before)}, now ${after === undefined ? 'unset' : canonicalJson(after)}`,
+        breaking: params ? tighter : looser,
+        message: `${where} ${key} was ${before === undefined ? 'unset' : canon(before)}, now ${after === undefined ? 'unset' : canon(after)}`,
       });
     }
 
@@ -420,6 +496,11 @@ export function createOperationDiffer(
     const rb = requiredOf(b);
     const closedA = a['additionalProperties'] === false;
     const closedB = b['additionalProperties'] === false;
+    // A name the newer object no longer lists is still sent by old steps: only an object that
+    // takes any other name as it is (no additionalProperties or unevaluatedProperties rule) keeps
+    // accepting it.
+    const othersFree =
+      (b['additionalProperties'] ?? true) === true && (b['unevaluatedProperties'] ?? true) === true;
     for (const name of Object.keys(pa)) {
       const at = `${pointer}/properties/${escapeToken(name)}`;
       if (!Object.hasOwn(pb, name)) {
@@ -427,7 +508,7 @@ export function createOperationDiffer(
           pointer: at,
           kind: 'property_removed',
           // A closed object refuses the name a step still sends; an output field a step reads is gone.
-          breaking: params ? closedB : true,
+          breaking: params ? !othersFree : true,
           message: params
             ? `${label(walk, at)} is no longer taken`
             : `${label(walk, at)} is no longer returned`,
@@ -461,6 +542,14 @@ export function createOperationDiffer(
       });
     }
     // Required names with no property schema still bind what a value must hold.
+    for (const name of ra)
+      if (!rb.has(name) && !Object.hasOwn(pa, name))
+        walk.out.push({
+          pointer: `${pointer}/properties/${escapeToken(name)}`,
+          kind: 'required_changed',
+          breaking: !params,
+          message: `${label(walk, `${pointer}/properties/${escapeToken(name)}`)} is now optional`,
+        });
     for (const name of rb)
       if (!ra.has(name) && !Object.hasOwn(pb, name))
         walk.out.push({
@@ -516,7 +605,7 @@ export function createOperationDiffer(
 
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
       if (COMPARED.has(key) || BOUNDS.has(key)) continue;
-      if (canonicalJson(a[key] ?? null) === canonicalJson(b[key] ?? null)) continue;
+      if (canon(a[key] ?? null) === canon(b[key] ?? null)) continue;
       walk.out.push({
         pointer,
         kind: 'composition_changed',
