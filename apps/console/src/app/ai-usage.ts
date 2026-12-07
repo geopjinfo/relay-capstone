@@ -137,8 +137,10 @@ type DaySpend = Breakdown['days'][number];
 export function fillDays(breakdown: Pick<Breakdown, 'from' | 'to' | 'days'>): DaySpend[] {
   const byDay = new Map(breakdown.days.map((d) => [d.day, d]));
   const first = Date.parse(breakdown.from.slice(0, 10));
-  // `to` is exclusive, so a window ending at midnight doesn't add that day.
-  const last = Date.parse(breakdown.to) - 1;
+  // `to` is exclusive, so a window ending at midnight doesn't add that day. Date.parse drops
+  // microseconds, so a day the api listed past that still counts.
+  const lastListed = breakdown.days.reduce((max, d) => Math.max(max, Date.parse(d.day)), 0);
+  const last = Math.max(Date.parse(breakdown.to) - 1, lastListed);
   const days: DaySpend[] = [];
   for (let t = first; t <= last; t += DAY_MS) {
     const day = new Date(t).toISOString().slice(0, 10);

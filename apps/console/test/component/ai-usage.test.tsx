@@ -318,6 +318,8 @@ describe('REQ-418: AI usage page', () => {
   it('REQ-418: the page passes axe with totals and both tables', async () => {
     renderSignedIn({ hash: '#/ai/usage', routes: { ...ON, [MONTH]: () => json(200, spend) } });
     await screen.findByRole('table', { name: 'Dearest runs' });
+    // The splits too, so their captions and hidden bars are checked.
+    await screen.findByRole('table', { name: 'Spend by step, dearest first' });
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
@@ -369,6 +371,9 @@ describe('REQ-418: AI usage page', () => {
       (r) => r.querySelector('time')?.getAttribute('datetime') === '2026-11-21',
     );
     expect(nov21).toHaveTextContent('$0.00');
+    // The bar is for the eye: the cost cell says it.
+    for (const bar of byDay.querySelectorAll('svg'))
+      expect(bar).toHaveAttribute('aria-hidden', 'true');
     const byModel = screen.getByRole('table', {
       name: 'Spend by model that answered, dearest first',
     });
@@ -387,18 +392,29 @@ describe('REQ-418: AI usage page', () => {
     expect(calls.map((c) => c.path)).toContain(SPLIT_MONTH.slice(4));
   });
 
-  it('REQ-418: a failed split read shows its own error and keeps the totals', async () => {
+  it('REQ-418: a failed split read shows its own error and retry and keeps the totals', async () => {
+    const user = userEvent.setup();
+    let reads = 0;
     renderSignedIn({
       hash: '#/ai/usage',
       routes: {
         ...ON,
         [MONTH]: () => json(200, spend),
-        [SPLIT_MONTH]: () => apiError(500, 'internal_error', 'Split failed'),
+        [SPLIT_MONTH]: () => {
+          reads += 1;
+          return reads === 1
+            ? apiError(500, 'internal_error', 'Split failed')
+            : json(200, breakdown);
+        },
       },
     });
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Split failed');
+    expect(screen.getByText('Spend').closest('div')).toHaveTextContent('$3.00');
     expect(screen.getByRole('table', { name: 'Dearest runs' })).toBeInTheDocument();
+    await user.click(within(alert).getByRole('button'));
+    expect(await screen.findByRole('table', { name: 'Spend by day, UTC' })).toBeInTheDocument();
+    expect(reads).toBe(2);
   });
 
   it('REQ-418: no spend in the window reads no splits', async () => {

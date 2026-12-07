@@ -191,6 +191,13 @@ describe('REQ-418: AI usage page helpers', () => {
     expect(
       fillDays({ from: '2026-12-01T00:00:00Z', to: '2026-12-01T00:00:01Z', days: [] }),
     ).toHaveLength(1);
+    // A to a few microseconds past midnight still shows the day the api booked in them.
+    const late = fillDays({
+      from: '2026-12-01T00:00:00Z',
+      to: '2026-12-02T00:00:00.000500Z',
+      days: [day('2026-12-02', '3')],
+    });
+    expect(late.map((d) => d.day)).toEqual(['2026-12-01', '2026-12-02']);
   });
 
   it('REQ-418: a day bar is its cost over the dearest day, exact past 2^53', () => {
