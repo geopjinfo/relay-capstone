@@ -2058,6 +2058,12 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - The graded profile refuses `AI_PROVIDER=recorded` and `AI_RECORD_TO` (tests). `RELAY_COST_LEDGER` is refused with `recorded`, so a replay is never booked as spend.
 - Recording the demo tickets and composer prompts on the pinned model, the composer on the api, and the console's label come in part two.
 
+### REQ-552 TrustDesk docs, brief checklist and video (v2 Must, G13)
+- `docs/showcases/trustdesk.md` is the TrustDesk entry point: setup on the compose stack, the API TrustDesk serves, the architecture with where each step shows in Relay's trace, the design decisions with their D-entries, the eval flow from `pnpm eval:trustdesk` to a published page, and known limitations.
+- It maps the brief's six-tool catalog to Relay: which tool is built and as what (`start_refund_review` as the approval-gated `order_action`, `escalate_to_human` as the escalation route) and which are not, and it maps every ask in the brief's checklist to the REQ and place that meets it.
+- It carries the 60 to 90 second video segment's shot list: ticket, cited draft, injection attempt blocked, escalation, approval, tool call once. Recording the video is done by hand and is not part of the repo.
+- `docs/architecture/addons.md` §5 links it.
+
 ### REQ-560 Compiler on the active catalog (v2 Must, G13)
 - The compiler, its referee and the eval scorer read one active catalog view (`activeCatalog` in `packages/nl-compiler`): the pack catalog always, then the extension catalog when `RELAY_EXT_CATALOG` loaded one (REQ-207). Imported operations join through the same view when they exist (D-1030).
 - The prompt's catalog digest lists every active node type with its flags, params and edges, pack types first in catalog order. An extension type, which carries no prose, gets a fixed note. Triggers still come from the pack, since the referee stamps only pack trigger types.

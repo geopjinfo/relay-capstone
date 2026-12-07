@@ -384,6 +384,8 @@ Streamable HTTP transport and OAuth 2.1 resource-server support, resources and p
 
 The v2 showcase for the TrustDesk brief: a support desk service that Relay's support workflow calls over HTTP. It extends §1's injection corpus into tickets, a knowledge base, cited drafts and one approval-gated tool. It never runs inside the engine.
 
+Start with the [TrustDesk showcase guide](../showcases/trustdesk.md): setup, the brief's checklist and tool catalog mapped to Relay, the eval flow and the video shot list.
+
 ### Where it lives
 
 `apps/trustdesk`, its own app with its own schema. It imports no Relay package (lint rule), so it can only reach Relay over the public API.
