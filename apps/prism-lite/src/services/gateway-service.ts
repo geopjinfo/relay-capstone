@@ -440,12 +440,13 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   ): Promise<ChatReply> {
     const key = await authenticate(req.apiKey);
     row.keyId = key.id;
+    // Before any throw below, so a refused call's row is still the key's workspace's.
+    const workspaceId = key.workspaceId;
+    row.workspaceId = workspaceId ?? null;
     // Checked again here: the key's policy may have changed since chat()'s first look.
     if (req.stream === true && !canStream(key)) {
       throw new PrismError('invalid_request', 'streaming is not enabled for this key');
     }
-    const workspaceId = key.workspaceId;
-    row.workspaceId = workspaceId ?? null;
     const alias = workspaceId === undefined ? resolveAlias(req, key, row.id, routed) : req.model;
     row.routeReason = routed.reason ?? null;
     const allowed = key.allowedModels.includes(alias);
