@@ -5,6 +5,7 @@ import {
   groupTemplates,
   matchesFilter,
   stepTypesOf,
+  triggerOptions,
   unavailableReason,
 } from '../../../src/app/templates.js';
 
@@ -46,6 +47,19 @@ describe('template gallery model (REQ-342)', () => {
       ['Start from a webhook', ['c']],
       ['Start by hand', ['a']],
       ['Other ways to start', ['b']],
+    ]);
+  });
+
+  it('REQ-342: offers only the triggers in use, known categories first and others sorted', () => {
+    const list = [
+      t({ trigger_type: 'on_failure' }),
+      t({ trigger_type: 'manual' }),
+      t({ trigger_type: 'email' }),
+    ];
+    expect(triggerOptions(list)).toEqual([
+      { trigger: 'manual', title: 'Start by hand' },
+      { trigger: 'email', title: 'Starts on email' },
+      { trigger: 'on_failure', title: 'Starts on on_failure' },
     ]);
   });
 

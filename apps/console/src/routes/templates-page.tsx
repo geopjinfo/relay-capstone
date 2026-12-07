@@ -73,9 +73,12 @@ function Gallery(): JSX.Element {
   return (
     <>
       {catalog.isError && (
-        <p className="m-0 text-sm text-warning-text">
+        <p className="m-0 flex flex-wrap items-center gap-2 text-sm text-warning-text">
           Couldn&apos;t read this deployment&apos;s steps, so the cards don&apos;t say which
           templates it can run.
+          <Button variant="secondary" className={SMALL} onClick={() => void catalog.refetch()}>
+            Check again
+          </Button>
         </p>
       )}
       <Filters
@@ -392,8 +395,10 @@ function TryIt(props: { summary: TemplateSummary }): JSX.Element {
       <p aria-live="polite" className="m-0 text-sm">
         {trial.state === 'running'
           ? `Trying ${trial.sample}…`
-          : trial.state === 'done' && current !== undefined
-            ? describeEvent(current)
+          : trial.state === 'done'
+            ? current === undefined
+              ? `${trial.sample} gave no events to show.`
+              : describeEvent(current)
             : ''}
       </p>
       {trial.state === 'failed' && (

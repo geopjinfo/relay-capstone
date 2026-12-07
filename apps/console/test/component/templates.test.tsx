@@ -265,13 +265,13 @@ describe('REQ-342: template gallery', () => {
     });
     await user.click(screen.getByRole('button', { name: `Preview ${TRIAGE.definition.name}` }));
     const dialog = await screen.findByRole('dialog', { name: TRIAGE.definition.name });
+    const clicked = performance.now();
     await user.click(within(dialog).getByRole('button', { name: 'Try Refund approved' }));
     await within(dialog).findByText('Showing 1 of 6');
-    const first = performance.now();
     expect(within(dialog).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
     await within(dialog).findByText('Showing 2 of 6', {}, { timeout: 2_000 });
-    // One event every 700 ms; the margin absorbs timer and render jitter.
-    expect(performance.now() - first).toBeGreaterThan(600);
+    // One event every 700 ms: the second can't show sooner than that after the click.
+    expect(performance.now() - clicked).toBeGreaterThanOrEqual(700);
     expect(
       await within(dialog).findByText('Showing 6 of 6', {}, { timeout: 5_000 }),
     ).toBeInTheDocument();
