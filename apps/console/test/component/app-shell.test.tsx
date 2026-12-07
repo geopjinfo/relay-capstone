@@ -241,9 +241,9 @@ describe('app shell', () => {
       .map((f) => readFileSync(join(src, f), 'utf8'));
     expect(sources.length).toBeGreaterThan(10);
     for (const file of sources) {
-      // A modal's backdrop and popup cover the viewport by design, and only while open (D-334);
-      // nothing else may be fixed.
-      if (/<AlertDialog\.Popup\b/.test(file)) continue;
+      // A modal's backdrop and popup cover the viewport by design, and only while open (D-334,
+      // D-1424 for the template preview drawer); nothing else may be fixed.
+      if (/<(?:AlertDialog|Dialog)\.Popup\b/.test(file)) continue;
       // The toast stack sits in one corner while a toast is up, and each can be dismissed
       // (D-589): only the viewport's own class list is exempt, not the rest of its file.
       const source = file.replace(/(<Toast\.Viewport\b[^>]*?)className="[^"]*"/, '$1');

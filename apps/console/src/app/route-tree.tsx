@@ -381,6 +381,26 @@ const integrationsRoute = createRoute({
   },
 });
 
+const TemplatesPage = lazy(async () => {
+  const module = await import('../routes/templates-page.js');
+  return { default: module.TemplatesPage };
+});
+
+/** `#/templates`: the template gallery (REQ-342), a signed-in session only. */
+const templatesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'templates',
+  component: function TemplatesRoute(): JSX.Element {
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <TemplatesPage />
+      </Suspense>
+    );
+  },
+});
+
 export interface IntegrationsSearch {
   connection?: string | undefined;
   consent?: string | undefined;
@@ -616,6 +636,7 @@ export const routeTree = rootRoute.addChildren([
   aiRequestsRoute,
   aiUsageRoute,
   integrationsRoute,
+  templatesRoute,
   settingsRoute,
   adminRoute,
   adminSectionRoute,

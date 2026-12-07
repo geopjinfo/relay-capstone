@@ -25,6 +25,8 @@ export type Route =
   | { name: 'ai_usage' }
   /** The integrations catalog (REQ-476); a signed-in session only, so not v1's. */
   | { name: 'integrations' }
+  /** The template gallery (REQ-342); a signed-in session only, so not v1's. */
+  | { name: 'templates' }
   | { name: 'support_desk' }
   | { name: 'settings'; page: SettingsPageId }
   | { name: 'not_found'; hash: string };
@@ -68,6 +70,8 @@ export function parseHash(hash: string): Route {
     }
     case 'approvals':
       return id === undefined ? { name: 'approvals' } : notFound;
+    case 'templates':
+      return id === undefined ? { name: 'templates' } : notFound;
     case 'ai':
       if (id === 'requests') return { name: 'ai_requests' };
       return id === 'usage' ? { name: 'ai_usage' } : notFound;
@@ -126,6 +130,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return '#/ai/usage';
     case 'integrations':
       return '#/integrations';
+    case 'templates':
+      return '#/templates';
     case 'support_desk':
       return '#/showcases/support';
     case 'sign_in':
