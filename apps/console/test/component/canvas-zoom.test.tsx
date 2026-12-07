@@ -109,6 +109,13 @@ describe('canvas zoom, fit and map (REQ-515)', () => {
     const handled = new KeyboardEvent('keydown', { key: '=', bubbles: true, cancelable: true });
     handled.preventDefault();
     card.dispatchEvent(handled);
+    // A control inside the canvas that takes the key first keeps it.
+    const takeKeys = (event: KeyboardEvent) => {
+      event.preventDefault();
+    };
+    card.addEventListener('keydown', takeKeys);
+    await user.keyboard('=0f');
+    card.removeEventListener('keydown', takeKeys);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(viewport.style.transform).toBe(fitted);
   });
