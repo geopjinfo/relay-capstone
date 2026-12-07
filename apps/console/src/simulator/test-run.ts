@@ -1,0 +1,132 @@
+import type { SimulationEvent, WorkflowDefinition } from '@relay/contract';
+import { describeEvent } from './simulation.js';
+
+/** What a card's pill says during a test run (REQ-517). Never the run page's status words. */
+export type TestState =
+  'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'rejected' | 'skipped';
+
+export const TEST_STATE_LABELS: Readonly<Record<TestState, string>> = {
+  queued: 'Queued',
+  running: 'Running',
+  waiting: 'Waiting',
+  done: 'Done',
+  failed: 'Failed',
+  rejected: 'Rejected',
+  skipped: 'Skipped',
+};
+
+/** One step's latest visit in the shown part of a simulation. */
+export interface TestVisit {
+  readonly state: TestState;
+  /** Time on the simulator's virtual clock: retry waits and delays only. Null when not reached. */
+  readonly ms: number | null;
+  readonly attempts: number;
+  /** How often the path reached this step, loops included. */
+  readonly visits: number;
+  readonly pinned: boolean;
+  /** Requests the latest visit would make in a real run. */
+  readonly sends: number;
+  /** The latest visit's result lines, each saying what would happen. */
+  readonly lines: readonly string[];
+}
+
+export interface TestRun {
+  /** The end event is among the shown events, so steps not reached are skipped, not queued. */
+  readonly ended: boolean;
+  readonly steps: ReadonlyMap<string, TestVisit>;
+}
+
+const FROM_STATUS: Readonly<
+  Record<Extract<SimulationEvent, { type: 'step' }>['status'], TestState>
+> = {
+  succeeded: 'done',
+  failed: 'failed',
+  // The simulator would try again, so the step is still going.
+  retry: 'running',
+  waiting: 'waiting',
+};
+
+interface Open {
+  node: string;
+  /** Null for a gate's approval, which comes before its step event and has no seq. */
+  seq: number | null;
+  start: number;
+}
+
+/**
+ * The first `upto` events as one entry per step of the draft. A visit is a run of events with
+ * one seq; a gate's approval opens a visit its later step event joins. Duration runs from the
+ * event before the visit to its latest event.
+ */
+export function testRunOf(
+  definition: WorkflowDefinition,
+  events: readonly SimulationEvent[],
+  upto = events.length,
+): TestRun {
+  const shown = events.slice(0, upto);
+  const ended = shown.some((e) => e.type === 'end');
+  const visits = new Map<string, TestVisit>();
+  let open: Open | null = null;
+  let lastAt = 0;
+  for (const e of shown) {
+    if (e.type === 'end') break;
+    const joins =
+      open !== null &&
+      open.node === e.node_id &&
+      e.type === 'step' &&
+      (open.seq === e.seq || open.seq === null);
+    if (!joins || open === null) open = { node: e.node_id, seq: null, start: lastAt };
+    const prev = visits.get(e.node_id);
+    const fresh = !joins;
+    const base: TestVisit =
+      prev === undefined || fresh
+        ? {
+            state: 'queued',
+            ms: 0,
+            attempts: 0,
+            visits: (prev?.visits ?? 0) + 1,
+            pinned: false,
+            sends: 0,
+            lines: [],
+          }
+        : prev;
+    const line = describeEvent(e);
+    if (e.type === 'step') {
+      open.seq = e.seq;
+      visits.set(e.node_id, {
+        ...base,
+        state: FROM_STATUS[e.status],
+        ms: e.at_ms - open.start,
+        attempts: e.attempt,
+        pinned: e.pinned === true,
+        sends: e.sent.length,
+        lines: [...base.lines, line],
+      });
+    } else {
+      visits.set(e.node_id, {
+        ...base,
+        state: e.decision === 'approve' ? 'waiting' : 'rejected',
+        ms: e.at_ms - open.start,
+        lines: [...base.lines, line],
+      });
+    }
+    lastAt = e.at_ms;
+  }
+  const steps = new Map<string, TestVisit>();
+  for (const node of definition.nodes) {
+    if (steps.has(node.id)) continue;
+    steps.set(
+      node.id,
+      visits.get(node.id) ?? {
+        state: ended ? 'skipped' : 'queued',
+        ms: null,
+        attempts: 0,
+        visits: 0,
+        pinned: false,
+        sends: 0,
+        lines: [],
+      },
+    );
+  }
+  return { ended, steps };
+}

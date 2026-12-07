@@ -14,6 +14,8 @@ import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
 import { Narration } from '../narrator/narration.js';
 import { overlayOf } from '../simulator/simulation.js';
+import { testRunOf } from '../simulator/test-run.js';
+import { TestRunCard, TestRunContext } from './test-run-overlay.js';
 import { TestPanel, type SimulationResult } from '../simulator/test-panel.js';
 import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas } from './canvas.js';
@@ -197,6 +199,13 @@ export function BuilderEditor(props: {
         : undefined,
     [simulation, definition],
   );
+  const testRun = useMemo(
+    () =>
+      simulation !== null && simulation.definition === definition
+        ? testRunOf(definition, simulation.events, simulation.shown)
+        : null,
+    [simulation, definition],
+  );
   // The definition as the server holds it, for the publish dialog's diff (REQ-323).
   const [saved, setSaved] = useState(props.definition);
   const [publishing, setPublishing] = useState(false);
@@ -224,6 +233,7 @@ export function BuilderEditor(props: {
   const picked = ids.filter((id) => selected.has(id));
   const only = picked.length === 1 ? definition.nodes.find((n) => n.id === picked[0]) : undefined;
   const onlyBadge = only === undefined ? undefined : badges.get(only.id);
+  const onlyTest = only === undefined ? undefined : testRun?.steps.get(only.id);
 
   const apply = (result: EditResult, said: string, select?: readonly string[]): void => {
     if (!result.ok) {
@@ -487,18 +497,20 @@ export function BuilderEditor(props: {
         >
           <div id={canvasId} className={showCanvas ? '' : 'hidden md:block'}>
             <IdempotencyContext.Provider value={badges}>
-              <Canvas
-                graph={drawn}
-                label="Builder canvas"
-                mode="edit"
-                developer
-                heightClass="h-[70vh]"
-                selected={selected}
-                onSelectionChange={onSelectionChange}
-                {...(definition.on_failure === undefined
-                  ? {}
-                  : { onFailure: definition.on_failure.workflow_id })}
-              />
+              <TestRunContext.Provider value={testRun}>
+                <Canvas
+                  graph={drawn}
+                  label="Builder canvas"
+                  mode="edit"
+                  developer
+                  heightClass="h-[70vh]"
+                  selected={selected}
+                  onSelectionChange={onSelectionChange}
+                  {...(definition.on_failure === undefined
+                    ? {}
+                    : { onFailure: definition.on_failure.workflow_id })}
+                />
+              </TestRunContext.Provider>
             </IdempotencyContext.Provider>
           </div>
           <div className="order-first md:order-none">
@@ -571,6 +583,7 @@ export function BuilderEditor(props: {
                 renameAnswer(only.id, rename, schema);
               }}
             />
+            {onlyTest !== undefined && <TestRunCard visit={onlyTest} badge={onlyBadge} />}
             {onlyBadge !== undefined && <IdempotencyNote badge={onlyBadge} />}
             <StepIssues
               nodeId={only.id}

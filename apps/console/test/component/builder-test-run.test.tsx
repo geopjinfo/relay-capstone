@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import '../support/react-flow.js';
+import '../support/builder-chunk.js';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { axeViolations } from '../support/axe.js';
+import { json, type Responder } from '../support/fake-api.js';
+import { workflowFor } from '../support/fixtures.js';
+import { renderSignedIn } from '../support/render.js';
+
+const WF = 'wf_support_triage';
+
+const ndjson = (lines: unknown[]): Response =>
+  new Response(lines.map((l) => `${JSON.stringify(l)}\n`).join(''), {
+    status: 200,
+    headers: { 'content-type': 'application/x-ndjson' },
+  });
+
+const stepEvent = (
+  seq: number,
+  node_id: string,
+  node_type: string,
+  at_ms: number,
+  over: Record<string, unknown> = {},
+) => ({
+  type: 'step',
+  seq,
+  node_id,
+  node_type,
+  attempt: 1,
+  status: 'succeeded',
+  input: {},
+  output: {},
+  sent: [],
+  at_ms,
+  ...over,
+});
+
+// classify fails once and is retried after 2 s on the simulated clock; the gate is rejected.
+const REJECTED = [
+  stepEvent(1, 'classify', 'ai', 0, {
+    status: 'retry',
+    output: undefined,
+    error: { code: 'ai_timeout', message: 'slow' },
+  }),
+  stepEvent(1, 'classify', 'ai', 2000, {
+    attempt: 2,
+    output: { category: 'refund_request', priority: 'high', summary: 's' },
+  }),
+  stepEvent(2, 'route', 'condition', 2000, { output: { result: true } }),
+  { type: 'approval', node_id: 'refund_gate', message: 'm', decision: 'reject', at_ms: 2000 },
+  { type: 'end', status: 'cancelled', node_id: 'refund_gate', steps_executed: 3, at_ms: 2000 },
+];
+
+// The complaint path reaches notify_support, a step that changes something outside Relay.
+const NOTIFIED = [
+  stepEvent(1, 'classify', 'ai', 0, {
+    output: { category: 'complaint', priority: 'low', summary: 's' },
+  }),
+  stepEvent(2, 'route', 'condition', 0, { output: { result: false } }),
+  stepEvent(3, 'notify_support', 'notify', 0, { sent: [{ channel: 'support' }] }),
+  { type: 'end', status: 'succeeded', steps_executed: 3, at_ms: 0 },
+];
+
+async function openBuilder(events: unknown[]) {
+  const simulate: Responder = () => ndjson(events);
+  const view = renderSignedIn({
+    hash: `#/workflows/${WF}/builder`,
+    routes: {
+      [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)),
+      'GET /catalog': () => json(200, { nodes: [] }),
+      'POST /sandbox/simulate': simulate,
+    },
+  });
+  const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+  await within(canvas).findByText('refund_gate');
+  const panel = screen.getByRole('region', { name: 'Simulation' });
+  const user = userEvent.setup();
+  await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+  await within(panel).findByRole('region', { name: 'Simulation result' });
+  return { ...view, canvas, panel, user };
+}
+
+function card(canvas: HTMLElement, id: string): HTMLElement {
+  const found = canvas.querySelector(`[data-id="${id}"]`);
+  if (!(found instanceof HTMLElement)) throw new Error(`no card ${id}`);
+  return found;
+}
+
+const pillOf = (canvas: HTMLElement, id: string): string | null =>
+  card(canvas, id).querySelector('[data-test-state]')?.textContent ?? null;
+
+const durationOf = (canvas: HTMLElement, id: string): string | null =>
+  card(canvas, id).querySelector('[data-test-duration]')?.textContent ?? null;
+
+async function select(user: ReturnType<typeof userEvent.setup>, target: HTMLElement) {
+  target.focus();
+  await user.keyboard('{Enter}');
+}
+
+describe('run overlay on cards (REQ-517)', () => {
+  it('REQ-517: each card shows a labelled pill with an icon and a simulated duration chip', async () => {
+    const { canvas } = await openBuilder(REJECTED);
+    expect(pillOf(canvas, 'classify')).toBe('Done');
+    expect(pillOf(canvas, 'route')).toBe('Done');
+    expect(pillOf(canvas, 'refund_gate')).toBe('Rejected');
+    expect(pillOf(canvas, 'notify_support')).toBe('Skipped');
+    expect(card(canvas, 'classify').querySelector('[data-test-state] svg')).not.toBeNull();
+    expect(durationOf(canvas, 'classify')).toBe('Simulated time 2.0 s');
+    expect(durationOf(canvas, 'route')).toBe('Simulated time 0 ms');
+    // A step the path never reached has no time to show.
+    expect(durationOf(canvas, 'notify_support')).toBeNull();
+    expect(card(canvas, 'refund_gate')).toHaveAccessibleName(/, test run: Rejected$/);
+    // The run page's words stay off a test run's cards.
+    expect(within(card(canvas, 'notify_support')).queryByText('Not reached')).toBeNull();
+    expect(within(card(canvas, 'classify')).queryByText('succeeded')).toBeNull();
+  });
+
+  it('REQ-517: playback shows steps not reached yet as queued, a retry as running', async () => {
+    const { canvas, panel, user } = await openBuilder(REJECTED);
+    const previous = within(panel).getByRole('button', { name: 'Previous' });
+    await user.click(previous);
+    await user.click(previous);
+    await user.click(previous);
+    await user.click(previous);
+    expect(within(panel).getByText('Showing 1 of 5')).toBeInTheDocument();
+    expect(pillOf(canvas, 'classify')).toBe('Running');
+    expect(pillOf(canvas, 'route')).toBe('Queued');
+    expect(pillOf(canvas, 'notify_support')).toBe('Queued');
+  });
+
+  it('REQ-517: the inspector has a "This test run" card in would-words for the selected step', async () => {
+    const { canvas, user } = await openBuilder(REJECTED);
+    await select(user, card(canvas, 'classify'));
+    const run = await screen.findByRole('region', { name: 'This test run' });
+    expect(within(run).getByText('Done')).toBeInTheDocument();
+    expect(
+      within(run)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['classify would fail and try again (attempt 1).', 'classify would succeed.']);
+    expect(run).toHaveTextContent('Simulated time counts only retry waits and delays');
+
+    await select(user, card(canvas, 'notify_support'));
+    const skipped = await screen.findByRole('region', { name: 'This test run' });
+    expect(skipped).toHaveTextContent("The draft's path would not reach this step");
+  });
+
+  it('REQ-517: a side-effect step shows its REQ-480 badge and never claims a send', async () => {
+    const { canvas, user } = await openBuilder(NOTIFIED);
+    expect(pillOf(canvas, 'notify_support')).toBe('Done');
+    expect(pillOf(canvas, 'refund_gate')).toBe('Skipped');
+    await select(user, card(canvas, 'notify_support'));
+    const run = await screen.findByRole('region', { name: 'This test run' });
+    expect(within(run).getByText('Sent once')).toBeInTheDocument();
+    expect(run).toHaveTextContent(
+      'A real run would make 1 request here. This simulation made none.',
+    );
+    expect(run).toHaveTextContent('If a real run retried this step, the target would act once.');
+    expect(run.textContent).not.toMatch(/\bwas sent\b|\bdelivered\b|\bsucceeded\b/i);
+    expect(await axeViolations(run)).toEqual([]);
+  });
+
+  it('REQ-517: cards with the overlay have no axe violations', async () => {
+    const { canvas } = await openBuilder(REJECTED);
+    expect(await axeViolations(card(canvas, 'classify'))).toEqual([]);
+    expect(await axeViolations(card(canvas, 'refund_gate'))).toEqual([]);
+  });
+});
