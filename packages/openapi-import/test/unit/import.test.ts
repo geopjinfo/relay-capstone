@@ -913,7 +913,7 @@ describe('importOpenApi', () => {
     }
   });
 
-  it('REQ-493: a schema that refers to itself twice gives a check of bounded size that compiles quickly', () => {
+  it('REQ-493: a schema that refers to itself twice gives a check of bounded size', () => {
     // Each level shares one check object, so the visit budget saw it once while the written-out
     // check repeated it at every place it appears and doubled per level (#466).
     const tree = {
