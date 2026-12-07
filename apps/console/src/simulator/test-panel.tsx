@@ -128,6 +128,11 @@ export function TestPanel(props: {
   selected: string | null;
   result: SimulationResult | null;
   onResult: (result: SimulationResult | null) => void;
+  /** A run up to a step asked for elsewhere, such as the code editor's "Run with sample"; a new `n` runs again. */
+  ask?: { readonly node: string; readonly n: number } | null;
+  onBusyChange?: (busy: boolean) => void;
+  /** Whether an asked-for run put a result on screen. */
+  onAskSettled?: (ok: boolean) => void;
 }): JSX.Element {
   const { definition, selected, result, onResult } = props;
   const calls = useTestCalls();
@@ -173,12 +178,13 @@ export function TestPanel(props: {
     [],
   );
 
-  const run = async (mode: TestMode): Promise<void> => {
-    if (busy) return;
+  /** True once a result is on screen; false when the run didn't start or failed. */
+  const run = async (mode: TestMode): Promise<boolean> => {
+    if (busy) return false;
     const built = buildRequest(definition, settings, mode);
     if (!built.ok) {
       setProblem({ message: built.message });
-      return;
+      return false;
     }
     const controller = new AbortController();
     pending.current = controller;
@@ -188,13 +194,34 @@ export function TestPanel(props: {
       const events = await calls.simulate(built.body, controller.signal);
       setPlaying(false);
       onResult({ events, definition, shown: events.length });
+      return true;
     } catch (error) {
-      if (controller.signal.aborted) return;
-      setProblem({ error });
+      if (!controller.signal.aborted) setProblem({ error });
+      return false;
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
   };
+  const { ask, onBusyChange, onAskSettled } = props;
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
+  // Each ask runs once, with the panel's own trigger body and settings, like its own buttons.
+  const latestRun = useRef(run);
+  const latestSettled = useRef(onAskSettled);
+  useEffect(() => {
+    latestRun.current = run;
+    latestSettled.current = onAskSettled;
+  });
+  // The last ask handled, so a remount with the same ask doesn't run it twice.
+  const handled = useRef<number | null>(null);
+  useEffect(() => {
+    if (ask == null || handled.current === ask.n) return;
+    handled.current = ask.n;
+    void latestRun.current({ kind: 'up_to', node: ask.node }).then((ok) => {
+      latestSettled.current?.(ok);
+    });
+  }, [ask]);
   const needStep = (go: (node: string) => TestMode): void => {
     if (selected === null) {
       setProblem({ message: 'Select one step on the canvas first.' });

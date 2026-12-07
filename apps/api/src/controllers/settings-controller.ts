@@ -16,6 +16,18 @@ export function createSettingsController(service: ReturnType<typeof createSettin
       if (!service.allows(actor)) return denied;
       return { status: 200, body: await service.list() };
     },
+    async limits(actor: Actor | undefined) {
+      if (!service.allows(actor)) return denied;
+      return { status: 200, body: await service.limits() };
+    },
+    async exportDocument(actor: Actor | undefined) {
+      if (!service.allows(actor)) return denied;
+      return { status: 200, body: await service.exportDocument() };
+    },
+    async importDocument(body: unknown, actor: Actor | undefined, log: Logger, trail: AuthTrail) {
+      const result = await service.importDocument(body, actor, log, trail);
+      return result.ok ? { status: 200, body: result.value } : toErrorResult(result.error);
+    },
     async get(key: SettingKey, actor: Actor | undefined) {
       if (!service.allows(actor)) return denied;
       return { status: 200, body: await service.get(key) };

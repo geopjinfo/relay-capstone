@@ -3,6 +3,7 @@ import type { CatalogNode } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { AskAiComposer, type AnswerRename } from './ask-ai-composer.js';
 import { ApprovalHelp, type ApprovalData } from './approval-form.js';
+import { CodeEditor, type CodeRun } from './code-editor.js';
 import { ConditionForm, type ConditionData } from './condition-form.js';
 import { DataPicker } from './data-picker.js';
 import type { DataSource, RefState } from './data-sources.js';
@@ -338,6 +339,8 @@ export function StepForm(props: {
   condition?: ConditionData;
   /** What an approval's message is missing and where the run goes next (REQ-322). */
   approval?: ApprovalData;
+  /** A code step's last sample run and how to start one (REQ-498). */
+  codeRun?: CodeRun;
 }): JSX.Element {
   const { node, catalog } = props;
   const nameId = useId();
@@ -423,7 +426,22 @@ export function StepForm(props: {
           (f) =>
             (!composed || !AI_PARAMS.has(f.key)) && (!sentence || !CONDITION_PARAMS.has(f.key)),
         )
-        .map((f) => fieldFor(f))}
+        .map((f) =>
+          // A code step's source gets the code editor (REQ-498); the rest stay generic fields.
+          node.type === 'code' && f.key === 'source' ? (
+            <CodeEditor
+              key={`${node.id}:source`}
+              node={node}
+              sources={props.data?.sources ?? []}
+              issues={props.issues?.fields.get('source') ?? []}
+              {...(props.codeRun === undefined ? {} : { run: props.codeRun })}
+              onParam={props.onParam}
+              onLeave={props.onLeave}
+            />
+          ) : (
+            fieldFor(f)
+          ),
+        )}
       {sentence && props.condition !== undefined && (
         <ConditionForm
           key={node.id}

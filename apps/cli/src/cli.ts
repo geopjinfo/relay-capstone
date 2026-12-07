@@ -16,6 +16,7 @@ import {
 import type { DiscoveredWorkflow } from '@relay/contract';
 import type { CliConfig } from './config.js';
 import { doctor } from './doctor.js';
+import { exportSettings, importSettings } from './settings-commands.js';
 import { cliPackageJson } from './embedded.js';
 import { testCommand } from './test-command.js';
 import { deploy, diff, login, logout, pull } from './workflow-commands.js';
@@ -80,6 +81,11 @@ Commands:
       --stop-after <nodeId>       End after this node succeeds
   deploy <file.json>              Validate, create or update, then publish
       --force                     Even when nothing changed (a secret-only change)
+  settings export                 Print the workspace's own runtime settings as YAML
+      --out <file>                Write them to a file instead
+  settings import <file>          Show what a settings file would change (YAML or JSON)
+      --apply                     Then write every change in one transaction
+      --exit-code                 Exit 4 when there are changes and --apply is not set
   doctor                          Check the deployment's health (production profile)
       --strict                    Exit 1 on a warning too
       --json                      Print the answer as JSON
@@ -87,7 +93,7 @@ Commands:
 Environment: RELAY_URL (default the saved login's, else http://localhost:8080), RELAY_TOKEN
 (demo token or API key; default the saved login's when the url matches).
 Exit codes: 0 success, 1 refused, invalid or the run did not succeed, 2 usage, 3 tail timed out,
-4 diff --exit-code found changes. doctor exits 1 when a check fails.
+4 diff or settings import --exit-code found changes. doctor exits 1 when a check fails.
 relay --version prints the version and licence.`;
 
 const TERMINAL: ReadonlySet<string> = new Set(['succeeded', 'failed', 'cancelled']);
@@ -98,6 +104,26 @@ function positiveInt(raw: string | undefined, fallback: number, name: string): n
     throw new UsageError(`--${name} must be a positive whole number`);
   }
   return Number(raw);
+}
+
+async function settings(
+  client: RelayClient,
+  io: CliIo,
+  positionals: readonly string[],
+  values: { readonly out?: string; readonly apply?: boolean; readonly 'exit-code'?: boolean },
+): Promise<ExitCode> {
+  const [sub, ...rest] = positionals;
+  if (sub === 'export') {
+    if (rest.length > 0) throw new UsageError('settings export takes --out, not a positional');
+    return exportSettings(client, io, values.out);
+  }
+  if (sub === 'import') {
+    return importSettings(client, io, one(rest, 'settings file'), {
+      apply: values.apply === true,
+      exitCode: values['exit-code'] === true,
+    });
+  }
+  throw new UsageError('expected settings export or settings import <file>');
 }
 
 function one(positionals: readonly string[], what: string): string {
@@ -381,6 +407,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         timeout: { type: 'string' },
         strict: { type: 'boolean' },
         json: { type: 'boolean' },
+        apply: { type: 'boolean' },
       },
     });
     if (command !== 'doctor' && (values.strict === true || values.json === true)) {
@@ -438,6 +465,8 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         });
       case 'tail':
         return await tail(client, io, one(positionals, 'run id'), tailOpts);
+      case 'settings':
+        return await settings(client, io, positionals, values);
       default:
         throw new UsageError(`unknown command ${command}`);
     }

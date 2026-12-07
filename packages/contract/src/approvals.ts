@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { QueryInt, Timestamp } from './common.js';
-import { RunStatusSchema } from './runs.js';
+import { BoundTime, RunStatusSchema } from './runs.js';
 import { WorkspaceRole } from './roles.js';
 
 export const APPROVAL_STATUSES = ['pending', 'approved', 'rejected', 'closed'] as const;
@@ -27,11 +27,12 @@ export const Approval = z.strictObject({
 });
 
 /**
- * The production profile's approval (REQ-461): a decision can also come from Slack, made as the
- * linked Relay user. Graded answers `Approval`, so its document keeps the two ways v1 knew.
+ * The production profile's approval (REQ-461, REQ-462): a decision can also come from Slack or
+ * Teams, made as the linked Relay user. Graded answers `Approval`, so its document keeps the two
+ * ways v1 knew.
  */
 export const ProductionApproval = Approval.extend({
-  decided_via: z.enum(['api_key', 'session', 'slack']).optional(),
+  decided_via: z.enum(['api_key', 'session', 'slack', 'teams']).optional(),
 });
 
 /** The longest decision comment (REQ-214); the database CHECK holds the same bound. */
@@ -93,6 +94,51 @@ export const ProductionApprovalListResponse = z.union([
     next_cursor: z.string().nullable().describe('Pass back as cursor; null on the last page'),
   }),
 ]);
+
+export const DECISION_LOG_PAGE_MAX = 200;
+export const DECISION_LOG_PAGE_DEFAULT = 50;
+/** The most decisions one export holds; more is refused with `range_too_large`. */
+export const DECISION_LOG_EXPORT_MAX = 10_000;
+
+/** Filters shared by the decisions log and its export (REQ-371); each one set narrows, with AND. */
+const DecisionLogFilterShape = {
+  decider: z
+    .string()
+    .min(1)
+    .max(255)
+    .optional()
+    .describe('Only decisions by this decider: the recorded decided_by or decided_by_user_id'),
+  workflowId: z.string().min(1).max(255).optional().describe('Only decisions on this workflow'),
+  outcome: z.enum(['approved', 'rejected']).optional().describe('Only this outcome'),
+  from: BoundTime.optional().describe('Only decisions made at or after this time'),
+  to: BoundTime.optional().describe('Only decisions made before this time'),
+};
+
+/** `GET /approvals/decisions` query (REQ-371, production only). */
+export const DecisionLogQuery = z.strictObject({
+  ...DecisionLogFilterShape,
+  limit: QueryInt.pipe(z.int().min(1).max(DECISION_LOG_PAGE_MAX))
+    .default(DECISION_LOG_PAGE_DEFAULT)
+    .describe(
+      `Rows per page, 1 to ${String(DECISION_LOG_PAGE_MAX)}; default ${String(DECISION_LOG_PAGE_DEFAULT)}`,
+    ),
+  cursor: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("The previous page's next_cursor, with the same filters; opaque"),
+});
+export type DecisionLogQuery = z.infer<typeof DecisionLogQuery>;
+
+/** `GET /approvals/decisions/export` query: the log's filters, no paging; the file is CSV. */
+export const DecisionLogExportQuery = z.strictObject(DecisionLogFilterShape);
+export type DecisionLogExportQuery = z.infer<typeof DecisionLogExportQuery>;
+
+export const DecisionLogPage = z.strictObject({
+  decisions: z.array(ProductionApproval).describe('Newest decision first'),
+  next_cursor: z.string().nullable().describe('Pass back as cursor; null on the last page'),
+});
+export type DecisionLogPage = { decisions: Approval[]; next_cursor: string | null };
 
 export const ApprovalParams = z.strictObject({ approvalId: z.string().min(1) });
 
