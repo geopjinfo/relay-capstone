@@ -166,11 +166,11 @@ export function budgetOutlook(
   if (history.length < MIN_HISTORY_DAYS) return { status: 'not_enough_history', hitOn: null };
   const { expected } = model(spend, w, history);
   // Today's actual spend is in `spent` already; `expected` holds only what today has left.
-  let running = Number(spent);
-  const target = Number(limit);
+  // Rounded as forecastSeries rounds, so a budget equal to the projected total is reached.
+  let rest = 0;
   for (const [day, v] of expected) {
-    running += v;
-    if (running >= target) return { status: 'will_hit', hitOn: day };
+    rest += v;
+    if (spent + BigInt(Math.round(rest)) >= limit) return { status: 'will_hit', hitOn: day };
   }
   return { status: 'within', hitOn: null };
 }

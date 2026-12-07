@@ -227,7 +227,9 @@ export const AiSpendForecast = z.strictObject({
   total: z.strictObject(Forecast),
   workflows: z
     .array(z.strictObject({ workflow_id: z.string(), ...Forecast }))
-    .describe('The dearest 100, then any other workflow with a budget'),
+    .describe(
+      'The dearest 100 in the read plus any other workflow with a budget, all ordered by projected spend (month to date without a projection), then month to date, then id',
+    ),
   models: z
     .array(z.strictObject({ model: z.string().describe('The model that answered'), ...Forecast }))
     .max(100),

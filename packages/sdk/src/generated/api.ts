@@ -70878,7 +70878,7 @@ export interface paths {
                 /** @description Month-end total at the weekday-aware trailing rate; null with under 7 days of history */
                 projected_micros: string | null;
               };
-              /** @description The dearest 100, then any other workflow with a budget */
+              /** @description The dearest 100 in the read plus any other workflow with a budget, all ordered by projected spend (month to date without a projection), then month to date, then id */
               workflows: {
                 /** @description One standard deviation above */
                 high_micros: string | null;
@@ -70966,9 +70966,12 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -71058,9 +71061,12 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -71150,9 +71156,12 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -71242,9 +71251,12 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
