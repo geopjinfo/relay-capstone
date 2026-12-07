@@ -39,19 +39,26 @@ const HOLD = `
 INSERT INTO prism.reservations (id, key_id, month, hold_micros, status, expires_at)
 VALUES ($1, $2, $3::date, $4, 'held', now() + make_interval(secs => $5::double precision / 1000))`;
 
-// Settle only a held reservation, so it can't race the sweeper; the charge is capped at the
-// hold, the most the budget check let this call spend.
+// Lock before reading the status. A late provider settlement can still post its cost, with
+// no hold left to release if the sweeper won the race.
 const SETTLE_RESERVATION = `
-UPDATE prism.reservations
+WITH eligible AS (
+  SELECT id, status FROM prism.reservations
+  WHERE id = $1 AND (status = 'held' OR ($2::boolean AND status = 'expired'))
+  FOR UPDATE
+)
+UPDATE prism.reservations AS r
 SET status = 'settled', settled_at = now()
-WHERE id = $1 AND status = 'held'
-RETURNING key_id, month::text AS month, hold_micros::text AS hold_micros`;
+FROM eligible
+WHERE r.id = eligible.id
+RETURNING r.key_id, r.month::text AS month, r.hold_micros::text AS hold_micros,
+  (CASE WHEN eligible.status = 'held' THEN r.hold_micros ELSE 0 END)::text AS release_micros`;
 
 const RESERVATION_STATUS = `SELECT status FROM prism.reservations WHERE id = $1`;
 
 const SETTLE_USAGE = `
 UPDATE prism.usage
-SET spent_micros = spent_micros + LEAST($3::bigint, $4::bigint),
+SET spent_micros = spent_micros + $3::bigint,
     reserved_micros = reserved_micros - $4::bigint
 WHERE key_id = $1 AND month = $2::date`;
 
@@ -145,15 +152,19 @@ export function createMeterRepository(pool: pg.Pool): MeterRepository {
       }
     },
 
-    settle(reservationId, actualMicros) {
+    settle(reservationId, actualMicros, fullCost = false) {
       return inTransaction(pool, async (c) => {
-        const held = await c.query<{ key_id: string; month: string; hold_micros: string }>(
-          SETTLE_RESERVATION,
-          [reservationId],
-        );
+        const held = await c.query<{
+          key_id: string;
+          month: string;
+          hold_micros: string;
+          release_micros: string;
+        }>(SETTLE_RESERVATION, [reservationId, fullCost && actualMicros > 0n]);
         const r = held.rows[0];
         if (r === undefined) return false;
-        await c.query(SETTLE_USAGE, [r.key_id, r.month, actualMicros.toString(), r.hold_micros]);
+        const hold = BigInt(r.hold_micros);
+        const charge = fullCost || actualMicros < hold ? actualMicros : hold;
+        await c.query(SETTLE_USAGE, [r.key_id, r.month, charge.toString(), r.release_micros]);
         return true;
       });
     },
