@@ -81,11 +81,15 @@ export const EXTENSION_NODE_TYPES = Object.freeze([
   'match_input',
   'wait_event',
   'send_email',
+  'agent',
 ] as const);
 export type ExtensionNodeType = (typeof EXTENSION_NODE_TYPES)[number];
 
-/** Any type a step can have: a pack node, or an extension node when the extension is loaded. */
-export type StepType = NodeType | ExtensionNodeType;
+/**
+ * Any type a step can have: a pack node, an extension node when the extension is loaded, or a
+ * tool call inside an `agent` node's loop, which is a row of its own but never a node (REQ-286).
+ */
+export type StepType = NodeType | ExtensionNodeType | 'agent_tool';
 
 const EXTENSION_NODE_TYPE_SET: ReadonlySet<string> = new Set(EXTENSION_NODE_TYPES);
 

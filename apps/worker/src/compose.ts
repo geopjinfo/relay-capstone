@@ -43,6 +43,8 @@ import {
   WEBHOOK_TIMEOUT_MS,
 } from './services/webhook-sender.js';
 import {
+  agentExecutor,
+  agentToolExecutor,
   aiExecutor,
   codeExecutor,
   createMatchInputExecutor,
@@ -226,6 +228,12 @@ export function workerExecutors(
   },
 ): ExecutorRegistry {
   const { client } = deps;
+  const ai = {
+    provider: deps.provider,
+    model: config.ai.model,
+    maxTokens: config.ai.maxTokens,
+    timeoutMs: config.ai.timeoutMs,
+  };
   return {
     http_request: httpRequestExecutor({ client }),
     notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
@@ -239,12 +247,7 @@ export function workerExecutors(
     condition: conditionExecutor,
     delay: delayExecutor,
     approval: approvalExecutor,
-    ai: aiExecutor({
-      provider: deps.provider,
-      model: config.ai.model,
-      maxTokens: config.ai.maxTokens,
-      timeoutMs: config.ai.timeoutMs,
-    }),
+    ai: aiExecutor(ai),
     // Registered only when the extension catalog lists it, so graded never has a code executor.
     ...(deps.extensionNodeTypes?.includes('code') === true
       ? { code: codeExecutor({ runner: sandboxCodeRunner }) }
@@ -254,6 +257,13 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('wait_event') === true
       ? { wait_event: waitEventExecutor }
+      : {}),
+    // REQ-286: tool calls go out through the same client as http_request, guard and timeout included.
+    ...(deps.extensionNodeTypes?.includes('agent') === true
+      ? {
+          agent: agentExecutor(ai),
+          agent_tool: agentToolExecutor(httpRequestExecutor({ client })),
+        }
       : {}),
     // REQ-626: the transport is operator config; the client keeps its timeout and SSRF guard.
     ...(deps.extensionNodeTypes?.includes('send_email') === true

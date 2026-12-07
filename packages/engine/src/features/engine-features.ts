@@ -36,7 +36,9 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `attachments` (REQ-463, D-1342), for the same reason.
  * `oauth2_connections` is needed by a run that pinned an `oauth2_client_credentials` connection
  * version (REQ-466), and `oauth2_consent` by one that pinned an `oauth2_authorization_code` one
- * (part two): an older worker fails the step as `connection_unusable`. The insert derives them
+ * (part two): an older worker fails the step as `connection_unusable`.
+ * `agent_step` is needed by a run whose snapshot holds an `agent` node and guards
+ * RELAY_AGENT_NODE (REQ-286). The insert derives them
  * from the pinned versions' types, since the pin map alone doesn't carry them.
  */
 export const ENGINE_FEATURES = [
@@ -56,6 +58,7 @@ export const ENGINE_FEATURES = [
   'send_email_rich',
   'oauth2_connections',
   'oauth2_consent',
+  'agent_step',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -84,6 +87,7 @@ export const EXTENSION_STEP_FEATURES: Readonly<Record<ExtensionNodeType, EngineF
     match_input: 'match_input_step',
     wait_event: 'wait_event_step',
     send_email: 'send_email_step',
+    agent: 'agent_step',
   });
 
 /** The step features for these node types, ignoring pack types; a worker declares these. */

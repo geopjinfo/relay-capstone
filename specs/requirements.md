@@ -2856,6 +2856,20 @@ Part two, delivery over the api (D-1192):
 - Both routes take the `runs:trigger` action, so an API key needs `runs:write` and a person needs editor; a per-workflow grant doesn't reach them. Each delivery appends an audit row (area `runs`, `event_delivered` or `waitpoint_completed`) with the run, node and event, never the payload.
 - Under graded, or without the extension catalog, neither route exists (404), and the graded `apps/api/openapi.json` is unchanged. The routes and `waitpoint_not_pending` are in `apps/api/openapi.production.json` and the SDK.
 
+### REQ-286 Bounded agent loop node (v2 Could, G6, GR, size L)
+
+Extends REQ-207 with an `agent` extension node, behind `RELAY_AGENT_NODE`. It is the per-call `step_seq` core that the MCP client node (REQ-470, REQ-487) builds on. Decisions D-1472 to D-1475.
+
+- The extension catalog lists `agent` (no side effect, no approval) with `prompt` (required, templatable), `output_schema` (required, compiled like the `ai` node's), `tools` (required, a map of 1 to 10 tools) and `max_turns` (1 to 20, default 5). Publish accepts it only with the extension catalog loaded and `RELAY_AGENT_NODE` on; otherwise it is `invalid_node_type`. A workflow with `guards` can't hold one (`invalid_guards`).
+- A tool has a name (lowercase letters, digits and `_`, starting with a letter), a description, an `input_schema` with `type: object`, a `request` with `method` (GET, POST, PUT or DELETE), a literal absolute http(s) `url` and literal `headers`, and `approval` (`each_call` or `none`). Templates, secret and connection references are refused in the request with `invalid_param_type`. Every tool's schema and the result schema must compile as one turn schema.
+- Every model turn is its own step row (`node_type` `agent`) and every tool call is its own row (`node_type` `agent_tool`), both under the agent's node id, each with its own `step_seq`. Each counts toward the step cap. A tool call that isn't a GET is a side effect keyed `{run_id}:{step_seq}` and writes its dispatching checkpoint before the send.
+- A turn's reply must match one schema: a call to a listed tool with arguments its `input_schema` accepts, or `{"action": "finish", "result": ...}` matching `output_schema`. The `ai` node's single repair applies, then the step fails `ai_output_invalid`. On the last allowed turn only `finish` validates, so the loop is bounded by `max_turns`.
+- The loop's state lives only in its succeeded rows: the planner reads the agent's rows since its last finished turn, so a reclaim or a resumed run plans the same next row. A GET sends the arguments as the query; any other method sends them as the JSON body. Tool results go back to the model quoted as data, cut at 8,000 characters in the prompt; the row keeps the whole result.
+- A tool with `approval: each_call` (the default for any method but GET) parks its row `waiting` with no key and a pending approval bound to `(run_id, node_id, step_seq)`; nothing is sent. Only an approved approval at that exact `step_seq` lets it dispatch; a re-send or retry of the same call uses the same approval and key. Reject cancels the run. An approved tool call is never a gate for a later `requires_approval` node.
+- The finished turn's output is `{status: "final", turn, result}` and the run moves to `next`; later steps read `{{nodes.<id>.output.result}}`.
+- Agent turns are model calls for `max_ai_tokens`, the cost ledger, AI budget holds (sized from the turn's whole messages) and prompt redaction.
+- A run whose snapshot holds an `agent` node needs the engine feature `agent_step`, which a worker declares only when its extension catalog lists `agent`. With `RELAY_AGENT_NODE` on, the api refuses to start while a live worker lacks it.
+
 ## v2 G6 approval extensions
 
 ### REQ-287 Approval extensions in the decision transaction (v2 Should, G6, GR)
