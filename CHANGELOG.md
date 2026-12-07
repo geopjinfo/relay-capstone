@@ -368,6 +368,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - The GitHub `check` job's time limit goes from 20 to 45 minutes. The full suite now takes over 16 minutes on the hosted runner, so the job was cancelled mid-suite with every test passing so far (D-1550).
+- OpenAPI step checks stay small for self-referencing schemas (REQ-493, D-1298, #466): a schema that refers to itself twice used to write out a 108 KB check of about 3,570 subschemas that took 600 ms to compile. Checks now count a shared def at every place it appears against the 1,000-subschema budget and cut every branch at the same depth, so that schema's check is 25 KB with 840 subschemas.
 - The GitHub `check` job's lint step gets a 6 GiB Node heap, so type-aware ESLint over the whole repo no longer runs out of memory before it reports anything (D-1471).
 - Provider connections (REQ-411, D-910) reserve for UTF-8 input and message framing, settle full reported usage, and reject HTTP 200 upstream error envelopes without a charge. The production OpenAPI document lists session authentication for connection management.
 - Gateway request history (REQ-419, REQ-596, D-910) checks the admin URL transport at API startup, limits default-workspace retention to default and legacy requests, and separates the workspace column, backfill, and index migrations.
