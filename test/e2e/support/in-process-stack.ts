@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
 import {
   pendingApprovalCount,
   createDb,
@@ -65,7 +66,7 @@ async function closeAll(steps: readonly (() => Promise<unknown>)[]): Promise<voi
   if (first !== undefined) throw first;
 }
 
-export async function startStack(opts: {
+type StackOptions = {
   readonly databaseUrl: string;
   /** The worker's own connection, to run it as another database role (REQ-218); the api's if absent. */
   readonly workerDatabaseUrl?: string;
@@ -82,7 +83,10 @@ export async function startStack(opts: {
   readonly workers?: number;
   /** The extension catalog on, as RELAY_EXT_CATALOG does under production, for api and workers. */
   readonly extensionCatalog?: boolean;
-}): Promise<InProcessStack> {
+};
+
+/** The api and workers as asked; the callers below check what each needs. */
+async function start(opts: StackOptions): Promise<Omit<InProcessStack, 'workerMetricsUrl'>> {
   const extension =
     opts.extensionCatalog === true ? loadExtensionCatalog(EXTENSION_CATALOG_FILE) : null;
   const config = loadApiConfig({
@@ -155,6 +159,16 @@ export async function startStack(opts: {
           logger,
           state: { draining: false },
           metrics,
+          // As main.ts wires it, so RELAY_SECRETS and the stores sealed under it work here too.
+          ...(config.secrets === null
+            ? {}
+            : {
+                secretCipher: createLocalSecretCipher(
+                  config.secrets.current,
+                  config.secrets.previous,
+                ),
+                totpSealer: createLocalKekSealer(config.secrets.current, config.secrets.previous),
+              }),
           ...(opts.apiEnv === undefined
             ? {}
             : {
@@ -202,21 +216,29 @@ export async function startStack(opts: {
       );
     }
     const [url] = urls;
-    const [workerMetricsUrl] = workerMetricsUrls;
-    if (url === undefined || workerMetricsUrl === undefined) {
-      throw new Error('a stack needs at least one api and one worker');
-    }
-    return {
-      url,
-      urls,
-      workerMetricsUrl,
-      workerMetricsUrls,
-      stop: () => closeAll(cleanups),
-    };
+    if (url === undefined) throw new Error('a stack needs at least one api');
+    return { url, urls, workerMetricsUrls, stop: () => closeAll(cleanups) };
   } catch (err) {
     await closeAll(cleanups).catch((cleanupErr: unknown) => {
       logger.warn({ err: cleanupErr }, 'cleanup after a failed start failed');
     });
     throw err;
   }
+}
+
+export async function startStack(opts: StackOptions): Promise<InProcessStack> {
+  const stack = await start(opts);
+  const [workerMetricsUrl] = stack.workerMetricsUrls;
+  if (workerMetricsUrl === undefined) {
+    await stack.stop();
+    throw new Error('a stack needs at least one worker');
+  }
+  return { ...stack, workerMetricsUrl };
+}
+
+/** The api alone, for tests that run their workers as real processes to kill them (REQ-477). */
+export function startApiStack(
+  opts: Omit<StackOptions, 'workers' | 'workerEnv' | 'workerDatabaseUrl'>,
+): Promise<Omit<InProcessStack, 'workerMetricsUrl'>> {
+  return start({ ...opts, workers: 0 });
 }
