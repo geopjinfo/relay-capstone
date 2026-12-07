@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- `relay settings export` and `relay settings import` (REQ-445, D-1495): the CLI writes the workspace's runtime settings as YAML and imports a YAML or JSON file by showing the diff, then with `--apply` writing it with the versions the diff saw. `--exit-code` exits 4 on changes.
 - Settings export and import, api part (REQ-445, D-1494): in production, `GET /settings/export` answers the workspace's runtime values as a settings document and `POST /settings/import` diffs a document or, with the observed versions, writes every change in one transaction through the normal setting write path, audited per key with `imported: true`.
 - Limits in one list (REQ-442 api part, D-1493): in production, `GET /settings/limits` lists the rate limits, their window, queue admission's `max_ready_jobs` and the request body size, each with its effective value, source, env variable, flag, whether it is enforced now and whether a settings write can change it. Same access as reading runtime settings.
 - AI spend splits on the usage page (REQ-418 part four, D-1383): when the window has spend, `#/ai/usage` also shows spend by UTC day (every day in the window, quiet days at zero, with a bar against the dearest day), by the model that answered, and by step, from `GET /stats/ai-spend/breakdown`. A failed split read shows its own error and leaves the totals in place.

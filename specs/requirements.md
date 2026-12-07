@@ -1809,7 +1809,8 @@ Depends on REQ-430, REQ-444 and REQ-228. Decision D-1494.
 - `POST /settings/import` takes `{document, apply}`. A key left out of `runtime` is left alone; null clears the workspace value. With `apply: false` it changes nothing and answers the diff: for each key whose value would change, `before`, `after` and the current `version`, plus `versions` for every key in the document.
 - With `apply: true` the body must carry `versions`, the observed version of every key in the document (the dry run's answer). Every change is written in one transaction through the same write path as `PUT /settings/runtime/{key}`: validation, the organization binding (403), the graded refusal, session settings needing a person and the session pair check. Each written key is audited as `setting_changed` with `imported: true`. A key whose version moved answers 409 and nothing lands; if any write is refused, none land. Keys are written in registry order, after the session policy lock when a security setting changes, like a section rollback.
 - An unknown key, a wrong document version or a value of the wrong type is a 400 before anything is read.
-- `relay settings export` / `import` writing YAML, the console's export and import buttons, and connections and channels by name are part two.
+- `relay settings export [--out file]` prints or writes the document as YAML with a header comment. `relay settings import <file>` reads YAML or JSON, checks it against the document schema (a usage error, exit 2, if it isn't one), and prints each change as `key: before -> after` (`inherit` for null) or `no changes`. With `--apply` it then sends the document with the versions that dry run answered, so a change made in between fails 409 (exit 1). `--exit-code` exits 4 when there are changes and `--apply` is not set.
+- The console's export and import buttons, and connections and channels by name, are a later part.
 
 ### REQ-436 Sign-in and security policy settings (v2 Must, G9, size M)
 
