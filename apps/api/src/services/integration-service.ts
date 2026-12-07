@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   integrationSourceUrl,
+  IntegrationAuthScheme,
   INTEGRATION_METHODS,
   JsonObject,
   SkippedOperation,
@@ -66,7 +67,11 @@ export interface IntegrationService {
   ): Promise<Result<IntegrationPutView>>;
   list(): Promise<Result<readonly IntegrationSummary[]>>;
   get(name: string): Promise<Result<Integration>>;
-  operation(name: string, operationId: string): Promise<Result<IntegrationOperation>>;
+  operation(
+    name: string,
+    operationId: string,
+    version?: number,
+  ): Promise<Result<IntegrationOperation>>;
 }
 
 // Stored JSON comes back as `unknown`: these read it into the wire shapes, and a row that doesn't
@@ -94,14 +99,30 @@ function toOperationSummary(o: IntegrationOperationSummaryRecord) {
     ...(o.description === null ? {} : { description: o.description }),
     method: Method.parse(o.method),
     path: o.path,
+    tags: [...o.tags],
   };
 }
+
+interface NamedScheme {
+  readonly name: string;
+  readonly scheme: IntegrationAuthScheme;
+}
+
+const StoredSchemes = z
+  .array(z.strictObject({ name: z.string(), scheme: IntegrationAuthScheme }))
+  .nullable();
+
+/** Stored schemes in spec order (kept as an array: jsonb objects lose key order). */
+const parseSchemes = (stored: unknown): NamedScheme[] | null => StoredSchemes.parse(stored);
+
+const Security = z.array(z.array(z.string())).nullable();
 
 const toDetail = (d: IntegrationDetailRecord): Integration => ({
   ...toSummary(d),
   openapi: d.openapi,
   source_url: d.sourceUrl,
   servers: [...d.servers],
+  auth_schemes: parseSchemes(d.authSchemes),
   operations: d.operations.map(toOperationSummary),
   skipped: Skipped.parse(d.skipped),
   warnings: Strings.parse(d.warnings),
@@ -114,10 +135,26 @@ const toDetail = (d: IntegrationDetailRecord): Integration => ({
   })),
 });
 
+/** The operation's auth: omitted when its version predates auth being kept, so it reads as unknown. */
+function operationAuth(
+  o: IntegrationOperationRecord,
+): Pick<IntegrationOperation, 'security' | 'auth_schemes'> {
+  const schemes = parseSchemes(o.authSchemes);
+  if (schemes === null) return { auth_schemes: null };
+  const security = Security.parse(o.security);
+  const named = new Set((security ?? []).flat());
+  return {
+    security,
+    auth_schemes: schemes.filter((s) => named.has(s.name)),
+  };
+}
+
 const toOperation = (name: string, o: IntegrationOperationRecord): IntegrationOperation => ({
   ...toOperationSummary(o),
   integration: name,
   version: o.version,
+  servers: [...o.servers],
+  ...operationAuth(o),
   params_schema: JsonObject.parse(o.paramsSchema),
   output_schema: SchemaJson.parse(o.outputSchema),
   params_check: JsonObject.parse(o.paramsCheck),
@@ -176,6 +213,8 @@ function toOperations(spec: ImportedSpec): NewIntegrationOperation[] {
     paramsCheck: op.params_check,
     outputCheck: op.output_check,
     defNames: op.defs,
+    tags: op.tags,
+    security: op.security,
   }));
 }
 
@@ -256,9 +295,10 @@ export function createIntegrationService(deps: {
       const operations = toOperations(imported);
 
       return deps.uow.transaction(async ({ integrations, audit }) => {
-        const { version, currentSha256 } = await integrations.reserve(name);
+        const { version, currentSha256, currentAuthRecorded } = await integrations.reserve(name);
         let created = false;
-        if (currentSha256 !== sha) {
+        // The same text again still adds a version when the current one predates auth being kept.
+        if (currentSha256 !== sha || !currentAuthRecorded) {
           await integrations.addVersion({
             name,
             version,
@@ -268,6 +308,10 @@ export function createIntegrationService(deps: {
             servers: imported.servers,
             specSha256: sha,
             sourceUrl,
+            authSchemes: Object.entries(imported.auth_schemes).map(([n, scheme]) => ({
+              name: n,
+              scheme,
+            })),
             skipped: imported.skipped,
             warnings: imported.warnings,
             defs,
@@ -307,9 +351,9 @@ export function createIntegrationService(deps: {
         return found === null ? notFound(`integration ${name}`) : ok(toDetail(found));
       }),
 
-    operation: (name, operationId) =>
+    operation: (name, operationId, version) =>
       deps.uow.transaction(async ({ integrations }) => {
-        const found = await integrations.operation(name, operationId);
+        const found = await integrations.operation(name, operationId, version);
         return found === null
           ? notFound(`operation ${operationId} of integration ${name}`)
           : ok(toOperation(name, found));

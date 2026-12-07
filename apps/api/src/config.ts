@@ -9,6 +9,7 @@ import {
 } from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import type { OidcSettings } from './lib/oidc-client.js';
+import { HOSTNAME, OIDC_PRESETS, parseGroupRoles, presetIssuer } from './lib/oidc-presets.js';
 import type { RateLimitPolicy } from './lib/rate-limiter.js';
 import type { SettingsEnv } from './services/settings-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
@@ -54,6 +55,10 @@ export const MIN_TOKEN_LENGTH = 43;
 const PLACEHOLDER_TOKEN = 'change-me';
 
 // The api's rows of the SAD section 13 env schema. Nothing else reads process.env.
+// An uncommented `NAME=` in .env means unset, as on the worker.
+const blankIsUnset = (v: unknown): unknown =>
+  typeof v === 'string' && v.trim() === '' ? undefined : v;
+
 export const API_ENV_SCHEMA = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -87,6 +92,11 @@ export const API_ENV_SCHEMA = z
     AI_TIMEOUT_MS: int().default(30_000),
     // A whole workflow is longer than a step's answer.
     AI_MAX_TOKENS: int().default(4_096),
+    // The public demo replays the compiler's recorded answers with no model key (REQ-551).
+    NL_COMPILER_AI: z.enum(['direct', 'recorded']).default('direct'),
+    // The api's own names, so a worker in .env replaying or recording doesn't drag the api along.
+    NL_COMPILER_RECORDINGS_FILE: z.preprocess(blankIsUnset, z.string().min(1).optional()),
+    NL_COMPILER_RECORD_TO: z.preprocess(blankIsUnset, z.string().min(1).optional()),
     // Session lifetimes for local login (REQ-211); ASVS L2's ceilings by default.
     [RUNTIME_SETTINGS.session_idle_minutes.env]: z.coerce
       .number()
@@ -135,6 +145,16 @@ export const API_ENV_SCHEMA = z
       (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
       int(60, 2_592_000).optional(),
     ),
+    // Provider presets and group roles (REQ-472, D-1492); read only with RELAY_OIDC_LOGIN on.
+    RELAY_OIDC_PRESET: z.enum(OIDC_PRESETS).optional(),
+    RELAY_OIDC_TENANT: z.string().min(1).max(255).optional(),
+    RELAY_OIDC_DOMAIN: z.string().min(1).max(253).optional(),
+    RELAY_OIDC_HOSTED_DOMAIN: z.string().min(1).max(253).optional(),
+    RELAY_OIDC_GROUP_ROLES: z.string().min(1).max(65_536).optional(),
+    RELAY_OIDC_GROUPS_CLAIM: z
+      .string()
+      .regex(/^[A-Za-z_][A-Za-z0-9_:./-]{0,127}$/)
+      .default('groups'),
     // Slack interactive approvals (REQ-461); required and used only with RELAY_SLACK_APPROVALS on.
     RELAY_SLACK_SIGNING_SECRET: z.string().min(16).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
@@ -171,6 +191,17 @@ export const API_ENV_SCHEMA = z
       .optional(),
     AI_GATEWAY_ADMIN_TOKEN: z.string().min(32).optional(),
     AI_GATEWAY_TIMEOUT_MS: int(100, 60_000).default(5_000),
+    // Where rate limit buckets and the run feed's fan-out live (REQ-587, REQ-587a). Postgres is the
+    // default and graded's only choice; redis needs RELAY_REDIS_URL and falls back to Postgres.
+    RELAY_ADAPTERS: z.enum(['postgres', 'redis']).default('postgres'),
+    RELAY_REDIS_URL: z
+      .url({ protocol: /^rediss?$/ })
+      // The client reads the path as a database number and throws at startup on anything else.
+      .refine(
+        (v) => !URL.canParse(v) || /^\/?\d*$/.test(new URL(v).pathname),
+        'path must be a database number',
+      )
+      .optional(),
     // The secrets store's KEK (REQ-223, D-310); required and used only with RELAY_SECRETS on.
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
@@ -225,15 +256,36 @@ export const API_ENV_SCHEMA = z
       });
     }
     if (env.NL_COMPILER_ENABLED) {
-      for (const name of ['AI_MODEL', 'AI_API_KEY'] as const) {
+      const needed =
+        env.NL_COMPILER_AI === 'recorded'
+          ? (['AI_MODEL', 'NL_COMPILER_RECORDINGS_FILE'] as const)
+          : (['AI_MODEL', 'AI_API_KEY'] as const);
+      for (const name of needed) {
         if (env[name] === undefined) {
           ctx.addIssue({
             code: 'custom',
             path: [name],
-            message: 'is required when NL_COMPILER_ENABLED=true',
+            message:
+              name === 'NL_COMPILER_RECORDINGS_FILE'
+                ? 'is required when NL_COMPILER_AI=recorded'
+                : 'is required when NL_COMPILER_ENABLED=true',
           });
         }
       }
+    }
+    if (env.NL_COMPILER_RECORDINGS_FILE !== undefined && env.NL_COMPILER_AI !== 'recorded') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['NL_COMPILER_RECORDINGS_FILE'],
+        message: 'is read only with NL_COMPILER_AI=recorded',
+      });
+    }
+    if (env.NL_COMPILER_RECORD_TO !== undefined && env.NL_COMPILER_AI !== 'direct') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['NL_COMPILER_RECORD_TO'],
+        message: 'records live answers, so it needs NL_COMPILER_AI=direct',
+      });
     }
     if (env.RELAY_LOGIN_MAX_FAILURES > env.RELAY_LOGIN_MAX_ATTEMPTS) {
       ctx.addIssue({
@@ -285,6 +337,8 @@ export interface ApiConfig {
   };
   /** Request limits (REQ-260); null with RELAY_RATE_LIMITS off, always under graded. */
   readonly rateLimits: RateLimitPolicy | null;
+  /** REQ-587: null keeps every platform port on Postgres. */
+  readonly redis: { readonly url: string } | null;
   readonly settingsEnv: SettingsEnv;
   /** The gateway's admin API, set only when RELAY_AI_GATEWAY is on (REQ-419). The token is never logged. */
   readonly aiGateway: GatewayAdminSettings | null;
@@ -308,14 +362,26 @@ export interface ApiConfig {
   /** Set only when RELAY_TEAMS_APPROVALS is on (REQ-462). The password is never logged. */
   readonly teams: TeamsSettings | null;
   readonly nlCompilerEnabled: boolean;
-  /** Set only when the compiler is on. */
-  readonly compilerAi: {
-    readonly baseUrl: string;
-    readonly model: string;
-    readonly apiKey: string;
-    readonly timeoutMs: number;
-    readonly maxTokens: number;
-  } | null;
+  /** Set only when the compiler is on: a live model, or recorded answers replayed (REQ-551). */
+  readonly compilerAi:
+    | {
+        readonly mode: 'direct';
+        readonly baseUrl: string;
+        readonly model: string;
+        readonly apiKey: string;
+        readonly timeoutMs: number;
+        readonly maxTokens: number;
+        /** NL_COMPILER_RECORD_TO: each answered call is appended here as a recordings line. */
+        readonly recordTo: string | null;
+      }
+    | {
+        readonly mode: 'recorded';
+        readonly model: string;
+        readonly recordingsFile: string;
+        readonly timeoutMs: number;
+        readonly maxTokens: number;
+      }
+    | null;
   /** The run_events relay and its retention (REQ-235). */
   readonly changeFeed: {
     readonly pollMs: number;
@@ -356,8 +422,9 @@ export class ConfigError extends Error {
   constructor(
     readonly variables: readonly string[],
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
   }
 }
 
@@ -383,6 +450,8 @@ export const API_SECRET_FILES = [
   'AI_GATEWAY_ADMIN_TOKEN',
   'RELAY_SLACK_SIGNING_SECRET',
   'RELAY_TEAMS_APP_PASSWORD',
+  // The URL can carry the Redis password.
+  'RELAY_REDIS_URL',
 ] as const;
 
 /** Parses the api's env once at startup; a bad value throws naming the variable (REQ-070). */
@@ -439,6 +508,27 @@ export function loadApiConfig(
           },
         ]
       : []),
+    // Graded answers come from the mock model only, never a replay or a recording (REQ-551).
+    ...(parsed.success && profile.ok && profile.profile === 'graded'
+      ? [
+          ...(parsed.data.NL_COMPILER_AI === 'recorded'
+            ? [
+                {
+                  path: 'NL_COMPILER_AI',
+                  message: 'recorded is refused under RELAY_PROFILE=graded',
+                },
+              ]
+            : []),
+          ...(parsed.data.NL_COMPILER_RECORD_TO === undefined
+            ? []
+            : [
+                {
+                  path: 'NL_COMPILER_RECORD_TO',
+                  message: 'can not be set under RELAY_PROFILE=graded',
+                },
+              ]),
+        ]
+      : []),
     // While the demo token is accepted it must be set (graded always accepts it).
     ...(parsed.success &&
     profile.ok &&
@@ -457,6 +547,18 @@ export function loadApiConfig(
     profile.profile === 'graded' &&
     parsed.data.RELAY_TRUSTED_PROXIES.length > 0
       ? [{ path: 'RELAY_TRUSTED_PROXIES', message: 'can not be set under RELAY_PROFILE=graded' }]
+      : []),
+    // Graded keeps v1's Postgres-only stack (REQ-586).
+    ...(parsed.success &&
+    profile.ok &&
+    profile.profile === 'graded' &&
+    parsed.data.RELAY_ADAPTERS === 'redis'
+      ? [{ path: 'RELAY_ADAPTERS', message: 'must be postgres under RELAY_PROFILE=graded' }]
+      : []),
+    ...(parsed.success &&
+    parsed.data.RELAY_ADAPTERS === 'redis' &&
+    parsed.data.RELAY_REDIS_URL === undefined
+      ? [{ path: 'RELAY_REDIS_URL', message: 'is required when RELAY_ADAPTERS=redis' }]
       : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_OIDC_LOGIN')
       ? oidcIssues(parsed.data)
@@ -585,6 +687,9 @@ export function loadApiConfig(
       ...(env['RELAY_RATE_WINDOW_SECONDS'] === undefined
         ? {}
         : { windowOverride: e.RELAY_RATE_WINDOW_SECONDS }),
+      ...(env['RELAY_MAX_READY_JOBS'] === undefined
+        ? {}
+        : { maxReadyJobsOverride: e.RELAY_MAX_READY_JOBS }),
       overrides: Object.fromEntries(
         Object.values(RUNTIME_SETTINGS)
           .filter(
@@ -605,6 +710,10 @@ export function loadApiConfig(
           },
         }
       : null,
+    redis:
+      e.RELAY_ADAPTERS === 'redis' && e.RELAY_REDIS_URL !== undefined
+        ? { url: e.RELAY_REDIS_URL }
+        : null,
     aiGateway:
       flagOn(profile.flags, 'RELAY_AI_GATEWAY') &&
       e.AI_GATEWAY_ADMIN_URL !== undefined &&
@@ -655,16 +764,7 @@ export function loadApiConfig(
           }
         : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
-    compilerAi:
-      e.NL_COMPILER_ENABLED && e.AI_MODEL !== undefined && e.AI_API_KEY !== undefined
-        ? {
-            baseUrl: e.AI_BASE_URL,
-            model: e.AI_MODEL,
-            apiKey: e.AI_API_KEY,
-            timeoutMs: e.AI_TIMEOUT_MS,
-            maxTokens: e.AI_MAX_TOKENS,
-          }
-        : null,
+    compilerAi: compilerAiOf(e),
     changeFeed: {
       pollMs: e.RELAY_CHANGE_FEED_POLL_MS,
       retentionSeconds: e.RELAY_RUN_EVENTS_RETENTION_HOURS * 3_600,
@@ -711,6 +811,31 @@ export function loadApiConfig(
 }
 
 type ApiEnv = z.infer<typeof API_ENV_SCHEMA>;
+
+/** The compiler's model, or null when the compiler is off; load refused anything missing. */
+function compilerAiOf(e: ApiEnv): ApiConfig['compilerAi'] {
+  if (!e.NL_COMPILER_ENABLED || e.AI_MODEL === undefined) return null;
+  if (e.NL_COMPILER_AI === 'recorded') {
+    if (e.NL_COMPILER_RECORDINGS_FILE === undefined) return null;
+    return {
+      mode: 'recorded',
+      model: e.AI_MODEL,
+      recordingsFile: e.NL_COMPILER_RECORDINGS_FILE,
+      timeoutMs: e.AI_TIMEOUT_MS,
+      maxTokens: e.AI_MAX_TOKENS,
+    };
+  }
+  if (e.AI_API_KEY === undefined) return null;
+  return {
+    mode: 'direct',
+    baseUrl: e.AI_BASE_URL,
+    model: e.AI_MODEL,
+    apiKey: e.AI_API_KEY,
+    timeoutMs: e.AI_TIMEOUT_MS,
+    maxTokens: e.AI_MAX_TOKENS,
+    recordTo: e.NL_COMPILER_RECORD_TO ?? null,
+  };
+}
 const OIDC_VARIABLES = [
   'RELAY_OIDC_ISSUER',
   'RELAY_OIDC_CLIENT_ID',
@@ -804,10 +929,15 @@ function teamsIssues(
 }
 
 function oidcIssues(e: ApiEnv): { path: string; message: string }[] {
-  const issues = OIDC_VARIABLES.filter((name) => e[name] === undefined).map((name) => ({
+  const issues: { path: string; message: string }[] = OIDC_VARIABLES.filter(
+    // A preset supplies the issuer, so only then may it be left out (REQ-472).
+    (name) =>
+      e[name] === undefined && !(name === 'RELAY_OIDC_ISSUER' && e.RELAY_OIDC_PRESET !== undefined),
+  ).map((name) => ({
     path: name,
     message: 'is required when RELAY_OIDC_LOGIN=true',
   }));
+  issues.push(...presetIssues(e));
   if (e.RELAY_OIDC_ISSUER !== undefined) {
     const issuer = new URL(e.RELAY_OIDC_ISSUER);
     if (!secureOrLoopback(issuer) || issuer.search !== '' || issuer.hash !== '') {
@@ -834,14 +964,60 @@ function oidcIssues(e: ApiEnv): { path: string; message: string }[] {
   return issues;
 }
 
+function presetIssues(e: ApiEnv): { path: string; message: string }[] {
+  const issues: { path: string; message: string }[] = [];
+  const preset = e.RELAY_OIDC_PRESET;
+  if (preset !== undefined) {
+    const found = presetIssuer({
+      preset,
+      issuer: e.RELAY_OIDC_ISSUER,
+      tenant: e.RELAY_OIDC_TENANT,
+      domain: e.RELAY_OIDC_DOMAIN,
+    });
+    if (!found.ok) issues.push({ path: found.path, message: found.message });
+  }
+  if (e.RELAY_OIDC_HOSTED_DOMAIN !== undefined && preset !== 'google')
+    issues.push({
+      path: 'RELAY_OIDC_HOSTED_DOMAIN',
+      message: 'is the Google Workspace domain, so it needs RELAY_OIDC_PRESET=google',
+    });
+  else if (e.RELAY_OIDC_HOSTED_DOMAIN !== undefined && !HOSTNAME.test(e.RELAY_OIDC_HOSTED_DOMAIN))
+    issues.push({
+      path: 'RELAY_OIDC_HOSTED_DOMAIN',
+      message: 'must be a domain name, such as acme.example',
+    });
+  if (e.RELAY_OIDC_GROUP_ROLES !== undefined) {
+    if (preset === 'google')
+      issues.push({
+        path: 'RELAY_OIDC_GROUP_ROLES',
+        message: "can't be used with RELAY_OIDC_PRESET=google: Google ID tokens carry no groups",
+      });
+    else if (parseGroupRoles(e.RELAY_OIDC_GROUP_ROLES) === null)
+      issues.push({
+        path: 'RELAY_OIDC_GROUP_ROLES',
+        message:
+          'must be a JSON object of 1 to 100 group names or ids to admin, editor, approver or viewer',
+      });
+  }
+  return issues;
+}
+
 function oidcSettings(e: ApiEnv): NonNullable<ApiConfig['oidc']> {
   // oidcIssues has refused a config without these, so they are present here.
-  const {
-    RELAY_OIDC_ISSUER,
-    RELAY_OIDC_CLIENT_ID,
-    RELAY_OIDC_CLIENT_SECRET,
-    RELAY_OIDC_REDIRECT_URL,
-  } = e;
+  const { RELAY_OIDC_CLIENT_ID, RELAY_OIDC_CLIENT_SECRET, RELAY_OIDC_REDIRECT_URL } = e;
+  const preset = e.RELAY_OIDC_PRESET;
+  const fromPreset =
+    preset === undefined
+      ? undefined
+      : presetIssuer({
+          preset,
+          issuer: e.RELAY_OIDC_ISSUER,
+          tenant: e.RELAY_OIDC_TENANT,
+          domain: e.RELAY_OIDC_DOMAIN,
+        });
+  const RELAY_OIDC_ISSUER = fromPreset?.ok === true ? fromPreset.issuer : e.RELAY_OIDC_ISSUER;
+  const groupRoles =
+    e.RELAY_OIDC_GROUP_ROLES === undefined ? null : parseGroupRoles(e.RELAY_OIDC_GROUP_ROLES);
   if (
     RELAY_OIDC_ISSUER === undefined ||
     RELAY_OIDC_CLIENT_ID === undefined ||
@@ -862,6 +1038,11 @@ function oidcSettings(e: ApiEnv): NonNullable<ApiConfig['oidc']> {
     ...(e.RELAY_OIDC_MAX_AGE_SECONDS === undefined
       ? {}
       : { maxAgeSeconds: e.RELAY_OIDC_MAX_AGE_SECONDS }),
+    ...(preset === undefined ? {} : { preset }),
+    ...(e.RELAY_OIDC_HOSTED_DOMAIN === undefined
+      ? {}
+      : { hostedDomain: e.RELAY_OIDC_HOSTED_DOMAIN.toLowerCase() }),
+    ...(groupRoles === null ? {} : { groupRoles, groupsClaim: e.RELAY_OIDC_GROUPS_CLAIM }),
   };
 }
 

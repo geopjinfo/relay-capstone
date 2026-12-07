@@ -133,7 +133,7 @@ export interface ApprovalsTable {
   comment: Defaulted<string | null>;
 }
 
-export type DecidedViaColumn = 'demo_token' | 'api_key' | 'session' | 'slack';
+export type DecidedViaColumn = 'demo_token' | 'api_key' | 'session' | 'slack' | 'teams';
 
 export type WaitpointStatusColumn = 'pending' | 'received' | 'timed_out' | 'closed';
 
@@ -471,6 +471,27 @@ export interface TeamsConversationsTable {
   updated_at: Defaulted<Date>;
 }
 
+/** The Relay user a Teams user (Entra tenant and object id) acts as in a workspace (REQ-462). */
+export interface TeamsUserLinksTable {
+  workspace_id: string;
+  tenant_id: string;
+  aad_object_id: string;
+  user_id: string;
+  linked_at: Defaulted<Date>;
+}
+
+/** A one-time code offered to an unlinked Teams user; only its SHA-256 is kept (REQ-462). */
+export interface TeamsLinkCodesTable {
+  code_hash: Buffer;
+  workspace_id: string;
+  tenant_id: string;
+  aad_object_id: string;
+  user_name: string;
+  expires_at: Timestamp;
+  used_at: Defaulted<Date | null>;
+  created_at: Defaulted<Date>;
+}
+
 /** A one-time code offered to an unlinked Slack user; only its SHA-256 is kept (REQ-461). */
 export interface SlackLinkCodesTable {
   code_hash: Buffer;
@@ -732,6 +753,20 @@ export interface ApprovalPoliciesTable {
   expires_after_seconds: ColumnType<number | null, number | null | undefined, never>;
 }
 
+/** One version of a node's retry policy (REQ-584); append-only like approval policies. */
+export interface RetryPoliciesTable {
+  workspace_id: string;
+  workflow_id: string;
+  node_id: string;
+  version: number;
+  max_attempts: number;
+  base_ms: number;
+  cap_ms: number;
+  retry_on: string[];
+  created_by: string;
+  created_at: Generated<Date>;
+}
+
 /** One decider's form answers on a gate whose policy has a form (REQ-287 part two). */
 export interface ApprovalAnswersTable {
   approval_id: string;
@@ -796,6 +831,8 @@ export interface IntegrationVersionsTable {
   warnings: ColumnType<unknown, string, never>;
   /** Where the spec was fetched from, without query or fragment; null when sent inline. */
   source_url: ColumnType<string | null, string | null | undefined, never>;
+  /** Security schemes mapped to connection types; null for a version imported before 0072. */
+  auth_schemes: ColumnType<unknown, string | undefined, never>;
   created_at: CreatedAt;
 }
 
@@ -824,6 +861,9 @@ export interface IntegrationOperationsTable {
   params_check: ColumnType<unknown, string, never>;
   output_check: ColumnType<unknown, string, never>;
   def_names: ColumnType<string[], string[], never>;
+  tags: ColumnType<string[], string[] | undefined, never>;
+  /** Alternatives by scheme name, or JSON null when no kept scheme can carry the auth. */
+  security: ColumnType<unknown, string | undefined, never>;
 }
 
 export interface Database {
@@ -831,6 +871,7 @@ export interface Database {
   approval_policies: ApprovalPoliciesTable;
   approval_votes: ApprovalVotesTable;
   approval_answers: ApprovalAnswersTable;
+  retry_policies: RetryPoliciesTable;
   org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
@@ -861,6 +902,8 @@ export interface Database {
   ai_budget_holds: AiBudgetHoldsTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;
+  teams_user_links: TeamsUserLinksTable;
+  teams_link_codes: TeamsLinkCodesTable;
   teams_conversations: TeamsConversationsTable;
   integrations: IntegrationsTable;
   integration_versions: IntegrationVersionsTable;
