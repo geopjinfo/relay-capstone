@@ -75,6 +75,8 @@ describe('template APIs (REQ-341)', () => {
       'wf_triage_guarded',
     ]);
     expect(await ids('?q=TRIAGE')).toEqual(['wf_support_triage', 'wf_triage_guarded']);
+    // REQ-507: a showcase story is searched as well.
+    expect(await ids('?q=only%20once')).toEqual(['wf_refund_once']);
     expect(await ids('?trigger=webhook')).toEqual([
       'wf_expense_approval',
       'wf_incident_rollback',

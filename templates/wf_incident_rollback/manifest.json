@@ -3,7 +3,7 @@
   "definition": {
     "id": "wf_incident_rollback",
     "name": "Incident to rollback",
-    "description": "An alert webhook gets an AI incident summary; when the last deploy looks to blame, a person approves a rollback, a pull request opens from the revert branch the deploy tool pushed, and the status channel is told. The GitHub token comes from the secrets store as GITHUB_TOKEN.",
+    "description": "An alert webhook gets an AI incident summary; when the last deploy looks to blame, a person approves a rollback, a pull request opens from the revert branch the deploy tool pushed, and the status channel is told. Store Bearer <token> in the secrets store as GITHUB_TOKEN: the secret is the whole Authorization header.",
     "trigger": {
       "type": "webhook",
       "secret": "[Redacted]"
