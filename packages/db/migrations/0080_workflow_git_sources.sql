@@ -7,8 +7,9 @@ SET lock_timeout = '5s';
 CREATE TABLE workflow_git_sources (
   workspace_id text NOT NULL,
   workflow_id  text NOT NULL,
+  -- No userinfo, so a clone url's token is never stored, shown or audited.
   repository   text NOT NULL CHECK (
-    char_length(repository) BETWEEN 9 AND 500 AND repository ~ '^https://[^\s?#]+$'
+    char_length(repository) BETWEEN 9 AND 500 AND repository ~ '^https://[^\s?#@]+$'
   ),
   -- Relative to the repository root, forward slashes, no `..` segment.
   path         text NOT NULL CHECK (

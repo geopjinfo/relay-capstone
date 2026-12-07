@@ -5,7 +5,7 @@
 export function gitFileUrl(repository: string, commit: string, path: string): string | null {
   let url: URL;
   try {
-    url = new URL(repository.replace(/\.git$/, ''));
+    url = new URL(repository.replace(/\/+$/, '').replace(/\.git$/, ''));
   } catch {
     return null;
   }

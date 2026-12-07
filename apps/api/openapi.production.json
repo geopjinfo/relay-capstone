@@ -97729,7 +97729,7 @@
                     "type": "string",
                     "minLength": 9,
                     "maxLength": 500,
-                    "pattern": "^https:\\/\\/[^\\s?#]+$",
+                    "pattern": "^https:\\/\\/[^\\s?#@]+$",
                     "description": "The repository as a browser opens it, such as https://github.com/acme/flows"
                   },
                   "path": {

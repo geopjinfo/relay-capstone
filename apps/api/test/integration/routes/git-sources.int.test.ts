@@ -133,9 +133,69 @@ describe('workflows kept in Git (production, RELAY_GIT_WORKFLOWS)', () => {
     expect(unlinked[0]?.summary).toMatchObject({ git_commit: COMMIT });
   });
 
+  it('REQ-504: a rollback of a managed workflow goes through with a commit and audits it', async () => {
+    expect((await gitSource('PUT', link())).statusCode).toBe(200);
+    const commit = 'c'.repeat(40);
+    const back = await h.app.inject({
+      method: 'POST',
+      url: `/workflows/${WF}/versions/1/rollback`,
+      headers: { ...AUTH, 'relay-git-commit': commit },
+    });
+    expect(back.statusCode, back.body).toBe(200);
+    expect((await auditOf('rolled_back'))[0]?.summary).toMatchObject({ git_commit: commit });
+  });
+
+  it('REQ-504: a builder draft commit of a managed workflow needs the commit header', async () => {
+    const id = 'wf_git_builder';
+    const def = (message: string) => ({
+      id,
+      name: 'Git builder',
+      trigger: { type: 'webhook', secret: 's'.repeat(24) },
+      entry: 'say',
+      limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+      nodes: [
+        { id: 'say', type: 'notify', params: { channel: 'chat', to: '#x', message }, next: null },
+      ],
+    });
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/workflows',
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify(def('one')),
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    expect((await gitSource('PUT', link(), id)).statusCode).toBe(200);
+    const draft = await h.app.inject({
+      method: 'PUT',
+      url: `/workflows/${id}/builder/draft`,
+      headers: { ...AUTH, ...JSON_TYPE, 'if-match': '0' },
+      payload: JSON.stringify({
+        definition: def('two'),
+        ui: { schema: 1, nodes: {}, notes: [], groups: [] },
+      }),
+    });
+    expect(draft.statusCode, draft.body).toBe(200);
+    const commit = (headers: Record<string, string> = {}) =>
+      h.app.inject({
+        method: 'POST',
+        url: `/workflows/${id}/builder/draft/commit`,
+        headers: { ...AUTH, ...JSON_TYPE, 'if-match': '1', ...headers },
+        payload: '{}',
+      });
+    const refused = await commit();
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(errorOf(refused.body).code).toBe('workflow_managed_in_git');
+    const done = await commit({ 'relay-git-commit': 'd'.repeat(40) });
+    expect(done.statusCode, done.body).toBe(200);
+  });
+
   it('REQ-504: refuses a bad link and an unknown workflow', async () => {
     for (const bad of [
       link({ repository: 'http://github.com/acme/flows' }),
+      link({ repository: 'https://user:token@github.com/acme/flows' }),
+      link({ repository: 'https://github.com/acme/flows?tab=x' }),
+      link({ repository: `https://github.com/${'a'.repeat(500)}` }),
+      link({ ref: 'main branch' }),
       link({ path: '../flows.json' }),
       link({ commit: 'B'.repeat(40) }),
       link({ extra: true }),

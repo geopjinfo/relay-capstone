@@ -14,7 +14,10 @@ const Repository = z
   .string()
   .min(9)
   .max(500)
-  .regex(/^https:\/\/[^\s?#]+$/, { error: 'must be an https url with no query or fragment' })
+  // No userinfo: a clone url with a token in it would be shown to every reader and audited.
+  .regex(/^https:\/\/[^\s?#@]+$/, {
+    error: 'must be an https url with no credentials, query or fragment',
+  })
   .describe('The repository as a browser opens it, such as https://github.com/acme/flows');
 const RepoPath = z
   .string()

@@ -11,6 +11,9 @@ describe('git file url', () => {
     expect(gitFileUrl('https://github.com/acme/flows.git', SHA, 'a.json')).toBe(
       `https://github.com/acme/flows/blob/${SHA}/a.json`,
     );
+    expect(gitFileUrl('https://github.com/acme/flows.git/', SHA, 'a.json')).toBe(
+      `https://github.com/acme/flows/blob/${SHA}/a.json`,
+    );
     expect(gitFileUrl('https://gitlab.com/acme/ops/flows/', SHA, 'relay/a b.json')).toBe(
       `https://gitlab.com/acme/ops/flows/-/blob/${SHA}/relay/a%20b.json`,
     );

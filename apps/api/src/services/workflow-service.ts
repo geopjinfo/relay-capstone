@@ -486,10 +486,6 @@ export function createWorkflowService(deps: {
   ): Promise<Result<PublishedWorkflow>> => {
     const wf = await repos.workflows.get(id);
     if (wf === null) return notFound(id);
-    if (deps.gitWorkflows === true) {
-      const refused = await managedInGit(repos, id, source);
-      if (refused !== undefined) return refused;
-    }
     const checked = validateDefinition(wf.definition, catalog, checks);
     if (!checked.ok) {
       const [first] = checked.errors;
@@ -518,6 +514,12 @@ export function createWorkflowService(deps: {
     if (res.kind === 'not_found') return notFound(id);
     if (res.kind === 'changed') {
       return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
+    }
+    // After publish took the workflow row's lock, so a link set meanwhile is seen; a refusal
+    // rolls the publish back with the transaction.
+    if (deps.gitWorkflows === true) {
+      const refused = await managedInGit(repos, id, source);
+      if (refused !== undefined) return refused;
     }
     if (options.schedules) {
       await syncSchedule(repos, id, wf.definition, wf.status !== 'published');

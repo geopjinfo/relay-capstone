@@ -68,6 +68,7 @@ describe('workflow git source repository', () => {
     const wf = await insertWorkflow(pool);
     const bad: NewGitSource[] = [
       { ...link('a'.repeat(40)), repository: 'http://github.com/acme/flows' },
+      { ...link('a'.repeat(40)), repository: 'https://u:t@github.com/acme/flows' },
       { ...link('a'.repeat(40)), path: '/etc/passwd' },
       { ...link('a'.repeat(40)), path: 'relay/../secrets.json' },
       { ...link('a'.repeat(40)), ref: 'main branch' },
