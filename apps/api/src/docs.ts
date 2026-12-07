@@ -145,9 +145,13 @@ function securityFor(url: string): Record<string, string[]>[] {
     url.startsWith('/workspace/') ||
     url === '/projects' ||
     url.startsWith('/projects/') ||
-    url === '/workflows/:workflowId/project'
+    url === '/workflows/:workflowId/project' ||
+    url === '/slack/links' ||
+    url.startsWith('/slack/links/')
   )
     return [{ session: [] }];
+  // Slack's request signature is the credential, checked by the route itself (REQ-461).
+  if (url === '/integrations/slack/interactions') return [];
   if (url === '/settings/runtime' || url.startsWith('/settings/runtime/')) {
     return [{ session: [] }, { bearer: [] }];
   }

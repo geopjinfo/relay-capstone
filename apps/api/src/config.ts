@@ -125,6 +125,10 @@ export const API_ENV_SCHEMA = z
       (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
       int(60, 2_592_000).optional(),
     ),
+    // Slack interactive approvals (REQ-461); required and used only with RELAY_SLACK_APPROVALS on.
+    RELAY_SLACK_SIGNING_SECRET: z.string().min(16).max(256).optional(),
+    // Where people open the console, for the link Slack offers an unlinked user.
+    RELAY_PUBLIC_URL: z.url().optional(),
     // The reverse proxy that ends TLS (REQ-269): IPs or CIDR ranges, comma-separated.
     RELAY_TRUSTED_PROXIES: z
       .string()
@@ -156,6 +160,14 @@ export const API_ENV_SCHEMA = z
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_PREVIOUS: z.string().optional(),
+    // What System health shows as the instance version (REQ-433): an image tag or commit, set at deploy.
+    RELAY_VERSION: z
+      .string()
+      .regex(
+        /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/,
+        'must be 1 to 64 letters, digits, dots, dashes, plus or underscores',
+      )
+      .optional(),
     // The change feed (REQ-235, D-335): how often its relay polls run_events when caught up,
     // and how long an event every cursor has passed is kept.
     RELAY_CHANGE_FEED_POLL_MS: int(50, 60_000).default(1_000),
@@ -263,8 +275,21 @@ export interface ApiConfig {
   readonly aiGateway: GatewayAdminSettings | null;
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
+  /** What System health reports about this process (REQ-433). Never a key, only where it came from. */
+  readonly instance: {
+    readonly version: string | null;
+    readonly secretsKek: 'env' | 'file' | 'off';
+    readonly previousKeks: number;
+  };
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
   readonly oidc: OidcSettings | null;
+  /**
+   * RELAY_PUBLIC_URL without a trailing slash, when it is https (http only on localhost) with no
+   * query or fragment; OAuth2 consent sends people back to it (REQ-466 part two).
+   */
+  readonly publicUrl: string | null;
+  /** Set only when RELAY_SLACK_APPROVALS is on (REQ-461). The secret is never logged. */
+  readonly slack: { readonly signingSecret: string; readonly publicUrl: string } | null;
   readonly nlCompilerEnabled: boolean;
   /** Set only when the compiler is on. */
   readonly compilerAi: {
@@ -339,6 +364,7 @@ export const API_SECRET_FILES = [
   'RELAY_OIDC_CLIENT_SECRET',
   'AI_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
+  'RELAY_SLACK_SIGNING_SECRET',
 ] as const;
 
 /** Parses the api's env once at startup; a bad value throws naming the variable (REQ-070). */
@@ -429,6 +455,24 @@ export function loadApiConfig(
     flagOn(profile.flags, 'RELAY_CONNECTIONS') &&
     !flagOn(profile.flags, 'RELAY_SECRETS')
       ? [{ path: 'RELAY_CONNECTIONS', message: 'needs RELAY_SECRETS=true' }]
+      : []),
+    // A budget's spend is read from the cost ledger (REQ-417), so without it every budget reads zero.
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_BUDGETS') &&
+    !flagOn(profile.flags, 'RELAY_COST_LEDGER')
+      ? [{ path: 'RELAY_AI_BUDGETS', message: 'needs RELAY_COST_LEDGER=true' }]
+      : []),
+    // OAuth2 consent sends the provider back to it (REQ-466); a bad one would refuse every consent.
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_CONNECTIONS') &&
+    !flagOn(profile.flags, 'RELAY_SLACK_APPROVALS') &&
+    parsed.data.RELAY_PUBLIC_URL !== undefined &&
+    publicUrlOf(parsed.data.RELAY_PUBLIC_URL) === null
+      ? [PUBLIC_URL_ISSUE]
+      : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SLACK_APPROVALS')
+      ? slackIssues(parsed.data, profile.flags)
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
     ...(profile.ok &&
@@ -547,7 +591,28 @@ export function loadApiConfig(
           }
         : null,
     secrets: keks?.ok === true ? keks.keks : null,
+    instance: {
+      version: e.RELAY_VERSION ?? null,
+      secretsKek:
+        keks?.ok !== true
+          ? ('off' as const)
+          : e.RELAY_SECRETS_KEK_FILE === undefined
+            ? ('env' as const)
+            : ('file' as const),
+      previousKeks: keks?.ok === true ? keks.keks.previous.length : 0,
+    },
     oidc: flagOn(profile.flags, 'RELAY_OIDC_LOGIN') ? oidcSettings(e) : null,
+    publicUrl: publicUrlOf(e.RELAY_PUBLIC_URL),
+    slack:
+      flagOn(profile.flags, 'RELAY_SLACK_APPROVALS') &&
+      e.RELAY_SLACK_SIGNING_SECRET !== undefined &&
+      e.RELAY_PUBLIC_URL !== undefined
+        ? {
+            signingSecret: e.RELAY_SLACK_SIGNING_SECRET,
+            // The console route is appended to it, so one trailing slash or none reads the same.
+            publicUrl: e.RELAY_PUBLIC_URL.replace(/\/+$/, ''),
+          }
+        : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
     compilerAi:
       e.NL_COMPILER_ENABLED && e.AI_MODEL !== undefined && e.AI_API_KEY !== undefined
@@ -614,9 +679,52 @@ const OIDC_VARIABLES = [
 export const OIDC_CALLBACK_PATH = '/auth/oidc/callback';
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+/**
+ * RELAY_PUBLIC_URL without a trailing slash, or null when unset or unusable. Unusable is refused
+ * at load whenever a feature that needs it is on (PUBLIC_URL_ISSUE), so null means unset there.
+ */
+function publicUrlOf(raw: string | undefined): string | null {
+  const url = raw === undefined ? null : URL.parse(raw);
+  if (url === null || !secureOrLoopback(url) || url.search !== '' || url.hash !== '') return null;
+  return url.href.replace(/\/+$/, '');
+}
+
+const PUBLIC_URL_ISSUE = {
+  path: 'RELAY_PUBLIC_URL',
+  message: 'must be an https URL (http only on localhost), with no query or fragment',
+};
+
 /** https, or http on a loopback host only, for a provider or callback on the same machine. */
 function secureOrLoopback(url: URL): boolean {
   return url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK.has(url.hostname));
+}
+
+/**
+ * Slack approvals (REQ-461): a click decides as a linked person, so someone must be able to sign
+ * in to link; the message reaches Slack through an outbound webhook endpoint.
+ */
+function slackIssues(
+  e: ApiEnv,
+  flags: readonly ResolvedFlag[],
+): { path: string; message: string }[] {
+  const issues: { path: string; message: string }[] = (
+    ['RELAY_SLACK_SIGNING_SECRET', 'RELAY_PUBLIC_URL'] as const
+  )
+    .filter((name) => e[name] === undefined)
+    .map((name) => ({ path: name, message: 'is required when RELAY_SLACK_APPROVALS=true' }));
+  if (e.RELAY_PUBLIC_URL !== undefined && publicUrlOf(e.RELAY_PUBLIC_URL) === null) {
+    issues.push(PUBLIC_URL_ISSUE);
+  }
+  if (!flagOn(flags, 'RELAY_LOCAL_LOGIN') && !flagOn(flags, 'RELAY_OIDC_LOGIN')) {
+    issues.push({
+      path: 'RELAY_SLACK_APPROVALS',
+      message: 'needs RELAY_LOCAL_LOGIN=true or RELAY_OIDC_LOGIN=true',
+    });
+  }
+  if (!flagOn(flags, 'RELAY_WEBHOOKS')) {
+    issues.push({ path: 'RELAY_SLACK_APPROVALS', message: 'needs RELAY_WEBHOOKS=true' });
+  }
+  return issues;
 }
 
 function oidcIssues(e: ApiEnv): { path: string; message: string }[] {

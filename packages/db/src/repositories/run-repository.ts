@@ -17,6 +17,7 @@ import {
   type WorkflowDefinition,
 } from '@relay/engine';
 import { RepositoryError } from '../errors.js';
+import { withPinnedConnectionFeatures } from './pinned-connection-features.js';
 import { leaseHeld, requireLease } from './lease-guard.js';
 import {
   CANCEL_REASON_ERRORS,
@@ -522,7 +523,11 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
                 ? sql<number>`${run.workflowVersion}::integer`.as('workflow_version')
                 : 'published_version as workflow_version',
               // What the claiming worker must declare (REQ-223b, D-313); '{}' for a v1-shaped run.
-              sql<string[]>`${requiredFeatures(run)}::text[]`.as('required_features'),
+              withPinnedConnectionFeatures(
+                requiredFeatures(run),
+                sql`${JSON.stringify(run.connectionPins ?? {})}::jsonb`,
+                sql.ref('workflows.workspace_id'),
+              ).as('required_features'),
               sql<Date | null>`${run.scheduledFor ?? null}::timestamptz`.as('scheduled_for'),
               sql<string | null>`${run.rerunOf ?? null}`.as('rerun_of'),
               sql<string | null>`${run.failureOf ?? null}`.as('failure_of'),

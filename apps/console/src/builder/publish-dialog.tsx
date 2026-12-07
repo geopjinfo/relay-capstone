@@ -1,16 +1,15 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type JSX } from 'react';
 import type { Workflow, WorkflowDefinition } from '@relay/contract';
-import { useApi } from '../api/api-context.js';
-import { updateWorkflow } from '../api/endpoints.js';
+import type { StepIdempotency } from '@relay/contract/idempotency';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { JsonDiff, jsonDiff } from '../components/json-diff.js';
-import { queryKeys } from '../hooks/query-keys.js';
 import { useVersionAction } from '../hooks/use-workflow-console.js';
 import { Narration } from '../narrator/narration.js';
 import type { StepNames } from '../narrator/narrate.js';
+import { IdempotencySummary } from './idempotency-badge.js';
 import { whereOf } from './issues-panel.js';
+import { useSaveDraft } from './use-save-draft.js';
 import type { Checks } from './use-validation.js';
 
 // Steps keyed by id, so a diff row names the step rather than its place in the list.
@@ -43,13 +42,16 @@ export function PublishDialog(props: {
   definition: WorkflowDefinition;
   checks: Checks;
   names: StepNames;
+  /** Each side-effect step's badge (REQ-480); left out, the list isn't shown. */
+  badges?: ReadonlyMap<string, StepIdempotency>;
+  /** Plain step names by node id, where the person gave one. */
+  stepNames?: Readonly<Record<string, string>>;
   onCancel: () => void;
   onSaved: (definition: WorkflowDefinition) => void;
   onPublished: (workflow: Workflow) => void;
 }): JSX.Element {
   const { checks, definition, workflowId } = props;
-  const { client } = useApi();
-  const queryClient = useQueryClient();
+  const saveDraft = useSaveDraft(workflowId);
   const publish = useVersionAction(workflowId);
   const [state, setState] = useState<
     | { kind: 'idle' | 'sending' }
@@ -73,8 +75,7 @@ export function PublishDialog(props: {
     let offline = state.kind === 'failed' && state.offline;
     try {
       if (changes.length > 0) {
-        const workflow = await updateWorkflow(client, workflowId, definition);
-        queryClient.setQueryData(queryKeys.workflow(workflowId), workflow);
+        const workflow = await saveDraft.mutateAsync(definition);
         saved = true;
         offline = workflow.status === 'draft';
         props.onSaved(definition);
@@ -148,6 +149,15 @@ export function PublishDialog(props: {
             afterLabel="This edit"
           />
         </div>
+      )}
+      {props.badges !== undefined && (
+        <IdempotencySummary
+          badges={props.badges}
+          nameOf={(id) => {
+            const name = props.stepNames?.[id];
+            return name === undefined || name === '' ? id : `${name} (${id})`;
+          }}
+        />
       )}
       <Narration
         definition={definition}

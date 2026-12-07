@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ErrorBody } from './errors.js';
+import { IDEMPOTENCY_SOURCES, IDEMPOTENCY_SUPPORT } from './idempotency.js';
 import { Run, RunStatusSchema, Step } from './runs.js';
 
 export const RecoverRequest = z.strictObject({ confirm: z.literal(true) });
@@ -12,6 +13,35 @@ export const RecoveryCreated = RecoveryChild.extend({ status: z.literal('queued'
 
 const occurrence = z.strictObject({ node_id: z.string(), step_seq: z.int().positive() });
 
+const ImpactStep = occurrence.extend({
+  badge: z
+    .strictObject({
+      support: z.enum(IDEMPOTENCY_SUPPORT),
+      source: z.enum(IDEMPOTENCY_SOURCES),
+      by: z.string().nullable(),
+    })
+    .nullable()
+    .describe(
+      "The step's idempotency badge within one run (REQ-480); null for a step with no side effect",
+    ),
+});
+
+/** What a recovery does to each step, read from the source trace (REQ-582). */
+export const RecoveryImpact = z.strictObject({
+  carried: z
+    .array(ImpactStep)
+    .describe('Sends the source already made. The new run carries them and never sends them again'),
+  runs_again: z
+    .array(ImpactStep)
+    .describe('The failed step, which runs again in the new run under a new key'),
+  gates_asked_again: z.array(occurrence.extend({ action: z.enum(['reask', 'restart']) })),
+  blocked: z
+    .array(ImpactStep.extend({ reason: z.literal('unknown_dispatch_outcome') }))
+    .describe(
+      "Sends that may have landed without a recorded result. Recovery stays refused while any is listed, honoured badge or not, because the new run's keys are new (ADR-0009)",
+    ),
+});
+
 export const RecoveryPreview = z.discriminatedUnion('outcome', [
   z.strictObject({
     outcome: z.literal('eligible'),
@@ -21,10 +51,21 @@ export const RecoveryPreview = z.discriminatedUnion('outcome', [
     gate: occurrence.extend({ action: z.enum(['reask', 'restart']) }).nullable(),
     remaining_steps: z.int().nonnegative(),
     continuation_node_id: z.string().optional(),
+    impact: RecoveryImpact.optional(),
   }),
-  z.strictObject({ outcome: z.literal('ineligible'), reason: z.string() }),
+  z.strictObject({
+    outcome: z.literal('ineligible'),
+    reason: z.string(),
+    impact: RecoveryImpact.optional().describe(
+      'Sent only when the refusal comes from a blocked step (REQ-582)',
+    ),
+  }),
   RecoveryChild.extend({ outcome: z.literal('existing_child') }),
 ]);
+
+export type RecoveryPreview = z.infer<typeof RecoveryPreview>;
+export type RecoveryImpact = z.infer<typeof RecoveryImpact>;
+export type RecoveryChild = z.infer<typeof RecoveryChild>;
 
 export const RecoveryConflict = ErrorBody.extend({
   error: z.strictObject({
@@ -35,13 +76,15 @@ export const RecoveryConflict = ErrorBody.extend({
 
 /** The input guard's verdict on an ai step's latest attempt (REQ-499); it never quotes the input. */
 export const InputGuard = z.strictObject({
-  policy: z.enum(['record', 'block']),
+  policy: z.enum(['record', 'block', 'require_approval']),
   flagged: z.boolean(),
   /** How many rules matched. */
   score: z.int().nonnegative(),
   rules: z.array(
     z.enum(['hidden_instructions', 'instruction_override', 'secret_request', 'template_injection']),
   ),
+  /** require_approval: the approval that let a flagged input reach the model. */
+  approval_id: z.string().optional(),
 });
 
 export const ProductionStep = Step.extend({

@@ -12,7 +12,8 @@ import {
   TOTP_ENROLMENT_MESSAGE,
   type SessionVerifier,
 } from '../lib/session-token.js';
-import { sendRateLimited, type RateLimiter } from '../lib/rate-limiter.js';
+import type { RateLimiter } from '../lib/rate-limiter.js';
+import { sendRateLimited } from './rate-limit-hooks.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import {
   decide,

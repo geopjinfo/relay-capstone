@@ -423,6 +423,111 @@ describe('worker config', () => {
     }
   });
 
+  it('REQ-463: the email channel credential is optional, and blank means unset', () => {
+    expect(loadWorkerConfig(BASE).email.channelCredential).toBeNull();
+    expect(
+      loadWorkerConfig({ ...BASE, RELAY_EMAIL_CHANNEL_CREDENTIAL: '' }).email.channelCredential,
+    ).toBeNull();
+    expect(
+      loadWorkerConfig({ ...BASE, RELAY_EMAIL_CHANNEL_CREDENTIAL: 're_test_only' }).email
+        .channelCredential,
+    ).toBe('re_test_only');
+    expect(
+      errorFor({ ...BASE, RELAY_EMAIL_CHANNEL_CREDENTIAL: 'x'.repeat(4_097) }).variables,
+    ).toEqual(['RELAY_EMAIL_CHANNEL_CREDENTIAL']);
+  });
+
+  it('REQ-626: email is off by default; a transport needs one sender on one line', () => {
+    expect(loadWorkerConfig(BASE).email).toEqual({
+      transport: 'none',
+      from: null,
+      resendUrl: 'https://api.resend.com',
+      smtp: { url: null, requireTls: true, timeoutMs: 10_000 },
+      allowedDomains: [],
+      channelCredential: null,
+    });
+    const on = loadWorkerConfig({
+      ...BASE,
+      RELAY_EMAIL_TRANSPORT: 'resend',
+      RELAY_EMAIL_FROM: 'Support <support@shop.test>',
+      RELAY_EMAIL_ALLOWED_DOMAINS: ' Example.com, shop.test ,',
+    });
+    expect(on.email).toMatchObject({
+      transport: 'resend',
+      from: 'Support <support@shop.test>',
+      allowedDomains: ['example.com', 'shop.test'],
+    });
+    expect(errorFor({ ...BASE, RELAY_RESEND_URL: 'http://resend.example' }).variables).toEqual([
+      'RELAY_RESEND_URL',
+    ]);
+    expect(errorFor({ ...BASE, RELAY_RESEND_URL: 'ws://127.0.0.1:9300' }).variables).toEqual([
+      'RELAY_RESEND_URL',
+    ]);
+    expect(
+      loadWorkerConfig({ ...BASE, RELAY_RESEND_URL: 'http://127.0.0.1:9300' }).email.resendUrl,
+    ).toBe('http://127.0.0.1:9300');
+    expect(errorFor({ ...BASE, RELAY_EMAIL_TRANSPORT: 'resend' }).variables).toEqual([
+      'RELAY_EMAIL_FROM',
+    ]);
+    expect(errorFor({ ...BASE, RELAY_EMAIL_FROM: 'a@b.test\r\nBcc: c@d.test' }).variables).toEqual([
+      'RELAY_EMAIL_FROM',
+    ]);
+    expect(errorFor({ ...BASE, RELAY_EMAIL_TRANSPORT: 'sendgrid' }).variables).toContain(
+      'RELAY_EMAIL_TRANSPORT',
+    );
+  });
+
+  it('REQ-627: smtp needs RELAY_SMTP_URL without a password, and requires TLS unless told not to', () => {
+    const smtp = { ...BASE, RELAY_EMAIL_TRANSPORT: 'smtp', RELAY_EMAIL_FROM: 'a@shop.test' };
+    expect(errorFor(smtp).variables).toEqual(['RELAY_SMTP_URL']);
+    expect(errorFor({ ...smtp, RELAY_SMTP_URL: 'smtps://a%zz@mail.test' }).variables).toEqual([
+      'RELAY_SMTP_URL',
+    ]);
+    expect(errorFor({ ...smtp, RELAY_SMTP_URL: 'smtp://user:pw@mail.test:587' }).variables).toEqual(
+      ['RELAY_SMTP_URL'],
+    );
+    expect(
+      loadWorkerConfig({ ...smtp, RELAY_SMTP_URL: 'smtp://relay@mail.test:587' }).email.smtp,
+    ).toEqual({
+      url: 'smtp://relay@mail.test:587',
+      requireTls: true,
+      timeoutMs: 10_000,
+    });
+    // Compose passes unset variables as empty strings.
+    expect(
+      loadWorkerConfig({
+        ...BASE,
+        RELAY_EMAIL_FROM: '',
+        RELAY_SMTP_URL: '',
+        RELAY_EMAIL_TRANSPORT: 'none',
+      }).email,
+    ).toMatchObject({ from: null, smtp: { url: null } });
+    expect(errorFor({ ...smtp, RELAY_SMTP_URL: '' }).variables).toEqual(['RELAY_SMTP_URL']);
+    expect(
+      loadWorkerConfig({
+        ...smtp,
+        RELAY_SMTP_URL: 'smtp://mailpit:1025',
+        RELAY_SMTP_REQUIRE_TLS: 'false',
+      }).email.smtp.requireTls,
+    ).toBe(false);
+    // A user means AUTH, which must not cross a connection that never upgraded.
+    const clear = {
+      ...smtp,
+      RELAY_SMTP_URL: 'smtp://relay@mail.test:587',
+      RELAY_SMTP_REQUIRE_TLS: 'false',
+    };
+    expect(errorFor(clear).variables).toEqual(['RELAY_SMTP_REQUIRE_TLS']);
+    // Spellings the URL parser still reads as having a user are refused here too, by name.
+    for (const url of [' smtp://relay@mail.test', 'SMTP://relay@mail.test', 'smtp:\t//relay@h']) {
+      expect(errorFor({ ...clear, RELAY_SMTP_URL: url }).variables).toContain(
+        'RELAY_SMTP_REQUIRE_TLS',
+      );
+    }
+    expect(
+      loadWorkerConfig({ ...clear, RELAY_SMTP_URL: 'smtps://relay@mail.test' }).email.smtp.url,
+    ).toBe('smtps://relay@mail.test');
+  });
+
   it('REQ-268: an allowlist IP entry is stored the way a request URL spells it, so it can match', () => {
     const c = loadWorkerConfig({
       ...BASE,
@@ -500,6 +605,20 @@ describe('worker connections config (REQ-460)', () => {
       RELAY_CONNECTIONS: 'true',
     });
     expect(c.flags.find((f) => f.name === 'RELAY_CONNECTIONS')).toMatchObject({ value: true });
+  });
+});
+
+describe('worker AI budgets config (REQ-417)', () => {
+  it('REQ-417: the worker holds against budgets only with the cost ledger on, and never under graded', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_AI_BUDGETS: 'true' }).message).toContain(
+      'needs RELAY_COST_LEDGER=true',
+    );
+    expect(errorFor({ ...BASE, RELAY_AI_BUDGETS: 'true' }).variables).toContain('RELAY_AI_BUDGETS');
+    expect(loadWorkerConfig(PROD).aiBudgets).toBe(false);
+    expect(
+      loadWorkerConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_BUDGETS: 'true' }).aiBudgets,
+    ).toBe(true);
   });
 });
 

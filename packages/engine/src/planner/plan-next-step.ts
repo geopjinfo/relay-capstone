@@ -1,3 +1,4 @@
+import { withHttpRequestParams } from '../executors/http-request-params.js';
 import type { Catalog, ExtensionCatalog, NodeSpec, StepType } from '../catalog/catalog.js';
 import { stepSpec } from '../catalog/step-spec.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
@@ -8,6 +9,7 @@ import type { StepStatus } from '../state-machine/state-machine.js';
 import { inspectUntrusted } from '../guard/input-guard.js';
 import { redactorFor } from '../templates/redaction.js';
 import { resolveParams, templatedTexts, type TemplateScope } from '../templates/resolve.js';
+import { htmlEncodersFor } from '../templates/html-escape.js';
 import { urlEncodersFor } from '../templates/url-encoding.js';
 import type { InputGuardRecord, StepError, StepResult } from '../types.js';
 
@@ -43,6 +45,12 @@ export interface PlanInput {
   readonly stepCeiling: number;
   /** latestSensitiveStepBefore(runId, steps_executed + 1), under the same rule as latestGate (D-081). */
   readonly lastSensitiveStepSeq: number | null;
+  /**
+   * The approval bound to the step about to run (approvals at (run_id, step_seq)), when the next
+   * step is an `ai` step under `guards.ai_input: require_approval`. Only an approved row at this
+   * exact step_seq lets a flagged input reach the model (REQ-499 part two, D-1197).
+   */
+  readonly guardApproval?: GateRow | null;
   readonly recoveryContinuation?: {
     readonly gateNodeId: string;
     readonly gateStepSeq: number;
@@ -122,17 +130,18 @@ function buildStep(
   // Only an ai step's prompt leaves Relay for a model, so only it is masked (REQ-571).
   const rules = input.definition.redaction;
   const redactors = nodeType === 'ai' && rules !== undefined ? { prompt: redactorFor(rules) } : {};
+  // A definition carries the extra http_request params only where publish allowed them (REQ-465).
   const resolved = resolveParams(
     params,
-    spec,
+    withHttpRequestParams(spec),
     input.scope,
-    urlEncodersFor(nodeType),
+    { ...urlEncodersFor(nodeType), ...htmlEncodersFor(nodeType) },
     typed,
     redactors,
   );
   if (!resolved.ok) return { ok: false, params, message: resolved.error.message };
   const sideEffect = isSideEffect(spec, resolved.value);
-  const guard = inputGuard(input, nodeType, params);
+  const guard = inputGuard(input, node.id, nodeType, params, stepSeq);
   return {
     ok: true,
     planned: {
@@ -155,14 +164,30 @@ function buildStep(
  */
 function inputGuard(
   input: PlanInput,
+  nodeId: string,
   nodeType: StepType,
   params: Readonly<Record<string, unknown>>,
+  stepSeq: number,
 ): InputGuardRecord | undefined {
   const policy = input.definition.guards?.ai_input;
   if (policy === undefined || nodeType !== 'ai') return undefined;
   const prompt = params['prompt'];
   const texts = typeof prompt === 'string' ? templatedTexts(prompt, input.scope) : [];
-  return { kind: 'input_guard', policy, ...inspectUntrusted(texts) };
+  const verdict: InputGuardRecord = { kind: 'input_guard', policy, ...inspectUntrusted(texts) };
+  const approval = input.guardApproval;
+  // Bound to (run_id, node_id, step_seq), so an approval elsewhere in the run, or a gate's, never counts.
+  if (
+    policy !== 'require_approval' ||
+    !verdict.flagged ||
+    approval == null ||
+    approval.status !== 'approved' ||
+    approval.runId !== input.runId ||
+    approval.nodeId !== nodeId ||
+    approval.stepSeq !== stepSeq
+  ) {
+    return verdict;
+  }
+  return { ...verdict, approval_id: approval.approvalId };
 }
 
 function mismatch(message: string): PlanOutcome {

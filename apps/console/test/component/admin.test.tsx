@@ -935,3 +935,157 @@ it.each(['graded', 'production'])(
     expect(calls.some(({ path }) => path === runtimePath)).toBe(false);
   },
 );
+
+const hookIpHistory = {
+  key: 'hook_ip',
+  truncated: false,
+  entries: [
+    {
+      version: 4,
+      before: 300,
+      after: 450,
+      actor_type: 'user',
+      actor_id: 'usr_operator',
+      at: '2026-12-04T12:30:00.000000Z',
+      rollback_to: null,
+      rollback_before: null,
+    },
+    {
+      version: 3,
+      before: null,
+      after: 300,
+      actor_type: 'api_key',
+      actor_id: 'key_ops',
+      at: '2026-12-03T08:00:00.000000Z',
+      rollback_to: null,
+      rollback_before: null,
+    },
+  ],
+};
+
+it('REQ-444: History loads on first open, lists versions and rolls one back', async () => {
+  const user = userEvent.setup();
+  let current = limits;
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: {
+      [`GET ${runtimePath}`]: () => json(200, current),
+      [`GET ${runtimePath}/hook_ip/history`]: () => json(200, hookIpHistory),
+      [`POST ${runtimePath}/hook_ip/rollback`]: () => {
+        const updated = { ...storedLimit, value: 300, workspace_value: 300, version: 5 };
+        current = current.map((s) => (s.key === 'hook_ip' ? updated : s));
+        return json(200, updated);
+      },
+    },
+  });
+  const row = within(await screen.findByRole('article', { name: 'Hooks per client address' }));
+  expect(calls.some(({ path }) => path.endsWith('/history'))).toBe(false);
+  const toggle = row.getByRole('button', { name: 'Show history' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const history = within(await row.findByRole('region', { name: 'History' }));
+  const items = history.getAllByRole('listitem');
+  expect(items.map((item) => item.textContent)).toEqual([
+    expect.stringContaining('Version 4: 300 to 450. Changed by usr_operator'),
+    expect.stringContaining('Version 3: Not set to 300. Changed by key_ops'),
+  ]);
+  // The newest version is already in place.
+  const [newest] = items;
+  if (newest === undefined) throw new Error('no history items');
+  expect(within(newest).queryByRole('button', { name: /Roll back/ })).toBeNull();
+  await user.click(history.getByRole('button', { name: 'Roll back to version 3' }));
+  expect(await history.findByText('Rolled back to version 3.')).toBeInTheDocument();
+  expect(calls.find(({ method }) => method === 'POST')).toMatchObject({
+    path: `${runtimePath}/hook_ip/rollback`,
+    body: JSON.stringify({ to_version: 3, version: 4 }),
+  });
+  expect(await row.findByText('300')).toBeInTheDocument();
+  expect(await axeViolations(document.body)).toEqual([]);
+});
+
+it('REQ-444: Restore this section sends each current version, and a refusal or race is explained', async () => {
+  const user = userEvent.setup();
+  let answer = () => apiError(409, 'revision_conflict', 'Setting changed.');
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: {
+      [`GET ${runtimePath}`]: () => json(200, limits),
+      [`GET ${runtimePath}/hook_ip/history`]: () => json(200, hookIpHistory),
+      [`POST ${runtimePath}/rollback`]: () => answer(),
+    },
+  });
+  const row = within(await screen.findByRole('article', { name: 'Hooks per client address' }));
+  await user.click(row.getByRole('button', { name: 'Show history' }));
+  const history = within(await row.findByRole('region', { name: 'History' }));
+  const restore = history.getByRole('button', { name: 'Restore this section to before version 3' });
+  const reads = () => calls.filter(({ method, path }) => method === 'GET' && path === runtimePath);
+  const readsBefore = reads().length;
+  await user.click(restore);
+  expect(await history.findByText(/changed before the rollback landed/)).toBeInTheDocument();
+  // The message says the latest values were loaded, so they must have been.
+  await waitFor(() => {
+    expect(reads().length).toBeGreaterThan(readsBefore);
+  });
+  expect(calls.find(({ method }) => method === 'POST')).toMatchObject({
+    path: `${runtimePath}/rollback`,
+    body: JSON.stringify({
+      section: 'limits',
+      before: hookIpHistory.entries[1]?.at,
+      versions: { hook_ip: 4, hook_workflow: 4, api_key: 0 },
+    }),
+  });
+  answer = () =>
+    apiError(422, 'range_too_large', "hook_ip's value at that time is not in the kept history");
+  await user.click(restore);
+  expect(await history.findByText(/not in the kept history/)).toBeInTheDocument();
+  answer = () => apiError(403, 'forbidden', 'hook_ip is set by the organization');
+  await user.click(restore);
+  expect(await history.findByText('hook_ip is set by the organization')).toBeInTheDocument();
+  expect(await axeViolations(document.body)).toEqual([]);
+});
+
+it('REQ-444: a value the organization binds shows its history without a rollback', async () => {
+  const user = userEvent.setup();
+  const bound = { ...storedLimit, source: 'org', workspace_override: false, readonly: true };
+  renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: {
+      [`GET ${runtimePath}`]: () => json(200, [bound]),
+      [`GET ${runtimePath}/hook_ip/history`]: () => json(200, hookIpHistory),
+    },
+  });
+  const row = within(await screen.findByRole('article', { name: 'Hooks per client address' }));
+  await user.click(row.getByRole('button', { name: 'Show history' }));
+  const history = within(await row.findByRole('region', { name: 'History' }));
+  expect(history.getByRole('button', { name: 'Roll back to version 3' })).toBeDisabled();
+  // A restore covers the section's other keys, so binding one doesn't block it.
+  expect(
+    history.getByRole('button', { name: 'Restore this section to before version 3' }),
+  ).toBeEnabled();
+});
+
+it('REQ-444: an unchanged setting says so, and a long history says it is cut', async () => {
+  const user = userEvent.setup();
+  const empty: typeof hookIpHistory = { key: 'hook_ip', truncated: false, entries: [] };
+  let answer = empty;
+  renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: {
+      [`GET ${runtimePath}`]: () => json(200, limits),
+      [`GET ${runtimePath}/hook_ip/history`]: () => json(200, answer),
+    },
+  });
+  const row = within(await screen.findByRole('article', { name: 'Hooks per client address' }));
+  const toggle = row.getByRole('button', { name: 'Show history' });
+  await user.click(toggle);
+  const panel = document.getElementById(toggle.getAttribute('aria-controls') ?? '');
+  if (panel === null) throw new Error('aria-controls names no element');
+  expect(
+    await within(panel).findByText('This workspace has not changed this setting.'),
+  ).toBeInTheDocument();
+  await user.click(row.getByRole('button', { name: 'Hide history' }));
+  answer = { ...hookIpHistory, truncated: true };
+  await user.click(row.getByRole('button', { name: 'Show history' }));
+  expect(await row.findByText('Showing the latest 100 versions.')).toBeInTheDocument();
+});

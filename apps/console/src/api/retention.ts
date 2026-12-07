@@ -1,4 +1,3 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- This Zod Mini entry point validates retention data under the console CSP.
 import {
   EraseRunResponse,
   RetentionSettings,

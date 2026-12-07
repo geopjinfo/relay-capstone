@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { json, type Recorded } from '../support/fake-api.js';
 import { runOf, stepOf } from '../support/fixtures.js';
-import { renderConsole, renderSignedIn } from '../support/render.js';
+import { openRun, pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
 
 const DATE = '2026-11-29T10:00:00Z';
 const KEY = {
@@ -44,6 +44,7 @@ describe('type-to-confirm', () => {
         },
       },
     });
+    await pageHeading('API keys');
     const trigger = await screen.findByRole('button', { name: 'Revoke Deploy' });
     await user.click(trigger);
     const dialog = await screen.findByRole('alertdialog', { name: 'Revoke API key?' });
@@ -95,6 +96,7 @@ describe('type-to-confirm', () => {
         },
       },
     });
+    await pageHeading(/secrets/i);
     await user.click(await screen.findByRole('button', { name: 'Versions for DEPLOY' }));
     await user.click(await screen.findByRole('button', { name: 'Revoke DEPLOY version 1' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Revoke secret version?' });
@@ -120,6 +122,7 @@ describe('type-to-confirm', () => {
         'POST /api-keys/key_1/revoke': () => json(200, { ...odd, revoked_at: DATE }),
       },
     });
+    await pageHeading('API keys');
     await user.click(await screen.findByRole('button', { name: /^Revoke ci/ }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Revoke API key?' });
     await user.type(within(dialog).getByRole('textbox'), 'ci d\u00e9ploy');
@@ -149,6 +152,7 @@ describe('cancel run', () => {
     const user = userEvent.setup();
     const state = { cancelled: false };
     const { calls } = renderSignedIn({ hash: '#/runs/run_1', routes: routes(state) });
+    await openRun('run_1');
     const trigger = await screen.findByRole('button', { name: 'Cancel run' });
     await user.click(trigger);
     const dialog = await screen.findByRole('alertdialog', { name: 'Cancel run run_1?' });

@@ -26,6 +26,14 @@ export const Approval = z.strictObject({
   comment: z.string().optional(),
 });
 
+/**
+ * The production profile's approval (REQ-461): a decision can also come from Slack, made as the
+ * linked Relay user. Graded answers `Approval`, so its document keeps the two ways v1 knew.
+ */
+export const ProductionApproval = Approval.extend({
+  decided_via: z.enum(['api_key', 'session', 'slack']).optional(),
+});
+
 /** The longest decision comment (REQ-214); the database CHECK holds the same bound. */
 export const MAX_DECISION_COMMENT = 1_000;
 
@@ -77,16 +85,29 @@ export const ApprovalPage = z.strictObject({
 /** v1 list without paging parameters, the page with them. */
 export const ApprovalListResponse = z.union([ApprovalList, ApprovalPage]);
 
+/** `ApprovalListResponse` under the production profile (REQ-461). */
+export const ProductionApprovalListResponse = z.union([
+  z.array(ProductionApproval),
+  z.strictObject({
+    approvals: z.array(ProductionApproval),
+    next_cursor: z.string().nullable().describe('Pass back as cursor; null on the last page'),
+  }),
+]);
+
 export const ApprovalParams = z.strictObject({ approvalId: z.string().min(1) });
 
 /** Approve and reject: the decided approval and where its run now stands. */
 export const DecisionResponse = Approval.extend({ run_status: RunStatusSchema });
+export const ProductionDecisionResponse = ProductionApproval.extend({
+  run_status: RunStatusSchema,
+});
 
 export type ApprovalStatus = z.infer<typeof ApprovalStatus>;
-export type Approval = z.infer<typeof Approval>;
-export type ApprovalList = z.infer<typeof ApprovalList>;
+// The production shapes: every graded answer is one too, so code that reads either uses these.
+export type Approval = z.infer<typeof ProductionApproval>;
+export type ApprovalList = Approval[];
 export type ApprovalParams = z.infer<typeof ApprovalParams>;
 export type ApprovalListQuery = z.infer<typeof ApprovalListQuery>;
-export type ApprovalPage = z.infer<typeof ApprovalPage>;
-export type DecisionResponse = z.infer<typeof DecisionResponse>;
+export type ApprovalPage = { approvals: Approval[]; next_cursor: string | null };
+export type DecisionResponse = z.infer<typeof ProductionDecisionResponse>;
 export type DecisionRequest = z.infer<typeof DecisionRequest>;

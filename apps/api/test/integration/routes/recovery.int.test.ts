@@ -308,9 +308,18 @@ describe('failed-run recovery', () => {
        WHERE run_id = $1 AND status = 'failed'`,
       [source],
     );
+    const notify = { support: 'honoured', source: 'node_type', by: 'notify' } as const;
     expect(RecoveryPreview.parse((await preview()).json())).toEqual({
       outcome: 'ineligible',
       reason: 'unknown_dispatch_outcome',
+      impact: {
+        carried: [{ node_id: 'first', step_seq: 1, badge: notify }],
+        runs_again: [],
+        gates_asked_again: [],
+        blocked: [
+          { node_id: 'retry', step_seq: 4, badge: notify, reason: 'unknown_dispatch_outcome' },
+        ],
+      },
     });
     await api.tdb.pool.query('DELETE FROM steps WHERE run_id = $1 AND step_seq = 4', [source]);
     await api.tdb.pool.query(
@@ -332,11 +341,110 @@ describe('failed-run recovery', () => {
       carried_step_count: 3,
       skipped_effects: [],
       remaining_steps: 3,
+      impact: {
+        carried: [{ node_id: 'first', step_seq: 1, badge: notify }],
+        runs_again: [{ node_id: 'retry', step_seq: 4, badge: notify }],
+        gates_asked_again: [{ node_id: 'gate', step_seq: 2, action: 'reask' }],
+        blocked: [],
+      },
     });
     expect(
       (await api.tdb.pool.query('SELECT 1 FROM run_recoveries WHERE source_run_id = $1', [source]))
         .rowCount,
     ).toBe(0);
+  });
+
+  it('REQ-582: a blocked step keeps recovery refused, and the refusal body carries no impact lists', async () => {
+    const { source } = await failedRecoverySource(api.tdb.pool);
+    await api.tdb.pool.query(
+      `UPDATE steps SET idempotency_key = run_id || ':' || step_seq
+       WHERE run_id = $1 AND status = 'failed'`,
+      [source],
+    );
+    const preview = RecoveryPreview.parse(
+      (
+        await api.app.inject({ method: 'GET', url: `/runs/${source}/recover`, headers: AUTH })
+      ).json(),
+    );
+    expect(preview).toMatchObject({
+      outcome: 'ineligible',
+      impact: { blocked: [{ node_id: 'retry', step_seq: 2, reason: 'unknown_dispatch_outcome' }] },
+    });
+    const refused = await recover(source);
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json()).toEqual({
+      error: {
+        code: 'unknown_dispatch_outcome',
+        message: `Run ${source} is ineligible for recovery (unknown_dispatch_outcome)`,
+      },
+    });
+    expect(
+      (await api.tdb.pool.query('SELECT 1 FROM run_recoveries WHERE source_run_id = $1', [source]))
+        .rowCount,
+    ).toBe(0);
+  });
+
+  it('REQ-582: the preview badges a carried connection step with its current declaration', async () => {
+    const h = await startRecoveryApi({
+      env: {
+        ...environment,
+        RELAY_SECRETS: 'true',
+        RELAY_CONNECTIONS: 'true',
+        RELAY_SECRETS_KEK: Buffer.alloc(32, 9).toString('base64'),
+      },
+    });
+    try {
+      await h.tdb.pool.query(
+        "UPDATE worker_presence SET features = array_append(features, 'connection_refs')",
+      );
+      const put = await h.app.inject({
+        method: 'PUT',
+        url: '/connections/CRM',
+        headers: { ...AUTH, 'content-type': 'application/json' },
+        payload: JSON.stringify({
+          type: 'bearer',
+          config: {},
+          secrets: { token: 'tok_test_only' },
+          allowed_origins: ['https://crm.example'],
+          idempotency: 'not_honoured',
+        }),
+      });
+      expect(put.statusCode, put.body).toBe(201);
+      const { source } = await failedRecoverySource(h.tdb.pool);
+      await h.tdb.pool.query(
+        `UPDATE runs SET connection_pins = '{"CRM":1}', definition_snapshot = jsonb_set(
+             definition_snapshot, '{nodes,0}',
+             '{"id":"first","type":"http_request","next":"retry","params":{"method":"POST",
+               "url":"https://crm.example/notes","headers":{"Authorization":{"$connection":"CRM"}}}}')
+         WHERE id = $1`,
+        [source],
+      );
+      await h.tdb.pool.query(
+        "UPDATE steps SET node_type = 'http_request' WHERE run_id = $1 AND step_seq = 1",
+        [source],
+      );
+      const preview = await h.app.inject({
+        method: 'GET',
+        url: `/runs/${source}/recover`,
+        headers: AUTH,
+      });
+      expect(RecoveryPreview.parse(preview.json())).toMatchObject({
+        outcome: 'eligible',
+        impact: {
+          carried: [
+            {
+              node_id: 'first',
+              step_seq: 1,
+              badge: { support: 'not_honoured', source: 'connection', by: 'CRM' },
+            },
+          ],
+          runs_again: [{ node_id: 'retry', step_seq: 2 }],
+          blocked: [],
+        },
+      });
+    } finally {
+      await h.close();
+    }
   });
 
   it('REQ-581: a run holding a code step is recoverable only with the extension catalog and a worker declaring code_step', async () => {
@@ -627,6 +735,45 @@ describe('failed-run recovery', () => {
       await h.close();
     }
   });
+
+  it.each(['oauth2_connections', 'oauth2_consent'])(
+    'REQ-466: a child of a run that pinned an oauth2 version still needs %s',
+    async (feature) => {
+      const h = await startRecoveryApi({ env: environment });
+      try {
+        await h.tdb.pool.query(
+          `UPDATE worker_presence SET features = features || '{connection_refs,${feature}}'`,
+        );
+        const { source } = await failedRecoverySource(h.tdb.pool);
+        await h.tdb.pool.query(
+          `UPDATE runs SET connection_pins = '{"crm":3}',
+             required_features = '{connection_refs,${feature}}', definition_snapshot =
+             jsonb_set(definition_snapshot, '{nodes,1,params,headers}', '{"Authorization":{"$connection":"crm"}}')
+         WHERE id = $1`,
+          [source],
+        );
+        const result = await h.app.inject({
+          method: 'POST',
+          url: `/runs/${source}/recover`,
+          headers: AUTH,
+          payload: { confirm: true },
+        });
+        expect(result.statusCode, result.body).toBe(202);
+        const child = RecoveryChild.parse(result.json()).run_id;
+        const { rows } = await h.tdb.pool.query(
+          'SELECT required_features FROM runs WHERE id = $1',
+          [child],
+        );
+        expect(rows).toEqual([
+          {
+            required_features: ['connection_refs', feature, ...recoveryFeatures].sort(),
+          },
+        ]);
+      } finally {
+        await h.close();
+      }
+    },
+  );
 
   it('REQ-581: the recovering operator cannot approve the child fresh gate', async () => {
     const h = await startRecoveryApi({

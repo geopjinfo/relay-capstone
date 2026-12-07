@@ -1,15 +1,24 @@
 import { Outlet, useRouter } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { createContext, use, useEffect, useState, useSyncExternalStore, type JSX } from 'react';
+import {
+  createContext,
+  lazy,
+  Suspense,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+  type JSX,
+} from 'react';
 import { useApi } from '../api/api-context.js';
 import { notifyRunEventSignOut } from '../api/run-events.js';
 import { probeSession } from '../api/session-probe.js';
 import type { SessionStore } from '../api/session-store.js';
 import { AppShell, EnvironmentBadge } from '../components/app-shell.js';
-import { UserMenu } from '../components/user-menu.js';
-import { Button } from '../components/button.js';
+import { Button, buttonClass } from '../components/button.js';
 import { PageErrorBoundary } from '../components/error-boundary.js';
-import { useAiRequestsNav, useProfile } from '../hooks/use-profile.js';
+import { useAiRequestsNav, useAiUsageNav, useProfile } from '../hooks/use-profile.js';
 import { useToken } from '../hooks/use-token.js';
 import { clearRunLink, handleSkippedTransitions, nameRunLink } from '../motion/transitions.js';
 import { SignInPage } from '../routes/sign-in-page.js';
@@ -19,13 +28,22 @@ import { LiveIndicator } from '../components/live-indicator.js';
 import { AnnouncerProvider } from './announcer.js';
 import { useCurrentRoute } from './current-route.js';
 import { ViewShortcut } from './view-shortcut.js';
+import { defaultViewFor } from './view.js';
 import { LiveProvider } from './live.js';
 import { sectionOf, titleFor } from './page-title.js';
 import { hrefFor } from './router.js';
 import {
   confirmLeavingDuringKeyCreation,
   confirmLeavingDuringWebhookIssuance,
+  setDefaultView,
 } from './settings.js';
+
+// Base UI's menu and its positioning code only matter once someone is signed in, so they load
+// after the first paint instead of with every page (REQ-244 budget).
+const UserMenu = lazy(async () => {
+  const m = await import('../components/user-menu.js');
+  return { default: m.UserMenu };
+});
 
 /** The session store the shell gates on, provided by `App`. */
 export const SessionsContext = createContext<SessionStore | null>(null);
@@ -54,6 +72,14 @@ export function Shell(): JSX.Element {
   const signedIn = token === null && session.status === 'signed_in';
   const route = useCurrentRoute(signedIn);
   const aiNav = useAiRequestsNav(signedIn);
+  const usageNav = useAiUsageNav(signedIn);
+  const role =
+    token === null && session.status === 'signed_in' ? session.session.workspace_role : undefined;
+  // Before paint, so a viewer's first page never flashes in the Developer view. A token tab has
+  // no role and stays on the brand default (REQ-359).
+  useLayoutEffect(() => {
+    setDefaultView(defaultViewFor(role));
+  }, [role]);
   // A token that disappears without a sign-out was refused by the api (401).
   const [previous, setPrevious] = useState(token);
   const [expired, setExpired] = useState(false);
@@ -147,6 +173,10 @@ export function Shell(): JSX.Element {
     }
   }
 
+  const userName =
+    session.status === 'signed_in'
+      ? session.session.user.display_name?.trim() || session.session.user.email
+      : '';
   const user =
     token !== null ? (
       <>
@@ -163,38 +193,46 @@ export function Shell(): JSX.Element {
         </Button>
       </>
     ) : session.status === 'signed_in' ? (
-      <UserMenu
-        name={session.session.user.display_name?.trim() || session.session.user.email}
-        signingOut={signingOut}
-        onSignOut={() => {
-          if (
-            route.name === 'settings' &&
-            ((route.page === 'api-keys' && !confirmLeavingDuringKeyCreation(queryClient)) ||
-              (route.page === 'outbound-webhooks' &&
-                !confirmLeavingDuringWebhookIssuance(queryClient)))
-          )
-            return;
-          const methods = session.methods;
-          setSigningOut(true);
-          setSignOutFailed(false);
-          // Polls stop first, so a late 401 can't read as the session having ended.
-          void queryClient.cancelQueries();
-          // The cookie is HttpOnly, so only the api can end it: signed out only once it has,
-          // or the next person at this browser would be let back in on a reload.
-          client
-            .request('/auth/logout', { method: 'POST', cookieOnly: true })
-            .then(() => {
-              sessions.set({ status: 'signed_out', methods, ended: false });
-              notifyRunEventSignOut(session.runEventSession);
-            })
-            .catch(() => {
-              setSignOutFailed(true);
-            })
-            .finally(() => {
-              setSigningOut(false);
-            });
-        }}
-      />
+      <Suspense
+        fallback={
+          <span className={buttonClass('secondary', 'max-w-60 break-all text-left')}>
+            {userName}
+          </span>
+        }
+      >
+        <UserMenu
+          name={userName}
+          signingOut={signingOut}
+          onSignOut={() => {
+            if (
+              route.name === 'settings' &&
+              ((route.page === 'api-keys' && !confirmLeavingDuringKeyCreation(queryClient)) ||
+                (route.page === 'outbound-webhooks' &&
+                  !confirmLeavingDuringWebhookIssuance(queryClient)))
+            )
+              return;
+            const methods = session.methods;
+            setSigningOut(true);
+            setSignOutFailed(false);
+            // Polls stop first, so a late 401 can't read as the session having ended.
+            void queryClient.cancelQueries();
+            // The cookie is HttpOnly, so only the api can end it: signed out only once it has,
+            // or the next person at this browser would be let back in on a reload.
+            client
+              .request('/auth/logout', { method: 'POST', cookieOnly: true })
+              .then(() => {
+                sessions.set({ status: 'signed_out', methods, ended: false });
+                notifyRunEventSignOut(session.runEventSession);
+              })
+              .catch(() => {
+                setSignOutFailed(true);
+              })
+              .finally(() => {
+                setSigningOut(false);
+              });
+          }}
+        />
+      </Suspense>
     ) : null;
 
   const section = sectionOf(route);
@@ -226,10 +264,25 @@ export function Shell(): JSX.Element {
                 {
                   label: 'AI requests',
                   href: hrefFor({ name: 'ai_requests' }),
-                  current: section === 'ai',
+                  current: route.name === 'ai_requests',
                 },
               ]
             : []),
+          // Only where the api serves spend: production with RELAY_COST_LEDGER on (REQ-418).
+          ...(usageNav
+            ? [
+                {
+                  label: 'AI usage',
+                  href: hrefFor({ name: 'ai_usage' }),
+                  current: route.name === 'ai_usage',
+                },
+              ]
+            : []),
+          {
+            label: 'Integrations',
+            href: hrefFor({ name: 'integrations' }),
+            current: section === 'integrations',
+          },
           {
             label: 'Settings',
             href: hrefFor({ name: 'settings', page: 'admin' }),

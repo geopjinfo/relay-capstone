@@ -1,4 +1,3 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- This public entry point uses Zod Mini so validation can run under the console CSP.
 import {
   EventId,
   RunEventMessage,

@@ -1,4 +1,10 @@
-import type { AuthMethods, ErrorBody, LoginRequest, SessionView } from '@relay/contract';
+import type {
+  AuthMethods,
+  ErrorBody,
+  LoginRequest,
+  SessionView,
+  WorkspaceRole,
+} from '@relay/contract';
 import {
   clearedSessionCookie,
   runEventSessionHeaders,
@@ -56,13 +62,14 @@ export interface AuthController {
   methods(): HttpResult<AuthMethods>;
 }
 
-function toWire(s: SessionDetails): SessionView {
+function toWire(s: SessionDetails, role: WorkspaceRole | null): SessionView {
   return {
     user: { id: s.user.id, email: s.user.email, display_name: s.user.displayName },
     method: s.method,
     created_at: s.createdAt.toISOString(),
     expires_at: s.expiresAt.toISOString(),
     idle_timeout_seconds: s.idleSeconds,
+    ...(role === null ? {} : { workspace_role: role }),
   };
 }
 
@@ -76,9 +83,24 @@ export function createAuthController(
     /** Absent under graded, which has no login route anyway. */
     readonly events?: SecurityEventSink;
     readonly now?: () => number;
+    /** The member's workspace role, for the console's default view (REQ-359); null for none. */
+    readonly roleOf?: (userId: string) => Promise<WorkspaceRole | null>;
+    /** Where a failed role lookup is noted; the answer goes out without the role. */
+    readonly log?: Logger;
   } = {},
 ): AuthController {
   const now = opts.now ?? Date.now;
+  // The role only picks the console's default view, so a failed lookup must never cost a
+  // sign-in that has already committed its session: the answer just goes out without it.
+  const roleOf = async (userId: string, log?: Logger): Promise<WorkspaceRole | null> => {
+    if (opts.roleOf === undefined) return null;
+    try {
+      return await opts.roleOf(userId);
+    } catch (err) {
+      (log ?? opts.log)?.warn({ err, user_id: userId }, 'could not read the workspace role');
+      return null;
+    }
+  };
   return {
     methods: () => ({ status: SUCCESS_STATUS.authMethods, body: methods, headers: NO_STORE }),
     async login(body, req) {
@@ -108,7 +130,7 @@ export function createAuthController(
       req.log.info({ user_id: session.user.id, session_id: sessionId }, 'signed in');
       return {
         status: SUCCESS_STATUS.login,
-        body: toWire(session),
+        body: toWire(session, await roleOf(session.user.id, req.log)),
         headers: {
           ...NO_STORE,
           ...runEventSessionHeaders(sessionId),
@@ -124,7 +146,7 @@ export function createAuthController(
       return res.ok
         ? {
             status: SUCCESS_STATUS.getSession,
-            body: toWire(res.value),
+            body: toWire(res.value, await roleOf(res.value.user.id)),
             headers: { ...NO_STORE, ...runEventSessionHeaders(res.value.id) },
           }
         : toErrorResult(res.error);

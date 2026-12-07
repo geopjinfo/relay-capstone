@@ -55,4 +55,80 @@ describe('notification text', () => {
       text: 'Run run_9 of workflow wf_pay failed.',
     });
   });
+
+  it('REQ-461: with Slack approvals on, a pending approval comes with a reason box and Approve and Reject buttons', () => {
+    const payload = event(
+      { to_status: 'waiting_approval', current_node_id: 'gate' },
+      'run.waiting_approval',
+    );
+    const body: unknown = JSON.parse(renderBody('slack', payload, { slackApprovals: true }));
+    const text = 'Run run_9 of workflow wf_pay is waiting for approval at step gate.';
+    const value = JSON.stringify({ r: 'run_9', n: 'gate' });
+    expect(body).toEqual({
+      text,
+      blocks: [
+        { type: 'section', text: { type: 'plain_text', text } },
+        {
+          type: 'input',
+          optional: true,
+          label: { type: 'plain_text', text: 'Reason (needed to reject)' },
+          element: {
+            type: 'plain_text_input',
+            action_id: 'relay_reason',
+            multiline: true,
+            max_length: 1000,
+          },
+        },
+        {
+          type: 'actions',
+          elements: [
+            {
+              type: 'button',
+              action_id: 'relay_approve',
+              style: 'primary',
+              text: { type: 'plain_text', text: 'Approve' },
+              value,
+            },
+            {
+              type: 'button',
+              action_id: 'relay_reject',
+              style: 'danger',
+              text: { type: 'plain_text', text: 'Reject' },
+              value,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('REQ-461: plain text when the flag is off, for other events, unusable ids and the test message', () => {
+    const W = 'run.waiting_approval';
+    const waiting = event({ to_status: 'waiting_approval', current_node_id: 'gate' }, W);
+    const plain = (payload: unknown, on = true): string[] => {
+      const body: unknown = JSON.parse(renderBody('slack', payload, { slackApprovals: on }));
+      return typeof body === 'object' && body !== null ? Object.keys(body) : [];
+    };
+    expect(plain(waiting)).toEqual(['text', 'blocks']);
+    expect(plain(waiting, false)).toEqual(['text']);
+    // Another event type gets no buttons, even if it carries the waiting status.
+    expect(plain(event({ to_status: 'waiting_approval', current_node_id: 'gate' }))).toEqual([
+      'text',
+    ]);
+    expect(plain(event({ to_status: 'failed', current_node_id: 'gate' }, W))).toEqual(['text']);
+    expect(plain(event({ to_status: 'waiting_approval', current_node_id: null }, W))).toEqual([
+      'text',
+    ]);
+    expect(
+      plain(event({ to_status: 'waiting_approval', current_node_id: 'gate', run_id: 'bad id' }, W)),
+    ).toEqual(['text']);
+    expect(
+      plain(event({ to_status: 'waiting_approval', current_node_id: 'x'.repeat(201) }, W)),
+    ).toEqual(['text']);
+    expect(plain({ type: 'notification.test', data: { to_status: 'waiting_approval' } })).toEqual([
+      'text',
+    ]);
+    // Teams and standard bodies never change with the Slack flag.
+    expect(renderBody('standard', waiting, { slackApprovals: true })).toBe(JSON.stringify(waiting));
+  });
 });

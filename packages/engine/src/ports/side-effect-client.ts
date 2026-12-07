@@ -7,6 +7,17 @@ export interface OutboundRequest {
   /** Sent as JSON; omitted on GET. */
   readonly body?: unknown;
   /**
+   * The JSON body exactly as signed (REQ-465): sent byte for byte in place of `body`, so the
+   * receiver checks the signature over what it got. Omitted on GET.
+   */
+  readonly rawBody?: string;
+  /** This call's own timeout, which can only shorten the client's (REQ-465). */
+  readonly timeoutMs?: number;
+  /** This call's own response cap, which can only lower the client's (REQ-465). */
+  readonly maxResponseBytes?: number;
+  /** Answer a 2xx's body as its raw bytes (a Uint8Array), whatever its content type (REQ-463). */
+  readonly binary?: boolean;
+  /**
    * Sent as the Idempotency-Key header; set only for side effects (D-004). `headers` never
    * carries one: the executor drops any the definition sets, so this value is the only key.
    */
@@ -15,7 +26,7 @@ export interface OutboundRequest {
 
 export interface OutboundResponse {
   readonly status: number;
-  /** Parsed JSON when the response is application/json, the text otherwise. */
+  /** Parsed JSON when the response is application/json, the text otherwise; bytes when asked. */
   readonly body: unknown;
   /** The receiver answered from its idempotency cache (x-mockworld-replayed: true). */
   readonly replayed: boolean;

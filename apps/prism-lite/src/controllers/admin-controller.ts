@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { PrismError } from '../domain/errors.js';
+import type { CaptureAdmin, CaptureSettingsView } from '../services/ports.js';
 import {
   decodeCursor,
   RUN_ID,
@@ -11,6 +12,9 @@ import {
 export interface AdminInput {
   readonly query: unknown;
   readonly header: (name: string) => string | undefined;
+  readonly body?: unknown;
+  /** The `{id}` path segment, where the route has one. */
+  readonly id?: string;
 }
 
 export interface AdminReply {
@@ -20,6 +24,9 @@ export interface AdminReply {
 
 export interface AdminController {
   requests(input: AdminInput): Promise<AdminReply>;
+  capture(input: AdminInput): Promise<AdminReply>;
+  setCapture(input: AdminInput): Promise<AdminReply>;
+  content(input: AdminInput): Promise<AdminReply>;
   usage(input: AdminInput): Promise<AdminReply>;
 }
 
@@ -61,6 +68,23 @@ const Query = z
     path: ['step_seq'],
   });
 
+const CaptureChange = z
+  .strictObject({
+    enabled: z.boolean().optional(),
+    retention_days: z.number().int().min(1).max(90).optional(),
+  })
+  .refine((c) => c.enabled !== undefined || c.retention_days !== undefined, {
+    error: 'give enabled, retention_days or both',
+  });
+
+const RequestId = z.uuid();
+
+const settingsBody = (v: CaptureSettingsView) => ({
+  enabled: v.enabled,
+  retention_days: v.retentionDays,
+  updated_at: v.updatedAt,
+});
+
 /** The widest usage window: a quarter, so one report never sums the whole retained log. */
 const USAGE_MAX_DAYS = 92;
 const DAY_MS = 86_400_000;
@@ -88,16 +112,65 @@ const fail = (status: number, code: string, message: string): AdminReply => ({
 const digest = (s: string): Buffer => createHash('sha256').update(s).digest();
 
 /**
- * The gateway's admin surface; reads, never content. In production only the Relay api calls it
- * (ADR-0006); elsewhere the ops console page (REQ-531, D-1186) calls it with the same token.
+ * The gateway's admin surface (ADR-0006). In production only the Relay api calls it, and the api
+ * checks who may ask and audits each capture change and content read (REQ-424); here the token
+ * is the whole check. Elsewhere the ops console page (REQ-531, D-1186) uses the same token for
+ * reads only: it never calls the capture or content routes (D-1263).
  */
-export function createAdminController(token: string, log: RequestLogService): AdminController {
+export function createAdminController(
+  token: string,
+  log: RequestLogService,
+  capture: CaptureAdmin,
+): AdminController {
   const expected = digest(`Bearer ${token}`);
   // Equal-length digests, so the compare takes the same time whatever was sent.
   const authorized = (header: string | undefined): boolean =>
     header !== undefined && timingSafeEqual(digest(header), expected);
 
+  const refused = (input: AdminInput): AdminReply | undefined =>
+    authorized(input.header('authorization'))
+      ? undefined
+      : fail(401, 'unauthorized', 'missing or invalid admin token');
+
   return {
+    async capture(input) {
+      const no = refused(input);
+      if (no !== undefined) return no;
+      return { status: 200, body: settingsBody(await capture.view()) };
+    },
+    async setCapture(input) {
+      const no = refused(input);
+      if (no !== undefined) return no;
+      const parsed = CaptureChange.safeParse(input.body ?? null);
+      if (!parsed.success)
+        return fail(400, 'invalid_request', parsed.error.issues[0]?.message ?? 'invalid body');
+      const { before, after } = await capture.update({
+        ...(parsed.data.enabled === undefined ? {} : { enabled: parsed.data.enabled }),
+        ...(parsed.data.retention_days === undefined
+          ? {}
+          : { retentionDays: parsed.data.retention_days }),
+      });
+      return { status: 200, body: { before: settingsBody(before), after: settingsBody(after) } };
+    },
+    async content(input) {
+      const no = refused(input);
+      if (no !== undefined) return no;
+      const id = RequestId.safeParse(input.id);
+      if (!id.success) return fail(400, 'invalid_request', 'request id must be a UUID');
+      // Ids are minted lowercase; an uppercase copy of one is the same call.
+      const body = await capture.content(id.data.toLowerCase());
+      if (body === undefined) return fail(404, 'not_found', 'no stored content for this request');
+      return {
+        status: 200,
+        body: {
+          request_id: body.requestId,
+          created_at: body.createdAt,
+          messages: body.messages,
+          answer: body.answer,
+        },
+      };
+    },
+
     async usage(input) {
       if (!authorized(input.header('authorization')))
         return fail(401, 'unauthorized', 'missing or invalid admin token');
@@ -118,8 +191,8 @@ export function createAdminController(token: string, log: RequestLogService): Ad
     },
 
     async requests(input) {
-      if (!authorized(input.header('authorization')))
-        return fail(401, 'unauthorized', 'missing or invalid admin token');
+      const no = refused(input);
+      if (no !== undefined) return no;
       const parsed = Query.safeParse(input.query ?? {});
       if (!parsed.success)
         return fail(400, 'invalid_request', parsed.error.issues[0]?.message ?? 'invalid query');

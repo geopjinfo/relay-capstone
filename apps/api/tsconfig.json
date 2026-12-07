@@ -26,6 +26,7 @@
     {
       "path": "../../packages/nl-compiler"
     },
-    { "path": "../../packages/sandbox" }
+    { "path": "../../packages/sandbox" },
+    { "path": "../../packages/openapi-import" }
   ]
 }

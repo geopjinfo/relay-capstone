@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { API_ENV_SCHEMA, ConfigError, loadApiConfig, MIN_TOKEN_LENGTH } from '../../src/config.js';
 
@@ -692,6 +694,79 @@ describe('api config', () => {
   });
 });
 
+describe('slack approvals config (REQ-461)', () => {
+  const kek = Buffer.alloc(32, 8).toString('base64');
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_LOCAL_LOGIN: 'true',
+    RELAY_SECRETS: 'true',
+    RELAY_SECRETS_KEK: kek,
+    RELAY_WEBHOOKS: 'true',
+    RELAY_SLACK_APPROVALS: 'true',
+    RELAY_SLACK_SIGNING_SECRET: 'a-slack-signing-secret',
+    RELAY_PUBLIC_URL: 'https://relay.example.com/',
+  };
+
+  it('REQ-461: with every setting present the flag is on and the settings are read', () => {
+    const c = loadApiConfig(READY);
+    expect(c.flags.find((f) => f.name === 'RELAY_SLACK_APPROVALS')).toMatchObject({ value: true });
+    expect(c.slack).toEqual({
+      signingSecret: 'a-slack-signing-secret',
+      publicUrl: 'https://relay.example.com',
+    });
+    expect(loadApiConfig({ ...READY, RELAY_SLACK_APPROVALS: 'false' }).slack).toBeNull();
+  });
+
+  it('REQ-461: the flag needs its secret, a public https URL, sign-in and outbound webhooks', () => {
+    const without = (name: keyof typeof READY) =>
+      errorFor(Object.fromEntries(Object.entries(READY).filter(([k]) => k !== name))).variables;
+    expect(without('RELAY_SLACK_SIGNING_SECRET')).toEqual(['RELAY_SLACK_SIGNING_SECRET']);
+    expect(without('RELAY_PUBLIC_URL')).toEqual(['RELAY_PUBLIC_URL']);
+    expect(without('RELAY_LOCAL_LOGIN')).toEqual(['RELAY_SLACK_APPROVALS']);
+    expect(without('RELAY_WEBHOOKS')).toEqual(['RELAY_SLACK_APPROVALS']);
+    expect(errorFor({ ...READY, RELAY_PUBLIC_URL: 'http://relay.example.com' }).variables).toEqual([
+      'RELAY_PUBLIC_URL',
+    ]);
+    expect(
+      errorFor({ ...READY, RELAY_PUBLIC_URL: 'https://relay.example.com/?x=1' }).variables,
+    ).toEqual(['RELAY_PUBLIC_URL']);
+    expect(errorFor({ ...READY, RELAY_SLACK_SIGNING_SECRET: 'short' }).variables).toEqual([
+      'RELAY_SLACK_SIGNING_SECRET',
+    ]);
+  });
+
+  it('REQ-461: the flag is refused under graded', () => {
+    expect(
+      errorFor({ ...READY, RELAY_PROFILE: 'graded', RELAY_LOCAL_LOGIN: 'false' }).variables,
+    ).toContain('RELAY_SLACK_APPROVALS');
+  });
+});
+
+describe('OAuth2 consent public URL (REQ-466 part two)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_SECRETS: 'true',
+    RELAY_SECRETS_KEK: Buffer.alloc(32, 8).toString('base64'),
+    RELAY_CONNECTIONS: 'true',
+  };
+
+  it('REQ-466: with connections on, a public URL is read without its trailing slash, and an unusable one stops the api', () => {
+    expect(
+      loadApiConfig({ ...READY, RELAY_PUBLIC_URL: 'https://relay.example.com/' }).publicUrl,
+    ).toBe('https://relay.example.com');
+    expect(loadApiConfig(READY).publicUrl).toBeNull();
+    for (const bad of ['http://relay.example.com', 'https://relay.example.com/?x=1']) {
+      expect(errorFor({ ...READY, RELAY_PUBLIC_URL: bad }).variables, bad).toEqual([
+        'RELAY_PUBLIC_URL',
+      ]);
+    }
+  });
+});
+
 describe('api secrets from files (REQ-276)', () => {
   it('REQ-276: the demo token, the OIDC client secret and the model key can each come from a file', () => {
     const files: Record<string, string> = {
@@ -798,4 +873,50 @@ it('REQ-436: production allows an idle override whose absolute limit comes from 
   expect(errorFor({ ...env, RELAY_SESSION_ABSOLUTE_HOURS: '12' }).variables).toEqual([
     'RELAY_SESSION_IDLE_MINUTES',
   ]);
+});
+
+describe('REQ-433: what System health says about the instance', () => {
+  const kek = Buffer.alloc(32, 8).toString('base64');
+  const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+
+  it('REQ-433: RELAY_VERSION is optional and checked; the KEK source is named, never the key', () => {
+    expect(loadApiConfig(PROD).instance).toEqual({
+      version: null,
+      secretsKek: 'off',
+      previousKeks: 0,
+    });
+    expect(loadApiConfig({ ...PROD, RELAY_VERSION: 'v2.0.0-rc.1+abc' }).instance.version).toBe(
+      'v2.0.0-rc.1+abc',
+    );
+    for (const bad of ['', '-x', 'a b', 'x'.repeat(65), '<script>'])
+      expect(errorFor({ ...PROD, RELAY_VERSION: bad }).variables).toEqual(['RELAY_VERSION']);
+    const env = loadApiConfig({
+      ...PROD,
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: kek,
+      RELAY_SECRETS_KEK_PREVIOUS: Buffer.alloc(32, 9).toString('base64'),
+    }).instance;
+    expect(env).toEqual({ version: null, secretsKek: 'env', previousKeks: 1 });
+    expect(JSON.stringify(env)).not.toContain(kek);
+    const dir = mkdtempSync(join(tmpdir(), 'relay-kek-'));
+    const file = join(dir, 'kek');
+    writeFileSync(file, kek);
+    try {
+      expect(
+        loadApiConfig({ ...PROD, RELAY_SECRETS: 'true', RELAY_SECRETS_KEK_FILE: file }).instance
+          .secretsKek,
+      ).toBe('file');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('REQ-417: AI budgets need the cost ledger for their spend and are refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_AI_BUDGETS: 'true' }).variables).toEqual(['RELAY_AI_BUDGETS']);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_AI_BUDGETS: 'true' }).variables,
+    ).toContain('RELAY_AI_BUDGETS');
+    const c = loadApiConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_BUDGETS: 'true' });
+    expect(c.flags.find((f) => f.name === 'RELAY_AI_BUDGETS')).toMatchObject({ value: true });
+  });
 });

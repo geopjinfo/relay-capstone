@@ -10,7 +10,7 @@ import { createPrismPool } from './database.js';
 import { createLogger } from './logger.js';
 import { createLocalSecretCipher } from './provider-connection-dependencies.js';
 import { createCacheRepository } from './repositories/cache-repository.js';
-import { createCaptureRepository } from './repositories/capture-repository.js';
+import { createCaptureAdmin, createCaptureRepository } from './repositories/capture-repository.js';
 import { loadCatalog } from './repositories/catalog-repository.js';
 import { createConnectionRepository } from './repositories/connection-repository.js';
 import { createKeyRepository } from './repositories/key-repository.js';
@@ -108,7 +108,11 @@ const app = buildApp({
   ...(config.adminToken === undefined
     ? {}
     : {
-        admin: createAdminController(config.adminToken, createRequestLogService(requests)),
+        admin: createAdminController(
+          config.adminToken,
+          createRequestLogService(requests),
+          createCaptureAdmin(pool),
+        ),
         ...(config.opsConsole ? { console: loadConsoleAssets() } : {}),
       }),
 });

@@ -25,7 +25,12 @@ export {
   AI_REQUEST_CHARGE,
   AI_REQUEST_PAGE_DEFAULT,
   AI_REQUEST_PAGE_MAX,
+  AiCapture,
+  AiCaptureChange,
+  AiCaptureUpdate,
+  AiRequestContent,
   AiRequestEntry,
+  AiRequestIdParams,
   AiRequestList,
   AiRequestListQuery,
 } from './ai-requests.js';
@@ -211,7 +216,24 @@ export {
   DecisionRequest,
   DecisionResponse,
   MAX_DECISION_COMMENT,
+  ProductionApproval,
+  ProductionApprovalListResponse,
+  ProductionDecisionResponse,
 } from './approvals.js';
+export {
+  SLACK_APPROVE_ACTION,
+  SLACK_REASON_ACTION,
+  SLACK_REJECT_ACTION,
+  SlackButtonValue,
+  SlackId,
+  SlackLink,
+  SlackLinkCode,
+  SlackLinkConfirm,
+  SlackLinkList,
+  SlackLinkParams,
+  SlackLinkPreview,
+  SlackLinkRequest,
+} from './slack.js';
 export {
   ApprovalAnswer,
   ApprovalPolicy,
@@ -219,7 +241,9 @@ export {
   ApprovalPolicyParams,
   ApprovalVote,
   ApprovalVotes,
+  MAX_APPROVAL_EXPIRY_SECONDS,
   MAX_POLICY_APPROVERS,
+  MIN_APPROVAL_EXPIRY_SECONDS,
   MAX_REQUIRED_APPROVALS,
   PutApprovalPolicyRequest,
 } from './approval-policies.js';
@@ -231,12 +255,26 @@ export {
 } from './compile.js';
 export { FeatureFlagsResponse } from './feature-flags.js';
 export {
+  IDEMPOTENCY_SOURCES,
+  IDEMPOTENCY_SUPPORT,
+  idempotencyLabel,
+  isIdempotencySupport,
+  SIDE_EFFECT_NODE_TYPES,
+  stepIdempotency,
+  VENDOR_PRESETS,
+  type IdempotencySource,
+  type IdempotencySupport,
+  type StepIdempotency,
+} from './idempotency.js';
+export {
   HEALTH_CHECKS,
   HEALTH_STATUSES,
   SystemHealthCheck,
   HealthCheckName,
   SystemHealth,
   HealthStatus,
+  HealthInstance,
+  KEK_SOURCES,
 } from './health.js';
 export {
   FLAG_NAMES,
@@ -253,6 +291,17 @@ export {
   type ProfileResult,
 } from './flags.js';
 export {
+  AI_BUDGET_MAX_MICROS,
+  AiBudget,
+  AiBudgetChange,
+  AiBudgetKeyQuery,
+  AiBudgets,
+  AiBudgetScope,
+  AiBudgetUpdate,
+} from './ai-budgets.js';
+export {
+  AiSpend,
+  AiSpendQuery,
   FailureGroup,
   FailureStats,
   FailureStatsQuery,
@@ -294,6 +343,7 @@ export {
   CreateWebhookRequest,
   eventTypeOf,
   isChatKind,
+  isMailtoUrl,
   TEST_EVENT_TYPE,
   UpdateWebhookRequest,
   Webhook,
@@ -335,6 +385,8 @@ export {
   type SettingSource,
   WorkspaceSetting,
 } from './settings.js';
+export { SettingHistory, SettingHistoryEntry, WorkspaceSettingsList } from './settings-history.js';
+export { RuntimeSettingParams, SettingRollback, SettingsRollback } from './settings-rollback.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export {
   InputGuard,
@@ -344,6 +396,7 @@ export {
   RecoveryChild,
   RecoveryCreated,
   RecoveryConflict,
+  RecoveryImpact,
   RecoveryPreview,
 } from './recovery.js';
 export {
@@ -367,10 +420,15 @@ export {
   CONNECTION_ORIGINS_MAX,
   CONNECTION_SECRET_MAX,
   CONNECTION_SHAPES,
+  CatalogConnections,
   CONNECTION_STATUSES,
   CONNECTION_TYPES,
   Connection,
   ConnectionCheck,
+  ConnectionConsent,
+  ConnectionConsentCallbackQuery,
+  ConnectionConsentStart,
+  ConnectionIdempotency,
   ConnectionList,
   ConnectionName,
   ConnectionOrigin,
@@ -383,6 +441,21 @@ export {
   normalizeOrigin,
   PutConnectionRequest,
 } from './connections.js';
+export {
+  Integration,
+  IntegrationList,
+  IntegrationName,
+  IntegrationOperation,
+  IntegrationOperationParams,
+  IntegrationOperationSummary,
+  IntegrationParams,
+  IntegrationSummary,
+  IntegrationVersion,
+  INTEGRATION_METHODS,
+  INTEGRATION_SPEC_MAX_CHARS,
+  PutIntegrationRequest,
+  SkippedOperation,
+} from './integrations.js';
 export {
   CompleteWaitpointRequest,
   DeliveredWaitpoint,

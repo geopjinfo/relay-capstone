@@ -24,7 +24,7 @@ import {
 import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { createLogger } from '../../../src/observability/logger.js';
-import { createConnectionProbe } from '../../../src/wiring.js';
+import { createConnectionProbe, createConnectionTokenProbe } from '../../../src/wiring.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_AUTH = { ...AUTH, 'content-type': 'application/json' };
@@ -547,6 +547,64 @@ describe('connection references in workflows (REQ-460 part two)', () => {
     }
   });
 
+  const withParams = (id: string) => {
+    const d = def(id, 'https://api.example.com/search', {});
+    return {
+      ...d,
+      nodes: d.nodes.map((n) => ({
+        ...n,
+        params: {
+          ...n.params,
+          query: { q: '{{trigger.body.q}}' },
+          response: { id: '/data/id' },
+          timeout_ms: 1_000,
+          max_response_bytes: 2_048,
+        },
+      })),
+    };
+  };
+
+  it('REQ-465: with RELAY_CONNECTIONS on, publish accepts query, response and the caps, and checks them', async () => {
+    const h = await startApi({ env: ENV });
+    try {
+      expect((await send(h, '/workflows', withParams('wf_params_ok'))).statusCode).toBe(201);
+      const ok = await send(h, '/workflows/wf_params_ok/publish');
+      expect(ok.statusCode, ok.body).toBe(200);
+      const bad = withParams('wf_params_bad');
+      const node = bad.nodes[0];
+      if (node === undefined) throw new Error('no node');
+      bad.nodes = [{ ...node, params: { ...node.params, timeout_ms: 5 } }];
+      expect((await send(h, '/workflows', bad)).statusCode).toBe(201);
+      const refused = await send(h, '/workflows/wf_params_bad/publish');
+      expect(refused.statusCode).toBe(422);
+      expect(errorOf(refused.body)).toMatchObject({
+        details: [{ code: 'invalid_param_type', path: 'nodes.0.params.timeout_ms' }],
+      });
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('REQ-465: with RELAY_CONNECTIONS off, the new params are unknown, as in v1', async () => {
+    const h = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_SECRETS: 'true',
+        RELAY_SECRETS_KEK: KEK.toString('base64'),
+      },
+    });
+    try {
+      expect((await send(h, '/workflows', withParams('wf_params_off'))).statusCode).toBe(201);
+      const refused = await send(h, '/workflows/wf_params_off/publish');
+      expect(refused.statusCode).toBe(422);
+      expect(errorOf(refused.body).details).toEqual(
+        expect.arrayContaining([expect.objectContaining({ code: 'unknown_param' })]),
+      );
+    } finally {
+      await h.close();
+    }
+  });
+
   it('REQ-460: with RELAY_CONNECTIONS off, a $connection object is v1 data: it publishes and pins nothing', async () => {
     const h = await startApi({
       env: {
@@ -897,6 +955,76 @@ describe('connection checks and usage (REQ-460 part three)', () => {
     }
   });
 
+  it('REQ-466: an oauth2 check gets a fresh token, sends it as a bearer, and records a refused token call without a GET', async () => {
+    const tokenProbe = createConnectionTokenProbe(
+      createSsrfGuardedAgent({ allow: [], blocked: () => false }),
+    );
+    const h = await startApi({
+      env: ENV,
+      connectionProbe: reachable,
+      connectionTokenProbe: tokenProbe,
+    });
+    let tokenStatus = 200;
+    try {
+      const created = await put(h, 'OAUTH', {
+        type: 'oauth2_client_credentials',
+        config: { token_url: `${base}/oauth/token`, client_id: 'relay', scope: 'me.read' },
+        secrets: { client_secret: 'cs_never-print-this' },
+        allowed_origins: [base],
+      });
+      expect(created.statusCode, created.body).toBe(201);
+      expect((await get(h, 'OAUTH')).body?.versions[0]?.config).toEqual({
+        token_url: `${base}/oauth/token`,
+        client_id: 'relay',
+        scope: 'me.read',
+        client_auth: 'basic',
+      });
+      seen.length = 0;
+      answer = (res) => {
+        res.setHeader('content-type', 'application/json');
+        if (seen.at(-1)?.url === '/oauth/token') {
+          res.statusCode = tokenStatus;
+          res.end(
+            tokenStatus === 200
+              ? '{"access_token":"at_check","token_type":"bearer","expires_in":60}'
+              : '{"error":"invalid_client","error_description":"cs_never-print-this"}',
+          );
+        } else {
+          res.end('{}');
+        }
+      };
+      const good = await check(h, 'OAUTH', `${base}/v1/me`);
+      expect(ConnectionCheck.parse(JSON.parse(good.body))).toMatchObject({
+        status: 'ok',
+        http_status: 200,
+        error: null,
+      });
+      expect(seen.map((x) => [x.url, x.headers.authorization])).toEqual([
+        ['/oauth/token', `Basic ${Buffer.from('relay:cs_never-print-this').toString('base64')}`],
+        ['/v1/me', 'Bearer at_check'],
+      ]);
+
+      seen.length = 0;
+      tokenStatus = 401;
+      const bad = await check(h, 'OAUTH', `${base}/v1/me`);
+      expect(ConnectionCheck.parse(JSON.parse(bad.body))).toMatchObject({
+        status: 'failing',
+        http_status: null,
+        error: 'token: HTTP 401',
+      });
+      expect(seen.map((x) => x.url)).toEqual(['/oauth/token']);
+      expect((await get(h, 'OAUTH')).body).toMatchObject({ last_error: 'token: HTTP 401' });
+      const audit = await h.tdb.pool.query<{ t: string }>(
+        `SELECT string_agg(summary::text, ' ') AS t FROM audit_events WHERE target_id = 'OAUTH'`,
+      );
+      expect(audit.rows[0]?.t).not.toContain('cs_never-print-this');
+      expect(audit.rows[0]?.t).not.toContain('at_check');
+    } finally {
+      answer = (res) => res.end('{}');
+      await h.close();
+    }
+  });
+
   it('REQ-460: usage lists at most 200 workflows and says when there are more', async () => {
     const h = await startApi({ env: ENV });
     try {
@@ -1049,6 +1177,114 @@ describe('connection checks and usage (REQ-460 part three)', () => {
       expect(missing.statusCode).toBe(404);
     } finally {
       await h.close();
+    }
+  });
+});
+
+describe('connection idempotency declarations (REQ-480)', () => {
+  it('REQ-480: a put records the declaration, an omitted one keeps the current value, and a new connection starts unknown', async () => {
+    const h = await startApi({ env: ENV });
+    try {
+      const first = Connection.parse(JSON.parse((await put(h, 'PAY', bearer())).body));
+      expect(first.idempotency).toBe('unknown');
+      expect(first.versions[0]?.idempotency).toBe('unknown');
+
+      const before = await lastAuditId(h);
+      const declared = await put(h, 'PAY', bearer({ idempotency: 'honoured' }));
+      expect(declared.statusCode, declared.body).toBe(201);
+      expect(Connection.parse(JSON.parse(declared.body)).idempotency).toBe('honoured');
+      expect((await auditAfter(h, before))[0]?.summary).toMatchObject({
+        version: 2,
+        idempotency: 'honoured',
+      });
+
+      const kept = Connection.parse(
+        JSON.parse((await put(h, 'PAY', bearer({ allowed_origins: ['https://b.example'] }))).body),
+      );
+      expect(kept.current_version).toBe(3);
+      expect(kept.idempotency).toBe('honoured');
+      expect(kept.versions.map((v) => [v.version, v.idempotency])).toEqual([
+        [3, 'honoured'],
+        [2, 'honoured'],
+        [1, 'unknown'],
+      ]);
+
+      const lowered = await put(h, 'PAY', bearer({ idempotency: 'not_honoured' }));
+      expect(Connection.parse(JSON.parse(lowered.body)).idempotency).toBe('not_honoured');
+
+      const bad = await put(h, 'PAY', bearer({ idempotency: 'yes' }));
+      expect(bad.statusCode).toBe(400);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('REQ-480: the database refuses a declaration outside honoured, not_honoured and unknown', async () => {
+    const h = await startApi({ env: ENV });
+    try {
+      expect((await put(h, 'CHK', bearer())).statusCode).toBe(201);
+      await expect(
+        h.tdb.pool.query(`UPDATE connection_versions SET idempotency = 'yes' WHERE name = 'CHK'`),
+      ).rejects.toThrow(/connection_versions_idempotency_check/);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('REQ-480: GET /catalog/connections lists names and declarations only, to a key that may read workflows but not manage connections', async () => {
+    const h = await startApi({ env: ENV });
+    try {
+      expect((await put(h, 'SLACK', bearer({ idempotency: 'not_honoured' }))).statusCode).toBe(201);
+      expect((await put(h, 'BILLING', bearer({ idempotency: 'honoured' }))).statusCode).toBe(201);
+      expect((await put(h, 'CRM', bearer())).statusCode).toBe(201);
+      const minted = mintApiKey('test');
+      await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({
+        id: 'key_con00480',
+        name: 'reader',
+        prefix: minted.prefix,
+        secretSha256: minted.secretSha256,
+        scopes: ['workflows:read'],
+        createdByUserId: null,
+        expiresAt: null,
+      });
+      const headers = { authorization: `Bearer ${minted.key}` };
+      const res = await h.app.inject({ method: 'GET', url: '/catalog/connections', headers });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(JSON.parse(res.body)).toEqual({
+        connections: [
+          { name: 'BILLING', idempotency: 'honoured' },
+          { name: 'CRM', idempotency: 'unknown' },
+          { name: 'SLACK', idempotency: 'not_honoured' },
+        ],
+      });
+      expect(res.body).not.toContain('api.example.com');
+      const admin = await h.app.inject({ method: 'GET', url: '/connections', headers });
+      expect(admin.statusCode).toBe(403);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('REQ-480: GET /catalog/connections is not there with RELAY_CONNECTIONS off or under the graded profile', async () => {
+    for (const env of [
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_SECRETS: 'true',
+        RELAY_SECRETS_KEK: KEK.toString('base64'),
+      },
+      {},
+    ]) {
+      const h = await startApi({ env });
+      try {
+        const res = await h.app.inject({
+          method: 'GET',
+          url: '/catalog/connections',
+          headers: AUTH,
+        });
+        expect(res.statusCode).toBe(404);
+      } finally {
+        await h.close();
+      }
     }
   });
 });

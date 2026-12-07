@@ -1,6 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type JSX } from 'react';
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- Use the shared numeric setting registry in the console.
 import {
   RUNTIME_SETTINGS,
   type BootSetting,
@@ -8,13 +6,11 @@ import {
   type SettingWrite,
   type WorkspaceSetting,
 } from '@relay/contract/settings';
-import { useApi } from '../api/api-context.js';
-import { ApiError } from '../api/api-fetch.js';
-import { listRuntimeSettings, updateRuntimeSetting } from '../api/runtime-settings.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
-import { queryKeys } from '../hooks/query-keys.js';
+import { useRuntimeSettings } from '../hooks/use-runtime-settings.js';
+import { SettingHistoryPanel } from './setting-history-panel.js';
 
 const LABELS: Record<RuntimeSettingKey, string> = {
   hook_ip: 'Hooks per client address',
@@ -38,6 +34,38 @@ const BOOT_NAMES: Record<BootSetting['key'], string> = {
 };
 
 const PANEL = 'rounded-control border border-border bg-surface p-3';
+
+function HistoryToggle({
+  setting,
+  all,
+  section,
+  busy,
+}: {
+  setting: WorkspaceSetting;
+  all: readonly WorkspaceSetting[];
+  section: 'limits' | 'security';
+  busy: boolean;
+}): JSX.Element {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-3">
+      <Button
+        variant="secondary"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => {
+          setOpen((was) => !was);
+        }}
+      >
+        {open ? 'Hide history' : 'Show history'}
+      </Button>
+      <div id={id}>
+        {open && <SettingHistoryPanel setting={setting} all={all} section={section} busy={busy} />}
+      </div>
+    </div>
+  );
+}
 
 function SettingEditor({
   setting,
@@ -114,32 +142,7 @@ function SettingEditor({
 }
 
 export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security' }): JSX.Element {
-  const { client } = useApi();
-  const cache = useQueryClient();
-  const queryKey = queryKeys.runtimeSettings();
-  const settings = useQuery({
-    queryKey,
-    queryFn: ({ signal }) => listRuntimeSettings(client, signal),
-    staleTime: Infinity,
-    refetchOnMount: 'always',
-  });
-  const save = useMutation({
-    mutationFn: async ({ key, write }: { key: RuntimeSettingKey; write: SettingWrite }) => {
-      try {
-        return await updateRuntimeSetting(client, key, write);
-      } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 409) throw error;
-        await settings.refetch();
-        return 'conflict' as const;
-      }
-    },
-    onSuccess: async (updated) => {
-      if (updated === 'conflict') return;
-      await cache.cancelQueries({ queryKey });
-      void cache.invalidateQueries({ queryKey: queryKeys.audit() });
-      await cache.invalidateQueries({ queryKey });
-    },
-  });
+  const { settings, save, rollingBack } = useRuntimeSettings();
 
   if (settings.isError) {
     return (
@@ -151,7 +154,11 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
   }
   if (settings.data === undefined) return <Loading />;
 
-  const busy = settings.isFetching || save.isPending;
+  const busy = settings.isFetching || save.isPending || rollingBack;
+  const sectionSettings = settings.data.filter(
+    (setting): setting is WorkspaceSetting =>
+      setting.scope === 'workspace' && RUNTIME_SETTINGS[setting.key].section === section,
+  );
 
   return (
     <div className="grid gap-3">
@@ -163,64 +170,60 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
         </p>
       )}
       {save.isSuccess && save.data !== 'conflict' && <p role="status">Setting saved.</p>}
-      {settings.data
-        .filter(
-          (setting): setting is WorkspaceSetting =>
-            setting.scope === 'workspace' && RUNTIME_SETTINGS[setting.key].section === section,
-        )
-        .map((setting) => {
-          const title = `setting-${setting.key}`;
-          // Name whoever set the value in effect, so an inherited value isn't credited to the workspace.
-          const fromOrg = setting.source === 'org';
-          const changedBy = fromOrg ? setting.org_changed_by : setting.changed_by;
-          const changedAt = fromOrg ? setting.org_changed_at : setting.changed_at;
-          return (
-            <article key={setting.key} aria-labelledby={title} className={PANEL}>
-              <h2 id={title} className="mt-0">
-                {LABELS[setting.key]}
-              </h2>
-              <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
-                <dt>Current value</dt>
-                <dd className="m-0 font-mono">
-                  {setting.key === 'require_totp_for_admins'
-                    ? setting.value === 1
-                      ? 'On'
-                      : 'Off'
-                    : setting.value}
-                </dd>
-                <dt>Source</dt>
-                <dd className="m-0">{SOURCES[setting.source]}</dd>
-                <dt>Changed by</dt>
-                <dd className="m-0 wrap-anywhere">{changedBy ?? '—'}</dd>
-                <dt>Changed at</dt>
-                <dd className="m-0">
-                  {changedAt === null ? '—' : <time dateTime={changedAt}>{changedAt}</time>}
-                </dd>
-              </dl>
-              {setting.source === 'env' ? (
-                <p className="mb-0">
-                  Change <code className="wrap-anywhere">{RUNTIME_SETTINGS[setting.key].env}</code>{' '}
-                  in the API environment.
-                </p>
-              ) : setting.readonly ? (
-                <p className="mb-0">
-                  {setting.source === 'org' && !setting.workspace_override
-                    ? 'Set by the organization. Workspaces cannot override it.'
-                    : 'Read-only'}
-                </p>
-              ) : (
-                <SettingEditor
-                  key={`${String(setting.version)}-${String(setting.value)}`}
-                  setting={setting}
-                  busy={busy}
-                  save={(write) => {
-                    save.mutate({ key: setting.key, write });
-                  }}
-                />
-              )}
-            </article>
-          );
-        })}
+      {sectionSettings.map((setting) => {
+        const title = `setting-${setting.key}`;
+        // Name whoever set the value in effect, so an inherited value isn't credited to the workspace.
+        const fromOrg = setting.source === 'org';
+        const changedBy = fromOrg ? setting.org_changed_by : setting.changed_by;
+        const changedAt = fromOrg ? setting.org_changed_at : setting.changed_at;
+        return (
+          <article key={setting.key} aria-labelledby={title} className={PANEL}>
+            <h2 id={title} className="mt-0">
+              {LABELS[setting.key]}
+            </h2>
+            <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+              <dt>Current value</dt>
+              <dd className="m-0 font-mono">
+                {setting.key === 'require_totp_for_admins'
+                  ? setting.value === 1
+                    ? 'On'
+                    : 'Off'
+                  : setting.value}
+              </dd>
+              <dt>Source</dt>
+              <dd className="m-0">{SOURCES[setting.source]}</dd>
+              <dt>Changed by</dt>
+              <dd className="m-0 wrap-anywhere">{changedBy ?? '—'}</dd>
+              <dt>Changed at</dt>
+              <dd className="m-0">
+                {changedAt === null ? '—' : <time dateTime={changedAt}>{changedAt}</time>}
+              </dd>
+            </dl>
+            {setting.source === 'env' ? (
+              <p className="mb-0">
+                Change <code className="wrap-anywhere">{RUNTIME_SETTINGS[setting.key].env}</code> in
+                the API environment.
+              </p>
+            ) : setting.readonly ? (
+              <p className="mb-0">
+                {setting.source === 'org' && !setting.workspace_override
+                  ? 'Set by the organization. Workspaces cannot override it.'
+                  : 'Read-only'}
+              </p>
+            ) : (
+              <SettingEditor
+                key={`${String(setting.version)}-${String(setting.value)}`}
+                setting={setting}
+                busy={busy}
+                save={(write) => {
+                  save.mutate({ key: setting.key, write });
+                }}
+              />
+            )}
+            <HistoryToggle setting={setting} all={sectionSettings} section={section} busy={busy} />
+          </article>
+        );
+      })}
       {section === 'limits' && (
         <section aria-labelledby="boot-limits-title" className={PANEL}>
           <h2 id="boot-limits-title" className="mt-0">

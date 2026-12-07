@@ -178,3 +178,75 @@ describe('HttpSideEffectClient', () => {
     ).rejects.toMatchObject({ code: 'upstream_invalid_response', class: 'permanent' });
   });
 });
+
+describe('HttpSideEffectClient per-call caps (REQ-465)', () => {
+  it('REQ-465: a step’s response cap lowers the client’s and can’t raise it', async () => {
+    const { pool, http } = client({ maxResponseBytes: 1024 });
+    pool
+      .intercept({ path: '/big', method: 'GET' })
+      .reply(200, { pad: 'x'.repeat(200) }, json)
+      .times(2);
+    await expect(
+      http.send(
+        { method: 'GET', url: 'http://world.test/big', headers: {}, maxResponseBytes: 100 },
+        signal,
+      ),
+    ).rejects.toMatchObject({
+      code: 'response_too_large',
+      message: 'upstream response is over 100 bytes',
+    });
+    // Asking for more than the worker allows gets the worker's cap, which this reply fits.
+    await expect(
+      http.send(
+        { method: 'GET', url: 'http://world.test/big', headers: {}, maxResponseBytes: 1_000_000 },
+        signal,
+      ),
+    ).resolves.toMatchObject({ status: 200 });
+  });
+
+  it('REQ-465: a step’s timeout shortens the client’s', async () => {
+    const { pool, http } = client({ timeoutMs: 5_000 });
+    pool.intercept({ path: '/slow', method: 'GET' }).reply(200, {}, json).delay(1_000);
+    const started = Date.now();
+    await expect(
+      http.send(
+        { method: 'GET', url: 'http://world.test/slow', headers: {}, timeoutMs: 100 },
+        signal,
+      ),
+    ).rejects.toMatchObject({ code: 'upstream_timeout' });
+    expect(Date.now() - started).toBeLessThan(900);
+  });
+
+  it('REQ-463: a binary GET answers a 2xx body as its exact bytes, whatever its content type', async () => {
+    const { pool, http } = client();
+    const bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0xfe, 0x7b]);
+    let accept: unknown;
+    pool.intercept({ path: '/files/a.pdf', method: 'GET' }).reply((opts) => {
+      accept = new Headers(Object.entries(opts.headers ?? {})).get('accept');
+      return { statusCode: 200, data: bytes, responseOptions: json };
+    });
+    const res = await http.send(
+      { method: 'GET', url: 'http://world.test/files/a.pdf', headers: {}, binary: true },
+      signal,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body).toBeInstanceOf(Uint8Array);
+    expect(res.body instanceof Uint8Array && Buffer.from(res.body).equals(bytes)).toBe(true);
+    expect(accept).toBe('*/*');
+  });
+
+  it('REQ-463: a binary GET keeps a non-2xx body as text and its class, and stops at the cap', async () => {
+    const { pool, http } = client({ maxResponseBytes: 8 });
+    pool.intercept({ path: '/gone', method: 'GET' }).reply(404, 'no such file');
+    await expect(
+      http.send(
+        { method: 'GET', url: 'http://world.test/gone', headers: {}, binary: true },
+        signal,
+      ),
+    ).rejects.toMatchObject({ code: 'upstream_http', class: 'permanent', status: 404 });
+    pool.intercept({ path: '/big', method: 'GET' }).reply(200, Buffer.alloc(9));
+    await expect(
+      http.send({ method: 'GET', url: 'http://world.test/big', headers: {}, binary: true }, signal),
+    ).rejects.toMatchObject({ code: 'response_too_large', class: 'permanent' });
+  });
+});

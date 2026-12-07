@@ -1,6 +1,5 @@
 import type { CreateWebhookRequest, Webhook, WebhookKind } from '@relay/contract';
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The webhook event enum uses Zod Mini under the console CSP.
-import { WebhookEventType } from '@relay/contract/webhook-events';
+import { isMailtoUrl, WebhookEventType } from '@relay/contract/webhook-events';
 import { useId, useState, type JSX, type Ref, type SubmitEvent } from 'react';
 import { Button } from '../components/button.js';
 import { SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
@@ -9,10 +8,16 @@ const KIND_OPTIONS = [
   ['standard', 'Signed webhook (JSON)'],
   ['slack', 'Slack message'],
   ['teams', 'Teams message'],
+  ['email', 'Email'],
 ] as const satisfies readonly (readonly [WebhookKind, string])[];
 
 const isKind = (value: unknown): value is WebhookKind =>
   KIND_OPTIONS.some(([kind]) => kind === value);
+
+// One plain address, by the api's own rule (REQ-463).
+const isEmailAddress = (value: string): boolean => isMailtoUrl(`mailto:${value}`);
+
+const isChat = (kind: WebhookKind): boolean => kind === 'slack' || kind === 'teams';
 
 function isEndpointUrl(value: string): boolean {
   try {
@@ -37,6 +42,9 @@ export function WebhookForm({
   onCancel?: () => void;
 }): JSX.Element {
   const [invalid, setInvalid] = useState('');
+  // The kind can't change on an edit; on a create it decides what the destination field asks for.
+  const [chosenKind, setChosenKind] = useState<WebhookKind>(webhook?.kind ?? 'standard');
+  const email = chosenKind === 'email';
   const hintId = useId();
   function submit(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -45,19 +53,22 @@ export function WebhookForm({
     const url = fields.get('url');
     const description = fields.get('description');
     const workflow = fields.get('workflow');
-    const chosen = fields.get('kind');
-    const kind = webhook?.kind ?? (isKind(chosen) ? chosen : 'standard');
+    const kind = webhook?.kind ?? chosenKind;
     const event_types = fields
       .getAll('events')
       .filter((value): value is WebhookEventType => WebhookEventType.safeParse(value).success);
     if (typeof url !== 'string' || typeof description !== 'string' || typeof workflow !== 'string')
       return;
-    if (!isEndpointUrl(url)) {
+    if (kind === 'email' && !isEmailAddress(url.trim())) {
+      setInvalid('Enter one email address, with no name or second address.');
+      return;
+    }
+    if (kind !== 'email' && !isEndpointUrl(url)) {
       setInvalid('Enter an HTTP or HTTPS URL without a username or password.');
       return;
     }
     // An edit that keeps the masked URL sends no URL, so only a typed one is checked.
-    if (kind !== 'standard' && url !== webhook?.url && URL.parse(url)?.protocol !== 'https:') {
+    if (isChat(kind) && url !== webhook?.url && URL.parse(url)?.protocol !== 'https:') {
       setInvalid('A Slack or Teams URL must use HTTPS.');
       return;
     }
@@ -67,7 +78,7 @@ export function WebhookForm({
     }
     setInvalid('');
     onSave({
-      url,
+      url: kind === 'email' ? `mailto:${url.trim()}` : url,
       description: description.trim(),
       event_types,
       workflow_id: workflow.trim() || null,
@@ -84,7 +95,16 @@ export function WebhookForm({
       {webhook === undefined && (
         <label className={SETTINGS_LABEL}>
           Send as
-          <select className={SETTINGS_INPUT} name="kind" defaultValue="standard">
+          <select
+            className={SETTINGS_INPUT}
+            name="kind"
+            value={chosenKind}
+            onChange={(e) => {
+              const next = e.currentTarget.value;
+              if (isKind(next)) setChosenKind(next);
+              setInvalid('');
+            }}
+          >
             {KIND_OPTIONS.map(([kind, label]) => (
               <option key={kind} value={kind}>
                 {label}
@@ -94,20 +114,21 @@ export function WebhookForm({
         </label>
       )}
       <label className={SETTINGS_LABEL}>
-        Endpoint URL
+        {email ? 'Email address' : 'Endpoint URL'}
         <input
+          key={email ? 'email' : 'url'}
           className={SETTINGS_INPUT}
           name="url"
-          type="url"
-          maxLength={2048}
+          // Checked on submit with the api's rule, so the message names what is wrong.
+          type={email ? 'text' : 'url'}
+          inputMode={email ? 'email' : undefined}
+          maxLength={email ? 254 : 2048}
           required
-          defaultValue={webhook?.url}
-          aria-describedby={
-            webhook !== undefined && webhook.kind !== 'standard' ? hintId : undefined
-          }
+          defaultValue={email ? webhook?.url.replace(/^mailto:/, '') : webhook?.url}
+          aria-describedby={webhook !== undefined && isChat(webhook.kind) ? hintId : undefined}
         />
       </label>
-      {webhook !== undefined && webhook.kind !== 'standard' && (
+      {webhook !== undefined && isChat(webhook.kind) && (
         <p id={hintId} className="m-0 text-sm">
           The saved URL stays hidden because it works as a password for the channel. Leave it as
           shown to keep it, or paste a new one.

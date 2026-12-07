@@ -1,5 +1,11 @@
 import { EXTENSION_CATALOG_FILE } from '@relay/engine';
-import type { CatalogFiles } from '../controllers/catalog-controller.js';
+
+/** The catalog files the api loaded at startup, as read; main.ts passes them (REQ-222). */
+export interface CatalogFiles {
+  readonly pack: Readonly<Record<string, unknown>>;
+  /** Null unless RELAY_EXT_CATALOG is on, as the validator sees it (REQ-207). */
+  readonly extension: Readonly<Record<string, unknown>> | null;
+}
 
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);

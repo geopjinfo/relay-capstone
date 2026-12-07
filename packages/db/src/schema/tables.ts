@@ -133,7 +133,7 @@ export interface ApprovalsTable {
   comment: Defaulted<string | null>;
 }
 
-export type DecidedViaColumn = 'demo_token' | 'api_key' | 'session';
+export type DecidedViaColumn = 'demo_token' | 'api_key' | 'session' | 'slack';
 
 export type WaitpointStatusColumn = 'pending' | 'received' | 'timed_out' | 'closed';
 
@@ -317,7 +317,13 @@ export interface SecretsTable {
   revoked_at: Timestamp | null;
 }
 
-export type ConnectionTypeColumn = 'bearer' | 'api_key' | 'basic' | 'hmac';
+export type ConnectionTypeColumn =
+  | 'bearer'
+  | 'api_key'
+  | 'basic'
+  | 'hmac'
+  | 'oauth2_client_credentials'
+  | 'oauth2_authorization_code';
 export type ConnectionStatusColumn = 'unchecked' | 'ok' | 'failing' | 'disabled';
 
 /** A connection's current state (REQ-460); its versions hold settings and credentials. */
@@ -333,7 +339,10 @@ export interface ConnectionsTable {
   updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
+export type ConnectionIdempotencyColumn = 'honoured' | 'not_honoured' | 'unknown';
+
 /** One version of a connection; `ciphertext` is set only where `secrets_from = version`. */
+
 export interface ConnectionVersionsTable {
   workspace_id: string;
   name: string;
@@ -343,9 +352,122 @@ export interface ConnectionVersionsTable {
   allowed_origins: ColumnType<string[], string[], never>;
   secrets_from: number;
   ciphertext: ColumnType<Buffer | null, Buffer | null, never>;
+  /** What the target does with a repeated Idempotency-Key, as declared (REQ-480). */
+  idempotency: ColumnType<
+    ConnectionIdempotencyColumn,
+    ConnectionIdempotencyColumn | undefined,
+    never
+  >;
   sealed: ColumnType<boolean, never, never>;
   borrows_sealed: ColumnType<boolean, never, never>;
   created_at: CreatedAt;
+}
+
+/** One cached OAuth2 access token per connection version, with its refresh lease (REQ-466). */
+export interface ConnectionTokensTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  ciphertext: Buffer | null;
+  expires_at: Timestamp | null;
+  refresh_at: Timestamp | null;
+  lease_owner: string | null;
+  lease_expires_at: Timestamp | null;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** One person's OAuth2 consent for a connection (REQ-466 part two, D-1345). */
+export interface ConnectionGrantsTable {
+  workspace_id: string;
+  name: string;
+  client_id: string;
+  token_url: string;
+  granted_version: number;
+  granted_by: string | null;
+  granted_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  status: 'granted' | 'revoked';
+  revoked_reason: 'disconnected' | 'invalid_grant' | 'expired' | null;
+  revoked_at: Timestamp | null;
+  access_ciphertext: Buffer | null;
+  refresh_ciphertext: Buffer | null;
+  expires_at: Timestamp | null;
+  refresh_at: Timestamp | null;
+  lease_owner: string | null;
+  lease_expires_at: Timestamp | null;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** A versioned model price (REQ-281): rows are never changed, a new price is a new row. */
+export interface AiPricesTable {
+  id: ColumnType<string, never, never>;
+  model: string;
+  effective_from: ColumnType<Date, Date | string, never>;
+  input_per_million_micros: ColumnType<string, number | bigint | string, never>;
+  output_per_million_micros: ColumnType<string, number | bigint | string, never>;
+  source: string;
+}
+
+/** One model call an AI step made, with what it cost (REQ-281). Append-only. */
+export interface AiCostLedgerTable {
+  workspace_id: string;
+  workflow_id: string;
+  run_id: string;
+  step_seq: number;
+  attempt: number;
+  call_no: number;
+  node_id: string;
+  model_requested: string;
+  model_returned: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  cost_micros: ColumnType<string | null, number | bigint | string | null, never>;
+  cost_source: 'provider' | 'price_table' | 'unpriced';
+  price_id: ColumnType<string | null, number | bigint | string | null, never>;
+  created_at: ColumnType<Date, never, never>;
+}
+
+/** A workspace's AI budget in micro-dollars (REQ-417): per month, or a cap per run. */
+export interface AiBudgetsTable {
+  workspace_id: string;
+  scope: 'workspace' | 'workflow' | 'run';
+  workflow_id: ColumnType<string, string | undefined, never>;
+  limit_micros: ColumnType<string, string | bigint, string | bigint>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  updated_by: string | null;
+}
+
+/** What an ai step attempt may still spend, held against its budgets until it commits (REQ-417). */
+export interface AiBudgetHoldsTable {
+  run_id: string;
+  step_seq: number;
+  attempt: number;
+  workspace_id: string;
+  workflow_id: string;
+  hold_micros: ColumnType<string, string | bigint, string | bigint>;
+  expires_at: ColumnType<Date, Date | string, Date | string>;
+  created_at: ColumnType<Date, never, never>;
+}
+
+/** The Relay user a Slack user acts as in a workspace (REQ-461). */
+export interface SlackUserLinksTable {
+  workspace_id: string;
+  slack_team_id: string;
+  slack_user_id: string;
+  user_id: string;
+  linked_at: Defaulted<Date>;
+}
+
+/** A one-time code offered to an unlinked Slack user; only its SHA-256 is kept (REQ-461). */
+export interface SlackLinkCodesTable {
+  code_hash: Buffer;
+  workspace_id: string;
+  slack_team_id: string;
+  slack_user_id: string;
+  slack_user_name: string;
+  slack_team_domain: string;
+  expires_at: Timestamp;
+  used_at: Defaulted<Date | null>;
+  created_at: Defaulted<Date>;
 }
 
 /** A manual trigger's Idempotency-Key and the run it started (REQ-229). */
@@ -522,6 +644,8 @@ export interface WebhookDeliveriesTable {
   payload: ColumnType<unknown, string, string>;
   state: Defaulted<string>;
   attempts: Defaulted<number>;
+  /** Times redelivered by hand (REQ-463); part of an email channel's idempotency key. */
+  redeliveries: Defaulted<number>;
   next_attempt_at: Defaulted<Date>;
   lease_owner: ColumnType<string | null, string | null | undefined, string | null>;
   lease_expires_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
@@ -591,6 +715,7 @@ export interface ApprovalPoliciesTable {
   created_by: string;
   created_at: Generated<Date>;
   form_schema: ColumnType<unknown, string | null | undefined, never>;
+  expires_after_seconds: ColumnType<number | null, number | null | undefined, never>;
 }
 
 /** One decider's form answers on a gate whose policy has a form (REQ-287 part two). */
@@ -633,6 +758,58 @@ interface OrgSettingsTable {
   changed_at: Generated<Date>;
 }
 
+/** An integration imported from an OpenAPI spec (REQ-493); points at its current version. */
+export interface IntegrationsTable {
+  workspace_id: string;
+  name: string;
+  current_version: number;
+  created_at: CreatedAt;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** One import of an integration's spec; append-only. */
+export interface IntegrationVersionsTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  openapi: string;
+  title: string;
+  api_version: string;
+  servers: ColumnType<string[], string[], never>;
+  spec_sha256: string;
+  operation_count: number;
+  skipped: ColumnType<unknown, string, never>;
+  warnings: ColumnType<unknown, string, never>;
+  created_at: CreatedAt;
+}
+
+/** One converted components.schemas entry of an integration version. */
+export interface IntegrationDefsTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  def_name: string;
+  schema: ColumnType<unknown, string, never>;
+}
+
+/** One imported operation of an integration version, in the spec's order (`seq`). */
+export interface IntegrationOperationsTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  operation_id: string;
+  seq: number;
+  method: string;
+  path: string;
+  title: string;
+  description: string | null;
+  params_schema: ColumnType<unknown, string, never>;
+  output_schema: ColumnType<unknown, string, never>;
+  params_check: ColumnType<unknown, string, never>;
+  output_check: ColumnType<unknown, string, never>;
+  def_names: ColumnType<string[], string[], never>;
+}
+
 export interface Database {
   workspace_settings: WorkspaceSettingsTable;
   approval_policies: ApprovalPoliciesTable;
@@ -660,6 +837,18 @@ export interface Database {
   secrets: SecretsTable;
   connections: ConnectionsTable;
   connection_versions: ConnectionVersionsTable;
+  connection_tokens: ConnectionTokensTable;
+  connection_grants: ConnectionGrantsTable;
+  ai_prices: AiPricesTable;
+  ai_cost_ledger: AiCostLedgerTable;
+  ai_budgets: AiBudgetsTable;
+  ai_budget_holds: AiBudgetHoldsTable;
+  slack_user_links: SlackUserLinksTable;
+  slack_link_codes: SlackLinkCodesTable;
+  integrations: IntegrationsTable;
+  integration_versions: IntegrationVersionsTable;
+  integration_defs: IntegrationDefsTable;
+  integration_operations: IntegrationOperationsTable;
   workflow_grants: WorkflowGrantsTable;
   project_grants: ProjectGrantsTable;
   trigger_idempotency_keys: TriggerIdempotencyKeysTable;

@@ -53,7 +53,7 @@ const iso = (d: Date | null): string | null => (d === null ? null : d.toISOStrin
 
 /** A chat incoming-webhook URL is the credential, so only its origin is ever read back. */
 const shownUrl = (w: WebhookView): string =>
-  w.kind === 'standard' ? w.url : `${URL.parse(w.url)?.origin ?? ''}/…`;
+  w.kind === 'slack' || w.kind === 'teams' ? `${URL.parse(w.url)?.origin ?? ''}/…` : w.url;
 
 function toWire(w: WebhookView): Webhook {
   return {

@@ -18,8 +18,10 @@ import {
   classifyHttpStatus,
   codeExecutor,
   createMatchInputExecutor,
+  sendEmailExecutor,
   type AiProvider,
   type CodeRunner,
+  type EmailTransport,
   type ExtensionCatalog,
   type AiRequest,
   type Catalog,
@@ -306,6 +308,65 @@ function executorFor(
 }
 
 /**
+ * Records each attachment the worker would fetch as an outbound GET and answers with no bytes,
+ * so the builder sees which URLs would be read and nothing is fetched (REQ-463).
+ */
+function simulatedAttachmentClient(sent: { current: OutboundRequest[] }): SideEffectClient {
+  return {
+    send(request) {
+      sent.current.push(request);
+      return Promise.resolve({ status: 200, body: new Uint8Array(0), replayed: false });
+    },
+  };
+}
+
+/** The sender a simulated email shows; a worker uses its own RELAY_EMAIL_FROM. */
+export const SIMULATED_EMAIL_FROM = 'relay@simulated.invalid';
+
+/** Records each would-send as an outbound request on the step, and sends nothing (REQ-626). */
+function simulatedEmailTransport(
+  sent: { current: OutboundRequest[] },
+  world: { sends: number },
+): EmailTransport {
+  return {
+    name: 'simulated',
+    send(message, options) {
+      sent.current.push({
+        method: 'POST',
+        url: `${SIMULATED_WORLD_URL}/email`,
+        // The credential arrives as its secret mark, so the builder sees which key would go. None
+        // is fine: an SMTP server that takes no login needs none (REQ-627).
+        headers:
+          options.credential === null ? {} : { authorization: `Bearer ${options.credential}` },
+        body: {
+          from: message.from,
+          to: message.to,
+          subject: message.subject,
+          text: message.text,
+          ...(message.html === undefined ? {} : { html: message.html }),
+          ...(message.attachments === undefined
+            ? {}
+            : {
+                attachments: message.attachments.map((a) => ({
+                  filename: a.filename,
+                  bytes: a.content.byteLength,
+                })),
+              }),
+          ...(message.replyTo === undefined ? {} : { reply_to: message.replyTo }),
+        },
+        idempotencyKey: options.idempotencyKey,
+      });
+      world.sends += 1;
+      return Promise.resolve({
+        messageId: `sim_${String(world.sends)}`,
+        status: 200,
+        replayed: false,
+      });
+    },
+  };
+}
+
+/**
  * A secret reference becomes a visible mark, never a value: the simulator holds no workspace key,
  * and the builder sees which header would carry which secret. The worker resolves the same sites.
  */
@@ -403,6 +464,16 @@ export async function simulate(
   // Pure and side-effect free, so the simulator runs routing for real, as the worker does (REQ-623).
   const matchInput =
     code?.extension.nodeTypes.includes('match_input') === true ? createMatchInputExecutor() : null;
+  // An email is a side effect, so the simulator records the would-send and sends nothing (REQ-626).
+  const emailSent: { current: OutboundRequest[] } = { current: [] };
+  const sendEmail =
+    code?.extension.nodeTypes.includes('send_email') === true
+      ? sendEmailExecutor({
+          transport: simulatedEmailTransport(emailSent, world),
+          from: SIMULATED_EMAIL_FROM,
+          attachmentClient: simulatedAttachmentClient(emailSent),
+        })
+      : null;
 
   // Leaves room for the end event, so a budget stop always says why.
   const push = (event: SimulationEvent): boolean => {
@@ -489,6 +560,12 @@ export async function simulate(
           });
         } else if (node.type === 'match_input' && matchInput !== null) {
           result = await matchInput.execute(planned, {
+            attempt,
+            signal: AbortSignal.timeout(budget.maxMs),
+          });
+        } else if (node.type === 'send_email' && sendEmail !== null) {
+          emailSent.current = sent;
+          result = await sendEmail.execute(withSecretMarks(planned), {
             attempt,
             signal: AbortSignal.timeout(budget.maxMs),
           });

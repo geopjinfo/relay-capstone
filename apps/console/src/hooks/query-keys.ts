@@ -63,6 +63,7 @@ export const queryKeys = {
   adminFeaturesAccess: () => ['admin', 'features', 'access'] as const,
   retention: () => ['admin', 'retention'] as const,
   runtimeSettings: () => ['settings', 'runtime'] as const,
+  settingHistory: (key: string) => ['settings', 'runtime', key, 'history'] as const,
   members: () => ['admin', 'members'] as const,
   workspaceSetup: (userId: string) => ['workspace', 'setup', userId] as const,
   apiKeys: () => ['api-keys'] as const,
@@ -76,4 +77,5 @@ export const queryKeys = {
   auditList: (query: string) => ['audit', 'list', query] as const,
   auditVerify: (from: string) => ['audit', 'verify', from] as const,
   aiRequests: (query: string) => ['ai', 'requests', query] as const,
+  aiSpend: (query: string) => ['ai', 'spend', query] as const,
 };

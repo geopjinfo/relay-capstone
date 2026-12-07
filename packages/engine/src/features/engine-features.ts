@@ -1,3 +1,5 @@
+import { usesHttpRequestParams } from '../executors/http-request-params.js';
+import { usesSendEmailRich } from '../executors/send-email-params.js';
 import {
   FAILURE_TRIGGER,
   isExtensionNodeType,
@@ -20,12 +22,22 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * would take a high run's delay or retry early. `failure_routing` guards RELAY_FAILURE_ROUTING
  * and is needed by runs with an `on_failure` field or trigger (REQ-238). `code_step` is needed by a
  * run whose snapshot holds a `code` node and guards RELAY_EXT_CATALOG: only a worker whose
- * extension catalog lists `code` can run one (REQ-497, D-1222). `match_input_step` and
- * `wait_event_step` do the same for the other extension nodes (D-1193), so a worker built before a
+ * extension catalog lists `code` can run one (REQ-497, D-1222). `match_input_step`,
+ * `wait_event_step` and `send_email_step` do the same for the other extension nodes (D-1193), so a worker built before a
  * node type existed never claims a run that holds one.
  * `connection_refs` is needed by a run that pinned connections (REQ-460).
  * `ai_input_guard` is needed by a run whose snapshot declares `guards.ai_input` and guards
  * RELAY_AI_INPUT_GUARD: an older worker would run its ai steps unchecked (REQ-499, D-1195).
+ * `ai_input_guard_approval` is also needed under `require_approval`: a part-one worker would
+ * send a flagged input to the model (D-1197).
+ * `http_request_params` is needed by a run whose snapshot has an `http_request` with `query`,
+ * `response`, `timeout_ms` or `max_response_bytes` (REQ-465): an older worker would drop them.
+ * `send_email_rich` is needed by a run whose snapshot has a `send_email` with `html` or
+ * `attachments` (REQ-463, D-1342), for the same reason.
+ * `oauth2_connections` is needed by a run that pinned an `oauth2_client_credentials` connection
+ * version (REQ-466), and `oauth2_consent` by one that pinned an `oauth2_authorization_code` one
+ * (part two): an older worker fails the step as `connection_unusable`. The insert derives them
+ * from the pinned versions' types, since the pin map alone doesn't carry them.
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -36,8 +48,14 @@ export const ENGINE_FEATURES = [
   'code_step',
   'match_input_step',
   'wait_event_step',
+  'send_email_step',
   'connection_refs',
   'ai_input_guard',
+  'ai_input_guard_approval',
+  'http_request_params',
+  'send_email_rich',
+  'oauth2_connections',
+  'oauth2_consent',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -65,6 +83,7 @@ export const EXTENSION_STEP_FEATURES: Readonly<Record<ExtensionNodeType, EngineF
     code: 'code_step',
     match_input: 'match_input_step',
     wait_event: 'wait_event_step',
+    send_email: 'send_email_step',
   });
 
 /** The step features for these node types, ignoring pack types; a worker declares these. */
@@ -82,7 +101,10 @@ export function requiredFeatures(run: {
   readonly connectionPins?: Readonly<Record<string, number>>;
   readonly priorityCredit?: boolean;
   readonly snapshot?: Pick<WorkflowDefinition, 'on_failure' | 'trigger' | 'guards'> & {
-    readonly nodes?: readonly { readonly type: string }[];
+    readonly nodes?: readonly {
+      readonly type: string;
+      readonly params?: Readonly<Record<string, unknown>> | undefined;
+    }[];
   };
   readonly triggerType?: string;
   readonly recovery?: boolean;
@@ -91,6 +113,7 @@ export function requiredFeatures(run: {
   if (run.recovery === true) needs.push('failed_run_recovery');
   needs.push(...extensionStepFeatures(run.snapshot?.nodes?.map((node) => node.type) ?? []));
   if (run.snapshot?.guards?.ai_input !== undefined) needs.push('ai_input_guard');
+  if (run.snapshot?.guards?.ai_input === 'require_approval') needs.push('ai_input_guard_approval');
   if (
     run.snapshot?.on_failure !== undefined ||
     run.snapshot?.trigger.type === FAILURE_TRIGGER ||
@@ -105,5 +128,7 @@ export function requiredFeatures(run: {
   if (run.connectionPins !== undefined && Object.keys(run.connectionPins).length > 0) {
     needs.push('connection_refs');
   }
+  if (run.snapshot?.nodes?.some(usesHttpRequestParams) === true) needs.push('http_request_params');
+  if (run.snapshot?.nodes?.some(usesSendEmailRich) === true) needs.push('send_email_rich');
   return needs.sort();
 }

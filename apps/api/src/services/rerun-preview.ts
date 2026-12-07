@@ -1,5 +1,5 @@
-import type { RerunPreview } from '@relay/contract';
-import type { StepRecord, UnitOfWork } from '@relay/db';
+import { stepIdempotency, type IdempotencySupport, type RerunPreview } from '@relay/contract';
+import type { ConnectionRepository, StepRecord, UnitOfWork } from '@relay/db';
 import { isNodeType, type Catalog, type NodeDef } from '@relay/engine';
 import { fail, ok, type Result } from './result.js';
 import type { RunRepositories } from './run-service.js';
@@ -14,6 +14,7 @@ export function deriveRerunPreview(
   nodes: readonly Pick<NodeDef, 'id' | 'type' | 'params'>[],
   steps: readonly PreviewStep[],
   catalog: Pick<Catalog, 'node'>,
+  declared: ReadonlyMap<string, IdempotencySupport> = new Map(),
 ): RerunPreview {
   const reached = new Set<string>();
   const alreadyHappened: RerunPreview['already_happened'] = [];
@@ -36,6 +37,21 @@ export function deriveRerunPreview(
       type === 'http_request' ? params?.['method'] !== 'GET' : catalog.node(type).sideEffect;
     if (sideEffect) couldHappen.push({ node_id: id });
   }
+  // REQ-482: the badge says how a target treats a repeat within one run; the lists say what a
+  // re-run, under new keys, may send again.
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const effects: RerunPreview['effects'] = [];
+  const seen = new Set<string>();
+  for (const { node_id } of [...alreadyHappened, ...mayHaveHappened, ...couldHappen]) {
+    if (seen.has(node_id)) continue;
+    seen.add(node_id);
+    const node = byId.get(node_id);
+    const badge =
+      node === undefined
+        ? null
+        : stepIdempotency({ type: node.type, params: node.params }, declared);
+    effects.push({ node_id, ...(badge ?? { support: 'unknown', source: 'default', by: null }) });
+  }
   return {
     already_happened: alreadyHappened,
     may_have_happened: mayHaveHappened,
@@ -43,6 +59,8 @@ export function deriveRerunPreview(
     gates,
     may_repeat_up_to: alreadyHappened.length + mayHaveHappened.length,
     idempotency_key_format: '{run_id}:{step_seq}',
+    effects,
+    acknowledgement_required: effects.length > 0,
   };
 }
 
@@ -54,9 +72,12 @@ export function createRerunPreviewService(
     steps: Pick<RunRepositories['steps'], 'listSummariesForRun'>;
   }>,
   catalog: Catalog,
+  /** Connections' declared support (REQ-480); left out where connections are off. */
+  declarations?: () => Promise<ReadonlyMap<string, IdempotencySupport>>,
 ): (runId: string) => Promise<Result<RerunPreview>> {
-  return (runId) =>
-    uow.transaction(async ({ runs, steps }) => {
+  return async (runId) => {
+    const declared = declarations === undefined ? new Map() : await declarations();
+    return uow.transaction(async ({ runs, steps }) => {
       // Hold the source row against retention and erasure until the trace has been read.
       const run = await runs.load(runId, { keyShare: true });
       if (run === null) return fail('not_found', `Run ${runId} not found`);
@@ -67,6 +88,20 @@ export function createRerunPreviewService(
         );
       }
       const trace = await steps.listSummariesForRun(runId);
-      return ok(deriveRerunPreview(run.snapshot.nodes, trace, catalog));
+      return ok(deriveRerunPreview(run.snapshot.nodes, trace, catalog, declared));
     });
+  };
+}
+
+/** Each connection's current declaration, read in its own short transaction (REQ-480). */
+export function connectionDeclarations(
+  uow: UnitOfWork<{ connections: Pick<ConnectionRepository, 'list'> }>,
+): () => Promise<ReadonlyMap<string, IdempotencySupport>> {
+  return async () => {
+    const res = await uow.transaction(async ({ connections }) =>
+      ok(new Map((await connections.list()).map((c) => [c.name, c.idempotency]))),
+    );
+    if (!res.ok) throw new Error('reading connection declarations failed');
+    return res.value;
+  };
 }

@@ -6,6 +6,7 @@ import { plainText } from '../narrator/narrate.js';
 import { CategoryContext, CategoryMark } from './categories.js';
 import { branchKey, type Branch } from './collapse.js';
 import { BACK_IN, BACK_OUT, countLabel, type StepNode } from './graph-model.js';
+import { IdempotencyBadge, IdempotencyContext } from './idempotency-badge.js';
 import { CARD } from './layout.js';
 
 /** How a card links to a step on a run. Null on a workflow's graph, where there's no step. */
@@ -61,6 +62,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   const stepHref = useContext(StepHrefContext);
   const fold = useContext(FoldContext);
   const categoryOf = useContext(CategoryContext);
+  const badges = useContext(IdempotencyContext);
   const visit = data.visit;
   const flow = useReactFlow();
   // Read on focus only, so panning and zooming don't re-render every card.
@@ -128,6 +130,14 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       </div>
     );
   }
+  if (data.kind === 'stop') {
+    return (
+      <div className="graph-pill graph-stop flex h-full w-full items-center justify-center rounded-full border border-dashed text-xs">
+        <Handle type="target" position={Position.Top} isConnectable={false} />
+        Run stops
+      </div>
+    );
+  }
   if (data.kind === 'collapsed') {
     const condition = data.of ?? '';
     const branch = data.branch ?? 'Yes';
@@ -147,6 +157,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
     data.kind === 'step' && categoryOf !== null && data.type !== null
       ? categoryOf(data.type)
       : null;
+  const badge = data.kind === 'step' ? badges?.get(props.id) : undefined;
   const foldable =
     fold === null
       ? []
@@ -201,11 +212,16 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       {data.duplicate === true && (
         <span className="text-xs text-danger-text">Duplicate id: publish refuses this</span>
       )}
-      {data.issues !== undefined && (
-        <span
-          className={`justify-self-start rounded-full border px-1.5 text-xs ${data.issues.fix > 0 ? 'border-danger-solid text-danger-text' : 'border-warning-solid text-warning-text'}`}
-        >
-          {countLabel(data.issues)}
+      {(data.issues !== undefined || badge !== undefined) && (
+        <span className="flex min-w-0 gap-1">
+          {data.issues !== undefined && (
+            <span
+              className={`justify-self-start rounded-full border px-1.5 text-xs ${data.issues.fix > 0 ? 'border-danger-solid text-danger-text' : 'border-warning-solid text-warning-text'}`}
+            >
+              {countLabel(data.issues)}
+            </span>
+          )}
+          {badge !== undefined && <IdempotencyBadge badge={badge} />}
         </span>
       )}
       {visit === null && <span className="text-xs text-fg-subtle">Not reached</span>}

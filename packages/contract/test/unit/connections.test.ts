@@ -57,6 +57,26 @@ describe('connections contract (REQ-460)', () => {
     }
   });
 
+  it('REQ-465: no connection names Content-Type, which the client sets for a JSON body', () => {
+    const origins = ['https://api.example.test'];
+    for (const bad of [
+      {
+        type: 'hmac',
+        config: { header: 'content-type', algorithm: 'sha256', encoding: 'hex' },
+        secrets: { secret: 's' },
+        allowed_origins: origins,
+      },
+      {
+        type: 'api_key',
+        config: { header: 'Content-Type' },
+        secrets: { key: 'k' },
+        allowed_origins: origins,
+      },
+    ]) {
+      expect(PutConnectionRequest.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
   it('REQ-460: a header credential is printable Latin-1 with no outer space, so what is sent is what was stored', () => {
     const put = (token: string) =>
       PutConnectionRequest.safeParse({
@@ -78,5 +98,100 @@ describe('connections contract (REQ-460)', () => {
       'a\u007fb',
     ])
       expect(put(bad), JSON.stringify(bad)).toBe(false);
+  });
+});
+
+describe('oauth2 client-credentials connections (REQ-466)', () => {
+  const base = {
+    type: 'oauth2_client_credentials',
+    config: { token_url: 'https://auth.example.com/oauth/token', client_id: 'relay' },
+    secrets: { client_secret: 'shh' },
+    allowed_origins: ['https://api.example.com'],
+  };
+  const parse = (config: Record<string, unknown>) =>
+    PutConnectionRequest.safeParse({ ...base, config: { ...base.config, ...config } });
+
+  it('REQ-466: takes a token URL, client id, scope and audience, with Basic client auth by default', () => {
+    const ok = parse({ scope: 'a.read b:write', audience: 'https://api.example.com' });
+    expect(ok.success && ok.data.config).toEqual({
+      token_url: 'https://auth.example.com/oauth/token',
+      client_id: 'relay',
+      scope: 'a.read b:write',
+      audience: 'https://api.example.com',
+      client_auth: 'basic',
+    });
+    expect(parse({ client_auth: 'body' }).success).toBe(true);
+    // RFC 6749 VSCHAR: a space inside a client id is allowed.
+    expect(parse({ client_id: 'relay client' }).success).toBe(true);
+    expect(parse({ client_id: 'x'.repeat(256) }).success).toBe(true);
+    expect(parse({ token_url: 'http://localhost:9300/token' }).success).toBe(true);
+  });
+
+  it('REQ-466: refuses a token URL off https, with user info, query or fragment, and bad ids or scopes', () => {
+    for (const config of [
+      { token_url: 'http://auth.example.com/token' },
+      { token_url: 'https://u:p@auth.example.com/token' },
+      { token_url: 'https://auth.example.com/token?x=1' },
+      { token_url: 'https://auth.example.com/token#f' },
+      { token_url: 'ftp://auth.example.com/token' },
+      { client_id: ' outer' },
+      { client_id: 'outer ' },
+      { client_id: 'tab\there' },
+      { client_id: '' },
+      { client_id: 'x'.repeat(257) },
+      { scope: 'a'.repeat(1001) },
+      { audience: 'a'.repeat(501) },
+      { scope: 'two  spaces' },
+      { scope: 'quote"d' },
+      { client_auth: 'jwt' },
+      { extra: 'x' },
+    ]) {
+      expect(parse(config).success, JSON.stringify(config)).toBe(false);
+    }
+    expect(
+      PutConnectionRequest.safeParse({ ...base, secrets: { client_secret: 'x', token: 'y' } })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe('oauth2 authorization-code connections (REQ-466 part two)', () => {
+  const base = {
+    type: 'oauth2_authorization_code',
+    config: {
+      authorize_url: 'https://auth.example.com/oauth/authorize',
+      token_url: 'https://auth.example.com/oauth/token',
+      client_id: 'relay',
+    },
+    secrets: { client_secret: 'shh' },
+    allowed_origins: ['https://api.example.com'],
+  };
+  const parse = (config: Record<string, unknown>, rest: Record<string, unknown> = {}) =>
+    PutConnectionRequest.safeParse({ ...base, ...rest, config: { ...base.config, ...config } });
+
+  it('REQ-466: takes an authorize URL beside the client-credentials settings', () => {
+    const ok = parse({ scope: 'mail.send offline_access', audience: 'https://api.example.com' });
+    expect(ok.success && ok.data.config).toMatchObject({
+      authorize_url: 'https://auth.example.com/oauth/authorize',
+      token_url: 'https://auth.example.com/oauth/token',
+      client_id: 'relay',
+      scope: 'mail.send offline_access',
+    });
+    expect(parse({ authorize_url: 'http://127.0.0.1:9300/authorize' }).success).toBe(true);
+  });
+
+  it('REQ-466: refuses a missing or unsafe authorize URL, and a secret other than client_secret', () => {
+    const noAuthorize = { token_url: base.config.token_url, client_id: base.config.client_id };
+    expect(PutConnectionRequest.safeParse({ ...base, config: noAuthorize }).success).toBe(false);
+    for (const authorize_url of [
+      'http://auth.example.com/authorize',
+      'https://u:p@auth.example.com/authorize',
+      'https://auth.example.com/authorize?prompt=consent',
+      'https://auth.example.com/authorize#f',
+      'javascript:alert(1)',
+    ]) {
+      expect(parse({ authorize_url }).success, authorize_url).toBe(false);
+    }
+    expect(parse({}, { secrets: { token: 'shh' } }).success).toBe(false);
   });
 });

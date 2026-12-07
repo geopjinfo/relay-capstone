@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ErrorBody, TriggerResponse, Workflow, type WorkspaceRole } from '@relay/contract';
+import {
+  ErrorBody,
+  SessionView,
+  TriggerResponse,
+  Workflow,
+  type WorkspaceRole,
+} from '@relay/contract';
 import {
   createAccessRepository,
   createAuditRepository,
@@ -289,6 +295,20 @@ describe('roles on platform routes (REQ-213)', () => {
     expect(errorOf(gone.body).message).toBe('You are not a member of this workspace');
     // The session itself still stands: the person is signed in, just not a member.
     expect((await call(m, 'GET', '/auth/session')).statusCode).toBe(200);
+  });
+
+  it('REQ-359: the session answer names the member’s current role, and none once removed', async () => {
+    const roleOf = async (m: Member) => {
+      const res = await call(m, 'GET', '/auth/session');
+      expect(res.statusCode).toBe(200);
+      return SessionView.parse(JSON.parse(res.body)).workspace_role;
+    };
+    const m = await member('approver');
+    expect(await roleOf(m)).toBe('approver');
+    expect((await access().setRole(m.email, 'admin')).ok).toBe(true);
+    expect(await roleOf(m)).toBe('admin');
+    expect((await access().remove(m.email)).ok).toBe(true);
+    expect(await roleOf(m)).toBeUndefined();
   });
 
   it('REQ-213: the operator tool refuses an unknown email, a non-member grant and a missing workflow', async () => {

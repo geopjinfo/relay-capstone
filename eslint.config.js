@@ -76,6 +76,43 @@ const MOTION_DIRECT = ban(
   ['motion/mini', 'motion/react-mini'],
   'Animate through src/motion (ADR-0005): its wrappers keep to rule 3 properties and the tokens.',
 );
+// The contract's browser entry points are Zod Mini or plain TypeScript, safe under the console
+// CSP, so the console may import them by value (B3). Anything else in the contract stays types only.
+const CONTRACT_BROWSER_ENTRIES = [
+  'browser-zod',
+  'event-stream',
+  'feature-flags',
+  'idempotency',
+  'relay-profiles',
+  'retention',
+  'settings',
+  'settings-history',
+  'settings-rollback',
+  'setup',
+  'webhook-events',
+];
+const CONTRACT_BROWSER = CONTRACT_BROWSER_ENTRIES.map((entry) => `@relay/contract/${entry}`);
+const CONSOLE_BASE = [
+  ban(
+    ['@relay/*/**', ...CONTRACT_BROWSER.map((entry) => `!${entry}`)],
+    'Import another package through its index, or a contract browser entry point.',
+  ),
+  ...BASE.slice(1),
+];
+// Pages and components fetch through hooks; api/, hooks/, use-*.ts and the app shell and root
+// are the data layer (D-1315). ApiError stays open so a component can tell a 403 from a failure.
+const CONSOLE_API = {
+  group: ['**/api/**'],
+  allowImportNames: ['ApiError'],
+  allowTypeImports: true,
+  message:
+    'Reach the api through a hook (hooks/ or a use-*.ts file), not from a page or component.',
+};
+const CONSOLE_DATA = [
+  'apps/console/src/{api,hooks,app}/**/*.{ts,tsx}',
+  'apps/console/src/main.tsx',
+  'apps/console/src/**/use-*.{ts,tsx}',
+];
 // Any 'popLayout' string in console source, however it reaches `mode`: JSX, props, templates
 // or a variable. No other console string is spelled that way.
 const POP_LAYOUT = [
@@ -129,6 +166,47 @@ const IO = [
 const NODE_BUILTINS = [...builtinModules, 'node:*'];
 const IO_CLIENTS = ['fastify', '@fastify/*', 'pg', 'kysely', 'undici'];
 
+// Dependencies point down only (CODING_STANDARDS §1): no file imports a layer above its own.
+// Types included, so a port lives with the layer that owns it rather than the one that calls it.
+const ABOVE = {
+  controllers: ['**/routes/**'],
+  services: ['**/routes/**', '**/controllers/**', '**/runner/**'],
+  repositories: ['**/routes/**', '**/controllers/**', '**/runner/**', '**/services/**'],
+};
+const LIB_IO = ban(
+  ['@relay/db', 'fastify', '@fastify/*', 'pg', 'kysely', 'undici'],
+  'lib holds pure helpers; a data source or client goes in its own layer.',
+  true,
+);
+// The clients package also holds pure crypto (envelope sealing, webhook signing) that a lib
+// helper may wrap; its transports and clients stay out of lib (D-1314).
+const LIB_CLIENTS = {
+  group: ['@relay/clients'],
+  allowImportNames: ['KeyUnavailableError', 'totpAad', 'sign', 'signingKey'],
+  allowTypeImports: true,
+  message: 'lib may use only the pure crypto exports of @relay/clients.',
+};
+const UP = {
+  controllers: ban(
+    [...ABOVE.controllers, '**/repositories/**', '**/clients/**', '**/datasource/**'],
+    'Controllers call services only; nothing above them.',
+  ),
+  services: ban(ABOVE.services, 'Services never import the layers above them.'),
+  repositories: ban(ABOVE.repositories, 'Repositories never import the layers above them.'),
+  dataSources: ban(
+    [...ABOVE.repositories, '**/repositories/**'],
+    'Data sources never import the layers above them.',
+  ),
+  domain: ban(
+    [...ABOVE.repositories, '**/lib/**'],
+    'The domain imports no layer; ports live in the domain.',
+  ),
+  lib: ban(
+    [...ABOVE.repositories, '**/repositories/**', '**/clients/**', '**/data/**'],
+    'lib holds pure helpers and imports no layer.',
+  ),
+};
+
 // Layers inside the api and worker (and any app built the same way).
 const LAYERS = {
   routes: [
@@ -143,6 +221,7 @@ const LAYERS = {
       true,
     ),
     ban(['@relay/db', '@relay/clients'], 'Controllers call services only.'),
+    UP.controllers,
   ],
   // The worker's controller role (CODING_STANDARDS §1.2): drives services handed in by the
   // composition root, and reaches no data source or client itself (D-191).
@@ -167,8 +246,49 @@ const LAYERS = {
       ['fastify', '@fastify/*', 'pg', 'kysely', 'undici', '@relay/clients'],
       'Services reach I/O through ports and repositories.',
     ),
+    UP.services,
   ],
+  repositories: [
+    ban(['fastify', '@fastify/*'], 'Repositories only reach Postgres.'),
+    UP.repositories,
+  ],
+  // Outbound clients and file readers: data sources, the bottom layer.
+  clients: [UP.dataSources],
+  data: [UP.dataSources],
+  domain: [UP.domain],
+  // Pure helpers used inside one app (CODING_STANDARDS §1.4).
+  lib: [UP.lib, LIB_IO, LIB_CLIENTS],
 };
+
+// Files that broke a row above when it was added, each with the row it may still break and the
+// audit finding that fixes it. The list only shrinks: a test fails once an entry is no longer
+// needed, and another caps its length (REQ-650, D-1310).
+export const LAYER_BASELINE = [
+  {
+    file: 'apps/api/src/lib/gateway-admin-client.ts',
+    layer: 'lib',
+    waive: [LIB_CLIENTS],
+    fix: 'A2',
+  },
+  ...[
+    'apps/prism-lite/src/repositories/cache-repository.ts',
+    'apps/prism-lite/src/repositories/capture-repository.ts',
+    'apps/prism-lite/src/repositories/catalog-repository.ts',
+    'apps/prism-lite/src/repositories/key-repository.ts',
+    'apps/prism-lite/src/repositories/meter-repository.ts',
+    'apps/prism-lite/src/repositories/request-repository.ts',
+  ].map((file) => ({ file, layer: 'repositories', waive: [UP.repositories], fix: 'A5' })),
+  ...[
+    'apps/prism-lite/src/clients/upstream-client.ts',
+    'apps/prism-lite/src/clients/upstream-stream.ts',
+  ].map((file) => ({ file, layer: 'clients', waive: [UP.dataSources], fix: 'A5' })),
+  ...['apps/prism-lite/src/domain/errors.ts'].map((file) => ({
+    file,
+    layer: 'domain',
+    waive: [UP.domain],
+    fix: 'A5',
+  })),
+];
 
 // One row per workspace: the bans that apply to every file in its src.
 const ROWS = {
@@ -217,7 +337,11 @@ const ROWS = {
   },
   'apps/console': {
     bans: [
-      ban(['@relay/contract'], 'The console imports contract types only.', true),
+      {
+        regex: `^@relay/contract(?:/(?!(?:${CONTRACT_BROWSER_ENTRIES.join('|')})$).*)?$`,
+        message: 'The console imports contract types only, apart from its browser entry points.',
+        allowTypeImports: true,
+      },
       ban(
         ['@relay/engine', '@relay/db', '@relay/clients'],
         'The console talks to the api over HTTP.',
@@ -227,6 +351,7 @@ const ROWS = {
       MOTION_HYBRID,
       MOTION_REACT,
       MOTION_DIRECT,
+      CONSOLE_API,
     ],
     layered: false,
   },
@@ -270,7 +395,20 @@ const ROWS = {
     ],
     layered: false,
   },
+  'packages/openapi-import': {
+    bans: [
+      ban(
+        ['@relay/db', '@relay/clients', ...IO_CLIENTS, ...IO],
+        'The importer reads spec text it is handed; fetching goes through the api SSRF guard.',
+      ),
+    ],
+    layered: false,
+  },
 };
+
+function consoleBans(omit) {
+  return [...CONSOLE_BASE, NO_NL, ...ROWS['apps/console'].bans.filter((b) => !omit.includes(b))];
+}
 
 function boundaryBlocks() {
   const imports = (patterns) => ({
@@ -297,7 +435,7 @@ function boundaryBlocks() {
   for (const [dir, row] of Object.entries(ROWS)) {
     blocks.push({
       files: [`${dir}/src/**/*.{ts,tsx}`],
-      rules: imports([...BASE, NO_NL, ...row.bans]),
+      rules: imports([...(dir === 'apps/console' ? CONSOLE_BASE : BASE), NO_NL, ...row.bans]),
     });
     if (!row.layered) continue;
     for (const [layer, bans] of Object.entries(LAYERS)) {
@@ -323,24 +461,21 @@ function boundaryBlocks() {
       },
     ]),
   });
-  // src/motion is where tiers 1 and 2 are wrapped (REQ-356).
-  blocks.push({
-    files: ['apps/console/src/motion/**/*.{ts,tsx}'],
-    rules: imports([
-      ...BASE,
-      NO_NL,
-      ...ROWS['apps/console'].bans.filter((b) => b !== MOTION_DIRECT),
-    ]),
-  });
-  // Tier 3 of the motion library lives in the lazy builder and graph chunk (ADR-0005).
-  blocks.push({
-    files: ['apps/console/src/{builder,graph}/**/*.{ts,tsx}'],
-    rules: imports([
-      ...BASE,
-      NO_NL,
-      ...ROWS['apps/console'].bans.filter((b) => b !== MOTION_REACT),
-    ]),
-  });
+  // src/motion is where tiers 1 and 2 are wrapped (REQ-356), and tier 3 lives in the lazy
+  // builder and graph chunk (ADR-0005). The data layer drops CONSOLE_API on top of that.
+  for (const files of [['apps/console/src/**/*.{ts,tsx}'], CONSOLE_DATA]) {
+    if (files === CONSOLE_DATA) blocks.push({ files, rules: imports(consoleBans([CONSOLE_API])) });
+    for (const [folder, motionBan] of [
+      ['motion', MOTION_DIRECT],
+      ['{builder,graph}', MOTION_REACT],
+    ]) {
+      const scoped = files.map((f) =>
+        f.replace('apps/console/src/', `apps/console/src/${folder}/`),
+      );
+      const omit = files === CONSOLE_DATA ? [motionBan, CONSOLE_API] : [motionBan];
+      blocks.push({ files: scoped, rules: imports(consoleBans(omit)) });
+    }
+  }
   // The composition root sees every layer, and only the api's compile files and main.ts see
   // the compiler (CODING_STANDARDS §4).
   for (const [dir, row] of Object.entries(ROWS)) {
@@ -354,6 +489,24 @@ function boundaryBlocks() {
       rules: imports([...BASE, ...bans]),
     })),
   );
+  for (const entry of LAYER_BASELINE) {
+    const app = Object.keys(ROWS).find((dir) => entry.file.startsWith(`${dir}/`));
+    if (app === undefined) throw new Error(`LAYER_BASELINE: no row for ${entry.file}`);
+    if (app === 'apps/console') {
+      const motion = /\/src\/(builder|graph)\//.test(entry.file) ? [MOTION_REACT] : [];
+      blocks.push({
+        files: [entry.file],
+        rules: imports(consoleBans([...motion, ...entry.waive])),
+      });
+      continue;
+    }
+    const kept = LAYERS[entry.layer].filter((b) => !entry.waive.includes(b));
+    const domain = entry.layer === 'domain' ? [NO_ADAPTERS] : [];
+    blocks.push({
+      files: [entry.file],
+      rules: imports([...BASE, NO_NL, ...ROWS[app].bans, ...kept, ...domain]),
+    });
+  }
   // Each import block also has a version for nested domain files so a later layer block
   // preserves the domain ban when it replaces the previous rule's options.
   return blocks.flatMap((block) => {

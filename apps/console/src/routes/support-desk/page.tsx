@@ -1,36 +1,16 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState, type JSX, type KeyboardEvent } from 'react';
-import { useApi } from '../../api/api-context.js';
-import { triggerWorkflow } from '../../api/endpoints.js';
 import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { JsonView } from '../../components/json-view.js';
 import { Loading } from '../../components/loading.js';
-import {
-  Context,
-  Eval,
-  PREFIX,
-  stillCurrent,
-  TicketList,
-  triages as triageState,
-  WORKFLOW,
-} from './data.js';
 import { TriageResult } from './triage-result.js';
+import { useDeskEval, useTicketContext, useTickets, useTriage } from './use-support-desk.js';
 
 const TAB =
   'cursor-pointer border-b-2 border-transparent bg-transparent px-2 py-1 text-sm text-fg-muted aria-selected:border-accent aria-selected:text-fg';
-const key = (part: string, id?: string | null) => ['support-desk', part, id];
-const TRIGGER = ['support-desk', 'trigger'];
 
 function EvalPanel(): JSX.Element {
-  const { client } = useApi();
-  const query = useQuery({
-    queryKey: key('eval'),
-    queryFn: async ({ signal }) =>
-      Eval.parse((await client.request<unknown>(`${PREFIX}/eval`, { signal })).body),
-    refetchOnMount: 'always',
-    staleTime: Infinity,
-  });
+  const query = useDeskEval();
   if (query.isFetching) return <Loading />;
   if (query.isError)
     return <ErrorBanner error={query.error} onRetry={() => void query.refetch()} />;
@@ -48,19 +28,7 @@ function MaskedTicket(props: {
   starting: boolean;
   error: unknown;
 }): JSX.Element {
-  const { client } = useApi();
-  const ticket = useQuery({
-    queryKey: key('context', props.id),
-    queryFn: async ({ signal }) =>
-      Context.parse(
-        (
-          await client.request<unknown>(
-            `${PREFIX}/tickets/${encodeURIComponent(props.id)}/context`,
-            { signal },
-          )
-        ).body,
-      ),
-  });
+  const ticket = useTicketContext(props.id);
   if (ticket.isPending) return <Loading />;
   if (ticket.isError)
     return <ErrorBanner error={ticket.error} onRetry={() => void ticket.refetch()} />;
@@ -115,49 +83,11 @@ function MaskedTicket(props: {
 }
 
 function Tickets(): JSX.Element {
-  const { client } = useApi();
   const [selected, setSelected] = useState<string | null>(null);
   const [cursors, setCursors] = useState<readonly string[]>([]);
   const cursor = cursors.at(-1);
-  const queryClient = useQueryClient();
-  const triages = useQuery(triageState).data;
-  const starting = useIsMutating({ mutationKey: TRIGGER }) > 0;
-  const tickets = useQuery({
-    queryKey: key('tickets', cursor),
-    queryFn: async ({ signal }) => {
-      const query = cursor === undefined ? '' : `?after=${encodeURIComponent(cursor)}`;
-      return TicketList.parse(
-        (await client.request<unknown>(`${PREFIX}/tickets${query}`, { signal })).body,
-      );
-    },
-  });
-  const record = (ticketId: string, entry: { idempotencyKey: string; runId?: string }) =>
-    queryClient.setQueryData(triageState.queryKey, (previous) =>
-      new Map(previous).set(ticketId, entry),
-    );
-  const triage = useMutation({
-    mutationKey: TRIGGER,
-    // Recorded here, not in onSuccess, so the run lands even if the page unmounted meanwhile.
-    mutationFn: async (ticketId: string) => {
-      const current = stillCurrent(queryClient, TRIGGER);
-      const saved = queryClient.getQueryData(triageState.queryKey)?.get(ticketId);
-      const idempotencyKey = saved?.idempotencyKey ?? crypto.randomUUID();
-      record(ticketId, { idempotencyKey });
-      const { run_id } = await triggerWorkflow(
-        client,
-        WORKFLOW,
-        { ticket_id: ticketId },
-        idempotencyKey,
-      );
-      if (current()) record(ticketId, { idempotencyKey, runId: run_id });
-      return run_id;
-    },
-  });
-  function start(ticketId: string): void {
-    if (queryClient.isMutating({ mutationKey: TRIGGER }) > 0) return;
-    if (triages.get(ticketId)?.runId !== undefined) return;
-    triage.mutate(ticketId);
-  }
+  const { triages, starting, triage, start } = useTriage();
+  const tickets = useTickets(cursor);
   const next = tickets.data?.next_after;
   return (
     <div className="grid gap-4 md:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">

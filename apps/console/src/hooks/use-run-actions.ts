@@ -1,7 +1,12 @@
-import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+} from '@tanstack/react-query';
 import type { RerunRequest, RerunResponse, TriggerResponse } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
-import { rerunRun, triggerWorkflow } from '../api/endpoints.js';
+import { getRerunPreview, rerunRun, triggerWorkflow } from '../api/endpoints.js';
 import { queryKeys } from './query-keys.js';
 
 export interface TriggerVariables {
@@ -46,5 +51,18 @@ export function useRerun(
     onSuccess: () => {
       refreshRuns(queryClient);
     },
+  });
+}
+
+/** What a rerun would send, read only while its dialog is open (REQ-368). */
+export function useRerunPreview(runId: string, open: boolean) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.rerunPreview(runId),
+    queryFn: ({ signal }) => getRerunPreview(client, runId, signal),
+    enabled: open,
+    subscribed: open,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }

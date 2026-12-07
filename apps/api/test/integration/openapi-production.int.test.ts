@@ -26,6 +26,12 @@ const FULL_PRODUCTION = {
   RELAY_LOCAL_LOGIN: 'true',
   RELAY_EXT_CATALOG: 'true',
   RELAY_APPROVAL_POLICIES: 'true',
+  RELAY_SLACK_APPROVALS: 'true',
+  RELAY_SLACK_SIGNING_SECRET: 's'.repeat(32),
+  RELAY_PUBLIC_URL: 'https://relay.example.com',
+  RELAY_OPENAPI_IMPORT: 'true',
+  RELAY_COST_LEDGER: 'true',
+  RELAY_AI_BUDGETS: 'true',
   AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
   AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
 };

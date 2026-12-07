@@ -5,10 +5,15 @@ import {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
   exchange,
+  fetchClientCredentialsToken,
+  oauthErrorOf,
+  refreshAccessToken,
   HttpSideEffectClient,
   OpenAiCompatibleProvider,
   signedHeaders,
   signingKey,
+  ResendTransport,
+  SmtpTransport,
 } from '@relay/clients';
 import { flagOn } from '@relay/contract';
 import {
@@ -16,6 +21,8 @@ import {
   createPool,
   createRepositories,
   createConnectionReader,
+  createConnectionGrantRepository,
+  createConnectionTokenRepository,
   createSecretReader,
   createUnitOfWork,
   createWebhookSendRepository,
@@ -23,13 +30,16 @@ import {
   sealAuditEvents,
   createWorkerPresenceRepository,
   createPostgresJobWake,
+  TOKEN_LEASE_SECONDS,
 } from '@relay/db';
 import { startAuditSealer } from './runner/audit-sealer.js';
 import { startJobWake } from './runner/job-wake.js';
 import { startWebhookLoop, type WebhookLoop } from './runner/webhook-loop.js';
 import {
   createWebhookSender,
+  type WebhookEmail,
   WEBHOOK_BATCH,
+  WEBHOOK_LEASE_SECONDS,
   WEBHOOK_TIMEOUT_MS,
 } from './services/webhook-sender.js';
 import {
@@ -41,13 +51,17 @@ import {
   delayExecutor,
   httpRequestExecutor,
   loadCatalogs,
+  SEND_EMAIL_ATTACHMENT_BYTES_MAX,
+  sendEmailExecutor,
   notifyExecutor,
   orderActionExecutor,
   PRESENCE_INTERVAL_MS,
   extensionStepFeatures,
   recoveryCeilingFeature,
+  UpstreamError,
   waitEventExecutor,
   type AiProvider,
+  type EmailTransport,
   type SideEffectClient,
 } from '@relay/engine';
 import type { WorkerConfig } from './config.js';
@@ -58,6 +72,11 @@ import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
 import { withOrderActionCredential } from './services/order-action-credential.js';
+import {
+  createOAuth2Tokens,
+  type FetchToken,
+  type RefreshToken,
+} from './services/oauth2-tokens.js';
 import {
   createConnectionResolver,
   type ConnectionResolver,
@@ -91,6 +110,68 @@ export function guardedDispatcher(
 }
 
 /**
+ * The client send_email fetches attachments with (REQ-463): the same SSRF guard and timeout as
+ * every workflow-driven call. UPSTREAM_MAX_RESPONSE_BYTES only lowers per call, so it gets the
+ * attachment budget as its own cap (D-1342).
+ */
+export function attachmentHttpClient(
+  config: Pick<WorkerConfig, 'mockWorld'>,
+  guard: ReturnType<typeof guardedDispatcher>,
+): HttpSideEffectClient {
+  return new HttpSideEffectClient({
+    timeoutMs: config.mockWorld.timeoutMs,
+    maxResponseBytes: SEND_EMAIL_ATTACHMENT_BYTES_MAX,
+    ...(guard === null ? {} : { dispatcher: guard }),
+  });
+}
+
+/**
+ * The token call (REQ-466): through the SSRF guard like every workflow call, with HTTP_TIMEOUT_MS
+ * held under the refresh lease, so a slow token endpoint never outlives the lease and lets a
+ * second worker call too. A consent's refresh (part two) goes the same way.
+ */
+export function oauth2Refresher(
+  timeoutMs: number,
+  guard: ReturnType<typeof guardedDispatcher>,
+): RefreshToken {
+  const capped = Math.min(timeoutMs, (TOKEN_LEASE_SECONDS - 5) * 1_000);
+  return async (settings, clientSecret, refreshToken, signal) => {
+    try {
+      const token = await refreshAccessToken(settings, clientSecret, refreshToken, {
+        timeoutMs: capped,
+        signal,
+        dispatcher: guard ?? undefined,
+      });
+      return { kind: 'issued', token };
+    } catch (err) {
+      // RFC 6749 5.2: the refresh token is revoked or expired, so only a new consent helps. Only
+      // a 400 says so; the same word on a 5xx is a provider fault, and revoking would be too much.
+      if (
+        err instanceof UpstreamError &&
+        err.status === 400 &&
+        oauthErrorOf(err) === 'invalid_grant'
+      )
+        return { kind: 'invalid_grant' };
+      throw err;
+    }
+  };
+}
+
+/** The client-credentials token call, on the same guard and capped timeout. */
+export function oauth2TokenFetcher(
+  timeoutMs: number,
+  guard: ReturnType<typeof guardedDispatcher>,
+): FetchToken {
+  const capped = Math.min(timeoutMs, (TOKEN_LEASE_SECONDS - 5) * 1_000);
+  return (settings, clientSecret, signal) =>
+    fetchClientCredentialsToken(settings, clientSecret, {
+      timeoutMs: capped,
+      signal,
+      dispatcher: guard ?? undefined,
+    });
+}
+
+/**
  * What a worker declares (REQ-223b, D-313): a feature only when its code is configured, so a
  * worker with the store off never claims a run that pinned secrets, and the api's start guard
  * sees which workers enforce limits (REQ-234). Every worker's claim honours the priority credit,
@@ -108,23 +189,37 @@ export function declaredFeatures(on: {
 }): string[] {
   return [
     ...(on.secrets ? (['secret_refs'] as const) : []),
-    ...(on.connections === true ? (['connection_refs'] as const) : []),
+    // The connection resolver gets oauth2 tokens from REQ-466 on, and consent grants from part two.
+    ...(on.connections === true
+      ? (['connection_refs', 'oauth2_connections', 'oauth2_consent'] as const)
+      : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
     'priority_credit',
     'failure_routing',
     'ai_input_guard',
+    'ai_input_guard_approval',
+    // Every worker from REQ-465 on reads http_request's query, response and caps.
+    'http_request_params',
     ...(on.recoveryStepCeiling === undefined
       ? []
       : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),
     ...extensionStepFeatures(on.extensionNodeTypes ?? []),
+    // Every worker that runs send_email from REQ-463 on sends its html and attachments.
+    ...(on.extensionNodeTypes?.includes('send_email') === true ? ['send_email_rich'] : []),
   ];
 }
 
 // Shared with the test stacks so they run this wiring; only order_action gets the token (REQ-545).
 export function workerExecutors(
-  config: Pick<WorkerConfig, 'mockWorld' | 'ai'>,
+  config: Pick<WorkerConfig, 'mockWorld' | 'ai' | 'email'>,
   deps: {
     readonly client: SideEffectClient;
+    /**
+     * Fetches send_email attachments: the same guard and timeout as `client`, with the 10 MiB
+     * attachment budget as its cap (REQ-463). Without it a step with attachments fails with
+     * email_unavailable, never with a smaller cap than the budget it reports.
+     */
+    readonly attachmentClient?: SideEffectClient;
     readonly provider: AiProvider;
     /** The extension catalog's node types; empty under graded. */
     readonly extensionNodeTypes?: readonly string[];
@@ -160,6 +255,19 @@ export function workerExecutors(
     ...(deps.extensionNodeTypes?.includes('wait_event') === true
       ? { wait_event: waitEventExecutor }
       : {}),
+    // REQ-626: the transport is operator config; the client keeps its timeout and SSRF guard.
+    ...(deps.extensionNodeTypes?.includes('send_email') === true
+      ? {
+          send_email: sendEmailExecutor({
+            transport: emailTransport(config, client),
+            from: config.email.from,
+            allowedDomains: config.email.allowedDomains,
+            ...(deps.attachmentClient === undefined
+              ? {}
+              : { attachmentClient: deps.attachmentClient }),
+          }),
+        }
+      : {}),
   };
 }
 
@@ -187,22 +295,6 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       ? null
       : createSecretResolver({
           uow: createUnitOfWork(db, (ex) => ({ secretReads: createSecretReader(ex) }), hooks),
-          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
-        });
-  // REQ-460: with connections on (which the config ties to the store), `{"$connection": ...}`
-  // header values open at step time.
-  const connections: ConnectionResolver | null =
-    config.secrets === null || !flagOn(config.flags, 'RELAY_CONNECTIONS')
-      ? null
-      : createConnectionResolver({
-          uow: createUnitOfWork(
-            db,
-            (ex) => ({
-              secretReads: createSecretReader(ex),
-              connectionReads: createConnectionReader(ex),
-            }),
-            hooks,
-          ),
           cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
         });
 
@@ -245,6 +337,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ...(guard === null ? {} : { dispatcher: guard }),
   });
   const client = opts.wrapClient ? opts.wrapClient(http) : http;
+  const attachmentHttp = attachmentHttpClient(config, guard);
+  const attachmentClient = opts.wrapClient ? opts.wrapClient(attachmentHttp) : attachmentHttp;
   // mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
   // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
   const provider = tracedAiProvider(
@@ -261,9 +355,46 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   );
   const executors = workerExecutors(config, {
     client,
+    attachmentClient,
     provider,
     extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
   });
+
+  // REQ-460: with connections on (which the config ties to the store), `{"$connection": ...}`
+  // header values open at step time.
+  const connections: ConnectionResolver | null =
+    config.secrets === null || !flagOn(config.flags, 'RELAY_CONNECTIONS')
+      ? null
+      : createConnectionResolver({
+          uow: createUnitOfWork(
+            db,
+            (ex) => ({
+              secretReads: createSecretReader(ex),
+              connectionReads: createConnectionReader(ex),
+            }),
+            hooks,
+          ),
+          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+          // REQ-466: client-credentials tokens, fetched through the same guard and timeout.
+          tokens: createOAuth2Tokens({
+            uow: createUnitOfWork(
+              db,
+              (ex) => ({ connectionTokens: createConnectionTokenRepository(ex) }),
+              hooks,
+            ),
+            cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+            fetchToken: oauth2TokenFetcher(config.mockWorld.timeoutMs, guard),
+            grants: {
+              uow: createUnitOfWork(
+                db,
+                (ex) => ({ connectionGrants: createConnectionGrantRepository(ex) }),
+                hooks,
+              ),
+              refresh: oauth2Refresher(config.mockWorld.timeoutMs, guard),
+            },
+            owner: config.lease.owner,
+          }),
+        });
 
   const steps = createStepService({
     uow,
@@ -276,6 +407,16 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ...(secrets === null ? {} : { secrets }),
     ...(connections === null ? {} : { connections }),
     enforceLimits: config.enforceLimits,
+    costLedger: config.costLedger,
+    ...(config.aiBudgets
+      ? {
+          aiBudgets: {
+            model: config.ai.model,
+            maxTokens: config.ai.maxTokens,
+            timeoutMs: config.ai.timeoutMs,
+          },
+        }
+      : {}),
   });
   const features = declaredFeatures({
     ...(config.profile === 'production'
@@ -318,7 +459,18 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           metrics,
         });
   // REQ-237: outbound webhooks, through the same SSRF guard as workflow calls.
-  const webhooks = startWebhooks(config, db, hooks, guard, logger, metrics);
+  // REQ-463: email channels send through the same transport send_email steps use.
+  const webhooks = startWebhooks(config, db, hooks, guard, logger, metrics, {
+    transport: emailTransport(config, client),
+    from: config.email.from,
+    credential: config.email.channelCredential,
+    allowedDomains: config.email.allowedDomains,
+    // SMTP's whole-send deadline is three waits; both stay inside the 60 s delivery lease.
+    timeoutMs: Math.min(
+      config.email.transport === 'smtp' ? config.email.smtp.timeoutMs * 3 : WEBHOOK_TIMEOUT_MS,
+      (WEBHOOK_LEASE_SECONDS - 10) * 1_000,
+    ),
+  });
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),
     ensurePartitions: () => ensureAuditPartitions(db),
@@ -354,12 +506,14 @@ function startWebhooks(
   guard: ReturnType<typeof guardedDispatcher>,
   logger: Logger,
   metrics: WorkerMetrics,
+  email: WebhookEmail,
 ): WebhookLoop | null {
   if (!flagOn(config.flags, 'RELAY_WEBHOOKS') || config.secrets === null) return null;
   // Shutdown aborts sends in flight, so the drain fits the container's grace period; an aborted
   // delivery is given back with no attempt counted and goes out after the restart.
   const abort = new AbortController();
   const sender = createWebhookSender({
+    slackApprovals: flagOn(config.flags, 'RELAY_SLACK_APPROVALS'),
     uow: createUnitOfWork(
       db,
       (ex) => ({
@@ -383,6 +537,7 @@ function startWebhooks(
       return { status: res.status };
     },
     signing: { signingKey, signedHeaders },
+    email: { ...email, shutdown: abort.signal },
     owner: config.lease.owner,
     log: logger.child({ component: 'webhook-sender' }),
     metrics,
@@ -402,4 +557,24 @@ function startWebhooks(
       await loop.stop();
     },
   };
+}
+
+/** RELAY_EMAIL_TRANSPORT as an EmailTransport (REQ-626, REQ-627); null for none. */
+function emailTransport(
+  config: Pick<WorkerConfig, 'email'>,
+  client: SideEffectClient,
+): EmailTransport | null {
+  switch (config.email.transport) {
+    case 'resend':
+      return new ResendTransport({ client, baseUrl: config.email.resendUrl });
+    case 'smtp':
+      if (config.email.smtp.url === null) throw new Error('RELAY_SMTP_URL is required for smtp');
+      return new SmtpTransport({
+        url: config.email.smtp.url,
+        requireTls: config.email.smtp.requireTls,
+        timeoutMs: config.email.smtp.timeoutMs,
+      });
+    case 'none':
+      return null;
+  }
 }

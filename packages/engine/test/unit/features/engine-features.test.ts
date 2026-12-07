@@ -84,6 +84,14 @@ describe('engine features (REQ-223b)', () => {
     ).toEqual(['code_step', 'match_input_step', 'wait_event_step']);
   });
 
+  it('REQ-626: a run holding a send_email step needs send_email_step', () => {
+    const trigger = { type: 'manual' };
+    const node = (id: string, type: string) => ({ id, type, params: {}, next: null });
+    expect(requiredFeatures({ snapshot: { trigger, nodes: [node('a', 'send_email')] } })).toEqual([
+      'send_email_step',
+    ]);
+  });
+
   it('REQ-284, REQ-623: every extension node type has an engine feature a run can need', () => {
     for (const type of EXTENSION_NODE_TYPES) {
       expect(ENGINE_FEATURES).toContain(EXTENSION_STEP_FEATURES[type]);

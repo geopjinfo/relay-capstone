@@ -7,7 +7,7 @@ import {
   type DraftToCheck,
   type ReturnWindow,
 } from '../domain/policy.js';
-import type { PolicyRepository, TicketRepository } from './ports.js';
+import type { PolicyRepository, TicketRepository } from '../domain/ports.js';
 
 export type WindowAnswer =
   | ReturnWindow

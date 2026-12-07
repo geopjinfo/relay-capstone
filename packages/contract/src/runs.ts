@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DurationMs, JsonObject, QueryInt, Timestamp } from './common.js';
+import { IDEMPOTENCY_SOURCES, IDEMPOTENCY_SUPPORT } from './idempotency.js';
 import { RUN_STATUSES } from './run-statuses.js';
 import { RedactedDefinition } from './workflows.js';
 
@@ -128,6 +129,12 @@ export const RerunRequest = z.strictObject({
   confirm: z.literal(true),
   input: JsonObject.optional(),
   version: z.enum(['original', 'current']).default('original'),
+  acknowledge_repeats: z
+    .literal(true)
+    .optional()
+    .describe(
+      "The caller saw that side effects may repeat under the new run's keys; recorded in the audit row (REQ-482)",
+    ),
 });
 
 /** The new run, queued, with the run it re-runs and the version it will execute. */
@@ -148,6 +155,25 @@ export const RerunPreview = z.strictObject({
   gates: z.array(z.strictObject({ node_id: z.string(), action: z.literal('ask_again') })),
   may_repeat_up_to: z.int().nonnegative(),
   idempotency_key_format: z.literal('{run_id}:{step_seq}'),
+  effects: z
+    .array(
+      z.strictObject({
+        node_id: z.string(),
+        support: z.enum(IDEMPOTENCY_SUPPORT),
+        source: z.enum(IDEMPOTENCY_SOURCES),
+        by: z.string().nullable(),
+      }),
+    )
+    .optional()
+    .describe(
+      "Each listed side-effect node's idempotency badge within one run (REQ-480); a re-run's keys are new, so any of them may repeat (REQ-482). Always sent since REQ-482; optional so a console reads an older api",
+    ),
+  acknowledgement_required: z
+    .boolean()
+    .optional()
+    .describe(
+      'True when any list has an entry: the console asks for an acknowledgement first. Always sent since REQ-482',
+    ),
 });
 
 export type RerunPreview = z.infer<typeof RerunPreview>;

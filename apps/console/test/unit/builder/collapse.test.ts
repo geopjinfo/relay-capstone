@@ -236,3 +236,14 @@ describe('builder collapse', () => {
     expect(pruneCollapsed(unchanged, full)).toBe(unchanged);
   });
 });
+
+describe('collapse and the Rejected stub (REQ-512)', () => {
+  it("REQ-512: folding a branch hides its approval's Run stops pill, and it counts no step", () => {
+    const full = buildGraph(workflowFor('wf_support_triage').definition);
+    expect(full.nodes.some((n) => n.data.kind === 'stop')).toBe(true);
+    const graph = collapse(full, new Set([branchKey('route', 'Yes')]));
+    expect(graph.nodes.some((n) => n.data.kind === 'stop')).toBe(false);
+    expect(graph.edges.some((e) => e.data?.stub === true)).toBe(false);
+    expect(graph.nodes.find((n) => n.data.kind === 'collapsed')?.data.hidden).toBe(3);
+  });
+});

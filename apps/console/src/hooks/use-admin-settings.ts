@@ -1,4 +1,3 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- This entry point uses Zod Mini under the console CSP.
 import { FeatureFlagsResponse, FlagsResponse } from '@relay/contract/feature-flags';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../api/api-context.js';

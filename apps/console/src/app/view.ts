@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { WorkspaceRole } from '@relay/contract';
 import { savePreference, subscribePreferences } from './settings.js';
 
 export type View = 'simple' | 'developer';
@@ -12,6 +13,15 @@ export function subscribeView(listener: () => void): () => void {
   return subscribePreferences((name) => {
     if (name === 'view') listener();
   });
+}
+
+/**
+ * The view a member starts in when nothing is saved (REQ-359): approvers and viewers decide and
+ * read, so they get plain words; anyone who builds or runs the workspace gets Developer. No role
+ * (a non-member, or an api that doesn't say) keeps the brand default.
+ */
+export function defaultViewFor(role: WorkspaceRole | undefined): View {
+  return role === 'approver' || role === 'viewer' ? 'simple' : 'developer';
 }
 
 /** Switches and saves the view, as Appearance would. Returns the view now in place. */

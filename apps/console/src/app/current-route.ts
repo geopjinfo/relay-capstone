@@ -41,6 +41,9 @@ export function routeOf(
       // A token tab can't send the reject reason (REQ-214), so the card is a session's only.
       if (signedIn) return { name: 'approval_card', approvalId: params['approvalId'] ?? '' };
       break;
+    case '/link/slack/$code':
+      if (signedIn) return { name: 'slack_link', code: params['code'] ?? '' };
+      break;
     case '/settings/admin':
       return { name: 'settings', page: 'admin' };
     case '/settings/admin/$page':
@@ -53,6 +56,11 @@ export function routeOf(
       return { name: 'audit' };
     case '/ai/requests':
       return { name: 'ai_requests' };
+    case '/ai/usage':
+      return { name: 'ai_usage' };
+    case '/integrations':
+      if (signedIn) return { name: 'integrations' };
+      break;
     case '/sign-in':
       return { name: 'sign_in', error: text(search['error']) ?? null };
     case null:

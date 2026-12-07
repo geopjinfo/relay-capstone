@@ -1,6 +1,6 @@
 import type { AuthService } from '../services/auth-service.js';
 import type { KbService } from '../services/kb-service.js';
-import type { KbHit } from '../services/ports.js';
+import type { KbHit } from '../domain/ports.js';
 import { answer, authorizer, type ErrorReply, type Reply } from './reply.js';
 
 export interface KbController {

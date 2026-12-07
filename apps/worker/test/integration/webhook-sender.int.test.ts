@@ -18,12 +18,20 @@ import {
   createUnitOfWork,
   createWebhookSendRepository,
 } from '@relay/db';
-import { SecretsUnavailableError, type SecretCipher } from '@relay/engine';
+import {
+  SecretsUnavailableError,
+  UpstreamError,
+  type EmailMessage,
+  type EmailSendOptions,
+  type SecretCipher,
+} from '@relay/engine';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import {
   createWebhookSender,
   DISABLE_AFTER_SECONDS,
   RETRY_DELAYS_SECONDS,
+  emailKey,
+  type WebhookEmail,
   type WebhookPost,
   type WebhookSender,
 } from '../../src/services/webhook-sender.js';
@@ -176,6 +184,8 @@ function sender(
     dispatcher?: ReturnType<typeof createSsrfGuardedAgent>;
     timeoutMs?: number;
     abort?: AbortController;
+    email?: WebhookEmail;
+    slackApprovals?: boolean;
   } = {},
 ): WebhookSender {
   const kdb = createDb(workerPool);
@@ -198,6 +208,8 @@ function sender(
       return { status: res.status };
     },
     signing: { signingKey, signedHeaders },
+    ...(opts.email === undefined ? {} : { email: opts.email }),
+    ...(opts.slackApprovals === undefined ? {} : { slackApprovals: opts.slackApprovals }),
     owner: opts.owner ?? 'worker-a',
     log,
     random: () => 0.5,
@@ -285,6 +297,282 @@ describe('webhook sender', () => {
         },
       ],
     });
+  });
+
+  it('REQ-461: with Slack approvals on, a slack endpoint gets the pending approval with buttons, signed', async () => {
+    const id = await delivery({}, 'run.waiting_approval');
+    await db.pool.query(`UPDATE webhook_deliveries SET payload = $2 WHERE id = $1`, [
+      id,
+      {
+        type: 'run.waiting_approval',
+        data: {
+          run_id: 'run_1',
+          workflow_id: 'wf_pay',
+          to_status: 'waiting_approval',
+          error_code: null,
+          current_node_id: 'gate',
+        },
+      },
+    ]);
+    try {
+      await db.pool.query(`UPDATE webhook_endpoints SET kind = 'slack' WHERE id = $1`, [ENDPOINT]);
+      expect(await sender({ slackApprovals: true }).pass()).toBe(1);
+    } finally {
+      await db.pool.query(`UPDATE webhook_endpoints SET kind = 'standard' WHERE id = $1`, [
+        ENDPOINT,
+      ]);
+    }
+    const got = received.at(-1);
+    if (got === undefined) throw new Error('nothing received');
+    const value = JSON.stringify({ r: 'run_1', n: 'gate' });
+    expect(JSON.parse(got.body)).toMatchObject({
+      text: 'Run run_1 of workflow wf_pay is waiting for approval at step gate.',
+      blocks: [
+        { type: 'section' },
+        { type: 'input', element: { action_id: 'relay_reason' } },
+        {
+          type: 'actions',
+          elements: [
+            { action_id: 'relay_approve', value },
+            { action_id: 'relay_reject', value },
+          ],
+        },
+      ],
+    });
+    const key = Buffer.from(secret.slice('whsec_'.length), 'base64');
+    const ts = String(got.headers['webhook-timestamp']);
+    const mac = createHmac('sha256', key).update(`${id}.${ts}.${got.body}`).digest('base64');
+    expect(got.headers['webhook-signature']).toBe(`v1,${mac}`);
+  });
+
+  it('REQ-463: an email channel sends the event line through the worker transport, keyed on the delivery id', async () => {
+    const sent: { message: EmailMessage; options: Omit<EmailSendOptions, 'signal'> }[] = [];
+    const email: WebhookEmail = {
+      transport: {
+        name: 'fake',
+        send: (message, options) => {
+          sent.push({
+            message,
+            options: { idempotencyKey: options.idempotencyKey, credential: options.credential },
+          });
+          return Promise.resolve({ messageId: 'em_1', status: 200, replayed: false });
+        },
+      },
+      from: 'relay@example.com',
+      credential: 're_test_only',
+      allowedDomains: [],
+      timeoutMs: 2_000,
+    };
+    const id = await delivery({}, 'run.failed');
+    await db.pool.query(`UPDATE webhook_deliveries SET payload = $2 WHERE id = $1`, [
+      id,
+      {
+        type: 'run.failed',
+        data: { run_id: 'run_9', workflow_id: 'wf_pay', to_status: 'failed', error_code: 'boom' },
+      },
+    ]);
+    await db.pool.query(
+      `UPDATE webhook_endpoints SET kind = 'email', url = 'mailto:ops@example.com' WHERE id = $1`,
+      [ENDPOINT],
+    );
+    try {
+      expect(await sender({ email }).pass()).toBe(1);
+    } finally {
+      await db.pool.query(
+        `UPDATE webhook_endpoints SET kind = 'standard', url = $2 WHERE id = $1`,
+        [ENDPOINT, `${base}/hook?token=t`],
+      );
+    }
+    const line = 'Run run_9 of workflow wf_pay failed (boom).';
+    expect(sent).toEqual([
+      {
+        message: {
+          from: 'relay@example.com',
+          to: 'ops@example.com',
+          subject: `Relay: ${line}`,
+          text: line,
+        },
+        options: {
+          idempotencyKey: emailKey({ id, redeliveries: 0 }, 'ops@example.com'),
+          credential: 're_test_only',
+        },
+      },
+    ]);
+    expect(received).toHaveLength(0);
+    expect(await row(id)).toMatchObject({ state: 'succeeded', attempts: 1, last_status: 200 });
+  });
+
+  it('REQ-463: a redelivered or readdressed email gets a new key, and a retry keeps it', async () => {
+    const keys: string[] = [];
+    let fail = true;
+    const email: WebhookEmail = {
+      transport: {
+        name: 'resend',
+        send: (_message, options) => {
+          keys.push(options.idempotencyKey);
+          return fail
+            ? Promise.reject(new UpstreamError('upstream_timeout', 'transient', 'lost answer'))
+            : Promise.resolve({ messageId: 'em_2', status: 200, replayed: false });
+        },
+      },
+      from: 'relay@example.com',
+      credential: null,
+      allowedDomains: [],
+      timeoutMs: 2_000,
+    };
+    await db.pool.query(
+      `UPDATE webhook_endpoints SET kind = 'email', url = 'mailto:ops@example.com' WHERE id = $1`,
+      [ENDPOINT],
+    );
+    try {
+      const id = await delivery();
+      // Resend with no channel credential says which setting is missing, and sends nothing.
+      expect(await sender({ email }).pass()).toBe(1);
+      expect((await row(id)).last_error).toMatch(/RELAY_EMAIL_CHANNEL_CREDENTIAL/);
+      expect(keys).toEqual([]);
+      const keyed = { ...email, credential: 're_test_only' };
+      const due = () =>
+        db.pool.query(`UPDATE webhook_deliveries SET next_attempt_at = now() WHERE id = $1`, [id]);
+      await due();
+      expect(await sender({ email: keyed }).pass()).toBe(1);
+      await due();
+      fail = false;
+      expect(await sender({ email: keyed }).pass()).toBe(1);
+      await db.pool.query(
+        `UPDATE webhook_deliveries SET state = 'pending', attempts = 0, next_attempt_at = now(),
+           redeliveries = redeliveries + 1 WHERE id = $1`,
+        [id],
+      );
+      expect(await sender({ email: keyed }).pass()).toBe(1);
+      await db.pool.query(
+        `UPDATE webhook_endpoints SET url = 'mailto:oncall@example.com' WHERE id = $1`,
+        [ENDPOINT],
+      );
+      await db.pool.query(
+        `UPDATE webhook_deliveries SET state = 'pending', next_attempt_at = now() WHERE id = $1`,
+        [id],
+      );
+      expect(await sender({ email: keyed }).pass()).toBe(1);
+      const [first, retry, redelivered, readdressed] = keys;
+      expect(retry).toBe(first);
+      expect(new Set([first, redelivered, readdressed]).size).toBe(3);
+      expect(keys).toEqual([
+        emailKey({ id, redeliveries: 0 }, 'ops@example.com'),
+        emailKey({ id, redeliveries: 0 }, 'ops@example.com'),
+        emailKey({ id, redeliveries: 1 }, 'ops@example.com'),
+        emailKey({ id, redeliveries: 1 }, 'oncall@example.com'),
+      ]);
+    } finally {
+      await db.pool.query(
+        `UPDATE webhook_endpoints SET kind = 'standard', url = $2 WHERE id = $1`,
+        [ENDPOINT, `${base}/hook?token=t`],
+      );
+    }
+    expect(received).toHaveLength(0);
+  });
+
+  it('REQ-463: shutdown gives an email send back uncounted, and a key that cannot open does not hold email back', async () => {
+    const hanging: WebhookEmail = {
+      transport: {
+        name: 'smtp',
+        send: (_message, { signal }) =>
+          new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => {
+              reject(new UpstreamError('upstream_timeout', 'transient', 'cut short'));
+            });
+          }),
+      },
+      from: 'relay@example.com',
+      credential: null,
+      allowedDomains: [],
+      timeoutMs: 5_000,
+    };
+    const real = createLocalSecretCipher(KEK);
+    const down: SecretCipher = {
+      currentKekId: real.currentKekId,
+      newKey: (ws) => real.newKey(ws),
+      unwrap: () => Promise.reject(new SecretsUnavailableError('key service down')),
+      rewrap: (ws, k) => real.rewrap(ws, k),
+      seal: (k, ref, v) => real.seal(k, ref, v),
+      open: (k, ref, sealed) => real.open(k, ref, sealed),
+    };
+    await db.pool.query(
+      `UPDATE webhook_endpoints SET kind = 'email', url = 'mailto:ops@example.com' WHERE id = $1`,
+      [ENDPOINT],
+    );
+    try {
+      const cut = await delivery();
+      const abort = new AbortController();
+      const pass = sender({ abort, email: { ...hanging, shutdown: abort.signal } }).pass();
+      setTimeout(() => {
+        abort.abort();
+      }, 200);
+      const started = Date.now();
+      await pass;
+      expect(Date.now() - started).toBeLessThan(3_000);
+      expect(await row(cut)).toMatchObject({ state: 'pending', attempts: 0, lease_owner: null });
+      await db.pool.query(`UPDATE webhook_deliveries SET state = 'dead' WHERE id = $1`, [cut]);
+
+      const sent = await delivery();
+      const ok: WebhookEmail = {
+        ...hanging,
+        transport: {
+          name: 'smtp',
+          send: () => Promise.resolve({ messageId: 'em_3', status: 250, replayed: false }),
+        },
+      };
+      expect(await sender({ cipher: down, email: ok }).pass()).toBe(1);
+      expect(await row(sent)).toMatchObject({ state: 'succeeded', last_status: 250 });
+    } finally {
+      await db.pool.query(
+        `UPDATE webhook_endpoints SET kind = 'standard', url = $2 WHERE id = $1`,
+        [ENDPOINT, `${base}/hook?token=t`],
+      );
+    }
+  });
+
+  it('REQ-463: an email delivery with no transport, a refused domain or a transport error fails and is retried', async () => {
+    const failing = (error: Error): WebhookEmail => ({
+      transport: {
+        name: 'fake',
+        send: () => Promise.reject(error),
+      },
+      from: 'relay@example.com',
+      credential: null,
+      allowedDomains: [],
+      timeoutMs: 2_000,
+    });
+    const cases: [WebhookEmail | undefined, RegExp][] = [
+      [undefined, /^email_unavailable/],
+      [
+        { ...failing(new Error('unused')), allowedDomains: ['corp.example'] },
+        /^recipient_not_allowed/,
+      ],
+      [
+        failing(new UpstreamError('upstream_timeout', 'transient', 'smtp timed out')),
+        /^upstream_timeout: smtp timed out/,
+      ],
+    ];
+    await db.pool.query(
+      `UPDATE webhook_endpoints SET kind = 'email', url = 'mailto:ops@example.com' WHERE id = $1`,
+      [ENDPOINT],
+    );
+    try {
+      for (const [email, error] of cases) {
+        const id = await delivery();
+        expect(await sender(email === undefined ? {} : { email }).pass()).toBe(1);
+        const r = await row(id);
+        expect(r).toMatchObject({ state: 'pending', attempts: 1, last_status: null });
+        expect(r.last_error).toMatch(error);
+        await db.pool.query(`UPDATE webhook_deliveries SET state = 'dead' WHERE id = $1`, [id]);
+      }
+    } finally {
+      await db.pool.query(
+        `UPDATE webhook_endpoints SET kind = 'standard', url = $2 WHERE id = $1`,
+        [ENDPOINT, `${base}/hook?token=t`],
+      );
+    }
+    expect(received).toHaveLength(0);
   });
 
   it('REQ-237: a failed attempt is retried on the backoff schedule and starts the endpoint failure streak; a success ends it', async () => {

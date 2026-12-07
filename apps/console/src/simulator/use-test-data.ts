@@ -1,7 +1,14 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { SampleSummary } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
-import { getSample, listSamples } from '../api/endpoints.js';
+import {
+  createSample,
+  deletePin,
+  getSample,
+  listSamples,
+  putPin,
+  simulate,
+} from '../api/endpoints.js';
 import { queryKeys } from '../hooks/query-keys.js';
 
 export interface StoredTestData {
@@ -48,5 +55,20 @@ export function useStoredTestData(workflowId: string | null): {
   return {
     query,
     refresh: () => queryClient.invalidateQueries({ queryKey: key }),
+  };
+}
+
+/** The Test panel's calls, bound to the session's client: run a simulation, and save samples and pins. */
+export function useTestCalls() {
+  const { client } = useApi();
+  return {
+    simulate: (body: Parameters<typeof simulate>[1], signal: AbortSignal) =>
+      simulate(client, body, signal),
+    putPin: (workflowId: string, node: string, data: Record<string, unknown>) =>
+      putPin(client, workflowId, node, data),
+    deletePin: (workflowId: string, node: string) => deletePin(client, workflowId, node),
+    getSample: (workflowId: string, id: string) => getSample(client, workflowId, id),
+    createSample: (workflowId: string, body: Parameters<typeof createSample>[2]) =>
+      createSample(client, workflowId, body),
   };
 }
