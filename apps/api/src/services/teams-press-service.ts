@@ -191,10 +191,10 @@ export function createTeamsPressService(deps: TeamsPressDeps): TeamsPressService
       }
       const verb = decision === 'approved' ? 'Approved' : 'Rejected';
       const who =
-        p.userName
-          .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
-          .trim()
-          .slice(0, 100) || 'a linked user';
+        Array.from(p.userName.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim())
+          .slice(0, 100)
+          .join('')
+          .trim() || 'a linked user';
       const why = reason === undefined ? '' : ` Reason: ${reason}`;
       log.info({ ...ctx, user_id: found.userId, decision }, 'teams press decided an approval');
       return teamsLineCard(line, `${verb} by ${who} for ${subject}.${why}`);
