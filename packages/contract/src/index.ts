@@ -474,6 +474,8 @@ export {
   ConnectionType,
   ConnectionUsage,
   ConnectionVersion,
+  MCP_TOOLS_MAX,
+  mcpToolNames,
   normalizeOrigin,
   PutConnectionRequest,
 } from './connections.js';

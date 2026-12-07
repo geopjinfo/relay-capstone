@@ -27464,7 +27464,8 @@ export interface paths {
                   | 'basic'
                   | 'hmac'
                   | 'oauth2_client_credentials'
-                  | 'oauth2_authorization_code';
+                  | 'oauth2_authorization_code'
+                  | 'mcp';
                 /** Format: date-time */
                 updated_at: string;
               }[];
@@ -27925,7 +27926,8 @@ export interface paths {
                 | 'basic'
                 | 'hmac'
                 | 'oauth2_client_credentials'
-                | 'oauth2_authorization_code';
+                | 'oauth2_authorization_code'
+                | 'mcp';
               /** Format: date-time */
               updated_at: string;
               versions: {
@@ -27949,7 +27951,8 @@ export interface paths {
                   | 'basic'
                   | 'hmac'
                   | 'oauth2_client_credentials'
-                  | 'oauth2_authorization_code';
+                  | 'oauth2_authorization_code'
+                  | 'mcp';
                 version: number;
               }[];
             };
@@ -28665,6 +28668,26 @@ export interface paths {
                 };
                 /** @enum {string} */
                 type: 'oauth2_authorization_code';
+              }
+            | {
+                /** @description Where this credential may be sent: scheme, host and port, set by an admin */
+                allowed_origins: string[];
+                config: {
+                  read_only_tools?: string;
+                  tools: string;
+                  url: string;
+                };
+                /**
+                 * @description Whether the target dedupes a repeated Idempotency-Key. Omit to keep the current version's; a first version is unknown
+                 * @enum {string}
+                 */
+                idempotency?: 'honoured' | 'not_honoured' | 'unknown';
+                /** @description Write-only. Omit to keep the current version’s credentials (same type only) */
+                secrets?: {
+                  token?: string;
+                };
+                /** @enum {string} */
+                type: 'mcp';
               };
         };
       };
@@ -28715,7 +28738,8 @@ export interface paths {
                 | 'basic'
                 | 'hmac'
                 | 'oauth2_client_credentials'
-                | 'oauth2_authorization_code';
+                | 'oauth2_authorization_code'
+                | 'mcp';
               /** Format: date-time */
               updated_at: string;
               versions: {
@@ -28739,7 +28763,8 @@ export interface paths {
                   | 'basic'
                   | 'hmac'
                   | 'oauth2_client_credentials'
-                  | 'oauth2_authorization_code';
+                  | 'oauth2_authorization_code'
+                  | 'mcp';
                 version: number;
               }[];
             };
@@ -31494,7 +31519,8 @@ export interface paths {
                 | 'basic'
                 | 'hmac'
                 | 'oauth2_client_credentials'
-                | 'oauth2_authorization_code';
+                | 'oauth2_authorization_code'
+                | 'mcp';
               /** Format: date-time */
               updated_at: string;
               versions: {
@@ -31518,7 +31544,8 @@ export interface paths {
                   | 'basic'
                   | 'hmac'
                   | 'oauth2_client_credentials'
-                  | 'oauth2_authorization_code';
+                  | 'oauth2_authorization_code'
+                  | 'mcp';
                 version: number;
               }[];
             };
@@ -32362,7 +32389,8 @@ export interface paths {
                 | 'basic'
                 | 'hmac'
                 | 'oauth2_client_credentials'
-                | 'oauth2_authorization_code';
+                | 'oauth2_authorization_code'
+                | 'mcp';
               /** Format: date-time */
               updated_at: string;
               versions: {
@@ -32386,7 +32414,8 @@ export interface paths {
                   | 'basic'
                   | 'hmac'
                   | 'oauth2_client_credentials'
-                  | 'oauth2_authorization_code';
+                  | 'oauth2_authorization_code'
+                  | 'mcp';
                 version: number;
               }[];
             };
@@ -33325,7 +33354,8 @@ export interface paths {
                 | 'basic'
                 | 'hmac'
                 | 'oauth2_client_credentials'
-                | 'oauth2_authorization_code';
+                | 'oauth2_authorization_code'
+                | 'mcp';
               /** Format: date-time */
               updated_at: string;
               versions: {
@@ -33349,7 +33379,8 @@ export interface paths {
                   | 'basic'
                   | 'hmac'
                   | 'oauth2_client_credentials'
-                  | 'oauth2_authorization_code';
+                  | 'oauth2_authorization_code'
+                  | 'mcp';
                 version: number;
               }[];
             };

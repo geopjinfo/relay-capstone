@@ -109900,7 +109900,8 @@
                         "basic",
                         "hmac",
                         "oauth2_client_credentials",
-                        "oauth2_authorization_code"
+                        "oauth2_authorization_code",
+                        "mcp"
                       ]
                     },
                     "status": {
@@ -109952,7 +109953,8 @@
                               "basic",
                               "hmac",
                               "oauth2_client_credentials",
-                              "oauth2_authorization_code"
+                              "oauth2_authorization_code",
+                              "mcp"
                             ]
                           },
                           "config": {
@@ -111374,6 +111376,44 @@
                     },
                     "required": ["type", "config", "allowed_origins"],
                     "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": { "type": "string", "enum": ["mcp"] },
+                      "config": {
+                        "type": "object",
+                        "properties": {
+                          "url": { "type": "string", "maxLength": 2048 },
+                          "tools": { "type": "string", "maxLength": 6500 },
+                          "read_only_tools": { "type": "string", "maxLength": 6500 }
+                        },
+                        "required": ["url", "tools"],
+                        "additionalProperties": false
+                      },
+                      "secrets": {
+                        "description": "Write-only. Omit to keep the current version’s credentials (same type only)",
+                        "type": "object",
+                        "properties": {
+                          "token": { "type": "string", "minLength": 1, "maxLength": 8192 }
+                        },
+                        "additionalProperties": false
+                      },
+                      "allowed_origins": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": { "type": "string", "maxLength": 300 },
+                        "description": "Where this credential may be sent: scheme, host and port, set by an admin"
+                      },
+                      "idempotency": {
+                        "description": "Whether the target dedupes a repeated Idempotency-Key. Omit to keep the current version's; a first version is unknown",
+                        "type": "string",
+                        "enum": ["honoured", "not_honoured", "unknown"]
+                      }
+                    },
+                    "required": ["type", "config", "allowed_origins"],
+                    "additionalProperties": false
                   }
                 ]
               }
@@ -111406,7 +111446,8 @@
                         "basic",
                         "hmac",
                         "oauth2_client_credentials",
-                        "oauth2_authorization_code"
+                        "oauth2_authorization_code",
+                        "mcp"
                       ]
                     },
                     "status": {
@@ -111458,7 +111499,8 @@
                               "basic",
                               "hmac",
                               "oauth2_client_credentials",
-                              "oauth2_authorization_code"
+                              "oauth2_authorization_code",
+                              "mcp"
                             ]
                           },
                           "config": {
@@ -112620,7 +112662,8 @@
                         "basic",
                         "hmac",
                         "oauth2_client_credentials",
-                        "oauth2_authorization_code"
+                        "oauth2_authorization_code",
+                        "mcp"
                       ]
                     },
                     "status": {
@@ -112672,7 +112715,8 @@
                               "basic",
                               "hmac",
                               "oauth2_client_credentials",
-                              "oauth2_authorization_code"
+                              "oauth2_authorization_code",
+                              "mcp"
                             ]
                           },
                           "config": {
@@ -113987,7 +114031,8 @@
                               "basic",
                               "hmac",
                               "oauth2_client_credentials",
-                              "oauth2_authorization_code"
+                              "oauth2_authorization_code",
+                              "mcp"
                             ]
                           },
                           "status": {
@@ -116411,7 +116456,8 @@
                         "basic",
                         "hmac",
                         "oauth2_client_credentials",
-                        "oauth2_authorization_code"
+                        "oauth2_authorization_code",
+                        "mcp"
                       ]
                     },
                     "status": {
@@ -116463,7 +116509,8 @@
                               "basic",
                               "hmac",
                               "oauth2_client_credentials",
-                              "oauth2_authorization_code"
+                              "oauth2_authorization_code",
+                              "mcp"
                             ]
                           },
                           "config": {
@@ -117525,7 +117572,8 @@
                         "basic",
                         "hmac",
                         "oauth2_client_credentials",
-                        "oauth2_authorization_code"
+                        "oauth2_authorization_code",
+                        "mcp"
                       ]
                     },
                     "status": {
@@ -117577,7 +117625,8 @@
                               "basic",
                               "hmac",
                               "oauth2_client_credentials",
-                              "oauth2_authorization_code"
+                              "oauth2_authorization_code",
+                              "mcp"
                             ]
                           },
                           "config": {

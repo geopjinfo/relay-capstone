@@ -126,6 +126,8 @@ export function createConnectionService(deps: {
   readonly workspaceId: string;
   readonly probe?: ConnectionProbe;
   readonly tokenProbe?: ConnectionTokenProbe;
+  /** RELAY_MCP_CLIENT: whether `mcp` connections may be stored (REQ-470). */
+  readonly mcp?: boolean;
 }): ConnectionService {
   const { cipher, workspaceId: ws } = deps;
   const notFound = (name: string) => fail('not_found', `connection ${name} not found`);
@@ -160,6 +162,11 @@ export function createConnectionService(deps: {
 
   return {
     async put(name, body, source) {
+      if (body.type === 'mcp') {
+        const url = 'url' in body.config ? body.config.url : '';
+        const refused = mcpRefusal(url, body.allowed_origins, deps.mcp === true);
+        if (refused !== null) return fail('invalid_request', refused);
+      }
       try {
         return await deps.uow.transaction(async ({ connections, secrets, audit, grants }) => {
           // Checked before the key so a request that can't succeed never waits on the key
@@ -282,7 +289,8 @@ export function createConnectionService(deps: {
       if (
         header === undefined ||
         current.type === 'hmac' ||
-        current.type === 'oauth2_authorization_code'
+        current.type === 'oauth2_authorization_code' ||
+        current.type === 'mcp'
       )
         return refused(
           `connection ${name} is a ${current.type} connection, which a check can't send`,
@@ -412,4 +420,14 @@ export function createConnectionService(deps: {
         return ok(after);
       }),
   };
+}
+
+/** Why an `mcp` connection can't be stored, or null (REQ-470). */
+function mcpRefusal(url: string, allowed: readonly string[], enabled: boolean): string | null {
+  if (!enabled) return 'mcp connections need RELAY_MCP_CLIENT on';
+  // The server's own origin must be allowed, or every call would be refused at send time.
+  const origin = requestOrigin(url);
+  return origin !== null && allowed.includes(origin)
+    ? null
+    : `allowed_origins must include ${origin ?? 'the url'}'s origin`;
 }
