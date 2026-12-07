@@ -429,6 +429,8 @@ describe('route scopes', () => {
       'POST /wait-events': 'runs:write',
       'POST /waitpoints/:waitpointId/complete': 'runs:write',
       'GET /approvals': 'approvals:read',
+      'GET /approvals/decisions': 'approvals:read',
+      'GET /approvals/decisions/export': 'approvals:read',
       'GET /approvals/:approvalId': 'approvals:read',
       'POST /approvals/:approvalId/approve': 'approvals:decide',
       'POST /approvals/:approvalId/reject': 'approvals:decide',

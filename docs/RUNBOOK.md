@@ -908,6 +908,8 @@ docker compose exec -T postgres psql -U relay -c "SET ROLE relay_purge; SELECT r
 ```
 
 It prints each partition it dropped. The seals stay, so the retired range is still on record. Nobody can edit or delete a single row through the api, worker or purge roles; the owner still can, and a sealed row changed by hand breaks its workspace's chain.
+**Who decided what (REQ-371).** `GET /approvals/decisions?decider=...&outcome=rejected&from=...` lists decided approvals newest first; `GET /approvals/decisions/export` with the same filters downloads them as CSV. Over 10,000 matching rows is 422 `range_too_large`: narrow `from` and `to`. Each export leaves a `decisions_exported` audit row.
+
 **Reading and checking the trail (REQ-215b).** Owners and admins can page it with `GET /audit-events` (filters: `from`, `to`, `actorType`, `actorId`, `area`, `action`, `targetType`, `targetId`, `channel`, `outcome`), export it with `GET /audit-events/export?format=csv` or `jsonl`, and check it with `GET /audit-events/verify?from=...&to=...`. If verify says `broken`, its `broken.seq` names the first seal whose rows no longer hash to it:
 - `hash_mismatch` or `count_mismatch` means a row was changed or added after sealing, which only the owner role can do. Treat it as an incident and compare with a backup.
 - `rows_missing` means rows were deleted after sealing. Seals at the start of the kept range that lost their oldest rows to retention are not an error: verify links them, skips rehashing them and counts them in `seals_retired`. That needs a seal written before the oldest kept month, so a fresh install never retires one.
