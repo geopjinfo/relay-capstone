@@ -1,6 +1,7 @@
 // The worker's object graph (CODING_STANDARDS 1.3), shared by main.ts and the test-only drill
 // entrypoints, so a drill runs the product worker and differs only in what it wraps.
 import { readFileSync } from 'node:fs';
+import { appendFile } from 'node:fs/promises';
 import {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
@@ -10,6 +11,9 @@ import {
   refreshAccessToken,
   HttpSideEffectClient,
   OpenAiCompatibleProvider,
+  parseRecordings,
+  RecordedAiProvider,
+  recordingAiProvider,
   signedHeaders,
   signingKey,
   ResendTransport,
@@ -88,6 +92,31 @@ import { startWorker, workerRetryPolicy } from './worker.js';
 
 // Same depth from src/ and dist/, so both resolve to the repo's pack (SAD 6, catalog row).
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
+
+/**
+ * mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
+ * `recorded` replays a recordings file read once at start, and a direct worker with
+ * AI_RECORD_TO appends each answer to that file (REQ-551).
+ */
+export function aiProviderFor(config: WorkerConfig): AiProvider {
+  const ai = config.ai;
+  if (ai.provider === 'recorded' && ai.recordingsFile !== null)
+    return new RecordedAiProvider(parseRecordings(readFileSync(ai.recordingsFile, 'utf8')));
+  const live = new OpenAiCompatibleProvider({
+    baseUrl: ai.baseUrl,
+    apiKey: ai.apiKey,
+    maxResponseBytes: ai.maxResponseBytes,
+    structuredOutput: ai.structuredOutput,
+    stepHeaders: ai.stepHeaders,
+    ...(ai.routing === null ? {} : { routing: ai.routing }),
+    ...(ai.reasoningEffort === null ? {} : { reasoningEffort: ai.reasoningEffort }),
+    ...(ai.seed === null ? {} : { seed: ai.seed }),
+  });
+  const recordTo = ai.recordTo;
+  return recordTo === null
+    ? live
+    : recordingAiProvider(live, (line) => appendFile(recordTo, line, { mode: 0o600 }));
+}
 
 export interface ComposeOptions {
   /** Test drills wrap the side-effect client; the product passes nothing (SAD 13). */
@@ -339,20 +368,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const client = opts.wrapClient ? opts.wrapClient(http) : http;
   const attachmentHttp = attachmentHttpClient(config, guard);
   const attachmentClient = opts.wrapClient ? opts.wrapClient(attachmentHttp) : attachmentHttp;
-  // mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
   // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
-  const provider = tracedAiProvider(
-    new OpenAiCompatibleProvider({
-      baseUrl: config.ai.baseUrl,
-      apiKey: config.ai.apiKey,
-      maxResponseBytes: config.ai.maxResponseBytes,
-      structuredOutput: config.ai.structuredOutput,
-      stepHeaders: config.ai.stepHeaders,
-      ...(config.ai.routing === null ? {} : { routing: config.ai.routing }),
-      ...(config.ai.reasoningEffort === null ? {} : { reasoningEffort: config.ai.reasoningEffort }),
-      ...(config.ai.seed === null ? {} : { seed: config.ai.seed }),
-    }),
-  );
+  const provider = tracedAiProvider(aiProviderFor(config));
   const executors = workerExecutors(config, {
     client,
     attachmentClient,
