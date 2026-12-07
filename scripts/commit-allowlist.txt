@@ -79,3 +79,5 @@ docs/inventory.md
 docs/images/console-*.png
 docs/images/observability-*.png
 docs/assets/*.svg
+docs/evals/*.md
+docs/evals/runs/*.json
