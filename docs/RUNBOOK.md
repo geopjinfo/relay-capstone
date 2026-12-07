@@ -1014,6 +1014,8 @@ With `RELAY_ADAPTERS=redis` and `RELAY_REDIS_URL` (REQ-587), the buckets live on
 
 When Redis is down or slow, each check counts in Postgres instead, so limits stay on. Watch `relay_adapter_fallbacks_total{port="rate_limit"}` and the warning `rate limit check fell back to Postgres`. A steady count means the api can't reach Redis: check the URL, the password and the network. Nothing needs doing when Redis comes back, because the api retries it every second. Valkey keeps nothing on disk, so a restart forgives everyone.
 
+With `RELAY_EVENT_STREAM` on too (REQ-587a), one api replica holds `relay:events:leader` and publishes the run feed on `relay:events:feed`; `GET relay:events:leader` names it. The others answer `GET /events` from what they heard. A rising `relay_adapter_fallbacks_total{port="event_bus"}` means replicas read Postgres instead: expected for a moment after a restart or a lease handover, worth checking if it climbs steadily, since then no replica is publishing (look for `event feed tail failed` warnings) or messages are being lost. Give Redis a password or ACL user and keep it on a private network: whoever can publish on `relay:events:feed` can show streams a fake run event, or stall them until they reconnect.
+
 ## Queue admission
 
 Under `RELAY_PROFILE=production`, `RELAY_QUEUE_ADMISSION` is on by default (REQ-261, D-400). While `RELAY_MAX_READY_JOBS` (10,000) or more jobs are `ready` and due, a manual trigger, webhook or re-run gets 503 `queue_full` with `Retry-After: 30` and starts nothing. Idempotency-Key and webhook-id replays still answer, and schedules still fire.

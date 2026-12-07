@@ -8,7 +8,7 @@ import {
   type KekSealer,
 } from '@relay/clients';
 import { failoverBuckets } from '@relay/adapters-redis';
-import type { RateLimitBuckets } from '@relay/platform';
+import type { EventBus, RateLimitBuckets } from '@relay/platform';
 import { UpstreamError } from '@relay/engine';
 import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
@@ -58,6 +58,7 @@ import {
   MIGRATIONS_DIR,
   type LoginThrottlePolicy,
   type TriggerType,
+  type RunEvent,
 } from '@relay/db';
 import {
   AUDIT_EXPORT_MAX,
@@ -358,6 +359,8 @@ export interface Wiring {
   readonly rateLimits?: RateLimitPolicy | null;
   /** REQ-587: Redis buckets, with the Postgres ones as their fallback; Postgres only when absent. */
   readonly redisRateLimitBuckets?: RateLimitBuckets;
+  /** REQ-587a: fans the Postgres run feed out over Redis; the stream reads Postgres when absent. */
+  readonly fanOutEvents?: (postgres: EventBus<RunEvent>) => EventBus<RunEvent>;
   readonly settingsEnv?: SettingsEnv;
   /** argon2id by default; tests may pass a cheaper one. */
   readonly passwords?: PasswordHasher;
@@ -1687,8 +1690,9 @@ function webhookEndpointRoutesFor(
 function eventRoutesFor(w: Wiring, uow: UnitOfWork<Repositories>, on: boolean): RouteRegistrar[] {
   if (!on) return [];
   const tuning = { ...DEFAULT_EVENT_STREAM, ...w.eventStream };
+  const postgres = createPostgresEventBus(w.db, uow);
   const streams = createEventStreams({
-    ...createPostgresEventBus(w.db, uow),
+    ...(w.fanOutEvents === undefined ? postgres : w.fanOutEvents(postgres)),
     ...tuning,
     log: w.logger,
   });
