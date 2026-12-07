@@ -1,7 +1,7 @@
 import type { Run, RunStatus } from '@relay/contract';
 import { STEP_LABELS } from '../copy/copy.js';
 import { explainRunError } from '../copy/errors.js';
-import { narrate, plainText, type NarratedStep, type StepNames } from './narrate.js';
+import { narrate, type NarratedStep, type StepNames } from './narrate.js';
 
 type Step = Run['steps'][number];
 
@@ -46,11 +46,12 @@ function fieldsOf(output: unknown): string | null {
   if (typeof output !== 'object' || output === null || Array.isArray(output)) return null;
   const parts: string[] = [];
   for (const [k, v] of Object.entries(output)) {
-    if (SKIPPED_FIELDS.has(k)) continue;
+    // Keys come from the output too, so they pass the same check as values.
+    if (SKIPPED_FIELDS.has(k) || !PLAIN_VALUE.test(k)) continue;
     const value: unknown = v;
     const text = typeof value === 'number' || typeof value === 'boolean' ? String(value) : value;
     if (typeof text !== 'string' || !PLAIN_VALUE.test(text)) continue;
-    parts.push(`${plainText(k)} ${text}`);
+    parts.push(`${k} ${text}`);
     if (parts.length === MAX_FIELDS) break;
   }
   return parts.length === 0 ? null : parts.join(', ');
