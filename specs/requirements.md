@@ -2345,6 +2345,22 @@ Depends on REQ-341, REQ-335 and REQ-327. Decision D-1424.
 - Axe finds no violations on the gallery or the open drawer.
 - "Use this template" arrives with REQ-343. Showcases first (REQ-507) waits on REQ-344's templates.
 
+### REQ-343 Use-template wizard (v2 Must, G7d, size M)
+
+Depends on REQ-341 and REQ-342. Decision D-1425.
+
+- `#/templates/{id}/use` is a signed-in session's page, reached from "Use this template" on a gallery card or in its preview. A token tab gets no page, and with templates off the page says so and reads nothing.
+- The page asks, in order, for:
+  - **Name:** the workflow name (the template's own by default) and an optional id. A blank id gives the template's id, or the next free `_2`, `_3`.
+  - **Settings:** every editable field except the webhook secret, prefilled with the template's value. A string gets a text box, a number a number box, true/false a checkbox, and anything else JSON.
+  - **Webhook secret,** for a webhook template: "Make one for me" (the default) or "Use my own" (16 to 256 characters). It warns that editors can replace the secret but nobody can read it back.
+  - **Try it** on the template's samples (REQ-342).
+  - **Review** of every choice.
+- Create draft sends `POST /templates/{id}/instantiate`. Before sending, the page checks what it can: a blank name, a malformed id, a number that isn't one, invalid JSON, and a short or long secret. It lists those problems in a focused alert, marks each field `aria-invalid` with its message as the description, and sends nothing. A refusal from the api keeps the form and shows why.
+- On success, focus moves to "Draft created", which names the draft and says it isn't published. A generated secret is shown once with a copy button and never stored in the page's cache. A "Before you publish" list follows the template: copy the secret, share the webhook safely, check example settings, try a sample, decide approvers, and publish from the builder. A link opens the draft in the builder.
+- Graded has no templates, so it uses literal secrets only. In production the webhook secret stays the trigger's own secret; secret-store references for step credentials come with the templates that need them (REQ-344).
+- Axe finds no violations on the form, with or without problems shown, or on the result.
+
 ## v2 G9 administration
 
 ### REQ-431 First-run setup wizard (v2 Must, G9, size M)
