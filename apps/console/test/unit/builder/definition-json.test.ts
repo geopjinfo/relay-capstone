@@ -118,7 +118,10 @@ describe('definition JSON (REQ-324)', () => {
       headers: { Authorization: 'Bearer real', Accept: 'json' },
     });
     // A step that didn't have the header gets it empty, never the placeholder as a value.
-    const renamed = parseDefinitionJson(text.replace('"id": "call"', '"id": "other"').replace('"entry": "call"', '"entry": "other"'), withHeaders);
+    const renamed = parseDefinitionJson(
+      text.replace('"id": "call"', '"id": "other"').replace('"entry": "call"', '"entry": "other"'),
+      withHeaders,
+    );
     expect(renamed.ok && renamed.definition.nodes[0]?.params).toEqual({
       headers: { Authorization: '', Accept: 'json' },
     });
