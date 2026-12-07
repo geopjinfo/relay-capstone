@@ -19,6 +19,7 @@ async function setup(pool: Parameters<typeof createConnectionRepository>[0]) {
     probe,
     complete,
     newId: randomUUID,
+    log: { warn: () => undefined },
   });
   const workspace = randomUUID();
   const created = await service.register(workspace, {

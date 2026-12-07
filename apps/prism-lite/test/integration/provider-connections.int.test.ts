@@ -21,6 +21,7 @@ it('REQ-411: Prism 0010 persists sealed credentials and resolves only within the
       probe: vi.fn().mockResolvedValue(true),
       complete: vi.fn(),
       newId: randomUUID,
+      log: { warn: () => undefined },
     };
     const first = createProviderConnections(deps);
     const connection = await first.register(workspace, { ...origin, models: ['chat'], apiKey });
@@ -81,6 +82,7 @@ it('REQ-411: concurrent registrations at the cap leave no orphan credentials and
       probe: vi.fn(),
       complete: vi.fn(),
       newId: randomUUID,
+      log: { warn: () => undefined },
     });
     const input = { provider, baseUrl, models, apiKey: randomUUID() };
     for (let index = 0; index < 99; index += 1) {

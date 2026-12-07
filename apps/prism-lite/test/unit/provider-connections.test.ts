@@ -76,6 +76,7 @@ function fixture(allowlist = [origin]) {
     probe,
     complete,
     newId: randomUUID,
+    log: { warn: () => undefined },
   });
   return { service, repo, insert, rows, probe, complete, cipher };
 }
@@ -491,6 +492,7 @@ describe('provider connections', () => {
       probe,
       complete,
       newId: randomUUID,
+      log: { warn: () => undefined },
       allowlist: [{ ...origin, prices: { other: prices['vendor/chat'] } }],
     });
     expect(await configured.test(workspace, id)).toEqual({ ok: false });

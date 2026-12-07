@@ -110,10 +110,12 @@ function memoryRepo() {
   return { repo, keys, errors, connection: () => connection };
 }
 
-function service() {
+function service(clock = { t: 0 }) {
   const memory = memoryRepo();
-  const complete = vi.fn<(baseUrl: string, apiKey: string) => Promise<UpstreamResult>>();
+  const complete =
+    vi.fn<(baseUrl: string, apiKey: string, req?: UpstreamCall) => Promise<UpstreamResult>>();
   const probe = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+  const warnings: string[] = [];
   const connections = createProviderConnections({
     repo: memory.repo,
     cipher: clients.createLocalSecretCipher(Buffer.alloc(32, 7)),
@@ -121,8 +123,10 @@ function service() {
     probe,
     complete,
     newId: randomUUID,
+    log: { warn: (_f, msg) => warnings.push(msg) },
+    now: () => clock.t,
   });
-  return { ...memory, complete, probe, connections };
+  return { ...memory, complete, probe, connections, clock, warnings };
 }
 
 async function enabledConnection(s: ReturnType<typeof service>, apiKey: string) {
@@ -195,6 +199,36 @@ describe('provider key rotation (REQ-412)', () => {
     expect(await target?.call(call)).toEqual(refused(429));
     expect(await target?.call(call)).toEqual(refused(500));
     expect(s.complete).toHaveBeenCalledTimes(2);
+  });
+
+  it('REQ-412: the fallback call gets only the time left in the attempt, and none when too little is left', async () => {
+    const s = service();
+    const id = await enabledConnection(s, 'old-key-0001');
+    await s.connections.rotate(workspace, id, { apiKey: 'new-key-0002' });
+    const timeouts: number[] = [];
+    s.complete.mockImplementation((_url, _key, req?: UpstreamCall) => {
+      timeouts.push(req?.timeoutMs ?? -1);
+      s.clock.t += 700;
+      return Promise.resolve(timeouts.length % 2 === 1 ? refused(401) : answer);
+    });
+    const target = await s.connections.resolve(workspace, `${id}/chat`);
+    expect(await target?.call({ ...call, timeoutMs: 5_000 })).toEqual(answer);
+    expect(timeouts).toEqual([5_000, 4_300]);
+    timeouts.length = 0;
+    expect(await target?.call({ ...call, timeoutMs: 1_500 })).toEqual(refused(401));
+    expect(timeouts).toEqual([1_500]);
+  });
+
+  it('REQ-412: a lost key-error write is logged and never stops the fallback', async () => {
+    const s = service();
+    const id = await enabledConnection(s, 'old-key-0001');
+    await s.connections.rotate(workspace, id, { apiKey: 'new-key-0002' });
+    s.repo.recordKeyError = () =>
+      Promise.reject(Object.assign(new Error('denied'), { code: '42501' }));
+    s.complete.mockResolvedValueOnce(refused(401)).mockResolvedValueOnce(answer);
+    const target = await s.connections.resolve(workspace, `${id}/chat`);
+    expect(await target?.call(call)).toEqual(answer);
+    expect(s.warnings).toEqual(['provider key error not recorded']);
   });
 
   it('REQ-412: revoking takes effect on the next call: the previous key stops serving, and revoking the only key stops the connection', async () => {

@@ -89,9 +89,17 @@ export async function createPrismPool(
         AND pg_catalog.has_column_privilege(pg_catalog.to_regclass('prism.provider_connections'), 'enabled', 'UPDATE')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'SELECT')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'INSERT')
-        AND pg_catalog.has_column_privilege(pg_catalog.to_regclass('prism.provider_connections'), 'secret_ref', 'UPDATE')
-        AND pg_catalog.has_column_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'revoked_at', 'UPDATE')
-        AND pg_catalog.has_column_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'last_error', 'UPDATE'),
+        AND (
+          SELECT bool_and(pg_catalog.has_column_privilege(pg_catalog.to_regclass(t), c, 'UPDATE'))
+          FROM (VALUES
+            ('prism.provider_connections', 'secret_ref'),
+            ('prism.provider_connections', 'key_last_four'),
+            ('prism.provider_connections', 'key_fingerprint'),
+            ('prism.provider_credentials', 'revoked_at'),
+            ('prism.provider_credentials', 'last_error'),
+            ('prism.provider_credentials', 'last_error_at')
+          ) AS g (t, c)
+        ),
         false
       ) ELSE true END AS provider_grants_ready
     `,

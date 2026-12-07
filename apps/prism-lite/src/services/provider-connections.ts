@@ -12,6 +12,7 @@ import {
 import type {
   ConnectionRepository,
   KeyChange,
+  KeyError,
   SealedKey,
   StoredConnection,
 } from '../repositories/connection-repository.js';
@@ -28,7 +29,13 @@ interface ConnectionDeps {
     request: UpstreamCall,
   ) => Promise<UpstreamResult>;
   readonly newId: () => string;
+  /** Where a lost key-error write is reported; it must never fail the call it describes. */
+  readonly log: { warn(fields: Record<string, unknown>, msg: string): void };
+  readonly now?: () => number;
 }
+
+// Below this the fallback key can't get an answer back before the attempt's deadline.
+const MIN_FALLBACK_MS = 1_000;
 
 function summary(row: ProviderConnection): ProviderConnection {
   const { id, provider, baseUrl, models, enabled, keyLastFour, keyFingerprint } = row;
@@ -48,6 +55,8 @@ export function createProviderConnections({
   probe,
   complete,
   newId,
+  log,
+  now = Date.now,
 }: ConnectionDeps) {
   const allowed = (row: Pick<ProviderConnection, 'provider' | 'baseUrl'>) =>
     allowlist.find((entry) => entry.provider === row.provider && entry.baseUrl === row.baseUrl);
@@ -106,24 +115,39 @@ export function createProviderConnections({
   const refusedKey = (result: UpstreamResult) =>
     result.kind === 'failed' && (result.status === 401 || result.status === 403);
 
+  /** A diagnostic write: logged by its code only, since a database error can quote its row. */
+  async function recordKeyError(workspaceId: string, keyId: string, error: KeyError | null) {
+    try {
+      await repo.recordKeyError(workspaceId, keyId, error);
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+      log.warn({ code, key_id: keyId }, 'provider key error not recorded');
+    }
+  }
+
   /**
    * The current key, then once the previous key if the provider refused the current one during a
-   * rotation (REQ-412). Each refusal is recorded on the key that got it.
+   * rotation (REQ-412), within what is left of the attempt's time so the hold still covers it.
+   * Each refusal is recorded on the key that got it, after the calls.
    */
   async function callWithKeys(row: StoredConnection, request: UpstreamCall) {
+    const started = now();
     const first = await withCredential(row, row, (apiKey) =>
       complete(row.baseUrl, apiKey, request),
     );
     if (!refusedKey(first)) return first;
-    await repo.recordKeyError(row.workspaceId, row.secretRef, 'auth_failed');
-    if (row.previous === null) return first;
+    const left = request.timeoutMs - (now() - started);
     const previous = row.previous;
-    const second = await withCredential(row, previous, (apiKey) =>
-      complete(row.baseUrl, apiKey, request),
-    );
-    if (refusedKey(second)) {
-      await repo.recordKeyError(row.workspaceId, previous.secretRef, 'auth_failed');
+    if (previous === null || left < MIN_FALLBACK_MS) {
+      await recordKeyError(row.workspaceId, row.secretRef, 'auth_failed');
+      return first;
     }
+    const second = await withCredential(row, previous, (apiKey) =>
+      complete(row.baseUrl, apiKey, { ...request, timeoutMs: left }),
+    );
+    await recordKeyError(row.workspaceId, row.secretRef, 'auth_failed');
+    if (refusedKey(second))
+      await recordKeyError(row.workspaceId, previous.secretRef, 'auth_failed');
     return second;
   }
 
@@ -154,7 +178,7 @@ export function createProviderConnections({
       if (row === undefined) return undefined;
       if (row.currentRevoked || !allModelsAllowed(row)) return { ok: false };
       const ok = await withCredential(row, row, (apiKey) => probe(row.baseUrl, apiKey, row.models));
-      await repo.recordKeyError(workspaceId, row.secretRef, ok ? null : 'probe_failed');
+      await recordKeyError(workspaceId, row.secretRef, ok ? null : 'probe_failed');
       return { ok };
     },
     async rotate(
