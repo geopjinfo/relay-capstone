@@ -286,6 +286,33 @@ describe('HttpSideEffectClient per-call caps (REQ-465)', () => {
     ).rejects.toMatchObject({ code: 'upstream_http', class: 'transient', status: 503 });
   });
 
+  it('REQ-572: a listed 3xx answers the step, and the redirect is still not followed', async () => {
+    const { pool, http } = client();
+    pool
+      .intercept({ path: '/moved', method: 'GET' })
+      .reply(302, '', { headers: { location: 'http://evil.test/steal' } });
+    const evil = agent.get('http://evil.test');
+    let reached = false;
+    evil
+      .intercept({ path: '/steal', method: 'GET' })
+      .reply(() => {
+        reached = true;
+        return { statusCode: 200, data: '' };
+      })
+      .persist();
+    const res = await http.send(
+      {
+        method: 'GET',
+        url: 'http://world.test/moved',
+        headers: { authorization: 'Bearer secret' },
+        successStatuses: [302],
+      },
+      signal,
+    );
+    expect(res.status).toBe(302);
+    expect(reached).toBe(false);
+  });
+
   it('REQ-572: a listed status still fails on a body over the cap or JSON that doesn’t parse', async () => {
     const { pool, http } = client({ maxResponseBytes: 8 });
     pool.intercept({ path: '/big', method: 'GET' }).reply(409, 'x'.repeat(9));

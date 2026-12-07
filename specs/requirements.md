@@ -2532,6 +2532,8 @@ Depends on REQ-465. Decision D-1490.
 - The list replaces the 2xx rule: a listed status answers the step with `{status, body}` (plus `fields` when `response` is set), so a condition can branch on `nodes.<id>.output.status`. A status not listed, a 2xx included, fails the step as in v1, with its REQ-054 class. A listed answer still fails `response_too_large` over the cap and `upstream_invalid_response` on JSON that doesn't parse.
 - Redirects are still not followed: a listed `3xx` answers the step without the request going anywhere else.
 - A snapshot whose list publish never checked keeps the 2xx rule. A run whose snapshot sets it needs the engine feature `http_request_params`, like REQ-465's params.
+- A step whose list names 401 still gets a refused OAuth2 token refreshed and the call sent once more (REQ-466), and the simulator applies the list as a real run does.
+
 ### REQ-461 Slack interactive approvals (v2 Must, G10, size M, GR)
 
 Depends on REQ-214, REQ-238, REQ-440 and REQ-460. Decisions D-1330 to D-1332 and D-1354. Production profile only, behind `RELAY_SLACK_APPROVALS` (off by default, refused under graded), which needs `RELAY_SLACK_SIGNING_SECRET`, an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`) and `RELAY_WEBHOOKS`.
