@@ -93,6 +93,24 @@ describe('console build', () => {
     expect(checkBundle(outDir).failures).toEqual([]);
   });
 
+  it('REQ-342: the template gallery loads without the builder chunk', () => {
+    const manifest = z
+      .record(z.string(), z.object({ file: z.string(), imports: z.optional(z.array(z.string())) }))
+      .parse(JSON.parse(readFileSync(join(outDir, '.vite', 'manifest.json'), 'utf8')));
+    const page = 'src/routes/templates-page.tsx';
+    expect(manifest[page]).toBeDefined();
+    const loaded = new Set<string>();
+    const pending = [page];
+    while (pending.length > 0) {
+      const name = pending.pop();
+      if (name === undefined || loaded.has(name)) continue;
+      loaded.add(name);
+      pending.push(...(manifest[name]?.imports ?? []));
+    }
+    const files = [...loaded].map((name) => manifest[name]?.file ?? '');
+    expect(files.filter((f) => /(^|\/)builder-[A-Za-z0-9_-]{8}\.js$/.test(f))).toEqual([]);
+  });
+
   it('REQ-038: the bundle carries no VITE_ variable and no demo token', () => {
     const files = readdirSync(join(outDir, 'assets')).filter((f) => f.endsWith('.js'));
     expect(files.length).toBeGreaterThan(0);
@@ -166,6 +184,7 @@ describe('console build', () => {
       '/secrets',
       '/settings/retention',
       '/settings/runtime',
+      '/templates',
       '/webhooks',
       '/workflows',
       '/workspace',

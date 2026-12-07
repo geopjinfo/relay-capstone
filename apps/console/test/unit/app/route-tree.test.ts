@@ -161,6 +161,21 @@ describe('console router', () => {
     expect(sectionOf(route)).toBe('integrations');
   });
 
+  it('REQ-342: #/templates is the gallery for a session and not found for a token tab', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    const route = { name: 'templates' } as const;
+    expect(hrefFor(route)).toBe('#/templates');
+    expect(at('/templates', true)).toEqual(route);
+    expect(at('/templates', false)).toEqual({ name: 'not_found', hash: '#/templates' });
+    expect(parseHash('#/templates')).toEqual({ name: 'not_found', hash: '#/templates' });
+    expect(at('/templates/x', true).name).toBe('not_found');
+    expect(titleFor(route)).toBe('Templates · Relay');
+    expect(sectionOf(route)).toBe('templates');
+  });
+
   it('REQ-243: search params stay plain text, never JSON', () => {
     expect(parseSearch('?workflowId=123&x=true')).toEqual({ workflowId: '123', x: 'true' });
     expect(stringifySearch({ workflowId: '123', skip: undefined, n: 4 })).toBe('?workflowId=123');
