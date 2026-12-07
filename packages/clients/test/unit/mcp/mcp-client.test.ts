@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UpstreamError } from '@relay/engine';
+import { createSsrfGuardedAgent } from '../../../src/http/ssrf-guard.js';
 import { callMcpTool, listMcpTools } from '../../../src/mcp/mcp-client.js';
 
 interface Rpc {
@@ -67,7 +68,13 @@ describe('MCP client (REQ-470)', () => {
       let raw = '';
       req.on('data', (c: Buffer) => (raw += c.toString()));
       req.on('end', () => {
+        // A 2025-11-25 server may refuse the optional GET stream; the client ends its session with a DELETE.
         if (req.method !== 'POST') {
+          seen.push({
+            method: req.method ?? '',
+            auth: req.headers.authorization,
+            params: undefined,
+          });
           res.writeHead(405).end();
           return;
         }
@@ -218,20 +225,99 @@ describe('MCP client (REQ-470)', () => {
     }
   });
 
-  it('REQ-470: a redirect is never followed', async () => {
-    answer = (_rpc, res) => {
-      res.writeHead(307, { location: 'http://169.254.169.254/latest' }).end();
-      return true;
-    };
-    const err = await upstream(listMcpTools({ url, authorization: 'Bearer t' }, opts()));
-    expect(err.class).toBe('permanent');
-    expect(seen).toHaveLength(1);
+  it('REQ-470: a redirect is never followed: permanent, naming the status, and its target never hears from us', async () => {
+    let targetHits = 0;
+    const target = createServer((_req, res) => {
+      targetHits += 1;
+      res.writeHead(200).end('{}');
+    });
+    await new Promise<void>((r) => target.listen(0, '127.0.0.1', r));
+    const addr = target.address();
+    if (addr === null || typeof addr === 'string') throw new Error('no port');
+    try {
+      answer = (_rpc, res) => {
+        res.writeHead(307, { location: `http://127.0.0.1:${String(addr.port)}/mcp` }).end();
+        return true;
+      };
+      const err = await upstream(listMcpTools({ url, authorization: 'Bearer t' }, opts()));
+      expect(err).toMatchObject({ code: 'upstream_http', class: 'permanent', status: 307 });
+      expect(targetHits).toBe(0);
+    } finally {
+      await new Promise<void>((r) =>
+        target.close(() => {
+          r();
+        }),
+      );
+    }
   });
 
-  it('REQ-470: a server that never answers times out as transient', async () => {
-    answer = () => true;
-    const err = await upstream(listMcpTools({ url }, opts({ timeoutMs: 300 })));
+  it('REQ-470: a server that never answers times out as transient, even after refusing the GET stream with 405', async () => {
+    answer = (rpc) => rpc.method === 'tools/list';
+    const err = await upstream(listMcpTools({ url }, opts({ timeoutMs: 500 })));
+    expect(seen.map((s) => s.method)).toContain('GET');
     expect(err).toMatchObject({ code: 'upstream_timeout', class: 'transient' });
+  });
+
+  it('REQ-470: HTTP 429 and a dropped connection are transient', async () => {
+    answer = (rpc, res) => {
+      if (rpc.method !== 'tools/list') return false;
+      res.writeHead(429).end();
+      return true;
+    };
+    expect(await upstream(listMcpTools({ url }, opts()))).toMatchObject({
+      code: 'upstream_http',
+      class: 'transient',
+      status: 429,
+    });
+    answer = (rpc, res) => {
+      if (rpc.method !== 'tools/list') return false;
+      res.socket?.destroy();
+      return true;
+    };
+    expect(await upstream(listMcpTools({ url }, opts()))).toMatchObject({
+      code: 'upstream_network',
+      class: 'transient',
+    });
+  });
+
+  it('REQ-470: the SSRF-guarded dispatcher refuses a private address before connecting, permanently', async () => {
+    const err = await upstream(
+      listMcpTools({ url }, { ...opts(), dispatcher: createSsrfGuardedAgent({ allow: [] }) }),
+    );
+    expect(err).toMatchObject({ code: 'destination_blocked', class: 'permanent' });
+    expect(seen).toEqual([]);
+  });
+
+  it('REQ-470: an event stream past the byte cap fails as response_too_large', async () => {
+    answer = (rpc, res) => {
+      if (rpc.method !== 'tools/list') return false;
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const tools = Array.from({ length: 300 }, (_, i) => ({
+        name: `t${String(i)}`,
+        inputSchema: { type: 'object', description: 'q'.repeat(200) },
+      }));
+      res.end(
+        `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { tools } })}\n\n`,
+      );
+      return true;
+    };
+    const err = await upstream(listMcpTools({ url }, opts({ maxResponseBytes: 8 * 1024 })));
+    expect(err).toMatchObject({ code: 'response_too_large', class: 'permanent' });
+  });
+
+  it('REQ-470: a 200 that is not MCP (an HTML page) is permanent', async () => {
+    answer = (_rpc, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' }).end('<html>login</html>');
+      return true;
+    };
+    const err = await upstream(listMcpTools({ url }, opts()));
+    expect(err).toMatchObject({ code: 'upstream_invalid_response', class: 'permanent' });
+    expect(err.message).not.toContain('<html>');
+  });
+
+  it('REQ-470: each operation ends its 2025-11-25 session with a DELETE', async () => {
+    await listMcpTools({ url }, opts());
+    expect(seen.map((s) => s.method).at(-1)).toBe('DELETE');
   });
 
   it('REQ-470: a JSON-RPC error on a call is permanent and its text is printable and cut', async () => {

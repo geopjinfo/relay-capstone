@@ -1,4 +1,10 @@
-import { Client, ProtocolError, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import {
+  Client,
+  ProtocolError,
+  SdkError,
+  SdkErrorCode,
+  StreamableHTTPClientTransport,
+} from '@modelcontextprotocol/client';
 import { UpstreamError } from '@relay/engine';
 import { fetch as undiciFetch, type Dispatcher } from 'undici';
 import { transportError } from '../http/exchange.js';
@@ -39,6 +45,8 @@ const CLIENT_INFO = { name: 'relay', version: '2' };
 /** The most tools a listing may hold; a server past it is refused, not cut. */
 export const MCP_LIST_MAX = 1_000;
 const MESSAGE_MAX = 200;
+// A listing past this many pages is refused rather than held in memory page after page.
+const LIST_MAX_PAGES = 10;
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -51,10 +59,28 @@ function printable(text: string): string {
     .slice(0, MESSAGE_MAX);
 }
 
+/** Why the exchange's latest JSON-RPC request failed below the SDK, if it did. */
 interface Seen {
-  status: number | null;
-  tooLarge: boolean;
+  failure: UpstreamError | null;
 }
+
+/** Whether a JSON-RPC body is a request (it has an id), not a notification. */
+function isRequestBody(body: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(body);
+    return isRecord(parsed) && 'id' in parsed;
+  } catch {
+    return false;
+  }
+}
+
+/** The first failure wins: what follows it (a cancel notice at the deadline, say) is its echo. */
+function note(seen: Seen, failure: UpstreamError): void {
+  seen.failure ??= failure;
+}
+
+const tooLarge = (): UpstreamError =>
+  new UpstreamError('response_too_large', 'permanent', 'MCP server answer past the size cap');
 
 /** Rebuilds undici's answer as the fetch Response the SDK reads, counting bytes as it reads. */
 function cappedResponse(
@@ -65,9 +91,15 @@ function cappedResponse(
   const headers = Object.fromEntries(res.headers.entries());
   const declared = Number(headers['content-length']);
   if (Number.isFinite(declared) && declared > max) {
-    seen.tooLarge = true;
+    note(seen, tooLarge());
     void res.body?.cancel();
-    throw new Error('response past the size cap');
+    // A body that fails on first read, so the SDK ends this request now instead of at the deadline.
+    const refused = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error('response past the size cap'));
+      },
+    });
+    return new Response(refused, { status: res.status, headers });
   }
   const source = res.body;
   const init = { status: res.status, statusText: res.statusText, headers };
@@ -88,7 +120,7 @@ function cappedResponse(
       }
       total += chunk.byteLength;
       if (total > max) {
-        seen.tooLarge = true;
+        note(seen, tooLarge());
         await chunks.return?.();
         controller.error(new Error('response past the size cap'));
         return;
@@ -116,73 +148,112 @@ async function withClient<T>(
 ): Promise<T> {
   const timeout = AbortSignal.timeout(opts.timeoutMs);
   const signal = AbortSignal.any([opts.signal, timeout]);
-  const seen: Seen = { status: null, tooLarge: false };
+  const seen: Seen = { failure: null };
   const fetchVia = async (url: string | URL, init?: RequestInit): Promise<Response> => {
     // The SDK sends JSON-RPC as a string body; anything else is a bug here, not a request.
     const body = init?.body;
     if (body != null && typeof body !== 'string')
       throw new TypeError('MCP request body is not a string');
-    const res = await undiciFetch(url, {
-      method: init?.method ?? 'GET',
-      headers: Object.fromEntries(new Headers(init?.headers).entries()),
-      ...(body == null ? {} : { body }),
-      // Seen, never followed: a redirect could carry the token to another host.
-      redirect: 'manual',
-      signal: init?.signal == null ? signal : AbortSignal.any([init.signal, signal]),
-      ...(opts.dispatcher === undefined ? {} : { dispatcher: opts.dispatcher }),
-    });
-    seen.status = res.status;
-    if (res.status >= 300 && res.status < 400) {
-      await res.body?.cancel();
-      throw new Error(`MCP server redirected (HTTP ${String(res.status)})`);
+    const method = init?.method ?? 'GET';
+    // Only a POST carries a request; the optional GET stream may be refused (405) at no cost.
+    const tracked = method === 'POST';
+    let res: Awaited<ReturnType<typeof undiciFetch>>;
+    try {
+      res = await undiciFetch(url, {
+        method,
+        headers: Object.fromEntries(new Headers(init?.headers).entries()),
+        ...(body == null ? {} : { body }),
+        // Seen, never followed: a redirect could carry the token to another host.
+        redirect: 'manual',
+        signal: init?.signal == null ? signal : AbortSignal.any([init.signal, signal]),
+        ...(opts.dispatcher === undefined ? {} : { dispatcher: opts.dispatcher }),
+      });
+    } catch (err) {
+      const failed = transportError(err, timeout, opts.signal);
+      if (tracked) note(seen, failed);
+      throw failed;
     }
-    return cappedResponse(res, opts.maxResponseBytes, seen);
+    const status = res.status;
+    if (status >= 300 && status < 400) {
+      await res.body?.cancel();
+      const failed = httpFailure(status);
+      if (tracked) note(seen, failed);
+      throw failed;
+    }
+    // A later answered request clears an earlier refusal (a probe the server didn't know, say);
+    // a notification's 202 doesn't, since a cancel notice follows the very failure it would hide.
+    if (tracked) {
+      if (status >= 200 && status < 300) {
+        if (body != null && isRequestBody(body)) seen.failure = null;
+      } else note(seen, httpFailure(status));
+    }
+    return cappedResponse(res, opts.maxResponseBytes, tracked ? seen : { failure: null });
   };
   const transport = new StreamableHTTPClientTransport(new URL(server.url), {
     fetch: fetchVia,
-    redirectPolicy: 'same-origin',
     requestInit: {
       redirect: 'error',
       headers: server.authorization === undefined ? {} : { Authorization: server.authorization },
     },
   });
-  const client = new Client(CLIENT_INFO, { versionNegotiation: { mode: 'auto' } });
+  const client = new Client(CLIENT_INFO, {
+    versionNegotiation: { mode: 'auto' },
+    listMaxPages: LIST_MAX_PAGES,
+  });
   try {
     await client.connect(transport, { signal, timeout: opts.timeoutMs });
     return await use(client, { signal, timeout: opts.timeoutMs });
   } catch (err) {
     throw mcpError(err, seen, timeout, opts.signal);
   } finally {
+    // A 2025-11-25 server keeps a session until told; the DELETE runs under the same deadline.
+    await transport.terminateSession().catch(() => undefined);
     await client.close().catch(() => undefined);
   }
 }
 
+/** An HTTP answer that ends the exchange: 429 and 5xx may pass, anything else won't. */
+function httpFailure(status: number): UpstreamError {
+  const transient = status === 429 || status >= 500;
+  return new UpstreamError(
+    'upstream_http',
+    transient ? 'transient' : 'permanent',
+    `MCP server answered HTTP ${String(status)}`,
+    { status },
+  );
+}
+
+function upstreamIn(err: unknown): UpstreamError | undefined {
+  for (let e: unknown = err, depth = 0; e instanceof Error && depth < 5; e = e.cause, depth++) {
+    if (e instanceof UpstreamError) return e;
+  }
+  return undefined;
+}
+
+/**
+ * What a failed exchange is: our own failure from the request that broke it when there is one,
+ * else a timeout or abort, else a protocol failure, which the same server will repeat.
+ */
 function mcpError(
   err: unknown,
   seen: Seen,
   timeout: AbortSignal,
   signal: AbortSignal,
 ): UpstreamError {
-  if (err instanceof UpstreamError) return err;
-  if (seen.tooLarge)
-    return new UpstreamError(
-      'response_too_large',
-      'permanent',
-      'MCP server answer past the size cap',
-      {
-        cause: err,
-      },
-    );
-  const status = seen.status;
-  if (status !== null && (status < 200 || status >= 300)) {
-    const transient = status === 429 || status >= 500;
-    return new UpstreamError(
-      'upstream_http',
-      transient ? 'transient' : 'permanent',
-      `MCP server answered HTTP ${String(status)}`,
-      { status, cause: err },
-    );
-  }
+  const own = upstreamIn(err) ?? seen.failure;
+  if (own !== null) return own;
+  if (timeout.aborted || (err instanceof SdkError && err.code === SdkErrorCode.RequestTimeout))
+    return new UpstreamError('upstream_timeout', 'transient', 'MCP server call timed out', {
+      cause: err,
+    });
+  if (signal.aborted)
+    return new UpstreamError('upstream_timeout', 'transient', 'MCP server call aborted', {
+      cause: err,
+    });
+  if (err instanceof SdkError && err.code === SdkErrorCode.ConnectionClosed)
+    return new UpstreamError('upstream_network', 'transient', 'MCP server closed the connection', {
+      cause: err,
+    });
   if (err instanceof ProtocolError)
     return new UpstreamError(
       'upstream_invalid_response',
@@ -190,7 +261,14 @@ function mcpError(
       `MCP server error ${String(err.code)}: ${printable(err.message)}`,
       { cause: err },
     );
-  return transportError(err, timeout, signal);
+  // A content type, body or result shape the SDK can't use: the same server answers the same way.
+  const detail = err instanceof Error ? printable(err.message) : '';
+  return new UpstreamError(
+    'upstream_invalid_response',
+    'permanent',
+    `MCP server answer unusable${detail === '' ? '' : `: ${detail}`}`,
+    { cause: err },
+  );
 }
 
 /** The server's tools, every page, as it lists them now. */
