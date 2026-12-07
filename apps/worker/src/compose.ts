@@ -76,6 +76,11 @@ import { createLogger, type Logger } from './observability/logger.js';
 import { createWorkerMetrics, type WorkerMetrics } from './observability/metrics.js';
 import { traceDbQuery, tracedAiProvider } from './observability/tracing.js';
 import type { ShutdownTarget } from './runner/shutdown.js';
+import {
+  BOT_CONNECTOR_SCOPE,
+  createTeamsBotTokens,
+  teamsTokenUrl,
+} from './services/teams-bot-token.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
 import { withOrderActionCredential } from './services/order-action-credential.js';
@@ -570,8 +575,30 @@ function startWebhooks(
   // Shutdown aborts sends in flight, so the drain fits the container's grace period; an aborted
   // delivery is given back with no attempt counted and goes out after the restart.
   const abort = new AbortController();
+  const teams = config.teams;
   const sender = createWebhookSender({
     slackApprovals: flagOn(config.flags, 'RELAY_SLACK_APPROVALS'),
+    ...(teams === null
+      ? {}
+      : {
+          teams: {
+            tokens: createTeamsBotTokens({
+              timeoutMs: WEBHOOK_TIMEOUT_MS,
+              fetchToken: (signal) =>
+                fetchClientCredentialsToken(
+                  {
+                    token_url: teamsTokenUrl(teams.tenantId),
+                    client_id: teams.appId,
+                    scope: BOT_CONNECTOR_SCOPE,
+                    client_auth: 'body',
+                  },
+                  teams.appPassword,
+                  { timeoutMs: WEBHOOK_TIMEOUT_MS, signal, dispatcher: guard ?? undefined },
+                ),
+            }),
+            shutdown: abort.signal,
+          },
+        }),
     uow: createUnitOfWork(
       db,
       (ex) => ({

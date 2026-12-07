@@ -20,6 +20,7 @@ const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 const optionalBlankIsUnset = <T extends z.ZodType>(schema: T) =>
   z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
 const url = z.url();
+const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 /** The seeds hard-code http://localhost:9210 (pack/data/seed_workflows.json), so the forwarder listens there. */
 export const SEED_LOOPBACK_PORT = 9210;
@@ -211,6 +212,11 @@ export const WORKER_ENV_SCHEMA = z
     // REQ-463: the Resend api key or SMTP password email notification channels send with. A
     // channel belongs to the workspace, not to a step, so it has no credential reference of its own.
     RELAY_EMAIL_CHANNEL_CREDENTIAL: optionalBlankIsUnset(z.string().min(1).max(4_096)),
+    // REQ-462: the Teams bot's Entra app registration, which posts approval cards. Required and
+    // used only with RELAY_TEAMS_APPROVALS on.
+    RELAY_TEAMS_APP_ID: z.string().regex(GUID).optional(),
+    RELAY_TEAMS_APP_PASSWORD: z.string().min(16).max(256).optional(),
+    RELAY_TEAMS_TENANT_ID: z.string().regex(GUID).optional(),
     // Recipient domains a step may send to, comma-separated; empty allows any.
     RELAY_EMAIL_ALLOWED_DOMAINS: z
       .string()
@@ -405,6 +411,12 @@ export interface WorkerConfig {
   readonly ssrf: { readonly enabled: boolean; readonly allow: readonly string[] };
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
+  /** Set only when RELAY_TEAMS_APPROVALS is on (REQ-462). The password is never logged. */
+  readonly teams: {
+    readonly appId: string;
+    readonly appPassword: string;
+    readonly tenantId: string;
+  } | null;
   /** REQ-626: send_email's transport, sender and recipient domains. */
   readonly email: {
     readonly transport: 'none' | 'resend' | 'smtp';
@@ -450,7 +462,11 @@ export function loadWorkerConfig(
 ): WorkerConfig {
   // The model key and the order_action token may come from files, as AI_API_KEY_FILE and
   // ORDER_ACTION_TOKEN_FILE (REQ-276, D-409).
-  const files = resolveSecretFiles(rawEnv, ['AI_API_KEY', 'ORDER_ACTION_TOKEN'], readFile);
+  const files = resolveSecretFiles(
+    rawEnv,
+    ['AI_API_KEY', 'ORDER_ACTION_TOKEN', 'RELAY_TEAMS_APP_PASSWORD'],
+    readFile,
+  );
   const env = files.env;
   const parsed = WORKER_ENV_SCHEMA.safeParse(env);
   // The registry reads the raw env, so a flag's source (default or env) is known.
@@ -489,6 +505,20 @@ export function loadWorkerConfig(
     flagOn(profile.flags, 'RELAY_AI_BUDGETS') &&
     !flagOn(profile.flags, 'RELAY_COST_LEDGER')
       ? [{ path: 'RELAY_AI_BUDGETS', message: 'needs RELAY_COST_LEDGER=true' }]
+      : []),
+    // The bot posts approval cards as a delivery (REQ-462 part two).
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_TEAMS_APPROVALS')
+      ? [
+          ...(['RELAY_TEAMS_APP_ID', 'RELAY_TEAMS_APP_PASSWORD', 'RELAY_TEAMS_TENANT_ID'] as const)
+            .filter((name) => parsed.data[name] === undefined)
+            .map((name) => ({
+              path: name,
+              message: 'is required when RELAY_TEAMS_APPROVALS=true',
+            })),
+          ...(flagOn(profile.flags, 'RELAY_WEBHOOKS')
+            ? []
+            : [{ path: 'RELAY_TEAMS_APPROVALS', message: 'needs RELAY_WEBHOOKS=true' }]),
+        ]
       : []),
     // Receivers' URLs are user input: never send to them without the SSRF guard (REQ-268).
     ...(profile.ok &&
@@ -642,6 +672,17 @@ export function loadWorkerConfig(
       allowedDomains: e.RELAY_EMAIL_ALLOWED_DOMAINS,
       channelCredential: e.RELAY_EMAIL_CHANNEL_CREDENTIAL ?? null,
     },
+    teams:
+      flagOn(profile.flags, 'RELAY_TEAMS_APPROVALS') &&
+      e.RELAY_TEAMS_APP_ID !== undefined &&
+      e.RELAY_TEAMS_APP_PASSWORD !== undefined &&
+      e.RELAY_TEAMS_TENANT_ID !== undefined
+        ? {
+            appId: e.RELAY_TEAMS_APP_ID.toLowerCase(),
+            appPassword: e.RELAY_TEAMS_APP_PASSWORD,
+            tenantId: e.RELAY_TEAMS_TENANT_ID.toLowerCase(),
+          }
+        : null,
   });
 }
 
