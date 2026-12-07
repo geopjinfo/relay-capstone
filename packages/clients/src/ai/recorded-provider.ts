@@ -107,13 +107,15 @@ export class RecordedAiProvider implements AiProvider {
 export function recordingAiProvider(
   inner: AiProvider,
   append: (line: string) => Promise<void>,
-  onAppendError: (err: unknown) => void,
+  onAppendError: (err: unknown, key: string) => void,
   now: () => Date = () => new Date(),
 ): AiProvider {
   return {
     async complete(request, signal) {
       const response = await inner.complete(request, signal);
-      await append(recordingLine(request, response, now())).catch(onAppendError);
+      await append(recordingLine(request, response, now())).catch((err: unknown) => {
+        onAppendError(err, recordingKey(request.messages));
+      });
       return response;
     },
   };

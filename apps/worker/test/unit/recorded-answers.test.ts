@@ -6,6 +6,7 @@ import { recordingLine } from '@relay/clients';
 import type { AiRequest } from '@relay/engine';
 import { describe, expect, it } from 'vitest';
 import { aiProviderFor } from '../../src/compose.js';
+import { createLogger } from '../../src/observability/logger.js';
 import { ConfigError, loadWorkerConfig } from '../../src/config.js';
 
 // Recorded answers on the worker (REQ-551): `AI_PROVIDER=recorded` replays a recordings file,
@@ -18,6 +19,7 @@ const BASE = {
 };
 const PROD = { ...BASE, RELAY_PROFILE: 'production', NODE_ENV: 'production' };
 const signal = new AbortController().signal;
+const LOG = createLogger(loadWorkerConfig(BASE).log);
 const request: AiRequest = {
   model: 'openai/gpt-6-luna',
   messages: [{ role: 'user', content: 'Triage: parcel stuck' }],
@@ -91,6 +93,7 @@ describe('recorded answers on the worker (REQ-551)', () => {
     writeFileSync(file, recordingLine(request, answer, new Date('2026-12-08T00:00:00Z')));
     const provider = aiProviderFor(
       loadWorkerConfig({ ...PROD, AI_PROVIDER: 'recorded', AI_RECORDINGS_FILE: file }),
+      LOG,
     );
     expect(await provider.complete(request, signal)).toMatchObject({
       text: answer.text,
@@ -106,17 +109,16 @@ describe('recorded answers on the worker (REQ-551)', () => {
   it('REQ-551: a broken recordings file stops the worker at start', () => {
     const dir = mkdtempSync(join(tmpdir(), 'recorded-'));
     const file = join(dir, 'answers.jsonl');
-    writeFileSync(file, 'not json\n');
     writeFileSync(file, 'not json\n{}\n');
     const config = loadWorkerConfig({ ...PROD, AI_PROVIDER: 'recorded', AI_RECORDINGS_FILE: file });
-    expect(() => aiProviderFor(config)).toThrow(ConfigError);
-    expect(() => aiProviderFor(config)).toThrow('AI_RECORDINGS_FILE: line 1 is not JSON');
+    expect(() => aiProviderFor(config, LOG)).toThrow(ConfigError);
+    expect(() => aiProviderFor(config, LOG)).toThrow('AI_RECORDINGS_FILE: line 1 is not JSON');
     const missing = loadWorkerConfig({
       ...PROD,
       AI_PROVIDER: 'recorded',
       AI_RECORDINGS_FILE: join(dir, 'none.jsonl'),
     });
-    expect(() => aiProviderFor(missing)).toThrow('AI_RECORDINGS_FILE: cannot be read');
+    expect(() => aiProviderFor(missing, LOG)).toThrow('AI_RECORDINGS_FILE: cannot be read');
     const unwritable = loadWorkerConfig({
       ...PROD,
       AI_PROVIDER: 'direct',
@@ -124,7 +126,7 @@ describe('recorded answers on the worker (REQ-551)', () => {
       AI_MODEL: 'gpt-6-luna',
       AI_RECORD_TO: join(dir, 'no-such-dir', 'a.jsonl'),
     });
-    expect(() => aiProviderFor(unwritable)).toThrow('AI_RECORD_TO: cannot be written');
+    expect(() => aiProviderFor(unwritable, LOG)).toThrow('AI_RECORD_TO: cannot be written');
   });
 
   it('REQ-551: a direct worker with AI_RECORD_TO appends each answer, and replays it after', async () => {
@@ -146,8 +148,9 @@ describe('recorded answers on the worker (REQ-551)', () => {
     try {
       const dir = mkdtempSync(join(tmpdir(), 'recorded-'));
       const file = join(dir, 'answers.jsonl');
-      // A file made earlier with looser rights is tightened at start.
-      writeFileSync(file, '', { mode: 0o644 });
+      // A file made earlier with looser rights is tightened at start, and the answer a crash cut
+      // short is dropped so the next one doesn't join it.
+      writeFileSync(file, '{"key":"cut sho', { mode: 0o644 });
       const live = aiProviderFor(
         loadWorkerConfig({
           ...PROD,
@@ -156,6 +159,7 @@ describe('recorded answers on the worker (REQ-551)', () => {
           AI_MODEL: 'gpt-6-luna',
           AI_RECORD_TO: file,
         }),
+        LOG,
       );
       expect(await live.complete(request, signal)).toMatchObject({ text: answer.text });
       expect(readFileSync(file, 'utf8').trim().split('\n')).toHaveLength(1);
@@ -163,6 +167,7 @@ describe('recorded answers on the worker (REQ-551)', () => {
       expect(statSync(file).mode & 0o777).toBe(0o600);
       const replay = aiProviderFor(
         loadWorkerConfig({ ...PROD, AI_PROVIDER: 'recorded', AI_RECORDINGS_FILE: file }),
+        LOG,
       );
       expect(await replay.complete(request, signal)).toMatchObject({
         text: answer.text,

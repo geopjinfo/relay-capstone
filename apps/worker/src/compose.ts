@@ -1,6 +1,6 @@
 // The worker's object graph (CODING_STANDARDS 1.3), shared by main.ts and the test-only drill
 // entrypoints, so a drill runs the product worker and differs only in what it wraps.
-import { chmodSync, closeSync, openSync, readFileSync } from 'node:fs';
+import { chmodSync, closeSync, openSync, readFileSync, truncateSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import {
   createLocalSecretCipher,
@@ -100,7 +100,7 @@ const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.
  * AI_RECORD_TO appends each answer to that file (REQ-551). A file that can't be read or written
  * stops the worker here, naming its variable.
  */
-export function aiProviderFor(config: WorkerConfig, logger?: Logger): AiProvider {
+export function aiProviderFor(config: WorkerConfig, logger: Logger): AiProvider {
   const ai = config.ai;
   if (ai.provider === 'recorded') {
     const file = ai.recordingsFile;
@@ -129,13 +129,23 @@ export function aiProviderFor(config: WorkerConfig, logger?: Logger): AiProvider
     // Model output lands here, so only the worker's user may read it, also in a file made earlier.
     closeSync(openSync(recordTo, 'a', 0o600));
     chmodSync(recordTo, 0o600);
+    // A line cut short by a crash would join the next answer into one bad line: drop it, as
+    // the loader would.
+    const text = readFileSync(recordTo, 'utf8');
+    if (text !== '' && !text.endsWith('\n'))
+      truncateSync(recordTo, Buffer.byteLength(text.slice(0, text.lastIndexOf('\n') + 1)));
   } catch (err) {
     throw new ConfigError(['AI_RECORD_TO'], 'AI_RECORD_TO: cannot be written', { cause: err });
   }
   return recordingAiProvider(
     live,
     (line) => appendFile(recordTo, line),
-    (err) => logger?.error({ err }, 'recording an AI answer failed; the answer was still used'),
+    (err, key) => {
+      logger.error(
+        { err, recording_key: key },
+        'recording an AI answer failed; the answer was still used, record this prompt again',
+      );
+    },
   );
 }
 
