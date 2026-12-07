@@ -76,7 +76,7 @@ export interface WebhookSenderDeps {
   /** RELAY_SLACK_APPROVALS: Slack channels get Approve and Reject buttons on a pending approval. */
   readonly slackApprovals?: boolean;
   /** Relay's Teams bot (REQ-462); without it a teams_bot delivery fails as unavailable. */
-  readonly teams?: { readonly tokens: TeamsBotTokens };
+  readonly teams?: { readonly tokens: TeamsBotTokens; readonly shutdown?: AbortSignal };
   /** Email channels (REQ-463); without it an email delivery fails as having no transport. */
   readonly email?: WebhookEmail;
   /** This worker's lease owner id. */
@@ -290,7 +290,7 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
       };
     let token: string;
     try {
-      token = await teams.tokens.get();
+      token = await teams.tokens.get(deps.teams?.shutdown);
     } catch (err) {
       if (!(err instanceof UpstreamError)) throw err;
       if (deps.stopping?.() === true) return { kind: 'release' };

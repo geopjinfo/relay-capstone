@@ -538,6 +538,7 @@ function startWebhooks(
                   { timeoutMs: WEBHOOK_TIMEOUT_MS, signal, dispatcher: guard ?? undefined },
                 ),
             }),
+            shutdown: abort.signal,
           },
         }),
     uow: createUnitOfWork(

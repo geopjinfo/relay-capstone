@@ -395,13 +395,13 @@ export interface WorkerConfig {
   readonly ssrf: { readonly enabled: boolean; readonly allow: readonly string[] };
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
-  /** REQ-626: send_email's transport, sender and recipient domains. */
   /** Set only when RELAY_TEAMS_APPROVALS is on (REQ-462). The password is never logged. */
   readonly teams: {
     readonly appId: string;
     readonly appPassword: string;
     readonly tenantId: string;
   } | null;
+  /** REQ-626: send_email's transport, sender and recipient domains. */
   readonly email: {
     readonly transport: 'none' | 'resend' | 'smtp';
     readonly from: string | null;

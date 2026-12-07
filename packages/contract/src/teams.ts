@@ -58,7 +58,9 @@ export function parseTeamsBotUrl(
     if (err instanceof URIError) return null;
     throw err;
   }
-  if (conversationId === '' || conversationId.length > 255) return null;
+  // A dot segment would be resolved away on the wire and post to another Connector path.
+  if (conversationId === '' || conversationId === '.' || conversationId === '..') return null;
+  if (conversationId.length > 255) return null;
   // One spelling per conversation, so the same one can't be added twice under two encodings.
   return teamsBotUrl(serviceUrl, conversationId) === url ? { serviceUrl, conversationId } : null;
 }

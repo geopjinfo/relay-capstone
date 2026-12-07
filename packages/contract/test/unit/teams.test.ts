@@ -47,6 +47,8 @@ describe('Teams service URLs (REQ-462)', () => {
       'https://smba.trafficmanager.net/emea/v3/conversations/19%3Ax/members',
       'https://smba.trafficmanager.net/emea/v3/conversations/%E0%A4%A/activities',
       'https://smba.trafficmanager.net/emea/v3/conversations//activities',
+      'https://smba.trafficmanager.net/emea/v3/conversations/../activities',
+      'https://smba.trafficmanager.net/emea/v3/conversations/./activities',
     ]) {
       expect(parseTeamsBotUrl(bad), bad).toBeNull();
     }

@@ -13,7 +13,7 @@ export interface TeamsBotTokenDeps {
 
 export interface TeamsBotTokens {
   /** A token with at least 5 minutes left, fetched once for every caller waiting on it. */
-  get(): Promise<string>;
+  get(signal?: AbortSignal): Promise<string>;
   /** The Connector refused this token: the next send fetches a new one. */
   drop(token: string): void;
 }
@@ -32,17 +32,29 @@ export function createTeamsBotTokens(deps: TeamsBotTokenDeps): TeamsBotTokens {
   let inFlight: Promise<string> | null = null;
 
   return {
-    async get() {
-      if (cached !== null && now() < cached.until - EARLY_MS) return cached.token;
-      inFlight ??= (async () => {
-        try {
-          const issued = await deps.fetchToken(AbortSignal.timeout(deps.timeoutMs));
-          cached = { token: issued.accessToken, until: now() + issued.expiresInSeconds * 1_000 };
-          return issued.accessToken;
-        } finally {
-          inFlight = null;
-        }
-      })();
+    async get(signal) {
+      if (cached !== null && now() < cached.until) return cached.token;
+      if (inFlight === null) {
+        const timeout = AbortSignal.timeout(deps.timeoutMs);
+        // Cleared on the outer promise, so even a fetch that throws at once can't stick.
+        const p = Promise.resolve()
+          .then(() =>
+            deps.fetchToken(signal === undefined ? timeout : AbortSignal.any([signal, timeout])),
+          )
+          .then((issued) => {
+            const life = issued.expiresInSeconds * 1_000;
+            // Kept until 5 minutes before the end, or half its life for a token shorter than 10.
+            cached = {
+              token: issued.accessToken,
+              until: now() + Math.max(life - EARLY_MS, life / 2),
+            };
+            return issued.accessToken;
+          })
+          .finally(() => {
+            if (inFlight === p) inFlight = null;
+          });
+        inFlight = p;
+      }
       return inFlight;
     },
     drop(token) {
