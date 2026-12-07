@@ -34839,7 +34839,7 @@ export interface paths {
                 spec: string;
               }
             | {
-                /** @description Where to fetch the spec: https, no redirects followed, at most 5 MB, public addresses only */
+                /** @description Where to fetch the spec: https, no redirects followed, at most 16 MB, public addresses only */
                 url: string;
               };
         };

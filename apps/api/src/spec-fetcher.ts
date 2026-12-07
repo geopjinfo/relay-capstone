@@ -11,7 +11,7 @@ const ACCEPT =
 
 /**
  * Fetches a spec URL for REQ-493 part three: one GET through `dispatcher` (the SSRF guard in
- * production), no redirects, the importer's 5 MB cap on the body. Messages name the status or
+ * production), no redirects, the importer's 16 MB cap on the body. Messages name the status or
  * the failure class, never the URL, so a signed link's token stays out of answers and logs.
  */
 export function createSpecFetcher(
