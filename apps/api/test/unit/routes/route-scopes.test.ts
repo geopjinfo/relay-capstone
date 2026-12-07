@@ -623,6 +623,7 @@ describe('route scopes', () => {
       'GET /integrations': 'workflows:read',
       'GET /integrations/:name': 'workflows:read',
       'GET /integrations/:name/operations/:operation_id': 'workflows:read',
+      'GET /integrations/:name/diff': 'workflows:read',
       'GET /workflows': 'workflows:read',
       'GET /workflows/:workflowId': 'workflows:read',
       'GET /workflows/:workflowId/builder': 'workflows:read',

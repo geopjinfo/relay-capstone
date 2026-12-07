@@ -371,7 +371,11 @@ export function createIntegrationService(deps: {
         });
         if (!read.ok) return read;
         const { from, to, before, after } = read.value;
-        const differ = createOperationDiffer({ before: defsOf(before), after: defsOf(after) });
+        // Yield between pieces of work so a large diff doesn't hold other requests.
+        const differ = createOperationDiffer(
+          { before: defsOf(before), after: defsOf(after) },
+          { pause: () => new Promise((resolve) => setImmediate(resolve)) },
+        );
         const oldOps = diffOperations(before);
         const newOps = diffOperations(after);
         const oldIds = new Set(before.operations.map((o) => o.id));
@@ -381,7 +385,7 @@ export function createIntegrationService(deps: {
           const was = oldOps.get(o.id);
           const now = newOps.get(o.id);
           if (was === undefined || now === undefined) continue;
-          const d = differ.diff(was, now);
+          const d = await differ.diff(was, now);
           if (d !== null)
             changed.push({
               ...toOperationSummary(o),

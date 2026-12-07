@@ -23,7 +23,8 @@ function spec(paths: Doc, schemas: Doc = {}): ImportedSpec {
   return result.spec;
 }
 
-const diff = (before: ImportedSpec, after: ImportedSpec): SpecDiff => diffSpecs(before, after);
+const diff = (before: ImportedSpec, after: ImportedSpec): Promise<SpecDiff> =>
+  diffSpecs(before, after);
 
 function only(d: SpecDiff, id: string): OperationDiff {
   const found = d.changed.find((c) => c.id === id);
@@ -65,35 +66,35 @@ const Order = {
 };
 
 describe('diffSpecs', () => {
-  it('REQ-495: the same spec twice has no changes', () => {
+  it('REQ-495: the same spec twice has no changes', async () => {
     const s = spec(getOrder({ $ref: '#/components/schemas/Order' }), { Order });
-    expect(diff(s, s)).toEqual({ added: [], removed: [], changed: [], breaking: false });
+    expect(await diff(s, s)).toEqual({ added: [], removed: [], changed: [], breaking: false });
   });
 
-  it('REQ-495: lists added and removed operations by id, and a removal is breaking', () => {
+  it('REQ-495: lists added and removed operations by id, and a removal is breaking', async () => {
     const before = spec({ ...getOrder(Order), ...createOrder({ type: 'object' }) });
     const added = spec({
       ...getOrder(Order),
       ...createOrder({ type: 'object' }),
       '/refunds': { post: { operationId: 'refund', responses: { '200': { description: 'ok' } } } },
     });
-    const grown = diff(before, added);
+    const grown = await diff(before, added);
     expect(grown.added).toEqual([
       { id: 'refund', name: 'refund', method: 'post', path: '/refunds' },
     ]);
     expect(grown.breaking).toBe(false);
 
-    const shrunk = diff(before, spec(getOrder(Order)));
+    const shrunk = await diff(before, spec(getOrder(Order)));
     expect(shrunk.removed).toEqual([
       { id: 'createOrder', name: 'createOrder', method: 'post', path: '/orders' },
     ]);
     expect(shrunk.breaking).toBe(true);
   });
 
-  it('REQ-495: a moved path or new method is a breaking endpoint change', () => {
+  it('REQ-495: a moved path or new method is a breaking endpoint change', async () => {
     const before = spec(getOrder(Order));
     const moved = spec({ '/v2/orders/{id}': getOrder(Order)['/orders/{id}'] });
-    const c = only(diff(before, moved), 'getOrder');
+    const c = only(await diff(before, moved), 'getOrder');
     expect(c.breaking).toBe(true);
     expect(c.changes[0]).toMatchObject({
       where: 'endpoint',
@@ -102,10 +103,10 @@ describe('diffSpecs', () => {
     });
   });
 
-  it('REQ-495: a new required request field breaks, a new optional one does not', () => {
+  it('REQ-495: a new required request field breaks, a new optional one does not', async () => {
     const body = { type: 'object', properties: { sku: { type: 'string' } } };
     const before = spec(createOrder(body));
-    const optional = diff(
+    const optional = await diff(
       before,
       spec(createOrder({ ...body, properties: { ...body.properties, note: { type: 'string' } } })),
     );
@@ -120,7 +121,7 @@ describe('diffSpecs', () => {
         },
       ],
     });
-    const required = diff(
+    const required = await diff(
       before,
       spec(
         createOrder({
@@ -136,9 +137,9 @@ describe('diffSpecs', () => {
     });
   });
 
-  it('REQ-495: a field dropped from the output breaks, a field added to it does not', () => {
+  it('REQ-495: a field dropped from the output breaks, a field added to it does not', async () => {
     const before = spec(getOrder(Order));
-    const dropped = diff(
+    const dropped = await diff(
       before,
       spec(
         getOrder({
@@ -158,7 +159,7 @@ describe('diffSpecs', () => {
         },
       ],
     });
-    const grown = diff(
+    const grown = await diff(
       before,
       spec(
         getOrder({ ...Order, properties: { ...Order.properties, currency: { type: 'string' } } }),
@@ -167,10 +168,10 @@ describe('diffSpecs', () => {
     expect(only(grown, 'getOrder')).toMatchObject({ breaking: false });
   });
 
-  it('REQ-495: enum and type changes break in the direction a step relies on', () => {
+  it('REQ-495: enum and type changes break in the direction a step relies on', async () => {
     const before = spec(getOrder(Order));
     // A new status value can reach a branch that only knows open and paid.
-    const widened = diff(
+    const widened = await diff(
       before,
       spec(
         getOrder({
@@ -194,7 +195,7 @@ describe('diffSpecs', () => {
     ]);
 
     const params = { type: 'object', properties: { mode: { type: 'string', enum: ['a', 'b'] } } };
-    const narrowed = diff(
+    const narrowed = await diff(
       spec(createOrder(params)),
       spec(createOrder({ type: 'object', properties: { mode: { type: 'string', enum: ['a'] } } })),
     );
@@ -204,7 +205,7 @@ describe('diffSpecs', () => {
     });
 
     // integer is a number, so widening a request field's type keeps old values valid.
-    const typed = diff(
+    const typed = await diff(
       spec(createOrder({ type: 'object', properties: { qty: { type: 'integer' } } })),
       spec(createOrder({ type: 'object', properties: { qty: { type: 'number' } } })),
     );
@@ -214,7 +215,7 @@ describe('diffSpecs', () => {
     });
   });
 
-  it('REQ-495: tighter request bounds break, and required flips break per direction', () => {
+  it('REQ-495: tighter request bounds break, and required flips break per direction', async () => {
     const before = spec(getOrder(Order));
     const after = spec(
       getOrder({
@@ -223,7 +224,7 @@ describe('diffSpecs', () => {
         properties: { ...Order.properties, total: { type: 'integer', minimum: 1 } },
       }),
     );
-    const c = only(diff(before, after), 'getOrder');
+    const c = only(await diff(before, after), 'getOrder');
     // status may now be missing from what comes back; a bigger minimum only narrows the output.
     expect(c.changes).toEqual([
       {
@@ -245,7 +246,7 @@ describe('diffSpecs', () => {
     ]);
   });
 
-  it('REQ-495: a change inside a shared def is found through every operation that uses it', () => {
+  it('REQ-495: a change inside a shared def is found through every operation that uses it', async () => {
     const paths = {
       ...getOrder({ $ref: '#/components/schemas/Order' }),
       '/orders': {
@@ -272,7 +273,7 @@ describe('diffSpecs', () => {
         properties: { status: Order.properties.status, total: Order.properties.total },
       },
     });
-    const d = diff(before, after);
+    const d = await diff(before, after);
     // Reported against the def under each operation, wherever the operation holds it.
     expect(
       d.changed.map((c) => [c.id, c.changes.map((x) => [x.def, x.pointer, x.message])]),
@@ -282,7 +283,7 @@ describe('diffSpecs', () => {
     ]);
   });
 
-  it('REQ-495: a self-referencing def is compared once and the walk ends', () => {
+  it('REQ-495: a self-referencing def is compared once and the walk ends', async () => {
     const Node = {
       type: 'object',
       properties: {
@@ -294,7 +295,7 @@ describe('diffSpecs', () => {
     const after = spec(paths, {
       Node: { ...Node, properties: { ...Node.properties, name: { type: 'integer' } } },
     });
-    const c = only(diff(spec(paths, { Node }), after), 'getOrder');
+    const c = only(await diff(spec(paths, { Node }), after), 'getOrder');
     expect(c.changes).toEqual([
       {
         where: 'output',
@@ -307,7 +308,7 @@ describe('diffSpecs', () => {
     ]);
   });
 
-  it('REQ-495: annotations alone are not a change, and deprecation is reported as non-breaking', () => {
+  it('REQ-495: annotations alone are not a change, and deprecation is reported as non-breaking', async () => {
     const before = spec(getOrder(Order));
     const after = spec(
       getOrder({
@@ -319,16 +320,16 @@ describe('diffSpecs', () => {
         },
       }),
     );
-    expect(only(diff(before, after), 'getOrder')).toMatchObject({
+    expect(only(await diff(before, after), 'getOrder')).toMatchObject({
       breaking: false,
       changes: [{ kind: 'deprecated', message: 'total is now deprecated' }],
     });
   });
 
-  it('REQ-495: a union that changes shape is flagged as breaking, since it is not checked', () => {
+  it('REQ-495: a union that changes shape is flagged as breaking, since it is not checked', async () => {
     const before = spec(getOrder({ anyOf: [{ type: 'string' }, { type: 'integer' }] }));
     const after = spec(getOrder({ anyOf: [{ type: 'string' }] }));
-    expect(only(diff(before, after), 'getOrder')).toMatchObject({
+    expect(only(await diff(before, after), 'getOrder')).toMatchObject({
       breaking: true,
       changes: [{ kind: 'composition_changed' }],
     });
@@ -345,12 +346,12 @@ describe('createOperationDiffer', () => {
     output_schema: output,
   });
 
-  it('REQ-495: caps the changes listed and keeps breaking ones first', () => {
+  it('REQ-495: caps the changes listed and keeps breaking ones first', async () => {
     const many = Object.fromEntries(
       Array.from({ length: 60 }, (_, i) => [`f${String(i)}`, { type: 'string' }]),
     );
     const differ = createOperationDiffer({ before: {}, after: {} }, { maxChangesPerOperation: 10 });
-    const d = differ.diff(
+    const d = await differ.diff(
       op({ type: 'object', properties: { gone: { type: 'string' } } }),
       op({ type: 'object', properties: many }),
     );
@@ -359,25 +360,25 @@ describe('createOperationDiffer', () => {
     expect(d?.changes[0]).toMatchObject({ kind: 'property_removed', breaking: true });
   });
 
-  it('REQ-495: past its comparison budget an operation is reported as not compared', () => {
+  it('REQ-495: past its comparison budget an operation is reported as not compared', async () => {
     const differ = createOperationDiffer({ before: {}, after: {} }, { maxComparisons: 3 });
     const deep = (n: number): unknown =>
       n === 0 ? { type: 'string' } : { type: 'object', properties: { a: deep(n - 1) } };
-    const d = differ.diff(op(deep(10)), op(deep(11)));
+    const d = await differ.diff(op(deep(10)), op(deep(11)));
     expect(d).toMatchObject({
       breaking: true,
       changes: [{ kind: 'not_compared', breaking: true }],
     });
   });
 
-  it('REQ-495: two identical operations give null', () => {
+  it('REQ-495: two identical operations give null', async () => {
     const differ = createOperationDiffer({ before: {}, after: {} });
-    expect(differ.diff(op({ type: 'string' }), op({ type: 'string' }))).toBeNull();
+    expect(await differ.diff(op({ type: 'string' }), op({ type: 'string' }))).toBeNull();
   });
 });
 
 describe('diffSpecs with cycles between defs', () => {
-  it('REQ-495: a def reached only through a cycle is still reported for every operation that reaches it', () => {
+  it('REQ-495: a def reached only through a cycle is still reported for every operation that reaches it', async () => {
     const A = {
       type: 'object',
       properties: { size: { type: 'integer' }, c: { $ref: '#/components/schemas/C' } },
@@ -408,7 +409,7 @@ describe('diffSpecs with cycles between defs', () => {
       },
     };
     const after = { ...A, properties: { ...A.properties, size: { type: 'string' } } };
-    const d = diffSpecs(spec(paths, { A, C }), spec(paths, { A: after, C }));
+    const d = await diffSpecs(spec(paths, { A, C }), spec(paths, { A: after, C }));
     expect(d.changed.map((c) => [c.id, c.changes.map((x) => [x.def, x.pointer])])).toEqual([
       ['getA', [['A', '/properties/size']]],
       ['getC', [['A', '/properties/size']]],
@@ -417,7 +418,7 @@ describe('diffSpecs with cycles between defs', () => {
 });
 
 describe('createOperationDiffer listing cap', () => {
-  it('REQ-495: stops listing changes past the whole-diff cap but still flags later operations', () => {
+  it('REQ-495: stops listing changes past the whole-diff cap but still flags later operations', async () => {
     const differ = createOperationDiffer(
       { before: {}, after: {} },
       { maxChangesPerOperation: 5, maxChangesListed: 6 },
@@ -431,9 +432,9 @@ describe('createOperationDiffer listing cap', () => {
       output_schema: { type: 'object', properties: props },
     });
     const before = { a: { type: 'string' }, b: { type: 'string' }, c: { type: 'string' } };
-    const first = differ.diff(op('x', before), op('x', {}));
-    const second = differ.diff(op('y', before), op('y', {}));
-    const third = differ.diff(op('z', before), op('z', {}));
+    const first = await differ.diff(op('x', before), op('x', {}));
+    const second = await differ.diff(op('y', before), op('y', {}));
+    const third = await differ.diff(op('z', before), op('z', {}));
     expect([first?.changes.length, second?.changes.length, third?.changes.length]).toEqual([
       3, 3, 0,
     ]);
@@ -450,7 +451,7 @@ describe('createOperationDiffer keyword coverage', () => {
     params_schema: params,
     output_schema: output,
   });
-  const changes = (
+  const changes = async (
     before: unknown,
     after: unknown,
     where: 'params' | 'output',
@@ -459,62 +460,62 @@ describe('createOperationDiffer keyword coverage', () => {
     const differ = createOperationDiffer({ before: defs.before ?? {}, after: defs.after ?? {} });
     const d =
       where === 'params'
-        ? differ.diff(op(before), op(after))
-        : differ.diff(op({}, before), op({}, after));
+        ? await differ.diff(op(before), op(after))
+        : await differ.diff(op({}, before), op({}, after));
     return (d?.changes ?? []).map((c) => [c.kind, c.breaking, c.message]);
   };
 
-  it('REQ-495: a format added breaks what a step sends, and one dropped breaks what it reads', () => {
-    expect(changes({ type: 'string' }, { type: 'string', format: 'email' }, 'params')).toEqual([
-      ['format_changed', true, 'the whole value format was none, now email'],
-    ]);
-    expect(changes({ type: 'string', format: 'uuid' }, { type: 'string' }, 'output')).toEqual([
-      ['format_changed', true, 'the whole value format was uuid, now none'],
-    ]);
-    expect(changes({ type: 'string', format: 'uuid' }, { type: 'string' }, 'params')).toEqual([
-      ['format_changed', false, 'the whole value format was uuid, now none'],
-    ]);
+  it('REQ-495: a format added breaks what a step sends, and one dropped breaks what it reads', async () => {
+    expect(
+      await changes({ type: 'string' }, { type: 'string', format: 'email' }, 'params'),
+    ).toEqual([['format_changed', true, 'the whole value format was none, now email']]);
+    expect(await changes({ type: 'string', format: 'uuid' }, { type: 'string' }, 'output')).toEqual(
+      [['format_changed', true, 'the whole value format was uuid, now none']],
+    );
+    expect(await changes({ type: 'string', format: 'uuid' }, { type: 'string' }, 'params')).toEqual(
+      [['format_changed', false, 'the whole value format was uuid, now none']],
+    );
   });
 
-  it('REQ-495: closing an object breaks requests, and a dropped field breaks unless other names stay free', () => {
+  it('REQ-495: closing an object breaks requests, and a dropped field breaks unless other names stay free', async () => {
     expect(
-      changes({ type: 'object' }, { type: 'object', additionalProperties: false }, 'params'),
+      await changes({ type: 'object' }, { type: 'object', additionalProperties: false }, 'params'),
     ).toEqual([
       ['closed_changed', true, "the whole value no longer allows properties it doesn't list"],
     ]);
     const props = { a: { type: 'integer' }, b: { type: 'string' } };
-    const drop = (rest: Record<string, unknown>) =>
+    const drop = async (rest: Record<string, unknown>) =>
       changes(
         { type: 'object', properties: props, ...rest },
         { type: 'object', properties: { b: props.b }, ...rest },
         'params',
       );
-    expect(drop({})).toEqual([['property_removed', false, 'a is no longer taken']]);
-    expect(drop({ additionalProperties: { type: 'string' } })).toEqual([
+    expect(await drop({})).toEqual([['property_removed', false, 'a is no longer taken']]);
+    expect(await drop({ additionalProperties: { type: 'string' } })).toEqual([
       ['property_removed', true, 'a is no longer taken'],
     ]);
-    expect(drop({ unevaluatedProperties: false })).toEqual([
+    expect(await drop({ unevaluatedProperties: false })).toEqual([
       ['property_removed', true, 'a is no longer taken'],
     ]);
   });
 
-  it('REQ-495: true and false schemas, items and additionalProperties schemas are compared', () => {
+  it('REQ-495: true and false schemas, items and additionalProperties schemas are compared', async () => {
     expect(
-      changes(
+      await changes(
         { type: 'object', properties: { a: true } },
         { type: 'object', properties: { a: false } },
         'params',
       ),
     ).toEqual([['type_changed', true, 'a now accepts no value']]);
     expect(
-      changes(
+      await changes(
         { type: 'array', items: { type: 'string' } },
         { type: 'array', items: { type: 'integer' } },
         'output',
       ),
     ).toEqual([['type_changed', true, '[] was string, now integer']]);
     expect(
-      changes(
+      await changes(
         { type: 'object', additionalProperties: { type: 'integer' } },
         { type: 'object', additionalProperties: { type: 'number' } },
         'output',
@@ -522,27 +523,32 @@ describe('createOperationDiffer keyword coverage', () => {
     ).toEqual([['type_changed', true, '(additionalProperties) was integer, now number']]);
   });
 
-  it('REQ-495: multipleOf is tighter only when the new value is a multiple of the old', () => {
-    const m = (before: number, after: number, where: 'params' | 'output') =>
-      changes(
-        { type: 'integer', multipleOf: before },
-        { type: 'integer', multipleOf: after },
-        where,
+  it('REQ-495: multipleOf is tighter only when the new value is a multiple of the old', async () => {
+    const m = async (before: number, after: number, where: 'params' | 'output') =>
+      (
+        await changes(
+          { type: 'integer', multipleOf: before },
+          { type: 'integer', multipleOf: after },
+          where,
+        )
       )[0]?.[1];
-    expect([m(2, 4, 'params'), m(2, 4, 'output')]).toEqual([true, false]);
-    expect([m(4, 2, 'params'), m(4, 2, 'output')]).toEqual([false, true]);
-    expect([m(2, 3, 'params'), m(2, 3, 'output')]).toEqual([true, true]);
+    expect([await m(2, 4, 'params'), await m(2, 4, 'output')]).toEqual([true, false]);
+    expect([await m(4, 2, 'params'), await m(4, 2, 'output')]).toEqual([false, true]);
+    expect([await m(2, 3, 'params'), await m(2, 3, 'output')]).toEqual([true, true]);
+    // A decimal ratio that floats can't hold exactly, and one too large to say anything.
+    expect([await m(0.3, 0.1, 'params'), await m(0.3, 0.1, 'output')]).toEqual([false, true]);
+    expect([await m(1e20, 3, 'params'), await m(1e20, 3, 'output')]).toEqual([true, true]);
   });
 
-  it('REQ-495: a required name with no property schema that is dropped breaks what a step reads', () => {
-    expect(changes({ type: 'object', required: ['a'] }, { type: 'object' }, 'output')).toEqual([
-      ['required_changed', true, 'a is now optional'],
-    ]);
-  });
-
-  it('REQ-495: a const beside an enum narrows it to the const', () => {
+  it('REQ-495: a required name with no property schema that is dropped breaks what a step reads', async () => {
     expect(
-      changes(
+      await changes({ type: 'object', required: ['a'] }, { type: 'object' }, 'output'),
+    ).toEqual([['required_changed', true, 'a is now optional']]);
+  });
+
+  it('REQ-495: a const beside an enum narrows it to the const', async () => {
+    expect(
+      await changes(
         { type: 'string', enum: ['a', 'b'] },
         { type: 'string', enum: ['a', 'b'], const: 'a' },
         'params',
@@ -550,18 +556,18 @@ describe('createOperationDiffer keyword coverage', () => {
     ).toEqual([['values_changed', true, 'the whole value no longer has "b"']]);
   });
 
-  it('REQ-495: a ref on one side is followed into its def, and a ref beside keywords is compared as both', () => {
+  it('REQ-495: a ref on one side is followed into its def, and a ref beside keywords is compared as both', async () => {
     const defs = {
       before: { A: { type: 'string' }, B: { type: 'string' } },
       after: { A: { type: 'integer' }, B: { type: 'string' } },
     };
     // One side a ref, the other inline.
-    expect(changes({ $ref: '#/$defs/B' }, { type: 'integer' }, 'output', defs)).toEqual([
-      ['type_changed', true, 'the whole value was string, now integer'],
+    expect(await changes({ $ref: '#/$defs/B' }, { type: 'integer' }, 'output', defs)).toEqual([
+      ['type_changed', true, 'B was string, now integer'],
     ]);
     // A 3.1 ref with siblings: the def's change and the sibling's change are both found.
     expect(
-      changes(
+      await changes(
         { $ref: '#/$defs/A', minLength: 1 },
         { $ref: '#/$defs/A', minLength: 2 },
         'params',
@@ -573,7 +579,7 @@ describe('createOperationDiffer keyword coverage', () => {
     ]);
     // Repointing a ref with siblings compares the two defs.
     expect(
-      changes(
+      await changes(
         { $ref: '#/$defs/B', minLength: 1 },
         { $ref: '#/$defs/A', minLength: 1 },
         'params',
@@ -582,18 +588,18 @@ describe('createOperationDiffer keyword coverage', () => {
     ).toEqual([['type_changed', true, 'A was string, now integer']]);
   });
 
-  it('REQ-495: defs that only point at each other end the walk instead of recursing forever', () => {
+  it('REQ-495: defs that only point at each other end the walk instead of recursing forever', async () => {
     const defs = { before: { A: { $ref: '#/$defs/B' }, B: { $ref: '#/$defs/A' } }, after: {} };
-    expect(changes({ $ref: '#/$defs/A' }, { type: 'object' }, 'params', defs)).toEqual([
+    expect(await changes({ $ref: '#/$defs/A' }, { type: 'object' }, 'params', defs)).toEqual([
       [
         'composition_changed',
         true,
-        "the whole value refers to itself with no schema between; whether old values still fit isn't checked",
+        "A refers to itself with no schema between; whether old values still fit isn't checked",
       ],
     ]);
   });
 
-  it('REQ-495: work on large unknown keywords counts against the budget, so a hostile pair stops early', () => {
+  it('REQ-495: work on large unknown keywords counts against the budget, so a hostile pair stops early', async () => {
     const big = {
       not: { enum: Array.from({ length: 1000 }, (_, i) => `${'x'.repeat(200)}${String(i)}`) },
     };
@@ -603,11 +609,106 @@ describe('createOperationDiffer keyword coverage', () => {
     const bare = Object.fromEntries(Object.keys(props).map((k) => [k, {}]));
     const differ = createOperationDiffer({ before: { Big: big }, after: {} });
     const started = performance.now();
-    const d = differ.diff(
+    const d = await differ.diff(
       op({}, { type: 'object', properties: props }),
       op({}, { type: 'object', properties: bare }),
     );
     expect(performance.now() - started).toBeLessThan(5_000);
     expect(d?.breaking).toBe(true);
+  });
+});
+
+describe('createOperationDiffer on hostile shapes', () => {
+  const op = (id: string, output: unknown) => ({
+    id,
+    name: id,
+    method: 'get' as const,
+    path: `/${id}`,
+    params_schema: {},
+    output_schema: output,
+  });
+  const ref = (name: string) => ({ $ref: `#/$defs/${name}` });
+
+  it('REQ-495: a long chain of defs against inline schemas is walked once, without deep recursion', async () => {
+    // D0 -> D1 -> ... -> D4999, each an object holding the next.
+    const n = 5000;
+    const before: Record<string, unknown> = {};
+    for (let i = 0; i < n; i += 1)
+      before[`D${String(i)}`] =
+        i === n - 1
+          ? { type: 'string' }
+          : { type: 'object', properties: { next: ref(`D${String(i + 1)}`) } };
+    const differ = createOperationDiffer({ before, after: {} });
+    const started = performance.now();
+    for (let i = 0; i < 400; i += 1)
+      await differ.diff(op(`o${String(i)}`, ref('D0')), op(`o${String(i)}`, { type: 'object' }));
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
+
+  it('REQ-495: a def that recurses through items or additionalProperties against an inline schema ends', async () => {
+    const before = {
+      A: { type: 'array', items: ref('A') },
+      B: { type: 'object', additionalProperties: ref('B') },
+    };
+    const differ = createOperationDiffer({ before, after: {} });
+    const a = await differ.diff(op('a', ref('A')), op('a', {}));
+    const b = await differ.diff(op('b', ref('B')), op('b', { type: 'object' }));
+    expect(a?.breaking).toBe(true);
+    expect(b?.changes.map((c) => [c.def, c.kind])).toEqual([['B', 'type_changed']]);
+  });
+
+  it('REQ-495: property loops count against the budget, so a huge def against many inline schemas stops early', async () => {
+    const props = Object.fromEntries(
+      Array.from({ length: 150_000 }, (_, i) => [`p${String(i)}`, { type: 'string' }]),
+    );
+    const differ = createOperationDiffer({
+      before: { Big: { type: 'object', properties: props } },
+      after: {},
+    });
+    const started = performance.now();
+    const results = [];
+    for (let i = 0; i < 50; i += 1)
+      results.push(
+        await differ.diff(op(`o${String(i)}`, ref('Big')), op(`o${String(i)}`, { type: 'object' })),
+      );
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(results.at(-1)?.changes[0]?.kind).toBe('not_compared');
+  });
+
+  it('REQ-495: an inline schema rewritten as an equivalent ref with siblings is not a change', async () => {
+    const defs = { before: {}, after: { S: { type: 'string' } } };
+    const differ = createOperationDiffer(defs);
+    expect(
+      await differ.diff(
+        op('x', { type: 'string', minLength: 1 }),
+        op('x', { $ref: '#/$defs/S', minLength: 1 }),
+      ),
+    ).toBeNull();
+  });
+
+  it('REQ-495: a caller-given pause runs while a large diff works', async () => {
+    const props = Object.fromEntries(
+      Array.from({ length: 2000 }, (_, i) => [`p${String(i)}`, ref(`D${String(i)}`)]),
+    );
+    const defs = Object.fromEntries(
+      Array.from({ length: 2000 }, (_, i) => [
+        `D${String(i)}`,
+        { type: 'object', properties: { a: { type: 'string' }, b: { type: 'integer' } } },
+      ]),
+    );
+    let pauses = 0;
+    const differ = createOperationDiffer(
+      { before: defs, after: defs },
+      {
+        pauseEvery: 100,
+        pause: () => {
+          pauses += 1;
+          return Promise.resolve();
+        },
+      },
+    );
+    const same = { type: 'object', properties: props };
+    expect(await differ.diff(op('x', same), op('x', same))).toBeNull();
+    expect(pauses).toBeGreaterThan(5);
   });
 });

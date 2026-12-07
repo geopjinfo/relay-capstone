@@ -74,6 +74,8 @@ export const DIFF_LIMITS = Object.freeze({
    * counts once per 64 characters). Stripe's spec against itself takes under a million.
    */
   maxComparisons: 2_000_000,
+  /** Units of work between pauses, when the caller gives a pause. */
+  pauseEvery: 20_000,
 });
 
 /**
@@ -83,7 +85,7 @@ export const DIFF_LIMITS = Object.freeze({
  */
 export interface OperationDiffer {
   /** Null when the two sides are the same. */
-  diff(before: DiffOperation, after: DiffOperation): OperationDiff | null;
+  diff(before: DiffOperation, after: DiffOperation): Promise<OperationDiff | null>;
 }
 
 type Direction = 'params' | 'output';
@@ -97,9 +99,17 @@ interface Found {
 
 interface Walk {
   readonly out: Found[];
-  /** Def pairs met as a ref on both sides, as `<direction>\0<before name>\0<after name>`. */
+  /** Pairs met with a ref on either side, by their key in the graph. */
   readonly edges: Set<string>;
   /** The def being walked, for messages; null for an operation's own schema. */
+  readonly def: string | null;
+}
+
+interface Target {
+  readonly before: unknown;
+  readonly after: unknown;
+  readonly dir: Direction;
+  /** The def a change inside the pair is reported against: the newer side's ref, else the older's. */
   readonly def: string | null;
 }
 
@@ -109,6 +119,8 @@ interface Pair {
 }
 
 class OutOfBudget extends Error {}
+
+const LOOP = Symbol('ref loop');
 
 // No validation meaning, so a change to one is never reported. `deprecated` is reported on its own.
 const ANNOTATIONS = new Set([
@@ -156,6 +168,8 @@ const UPPER_BOUNDS = [
 const LOWER = new Set<string>(LOWER_BOUNDS);
 const BOUNDS = new Set<string>([...LOWER_BOUNDS, ...UPPER_BOUNDS, 'multipleOf']);
 const LISTS = ['allOf', 'anyOf', 'oneOf'] as const;
+// Keywords whose meaning depends on the other keywords beside them.
+const NEIGHBOUR_READERS = ['additionalProperties', 'unevaluatedProperties', 'unevaluatedItems'];
 const REF_PREFIX = '#/$defs/';
 
 /**
@@ -212,6 +226,16 @@ function shown(pointer: string): string {
 function label(walk: Walk, pointer: string): string {
   if (walk.def === null) return shown(pointer);
   return pointer === '' ? walk.def : `${walk.def}.${shown(pointer)}`;
+}
+
+/** True when `x` is a whole multiple of `m`, allowing for float error in a decimal ratio. */
+function divides(m: number, x: number): boolean {
+  if (x === 0) return true;
+  const q = x / m;
+  // Smaller than one step can't be a multiple; past 2^53 every float is whole, so the ratio says nothing.
+  if (!Number.isFinite(q) || Math.abs(q) < 0.5 || Math.abs(q) > Number.MAX_SAFE_INTEGER)
+    return false;
+  return Math.abs(q - Math.round(q)) <= 1e-9 * Math.max(1, Math.abs(q));
 }
 
 function typesOf(schema: Obj): Set<string> | null {
@@ -290,25 +314,76 @@ export function createOperationDiffer(
     readonly maxComparisons?: number;
     readonly maxChangesPerOperation?: number;
     readonly maxChangesListed?: number;
+    /** Called every `pauseEvery` units between pairs, so a caller can yield its event loop. */
+    readonly pause?: () => Promise<void>;
+    readonly pauseEvery?: number;
   } = {},
 ): OperationDiffer {
   const maxComparisons = limits.maxComparisons ?? DIFF_LIMITS.maxComparisons;
   const maxChanges = limits.maxChangesPerOperation ?? DIFF_LIMITS.maxChangesPerOperation;
   let listable = limits.maxChangesListed ?? DIFF_LIMITS.maxChangesListed;
   let comparisons = 0;
-  // Each def pair's own changes and the def pairs it refers to, by direction. A ref never leads
-  // into its def during a walk: the pair is walked once, and an operation collects the pairs it
-  // reaches afterwards, so cycles and shared defs cost nothing extra.
+  let pausedAt = 0;
+  const pauseEvery = limits.pauseEvery ?? DIFF_LIMITS.pauseEvery;
+
+  // Every pair of schemas where either side is a ref is a node of one graph: walked once, with
+  // its own changes and the pairs it refers to. A walk never follows a ref; an operation then
+  // collects the pairs it reaches, so shared defs, cycles and long ref chains cost one walk each
+  // and never deepen the stack.
+  const ids = new WeakMap<object, number>();
+  let nextId = 0;
+  function sideKey(v: unknown): string {
+    const ref = refName(v);
+    if (ref !== null) return `r:${ref}`;
+    if (typeof v === 'object' && v !== null) {
+      let id = ids.get(v);
+      if (id === undefined) {
+        id = nextId;
+        nextId += 1;
+        ids.set(v, id);
+      }
+      return `o:${String(id)}`;
+    }
+    return `p:${JSON.stringify(v)}`;
+  }
+  const targets = new Map<string, Target>();
   const pairs = new Map<string, Pair>();
 
-  function pair(key: string, dir: Direction, beforeRef: string, afterRef: string): Pair {
+  function pair(key: string): Pair {
     const known = pairs.get(key);
     if (known !== undefined) return known;
-    const walk: Walk = { out: [], edges: new Set(), def: afterRef };
-    compare(defs.before[beforeRef] ?? false, defs.after[afterRef] ?? false, dir, '', walk);
+    const t = targets.get(key);
+    if (t === undefined) throw new Error(`no pair ${key}`);
+    const walk: Walk = { out: [], edges: new Set(), def: t.def };
+    const before = resolve(t.before, defs.before);
+    const after = resolve(t.after, defs.after);
+    if (before === LOOP || after === LOOP)
+      walk.out.push({
+        pointer: '',
+        kind: 'composition_changed',
+        breaking: true,
+        message: `${t.def ?? 'the whole value'} refers to itself with no schema between; whether old values still fit isn't checked`,
+      });
+    else compare(before, after, t.dir, '', walk);
     const made = { changes: walk.out, edges: walk.edges };
     pairs.set(key, made);
     return made;
+  }
+
+  /** A ref's target, past defs that are only another ref; LOOP when those come back round. */
+  function resolve(v: unknown, side: Readonly<Record<string, unknown>>): unknown {
+    let name = refName(v);
+    if (name === null) return v;
+    const seen = new Set<string>();
+    for (;;) {
+      charge(1);
+      if (seen.has(name)) return LOOP;
+      seen.add(name);
+      const body = side[name] ?? false;
+      const next = refName(body);
+      if (next === null) return body;
+      name = next;
+    }
   }
 
   function charge(units: number): void {
@@ -318,50 +393,56 @@ export function createOperationDiffer(
   const memo = new WeakMap<object, string>();
   const canon = (v: unknown): string => canonicalJson(v, charge, memo);
 
+  /**
+   * A ref with siblings as one object, when its def and the siblings can't interact: an object
+   * def with no `$ref`, no key in common with them and no keyword that reads its neighbours.
+   */
+  function merged(schema: unknown, side: Readonly<Record<string, unknown>>): Obj | null {
+    if (!isObject(schema)) return null;
+    const [ref, rest] = splitRef(schema);
+    const name = refName(ref);
+    const body = name === null ? undefined : side[name];
+    if (!isObject(body) || !isObject(rest) || '$ref' in body) return null;
+    for (const key of Object.keys(rest)) if (key in body) return null;
+    for (const part of [body, rest])
+      for (const key of NEIGHBOUR_READERS) if (key in part) return null;
+    return { ...body, ...rest };
+  }
+
   function compare(
     before: unknown,
     after: unknown,
     dir: Direction,
     pointer: string,
     walk: Walk,
-    // Refs followed on one side since the walk last went into a subschema, to stop a ref cycle.
-    followed: ReadonlySet<string> = new Set(),
   ): void {
     charge(1);
-    // A ref beside other keywords means both must hold: compare the ref and the rest apart, like
-    // an allOf of two parts.
-    if (hasRefWithSiblings(before) || hasRefWithSiblings(after)) {
+    const sidedA = hasRefWithSiblings(before);
+    const sidedB = hasRefWithSiblings(after);
+    if (sidedA || sidedB) {
+      // Against an inline schema, read the ref and its siblings as one object where that is exact,
+      // so an equivalent rewrite isn't a change.
+      const other = sidedA ? after : before;
+      if (sidedA !== sidedB && !(isObject(other) && '$ref' in other)) {
+        const one = sidedA ? merged(before, defs.before) : merged(after, defs.after);
+        if (one !== null) {
+          compare(sidedA ? one : before, sidedA ? after : one, dir, pointer, walk);
+          return;
+        }
+      }
+      // Otherwise both must hold: compare the ref and the rest apart, like an allOf of two parts.
       const [refA, restA] = splitRef(before);
       const [refB, restB] = splitRef(after);
-      compare(refA, refB, dir, pointer, walk, followed);
-      compare(restA, restB, dir, pointer, walk, followed);
+      compare(refA, refB, dir, pointer, walk);
+      compare(restA, restB, dir, pointer, walk);
       return;
     }
     const beforeRef = refName(before);
     const afterRef = refName(after);
-    if (beforeRef !== null && afterRef !== null) {
-      walk.edges.add(`${dir}\u0000${beforeRef}\u0000${afterRef}`);
-      return;
-    }
-    // One side inlined: follow the other side's ref into its def, once per def until the walk
-    // goes deeper, since defs that only point at each other never get there.
-    const oneSided =
-      beforeRef !== null ? `b:${beforeRef}` : afterRef !== null ? `a:${afterRef}` : null;
-    if (oneSided !== null) {
-      if (followed.has(oneSided)) {
-        walk.out.push({
-          pointer,
-          kind: 'composition_changed',
-          breaking: true,
-          message: `${label(walk, pointer)} refers to itself with no schema between; whether old values still fit isn't checked`,
-        });
-        return;
-      }
-      const next = new Set(followed).add(oneSided);
-      if (beforeRef !== null)
-        compare(defs.before[beforeRef] ?? false, after, dir, pointer, walk, next);
-      else if (afterRef !== null)
-        compare(before, defs.after[afterRef] ?? false, dir, pointer, walk, next);
+    if (beforeRef !== null || afterRef !== null) {
+      const key = `${dir}\u0000${sideKey(before)}\u0000${sideKey(after)}`;
+      if (!targets.has(key)) targets.set(key, { before, after, dir, def: afterRef ?? beforeRef });
+      walk.edges.add(key);
       return;
     }
     const a = asObject(before);
@@ -464,8 +545,8 @@ export function createOperationDiffer(
       if (typeof before === 'number' && typeof after === 'number') {
         if (key === 'multipleOf') {
           // 2 to 4 drops values; 4 to 2 adds them; 2 to 3 does both.
-          tighter = !Number.isInteger(before / after);
-          looser = !Number.isInteger(after / before);
+          tighter = !divides(after, before);
+          looser = !divides(before, after);
         } else {
           tighter = LOWER.has(key) ? after > before : after < before;
           looser = !tighter;
@@ -494,13 +575,15 @@ export function createOperationDiffer(
     const pb = propertiesOf(b);
     const ra = requiredOf(a);
     const rb = requiredOf(b);
+    charge(Object.keys(pa).length + Object.keys(pb).length + ra.size + rb.size);
     const closedA = a['additionalProperties'] === false;
     const closedB = b['additionalProperties'] === false;
     // A name the newer object no longer lists is still sent by old steps: only an object that
     // takes any other name as it is (no additionalProperties or unevaluatedProperties rule) keeps
     // accepting it.
-    const othersFree =
-      (b['additionalProperties'] ?? true) === true && (b['unevaluatedProperties'] ?? true) === true;
+    const free = (v: unknown): boolean =>
+      v === undefined || v === true || (isObject(v) && Object.keys(v).length === 0);
+    const othersFree = free(b['additionalProperties']) && free(b['unevaluatedProperties']);
     for (const name of Object.keys(pa)) {
       const at = `${pointer}/properties/${escapeToken(name)}`;
       if (!Object.hasOwn(pb, name)) {
@@ -616,7 +699,7 @@ export function createOperationDiffer(
   }
 
   return {
-    diff(before, after) {
+    async diff(before, after) {
       const found: (Found & { where: SchemaChange['where']; def: string | null })[] = [];
       if (before.method !== after.method || before.path !== after.path)
         found.push({
@@ -638,15 +721,18 @@ export function createOperationDiffer(
             root,
           );
           for (const f of root.out) found.push({ ...f, where: dir, def: null });
-          // Every def pair the schema reaches, once, each with its own changes.
+          // Every pair the schema reaches, once, each with its own changes.
           const seen = new Set<string>(root.edges);
           const queue = [...root.edges];
           for (let key = queue.pop(); key !== undefined; key = queue.pop()) {
-            comparisons += 1;
-            if (comparisons > maxComparisons) throw new OutOfBudget();
-            const [, beforeRef = '', afterRef = ''] = key.split('\u0000');
-            const reached = pair(key, dir, beforeRef, afterRef);
-            for (const f of reached.changes) found.push({ ...f, where: dir, def: afterRef });
+            charge(1);
+            if (limits.pause !== undefined && comparisons - pausedAt >= pauseEvery) {
+              pausedAt = comparisons;
+              await limits.pause();
+            }
+            const reached = pair(key);
+            const def = targets.get(key)?.def ?? null;
+            for (const f of reached.changes) found.push({ ...f, where: dir, def });
             for (const next of reached.edges)
               if (!seen.has(next)) {
                 seen.add(next);
@@ -713,7 +799,7 @@ const ref = (o: DiffOperation): OperationRef => ({
 });
 
 /** Two whole versions compared by operation id: added, removed and changed, in spec order. */
-export function diffSpecs(
+export async function diffSpecs(
   before: {
     readonly operations: readonly DiffOperation[];
     readonly defs: Readonly<Record<string, unknown>>;
@@ -722,7 +808,7 @@ export function diffSpecs(
     readonly operations: readonly DiffOperation[];
     readonly defs: Readonly<Record<string, unknown>>;
   },
-): SpecDiff {
+): Promise<SpecDiff> {
   const differ = createOperationDiffer({ before: before.defs, after: after.defs });
   const old = new Map(before.operations.map((o) => [o.id, o]));
   const now = new Set(after.operations.map((o) => o.id));
@@ -734,7 +820,7 @@ export function diffSpecs(
       added.push(ref(o));
       continue;
     }
-    const d = differ.diff(was, o);
+    const d = await differ.diff(was, o);
     if (d !== null) changed.push(d);
   }
   const removed = before.operations.filter((o) => !now.has(o.id)).map(ref);
