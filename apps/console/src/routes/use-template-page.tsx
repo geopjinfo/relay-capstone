@@ -94,9 +94,13 @@ function Form(props: { template: TemplateDetail }): JSX.Element {
   const ids = useId();
   const summary = useRef<HTMLDivElement>(null);
   const shown = Object.keys(problems).length;
+  // Focus the summary after a refused submit only, never while a field is being fixed.
+  const [refusals, setRefusals] = useState(0);
   useEffect(() => {
-    if (shown > 0) summary.current?.focus();
-  }, [shown, problems]);
+    if (refusals > 0) summary.current?.focus();
+  }, [refusals]);
+  // The pending flag reaches this render a tick late; the ref stops a second send at once.
+  const sending = useRef(false);
 
   if (made !== null) return <Created template={t} made={made} />;
 
@@ -126,14 +130,20 @@ function Form(props: { template: TemplateDetail }): JSX.Element {
 
   const submit = (): void => {
     // Enter or a second click while sending would make a second draft with its own secret.
-    if (create.isPending) return;
+    if (sending.current || create.isPending) return;
     const built = requestOf(t, draft);
     if (!built.ok) {
       setProblems(built.problems);
+      setRefusals((n) => n + 1);
       return;
     }
     setProblems({});
-    create.mutate(built.body);
+    sending.current = true;
+    create.mutate(built.body, {
+      onSettled: () => {
+        sending.current = false;
+      },
+    });
   };
 
   return (

@@ -88,12 +88,14 @@ export function requestOf(
     if (f.kind === 'text') values[f.pointer] = f.text;
     else if (f.kind === 'boolean') values[f.pointer] = f.text === 'true';
     else if (f.kind === 'number') {
-      // Plain decimals only: Number() would also take '0x10', '1e3' and padding.
+      // What a number box accepts; Number() alone would also take '0x10' and 'Infinity'.
       const text = f.text.trim();
-      if (!/^-?\d+(\.\d+)?$/.test(text)) problems[f.pointer] = 'Enter a number.';
-      else if (f.integer === true && text.includes('.')) {
+      const n = Number(text);
+      if (!/^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text) || !Number.isFinite(n)) {
+        problems[f.pointer] = 'Enter a number.';
+      } else if (f.integer === true && !Number.isInteger(n)) {
         problems[f.pointer] = 'Enter a whole number.';
-      } else values[f.pointer] = Number(text);
+      } else values[f.pointer] = n;
     } else {
       try {
         const parsed: unknown = JSON.parse(f.text);

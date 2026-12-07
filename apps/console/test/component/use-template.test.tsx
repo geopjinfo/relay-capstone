@@ -218,6 +218,12 @@ describe('REQ-343: use-template wizard', () => {
       'Give the workflow a name.',
     );
     expect(screen.getByLabelText(/Your secret/)).toHaveAttribute('aria-invalid', 'true');
+    // Fixing one field keeps focus in it while other problems remain.
+    const name = screen.getByRole('textbox', { name: 'Workflow name' });
+    await user.type(name, 'EU');
+    expect(name).toHaveFocus();
+    expect(name).toHaveValue('EU');
+    expect(screen.getByRole('alert')).toHaveTextContent('Fix 2 things');
     expect(sent).toEqual([]);
     expect(await axeViolations(document.body)).toEqual([]);
   });
