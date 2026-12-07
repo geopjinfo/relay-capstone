@@ -16,6 +16,7 @@ import { loadCatalogs } from '@relay/engine';
 import { flagOn } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import type { SlackResponder } from '../../src/routes/slack-interaction-routes.js';
+import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js';
 import { loadApiConfig } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
 import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
@@ -33,6 +34,7 @@ import type {
 } from '../../src/services/connection-service.js';
 import type { CodeExchange } from '../../src/services/connection-consent-service.js';
 import type { SpecImporter } from '../../src/openapi-import-worker.js';
+import type { SpecFetcher } from '../../src/services/integration-service.js';
 import {
   wireApi,
   wireRetentionJob,
@@ -93,6 +95,8 @@ export async function startApi(
     readonly connectionCodeExchange?: CodeExchange;
     /** How PUT /integrations imports a spec; the worker thread main.ts uses by default (REQ-493). */
     readonly specImporter?: SpecImporter;
+    /** How PUT /integrations fetches a spec URL; the guarded fetcher by default (REQ-493). */
+    readonly specFetcher?: SpecFetcher;
     /** Extra env, such as RELAY_PROFILE=production for v2 behaviour. */
     readonly env?: Readonly<Record<string, string>>;
     /** The OIDC provider, built from the config like main.ts unless a test passes one. */
@@ -105,6 +109,8 @@ export async function startApi(
     readonly eventStream?: Partial<EventStreamTuning>;
     /** Where Slack replies go (REQ-461); by default they are dropped. */
     readonly slackRespond?: SlackResponder;
+    /** Serves the Bot Framework metadata and keys (REQ-462); by default nothing is reachable. */
+    readonly teamsFetchJson?: (url: string, signal: AbortSignal) => Promise<unknown>;
     /** false leaves DATABASE_PURGE_URL unset; by default the test login acts as relay_purge. */
     readonly purgeLogin?: boolean;
   } = {},
@@ -172,6 +178,7 @@ export async function startApi(
       : { connectionCodeExchange: opts.connectionCodeExchange }),
     publicUrl: config.publicUrl,
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
+    ...(opts.specFetcher === undefined ? {} : { specFetcher: opts.specFetcher }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     ...(config.oidc === null ? {} : { oidcRequireMfa: config.oidc.mfa === 'amr' }),
     ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
@@ -181,6 +188,19 @@ export async function startApi(
           slack: {
             ...config.slack,
             respond: opts.slackRespond ?? (() => Promise.resolve()),
+          },
+        }),
+    ...(config.teams === null
+      ? {}
+      : {
+          teams: {
+            appId: config.teams.appId,
+            tenantId: config.teams.tenantId,
+            verifier: createBotFrameworkVerifier({
+              appId: config.teams.appId,
+              fetchJson:
+                opts.teamsFetchJson ?? (() => Promise.reject(new Error('no Bot Framework here'))),
+            }),
           },
         }),
     ...(config.secrets === null

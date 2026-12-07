@@ -58,6 +58,7 @@ export const SUCCESS_STATUS = {
   getWorkflowStats: 200,
   getFailureStats: 200,
   getAiSpend: 200,
+  getAiSpendBreakdown: 200,
   listAiBudgets: 200,
   putAiBudget: 200,
   deleteAiBudget: 200,
@@ -100,6 +101,8 @@ export const SUCCESS_STATUS = {
   linkSlack: 201,
   listSlackLinks: 200,
   unlinkSlack: 204,
+  // Bot Framework wants a 2xx and reads no body (REQ-462).
+  teamsActivity: 200,
   connectionUsage: 200,
   startConsent: 200,
   consentCallback: 302,

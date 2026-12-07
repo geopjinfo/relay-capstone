@@ -24,6 +24,8 @@ export {
 } from './email/smtp-transport.js';
 export {
   exchange,
+  fetchText,
+  type FetchTextResponse,
   type ExchangeOptions,
   type ExchangeRequest,
   type ExchangeResponse,
