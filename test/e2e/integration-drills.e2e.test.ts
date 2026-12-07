@@ -327,7 +327,9 @@ describe(
         while (Date.now() < until && ![a, b].every((w) => w.lines.some(isMsg('run claimed')))) {
           await new Promise((r) => setTimeout(r, 25));
         }
-        await new Promise((r) => setTimeout(r, 500));
+        // Room for the second worker to go from its claim to the token read on a slow box; the
+        // hold stays under the 5 s HTTP_TIMEOUT_MS the first worker's token call has.
+        await new Promise((r) => setTimeout(r, 1_200));
         answeredAt = Date.now();
       };
       const runs = await Promise.all(Array.from({ length: 6 }, () => trigger('wf_drill_oauth')));

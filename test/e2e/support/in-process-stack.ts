@@ -21,8 +21,8 @@ import { composeWorker } from '../../../apps/worker/src/compose.js';
 import { loadWorkerConfig } from '../../../apps/worker/src/config.js';
 import { startMetricsServer } from '../../../apps/worker/src/observability/metrics-server.js';
 
-// The api and the product worker in this process (one of each unless `apis` or `workers` asks for
-// more, REQ-262, or `startApiStack` asks for the api alone), built from the same functions their main.ts files call, on one test database,
+// The api and the product worker in this process (one of each unless `apis` or `workers` asks
+// for more, REQ-262, or `startApiStack` asks for the api alone), built from the same functions their main.ts files call, on one test database,
 // so the pack's own scripts can run against a real port (REQ-026, D-134). What differs from
 // main.ts, on purpose:
 // - every replica shares this process's module state, so the stack proves shared database
