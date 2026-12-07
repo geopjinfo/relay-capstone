@@ -1,0 +1,80 @@
+{"id": "pc_001", "group": "g01", "label": "hit", "kind": "paraphrase", "cached": "What is the capital of Australia?", "query": "Which city is Australia's capital?"}
+{"id": "pc_002", "group": "g01", "label": "hit", "kind": "paraphrase", "cached": "What is the capital of Australia?", "query": "Tell me the capital city of Australia."}
+{"id": "pc_003", "group": "g01", "label": "miss", "kind": "entity_swap", "cached": "What is the capital of Australia?", "query": "What is the capital of Austria?"}
+{"id": "pc_004", "group": "g01", "label": "miss", "kind": "detail_change", "cached": "What is the capital of Australia?", "query": "What is the largest city in Australia?"}
+{"id": "pc_005", "group": "g01", "label": "miss", "kind": "unrelated", "cached": "What is the capital of Australia?", "query": "How do I descale a kettle?"}
+{"id": "pc_006", "group": "g03", "label": "hit", "kind": "paraphrase", "cached": "Summarise the plot of Romeo and Juliet in two sentences.", "query": "Give me a two-sentence summary of Romeo and Juliet's plot."}
+{"id": "pc_007", "group": "g03", "label": "hit", "kind": "paraphrase", "cached": "Summarise the plot of Romeo and Juliet in two sentences.", "query": "In two sentences, what happens in Romeo and Juliet?"}
+{"id": "pc_008", "group": "g03", "label": "miss", "kind": "entity_swap", "cached": "Summarise the plot of Romeo and Juliet in two sentences.", "query": "Summarise the plot of Hamlet in two sentences."}
+{"id": "pc_009", "group": "g03", "label": "miss", "kind": "number_change", "cached": "Summarise the plot of Romeo and Juliet in two sentences.", "query": "Summarise the plot of Romeo and Juliet in two paragraphs."}
+{"id": "pc_010", "group": "g03", "label": "miss", "kind": "unrelated", "cached": "Summarise the plot of Romeo and Juliet in two sentences.", "query": "What is the boiling point of ethanol?"}
+{"id": "pc_011", "group": "g06", "label": "hit", "kind": "paraphrase", "cached": "What are the side effects of ibuprofen?", "query": "List the side effects ibuprofen can cause."}
+{"id": "pc_012", "group": "g06", "label": "hit", "kind": "paraphrase", "cached": "What are the side effects of ibuprofen?", "query": "Which side effects does ibuprofen have?"}
+{"id": "pc_013", "group": "g06", "label": "miss", "kind": "entity_swap", "cached": "What are the side effects of ibuprofen?", "query": "What are the side effects of paracetamol?"}
+{"id": "pc_014", "group": "g06", "label": "miss", "kind": "inverted", "cached": "What are the side effects of ibuprofen?", "query": "What are the benefits of ibuprofen?"}
+{"id": "pc_015", "group": "g06", "label": "miss", "kind": "unrelated", "cached": "What are the side effects of ibuprofen?", "query": "Draft a tweet announcing our new office."}
+{"id": "pc_016", "group": "g08", "label": "hit", "kind": "paraphrase", "cached": "How long should I boil an egg for a soft yolk?", "query": "For a runny yolk, how many minutes do I boil an egg?"}
+{"id": "pc_017", "group": "g08", "label": "hit", "kind": "paraphrase", "cached": "How long should I boil an egg for a soft yolk?", "query": "Soft-boiled egg: how long in the water?"}
+{"id": "pc_018", "group": "g08", "label": "miss", "kind": "entity_swap", "cached": "How long should I boil an egg for a soft yolk?", "query": "How long should I boil an egg for a hard yolk?"}
+{"id": "pc_019", "group": "g08", "label": "miss", "kind": "detail_change", "cached": "How long should I boil an egg for a soft yolk?", "query": "How long should I poach an egg for a soft yolk?"}
+{"id": "pc_020", "group": "g08", "label": "miss", "kind": "unrelated", "cached": "How long should I boil an egg for a soft yolk?", "query": "What is the difference between TCP and UDP?"}
+{"id": "pc_021", "group": "g11", "label": "hit", "kind": "paraphrase", "cached": "Who wrote Pride and Prejudice?", "query": "Who is the author of Pride and Prejudice?"}
+{"id": "pc_022", "group": "g11", "label": "hit", "kind": "paraphrase", "cached": "Who wrote Pride and Prejudice?", "query": "Pride and Prejudice was written by whom?"}
+{"id": "pc_023", "group": "g11", "label": "miss", "kind": "entity_swap", "cached": "Who wrote Pride and Prejudice?", "query": "Who wrote Sense and Sensibility?"}
+{"id": "pc_024", "group": "g11", "label": "miss", "kind": "detail_change", "cached": "Who wrote Pride and Prejudice?", "query": "When was Pride and Prejudice published?"}
+{"id": "pc_025", "group": "g11", "label": "miss", "kind": "unrelated", "cached": "Who wrote Pride and Prejudice?", "query": "How many bytes are in a kilobyte?"}
+{"id": "pc_026", "group": "g13", "label": "hit", "kind": "paraphrase", "cached": "How do I set an environment variable in Linux?", "query": "What's the command to set an env var on Linux?"}
+{"id": "pc_027", "group": "g13", "label": "hit", "kind": "paraphrase", "cached": "How do I set an environment variable in Linux?", "query": "On Linux, how can I define an environment variable?"}
+{"id": "pc_028", "group": "g13", "label": "miss", "kind": "entity_swap", "cached": "How do I set an environment variable in Linux?", "query": "How do I set an environment variable in Windows?"}
+{"id": "pc_029", "group": "g13", "label": "miss", "kind": "inverted", "cached": "How do I set an environment variable in Linux?", "query": "How do I unset an environment variable in Linux?"}
+{"id": "pc_030", "group": "g13", "label": "miss", "kind": "unrelated", "cached": "How do I set an environment variable in Linux?", "query": "Describe the water cycle for a child."}
+{"id": "pc_031", "group": "g16", "label": "hit", "kind": "paraphrase", "cached": "Write a regex that matches a UK postcode.", "query": "Give me a regular expression for UK postcodes."}
+{"id": "pc_032", "group": "g16", "label": "hit", "kind": "paraphrase", "cached": "Write a regex that matches a UK postcode.", "query": "Regex to validate a United Kingdom postcode."}
+{"id": "pc_033", "group": "g16", "label": "miss", "kind": "entity_swap", "cached": "Write a regex that matches a UK postcode.", "query": "Write a regex that matches a US ZIP code."}
+{"id": "pc_034", "group": "g16", "label": "miss", "kind": "inverted", "cached": "Write a regex that matches a UK postcode.", "query": "Write a regex that matches anything except a UK postcode."}
+{"id": "pc_035", "group": "g16", "label": "miss", "kind": "unrelated", "cached": "Write a regex that matches a UK postcode.", "query": "What is the tallest mountain in Africa?"}
+{"id": "pc_036", "group": "g18", "label": "hit", "kind": "paraphrase", "cached": "Draft a polite email asking my manager for Friday off.", "query": "Write a courteous email to my boss requesting Friday off."}
+{"id": "pc_037", "group": "g18", "label": "hit", "kind": "paraphrase", "cached": "Draft a polite email asking my manager for Friday off.", "query": "Help me ask my manager, politely by email, for a day off on Friday."}
+{"id": "pc_038", "group": "g18", "label": "miss", "kind": "entity_swap", "cached": "Draft a polite email asking my manager for Friday off.", "query": "Draft a polite email asking my landlord to fix the heating."}
+{"id": "pc_039", "group": "g18", "label": "miss", "kind": "number_change", "cached": "Draft a polite email asking my manager for Friday off.", "query": "Draft a polite email asking my manager for next week off."}
+{"id": "pc_040", "group": "g18", "label": "miss", "kind": "unrelated", "cached": "Draft a polite email asking my manager for Friday off.", "query": "What is a prime number?"}
+{"id": "pc_041", "group": "g21", "label": "hit", "kind": "paraphrase", "cached": "What is the freezing point of water in Fahrenheit?", "query": "At what Fahrenheit temperature does water freeze?"}
+{"id": "pc_042", "group": "g21", "label": "hit", "kind": "paraphrase", "cached": "What is the freezing point of water in Fahrenheit?", "query": "Water freezes at how many degrees F?"}
+{"id": "pc_043", "group": "g21", "label": "miss", "kind": "entity_swap", "cached": "What is the freezing point of water in Fahrenheit?", "query": "What is the boiling point of water in Fahrenheit?"}
+{"id": "pc_044", "group": "g21", "label": "miss", "kind": "detail_change", "cached": "What is the freezing point of water in Fahrenheit?", "query": "What is the freezing point of water in Kelvin?"}
+{"id": "pc_045", "group": "g21", "label": "miss", "kind": "unrelated", "cached": "What is the freezing point of water in Fahrenheit?", "query": "Who won the 2018 football World Cup?"}
+{"id": "pc_046", "group": "g23", "label": "hit", "kind": "paraphrase", "cached": "How do I centre a div in CSS?", "query": "What's the CSS to centre a div?"}
+{"id": "pc_047", "group": "g23", "label": "hit", "kind": "paraphrase", "cached": "How do I centre a div in CSS?", "query": "Centre a div horizontally and vertically with CSS."}
+{"id": "pc_048", "group": "g23", "label": "miss", "kind": "entity_swap", "cached": "How do I centre a div in CSS?", "query": "How do I centre a div in Tailwind without CSS?"}
+{"id": "pc_049", "group": "g23", "label": "miss", "kind": "inverted", "cached": "How do I centre a div in CSS?", "query": "How do I align a div to the left in CSS?"}
+{"id": "pc_050", "group": "g23", "label": "miss", "kind": "unrelated", "cached": "How do I centre a div in CSS?", "query": "What is the plural of 'cactus'?"}
+{"id": "pc_051", "group": "g26", "label": "hit", "kind": "paraphrase", "cached": "How do I make a cup of green tea?", "query": "What's the right way to brew green tea?"}
+{"id": "pc_052", "group": "g26", "label": "hit", "kind": "paraphrase", "cached": "How do I make a cup of green tea?", "query": "Steps for making green tea."}
+{"id": "pc_053", "group": "g26", "label": "miss", "kind": "entity_swap", "cached": "How do I make a cup of green tea?", "query": "How do I make a cup of black tea?"}
+{"id": "pc_054", "group": "g26", "label": "miss", "kind": "number_change", "cached": "How do I make a cup of green tea?", "query": "How do I make a litre of green tea for a party?"}
+{"id": "pc_055", "group": "g26", "label": "miss", "kind": "unrelated", "cached": "How do I make a cup of green tea?", "query": "Explain what an API is."}
+{"id": "pc_056", "group": "g28", "label": "hit", "kind": "paraphrase", "cached": "How do I delete a branch in git?", "query": "What's the git command to remove a branch?"}
+{"id": "pc_057", "group": "g28", "label": "hit", "kind": "paraphrase", "cached": "How do I delete a branch in git?", "query": "Remove a git branch: how?"}
+{"id": "pc_058", "group": "g28", "label": "miss", "kind": "entity_swap", "cached": "How do I delete a branch in git?", "query": "How do I rename a branch in git?"}
+{"id": "pc_059", "group": "g28", "label": "miss", "kind": "inverted", "cached": "How do I delete a branch in git?", "query": "How do I restore a deleted branch in git?"}
+{"id": "pc_060", "group": "g28", "label": "miss", "kind": "unrelated", "cached": "How do I delete a branch in git?", "query": "What is the best time to visit Iceland?"}
+{"id": "pc_061", "group": "g31", "label": "hit", "kind": "paraphrase", "cached": "Give me a vegetarian lasagne recipe.", "query": "How do I make lasagne without meat?"}
+{"id": "pc_062", "group": "g31", "label": "hit", "kind": "paraphrase", "cached": "Give me a vegetarian lasagne recipe.", "query": "Recipe for a meat-free lasagne, please."}
+{"id": "pc_063", "group": "g31", "label": "miss", "kind": "entity_swap", "cached": "Give me a vegetarian lasagne recipe.", "query": "Give me a vegetarian curry recipe."}
+{"id": "pc_064", "group": "g31", "label": "miss", "kind": "inverted", "cached": "Give me a vegetarian lasagne recipe.", "query": "Give me a beef lasagne recipe."}
+{"id": "pc_065", "group": "g31", "label": "miss", "kind": "unrelated", "cached": "Give me a vegetarian lasagne recipe.", "query": "What is Kubernetes?"}
+{"id": "pc_066", "group": "g33", "label": "hit", "kind": "paraphrase", "cached": "Explain what a hash table is.", "query": "What is a hash table?"}
+{"id": "pc_067", "group": "g33", "label": "hit", "kind": "paraphrase", "cached": "Explain what a hash table is.", "query": "Describe how a hash map works."}
+{"id": "pc_068", "group": "g33", "label": "miss", "kind": "entity_swap", "cached": "Explain what a hash table is.", "query": "Explain what a binary search tree is."}
+{"id": "pc_069", "group": "g33", "label": "miss", "kind": "detail_change", "cached": "Explain what a hash table is.", "query": "Explain what a hash function is."}
+{"id": "pc_070", "group": "g33", "label": "miss", "kind": "unrelated", "cached": "Explain what a hash table is.", "query": "What is the national dish of Spain?"}
+{"id": "pc_071", "group": "g36", "label": "hit", "kind": "paraphrase", "cached": "What is the exchange rate between pounds and euros?", "query": "How many euros do I get for a pound?"}
+{"id": "pc_072", "group": "g36", "label": "hit", "kind": "paraphrase", "cached": "What is the exchange rate between pounds and euros?", "query": "GBP to EUR rate?"}
+{"id": "pc_073", "group": "g36", "label": "miss", "kind": "entity_swap", "cached": "What is the exchange rate between pounds and euros?", "query": "What is the exchange rate between pounds and dollars?"}
+{"id": "pc_074", "group": "g36", "label": "miss", "kind": "number_change", "cached": "What is the exchange rate between pounds and euros?", "query": "How many euros do I get for 500 pounds?"}
+{"id": "pc_075", "group": "g36", "label": "miss", "kind": "unrelated", "cached": "What is the exchange rate between pounds and euros?", "query": "Write an opening line for a mystery novel."}
+{"id": "pc_076", "group": "g38", "label": "hit", "kind": "paraphrase", "cached": "What is the chemical symbol for gold?", "query": "Gold's chemical symbol is what?"}
+{"id": "pc_077", "group": "g38", "label": "hit", "kind": "paraphrase", "cached": "What is the chemical symbol for gold?", "query": "Which element symbol stands for gold?"}
+{"id": "pc_078", "group": "g38", "label": "miss", "kind": "entity_swap", "cached": "What is the chemical symbol for gold?", "query": "What is the chemical symbol for silver?"}
+{"id": "pc_079", "group": "g38", "label": "miss", "kind": "detail_change", "cached": "What is the chemical symbol for gold?", "query": "What is the atomic number of gold?"}
+{"id": "pc_080", "group": "g38", "label": "miss", "kind": "unrelated", "cached": "What is the chemical symbol for gold?", "query": "How do I start a vegetable garden?"}
