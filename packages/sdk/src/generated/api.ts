@@ -31459,6 +31459,7 @@ export interface paths {
                 operation: string;
                 reason: string;
               }[];
+              source_url: string | null;
               title: string;
               /** Format: date-time */
               updated_at: string;
@@ -31466,6 +31467,7 @@ export interface paths {
                 /** Format: date-time */
                 created_at: string;
                 operation_count: number;
+                source_url: string | null;
                 spec_sha256: string;
                 version: number;
               }[];
@@ -32021,7 +32023,7 @@ export interface paths {
         };
       };
     };
-    /** @description Imports an OpenAPI 3.0 or 3.1 spec, JSON or YAML, as the next version of the integration. 201 when a version was stored; 200 when the spec is byte for byte the current version and nothing changed. */
+    /** @description Imports an OpenAPI 3.0 or 3.1 spec, JSON or YAML, as the next version of the integration: sent inline as `spec`, or fetched once from an https `url` through the SSRF guard (no redirects, 5 MB, 15 s). 201 when a version was stored; 200 when the spec is byte for byte the current version and nothing changed. */
     put: {
       parameters: {
         query?: never;
@@ -32033,10 +32035,15 @@ export interface paths {
       };
       requestBody: {
         content: {
-          'application/json': {
-            /** @description The OpenAPI 3.0 or 3.1 document, as JSON or YAML text */
-            spec: string;
-          };
+          'application/json':
+            | {
+                /** @description The OpenAPI 3.0 or 3.1 document, as JSON or YAML text */
+                spec: string;
+              }
+            | {
+                /** @description Where to fetch the spec: https, no redirects followed, at most 5 MB, public addresses only */
+                url: string;
+              };
         };
       };
       responses: {
@@ -32066,6 +32073,7 @@ export interface paths {
                 operation: string;
                 reason: string;
               }[];
+              source_url: string | null;
               title: string;
               /** Format: date-time */
               updated_at: string;
@@ -32073,6 +32081,7 @@ export interface paths {
                 /** Format: date-time */
                 created_at: string;
                 operation_count: number;
+                source_url: string | null;
                 spec_sha256: string;
                 version: number;
               }[];
@@ -32106,6 +32115,7 @@ export interface paths {
                 operation: string;
                 reason: string;
               }[];
+              source_url: string | null;
               title: string;
               /** Format: date-time */
               updated_at: string;
@@ -32113,6 +32123,7 @@ export interface paths {
                 /** Format: date-time */
                 created_at: string;
                 operation_count: number;
+                source_url: string | null;
                 spec_sha256: string;
                 version: number;
               }[];
@@ -60874,6 +60885,466 @@ export interface paths {
                 unpriced_calls: number;
                 workflow_id: string;
               }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/stats/ai-spend/breakdown': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description AI model calls booked in [from, to), at most 31 days, split by the model that answered and by step (the dearest 100 of each) and by UTC day, with the total, from one read-only snapshot. */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Window start, inclusive; default 24 hours before to */
+          from?: string & (unknown & unknown);
+          /** @description Only this run; default every run with spend in the window */
+          runId?: string;
+          /** @description Window end, exclusive; default now */
+          to?: string & (unknown & unknown);
+          /** @description Only this workflow; default every workflow with a run in the window */
+          workflowId?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              days: {
+                /** @description Model calls booked */
+                calls: number;
+                completion_tokens: number;
+                /** @description Micro-dollars as digits; unpriced calls add nothing */
+                cost_micros: string;
+                /** @description UTC calendar day; days with no call are left out */
+                day: string;
+                prompt_tokens: number;
+                /** @description Calls with no provider cost and no price */
+                unpriced_calls: number;
+              }[];
+              /** Format: date-time */
+              from: string;
+              models: {
+                /** @description Model calls booked */
+                calls: number;
+                completion_tokens: number;
+                /** @description Micro-dollars as digits; unpriced calls add nothing */
+                cost_micros: string;
+                /** @description The model that answered */
+                model: string;
+                prompt_tokens: number;
+                /** @description Calls with no provider cost and no price */
+                unpriced_calls: number;
+              }[];
+              nodes: {
+                /** @description Model calls booked */
+                calls: number;
+                completion_tokens: number;
+                /** @description Micro-dollars as digits; unpriced calls add nothing */
+                cost_micros: string;
+                node_id: string;
+                prompt_tokens: number;
+                /** @description Calls with no provider cost and no price */
+                unpriced_calls: number;
+                workflow_id: string;
+              }[];
+              /** Format: date-time */
+              to: string;
+              total: {
+                /** @description Model calls booked */
+                calls: number;
+                completion_tokens: number;
+                /** @description Micro-dollars as digits; unpriced calls add nothing */
+                cost_micros: string;
+                prompt_tokens: number;
+                /** @description Calls with no provider cost and no price */
+                unpriced_calls: number;
+              };
             };
           };
         };

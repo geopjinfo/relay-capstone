@@ -1,4 +1,4 @@
-import type { AiSpend } from '@relay/contract';
+import type { AiSpend, AiSpendBreakdown } from '@relay/contract';
 import { TIME_RANGES, toTimeRange, type TimeRange } from './run-filter.js';
 
 /** A month-sized look by default; the api caps a window at 31 days (REQ-281). */
@@ -124,4 +124,43 @@ export function runSpendCapped(
   const to = Date.parse(spend.to);
   if (to - Date.parse(run.created_at) < 31 * DAY_MS - 1000) return false;
   return run.finished_at === null || Date.parse(run.finished_at) > to;
+}
+
+type Breakdown = AiSpendBreakdown;
+type DaySpend = Breakdown['days'][number];
+
+/**
+ * Every UTC day the window touches, oldest first, with the api's rows where it has them and
+ * zeros elsewhere (REQ-418 part four): the api leaves out days with no call, and a gap that
+ * isn't drawn reads as no gap.
+ */
+export function fillDays(breakdown: Pick<Breakdown, 'from' | 'to' | 'days'>): DaySpend[] {
+  const byDay = new Map(breakdown.days.map((d) => [d.day, d]));
+  const first = Date.parse(breakdown.from.slice(0, 10));
+  // `to` is exclusive, so a window ending at midnight doesn't add that day. Date.parse drops
+  // microseconds, so a day the api listed past that still counts.
+  const lastListed = breakdown.days.reduce((max, d) => Math.max(max, Date.parse(d.day)), 0);
+  const last = Math.max(Date.parse(breakdown.to) - 1, lastListed);
+  const days: DaySpend[] = [];
+  for (let t = first; t <= last; t += DAY_MS) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    days.push(
+      byDay.get(day) ?? {
+        day,
+        calls: 0,
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        cost_micros: '0',
+        unpriced_calls: 0,
+      },
+    );
+  }
+  return days;
+}
+
+/** A bar's width in percent of the dearest day, from digits, so big totals stay exact. */
+export function barPercent(part: string, max: string): number {
+  const whole = BigInt(max);
+  if (whole === 0n) return 0;
+  return Number((BigInt(part) * 1000n) / whole) / 10;
 }
