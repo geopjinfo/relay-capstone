@@ -18,6 +18,7 @@ import {
 } from '../../../src/planner/plan-next-step.js';
 import type { AiProvider, AiRequest, AiResponse } from '../../../src/ports/ai-provider.js';
 import type { StepResult } from '../../../src/types.js';
+import { UpstreamError } from '../../../src/ports/side-effect-client.js';
 import { validateDefinition } from '../../../src/validate/validate-definition.js';
 import { readPackJson } from '../../support/pack-data.js';
 
@@ -624,5 +625,156 @@ describe('agent node', () => {
     };
     expect(agentLoopState([done, orphan], 'agent').kind).toBe('corrupt');
     expect(plan({ history: [done, orphan] }).kind).toBe('snapshot_mismatch');
+  });
+
+  it('REQ-286: publish reports every malformed tool part at its own path', () => {
+    const tool = (patch: object) => ({ ...tools.lookup_order, ...patch });
+    const cases: [Record<string, unknown>, string][] = [
+      [{ tools: { t: 'x' } }, 'tools.t'],
+      [{ tools: [] }, 'tools'],
+      [{ tools: {} }, 'tools'],
+      [{ tools: { t: tool({ extra: 1 }) } }, 'tools.t.extra'],
+      [{ tools: { t: tool({ description: '' }) } }, 'tools.t.description'],
+      [{ tools: { t: tool({ approval: 'sometimes' }) } }, 'tools.t.approval'],
+      [{ tools: { t: tool({ request: 'GET /x' }) } }, 'tools.t.request'],
+      [
+        { tools: { t: tool({ request: { method: 'PATCH', url: 'http://h/x' } }) } },
+        'tools.t.request.method',
+      ],
+      [
+        { tools: { t: tool({ request: { method: 'GET', url: 'http://h/x', body: {} } }) } },
+        'tools.t.request.body',
+      ],
+      [
+        { tools: { t: tool({ request: { method: 'GET', url: 'http://u:p@h/x' } }) } },
+        'tools.t.request.url',
+      ],
+      [
+        { tools: { t: tool({ request: { method: 'GET', url: 'ftp://h/x' } }) } },
+        'tools.t.request.url',
+      ],
+      [
+        { tools: { t: tool({ request: { method: 'GET', url: 'http://h/x', headers: 'a' } }) } },
+        'tools.t.request.headers',
+      ],
+      [
+        {
+          tools: {
+            t: tool({
+              input_schema: {
+                type: 'object',
+                properties: {},
+                additionalProperties: false,
+                minProperties: 'x',
+              },
+            }),
+          },
+        },
+        'tools.t.input_schema',
+      ],
+      [{ max_turns: 1.5 }, 'max_turns'],
+    ];
+    for (const [params, path] of cases) {
+      expect(errorsOf(definition(params)), path).toContainEqual([
+        'invalid_param_type',
+        `nodes.0.params.${path}`,
+      ]);
+    }
+  });
+
+  it('REQ-286: rows that are not one agent loop are refused as out of order', () => {
+    const call = { status: 'tool_call', turn: 1, tool: 'lookup_order', arguments: {} };
+    const row = (stepSeq: number, nodeType: string, output: unknown): StepHistoryEntry => ({
+      stepSeq,
+      nodeId: 'agent',
+      nodeType,
+      output,
+    });
+    for (const rows of [
+      [row(1, 'agent', { status: 'thinking' })],
+      [row(1, 'agent', call), row(2, 'agent', call)],
+      [row(1, 'agent', call), row(2, 'agent_tool', 'text')],
+      [row(1, 'delay', {})],
+    ]) {
+      expect(agentLoopState(rows, 'agent').kind).toBe('corrupt');
+    }
+    expect(agentLoopState([row(1, 'agent', call)], 'agent')).toMatchObject({
+      kind: 'tool',
+      turn: 1,
+    });
+  });
+
+  it('REQ-286: a provider failure keeps its class, and a failed send stays the step result', async () => {
+    const down: AiProvider = {
+      complete: () => Promise.reject(new UpstreamError('upstream_timeout', 'transient', 'slow')),
+    };
+    expect(await agentExecutor(deps(down)).execute(step(), ctx)).toMatchObject({
+      kind: 'failed',
+      class: 'transient',
+      error: { code: 'upstream_timeout' },
+    });
+    // After a bad first reply, a failed repair call still reports the tokens of the first.
+    let n = 0;
+    const flaky: AiProvider = {
+      complete: () => {
+        n += 1;
+        return n === 1
+          ? Promise.resolve({
+              text: 'no',
+              usage: { prompt: 3, completion: 1 },
+              model: 'm',
+              finishReason: 'stop',
+            })
+          : Promise.reject(new UpstreamError('upstream_network', 'transient', 'reset'));
+      },
+    };
+    expect(await agentExecutor(deps(flaky)).execute(step(), ctx)).toMatchObject({
+      kind: 'failed',
+      tokens: { prompt: 3, completion: 1 },
+    });
+    // The first reply used the run's last tokens, so the repair is never asked for.
+    const capped = new ScriptedProvider(['no']);
+    expect(
+      await agentExecutor(deps(capped)).execute(step(), { ...ctx, aiTokensLeft: 10 }),
+    ).toMatchObject({
+      kind: 'failed',
+      error: { code: 'ai_token_cap' },
+    });
+    expect(capped.requests).toHaveLength(1);
+    const failing: NodeExecutor = {
+      type: 'http_request',
+      execute: () =>
+        Promise.resolve({
+          kind: 'failed',
+          class: 'permanent',
+          error: { code: 'upstream_http', message: '404', status: 404 },
+        }),
+    };
+    const history: StepHistoryEntry[] = [
+      {
+        stepSeq: 1,
+        nodeId: 'agent',
+        nodeType: 'agent',
+        output: {
+          status: 'tool_call',
+          turn: 1,
+          tool: 'lookup_order',
+          arguments: { order_id: 'o' },
+        },
+      },
+    ];
+    expect(await agentToolExecutor(failing).execute(step({ history }), ctx)).toMatchObject({
+      kind: 'failed',
+      error: { code: 'upstream_http' },
+    });
+  });
+
+  it('REQ-286: an agent step without its planned turn never reaches the model', async () => {
+    // A turn's plan with its agent turn taken away, as a planner bug would hand it over.
+    const bare = step({ history: [] });
+    Reflect.deleteProperty(bare, 'agentTurn');
+    await expect(
+      agentExecutor(deps(new ScriptedProvider([finish]))).execute(bare, ctx),
+    ).rejects.toThrow('without its prompt');
   });
 });
