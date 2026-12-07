@@ -57,6 +57,8 @@ beforeEach(() => {
         settingsRoutes({
           list: vi.fn(),
           limits: vi.fn(),
+          exportDocument: vi.fn(),
+          importDocument: vi.fn(),
           get: vi.fn(),
           put,
           putOrg: vi.fn(),

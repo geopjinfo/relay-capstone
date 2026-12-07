@@ -11,6 +11,9 @@ import {
   SettingsRollback,
   SettingParams,
   LimitsList,
+  SettingsDocument,
+  SettingsImport,
+  SettingsImportResult,
   SettingsList,
   SettingWrite,
   WorkspaceSetting,
@@ -21,6 +24,7 @@ import { toErrorResult } from '../controllers/http-result.js';
 import type { createSettingsController } from '../controllers/settings-controller.js';
 import { actorOf } from './auth-prehandler.js';
 import { auditSourceFor } from './audit-source.js';
+import { SMALL_BODY_BYTES } from './body-limits.js';
 import { sendResult } from './send-result.js';
 
 const errors = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
@@ -187,6 +191,41 @@ export function settingsRoutes(
         sendResult(
           reply,
           await controller.rollbackSection(req.body, actorOf(req), req.log, auditSourceFor(req)),
+        ),
+    );
+    app.get(
+      '/settings/export',
+      {
+        schema: {
+          tags,
+          description:
+            "Export the workspace's own runtime setting values as a settings document; null means it inherits. " +
+            'Requires an admin session or an API key with settings:manage.',
+          response: { 200: SettingsDocument, ...errors },
+        },
+      },
+      async (req, reply) => sendResult(reply, await controller.exportDocument(actorOf(req))),
+    );
+    app.post(
+      '/settings/import',
+      {
+        bodyLimit: SMALL_BODY_BYTES,
+        onRequest: writersOnly,
+        schema: {
+          tags,
+          description:
+            'Diff a settings document against the workspace (apply false), or write every change in one transaction ' +
+            'with the observed version of each key (apply true). Requires an admin session or an API key with ' +
+            'settings:manage; session settings need a session. Cookie sessions require x-relay-csrf: 1.',
+          headers: csrfHeaders,
+          body: SettingsImport,
+          response: { 200: SettingsImportResult, 409: ErrorBody, 413: ErrorBody, ...errors },
+        },
+      },
+      async (req, reply) =>
+        sendResult(
+          reply,
+          await controller.importDocument(req.body, actorOf(req), req.log, auditSourceFor(req)),
         ),
     );
     app.put(

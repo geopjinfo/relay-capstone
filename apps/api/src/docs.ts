@@ -159,7 +159,9 @@ function securityFor(url: string): Record<string, string[]>[] {
   if (
     url === '/settings/runtime' ||
     url.startsWith('/settings/runtime/') ||
-    url === '/settings/limits'
+    url === '/settings/limits' ||
+    url === '/settings/export' ||
+    url === '/settings/import'
   ) {
     return [{ session: [] }, { bearer: [] }];
   }

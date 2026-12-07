@@ -425,7 +425,15 @@ export {
   WorkspaceSetting,
 } from './settings.js';
 export { SettingHistory, SettingHistoryEntry, WorkspaceSettingsList } from './settings-history.js';
-export { RuntimeSettingParams, SettingRollback, SettingsRollback } from './settings-rollback.js';
+export {
+  RuntimeSettingParams,
+  SettingRollback,
+  SettingsDocument,
+  SettingsImport,
+  SettingsImportChange,
+  SettingsImportResult,
+  SettingsRollback,
+} from './settings-rollback.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export { TemplateManifest } from './template-manifest.js';
 export {

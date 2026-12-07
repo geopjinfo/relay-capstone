@@ -127,6 +127,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workspace/invites': on('members:manage'),
   'GET /settings/runtime': on('settings:manage'),
   'GET /settings/limits': on('settings:manage'),
+  'GET /settings/export': on('settings:manage'),
+  'POST /settings/import': on('settings:manage'),
   'GET /settings/runtime/:key': on('settings:manage'),
   'PUT /settings/runtime/:key': on('settings:manage'),
   'GET /settings/runtime/:key/history': on('settings:manage'),

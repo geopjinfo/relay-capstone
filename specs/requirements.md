@@ -1836,6 +1836,16 @@ Depends on REQ-260, REQ-261 and REQ-430. Decision D-1493.
 - Per-workflow concurrency caps are not listed: they arrive with REQ-264, which is not built. Worker concurrency (`WORKER_CONCURRENCY`) belongs to each worker process, which the api cannot see.
 - The console Limits screen (`#/settings/limits`) is a separate console part.
 
+### REQ-445 Config export and import, api part (v2 Should, G9, size M)
+
+Depends on REQ-430, REQ-444 and REQ-228. Decision D-1494.
+
+- `GET /settings/export` (production) answers a settings document: `{relay_settings: 1, runtime: {key: value}}` with every runtime setting's workspace value, null where the workspace has none and inherits. It holds policy numbers only: no secret, key or credential value is in the store it reads. It needs the same access as reading settings.
+- `POST /settings/import` takes `{document, apply}`. A key left out of `runtime` is left alone; null clears the workspace value. With `apply: false` it changes nothing and answers the diff: for each key whose value would change, `before`, `after` and the current `version`, plus `versions` for every key in the document.
+- With `apply: true` the body must carry `versions`, the observed version of every key in the document (the dry run's answer). Every change is written in one transaction through the same write path as `PUT /settings/runtime/{key}`: validation, the organization binding (403), the graded refusal, session settings needing a person and the session pair check. Each written key is audited as `setting_changed` with `imported: true`. A key whose version moved answers 409 and nothing lands; if any write is refused, none land. Keys are written in registry order, after the session policy lock when a security setting changes, like a section rollback.
+- An unknown key, a wrong document version or a value of the wrong type is a 400 before anything is read.
+- `relay settings export` / `import` writing YAML, the console's export and import buttons, and connections and channels by name are part two.
+
 ### REQ-436 Sign-in and security policy settings (v2 Must, G9, size M)
 
 Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
