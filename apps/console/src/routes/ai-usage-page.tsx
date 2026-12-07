@@ -1,12 +1,14 @@
 import { useState, type JSX, type ReactNode } from 'react';
-import type { AiSpend } from '@relay/contract';
+import type { AiSpend, AiSpendBreakdown } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import { formatMicros } from '../app/ai-request-filter.js';
 import {
-  SPEND_LIST_MAX,
+  barPercent,
   cutLists,
+  fillDays,
   parseUsageRange,
   shareOf,
+  SPEND_LIST_MAX,
   usageCsv,
   usageParams,
 } from '../app/ai-usage.js';
@@ -17,7 +19,7 @@ import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { Time } from '../components/time.js';
-import { useAiSpend } from '../hooks/use-ai-spend.js';
+import { useAiSpend, useAiSpendBreakdown } from '../hooks/use-ai-spend.js';
 import { costLedgerEnabled, useBootFlagsQuery } from '../hooks/use-profile.js';
 
 /** `#/ai/usage?range=`: the window, kept as text so an unknown value falls back, not 404s. */
@@ -168,6 +170,116 @@ function Usage(props: { spend: AiSpend }): JSX.Element {
   );
 }
 
+const DAY_LABEL = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+
+/** The window split by UTC day, model and step (REQ-418 part four), read beside the roll-up. */
+function Splits(props: { params: URLSearchParams }): JSX.Element {
+  const split = useAiSpendBreakdown(props.params);
+  if (split.isPending) return <Loading />;
+  if (split.isError) {
+    return <ErrorBanner error={split.error} onRetry={() => void split.refetch()} />;
+  }
+  return <SplitTables breakdown={split.data} />;
+}
+
+function SplitTables(props: { breakdown: AiSpendBreakdown }): JSX.Element {
+  const { breakdown } = props;
+  const total = breakdown.total.cost_micros;
+  const days = fillDays(breakdown);
+  const dearest = days.reduce(
+    (max, d) => (BigInt(d.cost_micros) > BigInt(max) ? d.cost_micros : max),
+    '0',
+  );
+  return (
+    <>
+      <SpendTable caption="Spend by day, UTC" headers={['Day', 'Calls', 'Cost', 'Relative']}>
+        {days.map((d) => (
+          <tr role="row" key={d.day} className={ROW}>
+            <td role="cell" data-label="Day" className={CELL}>
+              <time dateTime={d.day}>{DAY_LABEL.format(Date.parse(d.day))}</time>
+            </td>
+            <td role="cell" data-label="Calls" className={NUM}>
+              {count(d.calls)}
+            </td>
+            <td role="cell" data-label="Cost" className={NUM}>
+              {formatMicros(d.cost_micros)}
+            </td>
+            <td role="cell" data-label="Relative" className={`${CELL} w-40`}>
+              {/* The cost cell says it in words; the bar is for the eye. */}
+              <svg
+                aria-hidden="true"
+                className="block h-2 w-full text-accent"
+                viewBox="0 0 100 2"
+                preserveAspectRatio="none"
+              >
+                <rect width={barPercent(d.cost_micros, dearest)} height="2" fill="currentColor" />
+              </svg>
+            </td>
+          </tr>
+        ))}
+      </SpendTable>
+      <SpendTable
+        caption="Spend by model that answered, dearest first"
+        headers={['Model', 'Calls', 'Tokens in', 'Tokens out', 'Unpriced', 'Cost', 'Share']}
+      >
+        {breakdown.models.map((m) => (
+          <tr role="row" key={m.model} className={ROW}>
+            <td role="cell" data-label="Model" className={`${CELL} font-mono text-xs`}>
+              {m.model}
+            </td>
+            <td role="cell" data-label="Calls" className={NUM}>
+              {count(m.calls)}
+            </td>
+            <td role="cell" data-label="Tokens in" className={NUM}>
+              {count(m.prompt_tokens)}
+            </td>
+            <td role="cell" data-label="Tokens out" className={NUM}>
+              {count(m.completion_tokens)}
+            </td>
+            <td role="cell" data-label="Unpriced" className={NUM}>
+              {count(m.unpriced_calls)}
+            </td>
+            <td role="cell" data-label="Cost" className={NUM}>
+              {formatMicros(m.cost_micros)}
+            </td>
+            <td role="cell" data-label="Share" className={NUM}>
+              {shareOf(m.cost_micros, total)}
+            </td>
+          </tr>
+        ))}
+      </SpendTable>
+      <SpendTable
+        caption="Spend by step, dearest first"
+        headers={['Step', 'Workflow', 'Calls', 'Cost', 'Share']}
+      >
+        {breakdown.nodes.map((n) => (
+          <tr role="row" key={`${n.workflow_id}\u0000${n.node_id}`} className={ROW}>
+            <td role="cell" data-label="Step" className={`${CELL} font-mono text-xs`}>
+              {n.node_id}
+            </td>
+            <td role="cell" data-label="Workflow" className={`${CELL} font-mono text-xs`}>
+              <a href={hrefFor({ name: 'workflow', workflowId: n.workflow_id })}>{n.workflow_id}</a>
+            </td>
+            <td role="cell" data-label="Calls" className={NUM}>
+              {count(n.calls)}
+            </td>
+            <td role="cell" data-label="Cost" className={NUM}>
+              {formatMicros(n.cost_micros)}
+            </td>
+            <td role="cell" data-label="Share" className={NUM}>
+              {shareOf(n.cost_micros, total)}
+            </td>
+          </tr>
+        ))}
+      </SpendTable>
+    </>
+  );
+}
+
 /**
  * Spend for one window (REQ-418 part one). Remounted per window by the page, so the window's
  * start belongs to one read and moving between windows never mixes two snapshots.
@@ -229,7 +341,10 @@ export function AiUsage(props: {
             AI steps book each model call here, with its tokens and cost, once they run.
           </EmptyState>
         ) : (
-          <Usage spend={data} />
+          <>
+            <Usage spend={data} />
+            <Splits params={params} />
+          </>
         ))}
     </div>
   );

@@ -2,8 +2,10 @@ import { createMemoryHistory } from '@tanstack/react-router';
 import type { AiSpend } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 import {
+  barPercent,
   csvCell,
   cutLists,
+  fillDays,
   microsToDollars,
   parseUsageRange,
   shareOf,
@@ -171,5 +173,30 @@ describe('REQ-418: AI usage page helpers', () => {
     const runs = Array.from({ length: 100 }, (_, i) => run(i, 1));
     expect(cutLists({ ...withMore, workflows: [row(0, 150)], runs })).toBe('runs');
     expect(cutLists({ ...withMore, workflows: full, runs })).toBe('workflows and runs');
+  });
+
+  it('REQ-418: every UTC day the window touches is listed, oldest first, with zeros for quiet days', () => {
+    const day = (d: string, cost: string) => ({ ...totals, day: d, calls: 1, cost_micros: cost });
+    const days = fillDays({
+      from: '2026-11-28T15:30:00.000Z',
+      to: '2026-12-02T00:00:00.000Z',
+      days: [day('2026-11-29', '5'), day('2026-12-01', '7')],
+    });
+    expect(days.map((d) => [d.day, d.cost_micros])).toEqual([
+      ['2026-11-28', '0'],
+      ['2026-11-29', '5'],
+      ['2026-11-30', '0'],
+      ['2026-12-01', '7'],
+    ]);
+    expect(
+      fillDays({ from: '2026-12-01T00:00:00Z', to: '2026-12-01T00:00:01Z', days: [] }),
+    ).toHaveLength(1);
+  });
+
+  it('REQ-418: a day bar is its cost over the dearest day, exact past 2^53', () => {
+    expect(barPercent('5', '10')).toBe(50);
+    expect(barPercent('1', '3')).toBe(33.3);
+    expect(barPercent('0', '0')).toBe(0);
+    expect(barPercent('9007199254740993', '18014398509481986')).toBe(50);
   });
 });
