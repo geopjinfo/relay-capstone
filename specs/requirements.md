@@ -2742,6 +2742,16 @@ Depends on REQ-411. Decision D-1520. Built in two parts: the gateway (part one),
 - Rotating or revoking never changes the connection's id, so a `connectionId/model` selector, and any route version built on it, stays the same.
 - Part two: the api proxies `POST /ai/connections/{connectionId}/keys` and `POST /ai/connections/{connectionId}/keys/{keyId}/revoke` behind `provider_connections:manage`, and each writes one `audit_events` row, `ai_connection_key_rotated` or `ai_connection_key_revoked`, naming the connection and key but never the key itself (REQ-424).
 
+### REQ-413 Provider adapters (v2 Must, G8, size M)
+
+Depends on REQ-411. Decision D-1522.
+
+- A provider connection speaks one of two wire formats, set per allowlist entry by the operator (`api`): `openai` (the default) for the OpenAI-compatible family (OpenAI, OpenRouter, Azure OpenAI's v1 endpoint, Groq, Mistral, Gemini's OpenAI endpoint, self-hosted Ollama or vLLM), and `anthropic` for the native Messages API. Any other value is refused at startup.
+- The Messages adapter carries a chat request's system and developer turns as `system`, merges same-side turns so roles alternate, maps `max_completion_tokens` or `max_tokens` (default 4096) and `stop`, and maps a `json_schema` response format to native structured output (`output_config.format`). It drops `temperature`, `top_p` and `top_k`, which the pinned API version refuses. Tool calls, non-text content, streams, an unknown role or a conversation that doesn't start with the user are refused before any call, so nothing is sent or charged.
+- The Messages adapter sends the key as `x-api-key` with a pinned `anthropic-version`, never as a bearer token, and probes a key with one one-token request.
+- Both adapters answer in one shape: an OpenAI completion with the text as the message content (thinking blocks dropped), `finish_reason` normalised (`stop`, `length`, `content_filter`), and usage as prompt and completion tokens, cached prompt tokens counted as prompt tokens. A tool call or paused turn is an invalid completion.
+- Both adapters map provider errors to the same Prism failures: 429 rate limited, 408 timeout, 5xx (including 529 overloaded) unavailable, any other non-2xx rejected with its status (so a 401 or 403 still triggers the REQ-412 key fallback), a redirect or a body that isn't a completion unavailable, and a body that echoes the key unavailable.
+
 ### REQ-419 Request log (v2 Must, G8, size S)
 
 Decisions D-810 onward. Built in parts (D-810): the step link, the gateway's searchable log, prompt capture, then the api route and console page. Each part's criteria are below; the REQ is done when all four have landed.

@@ -16,17 +16,23 @@ import type {
   SealedKey,
   StoredConnection,
 } from '../repositories/connection-repository.js';
-import type { UpstreamCall, UpstreamResult } from './ports.js';
+import type { ProviderApi, UpstreamCall, UpstreamResult } from './ports.js';
 
 interface ConnectionDeps {
   readonly repo: ConnectionRepository;
   readonly cipher: SecretCipher;
   readonly allowlist: ProviderAllowlist;
-  readonly probe: (baseUrl: string, apiKey: string, models: readonly string[]) => Promise<boolean>;
+  readonly probe: (
+    baseUrl: string,
+    apiKey: string,
+    models: readonly string[],
+    api: ProviderApi,
+  ) => Promise<boolean>;
   readonly complete: (
     baseUrl: string,
     apiKey: string,
     request: UpstreamCall,
+    api: ProviderApi,
   ) => Promise<UpstreamResult>;
   readonly newId: () => string;
   /** Where a lost key-error write is reported; it must never fail the call it describes. */
@@ -60,6 +66,8 @@ export function createProviderConnections({
 }: ConnectionDeps) {
   const allowed = (row: Pick<ProviderConnection, 'provider' | 'baseUrl'>) =>
     allowlist.find((entry) => entry.provider === row.provider && entry.baseUrl === row.baseUrl);
+  const apiOf = (row: Pick<ProviderConnection, 'provider' | 'baseUrl'>): ProviderApi =>
+    allowed(row)?.api ?? 'openai';
 
   function allModelsAllowed(
     connection: Pick<ProviderConnection, 'provider' | 'baseUrl' | 'models'>,
@@ -133,7 +141,7 @@ export function createProviderConnections({
   async function callWithKeys(row: StoredConnection, request: UpstreamCall) {
     const started = now();
     const first = await withCredential(row, row, (apiKey) =>
-      complete(row.baseUrl, apiKey, request),
+      complete(row.baseUrl, apiKey, request, apiOf(row)),
     );
     if (!refusedKey(first)) return first;
     const left = request.timeoutMs - (now() - started);
@@ -143,7 +151,7 @@ export function createProviderConnections({
       return first;
     }
     const second = await withCredential(row, previous, (apiKey) =>
-      complete(row.baseUrl, apiKey, { ...request, timeoutMs: left }),
+      complete(row.baseUrl, apiKey, { ...request, timeoutMs: left }, apiOf(row)),
     );
     await recordKeyError(row.workspaceId, row.secretRef, 'auth_failed');
     if (refusedKey(second))
@@ -177,7 +185,9 @@ export function createProviderConnections({
       const row = await repo.find(workspaceId, id);
       if (row === undefined) return undefined;
       if (row.currentRevoked || !allModelsAllowed(row)) return { ok: false };
-      const ok = await withCredential(row, row, (apiKey) => probe(row.baseUrl, apiKey, row.models));
+      const ok = await withCredential(row, row, (apiKey) =>
+        probe(row.baseUrl, apiKey, row.models, apiOf(row)),
+      );
       await recordKeyError(workspaceId, row.secretRef, ok ? null : 'probe_failed');
       return { ok };
     },

@@ -211,7 +211,7 @@ describe('provider connections', () => {
     expect(await service.test(randomUUID(), id)).toBeUndefined();
     expect(probe).not.toHaveBeenCalled();
     expect(await service.test(workspace, id)).toEqual({ ok: true });
-    expect(probe).toHaveBeenCalledWith(origin.baseUrl, apiKey, input.models);
+    expect(probe).toHaveBeenCalledWith(origin.baseUrl, apiKey, input.models, 'openai');
     expect(await service.setEnabled(randomUUID(), id, true)).toBeUndefined();
     expect(await service.setEnabled(workspace, id, true)).toMatchObject({ enabled: true });
     expect(await service.setEnabled(workspace, id, false)).toMatchObject({ enabled: false });
@@ -286,6 +286,7 @@ describe('provider connections', () => {
       origin.baseUrl,
       apiKey,
       expect.objectContaining({ timeoutMs: 100 }),
+      'openai',
     );
     await service.setEnabled(workspace, id, false);
     expect(await service.resolve(workspace, route)).toBeUndefined();

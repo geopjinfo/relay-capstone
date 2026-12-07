@@ -80,6 +80,8 @@ export const ProviderAllowlist = z
     z.strictObject({
       provider: Provider,
       baseUrl: BaseUrl,
+      // OpenAI-compatible unless the operator says the base URL speaks the Messages API (REQ-413).
+      api: z.enum(['openai', 'anthropic']).optional(),
       prices: z.record(Model, ModelPrice).refine((prices) => Object.keys(prices).length > 0),
     }),
   )
