@@ -187,6 +187,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ai/connections/:connectionId/keys': on('provider_connections:manage'),
   'POST /ai/connections/:connectionId/keys': on('provider_connections:manage'),
   'POST /ai/connections/:connectionId/keys/:keyId/revoke': on('provider_connections:manage'),
+  // Editors pick routes in their nodes, so any member reads them; changing one is an admin's.
+  'GET /ai/routes': on('ai:read'),
+  'GET /ai/routes/:alias': on('ai:read'),
+  'POST /ai/routes/:alias': on('provider_connections:manage'),
+  'POST /ai/routes/:alias/retire': on('provider_connections:manage'),
   'GET /ai/capture': on('ai:manage'),
   'PUT /ai/capture': on('ai:manage'),
   'GET /ai/requests/:requestId/content': on('ai:manage'),
