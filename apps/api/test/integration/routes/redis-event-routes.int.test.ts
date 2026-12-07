@@ -93,22 +93,35 @@ describe('GET /events with the run feed on Redis (RELAY_ADAPTERS=redis)', () => 
     await one.close();
   });
 
-  it('REQ-587a: a run started on one replica reaches a stream on another through the Redis feed', async () => {
-    const s = await openStream(base, AUTH);
-    expect(s.status).toBe(200);
+  async function trigger(): Promise<string> {
     const res = await one.app.inject({
       method: 'POST',
       url: '/workflows/wf_slow_fulfillment/trigger',
       headers: { ...AUTH, 'content-type': 'application/json' },
       payload: JSON.stringify({ input: { order_id: 'ord_redis' } }),
     });
-    const runId = TriggerResponse.parse(JSON.parse(res.body)).run_id;
+    return TriggerResponse.parse(JSON.parse(res.body)).run_id;
+  }
+
+  it('REQ-587a: a run started on one replica reaches a stream on another through the Redis feed', async () => {
+    const s = await openStream(base, AUTH);
+    expect(s.status).toBe(200);
+    const runId = await trigger();
     await s.until((f) => runsOf(f).some((m) => m.run_id === runId));
     expect(runsOf(s.frames).find((m) => m.run_id === runId)).toMatchObject({
       seq: 1,
       from_status: null,
       to_status: 'queued',
     });
+    // Once the stream's cursor is in what replica two heard, its tail stops reading Postgres.
+    await vi.waitFor(async () => {
+      twoFallbacks.mockClear();
+      await new Promise((r) => setTimeout(r, 100));
+      expect(twoFallbacks).not.toHaveBeenCalled();
+    });
+    const next = await trigger();
+    await s.until((f) => runsOf(f).some((m) => m.run_id === next));
+    expect(twoFallbacks).not.toHaveBeenCalled();
     s.close();
   });
 });

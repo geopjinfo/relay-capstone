@@ -1,4 +1,5 @@
 import type { EventBus, EventReference, RunEventPosition } from '@relay/platform';
+import { createServer } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startValkey, type Valkey } from '../../../../test/harness/valkey.js';
 import { closeRedis, openRedis, type RedisConnection } from '../../src/connection.js';
@@ -54,17 +55,33 @@ const codec: EventCodec<EventReference> = {
   },
 };
 
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close(() => {
+        if (typeof address === 'object' && address !== null) resolve(address.port);
+        else reject(new Error('no port'));
+      });
+    });
+  });
+}
+
 let valkey: Valkey;
 const clients: RedisConnection[] = [];
 const buses: RedisEventBus<EventReference>[] = [];
 let prefixN = 0;
 
-async function connect(): Promise<RedisConnection> {
-  const client = openRedis({ url: valkey.url, name: 'relay-test-feed', onError: () => undefined });
+async function connect(name = 'relay-test-feed', url = valkey.url): Promise<RedisConnection> {
+  const client = openRedis({ url, name, onError: () => undefined });
   clients.push(client);
-  await vi.waitFor(() => {
-    expect(client.isReady).toBe(true);
-  });
+  if (url === valkey.url) {
+    await vi.waitFor(() => {
+      expect(client.isReady).toBe(true);
+    });
+  }
   return client;
 }
 
@@ -72,12 +89,18 @@ async function busFor(
   feed: ReturnType<typeof memoryFeed>,
   instanceId: string,
   keyPrefix: string,
-  extra: { staleMs?: number; onFallback?: () => void } = {},
+  extra: {
+    staleMs?: number;
+    bufferSize?: number;
+    onFallback?: () => void;
+    publisher?: RedisConnection;
+    subscriber?: RedisConnection;
+  } = {},
 ): Promise<RedisEventBus<EventReference>> {
   const bus = createRedisEventBus({
     source: feed.source,
-    publisher: await connect(),
-    subscriber: await connect(),
+    publisher: extra.publisher ?? (await connect()),
+    subscriber: extra.subscriber ?? (await connect()),
     codec,
     instanceId,
     pollMs: 50,
@@ -174,17 +197,179 @@ describe('Redis event feed fan-out', () => {
     });
   });
 
-  it('REQ-587a: with no lease holder publishing, readers go stale and read Postgres', async () => {
+  it('REQ-587a: when the lease holder goes quiet, a reader with a full buffer goes stale and reads Postgres', async () => {
+    const feed = memoryFeed();
+    const prefix = `t${String((prefixN += 1))}:`;
+    const fallbacks = vi.fn();
+    const leader = await busFor(feed, 'api-1', prefix);
+    const reader = await busFor(feed, 'api-2', prefix, { staleMs: 300, onFallback: fallbacks });
+    feed.append('run_a');
+    await vi.waitFor(async () => {
+      fallbacks.mockClear();
+      expect((await reader.after(START, 10)).map((e) => e.runId)).toEqual(['run_a']);
+      expect(fallbacks).not.toHaveBeenCalled();
+    });
+    await leader.stop();
+    await reader.stop();
+    const owner = await connect();
+    await owner.set(`${prefix}leader`, 'api-gone', { expiration: { type: 'PX', value: 60_000 } });
+    await new Promise((r) => setTimeout(r, 400));
+    fallbacks.mockClear();
+    feed.append('run_b');
+    expect((await reader.after(START, 10)).map((e) => e.runId)).toEqual(['run_a', 'run_b']);
+    expect(fallbacks).toHaveBeenCalledTimes(1);
+  });
+
+  it('REQ-587a: a stopping lease holder hands the lease back', async () => {
+    const feed = memoryFeed();
+    const prefix = `t${String((prefixN += 1))}:`;
+    const owner = await connect();
+    const bus = await busFor(feed, 'api-1', prefix);
+    await vi.waitFor(async () => {
+      expect(await owner.get(`${prefix}leader`)).toBe('api-1');
+    });
+    await bus.stop();
+    expect(await owner.get(`${prefix}leader`)).toBeNull();
+  });
+
+  it('REQ-587a: after a Postgres read, the buffer is used only once it has caught up, so a reader never steps back', async () => {
     const feed = memoryFeed();
     const prefix = `t${String((prefixN += 1))}:`;
     const owner = await connect();
     await owner.set(`${prefix}leader`, 'api-gone', { expiration: { type: 'PX', value: 60_000 } });
     const fallbacks = vi.fn();
-    const bus = await busFor(feed, 'api-1', prefix, { staleMs: 200, onFallback: fallbacks });
+    const bus = await busFor(feed, 'api-1', prefix, { onFallback: fallbacks });
+    await vi.waitFor(async () => {
+      await owner.publish(`${prefix}feed`, JSON.stringify({ kind: 'head', head: START }));
+      fallbacks.mockClear();
+      expect(await bus.after(START, 10)).toEqual([]);
+      expect(fallbacks).not.toHaveBeenCalled();
+    });
+    const a = feed.append('run_a');
+    feed.append('run_b');
+    // A cursor the buffer doesn't hold reads Postgres, which is ahead of the buffer.
+    expect((await bus.after(a.position, 10)).map((e) => e.runId)).toEqual(['run_b']);
+    fallbacks.mockClear();
+    // The buffer still ends at the start; it must not answer with the older, empty view.
+    expect((await bus.after(START, 10)).map((e) => e.runId)).toEqual(['run_a', 'run_b']);
+    expect(fallbacks).toHaveBeenCalledTimes(1);
+  });
+
+  it('REQ-587a: the buffer keeps its newest events, and older cursors read Postgres', async () => {
+    const feed = memoryFeed();
+    const prefix = `t${String((prefixN += 1))}:`;
+    const fallbacks = vi.fn();
+    const bus = await busFor(feed, 'api-1', prefix, { bufferSize: 2, onFallback: fallbacks });
+    await live(bus, fallbacks);
+    const [a, b] = ['run_a', 'run_b', 'run_c'].map((id) => feed.append(id));
+    await vi.waitFor(async () => {
+      fallbacks.mockClear();
+      expect((await bus.after(b?.position ?? START, 10)).map((e) => e.runId)).toEqual(['run_c']);
+      expect((await bus.after(a?.position ?? START, 10)).map((e) => e.runId)).toEqual([
+        'run_b',
+        'run_c',
+      ]);
+      expect(fallbacks).not.toHaveBeenCalled();
+    });
+    expect((await bus.after(START, 10)).map((e) => e.runId)).toEqual(['run_a', 'run_b', 'run_c']);
+    expect(fallbacks).toHaveBeenCalledTimes(1);
+  });
+
+  it('REQ-587a: a tail position that does not match, or an event that does not move forward, sends reads to Postgres', async () => {
+    const feed = memoryFeed();
+    const prefix = `t${String((prefixN += 1))}:`;
+    const owner = await connect();
+    await owner.set(`${prefix}leader`, 'api-gone', { expiration: { type: 'PX', value: 60_000 } });
+    const fallbacks = vi.fn();
+    const bus = await busFor(feed, 'api-1', prefix, { onFallback: fallbacks });
+    await vi.waitFor(async () => {
+      await owner.publish(`${prefix}feed`, JSON.stringify({ kind: 'head', head: START }));
+      fallbacks.mockClear();
+      expect(await bus.after(START, 10)).toEqual([]);
+      expect(fallbacks).not.toHaveBeenCalled();
+    });
+    feed.append('run_a');
+    await owner.publish(
+      `${prefix}feed`,
+      JSON.stringify({ kind: 'head', head: { xactId: '5', eventId: '5' } }),
+    );
+    await vi.waitFor(async () => {
+      fallbacks.mockClear();
+      expect((await bus.after(START, 10)).map((e) => e.runId)).toEqual(['run_a']);
+      expect(fallbacks).toHaveBeenCalledTimes(1);
+    });
+    await owner.publish(`${prefix}feed`, JSON.stringify({ kind: 'head', head: START }));
+    await owner.publish(
+      `${prefix}feed`,
+      JSON.stringify({
+        kind: 'event',
+        prev: { xactId: '9', eventId: '9' },
+        event: { position: { xactId: '3', eventId: '3' }, runId: 'run_backwards' },
+      }),
+    );
+    await vi.waitFor(async () => {
+      fallbacks.mockClear();
+      expect((await bus.after(START, 10)).map((e) => e.runId)).toEqual(['run_a']);
+      expect(fallbacks).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('REQ-587a: a bus started while Redis is down reads Postgres, then uses Redis once it starts', async () => {
+    const port = await freePort();
+    const url = `redis://127.0.0.1:${String(port)}`;
+    const feed = memoryFeed();
+    const fallbacks = vi.fn();
+    const bus = await busFor(feed, 'api-1', `t${String((prefixN += 1))}:`, {
+      onFallback: fallbacks,
+      publisher: await connect('relay-test-late', url),
+      subscriber: await connect('relay-test-late-feed', url),
+    });
     feed.append('run_a');
     expect((await bus.after(START, 10)).map((e) => e.runId)).toEqual(['run_a']);
     expect(fallbacks).toHaveBeenCalledTimes(1);
-  });
+    const late = await startValkey(port);
+    try {
+      const b = feed.append('run_b');
+      await vi.waitFor(
+        async () => {
+          fallbacks.mockClear();
+          expect(await bus.after(b.position, 10)).toEqual([]);
+          expect(fallbacks).not.toHaveBeenCalled();
+        },
+        { timeout: 15_000, interval: 100 },
+      );
+    } finally {
+      await bus.stop();
+      await late.stop();
+    }
+  }, 120_000);
+
+  it('REQ-587a: after a dropped subscription nothing is missed, and the buffer serves again once it is back', async () => {
+    const feed = memoryFeed();
+    const prefix = `t${String((prefixN += 1))}:`;
+    const fallbacks = vi.fn();
+    const subscriber = await connect('relay-test-dropped');
+    const bus = await busFor(feed, 'api-1', prefix, { onFallback: fallbacks, subscriber });
+    await live(bus, fallbacks);
+    const killer = await connect();
+    await killer.sendCommand(['CLIENT', 'KILL', 'TYPE', 'pubsub']);
+    const a = feed.append('run_a');
+    await vi.waitFor(
+      async () => {
+        // From the newest event, which a buffer that is back holds once the next tick lands.
+        const tick = feed.append('run_tick');
+        await new Promise((r) => setTimeout(r, 150));
+        fallbacks.mockClear();
+        expect(await bus.after(tick.position, 100)).toEqual([]);
+        expect(fallbacks).not.toHaveBeenCalled();
+      },
+      { timeout: 15_000, interval: 200 },
+    );
+    const truth = (await feed.source.after(START, 1_000)).map((e) => e.runId);
+    expect(truth[0]).toBe('run_a');
+    expect((await bus.after(START, 1_000)).map((e) => e.runId)).toEqual(truth);
+    expect(await bus.after(a.position, 1_000)).toHaveLength(truth.length - 1);
+  }, 30_000);
 
   it('REQ-587a: a new lease holder resumes from the last published position, so readers see no gap', async () => {
     const feed = memoryFeed();

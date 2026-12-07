@@ -38,6 +38,7 @@ export interface RedisEventBus<E extends EventReference> extends EventBus<E> {
 
 export const DEFAULT_EVENT_KEY_PREFIX = 'relay:events:';
 const PAGE = 500;
+const MAX_PAGES_PER_TICK = 4;
 
 // Renews the lease if we hold it, takes it if nobody does.
 const LEASE = `
@@ -83,6 +84,9 @@ export function createRedisEventBus<E extends EventReference>(
   const cursorKey = `${prefix}cursor`;
   const leaseMs = opts.leaseMs ?? Math.max(5 * opts.pollMs, 5_000);
   const staleMs = opts.staleMs ?? 3 * opts.pollMs + 1_000;
+  // Past this, every reader has gone stale and reads Postgres, so a new holder starts at the head
+  // instead of publishing a backlog nobody is waiting on.
+  const cursorTtlMs = Math.max(60_000, 10 * leaseMs);
   const bufferSize = opts.bufferSize ?? 4_096;
   const now = opts.now ?? Date.now;
   const redis = opts.publisher.withCommandOptions({
@@ -140,6 +144,13 @@ export function createRedisEventBus<E extends EventReference>(
       events = [];
       return;
     }
+    // The feed only moves forward; anything else is a stale or forged message.
+    if (compare(event.position, message.prev) <= 0) {
+      opts.log.warn({}, 'event feed message refused; reading Postgres until the next one');
+      base = null;
+      events = [];
+      return;
+    }
     if (end !== null && same(end, message.prev)) {
       events.push(event);
       if (events.length > bufferSize) base = events.shift()?.position ?? base;
@@ -170,13 +181,15 @@ export function createRedisEventBus<E extends EventReference>(
     return subscribed;
   }
 
-  async function lead(): Promise<void> {
-    await subscribe();
-    const held = await redis.eval(LEASE, {
+  const holdLease = async (): Promise<boolean> =>
+    (await redis.eval(LEASE, {
       keys: [leaseKey],
       arguments: [opts.instanceId, String(leaseMs)],
-    });
-    if (held !== 1) {
+    })) === 1;
+
+  async function lead(): Promise<void> {
+    await subscribe();
+    if (!(await holdLease())) {
       if (leading) opts.log.info({}, 'event feed lease lost; following');
       leading = false;
       tail = null;
@@ -186,7 +199,14 @@ export function createRedisEventBus<E extends EventReference>(
     leading = true;
     // Resume where the last leader stopped, so a handover publishes every event once.
     tail ??= parsePosition(await redis.get(cursorKey)) ?? (await opts.source.head());
-    for (;;) {
+    // A few pages a tick, each renewing the lease and saving the cursor, so a backlog never
+    // outlives the lease and a crash mid-backlog loses at most a page.
+    for (let pages = 0; pages < MAX_PAGES_PER_TICK; pages += 1) {
+      if (pages > 0 && !(await holdLease())) {
+        leading = false;
+        tail = null;
+        return;
+      }
       const page = await opts.source.after(tail, PAGE);
       for (const event of page) {
         await redis.publish(
@@ -195,11 +215,11 @@ export function createRedisEventBus<E extends EventReference>(
         );
         tail = event.position;
       }
+      await redis.set(cursorKey, JSON.stringify(tail), {
+        expiration: { type: 'PX', value: cursorTtlMs },
+      });
       if (page.length < PAGE) break;
     }
-    await redis.set(cursorKey, JSON.stringify(tail), {
-      expiration: { type: 'PX', value: 24 * 3_600_000 },
-    });
     await redis.publish(channel, JSON.stringify({ kind: 'head', head: tail }));
   }
 
@@ -215,10 +235,8 @@ export function createRedisEventBus<E extends EventReference>(
   }
 
   return {
-    head: async () => {
-      const end = last();
-      return fresh() && end !== null ? end : opts.source.head();
-    },
+    // A stream starts where Postgres is now; the buffer can trail it by a tick.
+    head: () => opts.source.head(),
     after: async (position, limit) => {
       const at = fresh() ? indexAfter(position) : -1;
       if (at >= 0) return events.slice(at, at + limit);
@@ -243,9 +261,12 @@ export function createRedisEventBus<E extends EventReference>(
       clearTimeout(timer);
       await ticking;
       if (leading) {
+        // Not fatal: the lease lapses on its own, after leaseMs.
         await redis
           .eval(RELEASE, { keys: [leaseKey], arguments: [opts.instanceId] })
-          .catch(() => undefined);
+          .catch((err: unknown) => {
+            opts.log.warn({ err }, 'event feed lease not handed back; it lapses on its own');
+          });
       }
       leading = false;
     },
