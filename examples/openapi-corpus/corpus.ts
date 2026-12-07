@@ -13,7 +13,8 @@ export interface CorpusEntry {
   };
 }
 
-const PINNED_RAW = /^https:\/\/raw\.githubusercontent\.com\/[\w.-]+\/[\w.-]+\/[0-9a-f]{40}\/\S+$/;
+const PINNED_RAW =
+  /^https:\/\/raw\.githubusercontent\.com\/[\w.-]+\/[\w.-]+\/[0-9a-f]{40}\/[\w./-]+$/;
 
 function isRecord(v: unknown): v is Readonly<Record<string, unknown>> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -42,7 +43,8 @@ export function parseManifest(value: unknown): readonly CorpusEntry[] {
     if (names.has(name)) throw new Error(`${at}.name repeats ${name}`);
     names.add(name);
     const url = text(raw['url'], `${at}.url`);
-    if (!PINNED_RAW.test(url))
+    // No dot segments: `<sha>/../main/x` would normalise to a branch path.
+    if (!PINNED_RAW.test(url) || url.split('/').some((seg) => seg === '.' || seg === '..'))
       throw new Error(`${at}.url must be a raw.githubusercontent.com URL at a full commit SHA`);
     const sha256 = text(raw['sha256'], `${at}.sha256`);
     if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error(`${at}.sha256 must be 64 hex digits`);

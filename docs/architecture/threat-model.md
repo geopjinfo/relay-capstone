@@ -241,7 +241,7 @@ Prism-lite already sits here as an add-on under `AI_PROVIDER=prism`: the worker 
 | I | A spec's `summary` or descriptions carry script or an injected instruction into the console or the narration | Spec text is data: the console renders it through React escaping under the strict CSP with no markdown (REQ-203a), and narration treats it as untrusted input | Planned (REQ-494). Console escaping is built (REQ-203a) |
 | R | Nobody knows which spec version a step came from | The integration is versioned, and each import shows the operations it added, removed or changed | Planned (REQ-495) |
 | I | Importing by URL reaches an internal address | The URL is fetched through the SSRF guard, like an `http_request` step under production (REQ-268) | Planned (REQ-493) |
-| D | A billion-laughs YAML, a huge enum or a 2 GB spec stalls the api | JSON specs over 16 MB, YAML over 5 MB and specs over 2,000 operations are refused; imports run on a thread with a 256 MB heap and 15 s; the corpus's malicious specs each fail with their own code in under 3 s | Built (REQ-493, REQ-496) |
+| D | A billion-laughs YAML, a huge enum or a 2 GB spec stalls the api | JSON specs over 16 MB, YAML over 5 MB and specs over 2,000 operations are refused; imports run one at a time on a thread with a 192 MB heap and 15 s; the corpus's malicious specs each fail with their own code in under 3 s | Built (REQ-493, REQ-496) |
 | E | A spec's `securitySchemes` sends a connection's credential to a new host | Auth maps to a connection type, and the connection's allowed origins still decide where its credential goes (B10) | Planned (REQ-494, REQ-465) |
 
 ### B14 Chaos controller (v2, demo deployment only)

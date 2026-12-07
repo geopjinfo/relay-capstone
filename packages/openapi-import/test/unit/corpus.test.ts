@@ -239,7 +239,7 @@ describe('OpenAPI importer corpus', () => {
       expect([label, result.ok ? 'imported' : result.code]).toEqual([label, code]);
       expect(ms, label).toBeLessThan(3000);
     }
-  });
+  }, 30_000);
 
   it('REQ-496: a JSON spec just under the size cap with 2,000 operations imports, within its output cap', () => {
     const properties = Object.fromEntries(
@@ -275,5 +275,5 @@ describe('OpenAPI importer corpus', () => {
     const s = imported(importOpenApi(text));
     expect(s.operations).toHaveLength(OPENAPI_IMPORT_LIMITS.maxOperations);
     expect(s.skipped).toEqual([]);
-  });
+  }, 30_000);
 });

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { importOpenApi } from '@relay/openapi-import';
 import { judge, parseManifest, type CorpusEntry } from './corpus.js';
@@ -11,9 +11,14 @@ import { judge, parseManifest, type CorpusEntry } from './corpus.js';
 // EXPERIMENTS.md, never a CI gate.
 
 const FETCH_TIMEOUT_MS = 60_000;
-const cache = join(tmpdir(), 'relay-openapi-corpus');
+// Per user, and written with `wx` after removing a stale file, so a planted symlink is never followed.
+const cache = join(tmpdir(), `relay-openapi-corpus-${String(userInfo().uid)}`);
 const outIndex = process.argv.indexOf('--out');
 const out = outIndex === -1 ? undefined : process.argv[outIndex + 1];
+if (outIndex !== -1 && (out === undefined || out.startsWith('--'))) {
+  process.stderr.write('eval:openapi: --out needs a file name\n');
+  process.exit(2);
+}
 
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
@@ -28,8 +33,9 @@ async function load(entry: CorpusEntry): Promise<string> {
   const bytes = new Uint8Array(await res.arrayBuffer());
   const got = sha256(bytes);
   if (got !== entry.sha256) throw new Error(`${entry.name} hashed to ${got}, not the pinned hash`);
-  mkdirSync(cache, { recursive: true });
-  writeFileSync(file, bytes);
+  mkdirSync(cache, { recursive: true, mode: 0o700 });
+  rmSync(file, { force: true });
+  writeFileSync(file, bytes, { flag: 'wx' });
   return Buffer.from(bytes).toString('utf8');
 }
 
@@ -39,7 +45,17 @@ const manifest = parseManifest(
 const rows: Record<string, unknown>[] = [];
 let failed = 0;
 for (const entry of manifest) {
-  const text = await load(entry);
+  let text: string;
+  try {
+    text = await load(entry);
+  } catch (err) {
+    // One unreachable spec shouldn't hide the others' results.
+    failed += 1;
+    const problem = err instanceof Error ? err.message : String(err);
+    rows.push({ name: entry.name, problems: [problem] });
+    process.stdout.write(`FAIL ${entry.name}: ${problem}\n`);
+    continue;
+  }
   const started = performance.now();
   const result = importOpenApi(text);
   const ms = Math.round(performance.now() - started);

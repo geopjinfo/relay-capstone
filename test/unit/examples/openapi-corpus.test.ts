@@ -60,6 +60,8 @@ describe('OpenAPI vendor corpus manifest', () => {
     expect(() =>
       parseManifest(withEntry({ url: 'https://raw.githubusercontent.com/o/r/main/spec.json' })),
     ).toThrow(/full commit SHA/);
+    const dotted = `https://raw.githubusercontent.com/o/r/${'c'.repeat(40)}/../main/spec.json`;
+    expect(() => parseManifest(withEntry({ url: dotted }))).toThrow(/full commit SHA/);
     expect(() => parseManifest(withEntry({ url: 'https://example.com/spec.json' }))).toThrow(
       /full commit SHA/,
     );
