@@ -94,26 +94,30 @@ export function createUpstreamClient(config: UpstreamClientConfig): Upstream & S
           message: timedOut ? 'upstream timed out' : 'upstream unreachable',
         };
       }
-      if (text === undefined) {
-        return { kind: 'failed', failure: 'unavailable', status: res.status, message: 'too large' };
-      }
-      const refused = statusFailure(res.status);
-      if (refused !== undefined) return refused;
-      let body: unknown;
-      try {
-        body = JSON.parse(text);
-      } catch {
-        return { kind: 'failed', failure: 'unavailable', status: res.status, message: 'not JSON' };
-      }
-      if (!isRecord(body)) {
-        return {
-          kind: 'failed',
-          failure: 'unavailable',
-          status: res.status,
-          message: 'not an object',
-        };
-      }
-      return { kind: 'ok', body, usage: usageOf(body) };
+      return interpretCompletion(res.status, text);
     },
   };
+}
+
+export function interpretCompletion(status: number, text: string | undefined): UpstreamResult {
+  if (text === undefined) {
+    return { kind: 'failed', failure: 'unavailable', status, message: 'too large' };
+  }
+  const refused = statusFailure(status);
+  if (refused !== undefined) return refused;
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return { kind: 'failed', failure: 'unavailable', status, message: 'not JSON' };
+  }
+  if (!isRecord(body)) {
+    return {
+      kind: 'failed',
+      failure: 'unavailable',
+      status,
+      message: 'not an object',
+    };
+  }
+  return { kind: 'ok', body, usage: usageOf(body) };
 }

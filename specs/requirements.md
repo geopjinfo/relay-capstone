@@ -2324,6 +2324,14 @@ Depends on REQ-333, REQ-315 and REQ-334. Decisions D-860, D-861.
 - Pin: a step that succeeded with an object output, other than a condition, delay or approval, can be pinned from the result, and every later simulation sends it in `pins` until unpinned. Under `RELAY_PROFILE=production` pins are kept with `PUT` and `DELETE /workflows/{id}/pins/{nodeId}` and load with the builder; elsewhere, or when they don't load, they last while the page is open, and the panel says which.
 - Saved samples (production only): "Use a saved sample" lists the workflow's trigger samples, marking personal data, and fills the trigger body from the one picked. "Save as a sample" posts the current body with a name and the personal-data choice, checked by default. The graded profile calls none of the samples or pins routes.
 
+### REQ-517 Run overlay on cards (v2 Must, G7b)
+Depends on REQ-335 and REQ-480. Decision D-1420.
+- While a simulation result is on the builder canvas, each step card shows a status pill with an icon and one of seven labels: Queued (the playback hasn't reached it yet), Running (it would fail and try again), Waiting (a delay, or a gate before its approved step), Done, Failed, Rejected (a gate with a simulated Reject) and Skipped (the result has ended and the path never reached it). A step reached more than once shows its latest visit and says how many times it would run.
+- Beside the pill, a duration chip shows the step's time on the simulator's virtual clock, from the event before the visit to its latest event, so only retry waits and delays count. Its accessible name starts "Simulated time", and a step not reached has no chip.
+- The card's accessible name ends with ", test run: " and the pill's label. The run page's status chip, step number and "Not reached" stay off a test run's cards; the card's `data-status` is unchanged.
+- With one step selected, the inspector shows a "This test run" card: the pill and chip, the step's result lines for its latest visit, how many requests a real run would make there and that the simulation made none, and, for a side-effect step, its REQ-480 badge with what a retry in a real run would do. A step not reached says why.
+- All of it says "would"; nothing claims that a request was sent or that a step succeeded. The run detail page is unchanged (REQ-354 covers its playback).
+
 ### REQ-339 Simulator parity and isolation suite (v2 Must, G7)
 - A parity matrix in `test/e2e/simulator-parity.e2e.test.ts` names one cell per seed path: triage with the schema-synthesised answer, a complaint, a refund approved and a refund rejected; expense large approved, large rejected and small; slow fulfillment; and the runaway loop. Seeds hold only pack nodes, so each cell compares against a real graded-profile run. Templates with extension nodes join the matrix, against a production-profile run, when they exist (REQ-340).
 - For each cell, `POST /sandbox/simulate` and a real run (product api and worker in process, Postgres, the pack's mock world, scripted approval decisions) agree on node path, terminal status and `steps_executed`. A rejected gate counts as visited on both sides (D-780).
@@ -2533,6 +2541,17 @@ Depends on REQ-432 and REQ-460 part one. Decision D-1276.
 - The Developer view shows the flag names each card needs and the ones still off. The Simple view keeps them behind Technical details (REQ-359).
 - Showing which templates need a connection waits on the template manifest (REQ-340).
 
+### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
+
+Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decision D-1460 (part one: recorded vendor answers and the forgery corpus). Part two, the drills on the production stack, follows. Teams (REQ-462) joins the suite when it lands.
+
+- Recorded vendor answers live as JSON fixtures beside the tests that read them, each naming where it came from: Resend's send answer and error bodies, the token answers RFC 6749 and RFC 6750 print, the Standard Webhooks reference signing vector, and the Slack `block_actions` payload Slack's own Bolt tests send. Fixtures are what the vendor documents or its own libraries test with; a body built for a test in a documented shape says so in its note.
+- Resend's documented answers go through the real HTTP client and transport: the send answer gives the message id and the step key goes out as `Idempotency-Key`; a 409 `concurrent_idempotent_requests`, a 429 and a 500 are retried; a 409 `invalid_idempotent_request`, a 401 and a 422 are not.
+- OAuth2: RFC 6750's bearer answer gives the token, its lifetime and the refresh token; RFC 6749's placeholder `token_type` is refused, so a non-bearer token is never sent; error answers keep only the `error` code, never a description that could echo a token.
+- One forgery corpus runs against both inbound signature checks, Slack's and Standard Webhooks', and each refuses: another secret, a changed or re-serialised body, a signature moved onto another body, a changed timestamp, a signature 6 minutes old or ahead, a flipped, cut, empty or unprefixed signature, a timestamp that isn't a whole number and a SHA-1 HMAC, both signed with the real secret so only the verifier's own rule refuses them. Each scheme first accepts a request it signed, so a refusal means something. Our Standard Webhooks signer reproduces the reference vector and the verifier accepts it, also among other signatures sent while rotating.
+- The recorded Slack payload, its extra fields (enterprise, container, channel, trigger id) left in and only the button ours, gets the unlinked person a private link offer and decides nothing; once that Slack account is linked, the same payload approves as the linked person.
+- Part two, on the production profile with graded unchanged: a worker killed with SIGKILL after Resend accepted a send, and after an authenticated HTTP call landed, is replaced and the receiver sees one effect for the step's key; two worker processes needing an expiring OAuth2 token make one token call.
+
 ### REQ-465 Authenticated HTTP step (v2 Must, G10, size M)
 
 Depends on REQ-207, REQ-268 and REQ-460. Decisions D-1277 (part one: signing and header guards) and D-1278 (part two: request and response params). OAuth2 connections are REQ-466.
@@ -2571,6 +2590,16 @@ Part three (the message and the console link page, D-1354):
 - The link and approvals addresses in Slack's private replies are `{RELAY_PUBLIC_URL}/console/#/link/slack/{code}` and `{RELAY_PUBLIC_URL}/console/#/approvals`. A press on a gate with a form gets the approvals address and decides nothing.
 - `POST /slack/links` also takes `slack_team_id` and `slack_user_id`, together or not at all (400 otherwise). Given, a code for any other Slack account is 422 `slack_link_invalid` and stays unspent.
 - `#/link/slack/{code}` is a signed-in session's page (a token tab gets Page not found and calls nothing). It previews the code, shows the Slack user and workspace with their ids and the expiry, warns that a link someone else sent would let their Slack presses decide as you, and links only when the person confirms, sending the account it showed. An unknown, spent, expired or refused code says to press in Slack again; with the flag off it says Slack approvals aren't on; another failure shows the error and the confirm can be sent again. The tab title is "Link Slack · Relay", without the code.
+
+### REQ-462 Microsoft Teams interactive approvals (v2 Must, G10, size M, GR)
+
+Depends on REQ-461. Decisions D-1355 onward. Production profile only, behind `RELAY_TEAMS_APPROVALS` (off by default, refused under graded), which needs `RELAY_TEAMS_APP_ID` and `RELAY_TEAMS_TENANT_ID` (Entra GUIDs), `RELAY_TEAMS_APP_PASSWORD` (or its `_FILE`), an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in and `RELAY_WEBHOOKS`. A card posted through a Teams incoming webhook can't send a button press anywhere, so Teams approvals run through a registered Bot Framework bot. Part two posts the approval card from the worker through the bot; part three takes Approve and Reject presses and links Teams users.
+
+Part one (the bot's messaging endpoint and where it is installed):
+
+- `POST /integrations/teams/messages` is public, like `/hooks`: the Bot Framework token is the credential. A request without `Authorization: Bearer <JWT>` is 401 `webhook_signature_missing`, before the body is read. The token must be RS256, signed by a key from Microsoft's published Bot Framework key set that is endorsed for `msteams`, issued by `https://api.botframework.com` for the bot's app id, inside its lifetime with 5 minutes of skew, and carry a `serviceUrl` claim; otherwise 403 `webhook_signature_invalid`, checked before the body is validated. Keys are loaded from `login.botframework.com` only (at most 256 KB, 5 s), kept for a day, and reloaded on an unknown key id at most every 5 minutes. A failed reload keeps the old set for up to 3 days from its load and is retried at most every 5 minutes; when no set can be used the answer is 503 `teams_unavailable`.
+- The activity's `serviceUrl` must equal the token's claim (403 `webhook_signature_invalid`) and be https on a Bot Connector host (`smba.trafficmanager.net`, `smba.onyx.prod.teams.trafficmanager.net`, `smba.infra.gcc.teams.microsoft.com`); its channel must be `msteams` and its tenant the configured one (403 `forbidden`). A body that isn't an activity, a tenant id that isn't a GUID, or an install into a conversation of another type than channel, group chat or personal, is 400.
+- The bot added to a conversation (`installationUpdate` add, or `conversationUpdate` with the bot among `membersAdded`) records it in `teams_conversations` (migration 0072) with its tenant, type, service URL and a display name (team / channel, the person, or the group chat's name, without control or bidi characters, at most 200 characters), audited as `webhooks` `teams_bot_installed` once per install (Teams sends two activities for one install, and a live install seen again refreshes the row without a new audit row). The bot removed, or its team deleted, marks it removed (`teams_bot_removed`); installing again brings it back. A conversation recorded under one tenant never moves to another. Every other activity is answered 200 and changes nothing in part one.
 
 ### REQ-463 Email node and channel, part one: email notification channels (v2 Must, G10, size M)
 
@@ -2712,6 +2741,15 @@ Decisions D-760 to D-762.
 - `RELAY_AI_GATEWAY` is a worker flag in the registry: forced off under `graded`, off by default under `production`. With it on, the worker refuses to start unless `AI_PROVIDER=prism`. Under `production`, `AI_PROVIDER=prism` without the flag is a startup error naming `AI_PROVIDER`. Under `graded`, `AI_PROVIDER=prism` keeps its v1 add-on behaviour.
 - The gateway refuses to start with `RELAY_PROFILE=graded`, naming the variable; unset or empty it runs as the local add-on, and any value other than `graded` or `production` is refused.
 - Core `docker compose up` never starts a gateway service or makes a core service depend on one.
+
+### REQ-411 Provider connections (v2 Must, G8, size M)
+
+Dependencies REQ-223, REQ-213 and REQ-205. Decision D-910 and [ADR-0006](../docs/adr/0006-ai-gateway.md).
+
+- In production with provider connections enabled, workspace admins and owners can register and list provider connections with a provider, an allowlisted base URL, a model list and a write-only API key. Other roles and API keys have no access. The feature is off by default and unavailable under graded.
+- Prism keeps connection metadata in its own schema with a secret reference to the credential, envelope-encrypted using the secrets store's existing cipher. Admin responses expose only a fingerprint and up to the last four characters of the key. Responses and logs never expose the full credential.
+- Admins can test a saved connection and enable or disable it. A test uses the stored credential for a bounded probe through the outbound destination guard and returns only its result. The provider and base URL must match the operator's allowlist at registration and when used.
+- The gateway uses the authenticated virtual key's workspace to resolve a selected connection and model. Only enabled connections and explicitly allowed models receive completion calls. Existing add-on aliases continue to serve unscoped virtual keys.
 
 ### REQ-419 Request log (v2 Must, G8, size S)
 
