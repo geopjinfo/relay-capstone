@@ -295,13 +295,18 @@ describe('provider connections', () => {
   it('REQ-411: blocks loopback destinations even when a provider URL was allowlisted', async () => {
     const client = createConnectionClient({ timeoutMs: 250, maxResponseBytes: 1_024 });
     try {
-      const target = await client.complete('https://127.0.0.1/v1', apiKey, {
-        target: { provider: 'example', model: 'chat' },
-        body: {},
-        timeoutMs: 250,
-      });
+      const target = await client.complete(
+        'https://127.0.0.1/v1',
+        apiKey,
+        {
+          target: { provider: 'example', model: 'chat' },
+          body: {},
+          timeoutMs: 250,
+        },
+        'openai',
+      );
       expect(target).toMatchObject({ kind: 'failed', failure: 'unavailable' });
-      expect(await client.probe('https://127.0.0.1/v1', apiKey, ['chat'])).toBe(false);
+      expect(await client.probe('https://127.0.0.1/v1', apiKey, ['chat'], 'openai')).toBe(false);
     } finally {
       await client.close();
     }
@@ -319,7 +324,7 @@ describe('provider connections', () => {
     );
     const client = createConnectionClient({ timeoutMs: 30_000, maxResponseBytes: 1_024 });
     try {
-      expect(await client.probe(origin.baseUrl, apiKey, input.models)).toBe(false);
+      expect(await client.probe(origin.baseUrl, apiKey, input.models, 'openai')).toBe(false);
       expect(exchange).toHaveBeenCalledOnce();
     } finally {
       exchange.mockRestore();
@@ -334,11 +339,16 @@ describe('provider connections', () => {
     await service.setEnabled(workspace, id, true);
     const provider = createConnectionClient({ timeoutMs: 1_000, maxResponseBytes: 1_024 });
     complete.mockImplementation(() =>
-      provider.complete(origin.baseUrl, apiKey, {
-        target: { provider: id, model: input.models[0] ?? '' },
-        body: {},
-        timeoutMs: 100,
-      }),
+      provider.complete(
+        origin.baseUrl,
+        apiKey,
+        {
+          target: { provider: id, model: input.models[0] ?? '' },
+          body: {},
+          timeoutMs: 100,
+        },
+        'openai',
+      ),
     );
     const { requests, chat } = workspaceGateway(service, `${id}/vendor/chat`);
     const exchange = vi.spyOn(clients, 'exchange');
@@ -432,7 +442,7 @@ describe('provider connections', () => {
         ...response,
         body: { choices: [{ message: { content: 'ok' } }] },
       });
-      expect(await client.probe(`${origin.baseUrl}/`, key, ['vendor/chat'])).toBe(true);
+      expect(await client.probe(`${origin.baseUrl}/`, key, ['vendor/chat'], 'openai')).toBe(true);
       expect(exchange).toHaveBeenLastCalledWith(
         {
           method: 'POST',
@@ -454,7 +464,7 @@ describe('provider connections', () => {
 
       const answer = { choices: [{ message: { content: 'hello' } }] };
       exchange.mockResolvedValueOnce({ ...response, body: answer });
-      expect(await client.complete(origin.baseUrl, key, completion)).toMatchObject({
+      expect(await client.complete(origin.baseUrl, key, completion, 'openai')).toMatchObject({
         kind: 'ok',
         body: answer,
       });
@@ -470,7 +480,7 @@ describe('provider connections', () => {
 
       const encoded = JSON.stringify({ answer: key }).replace('test-', '\\u0074est-');
       exchange.mockResolvedValueOnce({ ...response, body: encoded });
-      expect(await client.complete(origin.baseUrl, key, completion)).toEqual({
+      expect(await client.complete(origin.baseUrl, key, completion, 'openai')).toEqual({
         kind: 'failed',
         failure: 'unavailable',
         status: 200,
