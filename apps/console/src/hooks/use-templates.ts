@@ -3,9 +3,9 @@ import { useCallback } from 'react';
 import type { SimulationEvent, TemplateDetail, TemplateList } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { getTemplate, listTemplates, simulateTemplate } from '../api/templates.js';
+import { queryKeys } from './query-keys.js';
 
 export { thumbnailUrl } from '../api/templates.js';
-import { queryKeys } from './query-keys.js';
 
 /** Templates change only with a deploy, so one read serves the session (REQ-342). */
 export function useTemplates(): UseQueryResult<TemplateList> {

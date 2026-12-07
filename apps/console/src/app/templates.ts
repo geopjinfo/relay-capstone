@@ -33,6 +33,19 @@ export function matchesFilter(t: TemplateSummary, f: TemplateFilter): boolean {
   return [t.name, t.description ?? ''].some((s) => s.toLowerCase().includes(needle));
 }
 
+/** The "Starts" filter's options: each trigger some template uses, known categories first. */
+export function triggerOptions(
+  list: readonly TemplateSummary[],
+): { trigger: string; title: string }[] {
+  const used = new Set(list.map((t) => t.trigger_type));
+  const known = TEMPLATE_CATEGORIES.filter((c) => used.has(c.trigger));
+  const other = [...used]
+    .filter((type) => !TEMPLATE_CATEGORIES.some((c) => c.trigger === type))
+    .sort()
+    .map((type) => ({ trigger: type, title: `Starts on ${type}` }));
+  return [...known, ...other];
+}
+
 /** Every step type any template uses, sorted, for the "Uses step" filter. */
 export function stepTypesOf(list: readonly TemplateSummary[]): string[] {
   return [...new Set(list.flatMap((t) => t.step_types))].sort();

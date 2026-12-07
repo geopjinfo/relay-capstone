@@ -70,8 +70,6 @@ export function parseHash(hash: string): Route {
     }
     case 'approvals':
       return id === undefined ? { name: 'approvals' } : notFound;
-    case 'templates':
-      return id === undefined ? { name: 'templates' } : notFound;
     case 'ai':
       if (id === 'requests') return { name: 'ai_requests' };
       return id === 'usage' ? { name: 'ai_usage' } : notFound;

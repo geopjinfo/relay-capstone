@@ -24,7 +24,7 @@ export async function simulateTemplate(
   client: ApiClient,
   id: string,
   sample: string,
-  signal?: AbortSignal,
+  signal: AbortSignal,
 ): Promise<SimulationEvent[]> {
   return (
     await client.request<SimulationEvent[]>(`/templates/${seg(id)}/simulate`, {
@@ -32,7 +32,7 @@ export async function simulateTemplate(
       body: { sample },
       ndjson: true,
       cookieOnly: true,
-      ...(signal ? { signal } : {}),
+      signal,
     })
   ).body;
 }

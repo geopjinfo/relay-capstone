@@ -3,10 +3,10 @@ import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { SimulationEvent, TemplateSummary } from '@relay/contract';
 import {
   NO_FILTER,
-  TEMPLATE_CATEGORIES,
   groupTemplates,
   matchesFilter,
   stepTypesOf,
+  triggerOptions,
   unavailableReason,
   type CatalogTypes,
   type TemplateFilter,
@@ -22,6 +22,9 @@ import { describeEvent } from '../narrator/describe-event.js';
 import { Narration } from '../narrator/narration.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
+// Button styles only the native disabled state; these controls stay focusable, so say it visibly.
+const INERT =
+  'aria-disabled:cursor-not-allowed aria-disabled:border-border aria-disabled:bg-subtle aria-disabled:text-fg-subtle';
 const PLAYBACK_MS = 700;
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
 
@@ -55,11 +58,9 @@ function Gallery(): JSX.Element {
   const catalog = useCatalog();
   const [filter, setFilter] = useState<TemplateFilter>(NO_FILTER);
   const [open, setOpen] = useState<TemplateSummary | null>(null);
+  const searchId = useId();
   if (list.isPending || catalog.isPending) return <Loading />;
   if (list.isError) return <ErrorBanner error={list.error} onRetry={() => void list.refetch()} />;
-  if (catalog.isError) {
-    return <ErrorBanner error={catalog.error} onRetry={() => void catalog.refetch()} />;
-  }
   const all = list.data.templates;
   if (all.length === 0) {
     return (
@@ -71,8 +72,16 @@ function Gallery(): JSX.Element {
   const shown = all.filter((t) => matchesFilter(t, filter));
   return (
     <>
+      {catalog.isError && (
+        <p className="m-0 text-sm text-warning-text">
+          Couldn&apos;t read this deployment&apos;s steps, so the cards don&apos;t say which
+          templates it can run.
+        </p>
+      )}
       <Filters
         filter={filter}
+        searchId={searchId}
+        triggers={triggerOptions(all)}
         stepTypes={stepTypesOf(all)}
         onChange={setFilter}
         count={shown.length}
@@ -85,6 +94,8 @@ function Gallery(): JSX.Element {
               variant="secondary"
               onClick={() => {
                 setFilter(NO_FILTER);
+                // The button goes away with the empty state, so focus lands on the search box.
+                document.getElementById(searchId)?.focus();
               }}
             >
               Clear filters
@@ -99,7 +110,7 @@ function Gallery(): JSX.Element {
             key={group.title}
             title={group.title}
             templates={group.templates}
-            catalog={catalog.data}
+            catalog={catalog.isError ? null : catalog.data}
             onPreview={setOpen}
           />
         ))
@@ -118,6 +129,8 @@ function Gallery(): JSX.Element {
 
 function Filters(props: {
   filter: TemplateFilter;
+  searchId: string;
+  triggers: readonly { trigger: string; title: string }[];
   stepTypes: readonly string[];
   count: number;
   onChange: (next: TemplateFilter) => void;
@@ -128,6 +141,7 @@ function Filters(props: {
       <label className="grid gap-1 label-caps text-fg-muted">
         Search
         <input
+          id={props.searchId}
           type="search"
           className={CONTROL}
           value={filter.q}
@@ -146,7 +160,7 @@ function Filters(props: {
           }}
         >
           <option value="">Any way</option>
-          {TEMPLATE_CATEGORIES.map((c) => (
+          {props.triggers.map((c) => (
             <option key={c.trigger} value={c.trigger}>
               {c.title}
             </option>
@@ -180,7 +194,8 @@ function Filters(props: {
 function Category(props: {
   title: string;
   templates: readonly TemplateSummary[];
-  catalog: CatalogTypes;
+  /** Null when the catalog couldn't be read: no card is disabled on a guess. */
+  catalog: CatalogTypes | null;
   onPreview: (t: TemplateSummary) => void;
 }): JSX.Element {
   const id = useId();
@@ -194,7 +209,7 @@ function Category(props: {
           <Card
             key={t.id}
             template={t}
-            reason={unavailableReason(t, props.catalog)}
+            reason={props.catalog === null ? null : unavailableReason(t, props.catalog)}
             onPreview={props.onPreview}
           />
         ))}
@@ -218,7 +233,14 @@ function Card(props: {
         className="grid h-full content-start gap-2 rounded-control border border-border bg-surface p-3"
       >
         {/* The SVG carries its own title; the card's heading names it, so the picture is decorative. */}
-        <img src={thumbnailUrl(t.id)} alt="" width={336} height={230} className="h-auto w-full" />
+        <img
+          src={thumbnailUrl(t.id)}
+          alt=""
+          width={336}
+          height={230}
+          loading="lazy"
+          className="h-auto w-full"
+        />
         <h3 id={`${id}-name`} className="m-0 text-base">
           {t.name}
         </h3>
@@ -231,7 +253,7 @@ function Card(props: {
         )}
         <Button
           variant="secondary"
-          className={`${SMALL} justify-self-start`}
+          className={`${SMALL} ${INERT} justify-self-start`}
           aria-disabled={reason !== null}
           aria-describedby={reason === null ? undefined : `${id}-reason`}
           onClick={() => {
@@ -267,11 +289,11 @@ function Preview(props: { summary: TemplateSummary; onClose: () => void }): JSX.
           ) : detail.isError ? (
             <ErrorBanner error={detail.error} onRetry={() => void detail.refetch()} />
           ) : (
-            <Narration definition={detail.data.definition} />
+            <Narration definition={detail.data.definition} level={3} />
           )}
           {summary.fields.length > 0 && (
             <section aria-label="What you can set" className="grid gap-1 text-sm">
-              <h2 className="m-0 text-base">What you can set</h2>
+              <h3 className="m-0 text-base">What you can set</h3>
               <ul className="m-0 pl-5">
                 {summary.fields.map((f) => (
                   <li key={f.pointer}>{f.label}</li>
@@ -304,6 +326,7 @@ function TryIt(props: { summary: TemplateSummary }): JSX.Element {
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
   const total = trial.state === 'done' ? trial.events.length : 0;
+  const current = trial.state === 'done' ? trial.events[shown - 1] : undefined;
   const moving = playing && shown < total;
   useEffect(() => {
     if (!moving) return;
@@ -341,9 +364,9 @@ function TryIt(props: { summary: TemplateSummary }): JSX.Element {
 
   return (
     <section aria-labelledby="try-it-title" className="grid gap-2 rounded-control border p-3">
-      <h2 id="try-it-title" className="m-0 text-base">
+      <h3 id="try-it-title" className="m-0 text-base">
         Try it
-      </h2>
+      </h3>
       <p className="m-0 text-sm text-fg-muted">
         Runs a sample on stand-ins: no step reaches a real service and no model is called.
       </p>
@@ -352,7 +375,7 @@ function TryIt(props: { summary: TemplateSummary }): JSX.Element {
           <li key={s.name} className="flex flex-wrap items-center gap-2 text-sm">
             <Button
               variant="secondary"
-              className={SMALL}
+              className={`${SMALL} ${INERT}`}
               aria-disabled={trial.state === 'running'}
               aria-label={`Try ${s.name}`}
               onClick={() => {
@@ -365,7 +388,14 @@ function TryIt(props: { summary: TemplateSummary }): JSX.Element {
           </li>
         ))}
       </ul>
-      {trial.state === 'running' && <p className="m-0 text-sm">{`Trying ${trial.sample}…`}</p>}
+      {/* Always mounted, so screen readers hear the first line as well as the later ones. */}
+      <p aria-live="polite" className="m-0 text-sm">
+        {trial.state === 'running'
+          ? `Trying ${trial.sample}…`
+          : trial.state === 'done' && current !== undefined
+            ? describeEvent(current)
+            : ''}
+      </p>
       {trial.state === 'failed' && (
         <p role="alert" className="m-0 text-sm text-danger-text">
           {`${trial.sample} couldn't be tried: ${trial.message}`}
@@ -376,8 +406,10 @@ function TryIt(props: { summary: TemplateSummary }): JSX.Element {
           <div role="group" aria-label="Playback" className="flex flex-wrap items-center gap-1">
             <Button
               variant="secondary"
-              className={SMALL}
+              aria-disabled={total === 0}
+              className={`${SMALL} ${INERT}`}
               onClick={() => {
+                if (total === 0) return;
                 if (!moving && shown >= total) setShown(1);
                 setPlaying(!moving);
               }}
@@ -386,40 +418,41 @@ function TryIt(props: { summary: TemplateSummary }): JSX.Element {
             </Button>
             <Button
               variant="secondary"
-              className={SMALL}
+              className={`${SMALL} ${INERT}`}
               aria-disabled={shown <= 1}
               onClick={() => {
+                if (shown <= 1) return;
                 setPlaying(false);
-                setShown(Math.max(1, shown - 1));
+                setShown(shown - 1);
               }}
             >
               Previous
             </Button>
             <Button
               variant="secondary"
-              className={SMALL}
+              className={`${SMALL} ${INERT}`}
               aria-disabled={shown >= total}
               onClick={() => {
+                if (shown >= total) return;
                 setPlaying(false);
-                setShown(Math.min(total, shown + 1));
+                setShown(shown + 1);
               }}
             >
               Next
             </Button>
             <Button
               variant="secondary"
-              className={SMALL}
+              className={`${SMALL} ${INERT}`}
               aria-disabled={shown >= total}
               onClick={() => {
+                if (shown >= total) return;
                 setPlaying(false);
                 setShown(total);
               }}
             >
               Show the end
             </Button>
-            <span aria-live="polite" className="text-xs">
-              {`Showing ${String(shown)} of ${String(total)}`}
-            </span>
+            <span className="text-xs">{`Showing ${String(shown)} of ${String(total)}`}</span>
           </div>
           <ol className="m-0 grid gap-1 pl-5 text-sm">
             {trial.events.slice(0, shown).map((e, i) => (

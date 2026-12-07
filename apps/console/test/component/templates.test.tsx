@@ -177,8 +177,7 @@ describe('REQ-342: template gallery', () => {
   it('REQ-342: search, trigger and step filters narrow the cards, and Clear filters brings them back', async () => {
     const user = userEvent.setup();
     await openGallery();
-    const names = () =>
-      screen.queryAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    const names = () => screen.queryAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'TRIAGE');
     expect(names()).toEqual([TRIAGE.definition.name]);
     expect(screen.getByText('1 template')).toBeInTheDocument();
@@ -193,6 +192,13 @@ describe('REQ-342: template gallery', () => {
     expect(names()).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(names()).toHaveLength(4);
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveFocus();
+    // The Starts filter offers only the triggers the templates use.
+    expect(
+      within(screen.getByRole('combobox', { name: 'Starts' }))
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Any way', 'Start from a webhook', 'Start by hand']);
   });
 
   it('REQ-342: the preview drawer narrates the template and Try it plays a sample back', async () => {
@@ -220,7 +226,15 @@ describe('REQ-342: template gallery', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Try Refund approved' }));
     expect(await within(dialog).findByText(/Showing \d of 6/)).toBeInTheDocument();
     expect(JSON.parse(sent.at(0) ?? '{}')).toEqual({ sample: 'Refund approved' });
+    await user.click(within(dialog).getByRole('button', { name: 'Pause' }));
+    const before = Number(
+      /Showing (\d)/.exec(within(dialog).getByText(/Showing/).textContent)?.[1],
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Next' }));
+    expect(within(dialog).getByText(`Showing ${String(before + 1)} of 6`)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Show the end' }));
+    // The live line reads the current event, not only the counter.
+    expect(within(dialog).getAllByText('The run would succeed after 4 steps.')).toHaveLength(2);
     expect(within(dialog).getByText('Showing 6 of 6')).toBeInTheDocument();
     const lines = within(
       within(dialog).getByRole('region', { name: 'Simulation of Refund approved' }),
@@ -236,7 +250,12 @@ describe('REQ-342: template gallery', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
-    expect(templateCalls(calls).filter((p) => p.endsWith('/simulate'))).toHaveLength(1);
+    expect(
+      within(card).getByRole('button', { name: `Preview ${TRIAGE.definition.name}` }),
+    ).toHaveFocus();
+    // Trying stores nothing: one simulate, and every other call a read.
+    const writes = calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`);
+    expect(writes).toEqual(['POST /templates/wf_support_triage/simulate']);
   });
 
   it('REQ-342: playback moves on by itself and stops at the end', async () => {
@@ -248,11 +267,43 @@ describe('REQ-342: template gallery', () => {
     const dialog = await screen.findByRole('dialog', { name: TRIAGE.definition.name });
     await user.click(within(dialog).getByRole('button', { name: 'Try Refund approved' }));
     await within(dialog).findByText('Showing 1 of 6');
+    const first = performance.now();
     expect(within(dialog).getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    await within(dialog).findByText('Showing 2 of 6', {}, { timeout: 2_000 });
+    // One event every 700 ms; the margin absorbs timer and render jitter.
+    expect(performance.now() - first).toBeGreaterThan(600);
     expect(
       await within(dialog).findByText('Showing 6 of 6', {}, { timeout: 5_000 }),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Play' })).toBeInTheDocument();
+  });
+
+  it('REQ-342: closing the drawer mid-try cancels the simulation', async () => {
+    const user = userEvent.setup();
+    let signal: AbortSignal | null = null;
+    await openGallery({
+      'POST /templates/wf_support_triage/simulate': (call) => {
+        signal = call.signal;
+        return new Promise<Response>(() => undefined);
+      },
+    });
+    await user.click(screen.getByRole('button', { name: `Preview ${TRIAGE.definition.name}` }));
+    const dialog = await screen.findByRole('dialog', { name: TRIAGE.definition.name });
+    await user.click(within(dialog).getByRole('button', { name: 'Try Refund approved' }));
+    expect(await within(dialog).findByText('Trying Refund approved…')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(signal?.aborted).toBe(true);
+    });
+  });
+
+  it('REQ-342: when the catalog cannot be read, cards stay usable and the page says so', async () => {
+    await openGallery({ 'GET /catalog': () => apiError(500, 'internal_error', 'broken') });
+    expect(screen.getByText(/Couldn't read this deployment's steps/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Preview Mail the customer' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   it('REQ-342: a sample that cannot be tried says so', async () => {
