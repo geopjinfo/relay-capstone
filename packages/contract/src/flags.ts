@@ -72,6 +72,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
   },
   {
+    name: 'RELAY_PROVIDER_CONNECTIONS',
+    description: 'Workspace provider connection management (REQ-411)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    reportInGraded: false,
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_API_KEYS',
     description:
       'Platform routes also accept workspace API keys (rly_live_… / rly_test_…) with scopes (REQ-212)',
@@ -335,6 +343,16 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_TEAMS_APPROVALS',
+    description:
+      'Teams approvals: a registered Teams bot posts pending approvals and takes Approve and Reject from linked people; needs sign-in and RELAY_WEBHOOKS (REQ-462)',
+    graded: 'forced_off',
+    // Off by default: it needs a Bot Framework app registration and the console's public URL.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_OPENAPI_IMPORT',
     description:
       'Integrations imported from OpenAPI 3.0 or 3.1 specs at /integrations: each operation becomes a typed step with a linear run-time check (REQ-493)',
@@ -370,6 +388,7 @@ export const FLAG_NAMES = [
   'RELAY_EXT_CATALOG',
   'RELAY_AI_STRUCTURED_OUTPUT',
   'RELAY_AI_GATEWAY',
+  'RELAY_PROVIDER_CONNECTIONS',
   'RELAY_API_KEYS',
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
@@ -401,6 +420,7 @@ export const FLAG_NAMES = [
   'RELAY_CONNECTIONS',
   'RELAY_APPROVAL_POLICIES',
   'RELAY_SLACK_APPROVALS',
+  'RELAY_TEAMS_APPROVALS',
   'RELAY_OPENAPI_IMPORT',
   'RELAY_COST_LEDGER',
   'RELAY_AI_BUDGETS',

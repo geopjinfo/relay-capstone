@@ -1,0 +1,126 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
+import {
+  type ProviderConnection,
+  ProviderConnectionEnabled,
+  ProviderConnectionInput,
+  ProviderConnectionParams,
+} from '../provider-connection-dependencies.js';
+import type { PrismFastify } from './chat-routes.js';
+
+interface ConnectionAdmin {
+  list(workspaceId: string): Promise<readonly ProviderConnection[]>;
+  register(
+    workspaceId: string,
+    input: ProviderConnectionInput,
+  ): Promise<ProviderConnection | null | undefined>;
+  setEnabled(
+    workspaceId: string,
+    id: string,
+    enabled: boolean,
+  ): Promise<ProviderConnection | undefined>;
+  test(workspaceId: string, id: string): Promise<{ readonly ok: boolean } | undefined>;
+}
+
+const digest = (value: string) => createHash('sha256').update(value).digest();
+const Workspace = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/);
+const ClientStatus = z.object({
+  statusCode: z.union([z.literal(400), z.literal(413), z.literal(415)]),
+});
+const error = (code: string, message: string) => ({ error: { code, message } });
+
+export function providerConnectionRoutes(
+  app: PrismFastify,
+  token: string,
+  service: ConnectionAdmin,
+): void {
+  const expected = digest(`Bearer ${token}`);
+  const base = '/admin/workspaces/:workspaceId/connections';
+  const record = `${base}/:connectionId`;
+  void app.register((routes, _opts, done) => {
+    routes.addHook('onRequest', async (req, reply) => {
+      void reply.header('cache-control', 'no-store');
+      const auth = req.headers.authorization;
+      if (auth === undefined || !timingSafeEqual(expected, digest(auth))) {
+        return reply.code(401).send(error('unauthorized', 'missing or invalid admin token'));
+      }
+    });
+    routes.setErrorHandler((err, req, reply) => {
+      const parsed = ClientStatus.safeParse(err);
+      if (parsed.success) {
+        return reply
+          .code(parsed.data.statusCode)
+          .send(error('invalid_request', 'invalid connection request'));
+      }
+      req.log.error('provider connection request failed');
+      return reply.code(500).send(error('internal', 'internal error'));
+    });
+
+    routes.get<{ Params: { workspaceId: string } }>(base, async (req, reply) => {
+      const scope = Workspace.safeParse(req.params.workspaceId);
+      if (!scope.success)
+        return reply.code(400).send(error('invalid_request', 'invalid workspace'));
+      return reply.send(await service.list(scope.data));
+    });
+
+    routes.post<{ Params: { workspaceId: string } }>(
+      base,
+      { bodyLimit: 16_384 },
+      async (req, reply) => {
+        const scope = Workspace.safeParse(req.params.workspaceId);
+        const body = ProviderConnectionInput.safeParse(req.body);
+        if (!body.success || !scope.success)
+          return reply.code(400).send(error('invalid_request', 'invalid connection request'));
+        const out = await service.register(scope.data, body.data);
+        if (out === null)
+          return reply
+            .code(400)
+            .send(error('connection_limit', 'workspace provider connection limit reached'));
+        if (out === undefined)
+          return reply
+            .code(400)
+            .send(error('invalid_request', 'provider URL or model is not allowlisted'));
+        return reply.send(out);
+      },
+    );
+
+    routes.post<{ Params: { workspaceId: string; connectionId: string } }>(
+      `${record}/test`,
+      async (req, reply) => {
+        const scope = Workspace.safeParse(req.params.workspaceId);
+        const params = ProviderConnectionParams.safeParse({
+          connectionId: req.params.connectionId,
+        });
+        if (!scope.success || !params.success)
+          return reply.code(400).send(error('invalid_request', 'invalid connection'));
+        const out = await service.test(scope.data, params.data.connectionId);
+        if (out === undefined)
+          return reply.code(404).send(error('not_found', 'connection not found'));
+        return reply.send(out);
+      },
+    );
+
+    routes.put<{ Params: { workspaceId: string; connectionId: string } }>(
+      `${record}/enabled`,
+      { bodyLimit: 1_024 },
+      async (req, reply) => {
+        const scope = Workspace.safeParse(req.params.workspaceId);
+        const params = ProviderConnectionParams.safeParse({
+          connectionId: req.params.connectionId,
+        });
+        const body = ProviderConnectionEnabled.safeParse(req.body);
+        if (!scope.success || !params.success || !body.success)
+          return reply.code(400).send(error('invalid_request', 'invalid connection request'));
+        const out = await service.setEnabled(
+          scope.data,
+          params.data.connectionId,
+          body.data.enabled,
+        );
+        if (out === undefined)
+          return reply.code(404).send(error('not_found', 'connection not found'));
+        return reply.send(out);
+      },
+    );
+    done();
+  });
+}

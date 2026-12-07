@@ -7,5 +7,6 @@
     "types": ["node"],
     "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo"
   },
-  "include": ["src"]
+  "include": ["src"],
+  "references": [{ "path": "../../packages/clients" }, { "path": "../../packages/engine" }]
 }

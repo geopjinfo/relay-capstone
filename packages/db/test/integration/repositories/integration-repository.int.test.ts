@@ -31,6 +31,7 @@ const version = (name: string, n: number, sha: string): NewIntegrationVersion =>
   apiVersion: '1',
   servers: [],
   specSha256: sha.repeat(64),
+  sourceUrl: null,
   skipped: [],
   warnings: [],
   defs: new Map(),
@@ -113,5 +114,21 @@ describe('integration repository', () => {
     const versions = detail.found?.versions ?? [];
     expect(versions).toHaveLength(INTEGRATION_VERSIONS_LISTED);
     expect(versions[0]?.version).toBe(INTEGRATION_VERSIONS_LISTED + 2);
+  });
+
+  it('REQ-493: the database refuses a source URL that is not https or keeps a query or fragment', async () => {
+    for (const bad of [
+      'http://specs.example.com/a.json',
+      'https://specs.example.com/a.json?sig=x',
+      'https://specs.example.com/a.json#f',
+    ]) {
+      await expect(
+        uow.transaction(async ({ integrations }) => {
+          const r = await integrations.reserve('Url');
+          await integrations.addVersion({ ...version('Url', r.version, 'e'), sourceUrl: bad });
+          return { ok: true as const };
+        }),
+      ).rejects.toThrow(/integration_versions_source_url_check/);
+    }
   });
 });

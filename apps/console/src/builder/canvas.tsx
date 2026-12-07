@@ -24,6 +24,8 @@ import './canvas.css';
 import { BackEdge } from './back-edge.js';
 import { CategoryContext, categoryLabel, type CategoryLookup } from './categories.js';
 import { IdempotencyContext, idempotencyLabel, type StepBadges } from './idempotency-badge.js';
+import { TEST_STATE_LABELS, type TestRun } from '../simulator/test-run.js';
+import { TestRunContext } from './test-run-overlay.js';
 import { CanvasToolbar } from './canvas-toolbar.js';
 import { collapse, pruneCollapsed } from './collapse.js';
 import { edgeRefOf, InsertEdge } from './insert-edge.js';
@@ -83,6 +85,7 @@ function ariaLabelOf(
   node: StepNode,
   categoryOf: CategoryLookup | null,
   badges: StepBadges | null,
+  testRun: TestRun | null,
 ): string {
   const { data } = node;
   if (node.id === TRIGGER_ID) return `${data.label}, starts at ${data.goesTo}`;
@@ -100,7 +103,10 @@ function ariaLabelOf(
   const badge = data.kind === 'step' ? badges?.get(node.id) : undefined;
   const repeat = badge === undefined ? '' : `, ${idempotencyLabel(badge.support)}`;
   const onPath = data.onPath === true ? ', on the shown path' : '';
-  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${repeat}${issues}${onPath}`;
+  const test =
+    data.kind === 'step' && data.duplicate !== true ? testRun?.steps.get(node.id) : undefined;
+  const tested = test === undefined ? '' : `, test run: ${TEST_STATE_LABELS[test.state]}`;
+  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${repeat}${issues}${onPath}${tested}`;
 }
 
 export interface CanvasProps {
@@ -132,6 +138,7 @@ function placed(
   editing: boolean,
   categoryOf: CategoryLookup | null,
   badges: StepBadges | null,
+  testRun: TestRun | null,
 ): StepNode[] {
   return laid.map((n) => {
     const linked = stepHref !== undefined && n.data.visit != null;
@@ -149,7 +156,7 @@ function placed(
       focusable: !linked && !marker,
       // React Flow drops the group role with focus; the card still needs its name read.
       ariaRole: 'group' as const,
-      ariaLabel: ariaLabelOf(n, categoryOf, badges),
+      ariaLabel: ariaLabelOf(n, categoryOf, badges, testRun),
       // React Flow describes every node with the move help; a marker can't be moved.
       ...(marker ? { domAttributes: { 'aria-describedby': undefined } } : {}),
     };
@@ -286,9 +293,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const laid = useMemo(() => layoutGraph(shown), [shown]);
   const categoryOf = useContext(CategoryContext);
   const badges = useContext(IdempotencyContext);
+  const testRun = useContext(TestRunContext);
   const initial = useMemo(
-    () => placed(laid.nodes, stepHref, editing, categoryOf, badges),
-    [laid, stepHref, editing, categoryOf, badges],
+    () => placed(laid.nodes, stepHref, editing, categoryOf, badges, testRun),
+    [laid, stepHref, editing, categoryOf, badges, testRun],
   );
   const selectedIds = editing ? props.selected : undefined;
   // Reset to the layout when the graph changes; React's documented way to derive state.
