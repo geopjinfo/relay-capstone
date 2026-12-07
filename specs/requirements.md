@@ -1579,6 +1579,14 @@ Part one, the System health panel (D-1188):
 - Run statuses use the brand C icons: queued `clock`, running `loader-circle` (a still `circle-dot` under reduced motion), waiting for approval `hand`, succeeded `circle-check`, failed `circle-x`, cancelled `circle-slash`.
 - Every node type in the catalog has its own icon (`http_request` globe, `condition` git-branch, `delay` timer, `notify` bell, `ai` bot, `approval` user-check, `order_action` package-check; an unknown type gets a neutral box). A node type shows as its icon and its name, never as a colour bar or a coloured tile, and the run waterfall shows it that way.
 
+### REQ-305 Logo "The Trace" and favicon (v2 Should, G7a, size S)
+- The Trace is three run steps on a stepped line inside a square frame, the last step hollow because the run is on it. It ships as `docs/assets/trace-mark.svg` and, with the wordmark "relay" in IBM Plex Mono 500, `docs/assets/trace-logo.svg`.
+- Both logo files are SVG with no `<style>` block or `style` attribute and draw every line and fill in `currentColor`, so they take the colour of the text around them.
+- The console and the site link an SVG favicon and a `.ico` holding 16, 32 and 48 px images. The favicon brings its own ink tile, so it reads on a light or a dark tab without a media query. Both are built files under `/assets/`, never `data:` URIs.
+- One drawing makes every file: `pnpm brand` writes them and `pnpm brand:check` fails when a committed file differs from it; a unit test does the same check.
+- The console's top bar shows the mark beside the wordmark. On load the line plots once in eight steps over four `--dur-watch`, then the current step fades in; the motion preference (REQ-348) cuts both, so under "Reduced", or System with the system set to reduce, the mark is simply drawn.
+- The site's header and hero use the same mark; the hero keeps its one-shot plot (REQ-391).
+
 ### REQ-307 Voice and copy system (v2 Must, G7a)
 - One file, `apps/console/src/copy/copy.ts`, holds the status labels, button verbs, glossary and the claims check, written to ADR-0003's voice rules.
 - Run statuses read Queued, Running, Waiting for approval, Succeeded, Failed and Cancelled. Steps have their own map: `dispatching` Sending, `retry_wait` Retrying (Retrying in N s once the wait is known), `waiting` Waiting. An unknown status shows as the api sent it. The v2 screens show these labels; the v1 token pages keep the api values the graded tests read.
