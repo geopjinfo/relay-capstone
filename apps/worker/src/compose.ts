@@ -244,7 +244,7 @@ export function workerExecutors(
       model: config.ai.model,
       maxTokens: config.ai.maxTokens,
       timeoutMs: config.ai.timeoutMs,
-      ...(config.ai.nodeModels === null ? {} : { models: config.ai.nodeModels }),
+      ...(config.ai.nodeModels === null ? {} : { allowedModels: config.ai.nodeModels.allowed }),
     }),
     // Registered only when the extension catalog lists it, so graded never has a code executor.
     ...(deps.extensionNodeTypes?.includes('code') === true
@@ -415,10 +415,10 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
             model: config.ai.model,
             maxTokens: config.ai.maxTokens,
             timeoutMs: config.ai.timeoutMs,
-            ...(config.ai.nodeModels === null ? {} : { models: config.ai.nodeModels }),
           },
         }
       : {}),
+    ...(config.ai.nodeModels === null ? {} : { nodeModels: config.ai.nodeModels }),
   });
   const features = declaredFeatures({
     ...(config.profile === 'production'

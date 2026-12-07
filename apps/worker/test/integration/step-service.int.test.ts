@@ -94,11 +94,13 @@ function service(
   enforceLimits = false,
   costLedger = false,
   aiBudgets?: AiBudgetHolds,
+  nodeModels?: NodeModels,
 ) {
   return createStepService({
     enforceLimits,
     costLedger,
     ...(aiBudgets === undefined ? {} : { aiBudgets }),
+    ...(nodeModels === undefined ? {} : { nodeModels }),
     uow,
     catalog,
     stepCeiling: 1_000,
@@ -1218,64 +1220,168 @@ describe('step attempts and tokens', () => {
       expect(await holdsOf(runId)).toBe(0);
     });
 
+    const withModels = (provider: AiProvider, allowed: ReadonlySet<string>) =>
+      aiExecutor({
+        provider,
+        model: 'budget-test-model',
+        maxTokens: 512,
+        timeoutMs: 15_000,
+        allowedModels: allowed,
+      });
+    const choices = (
+      workflowId: string,
+      model: string,
+      allowed: readonly string[],
+    ): NodeModels => ({
+      byNode: new Map([[nodeModelKey(workflowId, 'classify'), model]]),
+      allowed: new Set(['budget-test-model', ...allowed]),
+    });
+    const modelsBooked = async (runId: string) =>
+      (
+        await db.pool.query<{ model_requested: string; cost_micros: string | null }>(
+          `SELECT model_requested, cost_micros FROM ai_cost_ledger
+           WHERE run_id = $1 ORDER BY step_seq, attempt, call_no`,
+          [runId],
+        )
+      ).rows;
+
     it("REQ-289: a node's own model is the one called, booked and priced for its hold", async () => {
       await budget('workspace', '', 1_000_000);
       const def = definition([triage]);
-      const models: NodeModels = {
-        byNode: new Map([[nodeModelKey(def.id, 'classify'), 'budget-pricey-model']]),
-        allowed: new Set(['budget-test-model', 'budget-pricey-model']),
-      };
+      const models = choices(def.id, 'budget-pricey-model', ['budget-pricey-model']);
       const fits = new FakeAiProvider({ mode: 'canned' });
       const other = await trigger(definition([triage]), { message: 'hi' });
       await claim(other).then((lease) =>
-        service(
-          2,
-          {
-            ai: aiExecutor({
-              provider: fits,
-              model: 'budget-test-model',
-              maxTokens: 512,
-              timeoutMs: 15_000,
-              models,
-            }),
-          },
-          false,
-          true,
-          { ...HOLDS, models },
-        ).runHandler(lease, ctx()),
+        service(2, { ai: withModels(fits, models.allowed) }, false, true, HOLDS, models).runHandler(
+          lease,
+          ctx(),
+        ),
       );
       // Another workflow's node has no choice: the default model is called and the hold fits.
       expect(fits.calls.map((c) => c.model)).toEqual(['budget-test-model']);
       expect((await readState(other)).run?.status).toBe('succeeded');
+      expect((await modelsBooked(other)).map((r) => r.model_requested)).toEqual([
+        'budget-test-model',
+      ]);
 
       const provider = new FakeAiProvider({ mode: 'canned' });
       const runId = await trigger(def, { message: 'hi' });
       await claim(runId).then((lease) =>
-        service(2, { ai: ai(provider) }, false, true, { ...HOLDS, models }).runHandler(
-          lease,
-          ctx(),
-        ),
+        service(
+          2,
+          { ai: withModels(provider, models.allowed) },
+          false,
+          true,
+          HOLDS,
+          models,
+        ).runHandler(lease, ctx()),
       );
       // The same budget can't hold the pricier model's worst case, so nothing is called.
       expect(provider.calls).toHaveLength(0);
       expect((await readState(runId)).run?.error).toMatchObject({ code: 'ai_budget_exceeded' });
 
-      // Without budgets the same node calls its own model, as the worker passes the workflow id.
+      // Without budgets the same node calls its own model, and the ledger books it at its price.
       const chosen = new FakeAiProvider({ mode: 'canned' });
       const free = await trigger(def, { message: 'hi' });
       await claim(free).then((lease) =>
-        service(2, {
-          ai: aiExecutor({
-            provider: chosen,
-            model: 'budget-test-model',
-            maxTokens: 512,
-            timeoutMs: 15_000,
-            models,
-          }),
-        }).runHandler(lease, ctx()),
+        service(
+          2,
+          { ai: withModels(chosen, models.allowed) },
+          false,
+          true,
+          undefined,
+          models,
+        ).runHandler(lease, ctx()),
       );
       expect(chosen.calls.map((c) => c.model)).toEqual(['budget-pricey-model']);
       expect((await readState(free)).run?.status).toBe('succeeded');
+      const booked = await modelsBooked(free);
+      expect(booked.map((r) => r.model_requested)).toEqual(['budget-pricey-model']);
+      // $1,000 per million tokens: the cost is a thousand micro-dollars a token, not one.
+      const tokens = (await ledger(free))[0];
+      expect(Number(booked[0]?.cost_micros)).toBe(
+        1_000 * ((tokens?.prompt_tokens ?? 0) + (tokens?.completion_tokens ?? 0)),
+      );
+    });
+
+    it('REQ-289: a retry after a redeploy with a changed map asks for the model the run pinned', async () => {
+      const def = definition([triage]);
+      const before = choices(def.id, 'budget-pricey-model', ['budget-pricey-model', 'gamma-mini']);
+      const after = choices(def.id, 'gamma-mini', ['budget-pricey-model', 'gamma-mini']);
+      const calls: string[] = [];
+      // The first call times out, so the step parks in retry_wait; the retry answers.
+      const flaky: AiProvider = {
+        complete: (request, signal) => {
+          calls.push(request.model);
+          return calls.length === 1
+            ? Promise.reject(new UpstreamError('upstream_timeout', 'transient', 'no answer'))
+            : new FakeAiProvider({ mode: 'canned' }).complete(request, signal);
+        },
+      };
+      const runId = await trigger(def, { message: 'hi' });
+      await service(
+        2,
+        { ai: withModels(flaky, before.allowed) },
+        false,
+        true,
+        undefined,
+        before,
+      ).runHandler(await claim(runId), ctx());
+      expect((await readState(runId)).steps).toMatchObject([{ status: 'retry_wait' }]);
+
+      await db.pool.query('UPDATE jobs SET run_at = now() WHERE run_id = $1', [runId]);
+      await service(
+        2,
+        { ai: withModels(flaky, after.allowed) },
+        false,
+        true,
+        undefined,
+        after,
+      ).runHandler(await claim(runId), ctx());
+      expect(calls).toEqual(['budget-pricey-model', 'budget-pricey-model']);
+      expect((await readState(runId)).run?.status).toBe('succeeded');
+      // The timed-out call had no answer to book; the retry's call is booked at the pinned model.
+      expect((await modelsBooked(runId)).map((r) => r.model_requested)).toEqual([
+        'budget-pricey-model',
+      ]);
+      const pinned = await db.pool.query('SELECT ai_node_models FROM runs WHERE id = $1', [runId]);
+      expect(pinned.rows[0]).toEqual({ ai_node_models: { classify: 'budget-pricey-model' } });
+    });
+
+    it('REQ-289: a pinned model taken off the allowlist fails closed before any hold or call', async () => {
+      await budget('workspace', '', 1_000_000_000_000);
+      const def = definition([triage]);
+      const runId = await trigger(def, { message: 'hi' });
+      await db.pool.query(`UPDATE runs SET ai_node_models = $2 WHERE id = $1`, [
+        runId,
+        JSON.stringify({ classify: 'budget-pricey-model' }),
+      ]);
+      // The redeployed worker no longer allows the model this run pinned.
+      const now: NodeModels = { byNode: new Map(), allowed: new Set(['budget-test-model']) };
+      const provider = new FakeAiProvider({ mode: 'canned' });
+      await service(
+        2,
+        { ai: withModels(provider, now.allowed) },
+        false,
+        true,
+        HOLDS,
+        now,
+      ).runHandler(await claim(runId), ctx());
+      expect(provider.calls).toHaveLength(0);
+      expect(await holdsOf(runId)).toBe(0);
+      expect((await readState(runId)).run).toMatchObject({
+        status: 'failed',
+        error: { code: 'ai_model_not_allowed', node_id: 'classify' },
+      });
+    });
+
+    it('REQ-289: with the flag off nothing is pinned and the default model is called', async () => {
+      const provider = new FakeAiProvider({ mode: 'canned' });
+      const runId = await trigger(definition([triage]), { message: 'hi' });
+      await service(2, { ai: ai(provider) }).runHandler(await claim(runId), ctx());
+      expect(provider.calls.map((c) => c.model)).toEqual(['alpha-small']);
+      const pinned = await db.pool.query('SELECT ai_node_models FROM runs WHERE id = $1', [runId]);
+      expect(pinned.rows[0]).toEqual({ ai_node_models: null });
     });
 
     it('REQ-417: live holds of steps running elsewhere count against the budget, expired ones do not', async () => {

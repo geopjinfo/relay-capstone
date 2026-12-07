@@ -1376,8 +1376,9 @@ Dependency REQ-288. Decisions D-1505 and D-1506. The workflow definition doesn't
 - `AI_NODE_MODELS` is a JSON object from `workflow_id/node_id` to a model; `AI_MODEL_ALLOWLIST` is a comma-separated list of models, and `AI_MODEL` is always allowed. With the flag on the allowlist is required, a malformed map or key refuses start, and a node mapped to a model off the allowlist refuses start naming the node.
 - With `AI_PROVIDER=direct`, each allowed model meets `AI_MODEL`'s bar: no `-latest` alias, `openrouter/auto`, `~` alias or `:free`, `:nitro` or `:floor` variant.
 - An `ai` step of a mapped node asks for its model on both the first and the repair call and records it as `modelRequested`; a node with no entry, or the same node id in another workflow, asks for `AI_MODEL`. Without the flag the request is byte for byte the same as before.
-- Fail closed at run time too: a mapped model off the allowlist fails the step `ai_model_not_allowed` (permanent) before any call, and a step without its workflow id is a wiring bug, never a silent fallback.
-- With `RELAY_AI_BUDGETS` on, the step's hold is priced at the node's model, and the cost ledger books the model each call asked for.
+- A run pins its workflow's choices at its first claim (`runs.ai_node_models`, migration 0073) and keeps them: a retry, a reclaim and every later step of the run ask for the pinned model even if the map changed in a redeploy (ADR-0006). The pin is written in a fenced transaction of its own, and the first pin sticks. With the flag off nothing is pinned and a pin left on a run is ignored.
+- Fail closed at run time too: a pinned model the allowlist no longer has fails the step `ai_model_not_allowed` (permanent) before any budget hold or call, and an `ai` step without its run's pin is a wiring bug, never a silent fallback.
+- With `RELAY_AI_BUDGETS` on, the step's hold is priced at the node's model, and the cost ledger books the model each call asked for at that model's price.
 
 ### REQ-281 Cost ledger and spend roll-ups (v2 Should, G6, size M)
 

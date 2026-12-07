@@ -6,7 +6,7 @@ import type { AiProvider, ChatMessage } from '../ports/ai-provider.js';
 import { compileOutputSchema } from '../schema/json-schema.js';
 import type { AiCallRecord, InputGuardRecord, StepResult, TokenUsage } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
-import { modelFor, type NodeModels } from './node-models.js';
+import { modelFor, modelNotAllowed } from './node-models.js';
 import { upstreamFailure } from './upstream-failure.js';
 
 /** Version of the wrapper below (system and repair messages); a wording change bumps it and reruns the evals (REQ-078). */
@@ -23,8 +23,11 @@ export interface AiExecutorDeps {
   readonly provider: AiProvider;
   /** AI_MODEL: recorded as modelRequested on every call that has no per-node choice. */
   readonly model: string;
-  /** Per-node choices and their allowlist (REQ-289); absent sends AI_MODEL on every call. */
-  readonly models?: NodeModels;
+  /**
+   * RELAY_AI_NODE_MODELS: the models a node may be given (REQ-289). Absent sends AI_MODEL on
+   * every call; present, each call reads its node's model from the run's pin in the context.
+   */
+  readonly allowedModels?: ReadonlySet<string>;
   /** AI_MAX_TOKENS, sent on every call (REQ-075, D-085). */
   readonly maxTokens: number;
   /** AI_TIMEOUT_MS, sent as the deadline; the provider owns the timer. */
@@ -148,14 +151,14 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
   }
 
   function nodeModel(step: PlannedStep, ctx: ExecutionContext) {
-    if (deps.models === undefined) return { ok: true, model: deps.model };
-    if (ctx.workflowId === undefined) {
+    if (deps.allowedModels === undefined) return { ok: true, model: deps.model };
+    if (ctx.nodeModels === undefined) {
       throw new DomainError(
         'unreachable',
-        `ai step ${String(step.stepSeq)} has per-node models configured but no workflow id`,
+        `ai step ${String(step.stepSeq)} has per-node models on but no pinned models for its run`,
       );
     }
-    return modelFor(deps.models, deps.model, ctx.workflowId, step.node.id);
+    return modelFor(deps.allowedModels, deps.model, ctx.nodeModels, step.node.id);
   }
 
   const unguarded: NodeExecutor = {
@@ -184,14 +187,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
       const model = nodeModel(step, ctx);
       if (!model.ok) {
         // Refused before any call, so a model the operator didn't allow is never billed.
-        return {
-          kind: 'failed',
-          class: 'permanent',
-          error: {
-            code: 'ai_model_not_allowed',
-            message: `node ${step.node.id} asks for model '${model.model}', which the provider config doesn't allow`,
-          },
-        };
+        return modelNotAllowed(step.node.id, model.model);
       }
       const stepKey = keyFor(step.runId, step.stepSeq);
       const calls: AiCallRecord[] = [];

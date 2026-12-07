@@ -178,7 +178,14 @@ export type {
   TokenUsage,
 } from './types.js';
 export { aiExecutor, aiMessages, PROMPT_VERSION, type AiExecutorDeps } from './executors/ai.js';
-export { modelFor, nodeModelKey, type NodeModels } from './executors/node-models.js';
+export {
+  modelFor,
+  modelNotAllowed,
+  nodeModelKey,
+  pinFor,
+  type ModelPin,
+  type NodeModels,
+} from './executors/node-models.js';
 export { codeExecutor, randomSeedFor, type CodeExecutorDeps } from './executors/code.js';
 export {
   checkMatchInputParams,
