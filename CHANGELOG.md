@@ -362,6 +362,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Console tests no longer flake under a busy full suite (REQ-359 role view, REQ-252 Secrets): the shared jsdom setup waits up to 3 s for an element instead of 1 s and gives each test 10 s instead of 5 s, because a file's first lazy page suspends once and React holds that reveal about 300 ms (D-1552).
 - The GitHub `check` job's time limit goes from 20 to 45 minutes. The full suite now takes over 16 minutes on the hosted runner, so the job was cancelled mid-suite with every test passing so far (D-1550).
 - The GitHub `check` job's lint step gets a 6 GiB Node heap, so type-aware ESLint over the whole repo no longer runs out of memory before it reports anything (D-1471).
 - Provider connections (REQ-411, D-910) reserve for UTF-8 input and message framing, settle full reported usage, and reject HTTP 200 upstream error envelopes without a charge. The production OpenAPI document lists session authentication for connection management.
