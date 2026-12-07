@@ -2646,7 +2646,7 @@ Part three (fetch by URL, same flag and scopes):
 
 ### REQ-494 Imported operations in the builder (v2 Must, G10, size M)
 
-Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1510 and D-1511. Built in parts: part one, below, keeps what the builder needs from the spec. Part two adds the `call_operation` step that runs a pinned operation (D-1510). Part three adds the builder's operation picker, form, connection choice, badge and narration.
+Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1510, D-1511, D-1512 and D-1513. Built in parts: part one keeps what the builder needs from the spec, and part two stores and serves it. Part three adds the `call_operation` step that runs a pinned operation (D-1510). Part four adds the builder's operation picker, form, connection choice, badge and narration.
 
 Part one (`packages/openapi-import`):
 
@@ -2655,6 +2655,14 @@ Part one (`packages/openapi-import`):
 - Each operation carries `security`: its alternatives as lists of scheme names, its own `security` replacing the spec's, `[]` when it needs none and an empty list when auth is optional. Only the first 100 requirements are read, at most 20 alternatives are kept, and an alternative needing more than 5 schemes or naming a scheme not in `auth_schemes` can't be met and is left out. When that leaves none of a non-empty list, `security` is null and the import warns that the operation needs auth no supported scheme can carry.
 - Tags, security lists and the schemes count toward the 16 MB output cap. A tag or scheme name holding a NUL or a lone surrogate is left out rather than refusing the spec.
 - Spec text stays data: nothing here is fetched or sent, and a `__proto__` scheme name stays a plain key.
+
+Part two (api, same flag and scopes as REQ-493, D-1512):
+
+- Migration 0072 stores each version's `auth_schemes` (null for a version imported before it) and each operation's `tags` (at most 20, no nulls) and `security` (an array, or JSON null when unmet).
+- `GET /integrations/{name}` adds `auth_schemes` (null when unknown) and each operation's `tags`. `GET /integrations/{name}/operations/{operation_id}` adds `tags`, the version's `servers`, `security` (left out when the version's auth is unknown) and `auth_schemes` with only the schemes its `security` names (null when unknown).
+- `?version=N` on the operation read returns that version's operation, as a step that pins one will; a version or operation that isn't there is 404, and anything but a whole number from 1 is 400.
+- Putting the same text again adds a new version, with its audit row, when the current version's auth is unknown, so an admin can record it without changing the spec. Otherwise the same text still stores nothing.
+- The builder searches the operations the detail lists (at most 2,000) by name, id, path and tag in the console, so there is no search route.
 
 ### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
 Depends on REQ-448. Decision D-1194.
