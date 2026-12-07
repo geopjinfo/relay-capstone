@@ -172,6 +172,11 @@ describe('REQ-342: template gallery', () => {
     expect(preview).toHaveAccessibleDescription(reason);
     await user.click(preview);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(card).queryByRole('link', { name: /Use this template/ })).not.toBeInTheDocument();
+    const ready = screen.getByRole('article', { name: TRIAGE.definition.name });
+    expect(
+      within(ready).getByRole('link', { name: `Use this template ${TRIAGE.definition.name}` }),
+    ).toHaveAttribute('href', '#/templates/wf_support_triage/use');
   });
 
   it('REQ-342: search, trigger and step filters narrow the cards, and Clear filters brings them back', async () => {
@@ -218,6 +223,10 @@ describe('REQ-342: template gallery', () => {
     expect(
       await within(dialog).findByRole('heading', { name: 'What this workflow does' }),
     ).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Use this template' })).toHaveAttribute(
+      'href',
+      '#/templates/wf_support_triage/use',
+    );
     expect(
       within(within(dialog).getByRole('region', { name: 'What you can set' }))
         .getAllByRole('listitem')

@@ -1,8 +1,20 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import type { SimulationEvent, TemplateDetail, TemplateList } from '@relay/contract';
+import type {
+  SimulationEvent,
+  TemplateDetail,
+  TemplateInstantiateRequest,
+  TemplateInstantiateResponse,
+  TemplateList,
+} from '@relay/contract';
 import { useApi } from '../api/api-context.js';
-import { getTemplate, listTemplates, simulateTemplate } from '../api/templates.js';
+import {
+  getTemplate,
+  instantiateTemplate,
+  listTemplates,
+  simulateTemplate,
+} from '../api/templates.js';
+import { TEMPLATE_DRAFT_CREATION } from '../app/settings.js';
 import { queryKeys } from './query-keys.js';
 
 export { thumbnailUrl } from '../api/templates.js';
@@ -37,4 +49,26 @@ export function useTryTemplate(): (
     (id, sample, signal) => simulateTemplate(client, id, sample, signal),
     [client],
   );
+}
+
+/**
+ * "Use this template" (REQ-343). The result goes to `issued`, never the mutation cache, and the
+ * mutation is dropped on unmount, so a one-time webhook secret leaves with the page.
+ */
+export function useInstantiateTemplate(
+  id: string,
+  issued: (made: TemplateInstantiateResponse) => void,
+) {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  return useMutation({
+    ...TEMPLATE_DRAFT_CREATION,
+    gcTime: 0,
+    mutationFn: async (body: TemplateInstantiateRequest): Promise<void> => {
+      issued(await instantiateTemplate(client, id, body));
+    },
+    onSuccess: () => {
+      void cache.invalidateQueries({ queryKey: queryKeys.workflows() });
+    },
+  });
 }

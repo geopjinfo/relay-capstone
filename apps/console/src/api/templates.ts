@@ -1,4 +1,10 @@
-import type { SimulationEvent, TemplateDetail, TemplateList } from '@relay/contract';
+import type {
+  SimulationEvent,
+  TemplateDetail,
+  TemplateInstantiateRequest,
+  TemplateInstantiateResponse,
+  TemplateList,
+} from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
 
 const seg = (id: string): string => encodeURIComponent(id);
@@ -39,3 +45,18 @@ export async function simulateTemplate(
 
 /** Same origin as the api, so the session cookie loads it; drawn at build time, never in React. */
 export const thumbnailUrl = (id: string): string => `/templates/${seg(id)}/thumbnail`;
+
+/** Makes a draft workflow from a template (REQ-341); never publishes. */
+export async function instantiateTemplate(
+  client: ApiClient,
+  id: string,
+  body: TemplateInstantiateRequest,
+): Promise<TemplateInstantiateResponse> {
+  return (
+    await client.request<TemplateInstantiateResponse>(`/templates/${seg(id)}/instantiate`, {
+      method: 'POST',
+      body,
+      cookieOnly: true,
+    })
+  ).body;
+}
