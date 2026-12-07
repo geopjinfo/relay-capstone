@@ -1,4 +1,4 @@
-import type { AiSpend } from '@relay/contract';
+import type { AiSpend, AiSpendBreakdown } from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
 
 /**
@@ -13,4 +13,14 @@ export async function getAiSpend(
   const qs = params.toString();
   const path = qs === '' ? '/stats/ai-spend' : `/stats/ai-spend?${qs}`;
   return (await client.request<AiSpend>(path, { signal, cookieOnly: true })).body;
+}
+
+/** The same window split by model, by step and by UTC day (REQ-418 part four). */
+export async function getAiSpendBreakdown(
+  client: ApiClient,
+  params: URLSearchParams,
+  signal: AbortSignal,
+): Promise<AiSpendBreakdown> {
+  const path = `/stats/ai-spend/breakdown?${params.toString()}`;
+  return (await client.request<AiSpendBreakdown>(path, { signal, cookieOnly: true })).body;
 }

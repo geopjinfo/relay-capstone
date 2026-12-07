@@ -21,7 +21,14 @@ export function readDocument(text: string): JsonObject {
   }
   // Editors on Windows save a byte-order mark, which JSON.parse refuses.
   const body = text.startsWith('\uFEFF') ? text.slice(1) : text;
-  const value = body.trimStart().startsWith('{') ? parseJson(body) : parseYaml(body);
+  const json = body.trimStart().startsWith('{');
+  if (!json && Buffer.byteLength(body, 'utf8') > LIMITS.maxYamlBytes) {
+    throw new ImportRefusal(
+      'too_large',
+      `a YAML spec is limited to ${String(LIMITS.maxYamlBytes)} bytes; send it as JSON, which can be up to ${String(LIMITS.maxBytes)}`,
+    );
+  }
+  const value = json ? parseJson(body) : parseYaml(body);
   // Depth first: a self-referencing YAML alias makes a cycle, which only the depth walk ends.
   if (!jsonDepthWithin(value, LIMITS.maxDocumentDepth)) {
     throw new ImportRefusal(

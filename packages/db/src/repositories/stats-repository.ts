@@ -95,6 +95,51 @@ export interface AiSpend {
 /** At most this many workflows and this many runs in one spend answer. */
 export const MAX_SPEND_ROWS = 100;
 
+/**
+ * Spend over the window split three more ways (REQ-418 part three), from one snapshot so each
+ * split sums to the total while it isn't cut.
+ */
+export interface AiSpendBreakdown {
+  readonly total: SpendTotals;
+  /** By the model that answered, the dearest first, at most MAX_SPEND_ROWS. */
+  readonly models: readonly (SpendTotals & { readonly model: string })[];
+  /** By step, the dearest first, at most MAX_SPEND_ROWS. */
+  readonly nodes: readonly (SpendTotals & {
+    readonly workflowId: string;
+    readonly nodeId: string;
+  })[];
+  /** By UTC calendar day (`YYYY-MM-DD`), oldest first; a 31-day window spans at most 32. */
+  readonly days: readonly (SpendTotals & { readonly day: string })[];
+}
+
+interface SpendSums {
+  readonly calls: string | null;
+  readonly prompt: string | null;
+  readonly completion: string | null;
+  readonly cost: string | null;
+  readonly unpriced: string | null;
+}
+
+const NO_SPEND: SpendTotals = {
+  calls: 0,
+  promptTokens: 0,
+  completionTokens: 0,
+  costMicros: '0',
+  unpricedCalls: 0,
+};
+
+// The empty grouping set still answers one row; its sums are null when no call matched.
+function spendTotals(r: SpendSums): SpendTotals {
+  if (r.calls === null || r.calls === '0') return NO_SPEND;
+  return {
+    calls: toSafeInt(r.calls, 'calls'),
+    promptTokens: toSafeInt(r.prompt ?? '0', 'prompt_tokens'),
+    completionTokens: toSafeInt(r.completion ?? '0', 'completion_tokens'),
+    costMicros: r.cost ?? '0',
+    unpricedCalls: toSafeInt(r.unpriced ?? '0', 'unpriced_calls'),
+  };
+}
+
 export interface StatsRepository {
   /** Read-only aggregates over the window; nothing here takes a row lock. */
   runStats(query: StatsQuery): Promise<RunStats>;
@@ -104,6 +149,8 @@ export interface StatsRepository {
   failureGroups(query: WorkflowStatsQuery): Promise<readonly FailureGroup[]>;
   /** AI spend booked in the window (REQ-281): the total, per workflow and per run. */
   aiSpend(query: AiSpendQuery): Promise<AiSpend>;
+  /** The same window by model, by step and by UTC day (REQ-418). */
+  aiSpendBreakdown(query: AiSpendQuery): Promise<AiSpendBreakdown>;
 }
 
 export const RUN_STATUS_COLUMNS: readonly RunStatusColumn[] = [
@@ -396,6 +443,74 @@ export function createStatsRepository(
             ? [{ workflowId: r.workflow_id, runId: r.run_id, ...totals(r) }]
             : [],
         ),
+      };
+    },
+
+    async aiSpendBreakdown(query) {
+      const { from, to, workflowId, runId } = query;
+      checkBounds(from, to);
+      await sql`SET LOCAL transaction_read_only = on`.execute(db);
+      const inWs = ws === undefined ? sql<boolean>`true` : sql<boolean>`workspace_id = ${ws}`;
+      const inWf =
+        workflowId === undefined ? sql<boolean>`true` : sql<boolean>`workflow_id = ${workflowId}`;
+      const inRun = runId === undefined ? sql<boolean>`true` : sql<boolean>`run_id = ${runId}`;
+      // One statement, so every split reads the same rows as the total. GROUPING's bit mask
+      // names the split: 15 the total, 7 a model, 9 a step, 14 a day. Days are UTC dates, so a
+      // call at 23:59:59.999999Z stays on its own day; the label goes through a plain timestamp
+      // so the session's TimeZone can't move it.
+      const rows = await sql<
+        SpendSums & {
+          split: number;
+          model: string | null;
+          workflow_id: string | null;
+          node_id: string | null;
+          day: string | null;
+        }
+      >`
+        WITH l AS (
+          SELECT model_returned, workflow_id, node_id,
+                 (created_at AT TIME ZONE 'UTC')::date AS day,
+                 prompt_tokens, completion_tokens, cost_micros, cost_source
+          FROM ai_cost_ledger
+          WHERE created_at >= ${from}::timestamptz AND created_at < ${to}::timestamptz
+            AND ${inWs} AND ${inWf} AND ${inRun}
+        ), g AS (
+          SELECT GROUPING(model_returned, workflow_id, node_id, day) AS split,
+                 model_returned AS model, workflow_id, node_id, day,
+                 count(*) AS calls, sum(prompt_tokens) AS prompt,
+                 sum(completion_tokens) AS completion, coalesce(sum(cost_micros), 0) AS cost,
+                 count(*) FILTER (WHERE cost_source = 'unpriced') AS unpriced
+          FROM l
+          GROUP BY GROUPING SETS ((), (model_returned), (workflow_id, node_id), (day))
+        )
+        SELECT split, model, workflow_id, node_id, to_char(day::timestamp, 'YYYY-MM-DD') AS day,
+               calls::text, prompt::text, completion::text, cost::text, unpriced::text
+        FROM (
+          SELECT g.*, row_number() OVER (
+            PARTITION BY split
+            ORDER BY cost DESC, model COLLATE "C", workflow_id COLLATE "C", node_id COLLATE "C", day
+          ) AS rn
+          FROM g
+        ) ranked
+        WHERE rn <= ${MAX_SPEND_ROWS}
+        ORDER BY split, rn`.execute(db);
+      const total = rows.rows.find((r) => r.split === 15);
+      return {
+        total: total === undefined ? NO_SPEND : spendTotals(total),
+        models: rows.rows.flatMap((r) =>
+          r.split === 7 && r.model !== null ? [{ model: r.model, ...spendTotals(r) }] : [],
+        ),
+        nodes: rows.rows.flatMap((r) =>
+          r.split === 9 && r.workflow_id !== null && r.node_id !== null
+            ? [{ workflowId: r.workflow_id, nodeId: r.node_id, ...spendTotals(r) }]
+            : [],
+        ),
+        // A 31-day window spans at most 32 days, so the cap never cuts this list.
+        days: rows.rows
+          .flatMap((r) =>
+            r.split === 14 && r.day !== null ? [{ day: r.day, ...spendTotals(r) }] : [],
+          )
+          .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)),
       };
     },
   };

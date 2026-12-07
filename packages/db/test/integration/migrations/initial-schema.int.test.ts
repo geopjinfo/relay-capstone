@@ -109,6 +109,9 @@ describe('initial migration', () => {
       '0068_ai_cost_ledger',
       '0069_ai_budgets',
       '0070_ai_budget_holds',
+      '0071_integration_source_url',
+      '0072_teams_conversations',
+      '0073_webhook_teams_bot_kind',
     ]);
   });
 

@@ -32,6 +32,7 @@ import { TokenPage } from '../routes/token-page.js';
 import { LiveIndicator } from '../components/live-indicator.js';
 import { AnnouncerProvider } from './announcer.js';
 import { useCurrentRoute } from './current-route.js';
+import { KeyboardShortcuts } from './keyboard-shortcuts.js';
 import { ViewShortcut } from './view-shortcut.js';
 import { defaultViewFor } from './view.js';
 import { LiveProvider } from './live.js';
@@ -348,6 +349,7 @@ export function Shell(): JSX.Element {
       <AnnouncerProvider>
         <ViewShortcut />
         {shell}
+        <KeyboardShortcuts nav={nav} />
       </AnnouncerProvider>
     </LiveProvider>
   ) : (

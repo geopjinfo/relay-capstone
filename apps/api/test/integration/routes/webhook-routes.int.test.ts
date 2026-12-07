@@ -696,6 +696,16 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
     }
   });
 
+  it('REQ-462: a teams_bot endpoint needs RELAY_TEAMS_APPROVALS', async () => {
+    const res = await create({
+      kind: 'teams_bot',
+      url: 'https://smba.trafficmanager.net/emea/v3/conversations/19%3Ax/activities',
+      event_types: ['run.waiting_approval'],
+    });
+    expect(res.statusCode).toBe(400);
+    expect(errorOf(res.body).message).toMatch(/RELAY_TEAMS_APPROVALS/);
+  });
+
   it('REQ-463: an email channel takes one mailto: address, reads it back, and audits only its domain', async () => {
     for (const body of [
       { kind: 'email', url: 'https://example.com/hook', event_types: ['run.failed'] },

@@ -235,6 +235,15 @@ export {
   SlackLinkRequest,
 } from './slack.js';
 export {
+  parseTeamsBotUrl,
+  TEAMS_APPROVE,
+  TEAMS_REASON_INPUT,
+  TEAMS_REJECT,
+  TEAMS_SERVICE_HOSTS,
+  teamsBotUrl,
+  teamsServiceUrl,
+} from './teams.js';
+export {
   ApprovalAnswer,
   ApprovalPolicy,
   ApprovalPolicyList,
@@ -301,6 +310,7 @@ export {
 } from './ai-budgets.js';
 export {
   AiSpend,
+  AiSpendBreakdown,
   AiSpendQuery,
   FailureGroup,
   FailureStats,
@@ -467,6 +477,9 @@ export {
   INTEGRATION_SPEC_MAX_CHARS,
   PutIntegrationRequest,
   SkippedOperation,
+  integrationSourceUrl,
+  INTEGRATION_URL_MAX_CHARS,
+  IntegrationSpecUrl,
 } from './integrations.js';
 export {
   CompleteWaitpointRequest,

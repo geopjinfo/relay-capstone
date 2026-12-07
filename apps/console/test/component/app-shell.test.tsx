@@ -157,7 +157,8 @@ describe('app shell', () => {
     expect(await within(banner).findByText('production')).toBeInTheDocument();
     expect(banner).toHaveTextContent('Environment: production');
     expect(banner).toHaveTextContent('Ops');
-    expect(within(banner).getByRole('button', { name: 'Ops' })).toBeInTheDocument();
+    // The user menu is a lazy chunk; its fallback shows the name as text first.
+    expect(await within(banner).findByRole('button', { name: 'Ops' })).toBeInTheDocument();
     expect(calls.filter((c) => c.path === '/ops/flags')).toHaveLength(1);
   });
 
@@ -241,9 +242,9 @@ describe('app shell', () => {
       .map((f) => readFileSync(join(src, f), 'utf8'));
     expect(sources.length).toBeGreaterThan(10);
     for (const file of sources) {
-      // A modal's backdrop and popup cover the viewport by design, and only while open (D-334,
-      // D-1424 for the template preview drawer); nothing else may be fixed.
-      if (/<(?:AlertDialog|Dialog)\.Popup\b/.test(file)) continue;
+      // A modal's backdrop and popup cover the viewport by design, and only while open (D-334);
+      // nothing else may be fixed.
+      if (/<(Alert)?Dialog\.Popup\b/.test(file)) continue;
       // The toast stack sits in one corner while a toast is up, and each can be dismissed
       // (D-589): only the viewport's own class list is exempt, not the rest of its file.
       const source = file.replace(/(<Toast\.Viewport\b[^>]*?)className="[^"]*"/, '$1');

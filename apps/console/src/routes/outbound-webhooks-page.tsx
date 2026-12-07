@@ -32,6 +32,7 @@ const KIND_LABELS = {
   slack: 'Slack channel',
   teams: 'Teams channel',
   email: 'Email channel',
+  teams_bot: 'Teams (Relay bot)',
 } as const satisfies Record<WebhookKind, string>;
 
 type Confirmation = {
