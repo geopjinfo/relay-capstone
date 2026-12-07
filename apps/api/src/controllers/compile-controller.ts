@@ -33,12 +33,14 @@ export function createCompileController(service: CompileService | undefined): Co
               draft: toWorkflow(out.workflow),
               explanation: out.explanation,
               warnings: [...out.warnings],
+              ...(out.recorded === undefined ? {} : { recorded: out.recorded }),
             },
           }
         : {
             status: SUCCESS_STATUS.compileRefusal,
             body: {
               refusal: { reason: out.reason, missing_capabilities: [...out.missing_capabilities] },
+              ...(out.recorded === undefined ? {} : { recorded: out.recorded }),
             },
           };
     },

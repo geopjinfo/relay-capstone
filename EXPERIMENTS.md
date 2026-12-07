@@ -325,6 +325,15 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Decision:** ceilings of 3 s, 300 ms and 500 ms catch regressions now (D-1161). REQ-326 owns getting typing under 200 ms.
 - **After REQ-326 (D-1240):** the same test on branch `feature/large-flows`, run three times: a key press 30 to 70 ms, selection 70 to 110 ms, open 580 to 760 ms. Settings edits no longer rebuild the canvas. The ceilings are now 200 ms for both.
 
+## E-023 Real OpenAPI specs against the importer's caps (REQ-496)
+- **Question:** do the public specs people will import first fit the importer's caps, and what do they cost to import?
+- **Setup:** branch `feature/openapi-corpus`, `packages/openapi-import` built, Node 22 on a 4-core cloud VM. Specs at the commits pinned in `examples/openapi-corpus/manifest.json`. Heap measured with `resourceLimits.maxOldGenerationSizeMb` on a worker thread, as the api runs it, and with `--max-old-space-size` on a plain process.
+- **Command:** `pnpm eval:openapi`, plus one-off scripts for the heap runs.
+- **Result:** with the 5 MB cap, Stripe (8.3 MB JSON) and GitHub (14.5 MB JSON) were refused `too_large`. With the cap lifted: GitHub imported 1,288 operations in about 0.7 to 1.0 s with a 6.2 MB output and a heap peak of 85 to 95 MB. Stripe imported 510 operations and skipped 102 form-encoded bodies in about 0.6 s, with a 15.4 MB output (the old output cap was 16.8 MB) and a 57 to 73 MB heap. Twilio's API v2010 (1.9 MB) took 0.1 s for 197 operations, its messaging spec as YAML (0.4 MB) 0.15 s for 58. Every step check compiled. A synthetic 16 MB JSON spec with 2,000 operations took about 1 s and under 100 MB on a 192 MB thread. Synthetic YAML of the same shape needed about 30 bytes of heap per byte of text: 8 MB failed on a 192 MB heap and passed on 256 MB in 2 s, 16 MB failed on 256 MB and took 5.6 s on 384 MB, and 5 MB peaked at about 170 MB in 1 s.
+- **Against target:** the import thread allows 15 s. Every JSON spec up to 16 MB, and YAML up to 5 MB, finishes under 2 s and fits a 192 MB heap (a 5 MB YAML spec passed at 192 MB; 8 MB did not).
+- **Also found:** a schema that refers to itself twice (a tree node with `parent` and `children`) gives a run-time check of 108 KB and about 3,570 nested types once written out. The check builder reuses one object per def and depth, so its node budget counts each part once, but the stored JSON repeats every shared part at each place it appears, and the size doubles with each level of the grammar's depth. `compileCheck` takes 550 to 650 ms on it. Steps don't compile checks at run time yet, so nothing is slow today, but REQ-494 will. Stripe's 15.4 MB output is mostly something else: each operation lists the shared defs it reaches, 11.2 MB across 510 operations, against 1.9 MB of output checks and 1.6 MB of defs. It's tracked as a follow-up to bound the written-out size.
+- **Decision:** D-1297: JSON up to 16 MB, YAML kept at 5 MB, output up to 24 MB, body limit 32 MiB, one import at a time per api process on a 192 MB heap.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.

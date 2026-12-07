@@ -45,6 +45,12 @@ export interface AccessRepository {
   workflowOfApproval(approvalId: string): Promise<string | null>;
   /** The operator's tool (`user-access`): makes the user a member, or changes their role. */
   setRole(userId: string, role: WorkspaceRole): Promise<void>;
+  /**
+   * Sign-in's group roles (REQ-472): under the membership lock, moves an existing member who is
+   * not an owner to `role`. Never inserts. Answers the role it replaced, or null when nothing
+   * changed (no membership, an owner, or already that role).
+   */
+  syncRole(userId: string, role: Exclude<WorkspaceRole, 'owner'>): Promise<WorkspaceRole | null>;
   /** Removes the membership and, by the foreign key, the member's grants. False if none. */
   removeMember(userId: string): Promise<boolean>;
   /** Raises a member on one workflow, replacing an earlier grant there. */
@@ -189,6 +195,26 @@ export function createAccessRepository(
             oc.columns(['workspace_id', 'user_id']).doUpdateSet({ role, updated_at: sql`now()` }),
           )
           .execute();
+      }),
+
+    syncRole: (userId, role) =>
+      writeMembership(async (executor) => {
+        // Read under the lock, so a removal or an owner transfer that committed first is seen.
+        const current = await executor
+          .selectFrom('workspace_memberships')
+          .select('role')
+          .where('workspace_id', '=', workspaceId)
+          .where('user_id', '=', userId)
+          .executeTakeFirst();
+        if (current === undefined || current.role === 'owner' || current.role === role) return null;
+        await executor
+          .updateTable('workspace_memberships')
+          .set({ role, updated_at: sql`now()` })
+          .where('workspace_id', '=', workspaceId)
+          .where('user_id', '=', userId)
+          .where('role', '<>', 'owner')
+          .execute();
+        return current.role;
       }),
 
     removeMember: (userId) =>

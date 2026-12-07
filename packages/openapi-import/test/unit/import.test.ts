@@ -407,10 +407,10 @@ describe('importOpenApi', () => {
     expect(Object.keys(s.defs).sort()).toEqual(['NewPet', 'Pet']);
   });
 
-  it('REQ-493: refuses a spec over 5 MB, as text or once YAML aliases expand', () => {
+  it('REQ-493: refuses a spec over the size cap, as text or once YAML aliases expand', () => {
     const big = spec({ info: { title: 'x'.repeat(OPENAPI_IMPORT_LIMITS.maxBytes), version: '1' } });
     expect(refusal(importOpenApi(big))).toBe('too_large');
-    const chunk = 'y'.repeat(60_000);
+    const chunk = 'y'.repeat(Math.ceil(OPENAPI_IMPORT_LIMITS.maxBytes / 90));
     const yaml = [
       'openapi: 3.1.0',
       `x-big: &big "${chunk}"`,
@@ -418,7 +418,7 @@ describe('importOpenApi', () => {
       ...Array.from({ length: 95 }, () => '  - *big'),
       'paths: {}',
     ].join('\n');
-    expect(Buffer.byteLength(yaml)).toBeLessThan(OPENAPI_IMPORT_LIMITS.maxBytes);
+    expect(Buffer.byteLength(yaml)).toBeLessThan(OPENAPI_IMPORT_LIMITS.maxYamlBytes);
     expect(refusal(importOpenApi(yaml))).toBe('too_large');
   });
 
@@ -911,6 +911,66 @@ describe('importOpenApi', () => {
       compiled.validate({ value: bodies[o.id] });
       expect([o.id, performance.now() - started < 100]).toEqual([o.id, true]);
     }
+  });
+
+  it('REQ-493: a schema that refers to itself twice gives a check of bounded size', () => {
+    // Each level shares one check object, so the visit budget saw it once while the written-out
+    // check repeated it at every place it appears and doubled per level (#466).
+    const tree = {
+      type: 'object',
+      required: ['id'],
+      properties: {
+        id: { type: 'string' },
+        parent: { $ref: '#/components/schemas/Tree' },
+        children: { type: 'array', items: { $ref: '#/components/schemas/Tree' } },
+      },
+    };
+    const s = imported(importOpenApi(oneOp({ $ref: '#/components/schemas/Tree' }, { Tree: tree })));
+    const check = op(s, 'getX').output_check;
+    const written = JSON.stringify(check);
+    expect((written.match(/"type"/g) ?? []).length).toBeLessThanOrEqual(
+      OPENAPI_IMPORT_LIMITS.maxCheckNodes,
+    );
+    const compiled = compileCheck(check);
+    if (!compiled.ok) throw new Error(compiled.reason);
+    // Still sound and still useful: nested trees pass, a missing id near the top is caught.
+    const leaf = { id: 'c', children: [] };
+    expect(
+      compiled.validate({
+        value: { id: 'a', parent: leaf, children: [leaf, { id: 'b', children: [leaf] }] },
+      }),
+    ).toBe(true);
+    expect(compiled.validate({ value: { children: [] } })).toBe(false);
+    expect(compiled.validate({ value: { id: 'a', children: [{ children: [] }] } })).toBe(false);
+  });
+
+  it('REQ-493: a wide schema over the check budget keeps every top-level property checked', () => {
+    const fields = (n: number) =>
+      Object.fromEntries(
+        Array.from({ length: n }, (_, i) => [`f${String(i)}`, { type: 'string' }]),
+      );
+    const defs = Object.fromEntries(
+      Array.from({ length: 50 }, (_, i) => [
+        `D${String(i)}`,
+        { type: 'object', required: ['f0'], properties: fields(50) },
+      ]),
+    );
+    const root = {
+      type: 'object',
+      properties: Object.fromEntries(
+        Object.keys(defs).map((d) => [d.toLowerCase(), { $ref: `#/components/schemas/${d}` }]),
+      ),
+    };
+    const check = op(imported(importOpenApi(oneOp(root, defs))), 'getX').output_check;
+    const props = propertiesOf(check);
+    expect(Object.keys(props)).toHaveLength(50);
+    // 50 x 50 leaves don't fit, so each def is checked one level down: its type and required.
+    for (const sub of Object.values(props))
+      expect(sub).toEqual({ type: 'object', required: ['f0'] });
+    const compiled = compileCheck(check);
+    if (!compiled.ok) throw new Error(compiled.reason);
+    expect(compiled.validate({ value: { d3: { f0: 'x', f1: 'y' } } })).toBe(true);
+    expect(compiled.validate({ value: { d3: { f1: 'y' } } })).toBe(false);
   });
 
   it('REQ-493: a length cap never splits an emoji into a lone surrogate', () => {

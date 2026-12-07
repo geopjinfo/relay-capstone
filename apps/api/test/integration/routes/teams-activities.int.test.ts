@@ -1,8 +1,8 @@
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ErrorBody } from '@relay/contract';
+import { ErrorBody, teamsBotUrl, WebhookWithSecret } from '@relay/contract';
 import { BOT_FRAMEWORK_METADATA_URL } from '../../../src/lib/bot-framework-token.js';
-import { startApi, type ApiHarness } from '../../support/api-harness.js';
+import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 // REQ-462 part one, D-1355: the Teams bot's messaging endpoint takes only Bot Framework tokens
 // for this bot, from this tenant, and records where the bot is installed.
@@ -211,5 +211,48 @@ describe('/integrations/teams/messages (production, RELAY_TEAMS_APPROVALS on)', 
   it('REQ-462: a body that is not an activity is 400 once the token checks out', async () => {
     const res = await post({ hello: 'world' }, `Bearer ${await token()}`);
     expect(res.statusCode).toBe(400);
+  });
+
+  it('REQ-462: a teams_bot endpoint is taken only for a conversation the bot is installed in', async () => {
+    const JSON_AUTH = { ...AUTH, 'content-type': 'application/json' };
+    const CHANNEL = '19:general@thread.tacv2';
+    const create = (url: string) =>
+      h.app.inject({
+        method: 'POST',
+        url: '/webhooks',
+        headers: JSON_AUTH,
+        payload: JSON.stringify({ kind: 'teams_bot', url, event_types: ['run.waiting_approval'] }),
+      });
+    // Not installed yet, then not a Connector URL at all, then the wrong region for it.
+    expect((await create(teamsBotUrl(SERVICE, CHANNEL))).statusCode).toBe(400);
+    expect((await post(install(), `Bearer ${await token()}`)).statusCode).toBe(200);
+    for (const url of [
+      'https://evil.example.com/emea/v3/conversations/x/activities',
+      teamsBotUrl('https://smba.trafficmanager.net/amer/', CHANNEL),
+      teamsBotUrl(SERVICE, '19:other@thread.tacv2'),
+    ]) {
+      expect((await create(url)).statusCode, url).toBe(400);
+    }
+    const res = await create(teamsBotUrl(SERVICE, CHANNEL));
+    expect(res.statusCode, res.body).toBe(201);
+    const made = WebhookWithSecret.parse(JSON.parse(res.body));
+    // The listing names the chat by origin only, like the chat webhooks.
+    expect(made).toMatchObject({ kind: 'teams_bot', url: 'https://smba.trafficmanager.net/…' });
+    // A change of URL must still name an installed conversation.
+    const patched = await h.app.inject({
+      method: 'PATCH',
+      url: `/webhooks/${made.id}`,
+      headers: JSON_AUTH,
+      payload: JSON.stringify({ url: teamsBotUrl(SERVICE, '19:other@thread.tacv2') }),
+    });
+    expect(patched.statusCode).toBe(400);
+    expect(errorOf(patched.body).message).toMatch(/not installed/);
+    // Once the bot is removed, no new endpoint can point there.
+    await post(
+      install({ membersAdded: undefined, membersRemoved: [{ id: BOT }] }),
+      `Bearer ${await token()}`,
+    );
+    expect((await create(teamsBotUrl(SERVICE, CHANNEL))).statusCode).toBe(400);
+    await h.app.inject({ method: 'DELETE', url: `/webhooks/${made.id}`, headers: AUTH });
   });
 });

@@ -11,6 +11,7 @@ export const HTTP_REQUEST_EXTRA_PARAMS: readonly ParamSpec[] = [
   { name: 'response', type: 'object', required: false, templatable: false, enum: null },
   { name: 'timeout_ms', type: 'number', required: false, templatable: false, enum: null },
   { name: 'max_response_bytes', type: 'number', required: false, templatable: false, enum: null },
+  { name: 'success_statuses', type: 'string', required: false, templatable: false, enum: null },
 ];
 
 export const HTTP_QUERY_MAX = 50;
@@ -18,6 +19,8 @@ export const HTTP_RESPONSE_FIELDS_MAX = 50;
 export const HTTP_TIMEOUT_MIN_MS = 100;
 export const HTTP_TIMEOUT_MAX_MS = 120_000;
 export const HTTP_RESPONSE_BYTES_MAX = 10 * 1024 * 1024;
+
+export const HTTP_SUCCESS_STATUSES_MAX = 50;
 
 const FIELD = /^[a-z][a-z0-9_]{0,63}$/;
 const POINTER_MAX = 512;
@@ -118,7 +121,35 @@ export function httpRequestParamProblems(
       path: 'max_response_bytes',
       message: `max_response_bytes is a whole number from 1 to ${String(HTTP_RESPONSE_BYTES_MAX)}`,
     });
+  const statuses = params['success_statuses'];
+  if (typeof statuses === 'string' && parseSuccessStatuses(statuses) === undefined)
+    problems.push({
+      path: 'success_statuses',
+      message: `success_statuses lists 1 to ${String(HTTP_SUCCESS_STATUSES_MAX)} statuses from 200 to 599 or classes such as 2xx, comma-separated, for example "2xx,404,409"`,
+    });
   return problems;
+}
+
+/**
+ * The statuses a `success_statuses` list names (REQ-572), expanded and sorted, or undefined when
+ * the list is malformed. A class token such as `4xx` covers its hundred; 1xx is never final.
+ */
+export function parseSuccessStatuses(text: string): readonly number[] | undefined {
+  const tokens = text.split(',').map((t) => t.trim());
+  if (tokens.length === 0 || tokens.length > HTTP_SUCCESS_STATUSES_MAX) return undefined;
+  const statuses = new Set<number>();
+  for (const token of tokens) {
+    const cls = /^([2-5])xx$/.exec(token);
+    if (cls !== null) {
+      const base = Number(cls[1]) * 100;
+      for (let s = base; s < base + 100; s += 1) statuses.add(s);
+    } else if (/^[2-5][0-9]{2}$/.test(token)) {
+      statuses.add(Number(token));
+    } else {
+      return undefined;
+    }
+  }
+  return [...statuses].sort((a, b) => a - b);
 }
 
 /**

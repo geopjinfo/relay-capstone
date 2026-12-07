@@ -12,3 +12,4 @@ export type { Json, JsonObject } from './document.js';
 export { OPENAPI_IMPORT_LIMITS } from './limits.js';
 export type { ImportRefusalCode, SkipReason } from './problems.js';
 export { checkSchema, compileCheck } from './check.js';
+export { AUTH_LIMITS, type AuthConnectionType, type AuthScheme } from './auth.js';

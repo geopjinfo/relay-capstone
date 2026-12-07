@@ -212,7 +212,13 @@ export {
   ApprovalParams,
   APPROVAL_STATUSES,
   ApprovalStatus,
+  DECISION_LOG_EXPORT_MAX,
+  DECISION_LOG_PAGE_DEFAULT,
+  DECISION_LOG_PAGE_MAX,
   DecisionFormRequest,
+  DecisionLogExportQuery,
+  DecisionLogPage,
+  DecisionLogQuery,
   DecisionRequest,
   DecisionResponse,
   MAX_DECISION_COMMENT,
@@ -235,6 +241,23 @@ export {
   SlackLinkRequest,
 } from './slack.js';
 export {
+  EntraId,
+  TeamsLink,
+  TeamsLinkCode,
+  TeamsLinkConfirm,
+  TeamsLinkList,
+  TeamsLinkParams,
+  TeamsLinkPreview,
+  TeamsLinkRequest,
+  parseTeamsBotUrl,
+  TEAMS_APPROVE,
+  TEAMS_REASON_INPUT,
+  TEAMS_REJECT,
+  TEAMS_SERVICE_HOSTS,
+  teamsBotUrl,
+  teamsServiceUrl,
+} from './teams.js';
+export {
   ApprovalAnswer,
   ApprovalPolicy,
   ApprovalPolicyList,
@@ -247,6 +270,17 @@ export {
   MAX_REQUIRED_APPROVALS,
   PutApprovalPolicyRequest,
 } from './approval-policies.js';
+export {
+  PutRetryPolicyRequest,
+  RETRY_POLICY_MAX_ATTEMPTS,
+  RETRY_POLICY_MAX_BASE_MS,
+  RETRY_POLICY_MAX_CAP_MS,
+  RETRY_POLICY_MIN_BASE_MS,
+  RetryableCode,
+  RetryPolicy,
+  RetryPolicyList,
+  RetryPolicyParams,
+} from './retry-policies.js';
 export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
@@ -391,6 +425,7 @@ export {
 export { SettingHistory, SettingHistoryEntry, WorkspaceSettingsList } from './settings-history.js';
 export { RuntimeSettingParams, SettingRollback, SettingsRollback } from './settings-rollback.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
+export { TemplateManifest } from './template-manifest.js';
 export {
   InputGuard,
   ProductionRunResponse,
@@ -449,7 +484,10 @@ export {
   IntegrationList,
   IntegrationName,
   IntegrationOperation,
+  IntegrationAuthScheme,
+  INTEGRATION_AUTH_CONNECTION_TYPES,
   IntegrationOperationParams,
+  IntegrationOperationQuery,
   IntegrationOperationSummary,
   IntegrationParams,
   IntegrationSummary,

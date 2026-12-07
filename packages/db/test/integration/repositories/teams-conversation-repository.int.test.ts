@@ -118,6 +118,17 @@ describe('teams conversation repository', () => {
     expect((await asApi((c) => c.list())).every((r) => r.removedAt === null)).toBe(true);
   });
 
+  it('REQ-462: a conversation is found while the bot is installed in it, not after removal', async () => {
+    expect(await asApi((c) => c.findInstalled('19:general@thread.tacv2'))).toBeNull();
+    await asApi((c) => c.installed(install()));
+    expect(await asApi((c) => c.findInstalled('19:general@thread.tacv2'))).toMatchObject({
+      ...install(),
+      removedAt: null,
+    });
+    await asApi((c) => c.removed(TENANT, '19:general@thread.tacv2'));
+    expect(await asApi((c) => c.findInstalled('19:general@thread.tacv2'))).toBeNull();
+  });
+
   it('REQ-462: each workspace sees only its own conversations', async () => {
     await db.pool.query(
       `INSERT INTO workspaces (id, org_id, name) SELECT 'ws_teams_other', org_id, 'Other'
