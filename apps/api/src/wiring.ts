@@ -1126,6 +1126,12 @@ export function wireApi(w: Wiring): WiredApi {
       'the production profile serves GET /catalog, so the api needs its catalog files',
     );
   }
+  const templateStore =
+    production && flagOn(flags.flags, 'RELAY_TEMPLATES') ? w.templates : undefined;
+  // A missing store with the flag on is a wiring bug, not a reason to serve no routes.
+  if (production && flagOn(flags.flags, 'RELAY_TEMPLATES') && templateStore === undefined) {
+    throw new Error('RELAY_TEMPLATES is on but no templates were loaded');
+  }
   const sandbox = createSandboxService({
     catalog: w.catalog,
     code: w.extension?.nodeTypes.includes('code') === true,
@@ -1382,11 +1388,11 @@ export function wireApi(w: Wiring): WiredApi {
       // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
       ...authoringRoutes,
       sandboxRoutes(createSandboxController(sandbox)),
-      ...(production && flagOn(flags.flags, 'RELAY_TEMPLATES') && w.templates !== undefined
+      ...(templateStore !== undefined
         ? [
             templateRoutes(
               createTemplateController(
-                createTemplateService({ store: w.templates, sandbox, workflows }),
+                createTemplateService({ store: templateStore, sandbox, workflows }),
               ),
             ),
           ]

@@ -15,7 +15,9 @@ export interface TemplateStore {
 }
 
 export function templateStoreOf(templates: readonly StoredTemplate[]): TemplateStore {
-  const sorted = [...templates].sort((a, b) => a.manifest.id.localeCompare(b.manifest.id));
+  const sorted = [...templates].sort((a, b) =>
+    a.manifest.id < b.manifest.id ? -1 : a.manifest.id > b.manifest.id ? 1 : 0,
+  );
   const byId = new Map(sorted.map((t) => [t.manifest.id, t]));
   return { list: () => sorted, get: (id) => byId.get(id) };
 }
@@ -30,7 +32,12 @@ export function loadTemplates(dir: URL): TemplateStore {
     .map((e) => e.name);
   return templateStoreOf(
     ids.map((id) => {
-      const raw: unknown = JSON.parse(readFileSync(new URL(`${id}/manifest.json`, dir), 'utf8'));
+      let raw: unknown;
+      try {
+        raw = JSON.parse(readFileSync(new URL(`${id}/manifest.json`, dir), 'utf8'));
+      } catch (err) {
+        throw new Error(`template ${id}: manifest.json can't be read`, { cause: err });
+      }
       const parsed = TemplateManifest.safeParse(raw);
       if (!parsed.success) {
         throw new Error(`template ${id}: manifest.json is invalid: ${parsed.error.message}`);

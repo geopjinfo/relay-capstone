@@ -363,7 +363,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   },
   {
     name: 'RELAY_TEMPLATES',
-    description: 'Workflow templates (REQ-340)',
+    description: 'Workflow templates and the /templates routes (REQ-340, REQ-341)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],

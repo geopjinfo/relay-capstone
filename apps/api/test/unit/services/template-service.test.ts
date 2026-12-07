@@ -81,4 +81,51 @@ describe('template drafts (REQ-341)', () => {
     writeFileSync(join(root, 'wf_other', 'thumbnail.svg'), '<svg/>');
     expect(() => loadTemplates(pathToFileURL(`${root}/`))).toThrow(/doesn't match its directory/);
   });
+
+  it('REQ-341: a manifest that is not valid stops loading and names its directory', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tpl-'));
+    mkdirSync(join(root, 'wf_broken'));
+    writeFileSync(join(root, 'wf_broken', 'manifest.json'), '{"id":"wf_broken"}');
+    writeFileSync(join(root, 'wf_broken', 'thumbnail.svg'), '<svg/>');
+    expect(() => loadTemplates(pathToFileURL(`${root}/`))).toThrow(
+      /wf_broken: manifest.json is invalid/,
+    );
+    writeFileSync(join(root, 'wf_broken', 'manifest.json'), '{not json');
+    expect(() => loadTemplates(pathToFileURL(`${root}/`))).toThrow(
+      /wf_broken: manifest.json can't be read/,
+    );
+  });
+
+  it('REQ-341: the webhook secret is set only through webhook_secret, never through values', () => {
+    const refused = buildDraft(
+      template('wf_support_triage'),
+      { values: { '/trigger/secret': 'a' } },
+      pinned,
+    );
+    expect(!refused.ok && refused.error.details?.[0]?.path).toBe('body.values./trigger/secret');
+  });
+
+  it('REQ-341: a placeholder the caller leaves unset is refused, never stored', () => {
+    const t = template('wf_runaway');
+    const definition = structuredClone(t.manifest.definition);
+    const first = definition.nodes[0];
+    if (first === undefined) throw new Error('wf_runaway has no steps');
+    const withPlaceholder = {
+      ...t,
+      manifest: {
+        ...t.manifest,
+        definition: {
+          ...definition,
+          nodes: [
+            { ...first, params: { ...first.params, token: REDACTED } },
+            ...definition.nodes.slice(1),
+          ],
+        },
+      },
+    };
+    const built = buildDraft(withPlaceholder, {}, pinned);
+    expect(!built.ok && built.error.details?.map((d) => d.path)).toEqual([
+      'body.values./nodes/0/params/token',
+    ]);
+  });
 });

@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ErrorBody,
@@ -8,6 +9,8 @@ import {
   TemplateList,
   Workflow,
 } from '@relay/contract';
+import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
@@ -34,6 +37,14 @@ const call = (h: ApiHarness, method: 'GET' | 'POST', url: string, payload?: unkn
     ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }),
   });
 
+async function rowCounts(h: ApiHarness): Promise<unknown> {
+  const { rows } = await sql`
+    SELECT (SELECT count(*) FROM workflows) AS workflows, (SELECT count(*) FROM runs) AS runs,
+      (SELECT count(*) FROM jobs) AS jobs, (SELECT count(*) FROM audit_events) AS audit_events
+  `.execute(h.db);
+  return rows;
+}
+
 const errorCode = (body: string): string => ErrorBody.parse(JSON.parse(body)).error.code;
 
 async function ids(query: string): Promise<string[]> {
@@ -54,7 +65,8 @@ describe('template APIs (REQ-341)', () => {
     expect(await ids('?trigger=webhook')).toEqual(['wf_expense_approval', 'wf_support_triage']);
     expect(await ids('?uses=delay&trigger=manual')).toEqual(['wf_runaway', 'wf_slow_fulfillment']);
     expect(await ids('?q=nothing-like-this')).toEqual([]);
-    const bad = await call(prod, 'GET', '/templates?trigger=email');
+    expect(await ids('?trigger=on_failure')).toEqual([]);
+    const bad = await call(prod, 'GET', '/templates?trigger=Not%20a%20type');
     expect(bad.statusCode).toBe(400);
     const list = TemplateList.parse((await call(prod, 'GET', '/templates')).json());
     expect(list.templates.find((t) => t.id === 'wf_support_triage')).toMatchObject({
@@ -84,7 +96,8 @@ describe('template APIs (REQ-341)', () => {
     expect(errorCode(missing.body)).toBe('not_found');
   });
 
-  it('REQ-341: simulates a named sample and ends as the manifest says', async () => {
+  it('REQ-341: simulates a named sample and ends as the manifest says, storing nothing', async () => {
+    const before = await rowCounts(prod);
     for (const [sample, status] of [
       ['Refund approved', 'succeeded'],
       ['Refund declined', 'cancelled'],
@@ -102,6 +115,7 @@ describe('template APIs (REQ-341)', () => {
       sample: 'No such sample',
     });
     expect(unknown.statusCode).toBe(404);
+    expect(await rowCounts(prod)).toEqual(before);
   });
 
   it('REQ-341: instantiate makes a draft through the create path, never published, with a one-time secret', async () => {
@@ -110,6 +124,7 @@ describe('template APIs (REQ-341)', () => {
       values: { '/nodes/5/params/to': '#eu-support' },
     });
     expect(res.statusCode, res.body).toBe(201);
+    expect(res.headers['cache-control']).toBe('no-store');
     const made = TemplateInstantiateResponse.parse(res.json());
     expect(made.workflow).toMatchObject({
       id: 'wf_support_triage',
@@ -130,6 +145,20 @@ describe('template APIs (REQ-341)', () => {
     );
     expect(audit.statusCode, audit.body).toBe(200);
     expect(audit.json()).toMatchObject({ events: [{ target_type: 'workflow' }] });
+
+    // The secret shown once is the one stored: once published, the hook takes it and nothing else.
+    const secret = made.webhook_secret ?? '';
+    const published = await call(prod, 'POST', '/workflows/wf_support_triage/publish', {});
+    expect(published.statusCode, published.body).toBe(200);
+    const hook = (value: string) =>
+      prod.app.inject({
+        method: 'POST',
+        url: '/hooks/wf_support_triage',
+        headers: { 'content-type': 'application/json', 'x-relay-secret': value },
+        payload: JSON.stringify({ ticket_id: 'T-1', subject: 'Refund', body: 'Please refund' }),
+      });
+    expect((await hook(secret)).statusCode).toBe(202);
+    expect((await hook(`${secret}x`)).statusCode).toBe(403);
   });
 
   it('REQ-341: a taken id gets _2, then _3, and a caller-chosen secret is not echoed', async () => {
@@ -162,6 +191,35 @@ describe('template APIs (REQ-341)', () => {
       expect(errorCode(res.body)).toBe('invalid_request');
     }
     expect((await call(prod, 'POST', '/templates/wf_nope/instantiate', {})).statusCode).toBe(404);
+  });
+
+  it('REQ-341: an API key reads and simulates with workflows:read but needs workflows:write to instantiate', async () => {
+    const minted = mintApiKey('test');
+    await createApiKeyRepository(prod.db, DEFAULT_SCOPE).create({
+      id: 'key_tpl00001',
+      name: 'template-reader',
+      prefix: minted.prefix,
+      secretSha256: minted.secretSha256,
+      scopes: ['workflows:read'],
+      createdByUserId: null,
+      expiresAt: null,
+    });
+    const headers = { authorization: `Bearer ${minted.key}`, 'content-type': 'application/json' };
+    const as = (method: 'GET' | 'POST', url: string, payload?: unknown) =>
+      prod.app.inject({
+        method,
+        url,
+        headers: payload === undefined ? { authorization: headers.authorization } : headers,
+        ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }),
+      });
+    expect((await as('GET', '/templates')).statusCode).toBe(200);
+    expect((await as('GET', '/templates/wf_runaway')).statusCode).toBe(200);
+    const sim = await as('POST', '/templates/wf_runaway/simulate', {
+      sample: 'Polling hits the step cap',
+    });
+    expect(sim.statusCode, sim.body).toBe(200);
+    const made = await as('POST', '/templates/wf_runaway/instantiate', { id: 'wf_by_reader' });
+    expect(made.statusCode).toBe(403);
   });
 
   it('REQ-341: the routes are served only in production with RELAY_TEMPLATES on', async () => {

@@ -61728,7 +61728,7 @@
             "description": "Only templates whose name or description contains this text, case ignored"
           },
           {
-            "schema": { "type": "string", "enum": ["manual", "webhook", "schedule"] },
+            "schema": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
             "in": "query",
             "name": "trigger",
             "required": false,

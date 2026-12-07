@@ -17,7 +17,8 @@ export const TemplateListQuery = z.strictObject({
     .optional()
     .describe('Only templates whose name or description contains this text, case ignored'),
   trigger: z
-    .enum(['manual', 'webhook', 'schedule'])
+    .string()
+    .regex(/^[a-z][a-z0-9_]{0,63}$/)
     .optional()
     .describe('Only templates started by this trigger type'),
   uses: z

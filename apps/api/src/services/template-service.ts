@@ -64,14 +64,25 @@ function setAt(target: unknown, pointer: string, value: unknown): void {
   if (last !== undefined) Reflect.set(Object(at), last, value);
 }
 
-/** Every pointer under `value` whose string is the redaction marker. */
-function placeholders(value: unknown, path = ''): string[] {
-  if (value === REDACTED) return [path];
-  if (typeof value !== 'object' || value === null) return [];
-  return Object.entries(value).flatMap(([key, child]) =>
-    placeholders(child, `${path}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`),
-  );
+const escapeToken = (key: string): string => key.replaceAll('~', '~0').replaceAll('/', '~1');
+
+/** Every pointer under `value` whose string is the redaction marker. A loop, so deep caller values can't overflow the stack. */
+function placeholders(value: unknown): string[] {
+  const found: string[] = [];
+  const stack: [unknown, string][] = [[value, '']];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    const [at, path] = next;
+    if (at === REDACTED) found.push(path);
+    else if (typeof at === 'object' && at !== null) {
+      for (const [key, child] of Object.entries(at))
+        stack.push([child, `${path}/${escapeToken(key)}`]);
+    }
+  }
+  return found.sort();
 }
+
+/** The webhook secret has its own field with a length rule, so a value can't bypass it. */
+const SECRET_POINTER = '/trigger/secret';
 
 type Built = { definition: WorkflowDefinition; webhookSecret: string | null };
 
@@ -84,6 +95,15 @@ export function buildDraft(
   const draft: unknown = structuredClone(t.manifest.definition);
   const editable = new Set(t.manifest.fields.map((f) => f.pointer));
   for (const [pointer, value] of Object.entries(req.values ?? {})) {
+    if (pointer === SECRET_POINTER) {
+      return fail('invalid_request', `Set the webhook secret with webhook_secret, not values`, [
+        {
+          code: 'invalid_request',
+          path: `body.values.${pointer}`,
+          message: 'use webhook_secret',
+        },
+      ]);
+    }
     if (!editable.has(pointer)) {
       return fail('invalid_request', `Template ${t.manifest.id} has no field at ${pointer}`, [
         {
@@ -130,7 +150,7 @@ export function buildDraft(
       `The values don't fit template ${t.manifest.id}`,
       parsed.error.issues.map((i) => ({
         code: 'invalid_request',
-        path: `body.values./${i.path.join('/')}`,
+        path: `body.values./${i.path.map((k) => escapeToken(String(k))).join('/')}`,
         message: i.message,
       })),
     );

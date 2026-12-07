@@ -62126,7 +62126,7 @@ export interface paths {
           /** @description Only templates whose name or description contains this text, case ignored */
           q?: string;
           /** @description Only templates started by this trigger type */
-          trigger?: 'manual' | 'webhook' | 'schedule';
+          trigger?: string;
           /** @description Only templates with at least one step of this node type */
           uses?: string;
         };
