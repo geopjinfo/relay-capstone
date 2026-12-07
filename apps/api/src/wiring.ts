@@ -262,15 +262,18 @@ import { createFailureRouter, type FailureRouteOutcome } from './services/failur
 import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
+import { providerKeyRoutes } from './routes/provider-key-routes.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
 import { decisionLogRoutes } from './routes/decision-log-routes.js';
 import { createDecisionLogController } from './controllers/decision-log-controller.js';
 import { createDecisionLogService } from './services/decision-log-service.js';
 import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
+import { createProviderKeyController } from './controllers/provider-key-controller.js';
 import { createAiRequestController } from './controllers/ai-request-controller.js';
 import { createAiRequestService } from './services/ai-request-service.js';
 import { createAiCaptureService } from './services/ai-capture-service.js';
+import { createProviderKeyService } from './services/provider-key-service.js';
 import type { GatewayAdmin } from './lib/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
@@ -912,7 +915,22 @@ export function wireApi(w: Wiring): WiredApi {
     flagOn(flags.flags, 'RELAY_AI_GATEWAY') && w.aiGateway !== undefined
       ? [
           ...(flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS')
-            ? [providerConnectionRoutes(w.aiGateway)]
+            ? [
+                providerConnectionRoutes(w.aiGateway),
+                providerKeyRoutes(
+                  createProviderKeyController(
+                    createProviderKeyService({
+                      gateway: w.aiGateway,
+                      uow: createUnitOfWork(
+                        w.db,
+                        (ex) => ({ audit: createAuditRepository(ex, DEFAULT_SCOPE) }),
+                        hooks,
+                      ),
+                      logger: w.logger,
+                    }),
+                  ),
+                ),
+              ]
             : []),
           aiRequestRoutes(
             createAiRequestController(
