@@ -38,6 +38,9 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * version (REQ-466), and `oauth2_consent` by one that pinned an `oauth2_authorization_code` one
  * (part two): an older worker fails the step as `connection_unusable`. The insert derives them
  * from the pinned versions' types, since the pin map alone doesn't carry them.
+ * `retry_policies` is never required by a run; like `enforced_limits` it guards the api's start
+ * with RELAY_RETRY_POLICIES on, so every live worker reads a run's pinned node retry policy and no
+ * run retries by whichever worker happened to claim it (REQ-584).
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -56,6 +59,7 @@ export const ENGINE_FEATURES = [
   'send_email_rich',
   'oauth2_connections',
   'oauth2_consent',
+  'retry_policies',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */

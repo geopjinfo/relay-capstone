@@ -718,6 +718,20 @@ export interface ApprovalPoliciesTable {
   expires_after_seconds: ColumnType<number | null, number | null | undefined, never>;
 }
 
+/** One version of a node's retry policy (REQ-584); append-only like approval policies. */
+export interface RetryPoliciesTable {
+  workspace_id: string;
+  workflow_id: string;
+  node_id: string;
+  version: number;
+  max_attempts: number;
+  base_ms: number;
+  cap_ms: number;
+  retry_on: string[];
+  created_by: string;
+  created_at: Generated<Date>;
+}
+
 /** One decider's form answers on a gate whose policy has a form (REQ-287 part two). */
 export interface ApprovalAnswersTable {
   approval_id: string;
@@ -817,6 +831,7 @@ export interface Database {
   approval_policies: ApprovalPoliciesTable;
   approval_votes: ApprovalVotesTable;
   approval_answers: ApprovalAnswersTable;
+  retry_policies: RetryPoliciesTable;
   org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;

@@ -251,7 +251,12 @@ export {
   classifyHttpStatus,
   decideRetry,
   equalJitterMs,
+  NODE_RETRY_BOUNDS,
+  nodeRetryPolicy,
+  nodeRetryPolicyProblems,
+  RETRYABLE_STEP_CODES,
   retryPolicy,
+  type NodeRetryPolicyInput,
   type RetryDecision,
   type RetryPolicy,
 } from './retry/retry-policy.js';

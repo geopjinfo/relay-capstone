@@ -67,6 +67,12 @@ export {
   type NewApprovalPolicy,
 } from './repositories/approval-policy-repository.js';
 export {
+  createRetryPolicyRepository,
+  type NewRetryPolicy,
+  type RetryPolicyRepository,
+  type RetryPolicyVersion,
+} from './repositories/retry-policy-repository.js';
+export {
   createApprovalRepository,
   type Approval,
   type ApprovalRepository,

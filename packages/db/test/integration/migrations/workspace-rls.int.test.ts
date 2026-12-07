@@ -80,6 +80,8 @@ const TENANT_TABLES = [
   'ai_budgets',
   // AI budget holds (REQ-417 part two): only workers hold and drop them.
   'ai_budget_holds',
+  // Node retry policies (REQ-584): the api writes them, workers read them.
+  'retry_policies',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -383,6 +385,14 @@ beforeAll(async () => {
   await db.pool.query(
     `INSERT INTO ai_budgets (workspace_id, scope, limit_micros)
      VALUES ('ws_default', 'workspace', 1000000), ('ws_other', 'workspace', 2000000)`,
+  );
+  // A retry policy in each workspace (REQ-584).
+  await db.pool.query(
+    `INSERT INTO retry_policies
+       (workspace_id, workflow_id, node_id, version, max_attempts, base_ms, cap_ms, retry_on, created_by)
+     VALUES ('ws_default', $1, 'call', 1, 2, 100, 100, '{}', 'usr_x'),
+            ('ws_other', $2, 'call', 1, 2, 100, 100, '{}', 'usr_x')`,
+    [homeWf, otherWf],
   );
   // A live hold in each workspace (REQ-417 part two).
   await db.pool.query(

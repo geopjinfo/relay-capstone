@@ -609,6 +609,15 @@ describe('worker connections config (REQ-460)', () => {
 });
 
 describe('worker AI budgets config (REQ-417)', () => {
+  it('REQ-584: the worker reads retry policies only with the flag on, and never under graded', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(loadWorkerConfig(PROD).retryPolicies).toBe(false);
+    expect(loadWorkerConfig({ ...PROD, RELAY_RETRY_POLICIES: 'true' }).retryPolicies).toBe(true);
+    expect(errorFor({ ...BASE, RELAY_RETRY_POLICIES: 'true' }).variables).toContain(
+      'RELAY_RETRY_POLICIES',
+    );
+  });
+
   it('REQ-417: the worker holds against budgets only with the cost ledger on, and never under graded', () => {
     const PROD = { ...BASE, RELAY_PROFILE: 'production' };
     expect(errorFor({ ...PROD, RELAY_AI_BUDGETS: 'true' }).message).toContain(

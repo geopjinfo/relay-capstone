@@ -3490,3 +3490,15 @@ A grant with no refresh token is never made due by a 401 (a due grant without on
 - **Decision:** the `pnpm lint` step in `ci.yml` sets `NODE_OPTIONS=--max-old-space-size=6144`. Only that step: the rest of the job keeps Node's default.
 - **Why:** ESLint with type-aware rules loads one TypeScript program for every package it lints, and the repo has grown past what Node's default old-space limit holds. On GitHub's runner the step died with "JavaScript heap out of memory" about three minutes in, before reporting a single finding, so `check` was red on every PR whatever the code. 6 GiB leaves headroom on the hosted runner.
 - **Trade-off:** a bigger heap hides growth until it hits the new limit. If lint needs more again, split the run per package or narrow the type-aware rules rather than raising the limit further.
+
+## D-1476 Node retry policies live outside the definition, pinned per run
+- **Date:** 2026-12-07
+- **Decision:** REQ-584 keeps a node's retry policy in an append-only `retry_policies` table versioned per workflow and node, and a run follows the newest version created no later than the run, as approval policies do (D-1280). A version sets `max_attempts` (1 to 10), `base_ms` (100 to 60,000), `cap_ms` (up to 900,000) and `retry_on`, drawn only from the five codes whose class the failure decides. ADR-0010 records the alternatives.
+- **Why:** the definition is the pack's fixed contract and the graded OpenAPI document describes it, so a `retry` field on a node would change both and need a republish for every tune. The approval-policy pattern already pins per-node behaviour without writing anything at trigger time, and its tests and review carry over.
+- **Trade-off:** a policy can only narrow retries: a permanent failure stays permanent, so nobody can make a refused side effect send again. The backoff shape stays capped exponential with equal jitter. The time pin shares approval policies' millisecond window while a write is uncommitted (ADR-0010 consequences).
+
+## D-1477 The retry decision moves into the result checkpoint
+- **Date:** 2026-12-07
+- **Decision:** with `RELAY_RETRY_POLICIES` on, the worker reads the run's pinned version for the failing node inside the result checkpoint, right after the fenced `jobs` UPDATE, and decides retry or give-up there. The jitter unit is still drawn before the transaction. A worker reads policies only with the flag on and then declares the `retry_policies` engine feature; the api's start guard refuses the flag while a live worker lacks it, as for `enforced_limits` (REQ-234).
+- **Why:** reading under the fence keeps the decision in the transaction that writes the `retry_wait` row or ends the run, so a 40P01 replay re-reads and re-decides with the same jitter. A run never needs the feature to be claimed, because a run with no version to follow retries by the worker-wide rule anyway; the guard only keeps one run from retrying by different rules depending on which worker claimed it.
+- **Trade-off:** one indexed primary-key-prefix read per failed attempt, only with the flag on; successful attempts read nothing.

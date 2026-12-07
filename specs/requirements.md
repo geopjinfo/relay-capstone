@@ -2910,3 +2910,15 @@ Decision D-1197; SQL sign-off D-1198.
 - An input the guard passes runs straight through with no approval.
 - The approval gate in front of a `requires_approval` node counts only an `approval` node's row (D-021), so an approved guard never opens a sensitive step.
 - A run whose snapshot declares `require_approval` also needs the `ai_input_guard_approval` engine feature, which every worker of this version declares, so a part-one worker never runs it.
+
+### REQ-584 Retry policy outside the definition (v2 Should, G14, size M, GR)
+
+Depends on REQ-287's versioned policies and REQ-580. Decisions D-1476 (ADR-0010), D-1477; SQL sign-off D-1478.
+
+- The v2 flag `RELAY_RETRY_POLICIES` (off by default, refused under `graded`, hidden from graded `/ops/flags`) adds `GET /workflows/{workflowId}/retry-policies` (`workflows:read`) and `PUT /workflows/{workflowId}/retry-policies/{nodeId}` (`workflows:publish`). With the flag off those routes don't exist, a stored policy is ignored, and every step retries by the worker-wide rule.
+- A policy names a step that calls out (not `approval`, `condition`, `delay`, `code`, `match_input` or `wait_event`; anything else is 404) and holds `max_attempts` (1 to 10, the first attempt included), `base_ms` (100 to 60,000), `cap_ms` (from `base_ms` to 900,000) and `retry_on`, unique codes from `upstream_timeout`, `upstream_network`, `upstream_http`, `secret_unavailable` and `connection_token_failed`. Anything outside those bounds is 400 and stores nothing; migration `0072_retry_policies.sql` holds the same checks.
+- Each write is a new version; nothing changes or deletes one. A write names the version it read (0 for none) and gets 409 `revision_conflict` if another landed first; an unknown workflow is 404; each write is audited as `retry_policy_changed`.
+- A run follows the newest version created no later than the run, compared in the database, so a policy changed while a run is going doesn't reach that run. With no such version the step keeps the worker-wide rule.
+- A failed attempt of a step under a version retries only when its code is in `retry_on` and attempts are left, after the version's capped exponential backoff with equal jitter, under the same `step_seq` and key. A code left out ends the run failed on that attempt. A permanent failure is never retried, whatever is listed.
+- The worker reads the version inside the fenced result checkpoint of the failed attempt and decides there. A worker reads policies only with the flag on, and then declares the `retry_policies` engine feature; the api refuses to start with the flag on while a live worker lacks it.
+- Under `graded`, routes, responses, retries and the graded OpenAPI document are unchanged.

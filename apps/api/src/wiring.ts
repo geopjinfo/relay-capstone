@@ -178,6 +178,9 @@ import { createApprovalService, type ApprovalService } from './services/approval
 import { createApprovalPolicyService } from './services/approval-policy-service.js';
 import { createApprovalPolicyController } from './controllers/approval-policy-controller.js';
 import { approvalPolicyRoutes } from './routes/approval-policy-routes.js';
+import { createRetryPolicyService } from './services/retry-policy-service.js';
+import { createRetryPolicyController } from './controllers/retry-policy-controller.js';
+import { retryPolicyRoutes } from './routes/retry-policy-routes.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import {
@@ -1166,6 +1169,8 @@ export function wireApi(w: Wiring): WiredApi {
           hooks,
         )
       : undefined;
+  // Node retry policies (REQ-584): the routes exist only with the flag; workers read the pins.
+  const retryUow = production && flagOn(flags.flags, 'RELAY_RETRY_POLICIES') ? uow : undefined;
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -1411,6 +1416,13 @@ export function wireApi(w: Wiring): WiredApi {
         : [
             approvalPolicyRoutes(
               createApprovalPolicyController(createApprovalPolicyService({ uow: approvalUow })),
+            ),
+          ]),
+      ...(retryUow === undefined
+        ? []
+        : [
+            retryPolicyRoutes(
+              createRetryPolicyController(createRetryPolicyService({ uow: retryUow })),
             ),
           ]),
       approvalRoutes(

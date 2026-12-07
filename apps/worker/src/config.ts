@@ -409,6 +409,8 @@ export interface WorkerConfig {
   readonly costLedger: boolean;
   /** RELAY_AI_BUDGETS: each AI step holds the most it can cost against the budgets (REQ-417). */
   readonly aiBudgets: boolean;
+  /** RELAY_RETRY_POLICIES: a failed attempt retries by its run's pinned node policy (REQ-584). */
+  readonly retryPolicies: boolean;
   /** RELAY_NOTIFY_WAKE on: the LISTEN session's connection (REQ-236); null polls only. */
   readonly notifyWake: {
     readonly connectionString: string;
@@ -520,6 +522,7 @@ export function loadWorkerConfig(
     enforceLimits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS'),
     costLedger: flagOn(profile.flags, 'RELAY_COST_LEDGER'),
     aiBudgets: flagOn(profile.flags, 'RELAY_AI_BUDGETS'),
+    retryPolicies: flagOn(profile.flags, 'RELAY_RETRY_POLICIES'),
     notifyWake: flagOn(profile.flags, 'RELAY_NOTIFY_WAKE')
       ? {
           connectionString: e.DATABASE_LISTEN_URL ?? e.DATABASE_URL,
