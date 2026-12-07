@@ -2387,7 +2387,7 @@ Depends on REQ-341, REQ-335 and REQ-327. Decision D-1424.
 - A card whose trigger or step types are missing from this deployment's `GET /catalog` is disabled: its Preview button is `aria-disabled` and looks disabled, and the card states which types are missing. If the catalog can't be read, no card is disabled and the page says it couldn't check.
 - Preview opens a drawer with the template's plain-English narration (REQ-327), the fields a user can set, and Try it. Try it runs a named sample with `POST /templates/{id}/simulate` and plays the result back one event at a time. Play moves on every 700 ms and stops at the end; Previous, Next and Show the end move by hand; the drawer shows "Showing n of m" and describes each event with the builder's words (REQ-335), and a polite live line reads the current event. Closing the drawer cancels a try in flight, and focus returns to the card's Preview button. A failed try says why. Nothing is stored.
 - Axe finds no violations on the gallery or the open drawer.
-- Each runnable card and the preview link to "Use this template" (REQ-343). Showcases first (REQ-507) waits on REQ-344's templates.
+- Each runnable card and the preview link to "Use this template" (REQ-343). Showcases lead the gallery (REQ-507).
 
 ### REQ-343 Use-template wizard (v2 Must, G7d, size M)
 
@@ -2404,6 +2404,20 @@ Depends on REQ-341 and REQ-342. Decision D-1425.
 - On success, focus moves to "Draft created", which names the draft and says it isn't published. A webhook template's URL is shown with a copy button. A generated secret is shown once with a copy button and never kept in the query or mutation cache. A "Before you publish" list follows the template: copy the secret, share the webhook safely, check example settings, try a sample, decide approvers, and publish from the builder. A link opens the draft in the builder.
 - Graded has no templates, so it uses literal secrets only. In production the webhook secret stays the trigger's own secret; secret-store references for step credentials come with the templates that need them (REQ-344).
 - Axe finds no violations on the form, with or without problems shown, or on the result.
+
+### REQ-507 Showcase templates first, part one (v2 Must, G7d, size S)
+
+Depends on REQ-340, REQ-341 and REQ-342. Decision D-1429. REQ-344's other templates build around these three.
+
+- Three checked-in templates carry a `showcase` block (`rank` 1 to 3 and a one-paragraph `story`) in their manifest, and `GET /templates` returns it as `showcase` (null on other templates):
+  1. `wf_refund_once`, **Refund with no double charge:** a webhook ticket, AI checks it against the refund policy, a person approves (a manager over the limit), the refund goes out through `order_action` under its idempotency key, and the customer gets an email. Out-of-policy requests get an email that says why.
+  2. `wf_triage_guarded`, **Support triage with injection defence:** the triage flow with `guards.ai_input: require_approval` (REQ-499), so a ticket that tries to instruct the AI is held for a person before any model sees it; AI answers it is unsure of go to a human channel; refunds wait for an approval.
+  3. `wf_incident_rollback`, **Incident to rollback:** an alert webhook, an AI incident summary with severity and a rollback call, an approval, a revert pull request on GitHub over `http_request` (its Authorization header a placeholder), and a status message.
+- Every sample of each showcase reaches its declared end in the simulator. Each showcase's first sample sends nothing before an approval, and no step in it sends twice.
+- `GET /templates` adds `needs_flags`: flags a deployment must turn on before the template can simulate or publish (`RELAY_AI_INPUT_GUARD` for a guards block). Simulations now honour every publish flag the api has on, so a guarded workflow simulates with the guard on and is refused with `invalid_guards` with it off.
+- The gallery shows a "Showcases" group first, in rank order, each card with its story instead of the description; showcases leave their trigger category. A card that needs a flag this deployment has off is disabled and names the flag.
+- Each story passes the claims check (REQ-307).
+- Not in part one: the seeded demo runs and the chaos demo on the refund showcase (REQ-490, REQ-509), Slack approval on the incident (REQ-461), the GitHub call through imported operations (REQ-493/494), workflows in Git (REQ-504), the eval pass rate on triage, and the landing page switcher (REQ-508).
 
 ## v2 G9 administration
 

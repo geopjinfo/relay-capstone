@@ -54,30 +54,56 @@ export function stepTypesOf(list: readonly TemplateSummary[]): string[] {
 export interface TemplateGroup {
   readonly title: string;
   readonly templates: readonly TemplateSummary[];
+  /** The showcase group, whose cards carry their story. */
+  readonly showcase: boolean;
 }
 
-/** The list in category order, empty categories left out; unknown triggers go last. */
+export const SHOWCASE_TITLE = 'Showcases';
+
+/**
+ * Showcases first, by rank (REQ-507), then the rest in category order, empty groups left out;
+ * unknown triggers go last.
+ */
 export function groupTemplates(list: readonly TemplateSummary[]): TemplateGroup[] {
+  const showcases = list
+    .filter((t) => t.showcase !== null)
+    .sort((a, b) => (a.showcase?.rank ?? 0) - (b.showcase?.rank ?? 0));
+  const rest = list.filter((t) => t.showcase === null);
   const known = new Set(TEMPLATE_CATEGORIES.map((c) => c.trigger));
-  const groups = TEMPLATE_CATEGORIES.map((c) => ({
-    title: c.title,
-    templates: list.filter((t) => t.trigger_type === c.trigger),
-  }));
-  groups.push({ title: OTHER, templates: list.filter((t) => !known.has(t.trigger_type)) });
+  const groups: TemplateGroup[] = [
+    { title: SHOWCASE_TITLE, templates: showcases, showcase: true },
+    ...TEMPLATE_CATEGORIES.map((c) => ({
+      title: c.title,
+      templates: rest.filter((t) => t.trigger_type === c.trigger),
+      showcase: false,
+    })),
+    { title: OTHER, templates: rest.filter((t) => !known.has(t.trigger_type)), showcase: false },
+  ];
   return groups.filter((g) => g.templates.length > 0);
 }
 
 /**
  * Why this deployment can't run a template, or null when it can: a trigger or step type its
- * catalog lacks (an extension step with RELAY_EXT_CATALOG off, say).
+ * catalog lacks (an extension step with RELAY_EXT_CATALOG off, say), or a flag it has off.
  */
-export function unavailableReason(t: TemplateSummary, catalog: CatalogTypes): string | null {
+export function unavailableReason(
+  t: TemplateSummary,
+  catalog: CatalogTypes,
+  flagsOn: ReadonlySet<string> = new Set(),
+): string | null {
   const triggers = new Set(catalog.triggers.map((x) => x.type));
   const nodes = new Set(catalog.nodes.map((x) => x.type));
   const missing = [
     ...(triggers.has(t.trigger_type) ? [] : [`the ${t.trigger_type} trigger`]),
     ...t.step_types.filter((type) => !nodes.has(type)).map((type) => `${type} steps`),
   ];
-  if (missing.length === 0) return null;
-  return `Needs ${missing.join(', ')}, which this deployment doesn't have.`;
+  const off = t.needs_flags.filter((name) => !flagsOn.has(name));
+  if (missing.length === 0 && off.length === 0) return null;
+  const parts = [
+    ...(missing.length === 0
+      ? []
+      : [`Needs ${missing.join(', ')}, which this deployment doesn't have.`]),
+    ...(off.length === 0 ? [] : [`Needs ${off.join(', ')} on.`]),
+  ];
+  return parts.join(' ');
 }

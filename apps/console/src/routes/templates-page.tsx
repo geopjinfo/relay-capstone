@@ -54,6 +54,7 @@ export function TemplatesPage(): JSX.Element {
 }
 
 function Gallery(): JSX.Element {
+  const flags = useBootFlagsQuery();
   const list = useTemplates();
   const catalog = useCatalog();
   const [filter, setFilter] = useState<TemplateFilter>(NO_FILTER);
@@ -70,6 +71,7 @@ function Gallery(): JSX.Element {
     );
   }
   const shown = all.filter((t) => matchesFilter(t, filter));
+  const flagsOn = new Set(flags.data?.flags.filter((f) => f.value).map((f) => f.name));
   return (
     <>
       {catalog.isError && (
@@ -112,8 +114,10 @@ function Gallery(): JSX.Element {
           <Category
             key={group.title}
             title={group.title}
+            showcase={group.showcase}
             templates={group.templates}
             catalog={catalog.isError ? null : catalog.data}
+            flagsOn={flagsOn}
             onPreview={setOpen}
           />
         ))
@@ -199,6 +203,8 @@ function Category(props: {
   templates: readonly TemplateSummary[];
   /** Null when the catalog couldn't be read: no card is disabled on a guess. */
   catalog: CatalogTypes | null;
+  flagsOn: ReadonlySet<string>;
+  showcase: boolean;
   onPreview: (t: TemplateSummary) => void;
 }): JSX.Element {
   const id = useId();
@@ -207,12 +213,20 @@ function Category(props: {
       <h2 id={id} className="m-0 text-base">
         {props.title}
       </h2>
+      {props.showcase && (
+        <p className="m-0 max-w-prose text-sm text-fg-muted">
+          Start here: each one shows a thing Relay is built to get right, on sample data you can
+          try.
+        </p>
+      )}
       <ul role="list" className="m-0 grid list-none gap-3 p-0 md:grid-cols-2 xl:grid-cols-3">
         {props.templates.map((t) => (
           <Card
             key={t.id}
             template={t}
-            reason={props.catalog === null ? null : unavailableReason(t, props.catalog)}
+            reason={
+              props.catalog === null ? null : unavailableReason(t, props.catalog, props.flagsOn)
+            }
             onPreview={props.onPreview}
           />
         ))}
@@ -247,7 +261,11 @@ function Card(props: {
         <h3 id={`${id}-name`} className="m-0 text-base">
           {t.name}
         </h3>
-        {t.description !== null && <p className="m-0 text-sm">{t.description}</p>}
+        {t.showcase !== null ? (
+          <p className="m-0 text-sm">{t.showcase.story}</p>
+        ) : (
+          t.description !== null && <p className="m-0 text-sm">{t.description}</p>
+        )}
         <p className="m-0 text-xs text-fg-muted">{`${steps} · starts ${t.trigger_type}`}</p>
         {reason !== null && (
           <p id={`${id}-reason`} className="m-0 text-sm text-warning-text">

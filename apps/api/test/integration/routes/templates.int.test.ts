@@ -18,15 +18,19 @@ const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
 let prod: ApiHarness;
 let off: ApiHarness;
 let graded: ApiHarness;
+let guarded: ApiHarness;
 beforeAll(async () => {
-  [prod, off, graded] = await Promise.all([
+  [prod, off, graded, guarded] = await Promise.all([
     startApi({ env: { RELAY_PROFILE: 'production', RELAY_TEMPLATES: 'true' } }),
     startApi({ env: { RELAY_PROFILE: 'production' } }),
     startApi(),
+    startApi({
+      env: { RELAY_PROFILE: 'production', RELAY_TEMPLATES: 'true', RELAY_AI_INPUT_GUARD: 'true' },
+    }),
   ]);
 });
 afterAll(async () => {
-  await Promise.all([prod.close(), off.close(), graded.close()]);
+  await Promise.all([prod.close(), off.close(), graded.close(), guarded.close()]);
 });
 
 const call = (h: ApiHarness, method: 'GET' | 'POST', url: string, payload?: unknown) =>
@@ -57,12 +61,19 @@ describe('template APIs (REQ-341)', () => {
   it('REQ-341: lists the checked-in templates in id order, narrowed by text, trigger and step type', async () => {
     expect(await ids('')).toEqual([
       'wf_expense_approval',
+      'wf_incident_rollback',
+      'wf_refund_once',
       'wf_runaway',
       'wf_slow_fulfillment',
       'wf_support_triage',
+      'wf_triage_guarded',
     ]);
-    expect(await ids('?q=TRIAGE')).toEqual(['wf_support_triage']);
-    expect(await ids('?trigger=webhook')).toEqual(['wf_expense_approval', 'wf_support_triage']);
+    expect(await ids('?q=TICKET TRIAGE')).toEqual(['wf_support_triage']);
+    expect(await ids('?trigger=webhook&uses=order_action')).toEqual([
+      'wf_refund_once',
+      'wf_support_triage',
+      'wf_triage_guarded',
+    ]);
     expect(await ids('?uses=delay&trigger=manual')).toEqual(['wf_runaway', 'wf_slow_fulfillment']);
     expect(await ids('?q=nothing-like-this')).toEqual([]);
     expect(await ids('?trigger=on_failure')).toEqual([]);
@@ -227,5 +238,67 @@ describe('template APIs (REQ-341)', () => {
       expect((await call(h, 'GET', '/templates')).statusCode).toBe(404);
       expect((await call(h, 'POST', '/templates/wf_runaway/instantiate', {})).statusCode).toBe(404);
     }
+  });
+});
+
+const endOf = (body: string): unknown => {
+  const last = body.trim().split('\n').at(-1);
+  return SimulationEvent.parse(JSON.parse(last ?? '{}'));
+};
+
+describe('showcase templates (REQ-507)', () => {
+  it('REQ-507: lists the three showcases with their rank, story and the flags they need', async () => {
+    const list = TemplateList.parse((await call(prod, 'GET', '/templates')).json()).templates;
+    const showcases = list
+      .filter((t) => t.showcase !== null)
+      .map((t) => [t.showcase?.rank, t.id, t.needs_flags]);
+    expect(showcases.sort()).toEqual([
+      [1, 'wf_refund_once', []],
+      [2, 'wf_triage_guarded', ['RELAY_AI_INPUT_GUARD']],
+      [3, 'wf_incident_rollback', []],
+    ]);
+    for (const t of list)
+      if (t.showcase !== null) expect(t.showcase.story.length).toBeGreaterThan(80);
+    expect(list.find((t) => t.id === 'wf_support_triage')).toMatchObject({
+      showcase: null,
+      needs_flags: [],
+    });
+  });
+
+  it('REQ-507: the guarded triage showcase simulates only with the input guard on, and holds an injection', async () => {
+    const refused = await call(prod, 'POST', '/templates/wf_triage_guarded/simulate', {
+      sample: 'Try an injection',
+    });
+    expect(refused.statusCode, refused.body).toBe(422);
+    expect(refused.body).toContain('RELAY_AI_INPUT_GUARD');
+    const res = await call(guarded, 'POST', '/templates/wf_triage_guarded/simulate', {
+      sample: 'Try an injection',
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const events = res.body
+      .trim()
+      .split('\n')
+      .map((line) => SimulationEvent.parse(JSON.parse(line)));
+    expect(events.map((e) => e.type)).toEqual(['approval', 'end']);
+    expect(events[0]).toMatchObject({ node_id: 'classify', decision: 'reject' });
+    expect(endOf(res.body)).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('REQ-507: the refund showcase sends its refund once, after an approval, under one key', async () => {
+    const res = await call(prod, 'POST', '/templates/wf_refund_once/simulate', {
+      sample: 'Over the limit, manager approves',
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const steps = res.body
+      .trim()
+      .split('\n')
+      .map((line) => SimulationEvent.parse(JSON.parse(line)))
+      .flatMap((e) => (e.type === 'step' ? [e] : []));
+    const refunds = steps.filter((e) => e.node_id === 'issue_refund');
+    expect(refunds).toHaveLength(1);
+    expect(refunds[0]?.sent).toHaveLength(1);
+    const order = steps.map((e) => e.node_id);
+    expect(order.indexOf('manager_gate')).toBeLessThan(order.indexOf('issue_refund'));
+    expect(endOf(res.body)).toMatchObject({ status: 'succeeded' });
   });
 });

@@ -26,8 +26,13 @@ const Param = z.object({
 });
 const Job = z.object({
   input: SimulateRequest,
+  // Every publish flag the api passes, or the worker validates as if it were off.
   validation: z.object({
     secrets: z.boolean().default(false),
+    connections: z.boolean().default(false),
+    failureRouting: z.boolean().default(false),
+    aiInputGuard: z.boolean().default(false),
+    agentNode: z.boolean().default(false),
     webhookDedupe: z.boolean().default(false),
     workflowUsage: z.boolean().default(false),
     schedules: z.boolean().default(false),

@@ -48,6 +48,16 @@ export const TemplateSummary = z.strictObject({
   step_types: z.array(z.string()).describe('Each node type the template uses, once, sorted'),
   fields: z.array(TemplateFieldView).describe('The values the use-template form asks for'),
   samples: z.array(TemplateSampleView),
+  showcase: z
+    .strictObject({
+      rank: z.int().min(1).max(3).describe('1 leads'),
+      story: z.string().describe('One paragraph on what the template shows'),
+    })
+    .nullable()
+    .describe('Set on the showcase templates the gallery and landing page lead with (REQ-507)'),
+  needs_flags: z
+    .array(z.string())
+    .describe('Flags a deployment must turn on before this template can simulate or publish'),
 });
 export type TemplateSummary = z.infer<typeof TemplateSummary>;
 

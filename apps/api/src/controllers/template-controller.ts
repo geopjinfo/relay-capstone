@@ -41,6 +41,9 @@ function toSummary({ manifest }: StoredTemplate): TemplateSummary {
     step_types: [...new Set(definition.nodes.map((n) => n.type))].sort(),
     fields: manifest.fields.map((f) => ({ label: f.label, pointer: f.pointer })),
     samples: manifest.samples.map((s) => ({ name: s.name, expected_status: s.expected_status })),
+    showcase: manifest.showcase ?? null,
+    // Publish and simulate refuse a guards block while the flag is off (REQ-499).
+    needs_flags: definition.guards === undefined ? [] : ['RELAY_AI_INPUT_GUARD'],
   };
 }
 

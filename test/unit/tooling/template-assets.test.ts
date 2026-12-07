@@ -158,7 +158,11 @@ describe('template assets', () => {
         const result = await simulateRequest(
           catalog,
           { ...fixtures, definition: manifest.definition },
-          { validation: {}, stepCeiling: DEFAULT_STEP_CEILING },
+          // A guards block needs its flag (REQ-499); the template says so in needs_flags.
+          {
+            validation: { aiInputGuard: manifest.definition.guards !== undefined },
+            stepCeiling: DEFAULT_STEP_CEILING,
+          },
         );
         if (!result.ok) {
           throw new Error(`${context}: simulation refused (${result.refusal.code})`);
@@ -203,5 +207,44 @@ describe('template assets', () => {
     expect(flagOn(enabled.flags, flag)).toBe(true);
     expect(graded.flags.some(({ name }) => name === flag)).toBe(false);
     expect(resolveProfile({ RELAY_PROFILE: 'graded', [flag]: 'true' }, 'api').ok).toBe(false);
+  });
+
+  it('REQ-507: three showcases, ranked 1 to 3', () => {
+    const showcases = readTemplates().flatMap(({ manifest }) =>
+      manifest.showcase === undefined ? [] : [{ id: manifest.id, ...manifest.showcase }],
+    );
+    expect(showcases.map((s) => [s.rank, s.id]).sort()).toEqual([
+      [1, 'wf_refund_once'],
+      [2, 'wf_triage_guarded'],
+      [3, 'wf_incident_rollback'],
+    ]);
+  });
+
+  it('REQ-507: every showcase sends its side effects only after an approval, once each', async () => {
+    const raw: unknown = JSON.parse(
+      readFileSync(new URL('../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+    );
+    const catalog = loadCatalog(raw);
+    for (const { manifest } of readTemplates()) {
+      if (manifest.showcase === undefined) continue;
+      const happy = manifest.samples[0];
+      if (happy === undefined) throw new Error(`${manifest.id} has no sample`);
+      const result = await simulateRequest(
+        catalog,
+        { ...happy.fixtures, definition: manifest.definition },
+        { validation: { aiInputGuard: true }, stepCeiling: DEFAULT_STEP_CEILING },
+      );
+      if (!result.ok) throw new Error(`${manifest.id}: refused (${result.refusal.code})`);
+      const steps = result.events.flatMap((e) => (e.type === 'step' ? [e] : []));
+      const sending = steps.filter((e) => e.sent.length > 0);
+      expect(sending.length, manifest.id).toBeGreaterThanOrEqual(2);
+      // The run's first send comes after a person said yes, and no step sends twice.
+      const firstApproval = result.events.findIndex((e) => e.type === 'approval');
+      const firstSend = result.events.findIndex((e) => e.type === 'step' && e.sent.length > 0);
+      expect(firstApproval, manifest.id).toBeGreaterThanOrEqual(0);
+      expect(firstApproval, manifest.id).toBeLessThan(firstSend);
+      expect(new Set(sending.map((e) => e.node_id)).size, manifest.id).toBe(sending.length);
+      expect(result.events.at(-1), manifest.id).toMatchObject({ type: 'end', status: 'succeeded' });
+    }
   });
 });

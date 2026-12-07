@@ -63800,6 +63800,34 @@
                               "required": ["name", "expected_status"],
                               "additionalProperties": false
                             }
+                          },
+                          "showcase": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "rank": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 3,
+                                    "description": "1 leads"
+                                  },
+                                  "story": {
+                                    "type": "string",
+                                    "description": "One paragraph on what the template shows"
+                                  }
+                                },
+                                "required": ["rank", "story"],
+                                "additionalProperties": false
+                              },
+                              { "type": "null" }
+                            ],
+                            "description": "Set on the showcase templates the gallery and landing page lead with (REQ-507)"
+                          },
+                          "needs_flags": {
+                            "type": "array",
+                            "items": { "type": "string" },
+                            "description": "Flags a deployment must turn on before this template can simulate or publish"
                           }
                         },
                         "required": [
@@ -63810,7 +63838,9 @@
                           "step_count",
                           "step_types",
                           "fields",
-                          "samples"
+                          "samples",
+                          "showcase",
+                          "needs_flags"
                         ],
                         "additionalProperties": false
                       }
@@ -64563,6 +64593,34 @@
                         "additionalProperties": false
                       }
                     },
+                    "showcase": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "rank": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 3,
+                              "description": "1 leads"
+                            },
+                            "story": {
+                              "type": "string",
+                              "description": "One paragraph on what the template shows"
+                            }
+                          },
+                          "required": ["rank", "story"],
+                          "additionalProperties": false
+                        },
+                        { "type": "null" }
+                      ],
+                      "description": "Set on the showcase templates the gallery and landing page lead with (REQ-507)"
+                    },
+                    "needs_flags": {
+                      "type": "array",
+                      "items": { "type": "string" },
+                      "description": "Flags a deployment must turn on before this template can simulate or publish"
+                    },
                     "definition": {
                       "type": "object",
                       "properties": {
@@ -64715,6 +64773,8 @@
                     "step_types",
                     "fields",
                     "samples",
+                    "showcase",
+                    "needs_flags",
                     "definition"
                   ],
                   "additionalProperties": false

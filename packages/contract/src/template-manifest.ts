@@ -14,6 +14,15 @@ const TemplateSample = z.strictObject({
   expected_status: z.enum(['succeeded', 'failed', 'cancelled']),
 });
 
+/**
+ * A showcase template (REQ-507): the gallery and the landing page lead with these, in rank
+ * order, each with a one-paragraph story.
+ */
+const TemplateShowcase = z.strictObject({
+  rank: z.int().min(1).max(3),
+  story: z.string().trim().min(1).max(600),
+});
+
 function resolvesEditableField(definition: unknown, pointer: string): boolean {
   if (!pointer.startsWith('/') || /~(?![01])/.test(pointer)) return false;
   const tokens = pointer
@@ -42,6 +51,7 @@ export const TemplateManifest = z
     definition: RedactedDefinition,
     fields: z.array(TemplateField),
     samples: z.array(TemplateSample).min(1),
+    showcase: TemplateShowcase.optional(),
   })
   .superRefine(({ definition, fields }, ctx) => {
     for (const [index, { params }] of definition.nodes.entries()) {

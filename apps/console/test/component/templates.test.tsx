@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { TemplateManifest, type TemplateDetail, type TemplateSummary } from '@relay/contract';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
+import { claimProblems } from '../../src/copy/copy.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
 
@@ -34,6 +35,8 @@ function summaryOf(m: TemplateManifest): TemplateSummary {
     step_types: [...new Set(d.nodes.map((n) => n.type))].sort(),
     fields: m.fields.map((f) => ({ label: f.label, pointer: f.pointer })),
     samples: m.samples.map((s) => ({ name: s.name, expected_status: s.expected_status })),
+    showcase: m.showcase ?? null,
+    needs_flags: d.guards === undefined ? [] : ['RELAY_AI_INPUT_GUARD'],
   };
 }
 
@@ -331,6 +334,91 @@ describe('REQ-342: template gallery', () => {
 
   it('REQ-342: the gallery has no axe violations', async () => {
     const { container } = await openGallery();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
+const SHOWCASES = ['wf_incident_rollback', 'wf_triage_guarded', 'wf_refund_once'].map((id) =>
+  summaryOf(manifest(id)),
+);
+const guardFlags = (guard: boolean): Response =>
+  json(200, {
+    profile: 'production',
+    flags: [
+      {
+        name: 'RELAY_TEMPLATES',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 't',
+      },
+      {
+        name: 'RELAY_AI_INPUT_GUARD',
+        value: guard,
+        source: 'env',
+        graded: 'forced_off',
+        description: 't',
+      },
+    ],
+  });
+
+describe('REQ-507: showcases lead the gallery', () => {
+  it('REQ-507: each showcase story passes the claims check', () => {
+    for (const t of SHOWCASES) expect(claimProblems(t.showcase?.story ?? ''), t.id).toEqual([]);
+  });
+
+  it('REQ-507: the three showcases come first, in rank order, each with its story', async () => {
+    await openGallery({
+      'GET /ops/flags': () => guardFlags(true),
+      'GET /templates': () => json(200, { templates: [summaryOf(TRIAGE), ...SHOWCASES] }),
+    });
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Showcases',
+      'Start from a webhook',
+    ]);
+    const showcases = screen.getByRole('region', { name: 'Showcases' });
+    expect(
+      within(showcases)
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.textContent),
+    ).toEqual([
+      'Refund with no double charge',
+      'Support triage with injection defence',
+      'Incident to rollback',
+    ]);
+    const refund = screen.getByRole('article', { name: 'Refund with no double charge' });
+    expect(within(refund).getByText(/charged back once and only once/)).toBeInTheDocument();
+    const guarded = screen.getByRole('article', { name: 'Support triage with injection defence' });
+    expect(within(guarded).getByRole('button', { name: /^Preview/ })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    // Not a showcase, so it stays in its category.
+    const webhook = screen.getByRole('region', { name: 'Start from a webhook' });
+    expect(within(webhook).getByRole('heading', { level: 3 })).toHaveTextContent(
+      TRIAGE.definition.name,
+    );
+  });
+
+  it('REQ-507: a showcase that needs a flag this deployment has off says which', async () => {
+    await openGallery({
+      'GET /ops/flags': () => guardFlags(false),
+      'GET /templates': () => json(200, { templates: [summaryOf(TRIAGE), ...SHOWCASES] }),
+    });
+    const guarded = screen.getByRole('article', { name: 'Support triage with injection defence' });
+    const reason = 'Needs RELAY_AI_INPUT_GUARD on.';
+    expect(within(guarded).getByText(reason)).toBeInTheDocument();
+    expect(within(guarded).getByRole('button', { name: /^Preview/ })).toHaveAccessibleDescription(
+      reason,
+    );
+    expect(within(guarded).queryByRole('link', { name: /Use this template/ })).toBeNull();
+  });
+
+  it('REQ-507: the gallery with showcases has no axe violations', async () => {
+    const { container } = await openGallery({
+      'GET /ops/flags': () => guardFlags(false),
+      'GET /templates': () => json(200, { templates: [summaryOf(TRIAGE), ...SHOWCASES] }),
+    });
     expect(await axeViolations(container)).toEqual([]);
   });
 });

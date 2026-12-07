@@ -18,6 +18,8 @@ const t = (over: Partial<TemplateSummary>): TemplateSummary => ({
   step_types: ['notify'],
   fields: [],
   samples: [],
+  showcase: null,
+  needs_flags: [],
   ...over,
 });
 
@@ -76,5 +78,28 @@ describe('template gallery model (REQ-342)', () => {
     expect(
       unavailableReason(t({ trigger_type: 'schedule', step_types: ['send_email', 'ai'] }), full),
     ).toBe("Needs the schedule trigger, send_email steps, which this deployment doesn't have.");
+  });
+
+  it('REQ-507: showcases lead in rank order and leave their categories', () => {
+    const story = 'A story.';
+    const groups = groupTemplates([
+      t({ id: 'plain', trigger_type: 'webhook' }),
+      t({ id: 'third', trigger_type: 'webhook', showcase: { rank: 3, story } }),
+      t({ id: 'first', trigger_type: 'manual', showcase: { rank: 1, story } }),
+    ]);
+    expect(groups.map((g) => [g.title, g.showcase, g.templates.map((x) => x.id)])).toEqual([
+      ['Showcases', true, ['first', 'third']],
+      ['Start from a webhook', false, ['plain']],
+    ]);
+  });
+
+  it('REQ-507: names a flag the template needs that this deployment has off', () => {
+    const full = catalog(['manual'], ['notify']);
+    const guarded = t({ needs_flags: ['RELAY_AI_INPUT_GUARD'] });
+    expect(unavailableReason(guarded, full)).toBe('Needs RELAY_AI_INPUT_GUARD on.');
+    expect(unavailableReason(guarded, full, new Set(['RELAY_AI_INPUT_GUARD']))).toBeNull();
+    expect(unavailableReason(t({ ...guarded, step_types: ['ai'] }), full)).toBe(
+      "Needs ai steps, which this deployment doesn't have. Needs RELAY_AI_INPUT_GUARD on.",
+    );
   });
 });
