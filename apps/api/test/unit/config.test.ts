@@ -916,7 +916,7 @@ describe('api secrets from files (REQ-276)', () => {
     );
     expect(c.auth.relayDemoToken).toBe(STRONG);
     expect(c.oidc?.clientSecret).toBe('oidc-secret');
-    expect(c.compilerAi?.apiKey).toBe('ai-key');
+    expect(c.compilerAi?.mode === 'direct' && c.compilerAi.apiKey).toBe('ai-key');
     let err: unknown;
     try {
       loadApiConfig(

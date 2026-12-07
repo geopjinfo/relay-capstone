@@ -98075,6 +98075,7 @@ export interface paths {
           };
           content: {
             'application/json': {
+              recorded?: string;
               refusal: {
                 missing_capabilities: string[];
                 reason: string;
@@ -98177,6 +98178,7 @@ export interface paths {
                 }[];
               };
               explanation: string;
+              recorded?: string;
               warnings: string[];
             };
           };

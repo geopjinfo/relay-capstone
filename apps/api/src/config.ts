@@ -54,6 +54,10 @@ export const MIN_TOKEN_LENGTH = 43;
 const PLACEHOLDER_TOKEN = 'change-me';
 
 // The api's rows of the SAD section 13 env schema. Nothing else reads process.env.
+// An uncommented `NAME=` in .env means unset, as on the worker.
+const blankIsUnset = (v: unknown): unknown =>
+  typeof v === 'string' && v.trim() === '' ? undefined : v;
+
 export const API_ENV_SCHEMA = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -87,6 +91,11 @@ export const API_ENV_SCHEMA = z
     AI_TIMEOUT_MS: int().default(30_000),
     // A whole workflow is longer than a step's answer.
     AI_MAX_TOKENS: int().default(4_096),
+    // The public demo replays the compiler's recorded answers with no model key (REQ-551).
+    NL_COMPILER_AI: z.enum(['direct', 'recorded']).default('direct'),
+    // The api's own names, so a worker in .env replaying or recording doesn't drag the api along.
+    NL_COMPILER_RECORDINGS_FILE: z.preprocess(blankIsUnset, z.string().min(1).optional()),
+    NL_COMPILER_RECORD_TO: z.preprocess(blankIsUnset, z.string().min(1).optional()),
     // Session lifetimes for local login (REQ-211); ASVS L2's ceilings by default.
     [RUNTIME_SETTINGS.session_idle_minutes.env]: z.coerce
       .number()
@@ -236,15 +245,36 @@ export const API_ENV_SCHEMA = z
       });
     }
     if (env.NL_COMPILER_ENABLED) {
-      for (const name of ['AI_MODEL', 'AI_API_KEY'] as const) {
+      const needed =
+        env.NL_COMPILER_AI === 'recorded'
+          ? (['AI_MODEL', 'NL_COMPILER_RECORDINGS_FILE'] as const)
+          : (['AI_MODEL', 'AI_API_KEY'] as const);
+      for (const name of needed) {
         if (env[name] === undefined) {
           ctx.addIssue({
             code: 'custom',
             path: [name],
-            message: 'is required when NL_COMPILER_ENABLED=true',
+            message:
+              name === 'NL_COMPILER_RECORDINGS_FILE'
+                ? 'is required when NL_COMPILER_AI=recorded'
+                : 'is required when NL_COMPILER_ENABLED=true',
           });
         }
       }
+    }
+    if (env.NL_COMPILER_RECORDINGS_FILE !== undefined && env.NL_COMPILER_AI !== 'recorded') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['NL_COMPILER_RECORDINGS_FILE'],
+        message: 'is read only with NL_COMPILER_AI=recorded',
+      });
+    }
+    if (env.NL_COMPILER_RECORD_TO !== undefined && env.NL_COMPILER_AI !== 'direct') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['NL_COMPILER_RECORD_TO'],
+        message: 'records live answers, so it needs NL_COMPILER_AI=direct',
+      });
     }
     if (env.RELAY_LOGIN_MAX_FAILURES > env.RELAY_LOGIN_MAX_ATTEMPTS) {
       ctx.addIssue({
@@ -321,14 +351,26 @@ export interface ApiConfig {
   /** Set only when RELAY_TEAMS_APPROVALS is on (REQ-462). The password is never logged. */
   readonly teams: TeamsSettings | null;
   readonly nlCompilerEnabled: boolean;
-  /** Set only when the compiler is on. */
-  readonly compilerAi: {
-    readonly baseUrl: string;
-    readonly model: string;
-    readonly apiKey: string;
-    readonly timeoutMs: number;
-    readonly maxTokens: number;
-  } | null;
+  /** Set only when the compiler is on: a live model, or recorded answers replayed (REQ-551). */
+  readonly compilerAi:
+    | {
+        readonly mode: 'direct';
+        readonly baseUrl: string;
+        readonly model: string;
+        readonly apiKey: string;
+        readonly timeoutMs: number;
+        readonly maxTokens: number;
+        /** NL_COMPILER_RECORD_TO: each answered call is appended here as a recordings line. */
+        readonly recordTo: string | null;
+      }
+    | {
+        readonly mode: 'recorded';
+        readonly model: string;
+        readonly recordingsFile: string;
+        readonly timeoutMs: number;
+        readonly maxTokens: number;
+      }
+    | null;
   /** The run_events relay and its retention (REQ-235). */
   readonly changeFeed: {
     readonly pollMs: number;
@@ -369,8 +411,9 @@ export class ConfigError extends Error {
   constructor(
     readonly variables: readonly string[],
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
   }
 }
 
@@ -452,6 +495,27 @@ export function loadApiConfig(
             message:
               'needs RELAY_API_KEYS, RELAY_LOCAL_LOGIN or RELAY_OIDC_LOGIN on, or nothing could sign in',
           },
+        ]
+      : []),
+    // Graded answers come from the mock model only, never a replay or a recording (REQ-551).
+    ...(parsed.success && profile.ok && profile.profile === 'graded'
+      ? [
+          ...(parsed.data.NL_COMPILER_AI === 'recorded'
+            ? [
+                {
+                  path: 'NL_COMPILER_AI',
+                  message: 'recorded is refused under RELAY_PROFILE=graded',
+                },
+              ]
+            : []),
+          ...(parsed.data.NL_COMPILER_RECORD_TO === undefined
+            ? []
+            : [
+                {
+                  path: 'NL_COMPILER_RECORD_TO',
+                  message: 'can not be set under RELAY_PROFILE=graded',
+                },
+              ]),
         ]
       : []),
     // While the demo token is accepted it must be set (graded always accepts it).
@@ -680,16 +744,7 @@ export function loadApiConfig(
           }
         : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
-    compilerAi:
-      e.NL_COMPILER_ENABLED && e.AI_MODEL !== undefined && e.AI_API_KEY !== undefined
-        ? {
-            baseUrl: e.AI_BASE_URL,
-            model: e.AI_MODEL,
-            apiKey: e.AI_API_KEY,
-            timeoutMs: e.AI_TIMEOUT_MS,
-            maxTokens: e.AI_MAX_TOKENS,
-          }
-        : null,
+    compilerAi: compilerAiOf(e),
     changeFeed: {
       pollMs: e.RELAY_CHANGE_FEED_POLL_MS,
       retentionSeconds: e.RELAY_RUN_EVENTS_RETENTION_HOURS * 3_600,
@@ -736,6 +791,31 @@ export function loadApiConfig(
 }
 
 type ApiEnv = z.infer<typeof API_ENV_SCHEMA>;
+
+/** The compiler's model, or null when the compiler is off; load refused anything missing. */
+function compilerAiOf(e: ApiEnv): ApiConfig['compilerAi'] {
+  if (!e.NL_COMPILER_ENABLED || e.AI_MODEL === undefined) return null;
+  if (e.NL_COMPILER_AI === 'recorded') {
+    if (e.NL_COMPILER_RECORDINGS_FILE === undefined) return null;
+    return {
+      mode: 'recorded',
+      model: e.AI_MODEL,
+      recordingsFile: e.NL_COMPILER_RECORDINGS_FILE,
+      timeoutMs: e.AI_TIMEOUT_MS,
+      maxTokens: e.AI_MAX_TOKENS,
+    };
+  }
+  if (e.AI_API_KEY === undefined) return null;
+  return {
+    mode: 'direct',
+    baseUrl: e.AI_BASE_URL,
+    model: e.AI_MODEL,
+    apiKey: e.AI_API_KEY,
+    timeoutMs: e.AI_TIMEOUT_MS,
+    maxTokens: e.AI_MAX_TOKENS,
+    recordTo: e.NL_COMPILER_RECORD_TO ?? null,
+  };
+}
 const OIDC_VARIABLES = [
   'RELAY_OIDC_ISSUER',
   'RELAY_OIDC_CLIENT_ID',
