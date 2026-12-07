@@ -1579,6 +1579,13 @@ Part one, the System health panel (D-1188):
 - Run statuses use the brand C icons: queued `clock`, running `loader-circle` (a still `circle-dot` under reduced motion), waiting for approval `hand`, succeeded `circle-check`, failed `circle-x`, cancelled `circle-slash`.
 - Every node type in the catalog has its own icon (`http_request` globe, `condition` git-branch, `delay` timer, `notify` bell, `ai` bot, `approval` user-check, `order_action` package-check; an unknown type gets a neutral box). A node type shows as its icon and its name, never as a colour bar or a coloured tile, and the run waterfall shows it that way.
 
+### REQ-306 Illustrations (v2 Should, G7a, size M)
+Depends on REQ-301. Decision D-1508.
+- Two sets of `.svg` files in `apps/console/src/illustrations/`: a schematic Developer set (thin 1.5 px square-cut lines, boxes and timelines, no rounding) and a friendlier Simple set (2 px rounded lines, recognisable outcomes: a checklist card, a path to a finish flag, a request card with an approve button), one drawing per subject (workflows, runs, approvals) in each.
+- Each file is plain SVG with a `<title>`, an `ink` layer and an `accent` layer, every paint `currentColor` or `none`, and no `<style>`, `style=`, script, link, image or hex colour. The console draws both layers through `<use>` from the file's own URL and passes the colours in (`border-strong` for ink, the ultraviolet `accent` for the accent), so the drawing follows light, dark and more contrast with one accent hue and no CSP change.
+- The teaching empty states (REQ-366) show the drawing for their subject above the concept: the Developer set in the Developer view, the Simple set in the Simple view (REQ-359). The Simple view adds a sentence-case caption in the sans face under the drawing; the drawing itself is hidden from assistive tech, and the empty state's text and links are unchanged.
+- The drawings are static in every motion setting: nothing in the files or the component animates (ADR-0005 rule 1).
+
 ### REQ-307 Voice and copy system (v2 Must, G7a)
 - One file, `apps/console/src/copy/copy.ts`, holds the status labels, button verbs, glossary and the claims check, written to ADR-0003's voice rules.
 - Run statuses read Queued, Running, Waiting for approval, Succeeded, Failed and Cancelled. Steps have their own map: `dispatching` Sending, `retry_wait` Retrying (Retrying in N s once the wait is known), `waiting` Waiting. An unknown status shows as the api sent it. The v2 screens show these labels; the v1 token pages keep the api values the graded tests read.
