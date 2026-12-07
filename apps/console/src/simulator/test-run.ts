@@ -24,15 +24,22 @@ export interface TestVisit {
   /** How often the path reached this step, loops included. */
   readonly visits: number;
   readonly pinned: boolean;
-  /** Requests the latest visit would make in a real run. */
+  /** Requests the latest visit would make in a real run, summed over its attempts. */
   readonly sends: number;
   /** The latest visit's result lines, each saying what would happen. */
   readonly lines: readonly string[];
 }
 
+/** How the shown simulation ended, so a skipped step can say why it was not reached. */
+export interface TestEnd {
+  readonly status: Extract<SimulationEvent, { type: 'end' }>['status'];
+  readonly node: string | null;
+}
+
 export interface TestRun {
   /** The end event is among the shown events, so steps not reached are skipped, not queued. */
   readonly ended: boolean;
+  readonly end: TestEnd | null;
   readonly steps: ReadonlyMap<string, TestVisit>;
 }
 
@@ -64,8 +71,13 @@ export function testRunOf(
   upto = events.length,
 ): TestRun {
   const shown = events.slice(0, upto);
-  const ended = shown.some((e) => e.type === 'end');
+  const last = shown.find((e) => e.type === 'end');
+  const end: TestEnd | null =
+    last === undefined ? null : { status: last.status, node: last.node_id ?? null };
+  const ended = end !== null;
   const visits = new Map<string, TestVisit>();
+  // The simulator resets `sent` per attempt; keep each attempt's latest count for the open visit.
+  let perAttempt = new Map<number, number>();
   let open: Open | null = null;
   let lastAt = 0;
   for (const e of shown) {
@@ -75,7 +87,10 @@ export function testRunOf(
       open.node === e.node_id &&
       e.type === 'step' &&
       (open.seq === e.seq || open.seq === null);
-    if (!joins || open === null) open = { node: e.node_id, seq: null, start: lastAt };
+    if (!joins || open === null) {
+      open = { node: e.node_id, seq: null, start: lastAt };
+      perAttempt = new Map();
+    }
     const prev = visits.get(e.node_id);
     const fresh = !joins;
     const base: TestVisit =
@@ -93,13 +108,14 @@ export function testRunOf(
     const line = describeEvent(e);
     if (e.type === 'step') {
       open.seq = e.seq;
+      perAttempt.set(e.attempt, e.sent.length);
       visits.set(e.node_id, {
         ...base,
         state: FROM_STATUS[e.status],
         ms: e.at_ms - open.start,
         attempts: e.attempt,
         pinned: e.pinned === true,
-        sends: e.sent.length,
+        sends: [...perAttempt.values()].reduce((a, b) => a + b, 0),
         lines: [...base.lines, line],
       });
     } else {
@@ -128,5 +144,5 @@ export function testRunOf(
       },
     );
   }
-  return { ended, steps };
+  return { ended, end, steps };
 }

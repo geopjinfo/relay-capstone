@@ -1,5 +1,5 @@
 import { createContext, type JSX } from 'react';
-import type { IdempotencySupport, StepIdempotency } from '@relay/contract/idempotency';
+import type { StepIdempotency } from '@relay/contract/idempotency';
 import { IdempotencyBadge } from './idempotency-badge.js';
 import {
   CircleCheck,
@@ -15,6 +15,7 @@ import {
 import { formatDuration } from '../components/time.js';
 import {
   TEST_STATE_LABELS,
+  type TestEnd,
   type TestRun,
   type TestState,
   type TestVisit,
@@ -88,26 +89,25 @@ export function TestCardLine(props: { visit: TestVisit }): JSX.Element {
 const plural = (n: number, one: string, many: string): string =>
   `${String(n)} ${n === 1 ? one : many}`;
 
-function retryMeaning(support: IdempotencySupport): string {
-  switch (support) {
-    case 'honoured':
-      return 'If a real run retried this step, the target would act once.';
-    case 'not_honoured':
-      return 'If a real run retried this step, the target might act again.';
-    case 'unknown':
-      return 'If a real run retried this step, the target might act again: nobody has said whether it dedupes.';
+function untouched(state: TestState, end: TestEnd | null): string {
+  if (state !== 'skipped') return "The playback hasn't reached this step yet.";
+  switch (end?.status) {
+    case 'stopped':
+      return `The test stopped after ${end.node ?? 'the chosen step'}, as asked, before this step.`;
+    case 'budget_exceeded':
+      return 'The simulation reached its limit before this step, so a longer run might still reach it.';
+    case 'succeeded':
+    case 'failed':
+    case 'cancelled':
+    case undefined:
+      return "The draft's path would not reach this step in this test run.";
   }
-}
-
-function untouched(state: TestState): string {
-  return state === 'skipped'
-    ? "The draft's path would not reach this step in this test run."
-    : "The playback hasn't reached this step yet.";
 }
 
 /** The inspector's card for the selected step while a test run is on the canvas (REQ-517). */
 export function TestRunCard(props: {
   visit: TestVisit;
+  end: TestEnd | null;
   badge?: StepIdempotency | undefined;
 }): JSX.Element {
   const { visit, badge } = props;
@@ -122,7 +122,7 @@ export function TestRunCard(props: {
         {visit.ms !== null && <TestDuration ms={visit.ms} />}
       </span>
       {visit.visits === 0 ? (
-        <p className="m-0">{untouched(visit.state)}</p>
+        <p className="m-0">{untouched(visit.state, props.end)}</p>
       ) : (
         <>
           <ul className="m-0 pl-5">
@@ -133,6 +133,11 @@ export function TestRunCard(props: {
           {visit.visits > 1 && (
             <p className="m-0">{`The path would reach this step ${plural(visit.visits, 'time', 'times')}; this is the latest.`}</p>
           )}
+          {visit.pinned && (
+            <p className="m-0">
+              A real run would run this step instead of using the pinned output.
+            </p>
+          )}
           {visit.sends > 0 && (
             <p className="m-0">
               {`A real run would make ${plural(visit.sends, 'request', 'requests')} here. This simulation made none.`}
@@ -140,12 +145,8 @@ export function TestRunCard(props: {
           )}
         </>
       )}
-      {badge !== undefined && (
-        <span className="grid gap-1">
-          <IdempotencyBadge badge={badge} />
-          <span className="text-fg-muted">{retryMeaning(badge.support)}</span>
-        </span>
-      )}
+      {/* Repeat safety, right below, says what the badge means for a retry. */}
+      {badge !== undefined && <IdempotencyBadge badge={badge} />}
       <p className="m-0 text-fg-muted">
         Simulated time counts only retry waits and delays, not how long a real service takes.
       </p>

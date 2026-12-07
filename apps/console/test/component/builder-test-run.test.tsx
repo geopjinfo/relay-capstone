@@ -158,7 +158,6 @@ describe('run overlay on cards (REQ-517)', () => {
     expect(run).toHaveTextContent(
       'A real run would make 1 request here. This simulation made none.',
     );
-    expect(run).toHaveTextContent('If a real run retried this step, the target would act once.');
     expect(run.textContent).not.toMatch(/\bwas sent\b|\bdelivered\b|\bsucceeded\b/i);
     expect(await axeViolations(run)).toEqual([]);
   });
@@ -167,5 +166,32 @@ describe('run overlay on cards (REQ-517)', () => {
     const { canvas } = await openBuilder(REJECTED);
     expect(await axeViolations(card(canvas, 'classify'))).toEqual([]);
     expect(await axeViolations(card(canvas, 'refund_gate'))).toEqual([]);
+  });
+
+  it('REQ-517: the card keeps its data-status and drops the run page step number', async () => {
+    const { canvas } = await openBuilder(REJECTED);
+    const root = card(canvas, 'refund_gate').querySelector('.graph-card');
+    expect(root?.getAttribute('data-status')).toBe('cancelled');
+    expect(within(card(canvas, 'classify')).queryByText(/^Step \d/)).toBeNull();
+  });
+
+  it('REQ-517: a step the path reaches twice says how often it would run', async () => {
+    const { canvas } = await openBuilder([
+      stepEvent(1, 'classify', 'ai', 0),
+      stepEvent(2, 'classify', 'ai', 0),
+      { type: 'end', status: 'succeeded', steps_executed: 2, at_ms: 0 },
+    ]);
+    expect(within(card(canvas, 'classify')).getByText('would run 2 times')).toBeInTheDocument();
+  });
+
+  it('REQ-517: after "test up to here" a later step says the test stopped before it', async () => {
+    const { canvas, user } = await openBuilder([
+      stepEvent(1, 'classify', 'ai', 0),
+      { type: 'end', status: 'stopped', node_id: 'classify', steps_executed: 1, at_ms: 0 },
+    ]);
+    expect(pillOf(canvas, 'route')).toBe('Skipped');
+    await select(user, card(canvas, 'route'));
+    const run = await screen.findByRole('region', { name: 'This test run' });
+    expect(run).toHaveTextContent('The test stopped after classify, as asked, before this step.');
   });
 });

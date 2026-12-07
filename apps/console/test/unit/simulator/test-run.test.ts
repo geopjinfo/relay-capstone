@@ -154,4 +154,22 @@ describe('test run overlay', () => {
     expect(lines.every((l) => / would /.test(l))).toBe(true);
     expect(lines.join(' ')).not.toMatch(/\bsent\b|\bsucceeded\b|delivered/i);
   });
+
+  it('REQ-517: requests are counted over every attempt of the visit', () => {
+    const events: SimulationEvent[] = [
+      step(1, 'tell', 'retry', 0, { sent: [{}] }),
+      step(1, 'tell', 'succeeded', 1000, { attempt: 2, sent: [{}] }),
+      end('succeeded', 1000),
+    ];
+    expect(testRunOf(DEF, events).steps.get('tell')).toMatchObject({ sends: 2, attempts: 2 });
+  });
+
+  it('REQ-517: the end says why steps were skipped', () => {
+    const stopped: SimulationEvent[] = [
+      step(1, 'classify', 'succeeded', 0),
+      { type: 'end', status: 'stopped', node_id: 'classify', steps_executed: 1, at_ms: 0 },
+    ];
+    expect(testRunOf(DEF, stopped).end).toEqual({ status: 'stopped', node: 'classify' });
+    expect(testRunOf(DEF, stopped, 1).end).toBeNull();
+  });
 });

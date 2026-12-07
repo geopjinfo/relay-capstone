@@ -583,7 +583,9 @@ export function BuilderEditor(props: {
                 renameAnswer(only.id, rename, schema);
               }}
             />
-            {onlyTest !== undefined && <TestRunCard visit={onlyTest} badge={onlyBadge} />}
+            {onlyTest !== undefined && (
+              <TestRunCard visit={onlyTest} end={testRun?.end ?? null} badge={onlyBadge} />
+            )}
             {onlyBadge !== undefined && <IdempotencyNote badge={onlyBadge} />}
             <StepIssues
               nodeId={only.id}
