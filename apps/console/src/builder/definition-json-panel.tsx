@@ -1,4 +1,4 @@
-import { useCallback, useId, useState, type JSX } from 'react';
+import { useCallback, useId, useRef, useState, type JSX } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { JsonView } from '../components/json-view.js';
@@ -9,6 +9,9 @@ import { canonicalJson, parseDefinitionJson } from './definition-json.js';
  * in step with the canvas both ways. Text that the canvas can't draw pauses the sync, says why,
  * and leaves the draft as it was until the text is fixed or discarded.
  */
+const BEHIND =
+  'the draft changed elsewhere after this text was written. Discard your JSON edits to carry on from it.';
+
 export function DefinitionJsonPanel(props: {
   definition: WorkflowDefinition;
   /** The layout sidecar's plain names, shown apart: they aren't part of the definition. */
@@ -28,6 +31,7 @@ export function DefinitionJsonPanel(props: {
     setState({ text: canonicalJson(definition), synced: definition, paused: null });
   }
   const behind = state.synced !== definition;
+  const box = useRef<HTMLTextAreaElement>(null);
 
   return (
     <section aria-labelledby={`${id}-title`} className="grid gap-2 text-sm">
@@ -38,6 +42,7 @@ export function DefinitionJsonPanel(props: {
         Definition JSON
       </label>
       <textarea
+        ref={box}
         id={id}
         rows={18}
         value={state.text}
@@ -53,12 +58,21 @@ export function DefinitionJsonPanel(props: {
             setState({ text, synced: state.synced, paused: parsed.message });
             return;
           }
+          // Text written before a canvas edit would quietly undo it: the newer draft wins.
+          if (behind) {
+            setState({ text, synced: state.synced, paused: BEHIND });
+            return;
+          }
           setState({ text, synced: parsed.definition, paused: null });
           props.onApply(parsed.definition);
         }}
         onBlur={props.onLeave}
         className="w-full rounded-control border px-2 py-1 font-mono text-xs leading-5 whitespace-pre"
       />
+      {/* Said once per change between paused and in step, not on every key typed. */}
+      <p aria-live="polite" className="sr-only">
+        {state.paused === null ? 'In step with the canvas.' : 'Canvas paused.'}
+      </p>
       <div id={`${id}-status`} className="grid gap-1 text-xs">
         {state.paused === null ? (
           <p className="m-0 text-fg-muted">
@@ -67,17 +81,20 @@ export function DefinitionJsonPanel(props: {
           </p>
         ) : (
           <>
-            <p role="alert" className="m-0 text-danger-text">
-              {`Canvas paused: ${state.paused}`}
-            </p>
-            {behind && (
-              <p className="m-0">The draft changed elsewhere while this text has an error.</p>
+            <p className="m-0 text-danger-text">{`Canvas paused: ${state.paused}`}</p>
+            {behind && state.paused !== BEHIND && (
+              <p className="m-0">
+                The draft changed elsewhere while this text has an error, so it can only be
+                discarded.
+              </p>
             )}
             <Button
               variant="secondary"
               className="justify-self-start"
               onClick={() => {
                 setState({ text: canonicalJson(definition), synced: definition, paused: null });
+                // The button goes away with the pause; the box is where the work continues.
+                box.current?.focus();
               }}
             >
               Discard my JSON edits

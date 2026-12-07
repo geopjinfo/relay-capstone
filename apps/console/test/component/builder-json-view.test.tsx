@@ -83,13 +83,55 @@ describe('builder JSON developer view (REQ-324)', () => {
     await user.click(within(toolbar()).getByRole('button', { name: 'JSON' }));
     const good = textOf(box());
     setText(good.replace('"id": "refund_gate"', '"id": 7').replace(/,\s*$/, ''));
-    expect(screen.getByRole('alert')).toHaveTextContent(/^Canvas paused: Step \d+ needs an "id"\./);
+    expect(screen.getByText(/^Canvas paused: Step \d+ needs an "id"\./)).toBeInTheDocument();
     expect(within(canvas).getByText('refund_gate')).toBeInTheDocument();
     setText('{ not json');
-    expect(screen.getByRole('alert')).toHaveTextContent(/^Canvas paused: /);
+    expect(screen.getByText(/^Canvas paused: /)).toBeInTheDocument();
+    // Said once politely, not on every key.
+    expect(
+      screen.getByText('Canvas paused.', { selector: '[aria-live] *, [aria-live]' }),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Discard my JSON edits' }));
     expect(textOf(box())).toBe(good);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(box()).toHaveFocus();
+    expect(screen.queryByText(/^Canvas paused: /)).not.toBeInTheDocument();
+  });
+
+  it('REQ-324: a canvas edit while the text is broken wins, and the old text can only be discarded', async () => {
+    const { user, canvas } = await openBuilder();
+    await user.click(within(toolbar()).getByRole('button', { name: 'JSON' }));
+    const good = textOf(box());
+    setText('{ broken');
+    fireEvent.blur(box());
+    // An edit outside the box: delete a step from the canvas.
+    const card = canvas.querySelector('[data-id="notify_support"]');
+    if (!(card instanceof HTMLElement)) throw new Error('no card');
+    card.focus();
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Delete step' }));
+    await waitFor(() => {
+      expect(canvas.querySelector('[data-id="notify_support"]')).toBeNull();
+    });
+    expect(screen.getByText(/can only be discarded/)).toBeInTheDocument();
+    // Fixing the old text doesn't bring the deleted step back.
+    setText(good);
+    expect(screen.getByText(/^Canvas paused: the draft changed elsewhere/)).toBeInTheDocument();
+    expect(canvas.querySelector('[data-id="notify_support"]')).toBeNull();
+  });
+
+  it('REQ-324: changes in one visit to the box are one undo step', async () => {
+    const { user, canvas } = await openBuilder();
+    await user.click(within(toolbar()).getByRole('button', { name: 'JSON' }));
+    const good = textOf(box());
+    setText(good.replaceAll('refund_gate', 'gate_a'));
+    setText(good.replaceAll('refund_gate', 'gate_b'));
+    await within(canvas).findByText('gate_b');
+    fireEvent.blur(box());
+    await user.click(within(toolbar()).getByRole('button', { name: 'Undo' }));
+    await within(canvas).findByText('refund_gate');
+    await user.click(within(toolbar()).getByRole('button', { name: 'Redo' }));
+    await within(canvas).findByText('gate_b');
+    expect(textOf(box())).toContain('"id": "gate_b"');
   });
 
   it('REQ-324: names and layout show apart from the definition', async () => {

@@ -1,11 +1,15 @@
 import type { WorkflowDefinition } from '@relay/contract';
+import {
+  CLIP_MAX_BYTES,
+  CLIP_MAX_DEPTH,
+  CREDENTIAL_HEADER,
+  depthWithin,
+  REDACTED,
+} from './clipboard.js';
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** What the api shows in place of a webhook secret (REQ-045); the editor never shows one either. */
-export const REDACTED = '[Redacted]';
 
 // The contract's own field order, so the text reads like the API reference.
 const TOP = [
@@ -33,6 +37,18 @@ function ordered(value: Json, first: readonly string[]): Json {
   return Object.fromEntries(keys.map((k) => [k, value[k]]));
 }
 
+// A credential header shows as the placeholder, as the builder's Copy writes it (REQ-316).
+function hideCredentials(params: unknown): unknown {
+  if (!isObject(params) || !isObject(params['headers'])) return params;
+  const headers = Object.fromEntries(
+    Object.entries(params['headers']).map(([name, v]) => [
+      name,
+      CREDENTIAL_HEADER.test(name) && typeof v === 'string' && v !== '' ? REDACTED : v,
+    ]),
+  );
+  return { ...params, headers };
+}
+
 // Params and their nested objects sort by key, so two drafts that mean the same read the same.
 function sorted(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sorted);
@@ -52,14 +68,14 @@ export function canonicalJson(definition: WorkflowDefinition): string {
   const top = ordered({ ...definition }, TOP);
   if (isObject(top['trigger'])) {
     const trigger = ordered({ ...top['trigger'] }, ['type']);
-    if (typeof trigger['secret'] === 'string') trigger['secret'] = REDACTED;
+    if (trigger['secret'] !== undefined) trigger['secret'] = REDACTED;
     top['trigger'] = trigger;
   }
   if (Array.isArray(top['nodes'])) {
     top['nodes'] = top['nodes'].map((node: unknown) => {
       if (!isObject(node)) return node;
       const out = ordered(node, NODE);
-      if (isObject(out['params'])) out['params'] = sorted(out['params']);
+      if (isObject(out['params'])) out['params'] = hideCredentials(sorted(out['params']));
       return out;
     });
   }
@@ -71,8 +87,12 @@ export type Parsed =
   | { readonly ok: false; readonly message: string };
 
 const NODE_KEYS: ReadonlySet<string> = new Set(NODE);
+const TOP_KEYS: ReadonlySet<string> = new Set(TOP);
 
 function shapeProblem(value: Json): string | null {
+  for (const key of Object.keys(value)) {
+    if (!TOP_KEYS.has(key)) return `The definition has an unknown key "${key}".`;
+  }
   for (const key of ['id', 'name', 'entry'] as const) {
     if (typeof value[key] !== 'string' || value[key] === '')
       return `"${key}" must be a text value.`;
@@ -104,6 +124,20 @@ function shapeProblem(value: Json): string | null {
   return null;
 }
 
+// A placeholder header keeps the draft's own value for the same step and header, or empties.
+function restoreCredentials(value: WorkflowDefinition, current: WorkflowDefinition): void {
+  for (const node of value.nodes) {
+    const headers = node.params?.['headers'];
+    if (!isObject(headers)) continue;
+    const before = current.nodes.find((n) => n.id === node.id)?.params?.['headers'];
+    for (const [name, v] of Object.entries(headers)) {
+      if (v !== REDACTED || !CREDENTIAL_HEADER.test(name)) continue;
+      const kept = isObject(before) && Object.hasOwn(before, name) ? before[name] : '';
+      headers[name] = kept;
+    }
+  }
+}
+
 // Only what the canvas needs to draw; the api's validate route answers for the rest.
 function drawable(value: Json): value is Json & WorkflowDefinition {
   return shapeProblem(value) === null;
@@ -115,6 +149,9 @@ function drawable(value: Json): value is Json & WorkflowDefinition {
  * `[Redacted]` secret keeps the draft's secret, so showing the text can never change it.
  */
 export function parseDefinitionJson(text: string, current: WorkflowDefinition): Parsed {
+  if (text.length > CLIP_MAX_BYTES || new TextEncoder().encode(text).length > CLIP_MAX_BYTES) {
+    return { ok: false, message: `The JSON is over ${String(CLIP_MAX_BYTES / 1024)} KB.` };
+  }
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -122,7 +159,21 @@ export function parseDefinitionJson(text: string, current: WorkflowDefinition): 
     return { ok: false, message: e instanceof Error ? e.message : 'This isn’t valid JSON.' };
   }
   if (!isObject(value)) return { ok: false, message: 'The definition must be a JSON object.' };
+  if (!depthWithin(value, CLIP_MAX_DEPTH)) {
+    return {
+      ok: false,
+      message: `The JSON nests more than ${String(CLIP_MAX_DEPTH)} levels deep.`,
+    };
+  }
   if (!drawable(value)) return { ok: false, message: shapeProblem(value) ?? 'Unreadable.' };
+  // The id is the address the draft saves to; another workflow's would only fail at Publish.
+  if (value.id !== current.id) {
+    return {
+      ok: false,
+      message: `The id must stay "${current.id}". Copy steps, not whole workflows.`,
+    };
+  }
+  restoreCredentials(value, current);
   if (value.trigger.secret === REDACTED) {
     const kept = current.trigger.secret;
     if (kept === undefined) delete value.trigger.secret;

@@ -96,4 +96,50 @@ describe('definition JSON (REQ-324)', () => {
       }),
     ).toBe('ok');
   });
+
+  it('REQ-324: credential headers show redacted and keep the draft’s value', () => {
+    const withHeaders: WorkflowDefinition = {
+      ...DEF,
+      nodes: [
+        {
+          id: 'call',
+          type: 'http_request',
+          params: { headers: { Authorization: 'Bearer real', Accept: 'json' } },
+          next: null,
+        },
+      ],
+      entry: 'call',
+    };
+    const text = canonicalJson(withHeaders);
+    expect(text).not.toContain('Bearer real');
+    expect(text).toContain('"Authorization": "[Redacted]"');
+    const back = parseDefinitionJson(text, withHeaders);
+    expect(back.ok && back.definition.nodes[0]?.params).toEqual({
+      headers: { Authorization: 'Bearer real', Accept: 'json' },
+    });
+    // A step that didn't have the header gets it empty, never the placeholder as a value.
+    const renamed = parseDefinitionJson(text.replace('"id": "call"', '"id": "other"').replace('"entry": "call"', '"entry": "other"'), withHeaders);
+    expect(renamed.ok && renamed.definition.nodes[0]?.params).toEqual({
+      headers: { Authorization: '', Accept: 'json' },
+    });
+  });
+
+  it('REQ-324: the id stays the draft’s, and deep, big or unknown input is refused', () => {
+    const text = canonicalJson(DEF);
+    expect(parseDefinitionJson(text.replace('"wf_demo"', '"wf_other"'), DEF)).toEqual({
+      ok: false,
+      message: 'The id must stay "wf_demo". Copy steps, not whole workflows.',
+    });
+    let deep = '1';
+    for (let i = 0; i < 100; i += 1) deep = `{"x":${deep}}`;
+    expect(parseDefinitionJson(text.replace('"z": 1', `"z": ${deep}`), DEF)).toEqual({
+      ok: false,
+      message: 'The JSON nests more than 64 levels deep.',
+    });
+    expect(parseDefinitionJson(' '.repeat(1024 * 1024 + 1), DEF).ok).toBe(false);
+    expect(parseDefinitionJson(text.replace('{', '{"__proto__": {"x": 1},'), DEF)).toEqual({
+      ok: false,
+      message: 'The definition has an unknown key "__proto__".',
+    });
+  });
 });
