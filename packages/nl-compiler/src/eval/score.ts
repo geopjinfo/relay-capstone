@@ -155,10 +155,7 @@ export function ratesOf(scores: readonly CaseScore[], cases: readonly EvalCase[]
   };
 }
 
-export function summarize(
-  cases: readonly CaseScore[],
-  asked: readonly EvalCase[] = [],
-): EvalReport {
+export function summarize(cases: readonly CaseScore[], asked: readonly EvalCase[]): EvalReport {
   const correct = cases.filter((c) => c.result === 'pass').length;
   return {
     total: cases.length,

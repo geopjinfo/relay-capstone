@@ -180,7 +180,7 @@ describe('eval:nl scoring (REQ-101, EG section 4)', () => {
     expect(ratesOf([], []).approval_dominance).toEqual({ hits: 0, of: 0, rate: null });
   });
 
-  it('REQ-563: an answer that never parsed is not schema-valid; one the referee refused is', async () => {
+  it('REQ-563: an answer that never parsed is not schema-valid', async () => {
     const unparsed = await compile('d', deps(new ScriptedAi(['not json', 'still not json', 'no'])));
     expect(scoreCase(byId('nl_002'), unparsed, catalog).checks.schema_valid).toBe(false);
   });
