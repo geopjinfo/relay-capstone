@@ -142,7 +142,8 @@ export function mcpToolNames(list: string | undefined): string[] {
     .filter((n) => n !== '');
 }
 
-// An MCP server's Streamable HTTP endpoint: https, or http on loopback for a local server.
+// An MCP server's Streamable HTTP endpoint: https, or http on loopback for a local server. No
+// query, since config is shown on read and a key pasted into the URL would be shown with it.
 const McpUrl = z
   .string()
   .max(2048)
@@ -153,9 +154,10 @@ const McpUrl = z
       u.username === '' &&
       u.password === '' &&
       u.hash === '' &&
+      u.search === '' &&
       (u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK_HOSTS.has(u.hostname)))
     );
-  }, 'must be an https URL (http only on localhost), with no credentials or fragment');
+  }, 'must be an https URL (http only on localhost), with no credentials, query or fragment');
 
 /**
  * Each type's plain settings (`config`, shown on read) and credentials (`secrets`, write-only).

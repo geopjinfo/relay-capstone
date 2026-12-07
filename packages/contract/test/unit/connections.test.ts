@@ -232,6 +232,7 @@ describe('mcp connections (REQ-470)', () => {
       'http://mcp.example.com/mcp',
       'https://u:p@mcp.example.com/mcp',
       'https://mcp.example.com/mcp#x',
+      'https://mcp.example.com/mcp?api_key=sk_live_x',
       'ws://mcp.example.com/mcp',
       'not a url',
     ])

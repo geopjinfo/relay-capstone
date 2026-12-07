@@ -1001,7 +1001,13 @@ describe('REQ-433: what System health says about the instance', () => {
     const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
     expect(errorFor({ ...PROD, RELAY_MCP_CLIENT: 'true' }).variables).toEqual(['RELAY_MCP_CLIENT']);
     expect(
-      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_MCP_CLIENT: 'true' }).variables,
+      // Connections on too, so only graded's own refusal can name the MCP flag.
+      errorFor({
+        ...BASE,
+        RELAY_DEMO_TOKEN: STRONG,
+        RELAY_CONNECTIONS: 'true',
+        RELAY_MCP_CLIENT: 'true',
+      }).variables,
     ).toContain('RELAY_MCP_CLIENT');
     const c = loadApiConfig({
       ...PROD,
