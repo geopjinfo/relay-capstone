@@ -29,9 +29,7 @@ export function ConceptHelp(props: { term: string }): JSX.Element {
   const entry = glossaryEntry(props.term);
   return (
     <Popover.Root>
-      <Popover.Trigger
-        className="inline-flex size-6 shrink-0 items-center justify-center rounded-control border border-border-strong bg-surface text-xs text-fg-muted hover:bg-hover"
-      >
+      <Popover.Trigger className="inline-flex size-6 shrink-0 items-center justify-center rounded-control border border-border-strong bg-surface text-xs text-fg-muted hover:bg-hover">
         <span aria-hidden="true">?</span>
         <span className="visually-hidden">{`What is “${entry.term}”?`}</span>
       </Popover.Trigger>

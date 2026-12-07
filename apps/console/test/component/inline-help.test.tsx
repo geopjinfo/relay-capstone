@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { GLOSSARY } from '../../src/copy/copy.js';
 import { axeViolations } from '../support/axe.js';
 import { json } from '../support/fake-api.js';
-import { pageHeading, renderSignedIn } from '../support/render.js';
+import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
 
 const WORKFLOWS = {
   'GET /workflows?limit=50': () => json(200, { workflows: [], next_cursor: null }),
@@ -45,7 +45,7 @@ describe('inline help and glossary (REQ-364)', () => {
     expect(popup).toHaveTextContent(
       'For example: Support triage reads a new ticket, sorts it and routes it to the right team.',
     );
-    // While it's open, Base UI hides the rest of the page from assistive tech, so check the popup.
+    // The page itself is checked on its own below; this one is about the popup's contents.
     expect(await axeViolations(popup)).toEqual([]);
     await user.keyboard('{Escape}');
     await waitFor(() => {
@@ -110,13 +110,26 @@ describe('inline help and glossary (REQ-364)', () => {
     const api = within(menu).getByRole('menuitem', { name: /^API reference/ });
     expect(api).toHaveAttribute('href', '/docs');
     expect(api).toHaveAttribute('target', '_blank');
-    expect(within(menu).getByRole('menuitem', { name: /^How Relay works/ })).toHaveAttribute(
+    const readme = within(menu).getByRole('menuitem', { name: /^How Relay works/ });
+    expect(readme).toHaveAttribute(
       'href',
       'https://github.com/geopjinfo/relay-capstone/blob/main/README.md',
     );
+    expect(readme).toHaveAttribute('target', '_blank');
     await user.keyboard('{Escape}');
     menu = await openHelpMenu(user);
     await user.click(within(menu).getByRole('menuitem', { name: 'Keyboard shortcuts' }));
     expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+    // The menu item is gone by now, so closing puts focus back on Help.
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Help' })).toHaveFocus();
+    });
+  });
+
+  it('REQ-364: a token tab has no Help menu', async () => {
+    renderConsole({ hash: '#/workflows', routes: { 'GET /workflows': () => json(200, []) } });
+    await pageHeading('Workflows');
+    expect(screen.queryByRole('button', { name: 'Help' })).toBeNull();
   });
 });

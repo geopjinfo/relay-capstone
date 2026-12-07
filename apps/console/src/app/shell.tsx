@@ -28,6 +28,7 @@ import { LiveIndicator } from '../components/live-indicator.js';
 import { AnnouncerProvider } from './announcer.js';
 import { useCurrentRoute } from './current-route.js';
 import { KeyboardShortcuts } from './keyboard-shortcuts.js';
+import { SectionBoundary } from '../components/section-boundary.js';
 import { ViewShortcut } from './view-shortcut.js';
 import { defaultViewFor } from './view.js';
 import { LiveProvider } from './live.js';
@@ -200,9 +201,12 @@ export function Shell(): JSX.Element {
       </>
     ) : session.status === 'signed_in' ? (
       <>
-        <Suspense fallback={null}>
-          <HelpMenu />
-        </Suspense>
+        {/* A Help chunk that won't load (an old tab after a deploy) costs the button only. */}
+        <SectionBoundary fallback="Help couldn’t load. Reload the page to use it.">
+          <Suspense fallback={<span className={buttonClass('secondary')}>Help</span>}>
+            <HelpMenu />
+          </Suspense>
+        </SectionBoundary>
         <Suspense
           fallback={
             <span className={buttonClass('secondary', 'max-w-60 break-all text-left')}>

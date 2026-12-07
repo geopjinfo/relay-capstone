@@ -67,6 +67,8 @@ export function KeyboardShortcuts(props: { nav: readonly NavTarget[] }): JSX.Ele
   const [open, setOpen] = useState<OpenDialog>(null);
   // Mounted on first open and kept, so a second open doesn't wait on the chunk again.
   const [loaded, setLoaded] = useState(false);
+  // Set only while the list was opened from the Help menu; a key-opened dialog clears it.
+  const [returnTo, setReturnTo] = useState<HTMLElement | null>(null);
   const announce = useAnnounce();
   const goTo = useGoTo();
   const { nav } = props;
@@ -82,7 +84,8 @@ export function KeyboardShortcuts(props: { nav: readonly NavTarget[] }): JSX.Ele
   // The Help menu's "Keyboard shortcuts" (REQ-364).
   useEffect(
     () =>
-      onShortcutHelp(() => {
+      onShortcutHelp((back) => {
+        setReturnTo(back);
         setLoaded(true);
         setOpen('help');
       }),
@@ -105,6 +108,7 @@ export function KeyboardShortcuts(props: { nav: readonly NavTarget[] }): JSX.Ele
         case 'help':
           event.preventDefault();
           opener.current = document.activeElement;
+          setReturnTo(null);
           setLoaded(true);
           setOpen(shortcut.kind);
           return;
@@ -152,6 +156,7 @@ export function KeyboardShortcuts(props: { nav: readonly NavTarget[] }): JSX.Ele
             goTo(href, opener.current);
           }}
           onOpenChange={setOpen}
+          returnTo={returnTo}
         />
       </Suspense>
     </SectionBoundary>

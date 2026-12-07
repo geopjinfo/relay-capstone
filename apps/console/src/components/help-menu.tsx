@@ -37,7 +37,7 @@ export function HelpMenu(): JSX.Element {
               <Menu.Item
                 className={ITEM}
                 onClick={() => {
-                  openShortcutHelp();
+                  openShortcutHelp(trigger.current);
                 }}
               >
                 Keyboard shortcuts

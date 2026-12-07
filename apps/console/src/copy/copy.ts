@@ -95,7 +95,8 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     term: 'Run',
     plain: 'One go through a workflow, from the trigger to the last step.',
     developer: 'run_id',
-    example: 'One support ticket going through support triage, from webhook to reply.',
+    example:
+      'One support ticket going through support triage, from the webhook call to the last step.',
   },
   {
     term: 'Step',
@@ -111,7 +112,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     term: 'Approval',
     plain: 'A step that waits for a person to approve or reject before the run goes on.',
-    example: 'A refund over the limit waits until a manager approves it.',
+    example: 'An expense over $100 waits until someone in finance approves it.',
   },
   {
     term: 'Retry',
@@ -123,7 +124,8 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     plain:
       'A key sent with each outside call, so a service that honours it acts on the call once, even after a crash.',
     developer: 'idempotency key {run_id}:{step_seq}',
-    example: 'Run 41, step 3 sends key 41:3 every time, so the shop charges the card once.',
+    example:
+      'Run 41, step 3 sends key 41:3 every time, so a shop that honours the key refunds the order once.',
   },
   {
     term: 'Effectively once',
@@ -146,7 +148,8 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     term: 'AI step',
     plain: 'A step where the AI picks one of the options you defined, checked before it is used.',
     developer: 'output_schema',
-    example: 'The AI sorts a ticket as billing, bug or other, and nothing else gets through.',
+    example:
+      'Support triage’s AI sorts a ticket as a refund request, a complaint or a question, and nothing else gets through.',
   },
 ];
 
