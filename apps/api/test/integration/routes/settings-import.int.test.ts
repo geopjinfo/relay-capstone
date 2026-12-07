@@ -214,7 +214,7 @@ it('REQ-445: a value the organization binds is refused, and nothing else in the 
     .values({
       org_id: DEFAULT_ORG_ID,
       key: 'require_totp_for_admins',
-      value: 0,
+      value: JSON.stringify(0),
       version: 1,
       changed_by: 'test',
     })
