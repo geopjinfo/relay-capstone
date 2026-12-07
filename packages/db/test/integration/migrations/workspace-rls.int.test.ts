@@ -82,6 +82,8 @@ const TENANT_TABLES = [
   'ai_budget_holds',
   // Where the Teams bot is installed (REQ-462).
   'teams_conversations',
+  'teams_user_links',
+  'teams_link_codes',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -382,6 +384,23 @@ beforeAll(async () => {
              'https://smba.trafficmanager.net/emea/', 'General'),
             ('ws_other', '11111111-2222-3333-4444-555555555555', '19:a@thread.tacv2', 'channel',
              'https://smba.trafficmanager.net/emea/', 'General')`,
+  );
+  // A Teams link and a link code in each workspace (REQ-462 part three).
+  await db.pool.query(
+    `INSERT INTO teams_user_links (workspace_id, tenant_id, aad_object_id, user_id)
+     VALUES ('ws_default', '11111111-2222-3333-4444-555555555555',
+             '00000000-0000-4000-8000-000000000001', 'usr_rls_home'),
+            ('ws_other', '11111111-2222-3333-4444-555555555555',
+             '00000000-0000-4000-8000-000000000001', 'usr_rls_other')`,
+  );
+  await db.pool.query(
+    `INSERT INTO teams_link_codes
+       (code_hash, workspace_id, tenant_id, aad_object_id, user_name, expires_at)
+     VALUES ($1, 'ws_default', '11111111-2222-3333-4444-555555555555',
+             '00000000-0000-4000-8000-000000000002', 'u', now() + interval '10 minutes'),
+            ($2, 'ws_other', '11111111-2222-3333-4444-555555555555',
+             '00000000-0000-4000-8000-000000000002', 'u', now() + interval '10 minutes')`,
+    [Buffer.alloc(32, 9), Buffer.alloc(32, 10)],
   );
   // A booked model call in each workspace (REQ-281); the ledger has no key to runs.
   await db.pool.query(

@@ -114,6 +114,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Where the Teams bot is installed (REQ-462): recorded and updated from install activities,
     // never deleted; UPDATE is a column grant that leaves the key and tenant alone.
     teams_conversations: ['INSERT', 'SELECT'],
+    // Teams links and one-time codes (REQ-462), as Slack's.
+    teams_link_codes: ['DELETE', 'INSERT', 'SELECT'],
+    teams_user_links: ['DELETE', 'INSERT', 'SELECT'],
     // Secrets are written and revoked, never deleted or rewritten (REQ-223): UPDATE only on
     // status and revoked_at, a column grant (checked below).
     secrets: ['INSERT', 'SELECT'],
@@ -222,6 +225,10 @@ describe('database roles', () => {
       `UPDATE teams_conversations SET conversation_id = 'x'`,
       `UPDATE teams_conversations SET tenant_id = '00000000-0000-0000-0000-000000000000'`,
       `UPDATE teams_conversations SET workspace_id = 'ws_other'`,
+      `UPDATE teams_user_links SET aad_object_id = '00000000-0000-4000-8000-000000000009'`,
+      `UPDATE teams_user_links SET workspace_id = 'ws_other'`,
+      `UPDATE teams_link_codes SET aad_object_id = '00000000-0000-4000-8000-000000000009'`,
+      `UPDATE teams_link_codes SET workspace_id = 'ws_other'`,
     ]) {
       await denied('relay_api', sql);
     }

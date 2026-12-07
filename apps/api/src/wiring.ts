@@ -22,6 +22,7 @@ import {
   createConnectionGrantRepository,
   createConnectionRepository,
   createSlackLinkRepository,
+  createTeamsLinkRepository,
   createTeamsConversationRepository,
   createIntegrationRepository,
   createHierarchyRepository,
@@ -146,6 +147,9 @@ import { slackLinkRoutes } from './routes/slack-link-routes.js';
 import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
 import { createSlackInteractionService } from './services/slack-interaction-service.js';
 import { createTeamsActivityService } from './services/teams-activity-service.js';
+import { createTeamsLinkService } from './services/teams-link-service.js';
+import { createTeamsLinkController } from './controllers/teams-link-controller.js';
+import { teamsLinkRoutes } from './routes/teams-link-routes.js';
 import { createTeamsActivityController } from './controllers/teams-activity-controller.js';
 import { teamsActivityRoutes, type TeamsTokenVerifier } from './routes/teams-activity-routes.js';
 import { createBotFrameworkVerifier } from './lib/bot-framework-token.js';
@@ -1317,7 +1321,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...loginRoutes,
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
-      ...teams,
+      ...teams.open,
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
@@ -1482,6 +1486,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...secretsRoutes,
       ...connectionsRoutes,
       ...slack.platform,
+      ...teams.platform,
       ...integrationsRoutes,
       ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
@@ -1544,8 +1549,12 @@ export function createBotFrameworkFetch(
  * The Teams bot's messaging endpoint (REQ-462 part one), only with RELAY_TEAMS_APPROVALS on. Its
  * tokens are checked against Microsoft's published Bot Framework keys.
  */
-function teamsRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRegistrar[] {
-  if (!on) return [];
+function teamsRoutesFor(
+  w: Wiring,
+  hooks: UnitOfWorkHooks,
+  on: boolean,
+): { readonly platform: RouteRegistrar[]; readonly open: RouteRegistrar[] } {
+  if (!on) return { platform: [], open: [] };
   if (w.teams === undefined) {
     throw new Error('RELAY_TEAMS_APPROVALS is on but the api was wired without its Teams settings');
   }
@@ -1559,8 +1568,18 @@ function teamsRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRe
       hooks,
     ),
   });
+  const links = createTeamsLinkService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        teamsLinks: createTeamsLinkRepository(ex, DEFAULT_SCOPE),
+        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+  });
   const logger = w.logger;
-  return [
+  const open = [
     teamsActivityRoutes({
       controller: createTeamsActivityController(service, w.teams.tenantId),
       verifier:
@@ -1574,6 +1593,7 @@ function teamsRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRe
         }),
     }),
   ];
+  return { platform: [teamsLinkRoutes(createTeamsLinkController(links))], open };
 }
 
 /**

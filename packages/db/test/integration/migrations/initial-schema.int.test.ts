@@ -112,6 +112,8 @@ describe('initial migration', () => {
       '0071_integration_source_url',
       '0072_teams_conversations',
       '0073_webhook_teams_bot_kind',
+      '0074_teams_account_links',
+      '0075_validate_teams_account_links',
     ]);
   });
 

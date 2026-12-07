@@ -27,11 +27,12 @@ export const Approval = z.strictObject({
 });
 
 /**
- * The production profile's approval (REQ-461): a decision can also come from Slack, made as the
- * linked Relay user. Graded answers `Approval`, so its document keeps the two ways v1 knew.
+ * The production profile's approval (REQ-461, REQ-462): a decision can also come from Slack or
+ * Teams, made as the linked Relay user. Graded answers `Approval`, so its document keeps the two
+ * ways v1 knew.
  */
 export const ProductionApproval = Approval.extend({
-  decided_via: z.enum(['api_key', 'session', 'slack']).optional(),
+  decided_via: z.enum(['api_key', 'session', 'slack', 'teams']).optional(),
 });
 
 /** The longest decision comment (REQ-214); the database CHECK holds the same bound. */

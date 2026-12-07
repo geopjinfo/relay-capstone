@@ -235,6 +235,14 @@ export {
   SlackLinkRequest,
 } from './slack.js';
 export {
+  EntraId,
+  TeamsLink,
+  TeamsLinkCode,
+  TeamsLinkConfirm,
+  TeamsLinkList,
+  TeamsLinkParams,
+  TeamsLinkPreview,
+  TeamsLinkRequest,
   parseTeamsBotUrl,
   TEAMS_APPROVE,
   TEAMS_REASON_INPUT,

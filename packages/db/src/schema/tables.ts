@@ -133,7 +133,7 @@ export interface ApprovalsTable {
   comment: Defaulted<string | null>;
 }
 
-export type DecidedViaColumn = 'demo_token' | 'api_key' | 'session' | 'slack';
+export type DecidedViaColumn = 'demo_token' | 'api_key' | 'session' | 'slack' | 'teams';
 
 export type WaitpointStatusColumn = 'pending' | 'received' | 'timed_out' | 'closed';
 
@@ -468,6 +468,27 @@ export interface TeamsConversationsTable {
   installed_at: Defaulted<Date>;
   removed_at: Date | null;
   updated_at: Defaulted<Date>;
+}
+
+/** The Relay user a Teams user (Entra tenant and object id) acts as in a workspace (REQ-462). */
+export interface TeamsUserLinksTable {
+  workspace_id: string;
+  tenant_id: string;
+  aad_object_id: string;
+  user_id: string;
+  linked_at: Defaulted<Date>;
+}
+
+/** A one-time code offered to an unlinked Teams user; only its SHA-256 is kept (REQ-462). */
+export interface TeamsLinkCodesTable {
+  code_hash: Buffer;
+  workspace_id: string;
+  tenant_id: string;
+  aad_object_id: string;
+  user_name: string;
+  expires_at: Timestamp;
+  used_at: Defaulted<Date | null>;
+  created_at: Defaulted<Date>;
 }
 
 /** A one-time code offered to an unlinked Slack user; only its SHA-256 is kept (REQ-461). */
@@ -860,6 +881,8 @@ export interface Database {
   ai_budget_holds: AiBudgetHoldsTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;
+  teams_user_links: TeamsUserLinksTable;
+  teams_link_codes: TeamsLinkCodesTable;
   teams_conversations: TeamsConversationsTable;
   integrations: IntegrationsTable;
   integration_versions: IntegrationVersionsTable;
