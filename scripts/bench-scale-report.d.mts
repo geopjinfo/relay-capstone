@@ -27,6 +27,7 @@ export interface ArmRow {
   readonly schedule_to_start_p95_ms: number | null;
   readonly runs: number;
   readonly notify_lock: NotifyLock;
+  readonly cpu_busy: number | null;
   readonly sse: SseHeld;
   readonly adapter_fallbacks: number;
   readonly duplication_check_exit: number | null;
@@ -35,12 +36,15 @@ export interface ArmRow {
 export declare function parseCounts(text: string): number[] | null;
 export declare function parseAdapters(text: string): ('postgres' | 'redis')[] | null;
 export declare function notifyLockReport(samples: readonly number[]): NotifyLock;
+export declare const ADMITTED_SHARE: number;
+export declare function cpuBusy(before: string | null, after: string | null): number | null;
 export declare function metricValue(text: string, name: string, labels?: string): number;
 export declare function armRow(arm: {
   adapters: 'postgres' | 'redis';
   workers: number;
   load: LoadSummary;
   notify: NotifyLock;
+  cpu?: number | null;
   sse: SseHeld;
   fallbacks: number;
 }): ArmRow;

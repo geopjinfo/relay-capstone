@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   armRow,
+  cpuBusy,
   markdownTable,
   metricValue,
   notifyLockReport,
@@ -13,10 +14,10 @@ import {
 // REQ-588: the scale benchmark's arithmetic, checked without a running stack.
 
 const latency = (p95: number | null) => ({ n: 10, p50: p95, p95, p99: p95 });
-const stage = (offered: number, keptUp: boolean, p95: number) => ({
+const stage = (offered: number, keptUp: boolean, p95: number, admitted = offered) => ({
   offered_rps: offered,
-  responses_by_status: { '202': offered * 30 },
-  admitted_rps: offered,
+  responses_by_status: { '202': admitted * 30 },
+  admitted_rps: admitted,
   completed_rps: offered,
   unsettled: 0,
   kept_up: keptUp,
@@ -64,6 +65,13 @@ describe('REQ-588: bench:scale measurements', () => {
     });
   });
 
+  it('REQ-588: host CPU busy share comes from two /proc/stat cpu lines', () => {
+    // user nice system idle iowait irq softirq steal: 300 busy and 100 idle+iowait of 400.
+    expect(cpuBusy('cpu  100 0 100 800 0 0 0 0', 'cpu  250 0 250 880 20 0 0 0')).toBe(0.75);
+    expect(cpuBusy(null, 'cpu  1 0 0 0 0 0 0 0')).toBeNull();
+    expect(cpuBusy('cpu  1 0 0 0', 'cpu  1 0 0 0')).toBeNull();
+  });
+
   it('REQ-588: reads one labelled series from a metrics page, 0 when absent', () => {
     const page = [
       '# HELP relay_adapter_fallbacks_total x',
@@ -106,8 +114,15 @@ describe('REQ-588: bench:scale verdict', () => {
     expect(row({}, { ...sse, held: 4_999 }).pass).toBe(false);
   });
 
-  it('REQ-588: an arm that never kept up has no start p95', () => {
-    expect(row({ sustained_rps: null }).schedule_to_start_p95_ms).toBeNull();
+  it('REQ-588: an arm that never kept up has no sustained rate or start p95', () => {
+    const r = row({ stages: [stage(15, false, 4_000)], sustained_rps: null });
+    expect(r.sustained_rps).toBeNull();
+    expect(r.schedule_to_start_p95_ms).toBeNull();
+  });
+
+  it('REQ-588: a stage that refused triggers ends the sustained rate even if its runs started on time', () => {
+    const r = row({ stages: [stage(15, true, 40), stage(30, true, 90, 25), stage(45, true, 80)] });
+    expect(r).toMatchObject({ sustained_rps: 15, schedule_to_start_p95_ms: 40 });
   });
 
   it('REQ-588: prints one table line per arm with the duplicate verdict', () => {
@@ -115,7 +130,7 @@ describe('REQ-588: bench:scale verdict', () => {
     const lines = table.split('\n');
     expect(lines).toHaveLength(4);
     expect(lines[2]).toContain(
-      '| redis | 3 | 30 runs/s | 41.2 runs/s | 90 ms | 25% of samples, max 1 | 5000 of 5000 | 0 | passed |',
+      '| redis | 3 | 30 runs/s | 41.2 runs/s | 90 ms | 25% of samples, max 1 | n/a | 5000 of 5000 | 0 | passed |',
     );
     expect(lines[3]).toContain('FAILED');
   });

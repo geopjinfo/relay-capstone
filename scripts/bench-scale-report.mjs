@@ -32,6 +32,27 @@ export function notifyLockReport(samples) {
   };
 }
 
+/** The share of a stage's offered triggers it must admit to count as kept up. */
+export const ADMITTED_SHARE = 0.99;
+
+/**
+ * Host CPU busy share between two `/proc/stat` "cpu" lines (user nice system idle iowait irq
+ * softirq steal ...), or null when either is missing. Docker runs on the same host here, so it
+ * covers every container and the load generator.
+ */
+export function cpuBusy(before, after) {
+  const parse = (line) =>
+    typeof line === 'string' && line.startsWith('cpu ')
+      ? line.trim().split(/\s+/).slice(1).map(Number)
+      : null;
+  const a = parse(before);
+  const b = parse(after);
+  if (a === null || b === null) return null;
+  const total = b.reduce((sum, v, i) => sum + v - (a[i] ?? 0), 0);
+  const idle = b[3] - a[3] + (b[4] - a[4]);
+  return total <= 0 ? null : Math.round((1 - idle / total) * 1_000) / 1_000;
+}
+
 /** Relay's metric line value, or 0 when the series isn't there. */
 export function metricValue(text, name, labels = '') {
   const line = String(text)
@@ -45,8 +66,14 @@ export function metricValue(text, name, labels = '') {
  * every admitted run succeeded, the duplication check exited 0 and every stream it asked for was
  * opened and still open at the end.
  */
-export function armRow({ adapters, workers, load, notify, sse, fallbacks }) {
-  const atSustained = load.stages.find((s) => s.offered_rps === load.sustained_rps);
+export function armRow({ adapters, workers, load, notify, cpu = null, sse, fallbacks }) {
+  // Stricter than the load script's own rule: a stage that refused triggers (503 or timeouts)
+  // didn't keep up either, even when the runs it did admit started on time.
+  const firstBehind = load.stages.findIndex(
+    (s) => !s.kept_up || s.admitted_rps < s.offered_rps * ADMITTED_SHARE,
+  );
+  const keptUp = firstBehind === -1 ? load.stages : load.stages.slice(0, firstBehind);
+  const atSustained = keptUp.at(-1);
   const byStatus = load.runs_by_status ?? {};
   const settled = Object.entries(byStatus).filter(([status]) => status !== 'unfinished');
   const runsOk =
@@ -56,10 +83,11 @@ export function armRow({ adapters, workers, load, notify, sse, fallbacks }) {
     adapters,
     workers,
     peak_completed_rps: load.peak_completed_rps,
-    sustained_rps: load.sustained_rps,
+    sustained_rps: atSustained?.offered_rps ?? null,
     schedule_to_start_p95_ms: atSustained?.schedule_to_start_ms.p95 ?? null,
     runs: settled.reduce((sum, [, n]) => sum + n, 0),
     notify_lock: notify,
+    cpu_busy: cpu,
     sse,
     adapter_fallbacks: fallbacks,
     duplication_check_exit: load.duplication_check?.exit_code ?? null,
@@ -70,8 +98,8 @@ export function armRow({ adapters, workers, load, notify, sse, fallbacks }) {
 /** The table EXPERIMENTS.md carries, one line per arm. */
 export function markdownTable(rows) {
   const head =
-    '| Adapters | Workers | Sustained | Peak completed | Start p95 at sustained | NOTIFY lock waits | SSE held | Adapter fallbacks | Duplicates check |';
-  const rule = '|---|---|---|---|---|---|---|---|---|';
+    '| Adapters | Workers | Sustained | Peak completed | Start p95 at sustained | NOTIFY lock waits | Host CPU busy | SSE held | Adapter fallbacks | Duplicates check |';
+  const rule = '|---|---|---|---|---|---|---|---|---|---|';
   const lines = rows.map((r) =>
     [
       r.adapters,
@@ -80,6 +108,7 @@ export function markdownTable(rows) {
       `${r.peak_completed_rps} runs/s`,
       r.schedule_to_start_p95_ms === null ? 'n/a' : `${r.schedule_to_start_p95_ms} ms`,
       `${String(Math.round((r.notify_lock.share_with_waiters ?? 0) * 1_000) / 10)}% of samples, max ${String(r.notify_lock.max_waiters ?? 0)}`,
+      r.cpu_busy === null ? 'n/a' : `${String(Math.round(r.cpu_busy * 100))}%`,
       `${r.sse.held} of ${r.sse.target}`,
       String(r.adapter_fallbacks),
       r.duplication_check_exit === 0 ? 'passed' : 'FAILED',

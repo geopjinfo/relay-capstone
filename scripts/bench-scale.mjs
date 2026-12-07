@@ -8,13 +8,14 @@ import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import { cpus, totalmem } from 'node:os';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import pg from 'pg';
 import { docker } from './drill-helpers.mjs';
 import {
   armRow,
+  cpuBusy,
   markdownTable,
   metricValue,
   notifyLockReport,
@@ -61,7 +62,10 @@ const workerCounts = parseCounts(opt.workers) ?? fail('--workers takes counts li
 const perWorker = parseCounts(opt['stages-per-worker']) ?? fail('--stages-per-worker takes rates');
 const [concurrency] = parseCounts(opt.concurrency) ?? fail('--concurrency takes a count');
 const [stageSeconds] = parseCounts(opt['stage-seconds']) ?? fail('--stage-seconds takes seconds');
-const [streamTarget] = parseCounts(opt.streams) ?? fail('--streams takes a count');
+// 0 measures throughput alone; the default is REQ-588's 5,000 live console connections.
+const streamTarget = /^(0|[1-9]\d*)$/.test(opt.streams)
+  ? Number(opt.streams)
+  : fail('--streams takes a count');
 const latencyMs = Number(opt['latency-ms']);
 if (!Number.isInteger(latencyMs) || latencyMs < 0) fail('--latency-ms must be 0 or more');
 
@@ -196,6 +200,15 @@ function sampleNotifyLock(client) {
   };
 }
 
+/** The host's aggregate CPU line, or null off Linux. */
+function cpuLine() {
+  try {
+    return readFileSync('/proc/stat', 'utf8').split('\n')[0];
+  } catch {
+    return null;
+  }
+}
+
 function runLoad(loadKey, workers) {
   const stages = perWorker.map((r) => r * workers).join(',');
   const args = [
@@ -268,7 +281,9 @@ async function runArm(mode, workers) {
     streams = await holdStreams(demoToken, streamTarget);
     const opened = streams.filter((s) => s.status === 200).length;
     const stopSampling = sampleNotifyLock(db);
+    const cpuBefore = cpuLine();
     const load = await runLoad(loadKey, workers).finally(stopSampling);
+    const cpu = cpuBusy(cpuBefore, cpuLine());
     const samples = await stopSampling();
     const sse = {
       target: streamTarget,
@@ -283,6 +298,7 @@ async function runArm(mode, workers) {
         workers,
         load,
         notify: notifyLockReport(samples),
+        cpu,
         sse,
         fallbacks: mode === 'redis' ? fallbacks(env) : 0,
       }),
