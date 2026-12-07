@@ -5,6 +5,7 @@ import type {
   PinnedOperation,
 } from '@relay/engine';
 import type { Kysely } from 'kysely';
+import { asDatabaseFailure } from '../datasource/unit-of-work.js';
 import type { Database } from '../schema/tables.js';
 
 const METHODS: ReadonlySet<string> = new Set([
@@ -28,7 +29,7 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 
 /**
  * The worker's read of a pinned operation (REQ-494, D-1514): one statement, no transaction, by
- * the run's workspace. Migration 0073 grants only the columns read here.
+ * the run's workspace. Migration 0080 grants only the columns read here.
  */
 export function createOperationReader(db: Kysely<Database>): OperationSource {
   return {
@@ -47,7 +48,10 @@ export function createOperationReader(db: Kysely<Database>): OperationSource {
         .where('v.name', '=', ref.integration)
         .where('v.version', '=', ref.version)
         .where('o.operation_id', '=', ref.operation)
-        .executeTakeFirst();
+        .executeTakeFirst()
+        .catch((err: unknown) => {
+          throw asDatabaseFailure(err);
+        });
       if (row === undefined) return null;
       const method = row.method.toUpperCase();
       if (!isMethod(method)) throw new Error(`stored operation method ${row.method} is not HTTP`);

@@ -206,6 +206,42 @@ describe('/integrations (production profile, RELAY_OPENAPI_IMPORT on)', () => {
     expect(errorOf(huge.body).code).toBe('invalid_request');
   });
 
+  it("REQ-496: a JSON spec the size of GitHub's fits the route body limit and imports on the thread", async () => {
+    const properties = Object.fromEntries(
+      Array.from({ length: 13 }, (_, p) => [
+        `field_${String(p)}`,
+        { type: 'string', maxLength: 80, description: 'd'.repeat(120) },
+      ]),
+    );
+    const schema = { type: 'object', properties };
+    const paths = Object.fromEntries(
+      Array.from({ length: 2000 }, (_, i) => [
+        `/things/${String(i)}`,
+        {
+          post: {
+            operationId: `make_${String(i)}`,
+            description: 'x'.repeat(900),
+            requestBody: { content: { 'application/json': { schema } } },
+            responses: {
+              '200': { description: 'ok', content: { 'application/json': { schema } } },
+            },
+          },
+        },
+      ]),
+    );
+    const spec = JSON.stringify(
+      { openapi: '3.1.0', info: { title: 'Big', version: '1' }, paths },
+      null,
+      1,
+    );
+    // GitHub's REST spec is 14.5 MB, and 15.7 MB once escaped into the request body.
+    expect(spec.length).toBeGreaterThan(14_548_958);
+    expect(JSON.stringify({ spec }).length).toBeGreaterThan(15_739_902);
+    const res = await put(h, 'Big', spec);
+    expect(res.statusCode, res.body.slice(0, 300)).toBe(201);
+    expect(await count(h, 'integration_operations', 'Big')).toBe(2000);
+  }, 60_000);
+
   it('REQ-493: a spec holding a NUL character is refused as spec_refused, not a 500', async () => {
     const spec = PETS_JSON.replace('"title": "Pets"', '"title": "Pets\\u0000"');
     expect(spec).not.toBe(PETS_JSON);
@@ -433,7 +469,11 @@ describe('/integrations operation auth and tags (REQ-494 part two)', () => {
 describe('/integrations import limits', () => {
   it('REQ-493: when every import slot is taken the put answers 429 with Retry-After', async () => {
     const busy: SpecImporter = () =>
-      Promise.resolve({ ok: false, code: 'import_busy', message: '2 imports are already running' });
+      Promise.resolve({
+        ok: false,
+        code: 'import_busy',
+        message: 'the api is already running 1 import',
+      });
     const h = await startApi({ env: ENV, specImporter: busy });
     try {
       const res = await put(h, 'Pets', PETS_JSON);
@@ -619,8 +659,10 @@ describe('/integrations by URL (REQ-493 part three)', () => {
       const third = await send('C');
       expect(third.statusCode).toBe(429);
       expect(third.headers['retry-after']).toBe('5');
-      for (const release of releases) release();
+      // One at a time: the import thread after the fetch takes a single slot (D-1297).
+      releases[0]?.();
       expect((await first).statusCode).toBe(201);
+      releases[1]?.();
       expect((await second).statusCode).toBe(201);
       // Both slots are free again, so a fourth fetch starts.
       const fourth = send('D');

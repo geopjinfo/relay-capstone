@@ -44,6 +44,15 @@ describe('declared engine features', () => {
     expect(declaredFeatures({ secrets: false, enforceLimits: true })).toContain('enforced_limits');
   });
 
+  it('REQ-584: a worker declares retry_policies only with RELAY_RETRY_POLICIES on', () => {
+    expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain(
+      'retry_policies',
+    );
+    expect(
+      declaredFeatures({ secrets: false, enforceLimits: false, retryPolicies: true }),
+    ).toContain('retry_policies');
+  });
+
   it('REQ-223b: secret_refs is declared only with the secret resolver built', () => {
     expect(declaredFeatures({ secrets: true, enforceLimits: false })).toContain('secret_refs');
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain('secret_refs');

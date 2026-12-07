@@ -300,16 +300,71 @@ describe('api config', () => {
     ).toEqual(['RELAY_SECRETS']);
   });
 
+  it('REQ-411: requires login and a secure or explicitly trusted local gateway admin URL', () => {
+    const env = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_PROFILE: 'production',
+      RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      AI_GATEWAY_ADMIN_URL: 'https://prism.example.com',
+      AI_GATEWAY_ADMIN_TOKEN: STRONG,
+    };
+    expect(errorFor(env).message).toMatch(/RELAY_LOCAL_LOGIN.*RELAY_OIDC_LOGIN/);
+    const local = { ...env, RELAY_LOCAL_LOGIN: 'true' };
+    expect(loadApiConfig(local).aiGateway?.adminUrl).toBe(env.AI_GATEWAY_ADMIN_URL);
+    const oidc = loadApiConfig({
+      ...env,
+      RELAY_OIDC_LOGIN: 'true',
+      RELAY_OIDC_ISSUER: 'https://idp.example.com',
+      RELAY_OIDC_CLIENT_ID: 'relay',
+      RELAY_OIDC_CLIENT_SECRET: STRONG,
+      RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+    });
+    expect(oidc.aiGateway?.adminUrl).toBe(env.AI_GATEWAY_ADMIN_URL);
+    for (const url of ['http://localhost:8090', 'http://127.0.0.1:8090', 'http://[::1]:8090']) {
+      expect(loadApiConfig({ ...local, AI_GATEWAY_ADMIN_URL: url }).aiGateway?.adminUrl).toBe(url);
+    }
+    const remote = { ...local, AI_GATEWAY_ADMIN_URL: 'http://prism-lite:8090' };
+    expect(errorFor(remote).variables).toEqual(['AI_GATEWAY_ADMIN_URL']);
+    expect(
+      errorFor({ ...remote, AI_GATEWAY_TRUSTED_LOCAL_ADMIN_ORIGIN: 'http://prism-lite:8091' })
+        .variables,
+    ).toEqual(['AI_GATEWAY_ADMIN_URL']);
+    expect(
+      loadApiConfig({
+        ...remote,
+        AI_GATEWAY_TRUSTED_LOCAL_ADMIN_ORIGIN: remote.AI_GATEWAY_ADMIN_URL,
+      }).aiGateway,
+    ).toMatchObject({ trustedLocalOrigin: remote.AI_GATEWAY_ADMIN_URL });
+  });
+
+  it('REQ-419: validates the gateway admin transport even with provider connections off', () => {
+    const env = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_PROFILE: 'production',
+      RELAY_AI_GATEWAY: 'true',
+      AI_GATEWAY_ADMIN_URL: 'http://prism:8080',
+      AI_GATEWAY_ADMIN_TOKEN: STRONG,
+    };
+    expect(errorFor(env).variables).toEqual(['AI_GATEWAY_ADMIN_URL']);
+    expect(
+      loadApiConfig({ ...env, AI_GATEWAY_TRUSTED_LOCAL_ADMIN_ORIGIN: 'http://prism:8080' })
+        .aiGateway?.adminUrl,
+    ).toBe(env.AI_GATEWAY_ADMIN_URL);
+  });
+
   it('REQ-419: the gateway request log needs the admin URL and token when on, never echoes the token, and is refused under graded', () => {
     const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
     const token = 'g'.repeat(40);
     const on = loadApiConfig({
       ...PROD,
       RELAY_AI_GATEWAY: 'true',
-      AI_GATEWAY_ADMIN_URL: 'http://prism:8080',
+      AI_GATEWAY_ADMIN_URL: 'http://localhost:8080',
       AI_GATEWAY_ADMIN_TOKEN: token,
     }).aiGateway;
-    expect(on).toEqual({ adminUrl: 'http://prism:8080', adminToken: token, timeoutMs: 5_000 });
+    expect(on).toEqual({ adminUrl: 'http://localhost:8080', adminToken: token, timeoutMs: 5_000 });
     // Off, the settings aren't required or used.
     expect(loadApiConfig({ ...PROD, AI_GATEWAY_ADMIN_TOKEN: token }).aiGateway).toBeNull();
     expect(errorFor({ ...PROD, RELAY_AI_GATEWAY: 'true' }).variables).toEqual([
@@ -356,7 +411,7 @@ describe('api config', () => {
       {
         ...PROD,
         RELAY_AI_GATEWAY: 'true',
-        AI_GATEWAY_ADMIN_URL: 'http://prism:8080',
+        AI_GATEWAY_ADMIN_URL: 'http://localhost:8080',
         AI_GATEWAY_ADMIN_TOKEN_FILE: '/run/secrets/prism-admin',
       },
       (p) => (p === '/run/secrets/prism-admin' ? `${token}\n` : ''),
@@ -421,6 +476,130 @@ describe('api config', () => {
     ).not.toContain('sekret-value');
   });
 
+  it('REQ-472: a provider preset supplies the issuer and checks what it needs', () => {
+    const SSO = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      NODE_ENV: 'production',
+      RELAY_PROFILE: 'production',
+      RELAY_OIDC_LOGIN: 'true',
+      RELAY_OIDC_CLIENT_ID: 'relay',
+      RELAY_OIDC_CLIENT_SECRET: 'not-a-real-secret',
+      RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+    };
+    const issuerOf = (env: Record<string, string>) =>
+      loadApiConfig({ ...SSO, ...env }).oidc?.issuer.href;
+    expect(issuerOf({ RELAY_OIDC_PRESET: 'google' })).toBe('https://accounts.google.com/');
+    const TENANT = '72F988BF-86F1-41AF-91AB-2D7CD011DB47';
+    expect(issuerOf({ RELAY_OIDC_PRESET: 'entra', RELAY_OIDC_TENANT: TENANT })).toBe(
+      'https://login.microsoftonline.com/72f988bf-86f1-41af-91ab-2d7cd011db47/v2.0',
+    );
+    expect(
+      issuerOf({
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_ISSUER: 'https://ACCOUNTS.google.com/',
+      }),
+    ).toBe('https://accounts.google.com/');
+    expect(issuerOf({ RELAY_OIDC_PRESET: 'okta', RELAY_OIDC_DOMAIN: 'acme.okta.com' })).toBe(
+      'https://acme.okta.com/',
+    );
+    expect(
+      issuerOf({
+        RELAY_OIDC_PRESET: 'okta',
+        RELAY_OIDC_DOMAIN: 'acme.okta.com',
+        RELAY_OIDC_ISSUER: 'https://acme.okta.com/oauth2/default',
+      }),
+    ).toBe('https://acme.okta.com/oauth2/default');
+    const refused = (env: Record<string, string>) => errorFor({ ...SSO, ...env }).variables;
+    for (const tenant of [
+      'common',
+      'organizations',
+      'consumers',
+      'contoso.onmicrosoft.com',
+      '9188040d-6c67-4c5b-b112-36a304b66dad',
+      'not a tenant',
+    ])
+      expect(refused({ RELAY_OIDC_PRESET: 'entra', RELAY_OIDC_TENANT: tenant }), tenant).toEqual([
+        'RELAY_OIDC_TENANT',
+      ]);
+    expect(refused({ RELAY_OIDC_PRESET: 'okta' })).toEqual(['RELAY_OIDC_DOMAIN']);
+    for (const issuer of [
+      'https://evil.example/oauth2/default',
+      'https://acme.okta.com.evil.example/oauth2/default',
+      'https://acme.okta.com@evil.example/oauth2/default',
+      'https://acme.okta.com/oauth2/../../evil',
+      'https://acme.okta.com/oauth2/a/b',
+      'https://acme.okta.com/other',
+    ])
+      expect(
+        refused({
+          RELAY_OIDC_PRESET: 'okta',
+          RELAY_OIDC_DOMAIN: 'acme.okta.com',
+          RELAY_OIDC_ISSUER: issuer,
+        }),
+        issuer,
+      ).toEqual(['RELAY_OIDC_ISSUER']);
+    expect(
+      refused({ RELAY_OIDC_PRESET: 'google', RELAY_OIDC_ISSUER: 'https://idp.example.com' }),
+    ).toEqual(['RELAY_OIDC_ISSUER']);
+    // No preset still needs the issuer, as before.
+    expect(refused({})).toEqual(['RELAY_OIDC_ISSUER']);
+  });
+
+  it('REQ-472: the Workspace domain needs Google, and group roles parse, never to owner', () => {
+    const SSO = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      NODE_ENV: 'production',
+      RELAY_PROFILE: 'production',
+      RELAY_OIDC_LOGIN: 'true',
+      RELAY_OIDC_ISSUER: 'https://idp.example.com',
+      RELAY_OIDC_CLIENT_ID: 'relay',
+      RELAY_OIDC_CLIENT_SECRET: 'not-a-real-secret',
+      RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+    };
+    expect(
+      loadApiConfig({
+        ...SSO,
+        RELAY_OIDC_ISSUER: 'https://accounts.google.com',
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_HOSTED_DOMAIN: 'Acme.example',
+      }).oidc?.hostedDomain,
+    ).toBe('acme.example');
+    expect(errorFor({ ...SSO, RELAY_OIDC_HOSTED_DOMAIN: 'acme.example' }).variables).toEqual([
+      'RELAY_OIDC_HOSTED_DOMAIN',
+    ]);
+    expect(
+      errorFor({
+        ...SSO,
+        RELAY_OIDC_ISSUER: 'https://accounts.google.com',
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_HOSTED_DOMAIN: 'not a domain',
+      }).variables,
+    ).toEqual(['RELAY_OIDC_HOSTED_DOMAIN']);
+    const mapped = loadApiConfig({
+      ...SSO,
+      RELAY_OIDC_GROUP_ROLES: '{"ops":"admin","finance":"approver"}',
+    }).oidc;
+    expect([...(mapped?.groupRoles ?? [])]).toEqual([
+      ['ops', 'admin'],
+      ['finance', 'approver'],
+    ]);
+    expect(mapped?.groupsClaim).toBe('groups');
+    for (const bad of ['{"ops":"owner"}', '{}', '[]', 'nope', '{"":"viewer"}'])
+      expect(errorFor({ ...SSO, RELAY_OIDC_GROUP_ROLES: bad }).variables, bad).toEqual([
+        'RELAY_OIDC_GROUP_ROLES',
+      ]);
+    expect(
+      errorFor({
+        ...SSO,
+        RELAY_OIDC_ISSUER: 'https://accounts.google.com',
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_GROUP_ROLES: '{"ops":"admin"}',
+      }).variables,
+    ).toEqual(['RELAY_OIDC_GROUP_ROLES']);
+  });
+
   it('REQ-276: SSO requires MFA in the ID token unless the operator vouches for the provider, and max_age defaults to the session lifetime', () => {
     const OIDC = {
       ...BASE,
@@ -483,6 +662,49 @@ describe('api config', () => {
       errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_TRUSTED_PROXIES: '127.0.0.1' }).variables,
     ).toEqual(['RELAY_TRUSTED_PROXIES']);
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).http.trustedProxies).toEqual([]);
+  });
+
+  it('REQ-587: redis adapters need a redis URL, read it from a file, and are refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(PROD).redis).toBeNull();
+    expect(
+      loadApiConfig({ ...PROD, RELAY_REDIS_URL: 'redis://valkey:6379' }).redis,
+      'a URL alone keeps Postgres',
+    ).toBeNull();
+    expect(
+      loadApiConfig({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'rediss://cache:6380' })
+        .redis,
+    ).toEqual({ url: 'rediss://cache:6380' });
+    expect(
+      loadApiConfig(
+        { ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL_FILE: '/run/secrets/redis' },
+        (p) => (p === '/run/secrets/redis' ? 'redis://:pw@valkey:6379\n' : ''),
+      ).redis,
+    ).toEqual({ url: 'redis://:pw@valkey:6379' });
+    expect(errorFor({ ...PROD, RELAY_ADAPTERS: 'redis' }).variables).toEqual(['RELAY_REDIS_URL']);
+    expect(
+      errorFor({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'http://valkey:6379' })
+        .variables,
+    ).toEqual(['RELAY_REDIS_URL']);
+    expect(
+      loadApiConfig({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'redis://valkey:6379/2' })
+        .redis,
+    ).toEqual({ url: 'redis://valkey:6379/2' });
+    expect(
+      errorFor({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'redis://valkey:6379/cache' })
+        .variables,
+    ).toEqual(['RELAY_REDIS_URL']);
+    expect(errorFor({ ...PROD, RELAY_ADAPTERS: 'memcached' }).variables).toEqual([
+      'RELAY_ADAPTERS',
+    ]);
+    expect(
+      errorFor({
+        ...BASE,
+        RELAY_DEMO_TOKEN: 'dev',
+        RELAY_ADAPTERS: 'redis',
+        RELAY_REDIS_URL: 'redis://valkey:6379',
+      }).variables,
+    ).toEqual(['RELAY_ADAPTERS']);
   });
 
   it('REQ-070: every schema key has a line in .env.example', () => {
@@ -689,6 +911,84 @@ describe('slack approvals config (REQ-461)', () => {
   });
 });
 
+describe('teams approvals config (REQ-462)', () => {
+  const kek = Buffer.alloc(32, 8).toString('base64');
+  const APP = '0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0';
+  const TENANT = '11111111-2222-3333-4444-555555555555';
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_LOCAL_LOGIN: 'true',
+    RELAY_SECRETS: 'true',
+    RELAY_SECRETS_KEK: kek,
+    RELAY_WEBHOOKS: 'true',
+    RELAY_TEAMS_APPROVALS: 'true',
+    RELAY_TEAMS_APP_ID: APP,
+    RELAY_TEAMS_APP_PASSWORD: 'a-teams-app-client-secret',
+    RELAY_TEAMS_TENANT_ID: TENANT,
+    RELAY_PUBLIC_URL: 'https://relay.example.com/',
+  };
+
+  it('REQ-462: with every setting present the flag is on and the settings are read, ids lower-cased', () => {
+    const c = loadApiConfig(READY);
+    expect(c.flags.find((f) => f.name === 'RELAY_TEAMS_APPROVALS')).toMatchObject({ value: true });
+    expect(c.teams).toEqual({
+      appId: APP.toLowerCase(),
+      appPassword: 'a-teams-app-client-secret',
+      tenantId: TENANT,
+      publicUrl: 'https://relay.example.com',
+    });
+    expect(loadApiConfig({ ...READY, RELAY_TEAMS_APPROVALS: 'false' }).teams).toBeNull();
+    // The password can come from a file, like the api's other secrets.
+    const rest = Object.fromEntries(
+      Object.entries(READY).filter(([k]) => k !== 'RELAY_TEAMS_APP_PASSWORD'),
+    );
+    expect(
+      loadApiConfig(
+        { ...rest, RELAY_TEAMS_APP_PASSWORD_FILE: '/run/secrets/teams' },
+        () => 'from-a-file-secret-value\n',
+      ).teams?.appPassword,
+    ).toBe('from-a-file-secret-value');
+  });
+
+  it('REQ-462: the flag needs the app id, password, tenant, a public https URL, sign-in and outbound webhooks', () => {
+    const without = (name: keyof typeof READY) =>
+      errorFor(Object.fromEntries(Object.entries(READY).filter(([k]) => k !== name))).variables;
+    expect(without('RELAY_TEAMS_APP_ID')).toEqual(['RELAY_TEAMS_APP_ID']);
+    expect(without('RELAY_TEAMS_APP_PASSWORD')).toEqual(['RELAY_TEAMS_APP_PASSWORD']);
+    expect(without('RELAY_TEAMS_TENANT_ID')).toEqual(['RELAY_TEAMS_TENANT_ID']);
+    expect(without('RELAY_PUBLIC_URL')).toEqual(['RELAY_PUBLIC_URL']);
+    expect(without('RELAY_LOCAL_LOGIN')).toEqual(['RELAY_TEAMS_APPROVALS']);
+    expect(without('RELAY_WEBHOOKS')).toEqual(['RELAY_TEAMS_APPROVALS']);
+    expect(errorFor({ ...READY, RELAY_PUBLIC_URL: 'http://relay.example.com' }).variables).toEqual([
+      'RELAY_PUBLIC_URL',
+    ]);
+    expect(errorFor({ ...READY, RELAY_TEAMS_TENANT_ID: 'common' }).variables).toEqual([
+      'RELAY_TEAMS_TENANT_ID',
+    ]);
+    expect(errorFor({ ...READY, RELAY_TEAMS_APP_PASSWORD: 'short' }).variables).toEqual([
+      'RELAY_TEAMS_APP_PASSWORD',
+    ]);
+  });
+
+  it('REQ-462: with Slack approvals on too, a bad public URL is named once', () => {
+    const both = {
+      ...READY,
+      RELAY_SLACK_APPROVALS: 'true',
+      RELAY_SLACK_SIGNING_SECRET: 'a-slack-signing-secret',
+      RELAY_PUBLIC_URL: 'http://relay.example.com',
+    };
+    expect(errorFor(both).variables).toEqual(['RELAY_PUBLIC_URL']);
+  });
+
+  it('REQ-462: the flag is refused under graded', () => {
+    expect(
+      errorFor({ ...READY, RELAY_PROFILE: 'graded', RELAY_LOCAL_LOGIN: 'false' }).variables,
+    ).toContain('RELAY_TEAMS_APPROVALS');
+  });
+});
+
 describe('OAuth2 consent public URL (REQ-466 part two)', () => {
   const READY = {
     ...BASE,
@@ -740,7 +1040,7 @@ describe('api secrets from files (REQ-276)', () => {
     );
     expect(c.auth.relayDemoToken).toBe(STRONG);
     expect(c.oidc?.clientSecret).toBe('oidc-secret');
-    expect(c.compilerAi?.apiKey).toBe('ai-key');
+    expect(c.compilerAi?.mode === 'direct' && c.compilerAi.apiKey).toBe('ai-key');
     let err: unknown;
     try {
       loadApiConfig(

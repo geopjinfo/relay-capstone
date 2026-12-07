@@ -100,6 +100,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     projects: ['DELETE', 'SELECT'],
     // Request limits (REQ-260); the sweep deletes buckets whose window is long over.
     rate_limit_buckets: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Append-only node retry policy versions (REQ-584), like approval policies.
+    retry_policies: ['INSERT', 'SELECT'],
     // The change feed's stored positions (REQ-235); run_events itself only through functions.
     run_event_cursors: ['INSERT', 'SELECT', 'UPDATE'],
     run_recoveries: ['INSERT', 'SELECT'],
@@ -111,6 +113,12 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // is a column grant (moving a link, replacing or spending a code).
     slack_link_codes: ['DELETE', 'INSERT', 'SELECT'],
     slack_user_links: ['DELETE', 'INSERT', 'SELECT'],
+    // Where the Teams bot is installed (REQ-462): recorded and updated from install activities,
+    // never deleted; UPDATE is a column grant that leaves the key and tenant alone.
+    teams_conversations: ['INSERT', 'SELECT'],
+    // Teams links and one-time codes (REQ-462), as Slack's.
+    teams_link_codes: ['DELETE', 'INSERT', 'SELECT'],
+    teams_user_links: ['DELETE', 'INSERT', 'SELECT'],
     // Secrets are written and revoked, never deleted or rewritten (REQ-223): UPDATE only on
     // status and revoked_at, a column grant (checked below).
     secrets: ['INSERT', 'SELECT'],
@@ -171,6 +179,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // OAuth2 consents (REQ-466 part two): refreshing and revoking are column grants.
     connection_grants: ['SELECT'],
     jobs: ['SELECT', 'UPDATE'],
+    // Read in the result checkpoint of a failed attempt (REQ-584).
+    retry_policies: ['SELECT'],
     runs: ['SELECT', 'UPDATE'],
     // Read only, to resolve a pinned secret version at step time (REQ-223).
     secrets: ['SELECT'],
@@ -210,12 +220,19 @@ describe('database roles', () => {
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
   });
 
-  it('REQ-461: the api can not rewrite which Slack account or workspace a link or code is for', async () => {
+  it('REQ-461, REQ-462: the api can not rewrite which Slack account, Teams conversation or workspace a row is for', async () => {
     for (const sql of [
       `UPDATE slack_user_links SET slack_user_id = 'U9'`,
       `UPDATE slack_user_links SET workspace_id = 'ws_other'`,
       `UPDATE slack_link_codes SET slack_user_id = 'U9'`,
       `UPDATE slack_link_codes SET workspace_id = 'ws_other'`,
+      `UPDATE teams_conversations SET conversation_id = 'x'`,
+      `UPDATE teams_conversations SET tenant_id = '00000000-0000-0000-0000-000000000000'`,
+      `UPDATE teams_conversations SET workspace_id = 'ws_other'`,
+      `UPDATE teams_user_links SET aad_object_id = '00000000-0000-4000-8000-000000000009'`,
+      `UPDATE teams_user_links SET workspace_id = 'ws_other'`,
+      `UPDATE teams_link_codes SET aad_object_id = '00000000-0000-4000-8000-000000000009'`,
+      `UPDATE teams_link_codes SET workspace_id = 'ws_other'`,
     ]) {
       await denied('relay_api', sql);
     }

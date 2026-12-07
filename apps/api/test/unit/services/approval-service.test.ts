@@ -171,6 +171,16 @@ describe('approval service', () => {
     });
   });
 
+  it('REQ-462: a Teams press is recorded as the linked person, with their role, via teams', () => {
+    const actor = session('usr_1', 'viewer', { wf_a: 'approver' });
+    expect(deciderFor({ actor, via: 'teams' }, 'wf_a')).toEqual({
+      by: 'usr_1',
+      via: 'teams',
+      userId: 'usr_1',
+      role: 'approver',
+    });
+  });
+
   it('REQ-451: the recorded decider role is the role a project grant leaves on the workflow', () => {
     const capped: Actor = {
       kind: 'session',

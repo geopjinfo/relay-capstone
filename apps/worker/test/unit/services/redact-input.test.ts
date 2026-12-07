@@ -73,4 +73,32 @@ describe('redactInput', () => {
     redactInput(input);
     expect(input.headers.authorization).toBe('Bearer t');
   });
+
+  it("REQ-286: masks credential headers inside an agent turn's tools, leaving the rest", () => {
+    const tools = {
+      lookup: {
+        description: 'd',
+        request: {
+          method: 'GET',
+          url: 'http://h/x',
+          headers: { authorization: 'Bearer t', accept: 'json' },
+        },
+      },
+      plain: { description: 'p' },
+    };
+    expect(redactInput({ prompt: 'p', tools })).toEqual({
+      prompt: 'p',
+      tools: {
+        lookup: {
+          description: 'd',
+          request: {
+            method: 'GET',
+            url: 'http://h/x',
+            headers: { authorization: '[Redacted]', accept: 'json' },
+          },
+        },
+        plain: { description: 'p' },
+      },
+    });
+  });
 });

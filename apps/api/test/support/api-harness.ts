@@ -1,3 +1,4 @@
+import type { EventBus, RateLimitBuckets } from '@relay/platform';
 import { readFileSync } from 'node:fs';
 import type { ApprovalExpirySweeper } from '../../src/services/approval-expiry-service.js';
 import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
@@ -11,11 +12,13 @@ import {
   createUnitOfWork,
   loadSeeds,
   type Database,
+  type RunEvent,
 } from '@relay/db';
 import { loadCatalogs } from '@relay/engine';
 import { flagOn } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import type { SlackResponder } from '../../src/routes/slack-interaction-routes.js';
+import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js';
 import { loadApiConfig } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
 import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
@@ -100,6 +103,8 @@ export async function startApi(
     readonly env?: Readonly<Record<string, string>>;
     /** The OIDC provider, built from the config like main.ts unless a test passes one. */
     readonly oidc?: OidcProvider;
+    /** A Google Workspace domain to require, for a test whose mock issuer can't be Google's. */
+    readonly oidcHostedDomain?: string;
     /** Another harness's database, so a second api (a restart, a rotated KEK) shares it. */
     readonly database?: TestDatabase;
     /** The built console to serve under /console/ in browser tests. */
@@ -108,8 +113,14 @@ export async function startApi(
     readonly eventStream?: Partial<EventStreamTuning>;
     /** Where Slack replies go (REQ-461); by default they are dropped. */
     readonly slackRespond?: SlackResponder;
+    /** Serves the Bot Framework metadata and keys (REQ-462); by default nothing is reachable. */
+    readonly teamsFetchJson?: (url: string, signal: AbortSignal) => Promise<unknown>;
     /** false leaves DATABASE_PURGE_URL unset; by default the test login acts as relay_purge. */
     readonly purgeLogin?: boolean;
+    /** Redis buckets for RELAY_ADAPTERS=redis (REQ-587), built by the test as main.ts would. */
+    readonly redisRateLimitBuckets?: RateLimitBuckets;
+    /** Fans the run feed out over Redis (REQ-587a), as main.ts does with RELAY_ADAPTERS=redis. */
+    readonly fanOutEvents?: (postgres: EventBus<RunEvent>) => EventBus<RunEvent>;
   } = {},
 ): Promise<ApiHarness> {
   const tdb = opts.database ?? (await createTestDatabase());
@@ -157,6 +168,10 @@ export async function startApi(
     },
     loginThrottle: config.auth.loginThrottle,
     rateLimits: config.rateLimits,
+    ...(opts.redisRateLimitBuckets === undefined
+      ? {}
+      : { redisRateLimitBuckets: opts.redisRateLimitBuckets }),
+    ...(opts.fanOutEvents === undefined ? {} : { fanOutEvents: opts.fanOutEvents }),
     settingsEnv: config.settingsEnv,
     maxReadyJobs: config.maxReadyJobs,
     priorityOffsetMs: config.priorityOffsetMs,
@@ -177,7 +192,15 @@ export async function startApi(
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
     ...(opts.specFetcher === undefined ? {} : { specFetcher: opts.specFetcher }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
-    ...(config.oidc === null ? {} : { oidcRequireMfa: config.oidc.mfa === 'amr' }),
+    ...(config.oidc === null
+      ? {}
+      : {
+          oidcRequireMfa: config.oidc.mfa === 'amr',
+          oidcPolicy: {
+            ...(opts.oidcHostedDomain === undefined ? {} : { hostedDomain: opts.oidcHostedDomain }),
+            ...(config.oidc.groupRoles === undefined ? {} : { groupRoles: config.oidc.groupRoles }),
+          },
+        }),
     ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
     ...(config.slack === null
       ? {}
@@ -185,6 +208,19 @@ export async function startApi(
           slack: {
             ...config.slack,
             respond: opts.slackRespond ?? (() => Promise.resolve()),
+          },
+        }),
+    ...(config.teams === null
+      ? {}
+      : {
+          teams: {
+            appId: config.teams.appId,
+            tenantId: config.teams.tenantId,
+            verifier: createBotFrameworkVerifier({
+              appId: config.teams.appId,
+              fetchJson:
+                opts.teamsFetchJson ?? (() => Promise.reject(new Error('no Bot Framework here'))),
+            }),
           },
         }),
     ...(config.secrets === null

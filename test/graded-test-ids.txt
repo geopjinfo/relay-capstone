@@ -841,6 +841,7 @@ test/unit/tooling/ci-workflow.test.ts > .github/workflows/$name > REQ-089: every
 test/unit/tooling/ci-workflow.test.ts > .github/workflows/$name > REQ-089: every job has timeout-minutes
 test/unit/tooling/ci-workflow.test.ts > .github/workflows/$name > REQ-089: every service image is pinned by digest
 test/unit/tooling/graded-ids.test.ts > pinned graded test ids > REQ-333: the graded manifest pins the sandbox route tests
+test/unit/tooling/graded-ids.test.ts > pinned graded test ids > REQ-340: the graded manifest pins the template asset tests
 test/unit/tooling/hygiene-check.test.ts > commit-msg-check.sh > passes a plain message
 test/unit/tooling/hygiene-check.test.ts > commit-msg-check.sh > rejects a local msg rule only when the file is installed
 test/unit/tooling/hygiene-check.test.ts > commit-msg-check.sh > rejects trailers and session links without local rules
@@ -866,6 +867,16 @@ test/unit/tooling/lint-boundaries.test.ts > restricted syntax under src > still 
 test/unit/tooling/lint-type-safety.test.ts > type-safety lint rules > REQ-068: %s fails lint with %s
 test/unit/tooling/lint-type-safety.test.ts > type-safety lint rules > REQ-068: an exhaustive switch passes
 test/unit/tooling/lint-type-safety.test.ts > type-safety lint rules > REQ-068: as const is still allowed
+test/unit/tooling/template-assets.test.ts > template assets > REQ-340: accepts an existing editable field at %s
+test/unit/tooling/template-assets.test.ts > template assets > REQ-340: all four checked-in seed manifests match generator output
+test/unit/tooling/template-assets.test.ts > template assets > REQ-340: every checked-in thumbnail matches regeneration byte for byte
+test/unit/tooling/template-assets.test.ts > template assets > REQ-340: every sample reaches its declared terminal state in the simulator
+test/unit/tooling/template-assets.test.ts > template assets > REQ-340: every template directory contains a valid manifest with its own id
+test/unit/tooling/template-assets.test.ts > template assets > REQ-340: overlapping support triage branches use separate thumbnail lanes
+test/unit/tooling/template-assets.test.ts > template assets > REQ-340: refuses a pointer outside an existing editable field (%j)
+test/unit/tooling/template-assets.test.ts > template assets > REQ-340: rejects literal credential headers and accepts redacted headers
+test/unit/tooling/template-assets.test.ts > template assets > REQ-340: requires a strict manifest, complete samples and credential-free definitions
+test/unit/tooling/template-assets.test.ts > template assets > REQ-340: templates are opt-in under production and unavailable under graded
 test/unit/tooling/vitest-config.test.ts > graded suite excludes > drops a whole add-on workspace
 test/unit/tooling/vitest-config.test.ts > graded suite excludes > drops the api's add-on test files relative to the api root
 test/unit/tooling/vitest-config.test.ts > graded suite excludes > excludes nothing in a core workspace

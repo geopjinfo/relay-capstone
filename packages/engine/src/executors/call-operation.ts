@@ -6,6 +6,7 @@ import type {
 } from '../ports/operation-source.js';
 export { READ_METHODS } from '../ports/operation-source.js';
 import type { OutboundRequest, SideEffectClient } from '../ports/side-effect-client.js';
+import { DatabaseFailureError } from '../lease.js';
 import { compileInputSchema } from '../schema/json-schema.js';
 import type { StepErrorCode, StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
@@ -223,15 +224,10 @@ export function callOperationExecutor(deps: {
           ctx.signal,
         );
       } catch (err) {
-        // A database blip is worth a retry, like a secret read that failed (REQ-223).
-        return {
-          kind: 'failed',
-          class: 'transient',
-          error: {
-            code: 'operation_unavailable',
-            message: `${label}: reading it failed: ${err instanceof Error ? err.message : String(err)}`,
-          },
-        };
+        // A database failure goes up: the worker lets the lease lapse and retries the run (SAD 9g).
+        if (err instanceof DatabaseFailureError) throw err;
+        const detail = err instanceof Error ? err.message : String(err);
+        return fail('operation_unavailable', `${label} could not be read: ${detail}`);
       }
       if (op === null) return fail('operation_unavailable', `${label} is not imported`);
       if (!isSendable(op.method) || op.method !== method) {

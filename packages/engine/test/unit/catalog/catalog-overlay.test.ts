@@ -133,6 +133,7 @@ describe('catalog overlay', () => {
       'match_input',
       'wait_event',
       'send_email',
+      'agent',
       'call_operation',
     ]);
     expect(on.extension?.triggerTypes).toEqual([]);
@@ -173,6 +174,7 @@ describe('catalog overlay', () => {
       'match_input',
       'wait_event',
       'send_email',
+      'agent',
     ]);
     expect(loaded.extension?.has('call_operation')).toBe(false);
   });

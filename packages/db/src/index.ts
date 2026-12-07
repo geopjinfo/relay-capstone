@@ -67,6 +67,12 @@ export {
   type NewApprovalPolicy,
 } from './repositories/approval-policy-repository.js';
 export {
+  createRetryPolicyRepository,
+  type NewRetryPolicy,
+  type RetryPolicyRepository,
+  type RetryPolicyVersion,
+} from './repositories/retry-policy-repository.js';
+export {
   createApprovalRepository,
   type Approval,
   type ApprovalRepository,
@@ -81,6 +87,8 @@ export {
   type DecidedVia,
   type Decider,
   type Decision,
+  type DecisionLogFilter,
+  type DecisionLogPage,
   type GateApproval,
   type NewApproval,
   pendingApprovalCount,
@@ -334,6 +342,21 @@ export {
   type SlackLinkRepository,
   type SlackRedeemed,
 } from './repositories/slack-link-repository.js';
+export {
+  createTeamsLinkRepository,
+  type TeamsAccount,
+  type TeamsLink,
+  type TeamsLinkPreview,
+  type TeamsLinkRepository,
+  type TeamsRedeemed,
+} from './repositories/teams-link-repository.js';
+export {
+  createTeamsConversationRepository,
+  type TeamsConversation,
+  type TeamsConversationRepository,
+  type TeamsConversationType,
+  type TeamsInstall,
+} from './repositories/teams-conversation-repository.js';
 export {
   TOKEN_LEASE_SECONDS,
   TOKEN_MIN_REMAINING_SECONDS,

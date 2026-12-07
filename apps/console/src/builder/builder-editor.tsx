@@ -14,7 +14,10 @@ import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
 import { Narration } from '../narrator/narration.js';
 import { overlayOf } from '../simulator/simulation.js';
+import { testRunOf } from '../simulator/test-run.js';
+import { TestRunCard, TestRunContext } from './test-run-overlay.js';
 import { TestPanel, type SimulationResult } from '../simulator/test-panel.js';
+import type { CodeStepEvent } from './code-editor.js';
 import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas } from './canvas.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
@@ -66,6 +69,14 @@ const CHOICES: readonly { value: BranchChoice; label: string }[] = [
   { value: 'end', label: 'Keep neither: the path ends here' },
 ];
 const SMALL = 'px-2! py-0.5! text-xs';
+
+/** The step's last simulated attempt in a result, for the code editor (REQ-498). */
+function lastStepEvent(result: SimulationResult | null, node: string): CodeStepEvent | null {
+  const steps = (result?.events ?? []).filter(
+    (e): e is CodeStepEvent => e.type === 'step' && e.node_id === node,
+  );
+  return steps.at(-1) ?? null;
+}
 
 function whereOf(edge: EdgeRef): string {
   return 'port' in edge
@@ -190,11 +201,22 @@ export function BuilderEditor(props: {
   }, []);
   // A simulation's path shows on the cards until the draft changes under it (REQ-335).
   const [simulation, setSimulation] = useState<SimulationResult | null>(null);
+  // The code editor's "Run with sample" asks the Simulation panel to run up to its step (REQ-498).
+  const [simAsk, setSimAsk] = useState<{ node: string; n: number } | null>(null);
+  const [simBusy, setSimBusy] = useState(false);
+  const [simAskFailed, setSimAskFailed] = useState(false);
   const overlay = useMemo(
     () =>
       simulation !== null && simulation.definition === definition
         ? overlayOf(simulation.events, simulation.shown)
         : undefined,
+    [simulation, definition],
+  );
+  const testRun = useMemo(
+    () =>
+      simulation !== null && simulation.definition === definition
+        ? testRunOf(definition, simulation.events, simulation.shown)
+        : null,
     [simulation, definition],
   );
   // The definition as the server holds it, for the publish dialog's diff (REQ-323).
@@ -224,6 +246,7 @@ export function BuilderEditor(props: {
   const picked = ids.filter((id) => selected.has(id));
   const only = picked.length === 1 ? definition.nodes.find((n) => n.id === picked[0]) : undefined;
   const onlyBadge = only === undefined ? undefined : badges.get(only.id);
+  const onlyTest = only === undefined ? undefined : testRun?.steps.get(only.id);
 
   const apply = (result: EditResult, said: string, select?: readonly string[]): void => {
     if (!result.ok) {
@@ -487,18 +510,20 @@ export function BuilderEditor(props: {
         >
           <div id={canvasId} className={showCanvas ? '' : 'hidden md:block'}>
             <IdempotencyContext.Provider value={badges}>
-              <Canvas
-                graph={drawn}
-                label="Builder canvas"
-                mode="edit"
-                developer
-                heightClass="h-[70vh]"
-                selected={selected}
-                onSelectionChange={onSelectionChange}
-                {...(definition.on_failure === undefined
-                  ? {}
-                  : { onFailure: definition.on_failure.workflow_id })}
-              />
+              <TestRunContext.Provider value={testRun}>
+                <Canvas
+                  graph={drawn}
+                  label="Builder canvas"
+                  mode="edit"
+                  developer
+                  heightClass="h-[70vh]"
+                  selected={selected}
+                  onSelectionChange={onSelectionChange}
+                  {...(definition.on_failure === undefined
+                    ? {}
+                    : { onFailure: definition.on_failure.workflow_id })}
+                />
+              </TestRunContext.Provider>
             </IdempotencyContext.Provider>
           </div>
           <div className="order-first md:order-none">
@@ -567,10 +592,28 @@ export function BuilderEditor(props: {
               }}
               {...(conditionData === undefined ? {} : { condition: conditionData })}
               {...(approvalData === undefined ? {} : { approval: approvalData })}
+              {...(only.type === 'code'
+                ? {
+                    codeRun: {
+                      last: lastStepEvent(simulation, only.id),
+                      stale: simulation !== null && simulation.definition !== definition,
+                      ran: simulation !== null,
+                      failed: simAskFailed,
+                      busy: simBusy,
+                      onRun: () => {
+                        setSimAskFailed(false);
+                        setSimAsk((a) => ({ node: only.id, n: (a?.n ?? 0) + 1 }));
+                      },
+                    },
+                  }
+                : {})}
               onRename={(rename, schema) => {
                 renameAnswer(only.id, rename, schema);
               }}
             />
+            {onlyTest !== undefined && (
+              <TestRunCard visit={onlyTest} end={testRun?.end ?? null} badge={onlyBadge} />
+            )}
             {onlyBadge !== undefined && <IdempotencyNote badge={onlyBadge} />}
             <StepIssues
               nodeId={only.id}
@@ -666,7 +709,16 @@ export function BuilderEditor(props: {
         workflowId={props.workflowId}
         selected={only?.id ?? null}
         result={simulation}
-        onResult={setSimulation}
+        onResult={(next) => {
+          setSimulation(next);
+          // A newer result from any button replaces the code editor's failed run.
+          if (next !== null) setSimAskFailed(false);
+        }}
+        ask={simAsk}
+        onBusyChange={setSimBusy}
+        onAskSettled={(ok) => {
+          setSimAskFailed(!ok);
+        }}
       />
       <Narration definition={definition} names={typeNames} />
       <PublishDialog

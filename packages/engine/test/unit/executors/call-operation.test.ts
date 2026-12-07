@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadCatalogs } from '../../../src/catalog/load-catalog.js';
+import { DatabaseFailureError } from '../../../src/lease.js';
 import { parseDefinition } from '../../../src/definition/definition.js';
 import { callOperationExecutor, CheckCache } from '../../../src/executors/call-operation.js';
 import { requiredFeatures } from '../../../src/features/engine-features.js';
@@ -338,9 +339,22 @@ describe('call_operation (REQ-494 part three)', () => {
     expect(client.requests[0]?.url).toBe('https://c.example.test/api/files/a');
   });
 
-  it('REQ-494: a failed read of the operation fails transient, so the step retries', async () => {
+  it('REQ-494: a database failure reading the operation is thrown, so the lease lapses and the run retries', async () => {
+    const failure = new DatabaseFailureError('database failure: connection terminated');
+    const broken: OperationSource = { get: () => Promise.reject(failure) };
+    const client = new FakeSideEffectClient();
+    await expect(
+      callOperationExecutor({ client, operations: broken }).execute(
+        planned(chargeParams, { customer: 'c', amount: 1 }),
+        ctx,
+      ),
+    ).rejects.toBe(failure);
+    expect(client.requests).toEqual([]);
+  });
+
+  it('REQ-494: a stored operation the reader refuses fails permanent without a send', async () => {
     const broken: OperationSource = {
-      get: () => Promise.reject(new Error('connection terminated')),
+      get: () => Promise.reject(new Error('stored params_check is not an object')),
     };
     const client = new FakeSideEffectClient();
     const result = await callOperationExecutor({ client, operations: broken }).execute(
@@ -349,10 +363,10 @@ describe('call_operation (REQ-494 part three)', () => {
     );
     expect(result).toEqual({
       kind: 'failed',
-      class: 'transient',
+      class: 'permanent',
       error: {
         code: 'operation_unavailable',
-        message: 'payments v2 create_charge: reading it failed: connection terminated',
+        message: 'payments v2 create_charge could not be read: stored params_check is not an object',
       },
     });
     expect(client.requests).toEqual([]);

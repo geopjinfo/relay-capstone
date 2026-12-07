@@ -13,7 +13,7 @@ import {
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 // REQ-494 part three, D-1514: the worker reads a pinned operation as its own role, so the
-// column grants and the select-only policies of 0073 are what's tested.
+// column grants and the select-only policies of 0080 are what's tested.
 let db: TestDatabase;
 let workerPool: pg.Pool;
 const LOGIN = `relay_worker_login_${randomBytes(4).toString('hex')}`;

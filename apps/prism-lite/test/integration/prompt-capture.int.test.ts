@@ -19,6 +19,7 @@ beforeEach(async () => {
 
 async function logRow(id: string): Promise<void> {
   await createRequestRepository(db.pool).write({
+    workspaceId: null,
     id,
     keyId: null,
     alias: 'fast',

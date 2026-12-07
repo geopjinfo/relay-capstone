@@ -238,6 +238,39 @@ function recordingClient(
   };
 }
 
+/**
+ * The simulated client with a request's `success_statuses` applied as the real client does
+ * (REQ-572): a listed status answers, and anything not listed, a 2xx included, fails.
+ */
+function honouringStatuses(inner: SideEffectClient): SideEffectClient {
+  return {
+    async send(request, signal) {
+      const listed = request.successStatuses;
+      if (listed === undefined) return inner.send(request, signal);
+      let response: OutboundResponse;
+      try {
+        response = await inner.send(request, signal);
+      } catch (err) {
+        if (
+          err instanceof UpstreamError &&
+          err.code === 'upstream_http' &&
+          err.status !== undefined &&
+          listed.includes(err.status)
+        )
+          return { status: err.status, body: err.body ?? {}, replayed: false };
+        throw err;
+      }
+      if (listed.includes(response.status)) return response;
+      throw new UpstreamError(
+        'upstream_http',
+        classifyHttpStatus(response.status),
+        `simulated upstream answered ${String(response.status)}`,
+        { status: response.status, body: response.body },
+      );
+    },
+  };
+}
+
 /** Answers from the node's fixture, or synthesises one from its output_schema. */
 function simulatedModel(
   fixture: { readonly answer?: unknown; readonly malformed_once?: boolean | undefined } | undefined,
@@ -290,7 +323,7 @@ function executorFor(
 ): NodeExecutor {
   // An http fixture answers only an http_request step, as the request documents.
   const fixture = type === 'http_request' ? own(input.http, step.node.id) : undefined;
-  const client = recordingClient(sent, fixture, world, type);
+  const client = honouringStatuses(recordingClient(sent, fixture, world, type));
   switch (type) {
     case 'http_request':
       return httpRequestExecutor({ client });

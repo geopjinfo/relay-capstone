@@ -1,0 +1,39 @@
+{
+  "id": "wf_runaway",
+  "definition": {
+    "id": "wf_runaway",
+    "name": "Poll until shipped (runaway)",
+    "description": "Polls an order that never leaves 'processing', looping forever by design. The engine's max_steps cap (12) must stop it and mark the run failed with a cap-exceeded reason.",
+    "trigger": { "type": "manual" },
+    "entry": "check_order",
+    "limits": { "max_steps": 12, "timeout_seconds": 120, "max_ai_tokens": 0 },
+    "nodes": [
+      {
+        "id": "check_order",
+        "type": "http_request",
+        "params": { "method": "GET", "url": "http://localhost:9210/orders/ord_2001" },
+        "next": "is_shipped"
+      },
+      {
+        "id": "is_shipped",
+        "type": "condition",
+        "params": {
+          "left": "{{nodes.check_order.output.body.status}}",
+          "op": "equals",
+          "right": "shipped"
+        },
+        "on_true": "done",
+        "on_false": "hold"
+      },
+      { "id": "hold", "type": "delay", "params": { "seconds": 1 }, "next": "check_order" },
+      {
+        "id": "done",
+        "type": "notify",
+        "params": { "channel": "chat", "to": "#ops", "message": "Order ord_2001 finally shipped." },
+        "next": null
+      }
+    ]
+  },
+  "fields": [{ "label": "Step cap", "pointer": "/limits/max_steps" }],
+  "samples": [{ "name": "Polling hits the step cap", "fixtures": {}, "expected_status": "failed" }]
+}
