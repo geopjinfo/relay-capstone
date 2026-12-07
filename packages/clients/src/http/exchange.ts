@@ -278,8 +278,10 @@ export async function fetchText(
       discard(res.body);
       return { status, mediaType, text: null, tooLarge: true };
     }
-    const text = await readCapped(res.body, opts.maxResponseBytes);
-    return { status, mediaType, text: text ?? null, tooLarge: text === undefined };
+    // Decode once at the end so a character split across chunks stays whole.
+    const bytes = await readCapped(res.body, opts.maxResponseBytes);
+    if (bytes === undefined) return { status, mediaType, text: null, tooLarge: true };
+    return { status, mediaType, text: bytes.toString('utf8'), tooLarge: false };
   } catch (err) {
     throw transportError(err, timeout, opts.signal);
   }

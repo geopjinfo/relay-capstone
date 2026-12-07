@@ -202,6 +202,26 @@ describe('fetchText over a real socket', () => {
     expect(accept).toBe('application/yaml');
   });
 
+  it('REQ-493: a character split across chunks decodes whole, and the cap counts bytes', async () => {
+    const emoji = Buffer.from('\u{1F600}', 'utf8');
+    const url = route('/text-split', (_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/yaml' });
+      res.write(Buffer.concat([Buffer.from('a: '), emoji.subarray(0, 2)]));
+      setTimeout(() => res.end(emoji.subarray(2)), 20);
+    });
+    expect(await fetchText(url, '*/*', { ...opts, maxResponseBytes: 7 })).toEqual({
+      status: 200,
+      mediaType: 'application/yaml',
+      text: 'a: \u{1F600}',
+      tooLarge: false,
+    });
+    expect(await fetchText(url, '*/*', { ...opts, maxResponseBytes: 6 })).toMatchObject({
+      text: null,
+      tooLarge: true,
+    });
+    await settle();
+  });
+
   it('REQ-493: a body over the cap comes back as null text and leaves no unhandled error', async () => {
     const url = route('/text-big', (_req, res) => {
       res.writeHead(200);
