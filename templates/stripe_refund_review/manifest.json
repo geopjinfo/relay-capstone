@@ -1,0 +1,166 @@
+{
+  "id": "stripe_refund_review",
+  "definition": {
+    "id": "stripe_refund_review",
+    "name": "Stripe refund review",
+    "description": "A Stripe-signed webhook: a new dispute above the review threshold waits for a manager's approval before the order is refunded, smaller ones go to finance, and other events end without a message.",
+    "trigger": {
+      "type": "webhook",
+      "secret": "[Redacted]",
+      "signing_secret": "STRIPE_WEBHOOK_SECRET",
+      "signature_scheme": "stripe",
+      "dedupe": true
+    },
+    "entry": "is_dispute",
+    "limits": { "max_steps": 10, "timeout_seconds": 86400 },
+    "nodes": [
+      {
+        "id": "is_dispute",
+        "type": "condition",
+        "params": {
+          "left": "{{trigger.body.type}}",
+          "op": "equals",
+          "right": "charge.dispute.created"
+        },
+        "on_true": "over_threshold",
+        "on_false": null
+      },
+      {
+        "id": "over_threshold",
+        "type": "condition",
+        "params": {
+          "left": "{{trigger.body.data.object.amount}}",
+          "op": "greater_than",
+          "right": "5000"
+        },
+        "on_true": "review_gate",
+        "on_false": "notify_finance"
+      },
+      {
+        "id": "review_gate",
+        "type": "approval",
+        "params": {
+          "message": "Dispute {{trigger.body.data.object.id}} on charge {{trigger.body.data.object.charge}}: {{trigger.body.data.object.amount}} {{trigger.body.data.object.currency}} (minor units), reason {{trigger.body.data.object.reason}}. Approve to refund order {{trigger.body.data.object.metadata.order_id}}."
+        },
+        "next": "refund_order"
+      },
+      {
+        "id": "refund_order",
+        "type": "order_action",
+        "params": {
+          "action": "refund",
+          "order_id": "{{trigger.body.data.object.metadata.order_id}}"
+        },
+        "next": "notify_refunded"
+      },
+      {
+        "id": "notify_refunded",
+        "type": "notify",
+        "params": {
+          "channel": "chat",
+          "to": "#finance",
+          "message": "Refunded order {{trigger.body.data.object.metadata.order_id}} for dispute {{trigger.body.data.object.id}}. Reference: {{nodes.refund_order.output.reference_id}}"
+        },
+        "next": null
+      },
+      {
+        "id": "notify_finance",
+        "type": "notify",
+        "params": {
+          "channel": "chat",
+          "to": "#finance",
+          "message": "New dispute {{trigger.body.data.object.id}} below the review threshold: {{trigger.body.data.object.amount}} {{trigger.body.data.object.currency}} (minor units), reason {{trigger.body.data.object.reason}}."
+        },
+        "next": null
+      }
+    ]
+  },
+  "fields": [
+    { "label": "Signing secret name", "pointer": "/trigger/signing_secret" },
+    { "label": "Review threshold (minor units)", "pointer": "/nodes/1/params/right" },
+    { "label": "Finance channel", "pointer": "/nodes/5/params/to" }
+  ],
+  "samples": [
+    {
+      "name": "Large dispute approved and refunded",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "id": "evt_1Q2w3E",
+            "type": "charge.dispute.created",
+            "data": {
+              "object": {
+                "id": "dp_1Q2w3E",
+                "amount": 12000,
+                "currency": "usd",
+                "reason": "product_not_received",
+                "charge": "ch_1Q2w3E",
+                "metadata": { "order_id": "ord_2001" }
+              }
+            }
+          }
+        }
+      },
+      "expected_status": "succeeded"
+    },
+    {
+      "name": "Large dispute rejected",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "id": "evt_1Q2w3E",
+            "type": "charge.dispute.created",
+            "data": {
+              "object": {
+                "id": "dp_1Q2w3E",
+                "amount": 12000,
+                "currency": "usd",
+                "reason": "product_not_received",
+                "charge": "ch_1Q2w3E",
+                "metadata": { "order_id": "ord_2001" }
+              }
+            }
+          }
+        },
+        "approvals": { "review_gate": "reject" }
+      },
+      "expected_status": "cancelled"
+    },
+    {
+      "name": "Small dispute goes to finance",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "id": "evt_1Q2w3E",
+            "type": "charge.dispute.created",
+            "data": {
+              "object": {
+                "id": "dp_1Q2w3E",
+                "amount": 1500,
+                "currency": "usd",
+                "reason": "product_not_received",
+                "charge": "ch_1Q2w3E",
+                "metadata": { "order_id": "ord_2001" }
+              }
+            }
+          }
+        }
+      },
+      "expected_status": "succeeded"
+    },
+    {
+      "name": "Other event ends quietly",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "id": "evt_9",
+            "type": "charge.succeeded",
+            "data": { "object": { "id": "ch_9" } }
+          }
+        }
+      },
+      "expected_status": "succeeded"
+    }
+  ],
+  "requires": ["RELAY_SECRETS", "RELAY_TRIGGER_IDEMPOTENCY"]
+}
