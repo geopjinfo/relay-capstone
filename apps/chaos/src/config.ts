@@ -52,10 +52,16 @@ export const CONTROLLER_ENV_SCHEMA = z.object({
   DATABASE_URL: z.url().refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL'),
 });
 
+// One leaked token must not open both doors: the gate's token reaches Docker directly.
+const CONTROLLER_ENV = CONTROLLER_ENV_SCHEMA.refine(
+  (e) => e.RELAY_CHAOS_TOKEN !== e.CHAOS_GATE_TOKEN,
+  { error: 'must differ from RELAY_CHAOS_TOKEN', path: ['CHAOS_GATE_TOKEN'] },
+);
+
 export function loadGateConfig(env: Env = process.env) {
   return parse(GATE_ENV_SCHEMA, withFiles(env, ['CHAOS_GATE_TOKEN']));
 }
 
 export function loadControllerConfig(env: Env = process.env) {
-  return parse(CONTROLLER_ENV_SCHEMA, withFiles(env, ['RELAY_CHAOS_TOKEN', 'CHAOS_GATE_TOKEN']));
+  return parse(CONTROLLER_ENV, withFiles(env, ['RELAY_CHAOS_TOKEN', 'CHAOS_GATE_TOKEN']));
 }

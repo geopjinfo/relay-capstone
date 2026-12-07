@@ -60,9 +60,17 @@ describe('REQ-491: Docker over its socket', () => {
     expect(seen).toHaveLength(1);
   });
 
+  it('REQ-491: a container gone or stopped before the kill is reported as not found', async () => {
+    for (const status of [404, 409]) {
+      const { docker } = await fakeDocker(() => [status, {}]);
+      await expect(docker.kill(ID)).rejects.toMatchObject({ status: 404 });
+      server?.close();
+    }
+  });
+
   it('REQ-491: an answer other than 204 or 200 is an error', async () => {
-    const { docker } = await fakeDocker((method) => [method === 'POST' ? 404 : 500, {}]);
-    await expect(docker.kill(ID)).rejects.toThrow('docker kill answered 404');
+    const { docker } = await fakeDocker((method) => [method === 'POST' ? 500 : 500, {}]);
+    await expect(docker.kill(ID)).rejects.toMatchObject({ status: 502 });
     await expect(docker.listLabelled('relay.chaos=allowed')).rejects.toThrow(
       'docker list answered 500',
     );

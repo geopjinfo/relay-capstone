@@ -82,3 +82,22 @@ export function gateOverHttp(baseUrl: string, token: string, timeoutMs = 10_000)
     },
   };
 }
+
+/** Anything with pg's `query`, so the statement can be tested without a database. */
+export interface Queryable {
+  query(text: string, values: readonly unknown[]): Promise<{ rows: readonly unknown[] }>;
+}
+
+/** The run's lease owner, only while its job is leased: a finished run kills nothing. */
+export function leaseOwnerQuery(db: Queryable): (runId: string) => Promise<string | null> {
+  return async (runId) => {
+    const { rows } = await db.query(
+      "SELECT lease_owner FROM jobs WHERE run_id = $1 AND state = 'leased'",
+      [runId],
+    );
+    const [row] = rows;
+    const owner: unknown =
+      typeof row === 'object' && row !== null ? Reflect.get(row, 'lease_owner') : null;
+    return typeof owner === 'string' ? owner : null;
+  };
+}

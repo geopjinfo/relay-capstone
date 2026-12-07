@@ -88,26 +88,46 @@ describe('REQ-491: chaos gate', () => {
   });
 
   it('REQ-491: two kills in the same instant cannot both pass', async () => {
-    const g = await gate([WORKER, OTHER]);
+    // Docker answers only once both calls are in flight, so the second can't wait for the first.
+    let release: () => void = () => undefined;
+    const bothIn = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    const g = await gate([WORKER, OTHER], {
+      listLabelled: async () => {
+        calls += 1;
+        if (calls === 2) release();
+        await Promise.race([bothIn, new Promise((r) => setTimeout(r, 500))]);
+        return [WORKER, OTHER];
+      },
+    });
     const [a, b] = await Promise.all([
       g.call('POST', '/kill/abc123def456'),
       g.call('POST', '/kill/abc123def999'),
     ]);
     expect([a.status, b.status].sort()).toEqual([200, 429]);
+    expect(calls).toBe(1);
   });
 
-  it('REQ-491: a refused or failed kill does not use up the 30 s', async () => {
-    let fail = true;
+  it('REQ-491: a kill refused before Docker acts, or of a container already gone, keeps the 30 s free', async () => {
+    let gone = true;
     const g = await gate([WORKER], {
       kill: () => {
-        if (!fail) return Promise.resolve();
-        fail = false;
-        return Promise.reject(new DockerError('docker kill answered 500', 502));
+        if (!gone) return Promise.resolve();
+        gone = false;
+        return Promise.reject(new DockerError('docker kill answered 404', 404));
       },
     });
     expect((await g.call('POST', '/kill/fedcba987654')).status).toBe(404);
-    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(502);
+    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(404);
     expect((await g.call('POST', '/kill/abc123def456')).status).toBe(200);
+  });
+
+  it('REQ-491: a kill that failed after Docker may have acted still uses up the 30 s', async () => {
+    const g = await gate([WORKER], {
+      kill: () => Promise.reject(new DockerError('docker kill timed out', 504)),
+    });
+    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(504);
+    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(429);
   });
 
   it('REQ-491: answers nothing but health, the labelled list and kill', async () => {

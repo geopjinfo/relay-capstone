@@ -39,23 +39,31 @@ export function createGate(opts: GateOptions) {
     // Taken before the first await, so two calls in the same instant can't both pass.
     const previous = lastKill;
     lastKill = now();
+    let matches;
     try {
-      const matches = (await opts.docker.listLabelled(CHAOS_LABEL)).filter((c) =>
+      matches = (await opts.docker.listLabelled(CHAOS_LABEL)).filter((c) =>
         c.id.startsWith(target),
       );
-      const [only] = matches;
-      if (only === undefined || matches.length > 1) {
-        lastKill = previous;
-        send(res, 404, { error: 'not_a_target' });
-        return;
-      }
-      await opts.docker.kill(only.id);
-      opts.log.warn({ container: only.name }, 'chaos gate killed a container');
-      send(res, 200, { killed: only.name });
     } catch (err) {
       lastKill = previous;
       throw err;
     }
+    const [only] = matches;
+    if (only === undefined || matches.length > 1) {
+      lastKill = previous;
+      send(res, 404, { error: 'not_a_target' });
+      return;
+    }
+    try {
+      await opts.docker.kill(only.id);
+    } catch (err) {
+      // A timeout or 5xx may come after the signal landed, so only a container that was gone
+      // gives the slot back.
+      if (err instanceof DockerError && err.status === 404) lastKill = previous;
+      throw err;
+    }
+    opts.log.warn({ container: only.name }, 'chaos gate killed a container');
+    send(res, 200, { killed: only.name });
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {

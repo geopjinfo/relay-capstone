@@ -72,6 +72,9 @@ export function dockerOverSocket(socketPath: string, timeoutMs = 5_000): DockerP
     async kill(id) {
       if (!/^[0-9a-f]{64}$/.test(id)) throw new DockerError('not a container id', 400);
       const res = await call('POST', `/containers/${id}/kill?signal=SIGKILL`);
+      // Gone or already stopped between the list and the kill: nothing was killed.
+      if (res.status === 404 || res.status === 409)
+        throw new DockerError(`docker kill answered ${String(res.status)}`, 404);
       if (res.status !== 204)
         throw new DockerError(`docker kill answered ${String(res.status)}`, 502);
     },

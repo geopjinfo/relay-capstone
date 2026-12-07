@@ -2,7 +2,7 @@
 import { createServer } from 'node:http';
 import pg from 'pg';
 import { loadControllerConfig } from './config.js';
-import { createController, gateOverHttp } from './controller.js';
+import { createController, gateOverHttp, leaseOwnerQuery } from './controller.js';
 import { createLogger } from './logger.js';
 
 const config = loadControllerConfig();
@@ -18,17 +18,9 @@ pool.on('error', (err) => {
   log.error({ err }, 'idle database client failed');
 });
 
-async function leaseOwnerOf(runId: string): Promise<string | null> {
-  const { rows } = await pool.query<{ lease_owner: string | null }>(
-    "SELECT lease_owner FROM jobs WHERE run_id = $1 AND state = 'leased'",
-    [runId],
-  );
-  return rows[0]?.lease_owner ?? null;
-}
-
 const handle = createController({
   token: config.RELAY_CHAOS_TOKEN,
-  leaseOwnerOf,
+  leaseOwnerOf: leaseOwnerQuery(pool),
   gate: gateOverHttp(config.CHAOS_GATE_URL, config.CHAOS_GATE_TOKEN),
   log,
 });

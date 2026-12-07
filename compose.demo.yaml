@@ -33,6 +33,7 @@ services:
     environment:
       CHAOS_GATE_TOKEN: ${CHAOS_GATE_TOKEN:?set CHAOS_GATE_TOKEN for the demo profile}
       CHAOS_GATE_PORT: "8097"
+    # :ro stops nothing on a socket; the gate's two calls are the control.
     volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
     networks: [chaos]
 
