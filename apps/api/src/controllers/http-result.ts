@@ -58,6 +58,7 @@ export const SUCCESS_STATUS = {
   getWorkflowStats: 200,
   getFailureStats: 200,
   getAiSpend: 200,
+  getAiSpendBreakdown: 200,
   listAiBudgets: 200,
   putAiBudget: 200,
   deleteAiBudget: 200,

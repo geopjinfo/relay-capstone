@@ -51,6 +51,7 @@ it.each([
     byWorkflow: () => Promise.reject(new Error('unexpected workflow stats request')),
     failures: () => Promise.reject(new Error('unexpected failure stats request')),
     aiSpend: () => Promise.reject(new Error('unexpected spend request')),
+    aiSpendBreakdown: () => Promise.reject(new Error('unexpected breakdown request')),
   });
   const app = buildApi(config, {
     logger: pino({ level: 'silent' }),
