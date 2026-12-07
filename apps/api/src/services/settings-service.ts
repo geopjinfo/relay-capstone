@@ -74,7 +74,8 @@ export interface SettingsEnv {
 export interface LimitsFacts {
   readonly rateLimitsOn: boolean;
   readonly admissionOn: boolean;
-  readonly defaultMaxReadyJobs: number;
+  // The cap admission enforces, or would enforce with its flag on.
+  readonly maxReadyJobs: number;
   readonly maxBodyBytes: number;
 }
 
@@ -425,7 +426,7 @@ export function createSettingsService(deps: {
           },
           {
             key: 'max_ready_jobs',
-            value: env.maxReadyJobsOverride ?? facts.defaultMaxReadyJobs,
+            value: facts.maxReadyJobs,
             unit: 'jobs',
             source: env.maxReadyJobsOverride === undefined ? 'default' : 'env',
             env: 'RELAY_MAX_READY_JOBS',

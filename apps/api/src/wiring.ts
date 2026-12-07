@@ -735,7 +735,8 @@ export function wireApi(w: Wiring): WiredApi {
     limits: {
       rateLimitsOn: flagOn(flags.flags, 'RELAY_RATE_LIMITS'),
       admissionOn: flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION'),
-      defaultMaxReadyJobs: DEFAULT_MAX_READY_JOBS,
+      // Admission's own cap; with the flag off, config passes none, so show the env value it would use.
+      maxReadyJobs: w.maxReadyJobs ?? w.settingsEnv?.maxReadyJobsOverride ?? DEFAULT_MAX_READY_JOBS,
       maxBodyBytes: BODY_LIMIT_BYTES,
     },
     env: w.settingsEnv ?? {

@@ -102,14 +102,20 @@ describe('limits in production', () => {
       h.app.inject({ method: 'GET', url: '/settings/runtime', headers }),
     ]);
     const listed = SettingsList.parse(settings.json());
-    for (const limit of LimitsList.parse(limits.json()).limits) {
+    const compared = LimitsList.parse(limits.json()).limits.flatMap((limit) => {
       const setting = listed.find((s) => s.key === limit.key);
-      if (setting === undefined) continue;
-      expect({ value: limit.value, source: limit.source }).toEqual({
-        value: setting.value,
-        source: setting.source,
-      });
-    }
+      return setting === undefined
+        ? []
+        : [
+            [
+              { value: limit.value, source: limit.source },
+              { value: setting.value, source: setting.source },
+            ],
+          ];
+    });
+    // The three rate limits and their window are in both lists.
+    expect(compared).toHaveLength(4);
+    for (const [limit, setting] of compared) expect(limit).toEqual(setting);
   });
 
   it('REQ-442: a key without settings:manage is refused', async () => {
