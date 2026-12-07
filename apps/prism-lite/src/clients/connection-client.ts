@@ -133,7 +133,7 @@ export function createConnectionClient(options: {
       baseUrl: string,
       apiKey: string,
       models: readonly string[],
-      api: ProviderApi = 'openai',
+      api: ProviderApi,
     ): Promise<boolean> {
       const model = models[0];
       if (model === undefined) return false;
@@ -163,7 +163,7 @@ export function createConnectionClient(options: {
       baseUrl: string,
       apiKey: string,
       req: UpstreamCall,
-      api: ProviderApi = 'openai',
+      api: ProviderApi,
     ): Promise<UpstreamResult> {
       if (api === 'anthropic') return completeMessages(baseUrl, apiKey, req);
       try {
