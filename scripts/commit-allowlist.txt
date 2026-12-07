@@ -71,6 +71,7 @@ docs/PLAYBOOK.md
 docs/RUNBOOK.md
 docs/CAPACITY.md
 docs/integrations.md
+docs/showcases/*.md
 docs/DEMO.md
 docs/traceability.md
 docs/verification-report.md
