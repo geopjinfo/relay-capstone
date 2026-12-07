@@ -199,6 +199,8 @@ describe('REQ-449: Organization in Admin', () => {
     expect(
       await screen.findByText('Cleared the organization value for hooks per client address.'),
     ).toBeInTheDocument();
+    expect(saved.getByRole('spinbutton', { name: 'Organization value' })).toHaveFocus();
+    expect(saved.getByRole('spinbutton', { name: 'Organization value' })).toHaveValue(null);
 
     await user.selectOptions(mfa.getByRole('combobox', { name: 'Organization value' }), 'On');
     await user.click(mfa.getByRole('button', { name: 'Save for the organization' }));

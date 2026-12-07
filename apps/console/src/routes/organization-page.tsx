@@ -201,6 +201,8 @@ function OrgDefault(props: {
                 aria-disabled={busy}
                 onClick={() => {
                   if (busy) return;
+                  // Clear goes away once the value is gone, so focus waits in the field instead.
+                  document.getElementById(`${id}-value`)?.focus();
                   save({ version: setting.org_version, value: null });
                 }}
               >
