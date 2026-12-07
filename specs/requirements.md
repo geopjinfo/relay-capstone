@@ -2576,7 +2576,7 @@ Depends on REQ-460. Promoted to Must by REQ-487. Decision D-1462. Part two adds 
 - With the flag off, a put of type `mcp` is refused naming the flag, and every other type still stores.
 - The allowed origins must include the server url's own origin, or the put is refused and stores nothing.
 - An mcp connection's token is never a header value: an HTTP step that names one is refused, and a connection check of one is refused before anything is sent.
-- The database checks accept the new type on both connection tables (migration 0073).
+- The database checks accept the new type on both connection tables (migration 0074).
 
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
