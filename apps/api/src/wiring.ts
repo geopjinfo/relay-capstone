@@ -147,6 +147,7 @@ import { slackLinkRoutes } from './routes/slack-link-routes.js';
 import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
 import { createSlackInteractionService } from './services/slack-interaction-service.js';
 import { createTeamsActivityService } from './services/teams-activity-service.js';
+import { createTeamsPressService } from './services/teams-press-service.js';
 import { createTeamsLinkService } from './services/teams-link-service.js';
 import { createTeamsLinkController } from './controllers/teams-link-controller.js';
 import { teamsLinkRoutes } from './routes/teams-link-routes.js';
@@ -311,6 +312,8 @@ export interface Wiring {
   readonly teams?: {
     readonly appId: string;
     readonly tenantId: string;
+    /** The console's address, for the link an unlinked Teams user is offered. */
+    readonly publicUrl: string;
     readonly verifier?: TeamsTokenVerifier;
   };
   /** How a PUT /integrations spec is imported (REQ-493); defaults to a worker thread per import. */
@@ -1286,9 +1289,7 @@ export function wireApi(w: Wiring): WiredApi {
           batch: 100,
           log: w.logger,
         });
-  const teams = teamsRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_TEAMS_APPROVALS'));
-  const slack = slackRoutesFor(w, hooks, {
-    on: flagOn(flags.flags, 'RELAY_SLACK_APPROVALS'),
+  const chatDeps = {
     approvals: approvalService,
     access,
     ...(sessions.requiresTotpEnrolment === undefined
@@ -1297,6 +1298,14 @@ export function wireApi(w: Wiring): WiredApi {
           mustEnrolTotp: (userId: string, role: WorkspaceRole) =>
             sessions.requiresTotpEnrolment?.(userId, role) ?? Promise.resolve(false),
         }),
+  };
+  const teams = teamsRoutesFor(w, hooks, {
+    on: flagOn(flags.flags, 'RELAY_TEAMS_APPROVALS'),
+    ...chatDeps,
+  });
+  const slack = slackRoutesFor(w, hooks, {
+    on: flagOn(flags.flags, 'RELAY_SLACK_APPROVALS'),
+    ...chatDeps,
   });
   return {
     logger: w.logger,
@@ -1552,9 +1561,14 @@ export function createBotFrameworkFetch(
 function teamsRoutesFor(
   w: Wiring,
   hooks: UnitOfWorkHooks,
-  on: boolean,
+  deps: {
+    readonly on: boolean;
+    readonly approvals: ApprovalService;
+    readonly access: AccessResolver;
+    readonly mustEnrolTotp?: (userId: string, role: WorkspaceRole) => Promise<boolean>;
+  },
 ): { readonly platform: RouteRegistrar[]; readonly open: RouteRegistrar[] } {
-  if (!on) return { platform: [], open: [] };
+  if (!deps.on) return { platform: [], open: [] };
   if (w.teams === undefined) {
     throw new Error('RELAY_TEAMS_APPROVALS is on but the api was wired without its Teams settings');
   }
@@ -1578,10 +1592,25 @@ function teamsRoutesFor(
       hooks,
     ),
   });
+  const presses = createTeamsPressService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        teamsLinks: createTeamsLinkRepository(ex, DEFAULT_SCOPE),
+        approvals: createApprovalRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+    links,
+    approvals: deps.approvals,
+    access: deps.access,
+    publicUrl: w.teams.publicUrl,
+    ...(deps.mustEnrolTotp === undefined ? {} : { mustEnrolTotp: deps.mustEnrolTotp }),
+  });
   const logger = w.logger;
   const open = [
     teamsActivityRoutes({
-      controller: createTeamsActivityController(service, w.teams.tenantId),
+      controller: createTeamsActivityController(service, w.teams.tenantId, presses),
       verifier:
         w.teams.verifier ??
         createBotFrameworkVerifier({

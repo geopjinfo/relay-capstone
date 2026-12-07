@@ -2594,6 +2594,15 @@ Part three, first piece (linking Teams accounts):
 - Linking an account already linked to someone else moves it, and the trail records `teams_unlinked` for the earlier person with `moved_to`. Links and removals are audited as `auth` `teams_linked` and `teams_unlinked`. A membership removed leaves the link, which grants nothing without a role.
 - The press handling that offers codes and decides as the linked person, and the console's link page, follow in the next pieces.
 
+Part three, second piece (presses):
+
+- The approval card's buttons are Adaptive Card `Action.Execute` (Universal Actions) with verbs `relay.approve` and `relay.reject`, and the card has a refresh action, verb `relay.refresh`, that Teams invokes when the card is viewed (on its own in conversations of up to 60 people; larger ones get a "Refresh card" option). Every action carries `{r: run id, n: gate node, t: the card's line, at most 500 characters}`, and Teams adds the reason box's text.
+- A press reaches `POST /integrations/teams/messages` as an `invoke` activity named `adaptiveCard/action`, with the token, tenant and service URL checks of part one. It needs the presser's Entra object id and data of the card's shape (400 otherwise); a verb that isn't Relay's, or any other invoke, is answered 200 with no body and does nothing.
+- The answer is the card Teams shows the presser in place of the pressed one: `{statusCode: 200, type: "application/vnd.microsoft.card.adaptive", value: <card>}`. While the gate waits the card keeps its buttons and adds a note; once it has ended the card shows where it ended and has none.
+- An unlinked presser gets the card with a "Link your account" button to `<RELAY_PUBLIC_URL>/console/#/link/teams/<code>`, a fresh one-time code for their account. A linked person who isn't a member, must still enrol TOTP, or lacks `approvals:decide` on the workflow gets a refusal note, and nothing is decided. Reject needs a reason in the box (at most 1,000 characters kept), which becomes the decision comment.
+- A linked person who may decide decides through the approval service as themselves, recorded `decided_via: teams` with their role, with the console's policy checks: an N-of-M vote keeps the buttons and says so, a repeat vote is refused, a gate with a form is sent to the console, and a press on an approval already decided shows where it ended.
+- A refresh only reads: it answers the current state to anyone in the tenant, offers no link and decides nothing. The line shown is the one the card sent back, or a line naming the run, workflow and gate.
+
 ### REQ-463 Email node and channel, part one: email notification channels (v2 Must, G10, size M)
 
 Depends on REQ-440, REQ-626 and REQ-627. Decisions D-1340 onward. `send_email` (REQ-626) already sends text with Resend or SMTP; part two adds an HTML body and attachments by reference with a size cap.

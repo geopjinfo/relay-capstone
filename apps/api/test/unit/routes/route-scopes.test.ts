@@ -85,7 +85,13 @@ async function platformRoutesFor(
     ...(config.slack === null ? {} : { slack: config.slack }),
     ...(config.teams === null
       ? {}
-      : { teams: { appId: config.teams.appId, tenantId: config.teams.tenantId } }),
+      : {
+          teams: {
+            appId: config.teams.appId,
+            tenantId: config.teams.tenantId,
+            publicUrl: config.teams.publicUrl,
+          },
+        }),
   });
   const seen: string[] = [];
   // A hook in the platform group, ahead of the real routes, records each route as it is added.
