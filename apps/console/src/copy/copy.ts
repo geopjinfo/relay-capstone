@@ -125,14 +125,13 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
       'A key sent with each outside call, so a service that honours it acts on the call once, even after a crash.',
     developer: 'idempotency key {run_id}:{step_seq}',
     example:
-      'Run 41, step 3 sends key 41:3 every time, so a shop that honours the key refunds the order once.',
+      'Run 41, step 4 sends key 41:4 every time, so a shop that honours the key refunds the order once.',
   },
   {
     term: 'Effectively once',
     plain:
       'A step whose service honours its key takes effect once, even if Relay has to send it again after a restart.',
-    example:
-      'The worker restarts mid-send; the email service sees the same key and sends one email.',
+    example: 'The worker restarts mid-send; an email service that honours the key sends one email.',
   },
   {
     term: 'Checkpoint',
