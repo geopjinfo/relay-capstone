@@ -32,6 +32,7 @@ const version = (name: string, n: number, sha: string): NewIntegrationVersion =>
   servers: [],
   specSha256: sha.repeat(64),
   sourceUrl: null,
+  authSchemes: {},
   skipped: [],
   warnings: [],
   defs: new Map(),
@@ -130,5 +131,82 @@ describe('integration repository', () => {
         }),
       ).rejects.toThrow(/integration_versions_source_url_check/);
     }
+  });
+
+  it('REQ-494: stores each operation tags and security and the version auth schemes, and reads a pinned version', async () => {
+    const op = (id: string, extra: Partial<NewIntegrationVersion['operations'][number]>) => ({
+      id,
+      name: id,
+      description: null,
+      method: 'get',
+      path: `/${id}`,
+      paramsSchema: { type: 'object' },
+      outputSchema: {},
+      paramsCheck: { type: 'object' },
+      outputCheck: {},
+      defNames: [],
+      tags: [],
+      security: [],
+      ...extra,
+    });
+    const schemes = { token: { kind: 'bearer', connection_types: ['bearer'] } };
+    await uow.transaction(async ({ integrations }) => {
+      const r = await integrations.reserve('Auth');
+      await integrations.addVersion({
+        ...version('Auth', r.version, 'f'),
+        authSchemes: schemes,
+        operations: [
+          op('refund', { tags: ['Refunds', 'Money'], security: [['token']] }),
+          op('health', {}),
+          op('legacy', { security: null }),
+        ],
+      });
+      return { ok: true as const };
+    });
+    await write('Auth', '1');
+    const read = await uow.transaction(async ({ integrations }) => ({
+      ok: true as const,
+      detail: await integrations.get('Auth'),
+      v1: await integrations.operation('Auth', 'refund', 1),
+      legacy: await integrations.operation('Auth', 'legacy', 1),
+      current: await integrations.operation('Auth', 'refund'),
+      missing: await integrations.operation('Auth', 'refund', 9),
+    }));
+    // Version 2 came from a writer that records no auth.
+    expect(read.detail?.authSchemes).toEqual({});
+    expect(read.v1).toMatchObject({
+      version: 1,
+      tags: ['Refunds', 'Money'],
+      security: [['token']],
+      authSchemes: schemes,
+    });
+    expect(read.legacy).toMatchObject({ security: null, tags: [] });
+    expect(read.current).toBeNull();
+    expect(read.missing).toBeNull();
+  });
+
+  it('REQ-494: the database refuses a null tag, more than 20 tags, a security value that is not an array, and non-object auth schemes', async () => {
+    await write('Checks', '2');
+    const insertOp = (tags: string, security: string) =>
+      db.pool.query(
+        `INSERT INTO integration_operations (workspace_id, name, version, operation_id, seq, method,
+           path, title, params_schema, output_schema, params_check, output_check, def_names, tags,
+           security)
+         VALUES ('ws_default', 'Checks', 1, 'x', 0, 'get', '/x', 'x', '{}', '{}', '{}', '{}', '{}',
+           ${tags}, ${security})`,
+      );
+    await expect(insertOp(`ARRAY['a', NULL]`, `'[]'`)).rejects.toThrow(
+      /integration_operations_tags_check/,
+    );
+    const many = Array.from({ length: 21 }, (_, i) => `'t${String(i)}'`).join(',');
+    await expect(insertOp(`ARRAY[${many}]`, `'[]'`)).rejects.toThrow(
+      /integration_operations_tags_check/,
+    );
+    await expect(insertOp(`'{}'`, `'{"token": []}'`)).rejects.toThrow(
+      /integration_operations_security_check/,
+    );
+    await expect(
+      db.pool.query(`UPDATE integration_versions SET auth_schemes = '[]' WHERE name = 'Checks'`),
+    ).rejects.toThrow(/integration_versions_auth_schemes_check/);
   });
 });
