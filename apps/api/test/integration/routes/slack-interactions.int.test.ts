@@ -513,8 +513,8 @@ describe('/integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on
     expect(res.statusCode).toBe(400);
   });
 
-  it('REQ-477: a recorded Slack block_actions payload, every field Slack sends left in, links and decides', async () => {
-    // Slack's own payload, with only the button ours: the route must read Slack's full shape.
+  it("REQ-477: a block_actions payload from Slack's own Bolt tests, its extra fields left in, links and decides", async () => {
+    // Slack's payload with only the button ours, so fields our own tests never send pass through.
     const recorded = z
       .object({ payload: z.record(z.string(), z.unknown()) })
       .parse(

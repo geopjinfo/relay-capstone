@@ -1,6 +1,6 @@
 {
   "source": "https://www.rfc-editor.org/rfc/rfc6749 and https://www.rfc-editor.org/rfc/rfc6750",
-  "note": "Token endpoint answers as the RFCs print them. RFC 6749 4.4.3 uses the placeholder token_type \"example\", which a bearer-only client must refuse.",
+  "note": "rfc6750_bearer is RFC 6750 section 4's example, rfc6749_example_type is RFC 6749 section 4.4.3's and rfc6749_invalid_request is section 5.2's, as printed. invalid_grant and invalid_client are built here in the section 5.2 error shape (the RFCs print no such bodies); the invalid_grant description echoes a refresh token on purpose. RFC 6749 4.4.3 uses the placeholder token_type \"example\", which a bearer-only client must refuse.",
   "answers": {
     "rfc6750_bearer": {
       "status": 200,
@@ -22,7 +22,9 @@
     },
     "rfc6749_invalid_request": {
       "status": 400,
-      "body": { "error": "invalid_request" }
+      "body": {
+        "error": "invalid_request"
+      }
     },
     "invalid_grant": {
       "status": 400,
@@ -33,7 +35,10 @@
     },
     "invalid_client": {
       "status": 401,
-      "body": { "error": "invalid_client", "error_description": "Client authentication failed" }
+      "body": {
+        "error": "invalid_client",
+        "error_description": "Client authentication failed"
+      }
     }
   }
 }

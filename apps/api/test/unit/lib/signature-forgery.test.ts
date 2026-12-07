@@ -39,16 +39,34 @@ interface Signed {
 /** A verifier under test: true only when it accepts the request. */
 interface Scheme {
   readonly name: string;
-  readonly sign: (secret: 'ours' | 'theirs', timestamp: number, body: string, id: string) => Signed;
+  /**
+   * Signs as the scheme's sender does, over the timestamp text given, so a malformed timestamp
+   * or another hash is signed for real and only the verifier's own rule can refuse it.
+   */
+  readonly signAs: (
+    secret: 'ours' | 'theirs',
+    timestamp: string,
+    body: string,
+    id: string,
+    hash?: 'sha256' | 'sha1',
+  ) => Signed;
   readonly accepts: (req: Signed) => boolean;
 }
+
+const whKey = (secret: string): Buffer => {
+  const key = signingKey(secret);
+  if (key === null) throw new Error('test secret is not a whsec_ secret');
+  return key;
+};
 
 const schemes: readonly Scheme[] = [
   {
     name: 'Slack',
-    sign: (secret, ts, body, id) => ({
-      timestamp: String(ts),
-      signature: signSlackRequest(secret === 'ours' ? SLACK_SECRET : OTHER_SLACK_SECRET, ts, body),
+    signAs: (secret, timestamp, body, id, hash = 'sha256') => ({
+      timestamp,
+      signature: `v0=${createHmac(hash, secret === 'ours' ? SLACK_SECRET : OTHER_SLACK_SECRET)
+        .update(`v0:${timestamp}:${body}`, 'utf8')
+        .digest('hex')}`,
       body,
       id,
     }),
@@ -57,17 +75,14 @@ const schemes: readonly Scheme[] = [
   },
   {
     name: 'Standard Webhooks',
-    sign: (secret, ts, body, id) => {
-      const key = signingKey(secret === 'ours' ? WH_SECRET : OTHER_WH_SECRET);
-      if (key === null) throw new Error('test secret is not a whsec_ secret');
-      const h = signedHeaders(key, id, ts, body);
-      return {
-        timestamp: h['webhook-timestamp'],
-        signature: h['webhook-signature'],
-        body,
-        id: h['webhook-id'],
-      };
-    },
+    signAs: (secret, timestamp, body, id, hash = 'sha256') => ({
+      timestamp,
+      signature: `v1,${createHmac(hash, whKey(secret === 'ours' ? WH_SECRET : OTHER_WH_SECRET))
+        .update(`${id}.${timestamp}.${body}`)
+        .digest('base64')}`,
+      body,
+      id,
+    }),
     accepts: (r) =>
       verifySignature(
         { id: r.id, timestamp: r.timestamp, signature: r.signature, rawBody: r.body },
@@ -76,6 +91,9 @@ const schemes: readonly Scheme[] = [
       ).ok,
   },
 ];
+
+const signed = (s: Scheme, secret: 'ours' | 'theirs', at: number, body = BODY, id = 'msg_1') =>
+  s.signAs(secret, String(at), body, id);
 
 /** Flips one character of the signature's encoded value, keeping its prefix and length. */
 function flipSignature(sig: string): string {
@@ -88,82 +106,85 @@ const forgeries: readonly {
   readonly what: string;
   readonly forge: (s: Scheme) => Signed;
 }[] = [
-  { what: 'signed with another secret', forge: (s) => s.sign('theirs', NOW, BODY, 'msg_1') },
+  { what: 'signed with another secret', forge: (s) => signed(s, 'theirs', NOW) },
   {
     what: 'one byte of the body changed after signing',
-    forge: (s) => ({ ...s.sign('ours', NOW, BODY, 'msg_1'), body: BODY.replace('250', '251') }),
+    forge: (s) => ({ ...signed(s, 'ours', NOW), body: BODY.replace('250', '251') }),
   },
   {
     what: 'whitespace added to the body after signing (a re-serialised body)',
-    forge: (s) => ({ ...s.sign('ours', NOW, BODY, 'msg_1'), body: `${BODY}\n` }),
+    forge: (s) => ({ ...signed(s, 'ours', NOW), body: `${BODY}\n` }),
   },
   {
     what: 'a valid signature moved onto another body',
     forge: (s) => ({
-      ...s.sign('ours', NOW, BODY, 'msg_1'),
-      body: s.sign('ours', NOW, '{"ticket":"T-2"}', 'msg_1').body,
+      ...signed(s, 'ours', NOW),
+      body: signed(s, 'ours', NOW, '{"ticket":"T-2"}').body,
     }),
   },
   {
     what: 'the timestamp changed after signing',
-    forge: (s) => ({ ...s.sign('ours', NOW, BODY, 'msg_1'), timestamp: String(NOW - 1) }),
+    forge: (s) => ({ ...signed(s, 'ours', NOW), timestamp: String(NOW - 1) }),
   },
   {
     what: 'correctly signed but 6 minutes old (a replay)',
-    forge: (s) => s.sign('ours', NOW - 360, BODY, 'msg_1'),
+    forge: (s) => signed(s, 'ours', NOW - 360),
   },
   {
     what: 'correctly signed 6 minutes in the future',
-    forge: (s) => s.sign('ours', NOW + 360, BODY, 'msg_1'),
+    forge: (s) => signed(s, 'ours', NOW + 360),
   },
   {
     what: 'one character of the signature flipped',
     forge: (s) => {
-      const r = s.sign('ours', NOW, BODY, 'msg_1');
+      const r = signed(s, 'ours', NOW);
       return { ...r, signature: flipSignature(r.signature) };
     },
   },
   {
     what: 'the signature cut short',
     forge: (s) => {
-      const r = s.sign('ours', NOW, BODY, 'msg_1');
+      const r = signed(s, 'ours', NOW);
       return { ...r, signature: r.signature.slice(0, -4) };
     },
   },
   {
     what: 'an empty signature',
-    forge: (s) => ({ ...s.sign('ours', NOW, BODY, 'msg_1'), signature: '' }),
+    forge: (s) => ({ ...signed(s, 'ours', NOW), signature: '' }),
   },
   {
     what: 'the signature with its version prefix removed',
     forge: (s) => {
-      const r = s.sign('ours', NOW, BODY, 'msg_1');
+      const r = signed(s, 'ours', NOW);
       return { ...r, signature: r.signature.replace(/^(v0=|v1,)/, '') };
     },
   },
   {
-    what: 'a timestamp that is not a number',
-    forge: (s) => ({ ...s.sign('ours', NOW, BODY, 'msg_1'), timestamp: `${String(NOW)}.0` }),
+    // Signed for real over "NOW.0": Number() reads it as NOW, so only the shape rule refuses it.
+    what: 'a timestamp that is not a whole number, signed with the real secret',
+    forge: (s) => s.signAs('ours', `${String(NOW)}.0`, BODY, 'msg_1'),
   },
   {
-    what: 'a SHA-1 HMAC in place of SHA-256',
-    forge: (s) => {
-      const r = s.sign('ours', NOW, BODY, 'msg_1');
-      const sha1 = createHmac('sha1', 'x').update(BODY).digest();
-      return {
-        ...r,
-        signature: r.signature.startsWith('v0=')
-          ? `v0=${sha1.toString('hex')}`
-          : `v1,${sha1.toString('base64')}`,
-      };
-    },
+    what: 'a timestamp with a leading plus sign, signed with the real secret',
+    forge: (s) => s.signAs('ours', `+${String(NOW)}`, BODY, 'msg_1'),
+  },
+  {
+    // The real secret over the real base string, so only the hash is wrong: a downgrade check.
+    what: 'a SHA-1 HMAC in place of SHA-256, with the real secret and base string',
+    forge: (s) => s.signAs('ours', String(NOW), BODY, 'msg_1', 'sha1'),
   },
 ];
 
 describe('inbound signature forgery corpus (REQ-477)', () => {
   it('REQ-477: each scheme accepts a request it signed itself, so the refusals below mean something', () => {
-    for (const s of schemes)
-      expect(s.accepts(s.sign('ours', NOW, BODY, 'msg_1')), s.name).toBe(true);
+    for (const s of schemes) expect(s.accepts(signed(s, 'ours', NOW)), s.name).toBe(true);
+    // The corpus signs as the product's own signers do, byte for byte.
+    const [slack, wh] = schemes;
+    if (slack === undefined || wh === undefined) throw new Error('schemes missing');
+    expect(signed(slack, 'ours', NOW).signature).toBe(signSlackRequest(SLACK_SECRET, NOW, BODY));
+    expect(signed(wh, 'ours', NOW).signature).toBe(
+      signedHeaders(whKey(WH_SECRET), 'msg_1', NOW, BODY)['webhook-signature'],
+    );
   });
 
   for (const f of forgeries) {
@@ -175,7 +196,7 @@ describe('inbound signature forgery corpus (REQ-477)', () => {
   it('REQ-477: Standard Webhooks refuses a valid signature for another message id', () => {
     const s = schemes[1];
     if (s === undefined) throw new Error('no Standard Webhooks scheme');
-    expect(s.accepts({ ...s.sign('ours', NOW, BODY, 'msg_1'), id: 'msg_2' })).toBe(false);
+    expect(s.accepts({ ...signed(s, 'ours', NOW), id: 'msg_2' })).toBe(false);
   });
 });
 

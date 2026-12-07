@@ -32,34 +32,37 @@ function answer(answers: typeof resend, name: string) {
 
 const json = { headers: { 'content-type': 'application/json' } };
 const signal = new AbortController().signal;
-let agent: MockAgent;
+let agent: MockAgent | undefined;
 afterEach(async () => {
-  await agent.close();
+  await agent?.close();
+  agent = undefined;
 });
 
-function mock(origin: string) {
-  agent = new MockAgent();
-  agent.disableNetConnect();
-  return agent.get(origin);
+/** A fresh agent per answer; the one before is closed first, so none outlives its call. */
+async function mock(origin: string) {
+  await agent?.close();
+  const fresh = new MockAgent();
+  fresh.disableNetConnect();
+  agent = fresh;
+  return { pool: fresh.get(origin), dispatcher: fresh };
 }
 
 describe('Resend recorded answers through the HTTP client (REQ-477)', () => {
   const message = { from: 'Shop <hi@shop.test>', to: 'ana@example.com', subject: 'Hi', text: 'Hi' };
   const options = { idempotencyKey: 'run_1:4', credential: 're_test', signal };
 
-  function send(name: string, seen: { key?: string | undefined } = {}) {
+  async function send(name: string, seen: { key?: string | undefined } = {}) {
     const a = answer(resend, name);
-    mock('https://api.resend.com')
-      .intercept({ path: '/emails', method: 'POST' })
-      .reply((opts) => {
-        const headers = new Headers(opts.headers);
-        seen.key = headers.get('idempotency-key') ?? undefined;
-        return { statusCode: a.status, data: JSON.stringify(a.body), responseOptions: json };
-      });
+    const { pool, dispatcher } = await mock('https://api.resend.com');
+    pool.intercept({ path: '/emails', method: 'POST' }).reply((opts) => {
+      const headers = new Headers(opts.headers);
+      seen.key = headers.get('idempotency-key') ?? undefined;
+      return { statusCode: a.status, data: JSON.stringify(a.body), responseOptions: json };
+    });
     const client = new HttpSideEffectClient({
       timeoutMs: 1_000,
       maxResponseBytes: 64 * 1024,
-      dispatcher: agent,
+      dispatcher,
     });
     return new ResendTransport({ client }).send(message, options);
   }
@@ -102,11 +105,14 @@ describe('OAuth2 token answers as the RFCs print them (REQ-477)', () => {
     client_id: 's6BhdRkqt3',
     client_auth: 'basic',
   };
-  const opts = () => ({ timeoutMs: 1_000, signal, dispatcher: agent });
+  let dispatcher: MockAgent | undefined;
+  const opts = () => ({ timeoutMs: 1_000, signal, dispatcher });
 
-  function token(name: string) {
+  async function token(name: string) {
     const a = answer(oauth2, name);
-    mock('https://auth.example.test')
+    const mocked = await mock('https://auth.example.test');
+    dispatcher = mocked.dispatcher;
+    mocked.pool
       .intercept({ path: '/token', method: 'POST' })
       .reply(() => ({ statusCode: a.status, data: JSON.stringify(a.body), responseOptions: json }));
   }
@@ -121,7 +127,7 @@ describe('OAuth2 token answers as the RFCs print them (REQ-477)', () => {
   }
 
   it("REQ-477: RFC 6750's bearer answer gives the token, its lifetime and the refresh token", async () => {
-    token('rfc6750_bearer');
+    await token('rfc6750_bearer');
     await expect(refreshAccessToken(config, 'secret', 'old', opts())).resolves.toEqual({
       accessToken: 'mF_9.B5f-4.1JqM',
       expiresInSeconds: 3600,
@@ -130,28 +136,26 @@ describe('OAuth2 token answers as the RFCs print them (REQ-477)', () => {
   });
 
   it("REQ-477: RFC 6749's placeholder token_type is refused, so a non-bearer token is never sent", async () => {
-    token('rfc6749_example_type');
+    await token('rfc6749_example_type');
     const err = await refused(fetchClientCredentialsToken(config, 'secret', opts()));
     expect(err.class).toBe('permanent');
     expect(err.message).toContain('token_type other than bearer');
   });
 
   it('REQ-477: error answers keep only the code, never the description that can echo a token', async () => {
-    token('invalid_grant');
+    await token('invalid_grant');
     const grant = await refused(refreshAccessToken(config, 'secret', 'old', opts()));
     expect(oauthErrorOf(grant)).toBe('invalid_grant');
     expect(grant.class).toBe('permanent');
     expect(JSON.stringify(grant.body)).not.toContain('tGzv3JOkF0XG5Qx2TlKWIA');
     expect(grant.message).not.toContain('tGzv3JOkF0XG5Qx2TlKWIA');
-    await agent.close();
 
-    token('invalid_client');
+    await token('invalid_client');
     const client = await refused(fetchClientCredentialsToken(config, 'secret', opts()));
     expect(oauthErrorOf(client)).toBe('invalid_client');
     expect(client.status).toBe(401);
-    await agent.close();
 
-    token('rfc6749_invalid_request');
+    await token('rfc6749_invalid_request');
     expect(oauthErrorOf(await refused(fetchClientCredentialsToken(config, 'secret', opts())))).toBe(
       'invalid_request',
     );

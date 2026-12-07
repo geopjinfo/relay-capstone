@@ -1,8 +1,13 @@
 {
-  "source": "https://resend.com/docs/api-reference/errors",
-  "note": "Answers from POST https://api.resend.com/emails. Success body from the send-email reference; error bodies are { statusCode, message, name } with the names and statuses the errors reference lists.",
+  "source": "https://resend.com/docs/api-reference/errors and https://resend.com/docs/api-reference/emails/send-email",
+  "note": "Answers from POST https://api.resend.com/emails. The sent body is the send-email reference's example. Error bodies take Resend's { statusCode, message, name } shape with the names and statuses its errors reference lists; the message text is ours, not Resend's wording.",
   "answers": {
-    "sent": { "status": 200, "body": { "id": "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794" } },
+    "sent": {
+      "status": 200,
+      "body": {
+        "id": "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"
+      }
+    },
     "concurrent_idempotent_requests": {
       "status": 409,
       "body": {
