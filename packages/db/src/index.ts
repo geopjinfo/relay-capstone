@@ -343,6 +343,14 @@ export {
   type SlackRedeemed,
 } from './repositories/slack-link-repository.js';
 export {
+  createTeamsLinkRepository,
+  type TeamsAccount,
+  type TeamsLink,
+  type TeamsLinkPreview,
+  type TeamsLinkRepository,
+  type TeamsRedeemed,
+} from './repositories/teams-link-repository.js';
+export {
   createTeamsConversationRepository,
   type TeamsConversation,
   type TeamsConversationRepository,

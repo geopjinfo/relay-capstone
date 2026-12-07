@@ -83,6 +83,9 @@ async function platformRoutesFor(
       ? {}
       : { aiGateway: gateway ?? createGatewayAdmin(config.aiGateway) }),
     ...(config.slack === null ? {} : { slack: config.slack }),
+    ...(config.teams === null
+      ? {}
+      : { teams: { appId: config.teams.appId, tenantId: config.teams.tenantId } }),
   });
   const seen: string[] = [];
   // A hook in the platform group, ahead of the real routes, records each route as it is added.
@@ -354,6 +357,10 @@ describe('route scopes', () => {
       RELAY_EXT_CATALOG: 'true',
       RELAY_SLACK_APPROVALS: 'true',
       RELAY_SLACK_SIGNING_SECRET: 's'.repeat(32),
+      RELAY_TEAMS_APPROVALS: 'true',
+      RELAY_TEAMS_APP_ID: '11111111-2222-4333-8444-555555555555',
+      RELAY_TEAMS_APP_PASSWORD: 'p'.repeat(32),
+      RELAY_TEAMS_TENANT_ID: '66666666-7777-4888-8999-000000000000',
       RELAY_PUBLIC_URL: 'https://relay.example.com',
     });
     await api.close();
@@ -706,6 +713,10 @@ describe('route scopes', () => {
       'POST /slack/links': 'no_key',
       'GET /slack/links': 'no_key',
       'DELETE /slack/links/:teamId/:slackUserId': 'no_key',
+      'POST /teams/links/preview': 'no_key',
+      'POST /teams/links': 'no_key',
+      'GET /teams/links': 'no_key',
+      'DELETE /teams/links/:tenantId/:aadObjectId': 'no_key',
       'POST /webhooks': 'no_key',
       'GET /webhooks': 'no_key',
       'GET /webhooks/:webhookId': 'no_key',
@@ -875,6 +886,10 @@ describe('route scopes', () => {
         'POST /slack/links',
         'GET /slack/links',
         'DELETE /slack/links/:teamId/:slackUserId',
+        'POST /teams/links/preview',
+        'POST /teams/links',
+        'GET /teams/links',
+        'DELETE /teams/links/:tenantId/:aadObjectId',
         'GET /audit-events',
         'GET /audit-events/verify',
         'GET /audit-events/export',

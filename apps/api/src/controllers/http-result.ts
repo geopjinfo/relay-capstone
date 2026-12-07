@@ -100,6 +100,10 @@ export const SUCCESS_STATUS = {
   linkSlack: 201,
   listSlackLinks: 200,
   unlinkSlack: 204,
+  previewTeamsLink: 200,
+  linkTeams: 201,
+  listTeamsLinks: 200,
+  unlinkTeams: 204,
   // Bot Framework wants a 2xx and reads no body (REQ-462).
   teamsActivity: 200,
   connectionUsage: 200,

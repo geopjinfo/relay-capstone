@@ -1,3 +1,6 @@
+import { z } from 'zod';
+import { Timestamp } from './common.js';
+
 /**
  * What a Teams approval card's buttons send back (REQ-462): `relay` names the choice, `r` and `n`
  * the run and gate, as Slack's buttons do; Teams adds the reason box's text under its input id.
@@ -64,3 +67,50 @@ export function parseTeamsBotUrl(
   // One spelling per conversation, so the same one can't be added twice under two encodings.
   return teamsBotUrl(serviceUrl, conversationId) === url ? { serviceUrl, conversationId } : null;
 }
+
+/** An Entra tenant or object id, as Teams sends them, lower-cased: Relay compares them as text. */
+export const EntraId = z
+  .string()
+  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+
+/** The one-time code from the link Teams offers an unlinked user: 32 random bytes, base64url. */
+export const TeamsLinkCode = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
+export const TeamsLinkRequest = z.strictObject({
+  code: TeamsLinkCode.describe('The code from the link Relay sent you in Teams'),
+});
+
+/**
+ * Spends a code. The account the preview showed is required, so a code for any other account
+ * is refused and stays unspent (REQ-462 part three).
+ */
+export const TeamsLinkConfirm = z.strictObject({
+  code: TeamsLinkRequest.shape.code,
+  tenant_id: EntraId.describe('The Entra tenant the preview showed'),
+  aad_object_id: EntraId.describe('The Entra object id the preview showed'),
+});
+
+export const TeamsLink = z.strictObject({
+  tenant_id: EntraId,
+  aad_object_id: EntraId,
+  linked_at: Timestamp,
+});
+
+/** Whose Teams account a code would link: shown for the person to confirm before linking. */
+export const TeamsLinkPreview = z.strictObject({
+  tenant_id: EntraId,
+  aad_object_id: EntraId,
+  user_name: z.string().describe('The Teams display name, as plain text; display only'),
+  expires_at: Timestamp,
+});
+
+export const TeamsLinkList = z.strictObject({ links: z.array(TeamsLink) });
+
+export const TeamsLinkParams = z.strictObject({ tenantId: EntraId, aadObjectId: EntraId });
+
+export type TeamsLinkRequest = z.infer<typeof TeamsLinkRequest>;
+export type TeamsLinkConfirm = z.infer<typeof TeamsLinkConfirm>;
+export type TeamsLink = z.infer<typeof TeamsLink>;
+export type TeamsLinkList = z.infer<typeof TeamsLinkList>;
+export type TeamsLinkPreview = z.infer<typeof TeamsLinkPreview>;
+export type TeamsLinkParams = z.infer<typeof TeamsLinkParams>;
