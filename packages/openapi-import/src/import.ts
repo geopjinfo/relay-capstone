@@ -16,7 +16,7 @@ import {
   type SkipReason,
 } from './problems.js';
 import { checkSchema } from './check.js';
-import { authSchemes, operationSecurity, operationTags, type AuthScheme } from './auth.js';
+import { authSchemes, operationTags, securityAlternatives, type AuthScheme } from './auth.js';
 import {
   decodePointerToken,
   normalizeSchema,
@@ -62,8 +62,11 @@ export interface ImportedOperation {
   readonly defs: readonly string[];
   /** The spec's tags for the operation, for search in the builder (REQ-494). */
   readonly tags: readonly string[];
-  /** Security alternatives by scheme name; `[]` needs no auth (REQ-494). */
-  readonly security: readonly (readonly string[])[];
+  /**
+   * Security alternatives by scheme name; `[]` needs no auth, and null means it needs auth that
+   * no kept scheme can carry (REQ-494).
+   */
+  readonly security: readonly (readonly string[])[] | null;
 }
 
 export interface SkippedOperation {
@@ -172,6 +175,8 @@ function importDocument(doc: JsonObject): ImportedSpec {
 
   const defs = buildDefs(schemas, names, { version, defName, warn, validSchema });
   const schemes = authSchemes(components);
+  // Worked out once: operations without their own list all share it.
+  const specSecurity = securityAlternatives(doc['security'], schemes);
 
   const paths = isObject(doc['paths']) ? doc['paths'] : {};
   const { candidates, skipped } = collectOperations(paths);
@@ -226,6 +231,7 @@ function importDocument(doc: JsonObject): ImportedSpec {
       );
     }
   };
+  budget -= Buffer.byteLength(JSON.stringify(schemes));
   for (const c of candidates) {
     const label = `${c.method.toUpperCase()} ${c.path}`;
     const ctx: SchemaContext = { version, defName, refs: new Set(), warn, cache };
@@ -249,6 +255,12 @@ function importDocument(doc: JsonObject): ImportedSpec {
       spend(paramsCheck);
       spend(outCheck);
       const description = text(c.operation['description'], LIMITS.maxDescriptionLength);
+      const tags = operationTags(c.operation['tags']);
+      const own = c.operation['security'];
+      const security = Array.isArray(own) ? securityAlternatives(own, schemes) : specSecurity;
+      if (security === null) warn(`${label} needs auth no supported scheme can carry`);
+      spend(tags);
+      spend(security);
       operations.push({
         id: uniqueId(operationId(c), ids),
         name:
@@ -263,8 +275,8 @@ function importDocument(doc: JsonObject): ImportedSpec {
         params_check: paramsCheck,
         output_check: outCheck,
         defs: [...reached].sort(),
-        tags: operationTags(c.operation['tags']),
-        security: operationSecurity(c.operation['security'], doc['security'], schemes),
+        tags,
+        security,
       });
     } catch (err) {
       if (!(err instanceof SchemaProblem)) throw err;

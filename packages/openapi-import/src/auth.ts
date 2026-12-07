@@ -6,7 +6,8 @@ export type AuthConnectionType =
 
 /**
  * A `components.securitySchemes` entry as a connection could carry it (REQ-494). Everything here
- * came from the spec, so it is shown as data and never sent anywhere by the importer.
+ * came from the spec, so it is shown as data and never sent anywhere by the importer. Each value
+ * kept is one the connection contract would accept, so a suggestion never fails on save.
  */
 export type AuthScheme =
   | { readonly kind: 'bearer'; readonly connection_types: readonly ['bearer'] }
@@ -20,9 +21,11 @@ export type AuthScheme =
   | {
       readonly kind: 'oauth2';
       readonly connection_types: readonly AuthConnectionType[];
-      /** Only an https URL; anything else is dropped rather than suggested to an admin. */
-      readonly token_url?: string;
-      readonly authorization_url?: string;
+      readonly client_credentials?: { readonly token_url?: string };
+      readonly authorization_code?: {
+        readonly token_url?: string;
+        readonly authorization_url?: string;
+      };
       readonly scopes: readonly string[];
     }
   | {
@@ -37,64 +40,107 @@ export const AUTH_LIMITS = Object.freeze({
   maxScopes: 100,
   maxScopeLength: 200,
   maxAlternatives: 20,
+  /** Scheme names one alternative may need together. */
+  maxSchemesPerAlternative: 5,
+  /** Entries of a `security` or `tags` list read before the rest is ignored. */
+  maxEntriesRead: 100,
   maxTags: 20,
   maxTagLength: 60,
   maxUrlLength: 2048,
 });
 
+// Same rule and reserved names as the connection contract's header (REQ-460, REQ-465).
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
+const RESERVED_HEADERS = new Set([
+  'host',
+  'content-length',
+  'content-type',
+  'idempotency-key',
+  'transfer-encoding',
+]);
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+// RFC 6749 scope-token: printable ASCII except space, `"` and `\`.
+const SCOPE_TOKEN = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
 
 function isObject(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Postgres stores neither a NUL nor a lone surrogate, so such a string is left out (D-1293). */
+function storable(value: string): boolean {
+  return !value.includes('\0') && !LONE_SURROGATE.test(value);
 }
 
 function unsupported(reason: string): AuthScheme {
   return { kind: 'unsupported', connection_types: [], reason };
 }
 
+/** https with no user info, query or fragment, at most 2,048 characters once normalised. */
 function httpsUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > AUTH_LIMITS.maxUrlLength) return undefined;
   const url = URL.parse(value.trim());
-  if (url === null || url.protocol !== 'https:' || url.username !== '' || url.password !== '')
+  if (url?.protocol !== 'https:' || url.username !== '' || url.password !== '') return undefined;
+  if (url.search !== '' || url.hash !== '' || url.href.length > AUTH_LIMITS.maxUrlLength)
     return undefined;
   return url.href;
+}
+
+function scopesOf(flow: Readonly<Record<string, unknown>>, into: Set<string>): void {
+  if (!isObject(flow['scopes'])) return;
+  for (const scope of Object.keys(flow['scopes'])) {
+    if (into.size >= AUTH_LIMITS.maxScopes) return;
+    // A cut scope would name a different scope, so one that doesn't fit is left out whole.
+    if (scope.length <= AUTH_LIMITS.maxScopeLength && SCOPE_TOKEN.test(scope)) into.add(scope);
+  }
 }
 
 function oauth2(flows: unknown): AuthScheme {
   if (!isObject(flows)) return unsupported('OAuth2 with no flows');
   const types: AuthConnectionType[] = [];
   const scopes = new Set<string>();
-  let tokenUrl: string | undefined;
-  let authorizationUrl: string | undefined;
-  for (const [flowName, type] of [
-    ['clientCredentials', 'oauth2_client_credentials'],
-    ['authorizationCode', 'oauth2_authorization_code'],
-  ] as const) {
-    const flow = flows[flowName];
-    if (!isObject(flow)) continue;
-    types.push(type);
-    tokenUrl ??= httpsUrl(flow['tokenUrl']);
-    if (type === 'oauth2_authorization_code')
-      authorizationUrl ??= httpsUrl(flow['authorizationUrl']);
-    if (isObject(flow['scopes'])) {
-      for (const scope of Object.keys(flow['scopes'])) {
-        if (scopes.size >= AUTH_LIMITS.maxScopes) break;
-        // A cut scope would name a different scope, so an overlong one is left out whole.
-        if (scope.length <= AUTH_LIMITS.maxScopeLength) scopes.add(scope);
-      }
-    }
+  const client = flows['clientCredentials'];
+  const code = flows['authorizationCode'];
+  let clientCredentials: { token_url?: string } | undefined;
+  let authorizationCode: { token_url?: string; authorization_url?: string } | undefined;
+  if (isObject(client)) {
+    types.push('oauth2_client_credentials');
+    const tokenUrl = httpsUrl(client['tokenUrl']);
+    clientCredentials = tokenUrl === undefined ? {} : { token_url: tokenUrl };
+    scopesOf(client, scopes);
   }
-  // Implicit and password flows have no connection type: Relay never holds a user's password
-  // and an implicit token can't be refreshed by a worker.
+  if (isObject(code)) {
+    types.push('oauth2_authorization_code');
+    const tokenUrl = httpsUrl(code['tokenUrl']);
+    const authorizationUrl = httpsUrl(code['authorizationUrl']);
+    authorizationCode = {
+      ...(tokenUrl === undefined ? {} : { token_url: tokenUrl }),
+      ...(authorizationUrl === undefined ? {} : { authorization_url: authorizationUrl }),
+    };
+    scopesOf(code, scopes);
+  }
+  // Implicit and password flows have no connection type: Relay never holds a person's password
+  // and a worker can't refresh an implicit token.
   if (types.length === 0)
     return unsupported('OAuth2 without a client-credentials or authorization-code flow');
   return {
     kind: 'oauth2',
     connection_types: types,
-    ...(tokenUrl === undefined ? {} : { token_url: tokenUrl }),
-    ...(authorizationUrl === undefined ? {} : { authorization_url: authorizationUrl }),
+    ...(clientCredentials === undefined ? {} : { client_credentials: clientCredentials }),
+    ...(authorizationCode === undefined ? {} : { authorization_code: authorizationCode }),
     scopes: [...scopes],
   };
+}
+
+function apiKey(raw: Readonly<Record<string, unknown>>): AuthScheme {
+  const where = raw['in'];
+  if (where === 'query' || where === 'cookie') return unsupported(`an API key in the ${where}`);
+  if (where !== 'header') return unsupported('an API key with no valid location');
+  const header = raw['name'];
+  if (typeof header !== 'string' || !HEADER_NAME.test(header))
+    return unsupported('an API key header name that is not a valid header');
+  const lower = header.toLowerCase();
+  if (RESERVED_HEADERS.has(lower)) return unsupported('an API key in a header Relay sets itself');
+  return { kind: 'api_key', connection_types: ['api_key'], header: lower };
 }
 
 function scheme(raw: unknown): AuthScheme | undefined {
@@ -108,14 +154,8 @@ function scheme(raw: unknown): AuthScheme | undefined {
         name === 'digest' ? 'HTTP digest' : 'an HTTP scheme other than bearer or basic',
       );
     }
-    case 'apiKey': {
-      if (raw['in'] !== 'header')
-        return unsupported(`an API key in the ${raw['in'] === 'cookie' ? 'cookie' : 'query'}`);
-      const header = raw['name'];
-      if (typeof header !== 'string' || !HEADER_NAME.test(header))
-        return unsupported('an API key header name that is not a valid header');
-      return { kind: 'api_key', connection_types: ['api_key'], header: header.toLowerCase() };
-    }
+    case 'apiKey':
+      return apiKey(raw);
     case 'oauth2':
       return oauth2(raw['flows']);
     case 'openIdConnect':
@@ -137,7 +177,7 @@ export function authSchemes(
   let count = 0;
   for (const [name, value] of Object.entries(raw)) {
     if (count >= AUTH_LIMITS.maxSchemes) break;
-    if (name.length === 0 || name.length > AUTH_LIMITS.maxSchemeName) continue;
+    if (name.length === 0 || name.length > AUTH_LIMITS.maxSchemeName || !storable(name)) continue;
     const mapped = scheme(value);
     if (mapped === undefined) continue;
     // defineProperty keeps a `__proto__` scheme name a plain key.
@@ -153,33 +193,37 @@ export function authSchemes(
 }
 
 /**
- * The operation's security alternatives, each the scheme names it needs together; the operation's
- * own `security` replaces the spec's. `[]` needs nothing, and an empty alternative means auth is
- * optional. An alternative naming a scheme that wasn't kept can't be met, so it is left out.
+ * A `security` list as alternatives, each the scheme names needed together (at most 5). `[]`
+ * needs no auth and an empty alternative makes auth optional. An alternative naming a scheme
+ * that wasn't kept can't be met and is left out; when that leaves none of a non-empty list, the
+ * answer is null: auth is needed and no connection can carry it. Call it once per list, since
+ * operations without their own share the spec's answer.
  */
-export function operationSecurity(
-  own: unknown,
-  fallback: unknown,
+export function securityAlternatives(
+  value: unknown,
   schemes: Readonly<Record<string, AuthScheme>>,
-): string[][] {
-  const list = Array.isArray(own) ? own : Array.isArray(fallback) ? fallback : [];
+): string[][] | null {
+  if (!Array.isArray(value) || value.length === 0) return [];
   const out: string[][] = [];
-  for (const requirement of list) {
-    if (out.length >= AUTH_LIMITS.maxAlternatives) break;
+  const end = Math.min(value.length, AUTH_LIMITS.maxEntriesRead);
+  for (let i = 0; i < end && out.length < AUTH_LIMITS.maxAlternatives; i += 1) {
+    const requirement: unknown = value[i];
     if (!isObject(requirement)) continue;
     const names = Object.keys(requirement);
+    if (names.length > AUTH_LIMITS.maxSchemesPerAlternative) continue;
     if (names.every((n) => Object.hasOwn(schemes, n))) out.push(names);
   }
-  return out;
+  return out.length === 0 ? null : out;
 }
 
 /** String tags in order, whitespace folded, exact duplicates dropped, at most 20 of 60 chars. */
 export function operationTags(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const out: string[] = [];
-  for (const tag of value) {
-    if (out.length >= AUTH_LIMITS.maxTags) break;
-    if (typeof tag !== 'string') continue;
+  const end = Math.min(value.length, AUTH_LIMITS.maxEntriesRead);
+  for (let i = 0; i < end && out.length < AUTH_LIMITS.maxTags; i += 1) {
+    const tag: unknown = value[i];
+    if (typeof tag !== 'string' || !storable(tag)) continue;
     const folded = cut(tag.trim().replace(/\s+/g, ' '), AUTH_LIMITS.maxTagLength);
     if (folded !== '' && !out.includes(folded)) out.push(folded);
   }
