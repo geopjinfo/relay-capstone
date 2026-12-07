@@ -2,7 +2,7 @@ import type { ErrorBody } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
 import {
   readTeamsActivity,
-  teamsServiceUrl,
+  sameServiceUrl,
   type TeamsActivityBody,
 } from '../lib/teams-activity.js';
 import type { Logger } from '../observability/logger.js';
@@ -29,8 +29,7 @@ export function createTeamsActivityController(
   return {
     async receive(activity, tokenServiceUrl, log, source) {
       // The token binds the service URL: a replayed token can't point the bot somewhere else.
-      const claimed = teamsServiceUrl(tokenServiceUrl);
-      if (claimed === null || claimed !== teamsServiceUrl(activity.serviceUrl)) {
+      if (!sameServiceUrl(tokenServiceUrl, activity.serviceUrl)) {
         log.warn('teams activity service URL does not match its token');
         return toErrorResult({
           code: 'webhook_signature_invalid',

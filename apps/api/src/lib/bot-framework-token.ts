@@ -11,6 +11,8 @@ const KEYS_TTL_MS = 24 * 60 * 60 * 1_000;
 /** An unknown key id reloads the keys, but no more often than this, so junk tokens can't hammer. */
 const RELOAD_GAP_MS = 5 * 60 * 1_000;
 const FETCH_TIMEOUT_MS = 5_000;
+/** Past this a stale set stops verifying: a key Microsoft rotated out must not live on forever. */
+const MAX_STALE_MS = 3 * KEYS_TTL_MS;
 /** Microsoft's stated clock skew. */
 const CLOCK_TOLERANCE_S = 300;
 
@@ -34,24 +36,14 @@ export interface BotFrameworkVerifierDeps {
   readonly appId: string;
   /** The channel a key must be endorsed for (Microsoft's rule for every published channel). */
   readonly channelId?: string;
-  /** GETs JSON; injected so tests serve their own keys. */
-  readonly fetchJson?: (url: string, signal: AbortSignal) => Promise<unknown>;
+  /** GETs JSON within the signal, with a size cap; the wiring routes it through `exchange`. */
+  readonly fetchJson: (url: string, signal: AbortSignal) => Promise<unknown>;
   readonly now?: () => number;
   readonly onReload?: (outcome: 'ok' | 'failed', err?: unknown) => void;
 }
 
 export interface BotFrameworkVerifier {
   verify(token: string): Promise<BotTokenCheck>;
-}
-
-async function defaultFetchJson(url: string, signal: AbortSignal): Promise<unknown> {
-  const res = await fetch(url, {
-    signal,
-    redirect: 'error',
-    headers: { accept: 'application/json' },
-  });
-  if (!res.ok) throw new Error(`GET ${url} answered ${String(res.status)}`);
-  return res.json();
 }
 
 class KeysUnavailable extends Error {
@@ -65,7 +57,7 @@ class KeysUnavailable extends Error {
  * of skew, and a `serviceUrl` claim, which the caller compares with the activity's.
  */
 export function createBotFrameworkVerifier(deps: BotFrameworkVerifierDeps): BotFrameworkVerifier {
-  const fetchJson = deps.fetchJson ?? defaultFetchJson;
+  const fetchJson = deps.fetchJson;
   const now = deps.now ?? Date.now;
   const channel = deps.channelId ?? 'msteams';
   let cached: { keys: ReadonlyMap<string, z.infer<typeof Key>>; at: number } | null = null;
@@ -90,10 +82,22 @@ export function createBotFrameworkVerifier(deps: BotFrameworkVerifierDeps): BotF
     return keys;
   }
 
+  function fresh(
+    set: { keys: ReadonlyMap<string, z.infer<typeof Key>>; at: number },
+    t: number,
+    cause?: unknown,
+  ): ReadonlyMap<string, z.infer<typeof Key>> {
+    if (t - set.at >= MAX_STALE_MS) {
+      throw new KeysUnavailable('the Bot Framework keys are too old to trust', { cause });
+    }
+    return set.keys;
+  }
+
   async function keys(force: boolean): Promise<ReadonlyMap<string, z.infer<typeof Key>>> {
     const t = now();
     if (cached !== null && !force && t - cached.at < KEYS_TTL_MS) return cached.keys;
-    if (cached !== null && force && t - lastReload < RELOAD_GAP_MS) return cached.keys;
+    // A failed reload past the TTL is retried at most every gap too, so a hung host slows nothing.
+    if (cached !== null && t - lastReload < RELOAD_GAP_MS) return fresh(cached, t);
     inFlight ??= (async () => {
       lastReload = now();
       try {
@@ -103,8 +107,8 @@ export function createBotFrameworkVerifier(deps: BotFrameworkVerifierDeps): BotF
         return loaded;
       } catch (err) {
         deps.onReload?.('failed', err);
-        // A stale set still verifies until a reload works; with none, nothing can be checked.
-        if (cached !== null) return cached.keys;
+        // A stale set still verifies for a while; with none, nothing can be checked.
+        if (cached !== null) return fresh(cached, now(), err);
         throw new KeysUnavailable('the Bot Framework keys could not be loaded', { cause: err });
       } finally {
         inFlight = null;
@@ -138,7 +142,9 @@ export function createBotFrameworkVerifier(deps: BotFrameworkVerifierDeps): BotF
           : { ok: false, reason: 'invalid' };
       } catch (err) {
         if (err instanceof KeysUnavailable) return { ok: false, reason: 'unavailable' };
-        return { ok: false, reason: 'invalid' };
+        // jose's own errors are a token that doesn't check out; anything else is a fault here.
+        if (err instanceof errors.JOSEError) return { ok: false, reason: 'invalid' };
+        throw err;
       }
     },
   };

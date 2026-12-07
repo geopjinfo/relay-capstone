@@ -114,9 +114,11 @@ describe('/integrations/teams/messages (production, RELAY_TEAMS_APPROVALS on)', 
     }
   });
 
-  it('REQ-462: a signed install is recorded and audited; a removal marks it removed', async () => {
+  it('REQ-462: a signed install is recorded and audited once; a removal marks it removed', async () => {
     const res = await post(install(), `Bearer ${await token()}`);
     expect(res.statusCode, res.body).toBe(200);
+    // Teams sends an install twice (installationUpdate and conversationUpdate): one audit row.
+    expect((await post(install(), `Bearer ${await token()}`)).statusCode).toBe(200);
     expect(await conversations()).toEqual([
       {
         conversation_id: '19:general@thread.tacv2',
@@ -183,6 +185,7 @@ describe('/integrations/teams/messages (production, RELAY_TEAMS_APPROVALS on)', 
       `Bearer ${await token({ serviceUrl: off })}`,
     );
     expect(offHost.statusCode).toBe(403);
+    expect(errorOf(offHost.body).code).toBe('forbidden');
     const other = '99999999-2222-3333-4444-555555555555';
     const tenant = await post(
       install({

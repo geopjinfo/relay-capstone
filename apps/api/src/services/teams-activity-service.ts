@@ -32,8 +32,9 @@ export function createTeamsActivityService(deps: TeamsActivityDeps): TeamsActivi
           return;
         case 'installed': {
           const { recorded } = await uow.transaction(async (r) => {
-            if (!(await r.teamsConversations.installed(event)))
-              return { ok: true, recorded: false };
+            // Teams sends an install as two activities and retries; only a new install is audited.
+            const outcome = await r.teamsConversations.installed(event);
+            if (outcome !== 'new') return { ok: true, recorded: false };
             await recordAudit(r.audit, source, {
               area: 'webhooks',
               action: 'teams_bot_installed',

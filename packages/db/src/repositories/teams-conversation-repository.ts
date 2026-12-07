@@ -26,10 +26,11 @@ export interface TeamsConversation extends TeamsInstall {
  */
 export interface TeamsConversationRepository {
   /**
-   * Records an install, or refreshes the service URL, type and name of one already known. False
-   * when the conversation is known under another tenant, which changes nothing.
+   * Records an install, or refreshes the service URL, type and name of one already known:
+   * `new` for a first install or one after a removal, `repeat` for a live one seen again, and
+   * `refused` when the conversation is known under another tenant, which changes nothing.
    */
-  installed(install: TeamsInstall): Promise<boolean>;
+  installed(install: TeamsInstall): Promise<'new' | 'repeat' | 'refused'>;
   /** Marks the conversation removed; false when it was never recorded or is already removed. */
   removed(tenantId: string, conversationId: string): Promise<boolean>;
   /** Every recorded conversation, installed first, then by name. */
@@ -69,8 +70,11 @@ export function createTeamsConversationRepository(
             // A conversation id belongs to one tenant: an install naming another changes nothing.
             .where('teams_conversations.tenant_id', '=', install.tenantId),
         )
+        // installed_at is now() only for a fresh row or a re-install; a live repeat keeps its date.
+        .returning(sql<boolean>`teams_conversations.installed_at = now()`.as('fresh'))
         .executeTakeFirst();
-      return (res.numInsertedOrUpdatedRows ?? 0n) > 0n;
+      if (res === undefined) return 'refused';
+      return res.fresh ? 'new' : 'repeat';
     },
 
     async removed(tenantId, conversationId) {

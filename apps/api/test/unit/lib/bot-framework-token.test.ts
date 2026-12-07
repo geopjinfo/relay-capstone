@@ -165,6 +165,27 @@ describe('Bot Framework tokens (REQ-462)', () => {
     );
   });
 
+  it('REQ-462: a failed reload is retried at most every 5 minutes, and a set 3 days old stops verifying', async () => {
+    const w = world(() => [teamsJwk]);
+    expect((await w.verifier.verify(await token())).ok).toBe(true);
+    w.setDown(true);
+    w.advance(25 * 60 * 60_000);
+    const late = (h: number) => token({ exp: (T0 + h * 3_600_000) / 1_000 });
+    expect((await w.verifier.verify(await late(26))).ok).toBe(true);
+    const tried = w.calls.length;
+    await w.verifier.verify(await late(26));
+    await w.verifier.verify(await late(26));
+    expect(w.calls.length).toBe(tried);
+    w.advance(5 * 60_000 + 1);
+    await w.verifier.verify(await late(26));
+    expect(w.calls.length).toBe(tried + 1);
+    w.advance(3 * 24 * 60 * 60_000);
+    expect(await w.verifier.verify(await late(100))).toEqual({ ok: false, reason: 'unavailable' });
+    w.setDown(false);
+    w.advance(5 * 60_000 + 1);
+    expect((await w.verifier.verify(await late(100))).ok).toBe(true);
+  });
+
   it('REQ-462: metadata naming a key set off login.botframework.com loads nothing', async () => {
     const w = world(() => [teamsJwk]);
     w.setJwksUri('https://evil.example.com/keys');

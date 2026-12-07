@@ -69,14 +69,16 @@ beforeEach(async () => {
 
 describe('teams conversation repository', () => {
   it('REQ-462: an install is recorded, and a repeat refreshes the service URL and name only', async () => {
-    await asApi((c) => c.installed(install()));
+    expect(await asApi((c) => c.installed(install()))).toBe('new');
     const [first] = await asApi((c) => c.list());
     expect(first).toMatchObject({ ...install(), removedAt: null });
-    await asApi((c) =>
-      c.installed(
-        install({ serviceUrl: 'https://smba.trafficmanager.net/amer/', name: 'Renamed' }),
+    expect(
+      await asApi((c) =>
+        c.installed(
+          install({ serviceUrl: 'https://smba.trafficmanager.net/amer/', name: 'Renamed' }),
+        ),
       ),
-    );
+    ).toBe('repeat');
     const [again] = await asApi((c) => c.list());
     expect(again).toMatchObject({
       serviceUrl: 'https://smba.trafficmanager.net/amer/',
@@ -89,7 +91,7 @@ describe('teams conversation repository', () => {
     await asApi((c) => c.installed(install()));
     expect(
       await asApi((c) => c.installed(install({ tenantId: OTHER_TENANT, name: 'Hijack' }))),
-    ).toBe(false);
+    ).toBe('refused');
     expect(await asApi((c) => c.list())).toEqual([
       expect.objectContaining({ tenantId: TENANT, name: 'Finance / General' }),
     ]);
@@ -112,7 +114,7 @@ describe('teams conversation repository', () => {
       ['Ana', true],
       ['Finance / General', false],
     ]);
-    await asApi((c) => c.installed(install()));
+    expect(await asApi((c) => c.installed(install()))).toBe('new');
     expect((await asApi((c) => c.list())).every((r) => r.removedAt === null)).toBe(true);
   });
 

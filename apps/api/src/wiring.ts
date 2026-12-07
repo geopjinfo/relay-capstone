@@ -1506,6 +1506,31 @@ export function createSlackResponder(dispatcher: ExchangeOptions['dispatcher']):
   };
 }
 
+/** Microsoft's key documents are a few KB; a cap keeps a bad answer from filling memory. */
+const BOT_FRAMEWORK_KEYS_MAX_BYTES = 256 * 1024;
+const BOT_FRAMEWORK_FETCH_TIMEOUT_MS = 5_000;
+
+/** GETs Microsoft's Bot Framework key documents (REQ-462) through the shared, capped exchange. */
+export function createBotFrameworkFetch(
+  dispatcher: ExchangeOptions['dispatcher'],
+): (url: string, signal: AbortSignal) => Promise<unknown> {
+  return async (url, signal) => {
+    const res = await exchange(
+      { method: 'GET', url, headers: { accept: 'application/json' } },
+      {
+        timeoutMs: BOT_FRAMEWORK_FETCH_TIMEOUT_MS,
+        maxResponseBytes: BOT_FRAMEWORK_KEYS_MAX_BYTES,
+        signal,
+        dispatcher,
+      },
+    );
+    if (res.status !== 200 || res.tooLarge || res.unparsedJson || typeof res.body !== 'object') {
+      throw new Error(`GET ${url} gave no usable JSON (status ${String(res.status)})`);
+    }
+    return res.body;
+  };
+}
+
 /**
  * The Teams bot's messaging endpoint (REQ-462 part one), only with RELAY_TEAMS_APPROVALS on. Its
  * tokens are checked against Microsoft's published Bot Framework keys.
@@ -1533,6 +1558,7 @@ function teamsRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRe
         w.teams.verifier ??
         createBotFrameworkVerifier({
           appId: w.teams.appId,
+          fetchJson: createBotFrameworkFetch(createSsrfGuardedAgent({ allow: [] })),
           onReload: (outcome, err) => {
             if (outcome === 'failed') logger.error({ err }, 'bot framework keys reload failed');
           },

@@ -76,7 +76,18 @@ export function teamsServiceUrl(raw: string): string | null {
   if (url.port !== '' && url.port !== '443') return null;
   if (url.search !== '' || url.hash !== '' || !TEAMS_SERVICE_HOSTS.has(url.hostname)) return null;
   const path = url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`;
+  // The table's CHECK holds a path to 256 characters; a longer one is refused here, not as a 500.
+  if (path.length > 256) return null;
   return `https://${url.hostname}${path}`;
+}
+
+/**
+ * Whether the activity repeats its token's serviceUrl claim, up to a trailing slash. Hosts are
+ * judged by `readTeamsActivity`, so an off-list host is a refusal, not a bad token.
+ */
+export function sameServiceUrl(claim: string, activity: string): boolean {
+  const trim = (u: string): string => (u.endsWith('/') ? u.slice(0, -1) : u);
+  return claim !== '' && trim(claim) === trim(activity);
 }
 
 // Display text: control and bidi characters go, so a name can't spoof the console's picker.
