@@ -48,8 +48,7 @@
         <h2 id="demo-title">Watch a run pick up after a restart</h2>
         <p>
           A recorded run of the Expense approval template: a $125 expense needs a finance approval,
-          then the employee gets an email. Press Restart worker while it plays to stop the worker
-          mid-run. The page plays a recording and calls no server.
+          then the employee gets an email. The page plays a recording and calls no server.
         </p>
         <figure class="demo-dag">
           <svg viewBox="0 0 640 200" aria-hidden="true" focusable="false">
@@ -88,6 +87,9 @@
           </figcaption>
         </figure>
         <div class="demo-controls" data-demo="controls" hidden>
+          <p class="demo-hint">
+            Press Play, then Restart worker while a step is in flight to stop the worker mid-run.
+          </p>
           <button type="button" class="btn-link primary" data-demo="toggle">Play</button>
           <button type="button" class="btn-link" data-demo="restart" aria-disabled="true">
             Restart worker
@@ -95,24 +97,24 @@
           <p class="demo-status">Playback: <span data-demo="status">Paused</span></p>
         </div>
         <h3 id="demo-transcript-title">Transcript</h3>
-        <ol
-          class="demo-transcript"
-          data-demo="transcript"
-          role="log"
-          aria-labelledby="demo-transcript-title"
-        >
-          <li>A $125 expense for Train fare arrives on the webhook.</li>
-          <li>Step 1, is_large starts.</li>
-          <li>Step 1, is_large: $125 is over the limit, so it goes to finance_gate.</li>
-          <li>
-            Step 2, finance_gate, waits for a finance approval. Nothing runs until someone decides.
-          </li>
-          <li>Step 2, finance_gate starts.</li>
-          <li>Step 2, finance_gate: approved, so the run moves on.</li>
-          <li>Step 3, approved_notice starts.</li>
-          <li>Step 3, approved_notice: the email goes to the mail service with key {run_id}:3.</li>
-          <li>The run succeeded after 3 steps.</li>
-        </ol>
+        <!-- The log wraps the list: a role on the ol itself would orphan its items. -->
+        <div role="log" aria-labelledby="demo-transcript-title">
+          <ol class="demo-transcript" data-demo="transcript">
+            <li>A $125 expense for Train fare arrives on the webhook.</li>
+            <li>Step 1, is_large starts.</li>
+            <li>Step 1, is_large: $125 is over the limit, so it goes to finance_gate.</li>
+            <li>
+              Step 2, finance_gate, waits for an approval. Nothing runs until someone decides.
+            </li>
+            <li>Step 2, finance_gate starts.</li>
+            <li>Step 2, finance_gate: approved, so the run moves on.</li>
+            <li>Step 3, approved_notice starts.</li>
+            <li>
+              Step 3, approved_notice: the email goes to the mail service with key {run_id}:3.
+            </li>
+            <li>The run succeeded after 3 steps.</li>
+          </ol>
+        </div>
       </section>
 
       <section class="proof" aria-labelledby="proof-title">

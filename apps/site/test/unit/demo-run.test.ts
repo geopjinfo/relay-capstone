@@ -66,6 +66,25 @@ describe('live run demo (REQ-392)', () => {
     ).toEqual(['auto_ok']);
   });
 
+  it('REQ-392: without the script the page lists the whole recorded transcript', () => {
+    const beats = beatsOf(fixture());
+    const section = /<section class="demo"[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
+    const listed = [...section.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) =>
+      (m[1] ?? '').replace(/\s+/g, ' ').trim(),
+    );
+    expect(listed).toEqual(transcriptOf(play(['play', ...ticks(beats.length)], beats), beats));
+    // Every reached node is drawn finished and the branch not taken greyed.
+    const states: Record<string, string> = {};
+    for (const m of section.matchAll(/data-node="([^"]+)" data-state="([^"]+)"/g))
+      states[m[1] ?? ''] = m[2] ?? '';
+    expect(states).toEqual({
+      is_large: 'done',
+      finance_gate: 'done',
+      approved_notice: 'done',
+      auto_ok: 'skipped',
+    });
+  });
+
   it('REQ-392: plays the steps in order, waits at the approval gate and ends succeeded', () => {
     const beats = beatsOf(fixture());
     const end = play(['play', ...ticks(beats.length + 3)], beats);
@@ -74,7 +93,7 @@ describe('live run demo (REQ-392)', () => {
       'A $125 expense for Train fare arrives on the webhook.',
       'Step 1, is_large starts.',
       'Step 1, is_large: $125 is over the limit, so it goes to finance_gate.',
-      'Step 2, finance_gate, waits for a finance approval. Nothing runs until someone decides.',
+      'Step 2, finance_gate, waits for an approval. Nothing runs until someone decides.',
       'Step 2, finance_gate starts.',
       'Step 2, finance_gate: approved, so the run moves on.',
       'Step 3, approved_notice starts.',
@@ -98,8 +117,13 @@ describe('live run demo (REQ-392)', () => {
     );
     expect(lines.at(-1)).toMatch(/^Nothing was sent twice/);
     expect(lines.filter((l) => l.includes('{run_id}:3'))).toHaveLength(1);
-    // Not before the run starts, not after it ends, and once a play.
+    // Not before the run starts, not after it ends, not while paused, not on a finished step.
     expect(canRestart(START, beats)).toBe(false);
+    expect(canRestart(play(['play', ...ticks(atEmail), 'pause'], beats), beats)).toBe(false);
+    const afterEmail = play(['play', ...ticks(atEmail + 1)], beats);
+    expect(beats[afterEmail.shown - 1]?.state).toBe('done');
+    expect(canRestart(afterEmail, beats)).toBe(false);
+    expect(step(afterEmail, 'restart', beats)).toEqual(afterEmail);
     expect(canRestart(end, beats)).toBe(false);
     expect(play(['replay'], beats)).toEqual({ ...START, live: true });
   });
@@ -111,6 +135,11 @@ describe('live run demo (REQ-392)', () => {
     const lines = transcriptOf(end, beats);
     expect(lines).toContain(
       'Another worker claims the run and picks up at step 2, from the last checkpoint.',
+    );
+    // The wait is picked up as a wait, and no key is claimed for a step that had none.
+    expect(lines.filter((l) => l.includes('waits for an approval'))).toHaveLength(2);
+    expect(lines.at(-1)).toBe(
+      'Nothing was sent twice: the worker stopped before any step had sent anything.',
     );
     expect(lines.flatMap((l) => claimProblems(l))).toEqual([]);
   });

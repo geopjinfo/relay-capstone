@@ -43,6 +43,8 @@ export interface Beat {
   /** The step this beat belongs to, so a restart knows where the run picks up. */
   readonly seq: number;
   readonly line: string;
+  /** Whether this beat's step sends anything under an idempotency key. */
+  readonly keyed: boolean;
 }
 
 const money = (usd: number): string => `$${usd.toLocaleString('en-US')}`;
@@ -55,6 +57,7 @@ export function beatsOf(run: DemoRun): Beat[] {
       state: 'done',
       seq: 0,
       line: `A ${money(run.trigger.amount_usd)} expense for ${run.trigger.description} arrives on the webhook.`,
+      keyed: false,
     },
   ];
   for (const event of run.events) {
@@ -68,7 +71,8 @@ export function beatsOf(run: DemoRun): Beat[] {
         node: event.node,
         state: 'waiting',
         seq,
-        line: `Step ${String(seq)}, ${event.node}, waits for a finance approval. Nothing runs until someone decides.`,
+        line: `Step ${String(seq)}, ${event.node}, waits for an approval. Nothing runs until someone decides.`,
+        keyed: false,
       });
       continue;
     }
@@ -78,16 +82,25 @@ export function beatsOf(run: DemoRun): Beat[] {
         state: 'done',
         seq: event.steps,
         line: `The run ${event.status} after ${String(event.steps)} steps.`,
+        keyed: false,
       });
       continue;
     }
     const label = `Step ${String(event.seq)}, ${event.node}`;
-    beats.push({ node: event.node, state: 'running', seq: event.seq, line: `${label} starts.` });
+    const keyed = event.keys.length > 0;
+    beats.push({
+      node: event.node,
+      state: 'running',
+      seq: event.seq,
+      line: `${label} starts.`,
+      keyed,
+    });
     beats.push({
       node: event.node,
       state: 'done',
       seq: event.seq,
       line: `${label}: ${outcome(event, run)}`,
+      keyed,
     });
   }
   return beats;
@@ -98,7 +111,7 @@ function outcome(step: DemoStep, run: DemoRun): string {
     case 'condition':
       return `${money(run.trigger.amount_usd)} is over the limit, so it goes to ${step.next ?? 'the end'}.`;
     case 'approval':
-      return 'approved, so the run moves on.';
+      return step.status === 'succeeded' ? 'approved, so the run moves on.' : step.status;
     case 'notify':
       // The simulator keys by its own run name; on a real run the key is the run id and step.
       return `the email goes to the mail service with key ${step.keys.map((k) => k.replace(/^[^:]*:/, '{run_id}:')).join(', ')}.`;
@@ -154,10 +167,11 @@ export function step(
       return { ...state, shown, live: shown < beats.length };
     }
     case 'restart': {
-      if (!canRestart(state, beats)) return state;
       const current = beats[state.shown - 1];
-      const seq = Math.max(current?.seq ?? 1, 1);
-      const from = beats.findIndex((b) => b.seq === seq && b.node !== null);
+      if (current === undefined || !canRestart(state, beats)) return state;
+      const { seq } = current;
+      // A step that was running starts again; a run waiting for a decision keeps waiting.
+      const from = beats.findIndex((b) => b.seq === seq && b.state === current.state);
       return {
         shown: from,
         live: true,
@@ -173,9 +187,15 @@ export function step(
   }
 }
 
-/** A worker can be stopped once a run has started, before it ends, and only once per play. */
+/** A worker can be stopped while the run plays and a step is in flight, once per play. */
 export function canRestart(state: PlayerState, beats: readonly Beat[]): boolean {
-  return state.shown > 0 && state.shown < beats.length && state.restartedAt === null;
+  const current = beats[state.shown - 1];
+  return (
+    state.live &&
+    state.restartedAt === null &&
+    current?.node !== null &&
+    (current?.state === 'running' || current?.state === 'waiting')
+  );
 }
 
 /** The transcript as it reads now, with the restart where it happened and the close. */
@@ -184,10 +204,12 @@ export function transcriptOf(state: PlayerState, beats: readonly Beat[]): string
   return [
     ...state.before,
     ...beats.slice(state.from, state.shown).map((b) => b.line),
-    ...(state.shown >= beats.length
-      ? [
-          'Nothing was sent twice: the step that ran again kept its key, and the mail service honours it.',
-        ]
-      : []),
+    ...(state.shown < beats.length
+      ? []
+      : beats[state.from]?.keyed === true
+        ? [
+            'Nothing was sent twice: the step that ran again kept its key, and the mail service honours it.',
+          ]
+        : ['Nothing was sent twice: the worker stopped before any step had sent anything.']),
   ];
 }

@@ -62,7 +62,7 @@ export function mountDemo(root: HTMLElement, run: DemoRun = EXPENSE_RUN): () => 
         );
     }
     const lines = transcriptOf(state, beats);
-    // Lines are only added while a play goes on, so the log announces just the new ones.
+    // A restart only adds lines, so the log announces just the new ones; Replay starts it over.
     if (transcript.children.length > lines.length) transcript.replaceChildren();
     for (const line of lines.slice(transcript.children.length)) {
       const item = document.createElement('li');
@@ -84,20 +84,27 @@ export function mountDemo(root: HTMLElement, run: DemoRun = EXPENSE_RUN): () => 
   };
 
   const dispatch = (action: PlayerAction): void => {
-    const before = state;
     state = step(state, action, beats);
-    if (before.shown > state.shown) transcript.replaceChildren();
     render();
     schedule();
   };
 
-  toggle.addEventListener('click', () => {
-    const finished = state.shown >= beats.length;
-    dispatch(state.live ? 'pause' : finished ? 'replay' : 'play');
-  });
-  restart.addEventListener('click', () => {
-    if (canRestart(state, beats)) dispatch('restart');
-  });
+  const listeners = new AbortController();
+  toggle.addEventListener(
+    'click',
+    () => {
+      const finished = state.shown >= beats.length;
+      dispatch(state.live ? 'pause' : finished ? 'replay' : 'play');
+    },
+    { signal: listeners.signal },
+  );
+  restart.addEventListener(
+    'click',
+    () => {
+      if (canRestart(state, beats)) dispatch('restart');
+    },
+    { signal: listeners.signal },
+  );
 
   // The static page shows the finished run; playback starts from the trigger.
   transcript.replaceChildren();
@@ -106,6 +113,7 @@ export function mountDemo(root: HTMLElement, run: DemoRun = EXPENSE_RUN): () => 
   render();
   return () => {
     clearTimeout(timer);
+    listeners.abort();
   };
 }
 

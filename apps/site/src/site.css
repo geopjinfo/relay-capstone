@@ -203,6 +203,11 @@ main {
   border-style: dashed;
 }
 
+.demo-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .demo-status {
   margin: 0;
   color: var(--fg-muted);

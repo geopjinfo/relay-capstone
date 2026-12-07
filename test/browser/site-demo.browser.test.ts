@@ -1,9 +1,19 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { serveSite, type SiteServer } from './support/site-server.js';
 
 // The landing page's live run demo in a real browser (REQ-392): played by keyboard under the
 // page's strict CSP, with a transcript for every step.
+const AXE = readFileSync(
+  createRequire(fileURLToPath(new URL('../../apps/console/package.json', import.meta.url))).resolve(
+    'axe-core/axe.min.js',
+  ),
+  'utf8',
+);
+
 let site: SiteServer | undefined;
 let browser: Browser | undefined;
 
@@ -20,6 +30,7 @@ afterAll(async () => {
 async function open(reducedMotion: 'reduce' | 'no-preference'): Promise<{
   page: Page;
   errors: string[];
+  requests: string[];
 }> {
   if (browser === undefined || site === undefined) throw new Error('not started');
   const page = await browser.newPage({ reducedMotion, viewport: { width: 1280, height: 900 } });
@@ -28,8 +39,10 @@ async function open(reducedMotion: 'reduce' | 'no-preference'): Promise<{
     if (msg.type() === 'error') errors.push(msg.text());
   });
   page.on('pageerror', (err) => errors.push(err.message));
+  const requests: string[] = [];
+  page.on('request', (req) => requests.push(req.url()));
   await page.goto(`${site.url}#demo-title`);
-  return { page, errors };
+  return { page, errors, requests };
 }
 
 const transcript = (page: Page): Promise<string[]> =>
@@ -37,7 +50,8 @@ const transcript = (page: Page): Promise<string[]> =>
 
 describe('live run demo (REQ-392)', () => {
   it('REQ-392: plays by keyboard, restarts the worker at step 3 and says nothing was sent twice', async () => {
-    const { page, errors } = await open('no-preference');
+    const { page, errors, requests } = await open('no-preference');
+    const loaded = requests.length;
     const play = page.getByRole('button', { name: 'Play' });
     await expect.poll(() => play.isVisible()).toBe(true);
     expect(await transcript(page)).toEqual([]);
@@ -66,6 +80,37 @@ describe('live run demo (REQ-392)', () => {
     );
     for (const n of iterations) expect(n).toBe(1);
     expect(errors).toEqual([]);
+    // The whole play fetched nothing: the recording shipped with the script.
+    expect(requests.slice(loaded)).toEqual([]);
+    expect(requests.every((url) => url.startsWith(site?.url ?? '-'))).toBe(true);
+    await page.close();
+  }, 60_000);
+
+  it('REQ-392: axe finds no WCAG 2.2 AA issue with the demo mid-restart and finished', async () => {
+    const { page } = await open('reduce');
+    await page.getByRole('button', { name: 'Play' }).click();
+    await expect
+      .poll(() => transcript(page), { timeout: 20_000 })
+      .toContain('Step 3, approved_notice starts.');
+    await page.getByRole('button', { name: 'Restart worker' }).click();
+    const axe = async (): Promise<string[]> => {
+      await page.evaluate(AXE);
+      return page.evaluate(async () => {
+        if (window.axe === undefined) throw new Error('axe did not load');
+        const result = await window.axe.run(document, {
+          runOnly: {
+            type: 'tag',
+            values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+          },
+        });
+        return result.violations.map((v) => v.id);
+      });
+    };
+    expect(await axe()).toEqual([]);
+    await expect
+      .poll(async () => (await transcript(page)).at(-1) ?? '', { timeout: 20_000 })
+      .toMatch(/^Nothing was sent twice/);
+    expect(await axe()).toEqual([]);
     await page.close();
   }, 60_000);
 
