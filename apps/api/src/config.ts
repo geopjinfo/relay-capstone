@@ -9,6 +9,7 @@ import {
 } from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import type { OidcSettings } from './lib/oidc-client.js';
+import { HOSTNAME, OIDC_PRESETS, parseGroupRoles, presetIssuer } from './lib/oidc-presets.js';
 import type { RateLimitPolicy } from './lib/rate-limiter.js';
 import type { SettingsEnv } from './services/settings-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
@@ -144,6 +145,16 @@ export const API_ENV_SCHEMA = z
       (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
       int(60, 2_592_000).optional(),
     ),
+    // Provider presets and group roles (REQ-472, D-1492); read only with RELAY_OIDC_LOGIN on.
+    RELAY_OIDC_PRESET: z.enum(OIDC_PRESETS).optional(),
+    RELAY_OIDC_TENANT: z.string().min(1).max(255).optional(),
+    RELAY_OIDC_DOMAIN: z.string().min(1).max(253).optional(),
+    RELAY_OIDC_HOSTED_DOMAIN: z.string().min(1).max(253).optional(),
+    RELAY_OIDC_GROUP_ROLES: z.string().min(1).max(65_536).optional(),
+    RELAY_OIDC_GROUPS_CLAIM: z
+      .string()
+      .regex(/^[A-Za-z_][A-Za-z0-9_:./-]{0,127}$/)
+      .default('groups'),
     // Slack interactive approvals (REQ-461); required and used only with RELAY_SLACK_APPROVALS on.
     RELAY_SLACK_SIGNING_SECRET: z.string().min(16).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
@@ -909,10 +920,15 @@ function teamsIssues(
 }
 
 function oidcIssues(e: ApiEnv): { path: string; message: string }[] {
-  const issues = OIDC_VARIABLES.filter((name) => e[name] === undefined).map((name) => ({
+  const issues: { path: string; message: string }[] = OIDC_VARIABLES.filter(
+    // A preset supplies the issuer, so only then may it be left out (REQ-472).
+    (name) =>
+      e[name] === undefined && !(name === 'RELAY_OIDC_ISSUER' && e.RELAY_OIDC_PRESET !== undefined),
+  ).map((name) => ({
     path: name,
     message: 'is required when RELAY_OIDC_LOGIN=true',
   }));
+  issues.push(...presetIssues(e));
   if (e.RELAY_OIDC_ISSUER !== undefined) {
     const issuer = new URL(e.RELAY_OIDC_ISSUER);
     if (!secureOrLoopback(issuer) || issuer.search !== '' || issuer.hash !== '') {
@@ -939,14 +955,60 @@ function oidcIssues(e: ApiEnv): { path: string; message: string }[] {
   return issues;
 }
 
+function presetIssues(e: ApiEnv): { path: string; message: string }[] {
+  const issues: { path: string; message: string }[] = [];
+  const preset = e.RELAY_OIDC_PRESET;
+  if (preset !== undefined) {
+    const found = presetIssuer({
+      preset,
+      issuer: e.RELAY_OIDC_ISSUER,
+      tenant: e.RELAY_OIDC_TENANT,
+      domain: e.RELAY_OIDC_DOMAIN,
+    });
+    if (!found.ok) issues.push({ path: found.path, message: found.message });
+  }
+  if (e.RELAY_OIDC_HOSTED_DOMAIN !== undefined && preset !== 'google')
+    issues.push({
+      path: 'RELAY_OIDC_HOSTED_DOMAIN',
+      message: 'is the Google Workspace domain, so it needs RELAY_OIDC_PRESET=google',
+    });
+  else if (e.RELAY_OIDC_HOSTED_DOMAIN !== undefined && !HOSTNAME.test(e.RELAY_OIDC_HOSTED_DOMAIN))
+    issues.push({
+      path: 'RELAY_OIDC_HOSTED_DOMAIN',
+      message: 'must be a domain name, such as acme.example',
+    });
+  if (e.RELAY_OIDC_GROUP_ROLES !== undefined) {
+    if (preset === 'google')
+      issues.push({
+        path: 'RELAY_OIDC_GROUP_ROLES',
+        message: "can't be used with RELAY_OIDC_PRESET=google: Google ID tokens carry no groups",
+      });
+    else if (parseGroupRoles(e.RELAY_OIDC_GROUP_ROLES) === null)
+      issues.push({
+        path: 'RELAY_OIDC_GROUP_ROLES',
+        message:
+          'must be a JSON object of 1 to 100 group names or ids to admin, editor, approver or viewer',
+      });
+  }
+  return issues;
+}
+
 function oidcSettings(e: ApiEnv): NonNullable<ApiConfig['oidc']> {
   // oidcIssues has refused a config without these, so they are present here.
-  const {
-    RELAY_OIDC_ISSUER,
-    RELAY_OIDC_CLIENT_ID,
-    RELAY_OIDC_CLIENT_SECRET,
-    RELAY_OIDC_REDIRECT_URL,
-  } = e;
+  const { RELAY_OIDC_CLIENT_ID, RELAY_OIDC_CLIENT_SECRET, RELAY_OIDC_REDIRECT_URL } = e;
+  const preset = e.RELAY_OIDC_PRESET;
+  const fromPreset =
+    preset === undefined
+      ? undefined
+      : presetIssuer({
+          preset,
+          issuer: e.RELAY_OIDC_ISSUER,
+          tenant: e.RELAY_OIDC_TENANT,
+          domain: e.RELAY_OIDC_DOMAIN,
+        });
+  const RELAY_OIDC_ISSUER = fromPreset?.ok === true ? fromPreset.issuer : e.RELAY_OIDC_ISSUER;
+  const groupRoles =
+    e.RELAY_OIDC_GROUP_ROLES === undefined ? null : parseGroupRoles(e.RELAY_OIDC_GROUP_ROLES);
   if (
     RELAY_OIDC_ISSUER === undefined ||
     RELAY_OIDC_CLIENT_ID === undefined ||
@@ -967,6 +1029,11 @@ function oidcSettings(e: ApiEnv): NonNullable<ApiConfig['oidc']> {
     ...(e.RELAY_OIDC_MAX_AGE_SECONDS === undefined
       ? {}
       : { maxAgeSeconds: e.RELAY_OIDC_MAX_AGE_SECONDS }),
+    ...(preset === undefined ? {} : { preset }),
+    ...(e.RELAY_OIDC_HOSTED_DOMAIN === undefined
+      ? {}
+      : { hostedDomain: e.RELAY_OIDC_HOSTED_DOMAIN.toLowerCase() }),
+    ...(groupRoles === null ? {} : { groupRoles, groupsClaim: e.RELAY_OIDC_GROUPS_CLAIM }),
   };
 }
 

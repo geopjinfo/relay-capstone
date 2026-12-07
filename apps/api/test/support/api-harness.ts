@@ -103,6 +103,8 @@ export async function startApi(
     readonly env?: Readonly<Record<string, string>>;
     /** The OIDC provider, built from the config like main.ts unless a test passes one. */
     readonly oidc?: OidcProvider;
+    /** A Google Workspace domain to require, for a test whose mock issuer can't be Google's. */
+    readonly oidcHostedDomain?: string;
     /** Another harness's database, so a second api (a restart, a rotated KEK) shares it. */
     readonly database?: TestDatabase;
     /** The built console to serve under /console/ in browser tests. */
@@ -190,7 +192,15 @@ export async function startApi(
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
     ...(opts.specFetcher === undefined ? {} : { specFetcher: opts.specFetcher }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
-    ...(config.oidc === null ? {} : { oidcRequireMfa: config.oidc.mfa === 'amr' }),
+    ...(config.oidc === null
+      ? {}
+      : {
+          oidcRequireMfa: config.oidc.mfa === 'amr',
+          oidcPolicy: {
+            ...(opts.oidcHostedDomain === undefined ? {} : { hostedDomain: opts.oidcHostedDomain }),
+            ...(config.oidc.groupRoles === undefined ? {} : { groupRoles: config.oidc.groupRoles }),
+          },
+        }),
     ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
     ...(config.slack === null
       ? {}
