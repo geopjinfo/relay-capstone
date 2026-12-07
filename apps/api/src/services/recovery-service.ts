@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { RecoveryCreated, RecoveryPreview } from '@relay/contract';
+import type { IdempotencySupport, RecoveryCreated, RecoveryPreview } from '@relay/contract';
 import type { Repositories, RecoveryRepository, RunState, UnitOfWork } from '@relay/db';
 import {
   recoveryCeilingFeature,
@@ -11,6 +11,7 @@ import type { z } from 'zod';
 import type { AuditSource } from '../lib/audit-source.js';
 import { startRunTrace } from '../observability/tracing.js';
 import { recordAudit } from './audit.js';
+import { deriveRecoveryImpact } from './recovery-impact.js';
 import { planRecovery, recoveryRefusal } from './recovery-plan.js';
 type RecoveryRepositories = Pick<
   Repositories,
@@ -32,19 +33,25 @@ interface RecoveryDeps {
   readonly stepCeiling: number;
   readonly priorityOffsetMs?: number;
   readonly admission?: { readonly maxReadyJobs: number; readonly onRefused: () => void };
+  /** RELAY_CONNECTIONS: each connection's declared support, for the preview's badges (REQ-582). */
+  readonly declarations?: () => Promise<ReadonlyMap<string, IdempotencySupport>>;
 }
 
 const ok = <T>(value: T) => ({ ok: true, value }) as const;
 
 export function createRecoveryService(deps: RecoveryDeps) {
-  async function readPlan(repos: RecoveryRepositories, run: RunState) {
+  async function readPlan(
+    repos: RecoveryRepositories,
+    run: RunState,
+    declared: ReadonlyMap<string, IdempotencySupport> | null,
+  ) {
     const steps = await repos.steps.listSummariesForRun(run.id);
     if (steps.some((step) => step.finishedAt === null)) return recoveryRefusal('invalid_boundary');
     const approvals = await repos.approvals.listForRun(run.id);
     const approved = new Map(
       approvals.filter((a) => a.status === 'approved').map((a) => [a.stepSeq, a]),
     );
-    return planRecovery(
+    const planned = planRecovery(
       run,
       steps.map((step) => {
         const row = approved.get(step.stepSeq);
@@ -54,9 +61,25 @@ export function createRecoveryService(deps: RecoveryDeps) {
       deps.stepCeiling,
       deps.extension ?? null,
     );
+    // Only a preview carries the impact lists; a confirmation never reads them.
+    if (declared === null) return planned;
+    if (planned.outcome === 'eligible') {
+      return {
+        ...planned,
+        impact: deriveRecoveryImpact(run.snapshot.nodes, steps, planned, declared),
+      };
+    }
+    // ADR-0009 and D-1267: a send that may have landed keeps recovery refused; it is listed so
+    // the operator sees which step and why.
+    return planned.reason === 'unknown_dispatch_outcome'
+      ? { ...planned, impact: deriveRecoveryImpact(run.snapshot.nodes, steps, 'blocked', declared) }
+      : planned;
   }
 
   async function recover(runId: string, operation: Operation) {
+    // Read in its own transaction, before the source lock, as the re-run preview does (REQ-482).
+    const declared =
+      operation.kind === 'confirm' ? null : ((await deps.declarations?.()) ?? new Map());
     const result = await deps.uow.transaction<RecoveryResult>(async (repos) => {
       // Job first. Existing approval rows are only read after the run is known terminal.
       const job = operation.kind === 'confirm' ? await repos.jobs.lockForUpdate(runId) : null;
@@ -85,7 +108,7 @@ export function createRecoveryService(deps: RecoveryDeps) {
         return ok({ plan: recoveryRefusal('source_job_active') });
       }
 
-      const planned = await readPlan(repos, run);
+      const planned = await readPlan(repos, run, declared);
       if (planned.outcome === 'ineligible') return ok({ plan: planned });
       if (!(await repos.recovery.isPublished(run.workflowId))) {
         return ok({ plan: recoveryRefusal('workflow_not_published') });
@@ -93,9 +116,16 @@ export function createRecoveryService(deps: RecoveryDeps) {
       const priorityMs =
         run.snapshot.trigger.priority === 'high' ? (deps.priorityOffsetMs ?? 0) : 0;
       const ceilingFeature = recoveryCeilingFeature(deps.stepCeiling);
+      // The pins carry over, so a pinned oauth2 version's need does too (REQ-466).
+      const carried = (await repos.recovery.sourceFeatures(run.id)).filter(
+        (f) => f === 'oauth2_connections' || f === 'oauth2_consent',
+      );
       const features = [
-        ...requiredFeatures({ ...run, recovery: true, priorityCredit: priorityMs > 0 }),
-        ceilingFeature,
+        ...new Set([
+          ...requiredFeatures({ ...run, recovery: true, priorityCredit: priorityMs > 0 }),
+          ...carried,
+          ceilingFeature,
+        ]),
       ].sort();
       if (!(await repos.recovery.workersMatch(ceilingFeature, features))) {
         return ok({ plan: recoveryRefusal('worker_step_ceiling_unverified') });

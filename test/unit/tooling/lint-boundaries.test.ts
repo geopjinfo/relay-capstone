@@ -124,6 +124,10 @@ describe('import boundaries', () => {
     ['apps/api/src/routes/x.ts', "import { compile } from '@relay/nl-compiler';"],
     ['apps/api/src/services/x.ts', "import { compile } from '@relay/nl-compiler';"],
     ['packages/nl-compiler/src/x.ts', "import { createRepositories } from '@relay/db';"],
+    // REQ-493: the importer parses text it is handed; the api fetches specs through the guard.
+    ['packages/openapi-import/src/x.ts', "import { request } from 'undici';"],
+    ['packages/openapi-import/src/x.ts', "import { readFileSync } from 'node:fs';"],
+    ['packages/openapi-import/src/x.ts', "import { fetchJson } from '@relay/clients';"],
     ['apps/prism-lite/src/x.ts', "import { createRepositories } from '@relay/db';"],
     ['apps/prism-lite/src/x.ts', "import { assertNever } from '@relay/engine';"],
     ['apps/mcp-server/src/tools/x.ts', "import { assertNever } from '@relay/engine';"],
@@ -165,6 +169,8 @@ describe('import boundaries', () => {
       "import type { LeaseService } from '../services/lease-service.js';",
     ],
     ['apps/worker/src/runner/x.ts', "import { LeaseLostError } from '@relay/engine';"],
+    ['packages/openapi-import/src/x.ts', "import { parseAllDocuments } from 'yaml';"],
+    ['packages/openapi-import/src/x.ts', "import { createAjv } from '@relay/engine';"],
   ])('%s allows %s', async (file, code) => {
     expect(await ruleIds(file, code)).toEqual([]);
   });

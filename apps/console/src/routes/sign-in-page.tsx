@@ -1,8 +1,8 @@
 import type { AuthMethods, LoginRequest, SessionView, SignInError } from '@relay/contract';
 import { useId, useState, type JSX, type SyntheticEvent } from 'react';
-import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
 import { Button, buttonClass } from '../components/button.js';
+import { useSignIn } from '../hooks/use-sign-in.js';
 
 /** The OIDC start route; a full navigation, since the provider's page is not ours. */
 export const OIDC_START_PATH = '/auth/oidc/start';
@@ -37,7 +37,7 @@ export function SignInPage(props: {
   onSignedIn: (session: SessionView, runEventSession: string | undefined) => void;
   onUseToken: () => void;
 }): JSX.Element {
-  const { client } = useApi();
+  const signIn = useSignIn();
   const ids = { email: useId(), password: useId(), code: useId() };
   const [form, setForm] = useState({ email: '', password: '', code: '' });
   const [busy, setBusy] = useState(false);
@@ -54,10 +54,9 @@ export function SignInPage(props: {
       password: form.password,
       code: form.code.trim(),
     };
-    client
-      .request<SessionView>('/auth/login', { method: 'POST', body, cookieOnly: true })
-      .then((res) => {
-        props.onSignedIn(res.body, res.runEventSession);
+    signIn(body)
+      .then(({ session, runEventSession }) => {
+        props.onSignedIn(session, runEventSession);
       })
       .catch((err: unknown) => {
         setFailure(err instanceof ApiError ? err.message : "Couldn't sign in. Try again.");

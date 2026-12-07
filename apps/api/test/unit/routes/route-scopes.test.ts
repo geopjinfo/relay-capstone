@@ -76,6 +76,7 @@ async function platformRoutesFor(
       ? {}
       : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
     ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
+    ...(config.slack === null ? {} : { slack: config.slack }),
   });
   const seen: string[] = [];
   // A hook in the platform group, ahead of the real routes, records each route as it is added.
@@ -336,16 +337,23 @@ describe('route scopes', () => {
       RELAY_WORKSPACE_PROJECTS: 'true',
       RELAY_AI_GATEWAY: 'true',
       RELAY_APPROVAL_POLICIES: 'true',
+      RELAY_OPENAPI_IMPORT: 'true',
+      RELAY_COST_LEDGER: 'true',
+      RELAY_AI_BUDGETS: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
       RELAY_EXT_CATALOG: 'true',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_SLACK_APPROVALS: 'true',
+      RELAY_SLACK_SIGNING_SECRET: 's'.repeat(32),
+      RELAY_PUBLIC_URL: 'https://relay.example.com',
     });
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
     expect(Object.keys(ROUTE_SCOPES).sort()).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
   });
 
-  it('REQ-212, REQ-368, REQ-446: every platform route has its expected key scope', () => {
+  it('REQ-212, REQ-281, REQ-368, REQ-417, REQ-446, REQ-461, REQ-466: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'GET /ops/health': 'settings:manage',
@@ -366,6 +374,11 @@ describe('route scopes', () => {
       'POST /sandbox/simulate': 'workflows:read',
       'GET /catalog': 'workflows:read',
       'GET /catalog/workflows': 'workflows:read',
+      'GET /catalog/connections': 'workflows:read',
+      'PUT /integrations/:name': 'settings:manage',
+      'GET /integrations': 'workflows:read',
+      'GET /integrations/:name': 'workflows:read',
+      'GET /integrations/:name/operations/:operation_id': 'workflows:read',
       'GET /workflows': 'workflows:read',
       'GET /workflows/:workflowId': 'workflows:read',
       'GET /workflows/:workflowId/builder': 'workflows:read',
@@ -395,6 +408,10 @@ describe('route scopes', () => {
       'GET /runs': 'runs:read',
       'GET /stats': 'runs:read',
       'GET /stats/failures': 'runs:read',
+      'GET /stats/ai-spend': 'runs:read',
+      'GET /ai/budgets': 'runs:read',
+      'PUT /ai/budgets': 'no_key',
+      'DELETE /ai/budgets': 'no_key',
       'GET /stats/workflows': 'runs:read',
       'GET /events': 'runs:read',
       'GET /runs/:runId': 'runs:read',
@@ -432,6 +449,13 @@ describe('route scopes', () => {
       'POST /connections/:name/enable': 'no_key',
       'POST /connections/:name/check': 'no_key',
       'GET /connections/:name/usage': 'no_key',
+      'POST /connections/:name/consent': 'no_key',
+      'GET /connections/oauth/callback': 'no_key',
+      'POST /connections/:name/disconnect': 'no_key',
+      'POST /slack/links/preview': 'no_key',
+      'POST /slack/links': 'no_key',
+      'GET /slack/links': 'no_key',
+      'DELETE /slack/links/:teamId/:slackUserId': 'no_key',
       'POST /webhooks': 'no_key',
       'GET /webhooks': 'no_key',
       'GET /webhooks/:webhookId': 'no_key',
@@ -451,9 +475,15 @@ describe('route scopes', () => {
       'DELETE /workspace/members/:userId': 'no_key',
       'POST /workspace/invites': 'no_key',
       'GET /ai/requests': 'no_key',
+      'GET /ai/capture': 'no_key',
+      'PUT /ai/capture': 'no_key',
+      'GET /ai/requests/:requestId/content': 'no_key',
       'GET /settings/runtime': 'settings:manage',
       'GET /settings/runtime/:key': 'settings:manage',
       'PUT /settings/runtime/:key': 'settings:manage',
+      'GET /settings/runtime/:key/history': 'settings:manage',
+      'POST /settings/runtime/:key/rollback': 'settings:manage',
+      'POST /settings/runtime/rollback': 'settings:manage',
       'PUT /settings/org/:key': 'no_key',
       'GET /settings/retention': 'no_key',
       'PUT /settings/retention': 'no_key',
@@ -548,7 +578,7 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
-  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446, REQ-419, REQ-460: no key can call a key management, secrets, connection, audit, webhook, retention or AI request log route', () => {
+  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446, REQ-419, REQ-460, REQ-466, REQ-417: no key can call a key management, secrets, connection, audit, webhook, retention, AI request log or AI budget change route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
         .filter(([, scope]) => scope === NO_KEY)
@@ -584,10 +614,22 @@ describe('route scopes', () => {
         'POST /connections/:name/enable',
         'POST /connections/:name/check',
         'GET /connections/:name/usage',
+        'POST /connections/:name/consent',
+        'GET /connections/oauth/callback',
+        'POST /connections/:name/disconnect',
+        'POST /slack/links/preview',
+        'POST /slack/links',
+        'GET /slack/links',
+        'DELETE /slack/links/:teamId/:slackUserId',
         'GET /audit-events',
         'GET /audit-events/verify',
         'GET /audit-events/export',
         'GET /ai/requests',
+        'GET /ai/capture',
+        'PUT /ai/capture',
+        'GET /ai/requests/:requestId/content',
+        'PUT /ai/budgets',
+        'DELETE /ai/budgets',
         'POST /webhooks',
         'GET /webhooks',
         'GET /webhooks/:webhookId',

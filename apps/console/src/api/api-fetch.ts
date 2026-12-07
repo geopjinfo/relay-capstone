@@ -1,4 +1,3 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The event-stream entry point uses Zod Mini under the console CSP.
 import { RUN_EVENT_SESSION_HEADER, RunEventSession } from '@relay/contract/event-stream';
 import type { TokenStore } from './token-store.js';
 

@@ -152,7 +152,8 @@ The separate reviewer is someone other than the builder, or a second review pass
 7. Security and type safety: untrusted input validated at the boundary with strict objects where we own the shape, constant-time secret compare, no secrets or full request bodies in logs, traces or error bodies, SQL only through Kysely parameters with no `sql.raw`, no `any`, no unchecked `as` or `!`, no `@ts-ignore`, exhaustive switches, `cause` on every wrapped error, every timer cleared on shutdown, no new dependency without George's OK ([CODING_STANDARDS.md sections 4.1, 5, 6, 7, 7.1, 8, 9 and 11](CODING_STANDARDS.md#5-typescript)). Transactions stay at READ COMMITTED with the guard in the WHERE clause ([SAD.md 13.1.2](architecture/SAD.md#1312-transactions-acid-and-isolation)).
 8. Contract: routes, statuses and definition shape match [API_CONTRACT.md](../pack/docs/API_CONTRACT.md). Nothing under `pack/` changed.
 9. Tests: one test per acceptance criterion, named with the REQ id, testing behaviour rather than mocks.
-10. Docs and hygiene: `CHANGELOG.md` updated, a D-entry for any decision, no tool files or build output, nothing in commits, docs or comments about how the code was produced.
+10. Standards the linters can't judge, cited by section in each finding: §1.4 the file is in the folder its job says (a pure helper in `lib/`, a client or file reader in its own layer, a port in the domain); §2 and §3 one use case per service, no logic in routes; §6 every `catch` handles a named case, rethrows with `cause` or records the failure, and logs once at the boundary; §7 Zod at the boundary the PR adds; §11 logs carry `run_id`, `step_seq` and `trace_id` and no secrets; §13 tests assert behaviour and name the REQ id; §14 comments say why, one line, with no restating of the code. Layer imports, `any`, casts and ts-comments are lint's job (REQ-650), and banners, "This function..." openers and TODOs without a REQ or D id are `scripts/comment-check.mjs`'s (REQ-651), so a review only flags a disable comment that has no reason.
+11. Docs and hygiene: `CHANGELOG.md` updated, a D-entry for any decision, no tool files or build output, nothing in commits, docs or comments about how the code was produced.
 
 ### Frontend checklist
 For any change under `apps/console`, after the list above. The design is in [SAD.md section 5](architecture/SAD.md#5-console-frontend).
@@ -364,7 +365,7 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 | `relay_ai_schema_failures_total` | counter | `attempt` (1, 2) |
 | `relay_idempotent_replays_total` | counter | `node_type` |
 | `relay_lease_lost_total` | counter | |
-| `relay_runs_cancelled_by_api_total` (api) | counter | `via` (cancel, reject) |
+| `relay_runs_cancelled_by_api_total` (api) | counter | `via` (cancel, reject, limit, expiry) |
 | `relay_approvals_pending` (api) | gauge | |
 
   The pool gauge, runner errors, the api and resource metrics, and the log level table are in [SAD.md section 12](architecture/SAD.md#12-observability). What to check when a metric looks wrong is in [docs/RUNBOOK.md](RUNBOOK.md).

@@ -1,9 +1,15 @@
 import { sql, type Kysely } from 'kysely';
-import type { ConnectionStatusColumn, ConnectionTypeColumn, Database } from '../schema/tables.js';
+import type {
+  ConnectionIdempotencyColumn,
+  ConnectionStatusColumn,
+  ConnectionTypeColumn,
+  Database,
+} from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 
 export type ConnectionType = ConnectionTypeColumn;
 export type ConnectionStatus = ConnectionStatusColumn;
+export type ConnectionIdempotency = ConnectionIdempotencyColumn;
 
 export interface ConnectionSummary {
   readonly name: string;
@@ -12,6 +18,8 @@ export interface ConnectionSummary {
   readonly currentVersion: number;
   /** The current version's origins. */
   readonly allowedOrigins: readonly string[];
+  /** The current version's declared idempotency support (REQ-480). */
+  readonly idempotency: ConnectionIdempotency;
   readonly lastCheckedAt: Date | null;
   readonly lastError: string | null;
   readonly updatedAt: Date;
@@ -23,6 +31,7 @@ export interface ConnectionVersion {
   readonly type: ConnectionType;
   readonly config: Readonly<Record<string, string>>;
   readonly allowedOrigins: readonly string[];
+  readonly idempotency: ConnectionIdempotency;
   readonly secretsFrom: number;
   readonly createdAt: Date;
 }
@@ -33,6 +42,8 @@ export interface NewConnectionVersion {
   readonly type: ConnectionType;
   readonly config: Readonly<Record<string, string>>;
   readonly allowedOrigins: readonly string[];
+  /** Omitted stores `unknown`, the column default. */
+  readonly idempotency?: ConnectionIdempotency;
   /** Sealed credentials, or the earlier version whose credentials this one uses. */
   readonly secrets:
     | { readonly kind: 'own'; readonly ciphertext: Buffer }
@@ -79,6 +90,7 @@ interface VersionRow {
   type: ConnectionType;
   config: Record<string, string>;
   allowed_origins: string[];
+  idempotency: ConnectionIdempotency;
   secrets_from: number;
   created_at: Date;
 }
@@ -88,6 +100,7 @@ const toVersion = (r: VersionRow): ConnectionVersion => ({
   type: r.type,
   config: r.config,
   allowedOrigins: r.allowed_origins,
+  idempotency: r.idempotency,
   secretsFrom: r.secrets_from,
   createdAt: r.created_at,
 });
@@ -113,6 +126,7 @@ export function createConnectionRepository(
         'c.status',
         'c.current_version',
         'v.allowed_origins',
+        'v.idempotency',
         'c.last_checked_at',
         'c.last_error',
         'c.updated_at',
@@ -126,6 +140,7 @@ export function createConnectionRepository(
     status: r.status,
     currentVersion: r.current_version,
     allowedOrigins: r.allowed_origins,
+    idempotency: r.idempotency,
     lastCheckedAt: r.last_checked_at,
     lastError: r.last_error,
     updatedAt: r.updated_at,
@@ -164,10 +179,19 @@ export function createConnectionRepository(
           type: v.type,
           config: JSON.stringify(v.config),
           allowed_origins: [...v.allowedOrigins],
+          ...(v.idempotency === undefined ? {} : { idempotency: v.idempotency }),
           secrets_from: v.secrets.kind === 'own' ? v.version : v.secrets.from,
           ciphertext: v.secrets.kind === 'own' ? v.secrets.ciphertext : null,
         })
-        .returning(['version', 'type', 'config', 'allowed_origins', 'secrets_from', 'created_at'])
+        .returning([
+          'version',
+          'type',
+          'config',
+          'allowed_origins',
+          'idempotency',
+          'secrets_from',
+          'created_at',
+        ])
         .executeTakeFirstOrThrow();
       if (v.version > 1) {
         // A new version is a new grant to check: the last check spoke for the old one.
@@ -268,7 +292,15 @@ export function createConnectionRepository(
     async versions(name) {
       const rows = await db
         .selectFrom('connection_versions')
-        .select(['version', 'type', 'config', 'allowed_origins', 'secrets_from', 'created_at'])
+        .select([
+          'version',
+          'type',
+          'config',
+          'allowed_origins',
+          'secrets_from',
+          'idempotency',
+          'created_at',
+        ])
         .where('workspace_id', '=', ws)
         .where('name', '=', name)
         .orderBy('version', 'desc')

@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { z } from 'zod';
 import { Order } from '../domain/dataset.js';
-import type { PolicyRepository } from '../services/ports.js';
+import type { PolicyRepository } from '../domain/ports.js';
 import { ORDER_COLS } from './ticket-repository.js';
 
 const Rule = z.object({

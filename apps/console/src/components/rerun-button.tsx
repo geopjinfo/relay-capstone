@@ -1,12 +1,8 @@
 import { useRef, useState, type JSX } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import type { RerunPreview, Run } from '@relay/contract';
-import { useApi } from '../api/api-context.js';
-import { getRerunPreview } from '../api/endpoints.js';
 import { parseJsonObject } from '../app/json-input.js';
-import { queryKeys } from '../hooks/query-keys.js';
 import { useFocusRequest } from '../hooks/use-focus-request.js';
-import { useRerun } from '../hooks/use-run-actions.js';
+import { useRerun, useRerunPreview } from '../hooks/use-run-actions.js';
 import { Button } from './button.js';
 import { ErrorBanner } from './error-banner.js';
 import { FormDialog, JsonField } from './form-dialog.js';
@@ -14,35 +10,58 @@ import { RunStarted } from './run-started.js';
 
 type InputChoice = 'same' | 'edit';
 
+type Effect = NonNullable<RerunPreview['effects']>[number];
+
+// Within one run, what the target does with a repeated key (REQ-480).
+const WITHIN_RUN: Readonly<Record<Effect['support'], string>> = {
+  honoured: 'within one run, sent once',
+  not_honoured: 'within one run, may repeat',
+  unknown: 'within one run, not known',
+};
+
+/** The integration guide's check-before-send pattern, the fix for a send that must not repeat. */
+const CHECK_BEFORE_SEND =
+  'https://github.com/geopjinfo/relay-capstone/blob/main/docs/integrations.md#6-re-run-without-repeating-a-send';
+
 function EffectList(props: {
   label: string;
   entries: readonly { node_id: string; step_seq?: number }[];
+  effects: ReadonlyMap<string, Effect>;
 }): JSX.Element {
   return (
     <div>
       <p className="m-0 font-medium">{props.label}</p>
       <ul aria-label={props.label} className="m-0 list-inside list-disc">
         {props.entries.length === 0 && <li>None</li>}
-        {props.entries.map(({ node_id, step_seq }) => (
-          <li key={step_seq ?? node_id}>
-            {node_id}
-            {step_seq === undefined ? '' : ` (step ${String(step_seq)})`}
-          </li>
-        ))}
+        {props.entries.map(({ node_id, step_seq }) => {
+          const effect = props.effects.get(node_id);
+          return (
+            <li key={step_seq ?? node_id}>
+              {node_id}
+              {step_seq === undefined ? '' : ` (step ${String(step_seq)})`}
+              {effect !== undefined && (
+                <span data-idempotency={effect.support}>
+                  {`: may repeat on a re-run (${WITHIN_RUN[effect.support]})`}
+                </span>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
 }
 
 function ImpactPreview({ preview }: { preview: RerunPreview }): JSX.Element {
+  const effects = new Map((preview.effects ?? []).map((e) => [e.node_id, e]));
   return (
     <section className="grid gap-2 text-sm" aria-label="Re-run impact preview">
       <p className="m-0 font-medium">
         May repeat up to {preview.may_repeat_up_to} recorded side effects.
       </p>
-      <EffectList label="Already happened" entries={preview.already_happened} />
-      <EffectList label="May have happened" entries={preview.may_have_happened} />
-      <EffectList label="Could happen" entries={preview.could_happen} />
+      <EffectList label="Already happened" entries={preview.already_happened} effects={effects} />
+      <EffectList label="May have happened" entries={preview.may_have_happened} effects={effects} />
+      <EffectList label="Could happen" entries={preview.could_happen} effects={effects} />
       {preview.gates.length > 0 && (
         <div>
           <p className="m-0 font-medium">Approval gates</p>
@@ -55,14 +74,34 @@ function ImpactPreview({ preview }: { preview: RerunPreview }): JSX.Element {
       )}
       <p className="m-0">
         Idempotency keys are per run (<code>{preview.idempotency_key_format}</code>), so a re-run's
-        sends are not deduplicated against the original run.
+        sends are not deduplicated against the original run. Even a target that dedupes sees new
+        keys.
       </p>
+      {preview.acknowledgement_required === true && (
+        <p className="m-0">
+          To make a send safe to repeat, have the workflow{' '}
+          <a href={CHECK_BEFORE_SEND} target="_blank" rel="noreferrer">
+            check before it sends (opens in a new tab)
+          </a>
+          .
+        </p>
+      )}
       <p className="m-0">
         This preview uses the original run. Editing input or choosing the current version can change
         which steps run and how often.
       </p>
     </section>
   );
+}
+
+/** Names how many listed side effects may repeat, and how many of them were recorded sends. */
+function ackLabel(preview: RerunPreview): string {
+  const listed = preview.effects?.length ?? 0;
+  const sends = preview.may_repeat_up_to;
+  const effects = `${String(listed)} side ${listed === 1 ? 'effect' : 'effects'}`;
+  const recorded =
+    sends > 0 ? `, up to ${String(sends)} recorded ${sends === 1 ? 'send' : 'sends'}` : '';
+  return `Re-run anyway: ${effects} listed above may happen again${recorded}.`;
 }
 
 /**
@@ -74,15 +113,7 @@ export function RerunButton(props: { run: Run }): JSX.Element {
   const { run } = props;
   const rerun = useRerun(run.run_id);
   const [open, setOpen] = useState(false);
-  const { client } = useApi();
-  const preview = useQuery({
-    queryKey: queryKeys.rerunPreview(run.run_id),
-    queryFn: ({ signal }) => getRerunPreview(client, run.run_id, signal),
-    enabled: open,
-    subscribed: open,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
+  const preview = useRerunPreview(run.run_id, open);
   const previewSettled = preview.fetchStatus === 'idle';
   const canConfirm = previewSettled && preview.isSuccess;
   const previewFailed = previewSettled && preview.isError;
@@ -93,12 +124,15 @@ export function RerunButton(props: { run: Run }): JSX.Element {
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [started, setStarted] = useState<string | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
+  // An api from before REQ-482 sends no flag, and asks for no acknowledgement.
+  const needsAck = canConfirm && preview.data.acknowledgement_required === true;
   const status = useRef<HTMLParagraphElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const focus = useFocusRequest(!rerun.isPending);
 
   const submit = (): void => {
-    if (!canConfirm) return;
+    if (!canConfirm || (needsAck && !acknowledged)) return;
     let input: Record<string, unknown> | undefined;
     if (choice === 'edit') {
       const parsed = parseJsonObject(text);
@@ -112,7 +146,11 @@ export function RerunButton(props: { run: Run }): JSX.Element {
     setOpen(false);
     setStarted(null);
     rerun.mutate(
-      { version, ...(input === undefined ? {} : { input }) },
+      {
+        version,
+        ...(input === undefined ? {} : { input }),
+        ...(needsAck ? { acknowledge_repeats: true as const } : {}),
+      },
       {
         onSuccess: (res) => {
           setPrepared(false);
@@ -141,6 +179,7 @@ export function RerunButton(props: { run: Run }): JSX.Element {
           }
           setError(null);
           setSubmitted(false);
+          setAcknowledged(false);
           setOpen(true);
         }}
       >
@@ -153,7 +192,7 @@ export function RerunButton(props: { run: Run }): JSX.Element {
         returnFocus={!submitted}
         title={`Re-run ${run.run_id}?`}
         description="Starts a new run with its own id. Side effects this run made may happen again."
-        submitDisabled={!canConfirm}
+        submitDisabled={!canConfirm || (needsAck && !acknowledged)}
         submit="Re-run"
         onCancel={() => {
           setOpen(false);
@@ -163,6 +202,18 @@ export function RerunButton(props: { run: Run }): JSX.Element {
         {!canConfirm && !previewFailed && <p role="status">Loading re-run preview…</p>}
         {previewFailed && <ErrorBanner error={preview.error} />}
         {canConfirm && <ImpactPreview preview={preview.data} />}
+        {needsAck && (
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={acknowledged}
+              onChange={(e) => {
+                setAcknowledged(e.currentTarget.checked);
+              }}
+            />
+            {ackLabel(preview.data)}
+          </label>
+        )}
         <fieldset className="m-0 grid gap-1 border-0 p-0 text-sm">
           <legend className="mb-1">Version</legend>
           <label className="flex items-center gap-2">

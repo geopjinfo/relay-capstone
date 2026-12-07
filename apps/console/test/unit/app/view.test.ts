@@ -1,11 +1,22 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { followPreferencesFromOtherTabs, savePreference } from '../../../src/app/settings.js';
-import { currentView, isViewShortcut, subscribeView, toggleView } from '../../../src/app/view.js';
+import {
+  followPreferencesFromOtherTabs,
+  savePreference,
+  setDefaultView,
+} from '../../../src/app/settings.js';
+import {
+  currentView,
+  defaultViewFor,
+  isViewShortcut,
+  subscribeView,
+  toggleView,
+} from '../../../src/app/view.js';
 
 const html = document.documentElement;
 
 afterEach(() => {
+  setDefaultView('developer');
   window.localStorage.clear();
   delete html.dataset.view;
   document.body.replaceChildren();
@@ -86,5 +97,29 @@ describe('Simple and Developer view (REQ-359)', () => {
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     expect(isViewShortcut(key({}, checkbox))).toBe(true);
+  });
+
+  it('REQ-359: approvers and viewers default to Simple, everyone else to Developer', () => {
+    expect(defaultViewFor('viewer')).toBe('simple');
+    expect(defaultViewFor('approver')).toBe('simple');
+    expect(defaultViewFor('editor')).toBe('developer');
+    expect(defaultViewFor('admin')).toBe('developer');
+    expect(defaultViewFor('owner')).toBe('developer');
+    expect(defaultViewFor(undefined)).toBe('developer');
+  });
+
+  it('REQ-359: the role default applies only while nothing is saved, and is never saved', () => {
+    setDefaultView('simple');
+    expect(currentView()).toBe('simple');
+    expect(window.localStorage.getItem('relay.appearance.view')).toBeNull();
+    savePreference('view', 'developer');
+    setDefaultView('simple');
+    expect(currentView()).toBe('developer');
+    // Another tab clearing storage falls back to the role default, not the brand one.
+    const follow = followPreferencesFromOtherTabs(window);
+    window.localStorage.clear();
+    window.dispatchEvent(new StorageEvent('storage', { key: null, newValue: null }));
+    expect(currentView()).toBe('simple');
+    follow();
   });
 });

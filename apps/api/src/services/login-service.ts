@@ -205,7 +205,7 @@ export function createLoginService(deps: {
   /** Shared with shutdown, which waits for these rows (D-303). */
   readonly inFlight?: InFlight;
   /** Where a refusal row that couldn't be written is reported. */
-  readonly log?: { warn(obj: object, msg: string): void };
+  readonly log?: { warn(obj: object, msg: string): void; error?(obj: object, msg: string): void };
   /** Opens sealed TOTP secrets (REQ-276); raw ones only when absent. */
   readonly totp?: TotpVault;
 }): LoginService {
@@ -285,10 +285,30 @@ export function createLoginService(deps: {
         candidate: await users.findLoginCandidate(attempt.email),
       }));
       const candidate = read.candidate;
-      const passwordOk = await deps.hasher.verify(
-        candidate?.passwordHash ?? (await dummyHash()),
-        attempt.password,
-      );
+      let passwordOk: boolean;
+      try {
+        passwordOk = await deps.hasher.verify(
+          candidate?.passwordHash ?? (await dummyHash()),
+          attempt.password,
+        );
+      } catch (err) {
+        // A broken hash check is the server's fault (D-1312): audited and logged, the lockout
+        // not fed, and the person told nothing about the account.
+        deps.log?.error?.({ err, account_ref: accountRef }, 'local sign-in password check failed');
+        audited(trail, {
+          outcome: 'failure',
+          method: 'local',
+          reason: 'hash_check_failed',
+          accountRef,
+          ...(candidate === null ? {} : { userId: candidate.id }),
+        });
+        return {
+          ok: false,
+          error: { code: 'internal_error', message: 'Internal error' },
+          accountRef,
+          notes: [{ event: 'login_failed', reason: 'hash_check_failed' }],
+        };
+      }
       if (candidate === null) return refuse('unknown_email');
       if (!passwordOk) return refuse('wrong_password', candidate.id);
       if (candidate.disabledAt !== null) return refuse('user_disabled', candidate.id);

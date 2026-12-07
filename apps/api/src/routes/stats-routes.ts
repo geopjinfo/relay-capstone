@@ -1,4 +1,6 @@
 import {
+  AiSpend,
+  AiSpendQuery,
   ErrorBody,
   FailureStats,
   FailureStatsQuery,
@@ -113,6 +115,41 @@ export function failureStatsRoutes(controller: StatsController): RouteRegistrar 
             ...(from === undefined ? {} : { from }),
             ...(to === undefined ? {} : { to }),
             ...(workflowId === undefined ? {} : { workflowId }),
+          }),
+        );
+      },
+    );
+  };
+}
+
+/**
+ * AI spend from the cost ledger (REQ-281). Production only, behind RELAY_COST_LEDGER, so the
+ * graded route set and OpenAPI stay v1's.
+ */
+export function aiSpendRoutes(controller: StatsController): RouteRegistrar {
+  return (app) => {
+    app.get(
+      '/stats/ai-spend',
+      {
+        schema: {
+          tags: ['runs'],
+          description:
+            'AI model calls booked in [from, to), at most 31 days: calls, tokens and cost in ' +
+            'micro-dollars for the total, per workflow and per run, the dearest 100 of each; ' +
+            'read-only SQL.',
+          querystring: AiSpendQuery,
+          response: { 200: AiSpend, 400: ErrorBody, ...always },
+        },
+      },
+      async (req, reply) => {
+        const { from, to, workflowId, runId } = req.query;
+        return sendResult(
+          reply,
+          await controller.aiSpend({
+            ...(from === undefined ? {} : { from }),
+            ...(to === undefined ? {} : { to }),
+            ...(workflowId === undefined ? {} : { workflowId }),
+            ...(runId === undefined ? {} : { runId }),
           }),
         );
       },

@@ -32,6 +32,10 @@ const on = (action: Action, target: RouteTarget = 'workspace'): RoutePermission 
 export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ops/flags': on('flags:read'),
   'GET /ops/health': on('health:read'),
+  'POST /slack/links/preview': on('slack:link'),
+  'POST /slack/links': on('slack:link'),
+  'GET /slack/links': on('slack:link'),
+  'DELETE /slack/links/:teamId/:slackUserId': on('slack:link'),
   'GET /admin/features': on('features:read'),
   'GET /organization': on('hierarchy:read'),
   'PATCH /organization': on('hierarchy:manage'),
@@ -50,6 +54,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /sandbox/simulate': on('workflows:read'),
   'GET /catalog': on('workflows:read'),
   'GET /catalog/workflows': on('workflows:read'),
+  'GET /catalog/connections': on('workflows:read'),
   'GET /workflows': on('workflows:read'),
   'GET /workflows/:workflowId': on('workflows:read', 'workflow'),
   'POST /workflows': on('workflows:write'),
@@ -83,6 +88,12 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /stats': on('runs:read'),
   'GET /stats/workflows': on('runs:read'),
   'GET /stats/failures': on('runs:read'),
+  // AI spend (REQ-281): viewers see usage, as they see runs.
+  'GET /stats/ai-spend': on('runs:read'),
+  // AI budgets (REQ-417): viewers see them beside the spend; owners and admins change them.
+  'GET /ai/budgets': on('runs:read'),
+  'PUT /ai/budgets': on('ai:manage'),
+  'DELETE /ai/budgets': on('ai:manage'),
   // The change feed as SSE (REQ-235): the same reach as reading runs.
   'GET /events': on('runs:read'),
   'GET /runs/:runId': on('runs:read', 'run'),
@@ -112,6 +123,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /settings/runtime': on('settings:manage'),
   'GET /settings/runtime/:key': on('settings:manage'),
   'PUT /settings/runtime/:key': on('settings:manage'),
+  'GET /settings/runtime/:key/history': on('settings:manage'),
+  'POST /settings/runtime/:key/rollback': on('settings:manage'),
+  'POST /settings/runtime/rollback': on('settings:manage'),
   // Like renaming the org: a workspace admin session, then the org role is checked (REQ-450).
   'PUT /settings/org/:key': on('hierarchy:manage'),
   'GET /settings/retention': on('data:manage'),
@@ -142,6 +156,14 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /connections/:name/enable': on('secrets:manage'),
   'POST /connections/:name/check': on('secrets:manage'),
   'GET /connections/:name/usage': on('secrets:manage'),
+  'POST /connections/:name/consent': on('secrets:manage'),
+  'GET /connections/oauth/callback': on('secrets:manage'),
+  'POST /connections/:name/disconnect': on('secrets:manage'),
+  // Importing is an admin's call; reading the operations is the builder's, like the catalog.
+  'PUT /integrations/:name': on('settings:manage'),
+  'GET /integrations': on('workflows:read'),
+  'GET /integrations/:name': on('workflows:read'),
+  'GET /integrations/:name/operations/:operation_id': on('workflows:read'),
   // Outbound webhooks (REQ-237): endpoints hold a signing secret, so admins only, no key.
   'POST /webhooks': on('webhooks:manage'),
   'GET /webhooks': on('webhooks:manage'),
@@ -156,6 +178,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /audit-events/verify': on('audit:read'),
   'GET /audit-events/export': on('audit:read'),
   'GET /ai/requests': on('ai:read'),
+  'GET /ai/capture': on('ai:manage'),
+  'PUT /ai/capture': on('ai:manage'),
+  'GET /ai/requests/:requestId/content': on('ai:manage'),
 };
 
 /** The scope an API key needs for each platform route, read off its action. */

@@ -1,15 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Project, ProjectUpdate } from '@relay/contract';
 import { useEffect, useRef, useState, type JSX, type SubmitEvent } from 'react';
-import { useApi } from '../api/api-context.js';
-import { createProject, deleteProject, updateProject } from '../api/endpoints.js';
 import { childrenOf, parentChoices } from '../app/project-tree.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
-import { queryKeys } from '../hooks/query-keys.js';
-import { useProjects } from '../hooks/use-projects.js';
+import { useProjects, useProjectWrites } from '../hooks/use-projects.js';
 import { ProjectAccess } from './project-access.js';
 
 const CONTROL = 'min-h-8 rounded-control border border-border-strong bg-surface px-2';
@@ -86,8 +82,6 @@ function ProjectBranch(props: {
  * The api checks every write.
  */
 export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
-  const { client } = useApi();
-  const cache = useQueryClient();
   // Admin only mounts this page after its own flags read showed projects on.
   const { projects } = useProjects(true);
   const [notice, setNotice] = useState<string | null>(null);
@@ -99,39 +93,9 @@ export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
     if (notice !== null) status.current?.focus();
   }, [notice]);
 
-  const refresh = (): Promise<unknown> =>
-    Promise.all([
-      cache.invalidateQueries({ queryKey: queryKeys.projects() }),
-      cache.invalidateQueries({ queryKey: queryKeys.workflowPages() }),
-      cache.invalidateQueries({ queryKey: queryKeys.audit() }),
-    ]);
-  // A refusal often means someone else changed the tree, so read it again either way.
-  const reread = (): Promise<unknown> =>
-    cache.invalidateQueries({ queryKey: queryKeys.projects() });
-  const create = useMutation({
-    mutationFn: (body: { name: string; parent_id?: string }) => createProject(client, body),
-    onError: reread,
-    onSuccess: async (project) => {
-      await refresh();
-      setNotice(`Created ${project.name}.`);
-    },
-  });
-  const update = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: ProjectUpdate }) =>
-      updateProject(client, id, body),
-    onError: reread,
-    onSuccess: async (project) => {
-      await refresh();
-      setNotice(`Saved ${project.name}.`);
-    },
-  });
-  const remove = useMutation({
-    mutationFn: (project: Project) => deleteProject(client, project.id),
-    onError: reread,
-    onSuccess: async (_data, project) => {
-      await refresh();
-      setNotice(`Deleted ${project.name}.`);
-    },
+  const { create, update, remove } = useProjectWrites(({ kind, project }) => {
+    const verb = kind === 'created' ? 'Created' : kind === 'saved' ? 'Saved' : 'Deleted';
+    setNotice(`${verb} ${project.name}.`);
   });
 
   function start(): void {

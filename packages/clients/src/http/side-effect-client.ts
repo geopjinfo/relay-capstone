@@ -32,11 +32,18 @@ export class HttpSideEffectClient implements SideEffectClient {
         method: req.method,
         url: req.url,
         headers,
-        ...(req.method === 'GET' || req.body === undefined ? {} : { json: req.body }),
+        ...(req.binary === true ? { binary: true } : {}),
+        ...(req.method === 'GET'
+          ? {}
+          : req.rawBody !== undefined
+            ? { rawJson: req.rawBody }
+            : req.body === undefined
+              ? {}
+              : { json: req.body }),
       },
       {
-        timeoutMs: this.config.timeoutMs,
-        maxResponseBytes: this.config.maxResponseBytes,
+        timeoutMs: Math.min(this.config.timeoutMs, req.timeoutMs ?? Infinity),
+        maxResponseBytes: Math.min(this.config.maxResponseBytes, req.maxResponseBytes ?? Infinity),
         signal,
         dispatcher: this.config.dispatcher,
       },
@@ -55,7 +62,7 @@ export class HttpSideEffectClient implements SideEffectClient {
       throw new UpstreamError(
         'response_too_large',
         'permanent',
-        `upstream response is over ${String(this.config.maxResponseBytes)} bytes`,
+        `upstream response is over ${String(Math.min(this.config.maxResponseBytes, req.maxResponseBytes ?? Infinity))} bytes`,
         { status: res.status, replayed },
       );
     }

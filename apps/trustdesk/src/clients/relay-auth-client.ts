@@ -1,4 +1,4 @@
-import type { RelayAuth } from '../services/ports.js';
+import type { RelayAuth } from '../domain/ports.js';
 
 export interface RelayAuthClientOptions {
   /** Relay's api base URL, e.g. http://api:8080. */

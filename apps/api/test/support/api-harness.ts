@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { ApprovalExpirySweeper } from '../../src/services/approval-expiry-service.js';
 import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
 import type { Kysely } from 'kysely';
 import { pino } from 'pino';
@@ -14,6 +15,7 @@ import {
 import { loadCatalogs } from '@relay/engine';
 import { flagOn } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../src/app.js';
+import type { SlackResponder } from '../../src/routes/slack-interaction-routes.js';
 import { loadApiConfig } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
 import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
@@ -25,7 +27,12 @@ import type { CompileFn } from '../../src/services/compile-service.js';
 import type { ScheduleService } from '../../src/services/schedule-service.js';
 import type { BulkProcessor } from '../../src/services/bulk-action-service.js';
 import type { RetentionJob } from '../../src/services/retention-service.js';
-import type { ConnectionProbe } from '../../src/services/connection-service.js';
+import type {
+  ConnectionProbe,
+  ConnectionTokenProbe,
+} from '../../src/services/connection-service.js';
+import type { CodeExchange } from '../../src/services/connection-consent-service.js';
+import type { SpecImporter } from '../../src/openapi-import-worker.js';
 import {
   wireApi,
   wireRetentionJob,
@@ -58,6 +65,8 @@ export interface ApiHarness {
   readonly failureRouter?: NonNullable<WiredApi['failureRouter']>;
   /** The bulk processor main.ts would start under production (REQ-232); tests tick it by hand. */
   readonly bulkProcessor?: BulkProcessor;
+  /** Production with RELAY_APPROVAL_POLICIES: tests call sweep() themselves; nothing starts it. */
+  readonly approvalExpiry?: ApprovalExpirySweeper;
   /** The retention job main.ts would start with RELAY_RETENTION on (REQ-267); tests pass it by hand. */
   readonly retentionJob?: RetentionJob;
   close(): Promise<void>;
@@ -80,6 +89,10 @@ export async function startApi(
     readonly logger?: Logger;
     readonly compile?: CompileFn;
     readonly connectionProbe?: ConnectionProbe;
+    readonly connectionTokenProbe?: ConnectionTokenProbe;
+    readonly connectionCodeExchange?: CodeExchange;
+    /** How PUT /integrations imports a spec; the worker thread main.ts uses by default (REQ-493). */
+    readonly specImporter?: SpecImporter;
     /** Extra env, such as RELAY_PROFILE=production for v2 behaviour. */
     readonly env?: Readonly<Record<string, string>>;
     /** The OIDC provider, built from the config like main.ts unless a test passes one. */
@@ -90,6 +103,8 @@ export async function startApi(
     readonly consoleDir?: string;
     /** `GET /events` timings, shortened by the stream tests (REQ-235). */
     readonly eventStream?: Partial<EventStreamTuning>;
+    /** Where Slack replies go (REQ-461); by default they are dropped. */
+    readonly slackRespond?: SlackResponder;
     /** false leaves DATABASE_PURGE_URL unset; by default the test login acts as relay_purge. */
     readonly purgeLogin?: boolean;
   } = {},
@@ -145,12 +160,29 @@ export async function startApi(
     bulk: config.bulk,
     ...(purgeDb === undefined ? {} : { purgeDb }),
     ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
+    instance: config.instance,
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...(opts.connectionProbe === undefined ? {} : { connectionProbe: opts.connectionProbe }),
+    ...(opts.connectionTokenProbe === undefined
+      ? {}
+      : { connectionTokenProbe: opts.connectionTokenProbe }),
+    ...(opts.connectionCodeExchange === undefined
+      ? {}
+      : { connectionCodeExchange: opts.connectionCodeExchange }),
+    publicUrl: config.publicUrl,
+    ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     ...(config.oidc === null ? {} : { oidcRequireMfa: config.oidc.mfa === 'amr' }),
     ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
+    ...(config.slack === null
+      ? {}
+      : {
+          slack: {
+            ...config.slack,
+            respond: opts.slackRespond ?? (() => Promise.resolve()),
+          },
+        }),
     ...(config.secrets === null
       ? {}
       : {
@@ -182,6 +214,7 @@ export async function startApi(
     metrics,
     ...(wired.scheduler === undefined ? {} : { scheduler: wired.scheduler }),
     ...(wired.bulkProcessor === undefined ? {} : { bulkProcessor: wired.bulkProcessor }),
+    ...(wired.approvalExpiry === undefined ? {} : { approvalExpiry: wired.approvalExpiry }),
     ...(wired.failureRouter === undefined ? {} : { failureRouter: wired.failureRouter }),
     ...(retentionJob === undefined ? {} : { retentionJob }),
     seed: async () => {

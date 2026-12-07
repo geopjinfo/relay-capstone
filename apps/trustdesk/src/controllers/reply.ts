@@ -1,8 +1,12 @@
-import { TrustdeskError, type TrustdeskErrorStatus } from '../domain/errors.js';
+import {
+  TrustdeskError,
+  type TrustdeskErrorCode,
+  type TrustdeskErrorStatus,
+} from '../domain/errors.js';
 import type { AuthService } from '../services/auth-service.js';
 
 export interface ErrorBody {
-  readonly error: { readonly code: string; readonly message: string };
+  readonly error: { readonly code: TrustdeskErrorCode; readonly message: string };
 }
 
 export interface ErrorReply {

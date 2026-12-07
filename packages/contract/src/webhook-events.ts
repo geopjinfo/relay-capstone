@@ -12,3 +12,12 @@ export const WEBHOOK_EVENT_TYPES = [
 
 export const WebhookEventType = z.enum(WEBHOOK_EVENT_TYPES);
 export type WebhookEventType = z.infer<typeof WebhookEventType>;
+
+// One plain address, the rule send_email applies (REQ-626): no display name, list or whitespace.
+// Here, in the console's Zod Mini subpath, so the console checks with the api's own rule.
+const EMAIL_ADDRESS =
+  /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+
+/** An email channel's destination (REQ-463): `mailto:` and one plain address, nothing else. */
+export const isMailtoUrl = (v: string): boolean =>
+  v.startsWith('mailto:') && v.length <= 7 + 254 && EMAIL_ADDRESS.test(v.slice(7));

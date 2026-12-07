@@ -60,6 +60,12 @@ const INSERT_APPROVAL = `INSERT INTO approvals (id, run_id, node_id, step_seq, m
 // migration grants what it needs, so nothing is reachable by accident.
 const EXPECTED: Record<Role, Record<string, string[]>> = {
   relay_api: {
+    // The cost ledger and its prices are read only (REQ-281): workers write the ledger, the
+    // owner writes prices.
+    ai_cost_ledger: ['SELECT'],
+    ai_prices: ['SELECT'],
+    // Admins set and remove budgets; changing one is a column grant (checked below; REQ-417).
+    ai_budgets: ['DELETE', 'INSERT', 'SELECT'],
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
     // Append-only versions and votes (REQ-287): nothing changes or deletes a row.
     approval_policies: ['INSERT', 'SELECT'],
@@ -77,6 +83,13 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // through column grants (checked below).
     connection_versions: ['INSERT', 'SELECT'],
     connections: ['INSERT', 'SELECT'],
+    // Consent and disconnect write the grant (REQ-466 part two); nothing deletes one.
+    connection_grants: ['INSERT', 'SELECT'],
+    // Integrations (REQ-493): versions, defs and operations are added, never rewritten.
+    integration_defs: ['INSERT', 'SELECT'],
+    integration_operations: ['INSERT', 'SELECT'],
+    integration_versions: ['INSERT', 'SELECT'],
+    integrations: ['INSERT', 'SELECT'],
     jobs: ['INSERT', 'SELECT', 'UPDATE'],
     // Login attempts per account (REQ-216); the sweep deletes rows whose window is long over.
     login_throttle: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -94,6 +107,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).
     schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Slack links and one-time codes (REQ-461): links and codes are added and removed; UPDATE
+    // is a column grant (moving a link, replacing or spending a code).
+    slack_link_codes: ['DELETE', 'INSERT', 'SELECT'],
+    slack_user_links: ['DELETE', 'INSERT', 'SELECT'],
     // Secrets are written and revoked, never deleted or rewritten (REQ-223): UPDATE only on
     // status and revoked_at, a column grant (checked below).
     secrets: ['INSERT', 'SELECT'],
@@ -135,6 +152,13 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workspaces: ['SELECT'],
   },
   relay_worker: {
+    // Appends a row per model call in the result checkpoint (REQ-281); never changes one.
+    ai_cost_ledger: ['INSERT', 'SELECT'],
+    ai_prices: ['SELECT'],
+    // Read to hold spend against them (REQ-417).
+    ai_budgets: ['SELECT'],
+    // Holds an AI attempt's most it can cost and drops the hold when it commits (REQ-417).
+    ai_budget_holds: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     approvals: ['INSERT', 'SELECT'],
     // The sealer reads every workspace's events and appends seals (REQ-215).
     audit_events: ['SELECT'],
@@ -142,6 +166,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Read only, to resolve a pinned connection version at step time (REQ-460).
     connection_versions: ['SELECT'],
     connections: ['SELECT'],
+    // The OAuth2 token cache (REQ-466): a token and its refresh lease are column grants.
+    connection_tokens: ['INSERT', 'SELECT'],
+    // OAuth2 consents (REQ-466 part two): refreshing and revoking are column grants.
+    connection_grants: ['SELECT'],
     jobs: ['SELECT', 'UPDATE'],
     runs: ['SELECT', 'UPDATE'],
     // Read only, to resolve a pinned secret version at step time (REQ-223).
@@ -182,7 +210,18 @@ describe('database roles', () => {
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
   });
 
-  it('REQ-218: each runtime role holds exactly its listed table privileges, and none is a login role', async () => {
+  it('REQ-461: the api can not rewrite which Slack account or workspace a link or code is for', async () => {
+    for (const sql of [
+      `UPDATE slack_user_links SET slack_user_id = 'U9'`,
+      `UPDATE slack_user_links SET workspace_id = 'ws_other'`,
+      `UPDATE slack_link_codes SET slack_user_id = 'U9'`,
+      `UPDATE slack_link_codes SET workspace_id = 'ws_other'`,
+    ]) {
+      await denied('relay_api', sql);
+    }
+  });
+
+  it('REQ-218, REQ-461: each runtime role holds exactly its listed table privileges, and none is a login role', async () => {
     for (const role of ROLES) {
       const res = await db.pool.query<{ table_name: string; privilege_type: string }>(
         `SELECT table_name, privilege_type FROM information_schema.role_table_grants
@@ -200,16 +239,21 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('connections', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'connections', 'integrations', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
+      { table_name: 'ai_budgets', column_name: 'limit_micros', privilege_type: 'UPDATE' },
+      { table_name: 'ai_budgets', column_name: 'updated_at', privilege_type: 'UPDATE' },
+      { table_name: 'ai_budgets', column_name: 'updated_by', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_checked_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_error', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'status', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'type', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'updated_at', privilege_type: 'UPDATE' },
+      { table_name: 'integrations', column_name: 'current_version', privilege_type: 'UPDATE' },
+      { table_name: 'integrations', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'project_grants', column_name: 'created_by', privilege_type: 'UPDATE' },
       { table_name: 'project_grants', column_name: 'role', privilege_type: 'UPDATE' },
       { table_name: 'secrets', column_name: 'revoked_at', privilege_type: 'UPDATE' },
@@ -323,7 +367,7 @@ describe('database roles', () => {
     });
   });
 
-  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions, login throttle rows, rate limit buckets and schedules", async () => {
+  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions, login throttle rows, rate limit buckets, schedules and Slack links and codes", async () => {
     for (const table of [
       'api_keys',
       'users',
@@ -351,12 +395,17 @@ describe('database roles', () => {
       'workspace_keys',
       'connections',
       'connection_versions',
+      'integrations',
+      'integration_versions',
+      'integration_defs',
+      'integration_operations',
     ]) {
       await denied('relay_api', `DELETE FROM ${table}`);
     }
     await denied('relay_api', `UPDATE user_identities SET subject = 'other'`);
     await denied('relay_api', `UPDATE secrets SET ciphertext = '\\x00'`);
     await denied('relay_api', `UPDATE connection_versions SET ciphertext = '\\x00'`);
+    await denied('relay_api', `UPDATE integration_operations SET params_check = '{}'`);
     await denied('relay_api', 'TRUNCATE runs CASCADE');
     // Gates are the worker's to open; the api only decides them.
     await denied('relay_api', INSERT_APPROVAL, ['apr_a1', runId, 'pending', null, null]);

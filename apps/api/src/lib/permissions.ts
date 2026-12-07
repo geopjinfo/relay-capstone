@@ -23,12 +23,14 @@ export const ACTIONS = [
   'webhooks:manage',
   'audit:read',
   'ai:read',
+  'ai:manage',
   'data:manage',
   'settings:manage',
   'members:manage',
   'setup:read',
   'setup:manage',
   'health:read',
+  'slack:link',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -88,6 +90,9 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'audit:read': NO_KEY,
   // Call metadata spans every workflow's runs and costs; a person reads it in the console.
   'ai:read': NO_KEY,
+  // Capture and call text hold every prompt the workspace sent; a leaked key must not turn it on
+  // or read it (REQ-424).
+  'ai:manage': NO_KEY,
   // Retention deletes runs for good (REQ-267): a person decides it, never a key.
   'data:manage': NO_KEY,
   'settings:manage': 'settings:manage',
@@ -96,6 +101,8 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'setup:manage': NO_KEY,
   // An ops key (monitoring, relay doctor) may read it: counts and versions, no workspace data.
   'health:read': 'settings:manage',
+  // A key is no person, so it has no Slack account to link (REQ-461).
+  'slack:link': NO_KEY,
 };
 
 // Each role holds every right of the roles below it, so one rank per role is the whole matrix.
@@ -126,12 +133,15 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'secrets:manage': 'admin',
   'webhooks:manage': 'admin',
   'audit:read': 'admin',
+  'ai:manage': 'admin',
   'data:manage': 'admin',
   'settings:manage': 'admin',
   'members:manage': 'admin',
   'setup:read': 'viewer',
   'setup:manage': 'owner',
   'health:read': 'admin',
+  // Any member links their own account; the decision itself checks approvals:decide.
+  'slack:link': 'viewer',
 };
 
 /** The higher of two roles, for the role a person holds on a workflow with a grant there. */

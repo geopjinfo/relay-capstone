@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Timestamp } from './common.js';
+import { WorkspaceRole } from './roles.js';
 
 /**
  * The session cookie (REQ-211). `__Host-` makes the browser refuse it unless it is Secure, has
@@ -37,6 +38,12 @@ export const SessionView = z.strictObject({
   created_at: Timestamp,
   expires_at: Timestamp,
   idle_timeout_seconds: z.number().int().positive(),
+  /**
+   * The member's role in the workspace this api serves, read when the session is answered
+   * (REQ-359). The console picks its default view from it; access is still checked on every
+   * request. Absent for someone signed in who isn't a member.
+   */
+  workspace_role: WorkspaceRole.optional(),
 });
 export type SessionView = z.infer<typeof SessionView>;
 

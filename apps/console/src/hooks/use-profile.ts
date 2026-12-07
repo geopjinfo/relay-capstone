@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useCallback, useSyncExternalStore } from 'react';
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The feature-flags entry point uses Zod Mini under the console CSP.
 import { FlagsResponse } from '@relay/contract/feature-flags';
 import type { RelayProfile } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
@@ -40,6 +39,20 @@ export function aiGatewayEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** The api serves AI spend only in production with `RELAY_COST_LEDGER` on (REQ-281). */
+export function costLedgerEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_COST_LEDGER' && value)
+  );
+}
+
+/** Whether the shell links the AI usage page (REQ-418), read from the cache like the log's link. */
+export function useAiUsageNav(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return signedIn && costLedgerEnabled(boot);
+}
+
 /**
  * Whether the shell shows the AI request log's nav link. It reads the flags the signed-in
  * shell's badge already fetched, straight from the cache: no observer, so a token tab asks
@@ -47,13 +60,30 @@ export function aiGatewayEnabled(boot: FlagsResponse | undefined): boolean {
  * stays in its lazy chunk.
  */
 export function useAiRequestsNav(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return signedIn && aiGatewayEnabled(boot);
+}
+
+/**
+ * Whether a failed run offers Recover (REQ-582): production with `RELAY_RECOVERY` on. Read from
+ * the cache like the nav link above, so a token tab never asks for the flags.
+ */
+export function useRecoveryAction(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return (
+    signedIn &&
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_RECOVERY' && value)
+  );
+}
+
+function useCachedBootFlags(): FlagsResponse | undefined {
   const queryClient = useQueryClient();
   const subscribe = useCallback(
     (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
     [queryClient],
   );
-  const boot = useSyncExternalStore(subscribe, () =>
+  return useSyncExternalStore(subscribe, () =>
     queryClient.getQueryData<FlagsResponse>(queryKeys.flags()),
   );
-  return signedIn && aiGatewayEnabled(boot);
 }

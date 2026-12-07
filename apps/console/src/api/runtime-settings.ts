@@ -1,4 +1,3 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The settings entry point uses Zod Mini under the console CSP.
 import {
   SettingsList,
   WorkspaceSetting,

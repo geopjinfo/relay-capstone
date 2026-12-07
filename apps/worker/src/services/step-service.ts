@@ -26,6 +26,7 @@ import {
   type StepType,
   type OpenStep,
   type PlannedStep,
+  type RequestSigning,
   type RetryPolicy,
   type StepError,
   type StepResult,
@@ -36,9 +37,12 @@ import {
 import { withLogFields } from '../observability/log-context.js';
 import type { WorkerMetrics } from '../observability/metrics.js';
 import { annotateAttempt, inAttemptSpan, inClaimSpan } from '../observability/tracing.js';
-import type { RunHandler, RunHandlerContext } from '../runner/run-handler.js';
+import type { RunHandler, RunHandlerContext } from './run-handler.js';
 import { redactInput } from './redact-input.js';
+import { ledgerCalls } from './cost-calls.js';
+import { attemptHold, budgetExceeded, type AiBudgetHolds } from './budget-hold.js';
 import type { ConnectionResolver } from './connection-resolver.js';
+import type { SentToken } from './oauth2-tokens.js';
 import type { SecretResolver } from './secret-resolver.js';
 
 export type ExecutorRegistry = Readonly<Partial<Record<StepType, NodeExecutor>>>;
@@ -65,6 +69,13 @@ export interface StepServiceDeps {
   readonly connections?: ConnectionResolver;
   /** RELAY_ENFORCE_LIMITS: an AI step gets the run's remaining `max_ai_tokens` (REQ-234). */
   readonly enforceLimits?: boolean;
+  /** RELAY_COST_LEDGER: each model call goes on the books in its result checkpoint (REQ-281). */
+  readonly costLedger?: boolean;
+  /**
+   * RELAY_AI_BUDGETS: an AI step holds the most its attempt can cost against the workspace's
+   * budgets before it calls the model, and fails ai_budget_exceeded when that doesn't fit (REQ-417).
+   */
+  readonly aiBudgets?: AiBudgetHolds;
 }
 
 export type StepMetrics = Pick<
@@ -361,6 +372,35 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     };
   }
 
+  /**
+   * The approval bound to the guarded ai step being resumed, read only under
+   * `guards.ai_input: require_approval` (REQ-499 part two, D-1197). A step with no open row
+   * can't have one yet, so a fresh step skips the read.
+   */
+  async function guardApprovalRead(p: Progress): Promise<{ guardApproval?: GateRow | null }> {
+    const open = p.openStep;
+    if (p.run.snapshot.guards?.ai_input !== 'require_approval' || open?.nodeType !== 'ai') {
+      return {};
+    }
+    const stepSeq = open.stepSeq;
+    const row = await uow.transaction(async (repos) => ({
+      ok: true,
+      row: await repos.approvals.atStep(p.run.id, stepSeq),
+    }));
+    return {
+      guardApproval:
+        row.row === null
+          ? null
+          : {
+              approvalId: row.row.id,
+              runId: row.row.runId,
+              nodeId: row.row.nodeId,
+              stepSeq: row.row.stepSeq,
+              status: row.row.status,
+            },
+    };
+  }
+
   /** The two gate reads, only when the next node needs them (D-081). */
   async function gateReads(
     p: Progress,
@@ -449,6 +489,35 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     );
     runEnded(ctx, 'cancelled');
     return ended;
+  }
+
+  /**
+   * Holds the most the AI attempt can cost against the run's budgets, in its own fenced
+   * transaction before the call (REQ-417). The refusal, if any, is the step's result.
+   */
+  async function holdBudget(
+    lease: Lease,
+    ctx: RunHandlerContext,
+    planned: PlannedStep,
+    attempt: number,
+    settings: AiBudgetHolds,
+  ): Promise<StepResult | null> {
+    const req = attemptHold(planned.input, settings, lease.leaseMs, {
+      stepSeq: planned.stepSeq,
+      attempt,
+    });
+    const res = await ctx.exclusive(() =>
+      uow.transaction(async (repos) => {
+        await repos.jobs.fence(lease);
+        return { ok: true, outcome: await repos.aiBudgetHolds.hold(lease, req) };
+      }),
+    );
+    if (res.outcome.kind === 'held') return null;
+    ctx.log.warn(
+      { budget_scope: res.outcome.scope, hold_micros: res.outcome.holdMicros },
+      'ai budget exceeded',
+    );
+    return budgetExceeded(res.outcome);
   }
 
   /** Checkpoint 1 of a side effect: the dispatching row and its key commit before any call (D-022). */
@@ -549,13 +618,24 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
                     spent,
                   );
 
+    const calls =
+      deps.costLedger === true
+        ? ledgerCalls({ stepSeq: planned.stepSeq, nodeId: planned.node.id }, attempt, result)
+        : [];
+
+    const holds = deps.aiBudgets !== undefined && planned.nodeType === 'ai';
     const res = await ctx.exclusive(
       () =>
         uow.transaction(async (repos) => {
           await repos.jobs.fence(lease);
           // Read right after the fence (SAD 9h): the attempt is recorded as it ended, then the run
           // ends cancelled; a wait never parks and a failure never retries.
-          if (await repos.runs.cancelRequested(lease)) {
+          const cancelled = await repos.runs.cancelRequested(lease);
+          // Booked on both paths, in the transaction that adds the tokens to the run.
+          if (calls.length > 0) await repos.costLedger.record(lease, calls);
+          // The real cost is on the books now, so the attempt's hold stops counting (REQ-417).
+          if (holds) await repos.aiBudgetHolds.release(lease, planned.stepSeq, attempt);
+          if (cancelled) {
             const err = await cancelError(repos, lease);
             const outcome = await repos.steps.write(lease, {
               ...base,
@@ -642,8 +722,11 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       };
     }
     // Connection credentials go in the same way, after any secrets (REQ-460).
+    const withSecrets = toRun;
+    let signing: RequestSigning | undefined;
+    let sent: readonly SentToken[] = [];
     if (deps.connections !== undefined) {
-      const materialized = await deps.connections.materialize(p.run, toRun);
+      const materialized = await deps.connections.materialize(p.run, toRun, ctx.signal);
       if (!materialized.ok)
         return {
           result: materialized.result,
@@ -651,6 +734,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           blockedBeforeExecutor: true,
         };
       toRun = { ...toRun, input: materialized.input };
+      signing = materialized.signing;
+      sent = materialized.sent ?? [];
     } else if (
       Object.keys(p.run.connectionPins ?? {}).length > 0 &&
       nodeConnectionRefs(planned.node).length > 0
@@ -677,15 +762,48 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         ? { aiTokensLeft: Math.max(0, cap - p.aiTokensUsed) }
         : {};
     const trace = p.run.traceId === null ? {} : { traceId: p.run.traceId };
-    const result = await executor.execute(toRun, {
+    const options = {
       attempt,
       signal: ctx.signal,
       ...budget,
       ...trace,
       // A seeded code step's clock: fixed per run, so every attempt and reclaim reads the same.
       runCreatedAtMs: p.run.createdAt.getTime(),
+    };
+    const first = await executor.execute(toRun, {
+      ...options,
+      ...(signing === undefined ? {} : { signing }),
     });
-    return { result, elapsedMs: Math.max(0, now() - started) };
+    const elapsed = () => Math.max(0, now() - started);
+    // REQ-466 part three: a 401 to an OAuth2 token usually means the provider revoked it early.
+    // Make the token due, get a new one and send once more, with the same idempotency key: a
+    // target that refused the credential did nothing. A second 401 stands. A stopped attempt
+    // sends nothing more; its dispatching row is re-sent by whoever takes the job.
+    const connections = deps.connections;
+    if (connections === undefined || sent.length === 0 || !unauthorized(first) || isAborted(ctx))
+      return { result: first, elapsedMs: elapsed() };
+    ctx.log.info('step target refused its OAuth2 token; refreshing it and sending once more');
+    try {
+      await connections.rejected(p.run, sent);
+    } catch (err) {
+      // The first answer stands; the token is refreshed at its own time instead.
+      ctx.log.warn({ err }, 'could not mark the refused OAuth2 token due');
+      return { result: first, elapsedMs: elapsed() };
+    }
+    const again = await connections.materialize(p.run, withSecrets, ctx.signal);
+    // Nothing new to send: the same refused header came back (a grant with no refresh token, or
+    // a provider that hands out its cached token again). Compared in memory only, never logged.
+    if (again.ok && sameHeaders(toRun.input, again.input))
+      return { result: first, elapsedMs: elapsed() };
+    if (isAborted(ctx)) return { result: first, elapsedMs: elapsed() };
+    const second = again.ok
+      ? await executor.execute(
+          { ...withSecrets, input: again.input },
+          { ...options, ...(again.signing === undefined ? {} : { signing: again.signing }) },
+        )
+      : again.result;
+    // The first send's record stays in the step's history: two calls went out with this key.
+    return { result: withEarlierCalls(first, second), elapsedMs: elapsed() };
   }
 
   /** The result of a waiting row whose wait is over (SAD 9b resume table). */
@@ -728,6 +846,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       scope: scopeOf(p),
       stepCeiling,
       ...(await gateReads(p)),
+      ...(await guardApprovalRead(p)),
       ...(p.run.recoveryContinuation == null
         ? {}
         : { recoveryContinuation: p.run.recoveryContinuation }),
@@ -851,7 +970,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         null,
       );
     }
-    if (open?.status === 'waiting') {
+    // An approved guarded ai step goes on to call the model under the same row (REQ-499).
+    if (open?.status === 'waiting' && planned.nodeType !== 'ai') {
       // The job was due (delay) or requeued by approve: the row ends succeeded, uncounted.
       const result = await resumeWaiting(planned);
       const continuation = p.run.recoveryContinuation;
@@ -879,6 +999,10 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     } else if (planned.result === undefined) {
       const cancelled = await cancelBeforeExecute(lease, ctx);
       if (cancelled !== null) return cancelled;
+    }
+    if (deps.aiBudgets !== undefined && planned.nodeType === 'ai' && planned.result === undefined) {
+      const refused = await holdBudget(lease, ctx, planned, attempt, deps.aiBudgets);
+      if (refused !== null) return commitResult(lease, ctx, p, planned, refused, attempt, null);
     }
     if (isAborted(ctx)) return { done: true, aborted: true };
     const { result, elapsedMs, blockedBeforeExecutor } = await execute(p, planned, attempt, ctx);
@@ -1068,9 +1192,11 @@ function resultUsage(result: StepResult): {
   attempts: readonly unknown[];
   tokens: TokenUsage | null;
 } {
-  return result.kind === 'succeeded' || result.kind === 'failed'
-    ? { attempts: result.attempts ?? [], tokens: result.tokens ?? null }
-    : { attempts: [], tokens: null };
+  if (result.kind === 'succeeded' || result.kind === 'failed') {
+    return { attempts: result.attempts ?? [], tokens: result.tokens ?? null };
+  }
+  // A guarded ai step parks with its verdict (REQ-499); a gate parks with none.
+  return { attempts: result.kind === 'wait_approval' ? (result.attempts ?? []) : [], tokens: null };
 }
 
 function tokenTotal(result: StepResult): number {
@@ -1093,4 +1219,26 @@ function usageOf(prior: Prior, result: StepResult): Pick<StepWrite, 'attempts' |
     ...(attempts.length === 0 ? {} : { attempts }),
     ...(tokens === null ? {} : { tokens }),
   };
+}
+
+function unauthorized(result: StepResult): boolean {
+  return (
+    result.kind === 'failed' && result.error.code === 'upstream_http' && result.error.status === 401
+  );
+}
+
+/** `second` carrying the call records of `first` ahead of its own. */
+function withEarlierCalls(first: StepResult, second: StepResult): StepResult {
+  const earlier = first.kind === 'failed' ? (first.attempts ?? []) : [];
+  if (earlier.length === 0) return second;
+  if (second.kind === 'failed' || second.kind === 'succeeded' || second.kind === 'wait_approval')
+    return { ...second, attempts: [...earlier, ...(second.attempts ?? [])] };
+  return second;
+}
+
+function sameHeaders(
+  before: Readonly<Record<string, unknown>>,
+  after: Readonly<Record<string, unknown>>,
+): boolean {
+  return JSON.stringify(before['headers']) === JSON.stringify(after['headers']);
 }

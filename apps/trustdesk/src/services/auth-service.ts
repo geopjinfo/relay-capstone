@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { TrustdeskError } from '../domain/errors.js';
-import type { AuthVerdict, RelayAuth } from './ports.js';
+import type { AuthVerdict, RelayAuth } from '../domain/ports.js';
 
 export interface AuthService {
   /** Resolves when the token is allowed; throws `unauthorized` or `auth_unavailable`. */

@@ -12,7 +12,7 @@ import type { Logger } from '../observability/logger.js';
 import type { WorkerMetrics } from '../observability/metrics.js';
 import type { LeaseService } from '../services/lease-service.js';
 import { startHeartbeat } from './heartbeat.js';
-import type { RunHandler } from './run-handler.js';
+import type { RunHandler } from '../services/run-handler.js';
 
 export interface PollLoopSettings {
   readonly pollMs: number;

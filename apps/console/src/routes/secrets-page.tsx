@@ -1,13 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SecretVersion } from '@relay/contract';
 import { useRef, useState, type JSX, type SubmitEvent } from 'react';
-import { useApi } from '../api/api-context.js';
-import { getSecret, listSecrets, putSecret, revokeSecretVersion } from '../api/endpoints.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Time } from '../components/time.js';
-import { queryKeys } from '../hooks/query-keys.js';
+import { useSecrets, useSecretVersions } from '../hooks/use-secrets.js';
 import {
   isForbidden,
   SETTINGS_CARD,
@@ -35,22 +32,11 @@ async function readSecretFile(file: File): Promise<string> {
 }
 
 export function SecretsPage(): JSX.Element {
-  const { client } = useApi();
-  const cache = useQueryClient();
-  const secrets = useQuery({
-    queryKey: queryKeys.secrets(),
-    queryFn: ({ signal }) => listSecrets(client, signal),
-  });
+  const { secrets, save: saveVersion, refresh } = useSecrets();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
-  const refresh = async () => {
-    await Promise.all([
-      cache.invalidateQueries({ queryKey: queryKeys.secrets() }),
-      cache.invalidateQueries({ queryKey: queryKeys.audit() }),
-    ]);
-  };
 
   async function save(event: SubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -79,8 +65,7 @@ export function SecretsPage(): JSX.Element {
         );
         return;
       }
-      await putSecret(client, name, { value });
-      await refresh();
+      await saveVersion(name, value);
       setSaveMessage('Secret version saved.');
     } catch {
       // A response may echo details about a rejected write.
@@ -201,21 +186,13 @@ function SecretVersions({
   name: string;
   onChanged: () => Promise<void>;
 }): JSX.Element {
-  const { client } = useApi();
-  const detail = useQuery({
-    queryKey: queryKeys.secret(name),
-    queryFn: ({ signal }) => getSecret(client, name, signal),
-  });
   const [confirm, setConfirm] = useState<SecretVersion | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const revoke = useMutation({
-    mutationFn: (version: number) => revokeSecretVersion(client, name, version),
-    onSuccess: async () => {
-      if (document.activeElement === trigger.current || document.activeElement === document.body)
-        heading.current?.focus();
-      await onChanged();
-    },
+  const { detail, revoke } = useSecretVersions(name, async () => {
+    if (document.activeElement === trigger.current || document.activeElement === document.body)
+      heading.current?.focus();
+    await onChanged();
   });
 
   if (isForbidden(detail.error) || detail.data === undefined)

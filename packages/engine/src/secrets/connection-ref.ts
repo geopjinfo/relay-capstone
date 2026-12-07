@@ -105,3 +105,24 @@ export const connectionSecretRef = (
   name: string,
   version: number,
 ): SecretRef => ({ workspaceId, name: `connection:${name}`, version });
+
+/**
+ * The sealing context of a consent's tokens (REQ-466 part two). A grant belongs to the connection,
+ * not a version, so the version is fixed at 0; the access and refresh tokens each have their own
+ * prefix, so neither opens as the other, a credential or a secret.
+ */
+export const connectionGrantRef = (
+  workspaceId: string,
+  name: string,
+  which: 'access' | 'refresh',
+): SecretRef => ({ workspaceId, name: `connection-grant-${which}:${name}`, version: 0 });
+
+/**
+ * The sealing context of a version's cached OAuth2 access token (REQ-466). Its own prefix, so a
+ * token never opens as the version's credentials or a secret, nor those as a token.
+ */
+export const connectionTokenRef = (
+  workspaceId: string,
+  name: string,
+  version: number,
+): SecretRef => ({ workspaceId, name: `connection-token:${name}`, version });

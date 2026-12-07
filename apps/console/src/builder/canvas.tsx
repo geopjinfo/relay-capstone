@@ -13,6 +13,7 @@ import {
   Background,
   BackgroundVariant,
   MiniMap,
+  Panel,
   ReactFlow,
   type EdgeTypes,
   type NodeChange,
@@ -22,6 +23,7 @@ import '@xyflow/react/dist/base.css';
 import './canvas.css';
 import { BackEdge } from './back-edge.js';
 import { CategoryContext, categoryLabel, type CategoryLookup } from './categories.js';
+import { IdempotencyContext, idempotencyLabel, type StepBadges } from './idempotency-badge.js';
 import { CanvasToolbar } from './canvas-toolbar.js';
 import { collapse, pruneCollapsed } from './collapse.js';
 import { edgeRefOf, InsertEdge } from './insert-edge.js';
@@ -77,11 +79,16 @@ function insertable(nodes: readonly StepNode[], edges: GraphEdge[]): GraphEdge[]
   );
 }
 
-function ariaLabelOf(node: StepNode, categoryOf: CategoryLookup | null): string {
+function ariaLabelOf(
+  node: StepNode,
+  categoryOf: CategoryLookup | null,
+  badges: StepBadges | null,
+): string {
   const { data } = node;
   if (node.id === TRIGGER_ID) return `${data.label}, starts at ${data.goesTo}`;
   if (data.kind === 'missing') return `Missing node ${data.label}`;
   if (data.kind === 'end') return `End, after ${data.after ?? ''}`;
+  if (data.kind === 'stop') return `Run stops, if ${data.after ?? ''} is rejected`;
   if (data.kind === 'collapsed')
     return `${data.branch ?? ''} branch of ${data.after ?? ''}, collapsed: ${data.label}`;
   // A plain name leads, so the words on the card are in its accessible name (WCAG 2.5.3).
@@ -90,8 +97,10 @@ function ariaLabelOf(node: StepNode, categoryOf: CategoryLookup | null): string 
   const kind = category === null ? '' : `, ${categoryLabel(category)}`;
   const name = `${named}${data.label}${data.type === null ? '' : `, ${data.type} step`}${kind}, goes to ${data.goesTo}`;
   const issues = data.issues === undefined ? '' : `, ${countLabel(data.issues)}`;
+  const badge = data.kind === 'step' ? badges?.get(node.id) : undefined;
+  const repeat = badge === undefined ? '' : `, ${idempotencyLabel(badge.support)}`;
   const onPath = data.onPath === true ? ', on the shown path' : '';
-  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${issues}${onPath}`;
+  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${repeat}${issues}${onPath}`;
 }
 
 export interface CanvasProps {
@@ -113,6 +122,8 @@ export interface CanvasProps {
   readonly onSelectionChange?: (ids: readonly string[]) => void;
   /** In edit mode: the steps to show selected when the graph changes after an edit. */
   readonly selected?: ReadonlySet<string>;
+  /** The workflow a failed run starts (REQ-238 `on_failure`), shown as a card, never an edge. */
+  readonly onFailure?: string;
 }
 
 function placed(
@@ -120,24 +131,25 @@ function placed(
   stepHref: CanvasProps['stepHref'],
   editing: boolean,
   categoryOf: CategoryLookup | null,
+  badges: StepBadges | null,
 ): StepNode[] {
   return laid.map((n) => {
     const linked = stepHref !== undefined && n.data.visit != null;
     // An End pill and a collapsed branch's chip are markers, not steps: they don't move, and
     // the chip's tab stop is its Expand button.
-    const marker = n.data.kind === 'end' || n.data.kind === 'collapsed';
+    const marker = n.data.kind === 'end' || n.data.kind === 'stop' || n.data.kind === 'collapsed';
     return {
       ...n,
       draggable: editing && !marker,
       connectable: false,
       deletable: false,
       // A chip stays selectable only so React Flow lets the pointer reach its Expand button.
-      selectable: editing && n.data.kind !== 'end',
+      selectable: editing && n.data.kind !== 'end' && n.data.kind !== 'stop',
       // A linked card's tab stop is its link.
       focusable: !linked && !marker,
       // React Flow drops the group role with focus; the card still needs its name read.
       ariaRole: 'group' as const,
-      ariaLabel: ariaLabelOf(n, categoryOf),
+      ariaLabel: ariaLabelOf(n, categoryOf, badges),
       // React Flow describes every node with the move help; a marker can't be moved.
       ...(marker ? { domAttributes: { 'aria-describedby': undefined } } : {}),
     };
@@ -273,9 +285,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
   );
   const laid = useMemo(() => layoutGraph(shown), [shown]);
   const categoryOf = useContext(CategoryContext);
+  const badges = useContext(IdempotencyContext);
   const initial = useMemo(
-    () => placed(laid.nodes, stepHref, editing, categoryOf),
-    [laid, stepHref, editing, categoryOf],
+    () => placed(laid.nodes, stepHref, editing, categoryOf, badges),
+    [laid, stepHref, editing, categoryOf, badges],
   );
   const selectedIds = editing ? props.selected : undefined;
   // Reset to the layout when the graph changes; React's documented way to derive state.
@@ -433,6 +446,18 @@ export function Canvas(props: CanvasProps): JSX.Element {
                   }
                 : {})}
             />
+            {props.onFailure !== undefined && (
+              <Panel position="top-left">
+                <div
+                  role="note"
+                  aria-label="If the run fails"
+                  className="graph-failure rounded-control border border-dashed px-3 py-2 text-xs"
+                >
+                  <p className="font-medium">If the run fails</p>
+                  <p>Starts {props.onFailure}</p>
+                </div>
+              </Panel>
+            )}
             {editing && (
               <MiniMap position="bottom-left" pannable ariaLabel="Map of the whole workflow" />
             )}

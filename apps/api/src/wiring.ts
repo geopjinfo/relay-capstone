@@ -2,6 +2,8 @@ import { readdirSync } from 'node:fs';
 import {
   createSsrfGuardedAgent,
   exchange,
+  exchangeAuthorizationCode,
+  fetchClientCredentialsToken,
   type ExchangeOptions,
   type KekSealer,
 } from '@relay/clients';
@@ -15,8 +17,12 @@ import {
   createAuditReadRepository,
   createAuditRepository,
   createApprovalPolicyRepository,
+  createApprovalRepository,
   createSecretRepository,
+  createConnectionGrantRepository,
   createConnectionRepository,
+  createSlackLinkRepository,
+  createIntegrationRepository,
   createHierarchyRepository,
   createRepositories,
   createWorkflowRepository,
@@ -59,6 +65,7 @@ import {
   STATS_MAX_WINDOW_DAYS,
   type ApiKeyEnv,
   type FlagsResponse,
+  type WorkspaceRole,
 } from '@relay/contract';
 import {
   DatabaseFailureError,
@@ -83,6 +90,9 @@ import { createCompileController } from './controllers/compile-controller.js';
 import { createHealthController, createOpsController } from './controllers/ops-controller.js';
 import { createRunController } from './controllers/run-controller.js';
 import { createStatsController } from './controllers/stats-controller.js';
+import { createAiBudgetController } from './controllers/ai-budget-controller.js';
+import { aiBudgetRoutes } from './routes/ai-budget-routes.js';
+import { createAiBudgetService } from './services/ai-budget-service.js';
 import { createTriggerController } from './controllers/trigger-controller.js';
 import { createWorkflowController } from './controllers/workflow-controller.js';
 import type { Logger } from './observability/logger.js';
@@ -91,16 +101,21 @@ import { createSecurityEvents } from './observability/security-events.js';
 import {
   createRateLimiter,
   DEFAULT_RATE_LIMITS,
-  mapDatabaseFailures,
   type RateLimitPolicy,
 } from './lib/rate-limiter.js';
+import { mapDatabaseFailures } from './adapters/rate-limit-buckets.js';
 import { approvalRoutes } from './routes/approval-routes.js';
 import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
 import { opsFlagsRoutes, opsHealthRoutes, opsRoutes } from './routes/ops-routes.js';
 import { createHealthService } from './services/health-service.js';
 import { runRoutes } from './routes/run-routes.js';
-import { failureStatsRoutes, statsRoutes, workflowStatsRoutes } from './routes/stats-routes.js';
+import {
+  aiSpendRoutes,
+  failureStatsRoutes,
+  statsRoutes,
+  workflowStatsRoutes,
+} from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { catalogRoutes, workflowDiscoveryRoutes } from './routes/catalog-routes.js';
 import { sandboxRoutes } from './routes/sandbox-routes.js';
@@ -109,11 +124,34 @@ import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
 import { createSecretService } from './services/secret-service.js';
-import { createConnectionService, type ConnectionProbe } from './services/connection-service.js';
+import {
+  createConnectionService,
+  type ConnectionProbe,
+  type ConnectionTokenProbe,
+} from './services/connection-service.js';
 import { createSecretController } from './controllers/secret-controller.js';
 import { createConnectionController } from './controllers/connection-controller.js';
+import { createConnectionConsentController } from './controllers/connection-consent-controller.js';
+import {
+  createConnectionConsentService,
+  type CodeExchange,
+} from './services/connection-consent-service.js';
 import { secretRoutes } from './routes/secret-routes.js';
 import { connectionRoutes } from './routes/connection-routes.js';
+import { createSlackLinkService } from './services/slack-link-service.js';
+import { createSlackInteractionController } from './controllers/slack-interaction-controller.js';
+import { createSlackLinkController } from './controllers/slack-link-controller.js';
+import { slackLinkRoutes } from './routes/slack-link-routes.js';
+import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
+import { createSlackInteractionService } from './services/slack-interaction-service.js';
+import { integrationRoutes } from './routes/integration-routes.js';
+import { createIntegrationController } from './controllers/integration-controller.js';
+import { createIntegrationService } from './services/integration-service.js';
+import {
+  createSpecImporter,
+  IMPORT_WORKER_LIMITS,
+  type SpecImporter,
+} from './openapi-import-worker.js';
 import { createWebhookService } from './services/webhook-service.js';
 import { createWebhookController } from './controllers/webhook-controller.js';
 import { webhookEndpointRoutes } from './routes/webhook-routes.js';
@@ -132,18 +170,22 @@ import {
   DEFAULT_SESSION_LIFETIMES,
   type SessionLifetimes,
 } from './services/login-service.js';
-import { roleAllows } from './lib/permissions.js';
+import { roleAllows, type AccessResolver } from './lib/permissions.js';
 import { createSessionAuth } from './services/session-auth-service.js';
 import { createAccessService } from './services/access-service.js';
-import { createApprovalService } from './services/approval-service.js';
+import { createApprovalService, type ApprovalService } from './services/approval-service.js';
 import { createApprovalPolicyService } from './services/approval-policy-service.js';
 import { createApprovalPolicyController } from './controllers/approval-policy-controller.js';
 import { approvalPolicyRoutes } from './routes/approval-policy-routes.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
+import {
+  createApprovalExpirySweeper,
+  type ApprovalExpirySweeper,
+} from './services/approval-expiry-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
-import { createRerunPreviewService } from './services/rerun-preview.js';
+import { connectionDeclarations, createRerunPreviewService } from './services/rerun-preview.js';
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
@@ -206,9 +248,13 @@ import { auditRoutes } from './routes/audit-routes.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createAiRequestController } from './controllers/ai-request-controller.js';
 import { createAiRequestService } from './services/ai-request-service.js';
+import { createAiCaptureService } from './services/ai-capture-service.js';
 import type { GatewayAdmin } from './lib/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
+
+/** How often the api looks for expired gates; expiry is minutes at the least, so 15 s is close. */
+const APPROVAL_EXPIRY_SWEEP_MS = 15_000;
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -240,6 +286,18 @@ export interface Wiring {
    * allowlist, so a check reaches only public addresses; tests pass their own.
    */
   readonly connectionProbe?: ConnectionProbe;
+  readonly connectionTokenProbe?: ConnectionTokenProbe;
+  /** OAuth2 consent (REQ-466 part two): RELAY_PUBLIC_URL, and the code exchange tests replace. */
+  readonly publicUrl?: string | null;
+  readonly connectionCodeExchange?: CodeExchange;
+  /** Slack approvals' settings (REQ-461), from the config; `respond` is replaced in tests. */
+  readonly slack?: {
+    readonly signingSecret: string;
+    readonly publicUrl: string;
+    readonly respond?: SlackResponder;
+  };
+  /** How a PUT /integrations spec is imported (REQ-493); defaults to a worker thread per import. */
+  readonly specImporter?: SpecImporter;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
@@ -304,6 +362,12 @@ export interface Wiring {
   readonly purgeBatch?: number;
   /** Migration names System health expects applied (REQ-375); the bundled files when absent. */
   readonly knownMigrations?: readonly string[];
+  /** What System health says about this process (REQ-433); unset version and no KEK when absent. */
+  readonly instance?: {
+    readonly version: string | null;
+    readonly secretsKek: 'env' | 'file' | 'off';
+    readonly previousKeks: number;
+  };
 }
 
 /** The migrations shipped with @relay/db, as node-pg-migrate names them (no extension). */
@@ -471,6 +535,8 @@ export type WiredApi = ApiDeps & {
   readonly failureRouter?: ReturnType<typeof createFailureRouter>;
   /** Present under production (REQ-232); main.ts starts it after listen. */
   readonly bulkProcessor?: BulkProcessor;
+  /** RELAY_APPROVAL_POLICIES (REQ-287 part three): rejects gates past their policy's wait. */
+  readonly approvalExpiry?: ApprovalExpirySweeper;
 };
 
 /**
@@ -505,6 +571,101 @@ export function createConnectionProbe(
     } catch (err) {
       if (err instanceof UpstreamError) return { kind: 'failed', code: err.code };
       throw err;
+    }
+  };
+}
+
+/** A check's token call (REQ-466): the same guard and budget as the check's own GET. */
+export function createConnectionTokenProbe(
+  dispatcher: ExchangeOptions['dispatcher'],
+  timeoutMs = CONNECTION_CHECK_TIMEOUT_MS,
+): ConnectionTokenProbe {
+  return async (config, clientSecret) => {
+    try {
+      const issued = await fetchClientCredentialsToken(config, clientSecret, {
+        timeoutMs,
+        signal: new AbortController().signal,
+        dispatcher,
+      });
+      return { kind: 'token', token: issued.accessToken };
+    } catch (err) {
+      if (!(err instanceof UpstreamError)) throw err;
+      return {
+        kind: 'failed',
+        error:
+          err.code === 'upstream_http' && err.status !== undefined
+            ? `HTTP ${String(err.status)}`
+            : err.code,
+      };
+    }
+  };
+}
+
+function connectionRoutesFor(
+  w: Wiring,
+  cipher: SecretCipher,
+  hooks: ReturnType<typeof apiHooks>,
+): RouteRegistrar {
+  const uow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      connections: createConnectionRepository(ex, DEFAULT_SCOPE),
+      secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      grants: createConnectionGrantRepository(ex),
+    }),
+    hooks,
+  );
+  const service = createConnectionService({
+    uow,
+    cipher,
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+    probe: w.connectionProbe ?? createConnectionProbe(createSsrfGuardedAgent({ allow: [] })),
+    tokenProbe:
+      w.connectionTokenProbe ?? createConnectionTokenProbe(createSsrfGuardedAgent({ allow: [] })),
+  });
+  const consent = createConnectionConsentService({
+    uow,
+    cipher,
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+    publicUrl: w.publicUrl ?? null,
+    exchange:
+      w.connectionCodeExchange ??
+      createConnectionCodeExchange(createSsrfGuardedAgent({ allow: [] })),
+  });
+  return connectionRoutes(
+    createConnectionController(service),
+    createConnectionConsentController(consent, service, w.publicUrl ?? null),
+  );
+}
+
+/** The consent callback's code exchange, through the SSRF guard with the check's budget. */
+export function createConnectionCodeExchange(
+  dispatcher: ExchangeOptions['dispatcher'],
+  timeoutMs = CONNECTION_CHECK_TIMEOUT_MS,
+): CodeExchange {
+  return async (config, clientSecret, grant) => {
+    try {
+      const issued = await exchangeAuthorizationCode(config, clientSecret, grant, {
+        timeoutMs,
+        signal: new AbortController().signal,
+        dispatcher,
+      });
+      return {
+        kind: 'tokens',
+        accessToken: issued.accessToken,
+        expiresInSeconds: issued.expiresInSeconds,
+        refreshToken: issued.refreshToken ?? null,
+      };
+    } catch (err) {
+      if (!(err instanceof UpstreamError)) throw err;
+      return {
+        kind: 'failed',
+        error:
+          err.code === 'upstream_http' && err.status !== undefined
+            ? `HTTP ${String(err.status)}`
+            : err.code,
+      };
     }
   };
 }
@@ -578,6 +739,7 @@ export function wireApi(w: Wiring): WiredApi {
       (ex) => ({
         settings: createSettingsRepository(ex, DEFAULT_SCOPE),
         audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
         sessions: {
           deleteExpiredForPolicy: (orgId, idle, absolute) =>
             deleteExpiredSessionsForPolicy(ex, orgId, idle, absolute),
@@ -614,6 +776,16 @@ export function wireApi(w: Wiring): WiredApi {
         )
       : uow;
   const admissionOn = flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION');
+  // Badges for the re-run and recovery previews (REQ-482, REQ-582).
+  const declarations = connectionsOn
+    ? connectionDeclarations(
+        createUnitOfWork(
+          w.db,
+          (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
+          hooks,
+        ),
+      )
+    : undefined;
   const triggerService = createTriggerService({
     uow: triggerUow,
     secrets: secretsOn,
@@ -704,6 +876,15 @@ export function wireApi(w: Wiring): WiredApi {
           aiRequestRoutes(
             createAiRequestController(
               createAiRequestService({ gateway: w.aiGateway, logger: w.logger }),
+              createAiCaptureService({
+                gateway: w.aiGateway,
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({ audit: createAuditRepository(ex, DEFAULT_SCOPE) }),
+                  hooks,
+                ),
+                logger: w.logger,
+              }),
             ),
           ),
         ]
@@ -740,28 +921,32 @@ export function wireApi(w: Wiring): WiredApi {
   }
   const connectionsRoutes =
     flagOn(flags.flags, 'RELAY_CONNECTIONS') && w.secretCipher !== undefined
-      ? [
-          connectionRoutes(
-            createConnectionController(
-              createConnectionService({
-                uow: createUnitOfWork(
-                  w.db,
-                  (ex) => ({
-                    connections: createConnectionRepository(ex, DEFAULT_SCOPE),
-                    secrets: createSecretRepository(ex, DEFAULT_SCOPE),
-                    audit: createAuditRepository(ex, DEFAULT_SCOPE),
-                  }),
-                  hooks,
-                ),
-                cipher: w.secretCipher,
-                workspaceId: DEFAULT_SCOPE.workspaceId,
-                probe:
-                  w.connectionProbe ?? createConnectionProbe(createSsrfGuardedAgent({ allow: [] })),
-              }),
-            ),
-          ),
-        ]
+      ? [connectionRoutesFor(w, w.secretCipher, hooks)]
       : [];
+  // Integrations imported from OpenAPI specs (REQ-493 part two).
+  const integrationsRoutes = flagOn(flags.flags, 'RELAY_OPENAPI_IMPORT')
+    ? [
+        integrationRoutes(
+          createIntegrationController(
+            createIntegrationService({
+              uow: createUnitOfWork(
+                w.db,
+                (ex) => ({
+                  integrations: createIntegrationRepository(ex, DEFAULT_SCOPE),
+                  audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                }),
+                hooks,
+              ),
+              importer:
+                w.specImporter ??
+                createSpecImporter(IMPORT_WORKER_LIMITS, (err) => {
+                  w.logger.error({ err }, 'openapi import worker failed');
+                }),
+            }),
+          ),
+        ),
+      ]
+    : [];
   // buildApi uses the key store only when RELAY_API_KEYS is on. Its two calls run before the
   // workspace is known, through the owner's functions (D-287), so they need no transaction.
   const keyStore = createApiKeyRepository(w.db, DEFAULT_SCOPE);
@@ -869,7 +1054,15 @@ export function wireApi(w: Wiring): WiredApi {
     localOn || oidcOn
       ? [
           authRoutes(
-            createAuthController(loginService, { local: localOn, oidc: oidcOn }, eventsDep),
+            createAuthController(
+              loginService,
+              { local: localOn, oidc: oidcOn },
+              {
+                ...eventsDep,
+                log: w.logger,
+                roleOf: async (userId) => (await access.accessOf(userId))?.role ?? null,
+              },
+            ),
             {
               ...eventsDep,
               validateSessionPolicy:
@@ -984,8 +1177,15 @@ export function wireApi(w: Wiring): WiredApi {
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),
           ...(failureRouter === undefined ? [] : [failureStatsRoutes(statsController)]),
+          ...(flagOn(flags.flags, 'RELAY_COST_LEDGER') ? [aiSpendRoutes(statsController)] : []),
+          ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
+            ? [aiBudgetRoutes(createAiBudgetController(createAiBudgetService({ uow })))]
+            : []),
           rerunRoutes(
-            createRerunController(triggerService, createRerunPreviewService(uow, w.catalog)),
+            createRerunController(
+              triggerService,
+              createRerunPreviewService(uow, w.catalog, declarations),
+            ),
           ),
           bulkActionRoutes(
             createBulkActionController(
@@ -1044,11 +1244,41 @@ export function wireApi(w: Wiring): WiredApi {
             : []),
         ]
       : [];
+  const approvalService = createApprovalService({
+    uow: approvalUow ?? uow,
+    pageKey: toApprovalPageKey,
+    ...metricsDep(w.metrics),
+    noSelfApproval: flagOn(flags.flags, 'RELAY_NO_SELF_APPROVAL'),
+    ...(approvalUow === undefined ? {} : { formCheck: createInputChecker({ root: ['form'] }) }),
+  });
+  // Expiry rejects through the same service as POST /approvals/{id}/reject (REQ-287 part three).
+  const approvalExpiry =
+    approvalUow === undefined
+      ? undefined
+      : createApprovalExpirySweeper({
+          uow: approvalUow,
+          approvals: approvalService,
+          everyMs: APPROVAL_EXPIRY_SWEEP_MS,
+          batch: 100,
+          log: w.logger,
+        });
+  const slack = slackRoutesFor(w, hooks, {
+    on: flagOn(flags.flags, 'RELAY_SLACK_APPROVALS'),
+    approvals: approvalService,
+    access,
+    ...(sessions.requiresTotpEnrolment === undefined
+      ? {}
+      : {
+          mustEnrolTotp: (userId: string, role: WorkspaceRole) =>
+            sessions.requiresTotpEnrolment?.(userId, role) ?? Promise.resolve(false),
+        }),
+  });
   return {
     logger: w.logger,
     ...(schedules === undefined ? {} : { scheduler: schedules }),
     ...(failureRouter === undefined ? {} : { failureRouter }),
     ...(bulkProcessor === undefined ? {} : { bulkProcessor }),
+    ...(approvalExpiry === undefined ? {} : { approvalExpiry }),
     apiKeys,
     sessions,
     access,
@@ -1065,6 +1295,7 @@ export function wireApi(w: Wiring): WiredApi {
       }),
       ...loginRoutes,
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
+      ...slack.open,
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
@@ -1111,6 +1342,16 @@ export function wireApi(w: Wiring): WiredApi {
                       }
                     : null,
                   freshSeconds: PRESENCE_FRESH_SECONDS,
+                  // Without the config's facts the block is left out rather than guessed.
+                  ...(w.instance === undefined
+                    ? {}
+                    : {
+                        instance: {
+                          ...w.instance,
+                          profile: flags.profile,
+                          uptimeSeconds: () => process.uptime(),
+                        },
+                      }),
                 }),
               ),
             ),
@@ -1169,17 +1410,7 @@ export function wireApi(w: Wiring): WiredApi {
             ),
           ]),
       approvalRoutes(
-        createApprovalController(
-          createApprovalService({
-            uow: approvalUow ?? uow,
-            pageKey: toApprovalPageKey,
-            ...metricsDep(w.metrics),
-            noSelfApproval: flagOn(flags.flags, 'RELAY_NO_SELF_APPROVAL'),
-            ...(approvalUow === undefined
-              ? {}
-              : { formCheck: createInputChecker({ root: ['form'] }) }),
-          }),
-        ),
+        createApprovalController(approvalService),
         // Decision comments are v2 (REQ-214); graded keeps the v1 empty body.
         { comments: flags.profile === 'production', forms: approvalUow !== undefined },
       ),
@@ -1197,6 +1428,7 @@ export function wireApi(w: Wiring): WiredApi {
                   catalog: w.catalog,
                   extension: w.extension ?? null,
                   stepCeiling: w.stepCeiling ?? DEFAULT_STEP_CEILING,
+                  ...(declarations === undefined ? {} : { declarations }),
                   ...(priorityOn
                     ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }
                     : {}),
@@ -1227,9 +1459,91 @@ export function wireApi(w: Wiring): WiredApi {
       ...keyRoutes,
       ...secretsRoutes,
       ...connectionsRoutes,
+      ...slack.platform,
+      ...integrationsRoutes,
       ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
+    ],
+  };
+}
+
+const SLACK_REPLY_TIMEOUT_MS = 5_000;
+
+/**
+ * Posts a reply to a Slack press's `response_url` through the SSRF guard (REQ-461). The route has
+ * already held the URL to https://hooks.slack.com.
+ */
+export function createSlackResponder(dispatcher: ExchangeOptions['dispatcher']): SlackResponder {
+  return async (url, reply) => {
+    const json =
+      reply.kind === 'private'
+        ? { response_type: 'ephemeral', replace_original: false, text: reply.text }
+        : { replace_original: true, text: reply.text };
+    const res = await exchange(
+      { method: 'POST', url, headers: {}, json },
+      {
+        timeoutMs: SLACK_REPLY_TIMEOUT_MS,
+        maxResponseBytes: CONNECTION_CHECK_MAX_BYTES,
+        signal: new AbortController().signal,
+        dispatcher,
+      },
+    );
+    if (res.status >= 300) throw new Error(`Slack answered ${String(res.status)} to a reply`);
+  };
+}
+
+/**
+ * Slack approvals (REQ-461), only with RELAY_SLACK_APPROVALS on: a signed-in user's links, and
+ * the public interactions endpoint Slack signs.
+ */
+function slackRoutesFor(
+  w: Wiring,
+  hooks: UnitOfWorkHooks,
+  deps: {
+    readonly on: boolean;
+    readonly approvals: ApprovalService;
+    readonly access: AccessResolver;
+    readonly mustEnrolTotp?: (userId: string, role: WorkspaceRole) => Promise<boolean>;
+  },
+): { readonly platform: RouteRegistrar[]; readonly open: RouteRegistrar[] } {
+  if (!deps.on) return { platform: [], open: [] };
+  if (w.slack === undefined) {
+    throw new Error('RELAY_SLACK_APPROVALS is on but the api was wired without its Slack settings');
+  }
+  const links = createSlackLinkService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        slackLinks: createSlackLinkRepository(ex, DEFAULT_SCOPE),
+        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+  });
+  const service = createSlackInteractionService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        slackLinks: createSlackLinkRepository(ex, DEFAULT_SCOPE),
+        approvals: createApprovalRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+    links,
+    approvals: deps.approvals,
+    access: deps.access,
+    publicUrl: w.slack.publicUrl,
+    ...(deps.mustEnrolTotp === undefined ? {} : { mustEnrolTotp: deps.mustEnrolTotp }),
+  });
+  return {
+    platform: [slackLinkRoutes(createSlackLinkController(links))],
+    open: [
+      slackInteractionRoutes({
+        controller: createSlackInteractionController(service),
+        signingSecret: w.slack.signingSecret,
+        respond: w.slack.respond ?? createSlackResponder(createSsrfGuardedAgent({ allow: [] })),
+      }),
     ],
   };
 }

@@ -32,6 +32,9 @@ importers:
       '@relay/nl-compiler':
         specifier: workspace:*
         version: link:packages/nl-compiler
+      '@relay/openapi-import':
+        specifier: workspace:*
+        version: link:packages/openapi-import
       '@relay/platform':
         specifier: workspace:*
         version: link:packages/platform
@@ -131,6 +134,9 @@ importers:
       '@relay/nl-compiler':
         specifier: workspace:*
         version: link:../../packages/nl-compiler
+      '@relay/openapi-import':
+        specifier: workspace:*
+        version: link:../../packages/openapi-import
       '@relay/platform':
         specifier: workspace:*
         version: link:../../packages/platform
@@ -372,6 +378,9 @@ importers:
       '@relay/engine':
         specifier: workspace:*
         version: link:../engine
+      nodemailer:
+        specifier: 10.6.0
+        version: 10.6.0
       undici:
         specifier: 8.13.1
         version: 8.13.1
@@ -447,6 +456,15 @@ importers:
       '@relay/engine':
         specifier: workspace:*
         version: link:../engine
+
+  packages/openapi-import:
+    dependencies:
+      '@relay/engine':
+        specifier: workspace:*
+        version: link:../engine
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/platform: {}
 
@@ -3061,6 +3079,10 @@ packages:
   node-releases@2.0.66:
     resolution: {integrity: sha512-uSMWN9/XtWzxaE0d9ZNHe00Hda6028AXH3WRjTsK71neiPCSeL5nGSD9MXTQX/6Qx0k7Op1AyyinmIUw9fBzrg==}
     engines: {node: '>=18'}
+
+  nodemailer@10.6.0:
+    resolution: {integrity: sha512-jWanL7D9GD3jvUDYKmoC5rWTiG8MnBgnN2yV68bgMKip1zUJhiSTyz7Eg+18y8sk5OvdVDzws5nZK5arSI4f5Q==}
+    engines: {node: '>=20.0.0'}
 
   normalize-path@3.0.0:
     resolution: {integrity: sha512-6eZs5Ls3WtCisHWp9S2GUy8dqkpGi4BVSz3GaqiE6ezub0512ESztXUwUB6C6IKbQkY2Pnb/mD4WYojCRwcwLA==}
@@ -6544,6 +6566,8 @@ snapshots:
       '@types/pg': 8.23.1
 
   node-releases@2.0.66: {}
+
+  nodemailer@10.6.0: {}
 
   normalize-path@3.0.0: {}
 

@@ -332,6 +332,60 @@ const approvalCardRoute = createRoute({
   },
 });
 
+const SlackLinkPage = lazy(async () => {
+  const module = await import('../routes/slack-link-page.js');
+  return { default: module.SlackLinkPage };
+});
+
+/**
+ * `#/link/slack/{code}`: where Relay's Slack link lands (REQ-461 part three), a signed-in session
+ * only, since a link joins a Slack account to a person.
+ */
+const slackLinkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'link/slack/$code',
+  component: function SlackLinkRoute(): JSX.Element {
+    const { code } = slackLinkRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <SlackLinkPage key={code} code={code} />
+      </Suspense>
+    );
+  },
+});
+
+const IntegrationsPage = lazy(async () => {
+  const module = await import('../routes/integrations-page.js');
+  return { default: module.IntegrationsPage };
+});
+
+/** `#/integrations`: the integrations catalog (REQ-476), a signed-in session only. */
+const integrationsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'integrations',
+  // Where an OAuth2 consent lands, with its outcome (REQ-466 part three).
+  validateSearch: (search: Record<string, unknown>): IntegrationsSearch => {
+    return { connection: text(search['connection']), consent: text(search['consent']) };
+  },
+  component: function IntegrationsRoute(): JSX.Element {
+    const signedIn = useSignedIn();
+    const back = integrationsRoute.useSearch();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <IntegrationsPage back={back} />
+      </Suspense>
+    );
+  },
+});
+
+export interface IntegrationsSearch {
+  connection?: string | undefined;
+  consent?: string | undefined;
+}
+
 /** `#/settings/audit?…`: the audit log (REQ-257), its filters and open event in the URL. */
 export type AuditSearch = AuditSearchText;
 
@@ -414,6 +468,43 @@ const aiRequestsRoute = createRoute({
     return (
       <Suspense fallback={<Loading />}>
         <AiRequestsPage
+          search={search}
+          onChange={(next) => {
+            void navigate({ search: next });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
+const AiUsagePage = lazy(async () => {
+  const module = await import('../routes/ai-usage-page.js');
+  return { default: module.AiUsagePage };
+});
+
+/** `#/ai/usage?range=`: AI spend from the cost ledger (REQ-418), its window in the URL. */
+const aiUsageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'ai/usage',
+  validateSearch: (search: Record<string, unknown>): { range?: string | undefined } => ({
+    range: text(search['range']),
+  }),
+  component: function AiUsageRoute(): JSX.Element {
+    const search = aiUsageRoute.useSearch();
+    const navigate = aiUsageRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) {
+      return (
+        <section aria-labelledby="ai-usage-title">
+          <h1 id="ai-usage-title">AI usage</h1>
+          <p>The AI usage page needs a signed-in session. A token tab can&apos;t open it.</p>
+        </section>
+      );
+    }
+    return (
+      <Suspense fallback={<Loading />}>
+        <AiUsagePage
           search={search}
           onChange={(next) => {
             void navigate({ search: next });
@@ -520,8 +611,11 @@ export const routeTree = rootRoute.addChildren([
   runRoute,
   approvalsRoute,
   approvalCardRoute,
+  slackLinkRoute,
   auditRoute,
   aiRequestsRoute,
+  aiUsageRoute,
+  integrationsRoute,
   settingsRoute,
   adminRoute,
   adminSectionRoute,

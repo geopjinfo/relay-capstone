@@ -1,4 +1,5 @@
 import type {
+  AiSpend,
   ErrorBody,
   FailureStats,
   GradedStats,
@@ -6,6 +7,8 @@ import type {
   WorkflowStats,
 } from '@relay/contract';
 import type {
+  AiSpendRequest,
+  SpendTotals,
   StatsRequest,
   StatsService,
   WorkflowStatsRequest,
@@ -19,6 +22,17 @@ export interface StatsController {
   ): Promise<HttpResult<GradedStats | ProductionStats | ErrorBody>>;
   byWorkflow(req: WorkflowStatsRequest): Promise<HttpResult<WorkflowStats | ErrorBody>>;
   failures(req: WorkflowStatsRequest): Promise<HttpResult<FailureStats | ErrorBody>>;
+  aiSpend(req: AiSpendRequest): Promise<HttpResult<AiSpend | ErrorBody>>;
+}
+
+function spendTotals(t: SpendTotals) {
+  return {
+    calls: t.calls,
+    prompt_tokens: t.promptTokens,
+    completion_tokens: t.completionTokens,
+    cost_micros: t.costMicros,
+    unpriced_calls: t.unpricedCalls,
+  };
 }
 
 /** succeeded / (succeeded + failed + cancelled), or null when none has ended. */
@@ -96,6 +110,28 @@ export function createStatsController(service: StatsService): StatsController {
             last_failed_at: g.lastFailedAt.toISOString(),
             workflow_ids: [...g.workflowIds],
             recent_run_ids: [...g.recentRunIds],
+          })),
+        },
+      };
+    },
+    async aiSpend(req) {
+      const res = await service.aiSpend(req);
+      if (!res.ok) return toErrorResult(res.error);
+      const { from, to, spend } = res.value;
+      return {
+        status: SUCCESS_STATUS.getAiSpend,
+        body: {
+          from,
+          to,
+          total: spendTotals(spend.total),
+          workflows: spend.workflows.map((w) => ({
+            workflow_id: w.workflowId,
+            ...spendTotals(w),
+          })),
+          runs: spend.runs.map((r) => ({
+            run_id: r.runId,
+            workflow_id: r.workflowId,
+            ...spendTotals(r),
           })),
         },
       };

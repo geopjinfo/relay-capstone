@@ -56,15 +56,35 @@ const TENANT_TABLES = [
   // Connections (REQ-460).
   'connections',
   'connection_versions',
+  // The workers' OAuth2 token cache (REQ-466): policy only, no api grant.
+  'connection_tokens',
+  // OAuth2 consents (REQ-466 part two): the api writes them, workers refresh them.
+  'connection_grants',
+  // Integrations imported from OpenAPI specs (REQ-493).
+  'integrations',
+  'integration_versions',
+  'integration_defs',
+  'integration_operations',
   // wait_event waitpoints (REQ-284).
   'waitpoints',
   // Approval policies and votes (REQ-287).
   'approval_policies',
   'approval_votes',
   'approval_answers',
+  // Slack interactive approvals (REQ-461).
+  'slack_user_links',
+  'slack_link_codes',
+  // The AI cost ledger (REQ-281): workers book it, the api reads it.
+  'ai_cost_ledger',
+  // AI budgets (REQ-417): admins set them, workers read them.
+  'ai_budgets',
+  // AI budget holds (REQ-417 part two): only workers hold and drop them.
+  'ai_budget_holds',
 ];
 /** The tenant tables the api role holds a grant on. */
-const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events');
+const GRANTED_TABLES = TENANT_TABLES.filter(
+  (t) => t !== 'run_events' && t !== 'connection_tokens' && t !== 'ai_budget_holds',
+);
 
 let db: TestDatabase;
 let apiPool: pg.Pool;
@@ -278,6 +298,36 @@ beforeAll(async () => {
        VALUES ($1, 'CRM', 1, 'bearer', '{}', ARRAY['https://crm.example:443'], 1, '\\x00')`,
       [ws],
     );
+    // Its token cache row (REQ-466), which only workers read.
+    await db.pool.query(
+      `INSERT INTO connection_tokens (workspace_id, name, version) VALUES ($1, 'CRM', 1)`,
+      [ws],
+    );
+    // Its consent row (REQ-466 part two), revoked so it holds no token.
+    await db.pool.query(
+      `INSERT INTO connection_grants (workspace_id, name, client_id, token_url, granted_version,
+         status, revoked_reason, revoked_at)
+       VALUES ($1, 'CRM', 'relay', 'https://auth.example/token', 1, 'revoked', 'disconnected', now())`,
+      [ws],
+    );
+    // One imported integration with one def and one operation in each workspace (REQ-493).
+    await db.pool.query(
+      `WITH i AS (
+         INSERT INTO integrations (workspace_id, name, current_version) VALUES ($1, 'Pets', 1)
+       ), v AS (
+         INSERT INTO integration_versions (workspace_id, name, version, openapi, title, api_version,
+           servers, spec_sha256, operation_count, skipped, warnings)
+         VALUES ($1, 'Pets', 1, '3.1.0', 'Pets', '1', '{}', repeat('a', 64), 1, '[]', '[]')
+       ), d AS (
+         INSERT INTO integration_defs (workspace_id, name, version, def_name, schema)
+         VALUES ($1, 'Pets', 1, 'Pet', '{}')
+       )
+       INSERT INTO integration_operations (workspace_id, name, version, operation_id, seq, method,
+         path, title, params_schema, output_schema, params_check, output_check, def_names)
+       VALUES ($1, 'Pets', 1, 'listPets', 0, 'get', '/pets', 'List pets', '{}', 'true', '{}', '{}',
+         '{Pet}')`,
+      [ws],
+    );
     // A webhook endpoint and one delivery in each workspace (REQ-237).
     const n = ws === 'ws_default' ? '1' : '2';
     await db.pool.query(
@@ -309,6 +359,36 @@ beforeAll(async () => {
     `INSERT INTO workflow_grants (workspace_id, workflow_id, user_id, role)
      VALUES ('ws_default', $1, 'usr_rls_home', 'editor'), ('ws_other', $2, 'usr_rls_other', 'editor')`,
     [homeWf, otherWf],
+  );
+  // A Slack link and a link code in each workspace (REQ-461).
+  await db.pool.query(
+    `INSERT INTO slack_user_links (workspace_id, slack_team_id, slack_user_id, user_id)
+     VALUES ('ws_default', 'T1', 'U1', 'usr_rls_home'), ('ws_other', 'T1', 'U1', 'usr_rls_other')`,
+  );
+  await db.pool.query(
+    `INSERT INTO slack_link_codes
+       (code_hash, workspace_id, slack_team_id, slack_user_id, slack_user_name, slack_team_domain, expires_at)
+     VALUES ($1, 'ws_default', 'T1', 'U2', 'u', 't', now() + interval '10 minutes'),
+            ($2, 'ws_other', 'T1', 'U2', 'u', 't', now() + interval '10 minutes')`,
+    [Buffer.alloc(32, 7), Buffer.alloc(32, 8)],
+  );
+  // A booked model call in each workspace (REQ-281); the ledger has no key to runs.
+  await db.pool.query(
+    `INSERT INTO ai_cost_ledger (workspace_id, workflow_id, run_id, step_seq, attempt, call_no,
+       node_id, model_requested, model_returned, prompt_tokens, completion_tokens, cost_source)
+     VALUES ('ws_default', 'wf_home', 'run_rls_home', 1, 1, 1, 'ai', 'm', 'm', 1, 1, 'unpriced'),
+            ('ws_other', 'wf_other', 'run_rls_other', 1, 1, 1, 'ai', 'm', 'm', 1, 1, 'unpriced')`,
+  );
+  // A budget in each workspace (REQ-417).
+  await db.pool.query(
+    `INSERT INTO ai_budgets (workspace_id, scope, limit_micros)
+     VALUES ('ws_default', 'workspace', 1000000), ('ws_other', 'workspace', 2000000)`,
+  );
+  // A live hold in each workspace (REQ-417 part two).
+  await db.pool.query(
+    `INSERT INTO ai_budget_holds (run_id, step_seq, attempt, workspace_id, workflow_id, hold_micros, expires_at)
+     VALUES ('run_rls_home', 1, 1, 'ws_default', 'wf_home', 1, now() + interval '1 hour'),
+            ('run_rls_other', 1, 1, 'ws_other', 'wf_other', 1, now() + interval '1 hour')`,
   );
   // A project grant in each workspace (REQ-451).
   await db.pool.query(

@@ -11,15 +11,20 @@ import {
   SecretIntegrityError,
   SecretsUnavailableError,
   type PlannedStep,
+  type RequestSigning,
   type SecretCipher,
   type StepErrorCode,
   type StepResult,
 } from '@relay/engine';
+import type { OAuth2Tokens, SentToken } from './oauth2-tokens.js';
 import type { Materialized } from './secret-resolver.js';
 
 /** Fills `{"$connection": ...}` header values just before a step runs (REQ-460 part two). */
 export interface ConnectionResolver {
-  materialize(run: RunState, planned: PlannedStep): Promise<Materialized>;
+  /** `signal` ends a wait on, or a call to, an OAuth2 token endpoint (REQ-466). */
+  materialize(run: RunState, planned: PlannedStep, signal?: AbortSignal): Promise<Materialized>;
+  /** The target answered 401: make the tokens the step sent due (REQ-466 part three). */
+  rejected(run: RunState, sent: readonly SentToken[]): Promise<void>;
 }
 
 type Failed = Extract<StepResult, { kind: 'failed' }>;
@@ -53,9 +58,11 @@ export function createConnectionResolver(deps: {
     readonly connectionReads: ConnectionReader;
   }>;
   readonly cipher: SecretCipher;
+  /** Access tokens for oauth2_client_credentials connections (REQ-466). */
+  readonly tokens?: OAuth2Tokens;
 }): ConnectionResolver {
   return {
-    async materialize(run, planned) {
+    async materialize(run, planned, signal = new AbortController().signal) {
       const sites = nodeConnectionRefs(planned.node);
       if (sites.length === 0) return { ok: true, input: planned.input };
       // Publish already refuses a templated origin; this holds even for a snapshot it never saw.
@@ -118,6 +125,7 @@ export function createConnectionResolver(deps: {
       }
       try {
         const opened = new Map<string, OpenedConnection>();
+        const versions = new Map(read.rows.map(({ name, version }) => [name, version]));
         for (const { name, row } of read.rows) {
           if (row === null) continue;
           const secrets = parseCredentials(
@@ -134,20 +142,72 @@ export function createConnectionResolver(deps: {
             );
           opened.set(name, { type: row.type, config: row.config, secrets });
         }
+        const spelled = new Set(sites.map((site) => site.header.toLowerCase()));
+        if (spelled.size < sites.length)
+          return failed('connection_unusable', 'two connections fill the same header');
         const values = new Map<string, string>();
+        const sent: SentToken[] = [];
+        let signing: RequestSigning | undefined;
         for (const { header, name } of sites) {
           const c = opened.get(name);
           if (c === undefined) continue;
+          if (c.type === 'oauth2_client_credentials' || c.type === 'oauth2_authorization_code') {
+            // REQ-466: the access token goes where a bearer token does, and nowhere else.
+            if (header.toLowerCase() !== 'authorization')
+              return failed(
+                'connection_unusable',
+                `connection ${name} is a ${c.type} credential for the Authorization header, not ${header}`,
+              );
+            const version = versions.get(name);
+            if (deps.tokens === undefined || version === undefined)
+              return failed('connection_unusable', 'this worker can’t get OAuth2 tokens');
+            const got =
+              c.type === 'oauth2_client_credentials'
+                ? await deps.tokens.token(run.workspaceId, name, version, c, dataKey, signal)
+                : await deps.tokens.grantToken(run.workspaceId, name, c, dataKey, signal);
+            if (!got.ok) return { ok: false, result: got.result };
+            values.set(header, `Bearer ${got.token}`);
+            if (got.stored !== null)
+              sent.push(
+                c.type === 'oauth2_client_credentials'
+                  ? { kind: 'version', name, version, stored: got.stored }
+                  : { kind: 'grant', name, stored: got.stored },
+              );
+            continue;
+          }
+          if (c.type === 'hmac') {
+            const sign = signingFor(name, header, c);
+            if (!sign.ok) return failed('connection_unusable', sign.message);
+            if (signing !== undefined)
+              return failed('connection_unusable', 'a step can sign with one hmac connection only');
+            signing = sign.signing;
+            continue;
+          }
           const rendered = renderHeader(name, header, c);
           if (!rendered.ok) return failed('connection_unusable', rendered.message);
           values.set(header, rendered.value);
         }
-        return { ok: true, input: materializeConnections(planned.input, sites, values) };
+        const input = withoutLookalikes(
+          materializeConnections(planned.input, sites, values),
+          sites.map((s) => s.header),
+        );
+        return {
+          ok: true,
+          input,
+          ...(signing === undefined ? {} : { signing }),
+          ...(sent.length === 0 ? {} : { sent }),
+        };
       } catch (err) {
         return failure(err);
       } finally {
         dataKey.fill(0);
       }
+    },
+
+    async rejected(run, sent) {
+      const tokens = deps.tokens;
+      if (tokens === undefined) return;
+      for (const s of sent) await tokens.rejected(run.workspaceId, s);
     },
   };
 }
@@ -165,4 +225,50 @@ function failure(err: unknown): Materialized {
       'a stored connection does not authenticate; restore it from a backup',
     );
   throw err;
+}
+
+function signingFor(
+  name: string,
+  header: string,
+  c: OpenedConnection,
+): { ok: true; signing: RequestSigning } | { ok: false; message: string } {
+  const want = c.config['header'];
+  const algorithm = c.config['algorithm'];
+  const encoding = c.config['encoding'];
+  const key = c.secrets['secret'];
+  if (
+    want === undefined ||
+    key === undefined ||
+    (algorithm !== 'sha256' && algorithm !== 'sha512') ||
+    (encoding !== 'hex' && encoding !== 'base64')
+  )
+    return { ok: false, message: `connection ${name} is missing a field its type needs` };
+  // The client sets Content-Type on a JSON body, which would drop the signature.
+  if (want.toLowerCase() === 'content-type')
+    return { ok: false, message: `connection ${name} can't sign into Content-Type` };
+  if (header.toLowerCase() !== want.toLowerCase())
+    return {
+      ok: false,
+      message: `connection ${name} is a hmac credential for the ${want} header, not ${header}`,
+    };
+  return { ok: true, signing: { header: want, algorithm, encoding, key } };
+}
+
+/**
+ * The input with any other header of the same name, in another case, removed: the client sends
+ * header names lower-cased, last one winning, so a lookalike could replace the credential.
+ * Publish refuses such a definition; this holds for a snapshot it never saw.
+ */
+function withoutLookalikes(
+  input: Readonly<Record<string, unknown>>,
+  owned: readonly string[],
+): Readonly<Record<string, unknown>> {
+  const headers = input['headers'];
+  if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) return input;
+  const keep = new Set(owned);
+  const lower = new Set(owned.map((h) => h.toLowerCase()));
+  const next = Object.fromEntries(
+    Object.entries(headers).filter(([k]) => keep.has(k) || !lower.has(k.toLowerCase())),
+  );
+  return { ...input, headers: next };
 }
