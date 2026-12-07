@@ -63,6 +63,9 @@ export const TemplateSimulateRequest = z.strictObject({ sample: z.string().min(1
 export type TemplateSimulateRequest = z.infer<typeof TemplateSimulateRequest>;
 
 /** `POST /templates/{templateId}/instantiate` (REQ-341): a new draft workflow, never published. */
+/** A webhook secret a caller chooses: long enough that guessing it is not practical. */
+export const TemplateWebhookSecret = z.string().min(16).max(256);
+
 export const TemplateInstantiateRequest = z.strictObject({
   id: z
     .string()
@@ -74,12 +77,9 @@ export const TemplateInstantiateRequest = z.strictObject({
     .record(z.string(), z.unknown())
     .optional()
     .describe('New values by pointer: only the pointers the template lists in `fields`'),
-  webhook_secret: z
-    .string()
-    .min(16)
-    .max(256)
-    .optional()
-    .describe('A webhook trigger secret; a random one is set when left out'),
+  webhook_secret: TemplateWebhookSecret.optional().describe(
+    'A webhook trigger secret; a random one is set when left out',
+  ),
 });
 export type TemplateInstantiateRequest = z.infer<typeof TemplateInstantiateRequest>;
 

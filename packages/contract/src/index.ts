@@ -392,6 +392,7 @@ export { TemplateManifest } from './template-manifest.js';
 export {
   TemplateDetail,
   TemplateInstantiateRequest,
+  TemplateWebhookSecret,
   TemplateInstantiateResponse,
   TemplateList,
   TemplateListQuery,

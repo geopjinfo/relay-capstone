@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   REDACTED,
+  TemplateWebhookSecret,
   WorkflowDefinition,
   type TemplateInstantiateRequest,
   type TemplateListQuery,
@@ -81,7 +82,7 @@ function placeholders(value: unknown): string[] {
   return found.sort();
 }
 
-/** The webhook secret has its own field with a length rule, so a value can't bypass it. */
+/** The webhook secret field: a value there is held to webhook_secret's length rule. */
 const SECRET_POINTER = '/trigger/secret';
 
 type Built = { definition: WorkflowDefinition; webhookSecret: string | null };
@@ -94,16 +95,22 @@ export function buildDraft(
 ): Result<Built> {
   const draft: unknown = structuredClone(t.manifest.definition);
   const editable = new Set(t.manifest.fields.map((f) => f.pointer));
-  for (const [pointer, value] of Object.entries(req.values ?? {})) {
-    if (pointer === SECRET_POINTER) {
-      return fail('invalid_request', `Set the webhook secret with webhook_secret, not values`, [
-        {
-          code: 'invalid_request',
-          path: `body.values.${pointer}`,
-          message: 'use webhook_secret',
-        },
+  const { [SECRET_POINTER]: secretValue, ...values } = req.values ?? {};
+  const secretPath = `body.values.${SECRET_POINTER}`;
+  if (secretValue !== undefined) {
+    const refused = (message: string) =>
+      fail('invalid_request', `Template ${t.manifest.id} can't take that webhook secret`, [
+        { code: 'invalid_request', path: secretPath, message },
       ]);
+    if (!editable.has(SECRET_POINTER)) return refused('must be one of the template fields');
+    if (req.webhook_secret !== undefined) return refused('set it once, here or in webhook_secret');
+    if (!TemplateWebhookSecret.safeParse(secretValue).success) {
+      return refused('must be a string of 16 to 256 characters');
     }
+  }
+  const chosenSecret =
+    req.webhook_secret ?? (typeof secretValue === 'string' ? secretValue : undefined);
+  for (const [pointer, value] of Object.entries(values)) {
     if (!editable.has(pointer)) {
       return fail('invalid_request', `Template ${t.manifest.id} has no field at ${pointer}`, [
         {
@@ -117,7 +124,7 @@ export function buildDraft(
   }
   const trigger: unknown = Reflect.get(Object(draft), 'trigger');
   const webhook = Reflect.get(Object(trigger), 'type') === 'webhook';
-  if (req.webhook_secret !== undefined && !webhook) {
+  if (chosenSecret !== undefined && !webhook) {
     return fail('invalid_request', `Template ${t.manifest.id} has no webhook trigger`, [
       { code: 'invalid_request', path: 'body.webhook_secret', message: 'needs a webhook trigger' },
     ]);
@@ -125,10 +132,10 @@ export function buildDraft(
   let webhookSecret: string | null = null;
   if (
     webhook &&
-    (req.webhook_secret !== undefined || Reflect.get(Object(trigger), 'secret') === REDACTED)
+    (chosenSecret !== undefined || Reflect.get(Object(trigger), 'secret') === REDACTED)
   ) {
-    webhookSecret = req.webhook_secret === undefined ? newSecret() : null;
-    Reflect.set(Object(trigger), 'secret', req.webhook_secret ?? webhookSecret);
+    webhookSecret = chosenSecret === undefined ? newSecret() : null;
+    Reflect.set(Object(trigger), 'secret', chosenSecret ?? webhookSecret);
   }
   if (req.name !== undefined) Reflect.set(Object(draft), 'name', req.name);
   const left = placeholders(draft);

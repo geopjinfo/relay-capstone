@@ -11,6 +11,12 @@ const dir = new URL('../../../../../templates/', import.meta.url);
 const store = loadTemplates(dir);
 const pinned = () => 'pinned-secret-0123456789abcdef';
 
+function currentAt(root: unknown, pointer: string): unknown {
+  let at = root;
+  for (const token of pointer.slice(1).split('/')) at = Reflect.get(Object(at), token);
+  return at;
+}
+
 function template(id: string) {
   const t = store.get(id);
   if (t === undefined) throw new Error(`missing template ${id}`);
@@ -96,13 +102,34 @@ describe('template drafts (REQ-341)', () => {
     );
   });
 
-  it('REQ-341: the webhook secret is set only through webhook_secret, never through values', () => {
-    const refused = buildDraft(
-      template('wf_support_triage'),
-      { values: { '/trigger/secret': 'a' } },
+  it('REQ-341: the webhook secret field takes a secret under the same length rule as webhook_secret', () => {
+    const t = template('wf_support_triage');
+    const short = buildDraft(t, { values: { '/trigger/secret': 'a' } }, pinned);
+    expect(!short.ok && short.error.details?.[0]?.path).toBe('body.values./trigger/secret');
+    const both = buildDraft(
+      t,
+      { values: { '/trigger/secret': 'x'.repeat(20) }, webhook_secret: 'y'.repeat(20) },
       pinned,
     );
-    expect(!refused.ok && refused.error.details?.[0]?.path).toBe('body.values./trigger/secret');
+    expect(!both.ok && both.error.details?.[0]?.path).toBe('body.values./trigger/secret');
+    const set = buildDraft(t, { values: { '/trigger/secret': 'x'.repeat(20) } }, pinned);
+    expect(set.ok && set.value.webhookSecret).toBe(null);
+    expect(set.ok && set.value.definition.trigger).toMatchObject({ secret: 'x'.repeat(20) });
+  });
+
+  it('REQ-341: every field a template lists is accepted with a value of its current type', () => {
+    for (const t of store.list()) {
+      const values = Object.fromEntries(
+        t.manifest.fields.map((f) => [
+          f.pointer,
+          f.pointer === '/trigger/secret'
+            ? 'z'.repeat(24)
+            : currentAt(t.manifest.definition, f.pointer),
+        ]),
+      );
+      const built = buildDraft(t, { values }, pinned);
+      expect(built.ok, `${t.manifest.id}: ${JSON.stringify(built)}`).toBe(true);
+    }
   });
 
   it('REQ-341: a placeholder the caller leaves unset is refused, never stored', () => {
