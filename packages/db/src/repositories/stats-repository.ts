@@ -129,7 +129,7 @@ export interface AiSpendDays {
   /** The workspace's first ledger day before `to`, or null when it has none. */
   readonly firstDay: string | null;
   readonly total: readonly SpendDay[];
-  /** The dearest MAX_SPEND_ROWS workflows in the read, then every other with a budget. */
+  /** The dearest MAX_SPEND_ROWS workflows in the read, plus every other with a budget. */
   readonly workflows: readonly {
     readonly workflowId: string;
     readonly days: readonly SpendDay[];
@@ -549,6 +549,8 @@ export function createStatsRepository(
       // One statement, so the first day, the total and both splits share a snapshot. GROUPING's
       // mask names the split: 3 the total, 1 a workflow, 2 a model. A key is kept when it is
       // among the dearest in the read, or is a workflow with a budget, so its outlook has days.
+      // Both columns are NOT NULL, so `key` is the split's one key and the join can hash on it;
+      // IS NOT DISTINCT FROM can't hash and grew with workflows squared (D-1501).
       const rows = await sql<{
         first_day: string | null;
         split: number | null;
@@ -564,21 +566,19 @@ export function createStatsRepository(
           WHERE created_at >= ${from}::timestamptz AND created_at < ${to}::timestamptz AND ${inWs}
         ), g AS (
           SELECT GROUPING(workflow_id, model_returned) AS split, workflow_id,
-                 model_returned AS model, day, coalesce(sum(cost_micros), 0) AS cost
+                 model_returned AS model, coalesce(workflow_id, model_returned) AS key, day,
+                 coalesce(sum(cost_micros), 0) AS cost
           FROM l
           GROUP BY GROUPING SETS ((day), (workflow_id, day), (model_returned, day))
         ), ranked AS (
-          SELECT split, workflow_id, model, row_number() OVER (
-            PARTITION BY split
-            ORDER BY sum(cost) DESC, workflow_id COLLATE "C", model COLLATE "C"
+          SELECT split, key, row_number() OVER (
+            PARTITION BY split ORDER BY sum(cost) DESC, key COLLATE "C"
           ) AS rn
-          FROM g WHERE split <> 3 GROUP BY split, workflow_id, model
+          FROM g WHERE split <> 3 GROUP BY split, key
         ), kept AS (
           SELECT g.split, g.workflow_id, g.model, to_char(g.day::timestamp, 'YYYY-MM-DD') AS day,
                  g.cost::text AS cost
-          FROM g LEFT JOIN ranked r ON r.split = g.split
-            AND r.workflow_id IS NOT DISTINCT FROM g.workflow_id
-            AND r.model IS NOT DISTINCT FROM g.model
+          FROM g LEFT JOIN ranked r ON r.split = g.split AND r.key = g.key
           WHERE g.split = 3 OR r.rn <= ${MAX_SPEND_ROWS}
              OR (g.split = 1 AND EXISTS (
                SELECT 1 FROM ai_budgets b

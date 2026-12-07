@@ -7,6 +7,8 @@ import {
   type ExchangeOptions,
   type KekSealer,
 } from '@relay/clients';
+import { failoverBuckets } from '@relay/adapters-redis';
+import type { EventBus, RateLimitBuckets } from '@relay/platform';
 import { UpstreamError } from '@relay/engine';
 import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
@@ -22,6 +24,7 @@ import {
   createConnectionGrantRepository,
   createConnectionRepository,
   createSlackLinkRepository,
+  createTeamsLinkRepository,
   createTeamsConversationRepository,
   createIntegrationRepository,
   createHierarchyRepository,
@@ -56,9 +59,11 @@ import {
   MIGRATIONS_DIR,
   type LoginThrottlePolicy,
   type TriggerType,
+  type RunEvent,
 } from '@relay/db';
 import {
   AUDIT_EXPORT_MAX,
+  DECISION_LOG_EXPORT_MAX,
   AUDIT_VERIFY_MAX,
   flagOn,
   MAX_WAIT_EVENT_DELIVERIES,
@@ -148,6 +153,9 @@ import { slackLinkRoutes } from './routes/slack-link-routes.js';
 import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
 import { createSlackInteractionService } from './services/slack-interaction-service.js';
 import { createTeamsActivityService } from './services/teams-activity-service.js';
+import { createTeamsLinkService } from './services/teams-link-service.js';
+import { createTeamsLinkController } from './controllers/teams-link-controller.js';
+import { teamsLinkRoutes } from './routes/teams-link-routes.js';
 import { createTeamsActivityController } from './controllers/teams-activity-controller.js';
 import { teamsActivityRoutes, type TeamsTokenVerifier } from './routes/teams-activity-routes.js';
 import { createBotFrameworkVerifier } from './lib/bot-framework-token.js';
@@ -185,6 +193,9 @@ import { createApprovalService, type ApprovalService } from './services/approval
 import { createApprovalPolicyService } from './services/approval-policy-service.js';
 import { createApprovalPolicyController } from './controllers/approval-policy-controller.js';
 import { approvalPolicyRoutes } from './routes/approval-policy-routes.js';
+import { createRetryPolicyService } from './services/retry-policy-service.js';
+import { createRetryPolicyController } from './controllers/retry-policy-controller.js';
+import { retryPolicyRoutes } from './routes/retry-policy-routes.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import {
@@ -254,11 +265,18 @@ import { createFailureRouter, type FailureRouteOutcome } from './services/failur
 import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
+import { providerKeyRoutes } from './routes/provider-key-routes.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
+import { decisionLogRoutes } from './routes/decision-log-routes.js';
+import { createDecisionLogController } from './controllers/decision-log-controller.js';
+import { createDecisionLogService } from './services/decision-log-service.js';
+import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
+import { createProviderKeyController } from './controllers/provider-key-controller.js';
 import { createAiRequestController } from './controllers/ai-request-controller.js';
 import { createAiRequestService } from './services/ai-request-service.js';
 import { createAiCaptureService } from './services/ai-capture-service.js';
+import { createProviderKeyService } from './services/provider-key-service.js';
 import type { GatewayAdmin } from './lib/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
@@ -327,6 +345,7 @@ export interface Wiring {
     | 'queueFull'
     | 'bulkItem'
     | 'failureRoute'
+    | 'adapterFallback'
   >;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
@@ -352,6 +371,10 @@ export interface Wiring {
   readonly priorityOffsetMs?: number | null;
   /** Request limits (REQ-260), used only with RELAY_RATE_LIMITS on; the defaults when absent. */
   readonly rateLimits?: RateLimitPolicy | null;
+  /** REQ-587: Redis buckets, with the Postgres ones as their fallback; Postgres only when absent. */
+  readonly redisRateLimitBuckets?: RateLimitBuckets;
+  /** REQ-587a: fans the Postgres run feed out over Redis; the stream reads Postgres when absent. */
+  readonly fanOutEvents?: (postgres: EventBus<RunEvent>) => EventBus<RunEvent>;
   readonly settingsEnv?: SettingsEnv;
   /** argon2id by default; tests may pass a cheaper one. */
   readonly passwords?: PasswordHasher;
@@ -359,6 +382,8 @@ export interface Wiring {
   readonly oidc?: OidcProvider;
   /** False only with RELAY_OIDC_MFA=idp (REQ-276); absent requires the ID token to show MFA. */
   readonly oidcRequireMfa?: boolean;
+  /** The Google Workspace domain and group roles from RELAY_OIDC_* (REQ-472). */
+  readonly oidcPolicy?: { readonly hostedDomain?: string; readonly groupRoles?: GroupRoles };
   /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
   readonly aiGateway?: GatewayAdmin;
   /** Seals secrets; main.ts passes it only when RELAY_SECRETS is on (REQ-223). */
@@ -711,6 +736,7 @@ export function wireApi(w: Wiring): WiredApi {
     priority: priorityOn,
     failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
     aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
+    agentNode: flagOn(flags.flags, 'RELAY_AGENT_NODE'),
   };
   const enforceLimits = flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS');
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
@@ -769,7 +795,7 @@ export function wireApi(w: Wiring): WiredApi {
   // Production only, like the events: graded hooks and keys are unlimited, as in v1 (REQ-260).
   const rateLimiter = flagOn(flags.flags, 'RELAY_RATE_LIMITS')
     ? createRateLimiter({
-        repo: mapDatabaseFailures(createRateLimitRepository(w.db)),
+        repo: rateLimitBucketsFor(w),
         policy: ratePolicy,
         limitFor: async (scope) => (await settings.runtime(scope)).value,
         ...(w.metrics === undefined ? {} : { onLimited: (scope) => w.metrics?.rateLimited(scope) }),
@@ -892,7 +918,22 @@ export function wireApi(w: Wiring): WiredApi {
     flagOn(flags.flags, 'RELAY_AI_GATEWAY') && w.aiGateway !== undefined
       ? [
           ...(flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS')
-            ? [providerConnectionRoutes(w.aiGateway)]
+            ? [
+                providerConnectionRoutes(w.aiGateway),
+                providerKeyRoutes(
+                  createProviderKeyController(
+                    createProviderKeyService({
+                      gateway: w.aiGateway,
+                      uow: createUnitOfWork(
+                        w.db,
+                        (ex) => ({ audit: createAuditRepository(ex, DEFAULT_SCOPE) }),
+                        hooks,
+                      ),
+                      logger: w.logger,
+                    }),
+                  ),
+                ),
+              ]
             : []),
           aiRequestRoutes(
             createAiRequestController(
@@ -1102,6 +1143,12 @@ export function wireApi(w: Wiring): WiredApi {
                       createOidcLoginService({
                         provider: w.oidc,
                         requireMfa: w.oidcRequireMfa ?? true,
+                        ...(w.oidcPolicy?.hostedDomain === undefined
+                          ? {}
+                          : { hostedDomain: w.oidcPolicy.hostedDomain }),
+                        ...(w.oidcPolicy?.groupRoles === undefined
+                          ? {}
+                          : { groupRoles: w.oidcPolicy.groupRoles }),
                         uow: loginUow,
                         lifetimes,
                         ...sessionPolicy,
@@ -1185,6 +1232,8 @@ export function wireApi(w: Wiring): WiredApi {
           hooks,
         )
       : undefined;
+  // Node retry policies (REQ-584): the routes exist only with the flag; workers read the pins.
+  const retryUow = production && flagOn(flags.flags, 'RELAY_RETRY_POLICIES') ? uow : undefined;
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -1237,6 +1286,16 @@ export function wireApi(w: Wiring): WiredApi {
                 pageKey: toAuditPageKey,
                 exportMax: AUDIT_EXPORT_MAX,
                 verifyMax: AUDIT_VERIFY_MAX,
+              }),
+            ),
+          ),
+          decisionLogRoutes(
+            createDecisionLogController(
+              createDecisionLogService({
+                uow,
+                workspaceId: DEFAULT_SCOPE.workspaceId,
+                pageKey: toApprovalPageKey,
+                exportMax: DECISION_LOG_EXPORT_MAX,
               }),
             ),
           ),
@@ -1327,7 +1386,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...loginRoutes,
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
-      ...teams,
+      ...teams.open,
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
@@ -1441,6 +1500,13 @@ export function wireApi(w: Wiring): WiredApi {
               createApprovalPolicyController(createApprovalPolicyService({ uow: approvalUow })),
             ),
           ]),
+      ...(retryUow === undefined
+        ? []
+        : [
+            retryPolicyRoutes(
+              createRetryPolicyController(createRetryPolicyService({ uow: retryUow })),
+            ),
+          ]),
       approvalRoutes(
         createApprovalController(approvalService),
         // Decision comments are v2 (REQ-214); graded keeps the v1 empty body.
@@ -1492,6 +1558,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...secretsRoutes,
       ...connectionsRoutes,
       ...slack.platform,
+      ...teams.platform,
       ...integrationsRoutes,
       ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
@@ -1554,8 +1621,12 @@ export function createBotFrameworkFetch(
  * The Teams bot's messaging endpoint (REQ-462 part one), only with RELAY_TEAMS_APPROVALS on. Its
  * tokens are checked against Microsoft's published Bot Framework keys.
  */
-function teamsRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRegistrar[] {
-  if (!on) return [];
+function teamsRoutesFor(
+  w: Wiring,
+  hooks: UnitOfWorkHooks,
+  on: boolean,
+): { readonly platform: RouteRegistrar[]; readonly open: RouteRegistrar[] } {
+  if (!on) return { platform: [], open: [] };
   if (w.teams === undefined) {
     throw new Error('RELAY_TEAMS_APPROVALS is on but the api was wired without its Teams settings');
   }
@@ -1569,8 +1640,18 @@ function teamsRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRe
       hooks,
     ),
   });
+  const links = createTeamsLinkService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        teamsLinks: createTeamsLinkRepository(ex, DEFAULT_SCOPE),
+        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+  });
   const logger = w.logger;
-  return [
+  const open = [
     teamsActivityRoutes({
       controller: createTeamsActivityController(service, w.teams.tenantId),
       verifier:
@@ -1584,6 +1665,7 @@ function teamsRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRe
         }),
     }),
   ];
+  return { platform: [teamsLinkRoutes(createTeamsLinkController(links))], open };
 }
 
 /**
@@ -1662,11 +1744,13 @@ function webhookEndpointRoutesFor(
         webhooks: createWebhookRepository(ex, DEFAULT_SCOPE),
         secrets: createSecretRepository(ex, DEFAULT_SCOPE),
         audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        teamsConversations: createTeamsConversationRepository(ex, DEFAULT_SCOPE),
       }),
       hooks,
     ),
     cipher: w.secretCipher,
     workspaceId: DEFAULT_SCOPE.workspaceId,
+    teamsBot: w.teams !== undefined,
   });
   return [webhookEndpointRoutes(createWebhookController(service))];
 }
@@ -1675,12 +1759,24 @@ function webhookEndpointRoutesFor(
 function eventRoutesFor(w: Wiring, uow: UnitOfWork<Repositories>, on: boolean): RouteRegistrar[] {
   if (!on) return [];
   const tuning = { ...DEFAULT_EVENT_STREAM, ...w.eventStream };
+  const postgres = createPostgresEventBus(w.db, uow);
   const streams = createEventStreams({
-    ...createPostgresEventBus(w.db, uow),
+    ...(w.fanOutEvents === undefined ? postgres : w.fanOutEvents(postgres)),
     ...tuning,
     log: w.logger,
   });
   return [
     eventRoutes(createEventController(streams), { defaultWorkspaceId: DEFAULT_SCOPE.workspaceId }),
   ];
+}
+
+function rateLimitBucketsFor(w: Wiring): RateLimitBuckets {
+  const postgres = mapDatabaseFailures(createRateLimitRepository(w.db));
+  if (w.redisRateLimitBuckets === undefined) return postgres;
+  return failoverBuckets(w.redisRateLimitBuckets, postgres, {
+    onFallback: (err) => {
+      w.logger.warn({ err }, 'rate limit check fell back to Postgres: Redis did not answer');
+      w.metrics?.adapterFallback('rate_limit');
+    },
+  });
 }

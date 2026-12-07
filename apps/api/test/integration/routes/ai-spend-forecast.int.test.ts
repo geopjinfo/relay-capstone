@@ -152,8 +152,14 @@ describe('AI spend forecast (REQ-429)', () => {
     expect(body.models).toEqual([]);
   });
 
-  it('REQ-429: refuses an as-of after now and a malformed one', async () => {
-    for (const query of ['asOf=2999-01-01T00:00:00Z', 'asOf=yesterday']) {
+  it('REQ-429: refuses an as-of after now, before 1970 and a malformed one', async () => {
+    // Before 1970 the month and lookback dates would leave what Date.UTC maps faithfully.
+    for (const query of [
+      'asOf=2999-01-01T00:00:00Z',
+      'asOf=yesterday',
+      'asOf=1969-12-31T23:59:59Z',
+      'asOf=0050-03-15T00:00:00Z',
+    ]) {
       const res = await get(prod, query);
       expect(res.statusCode, query).toBe(400);
       expect(ErrorBody.parse(res.json()).error.code).toBe('invalid_request');

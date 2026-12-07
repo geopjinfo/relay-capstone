@@ -49,3 +49,23 @@ it('REQ-463: the email kind is accepted after its migration, and other unknown k
     await db.drop();
   }
 });
+
+it('REQ-462: the teams_bot kind is accepted after its migration', async () => {
+  const db = await createTestDatabase({ empty: true });
+  try {
+    await migrate({ databaseUrl: db.url });
+    await db.pool.query(
+      `INSERT INTO workspace_keys (workspace_id, kek_id, wrapped_key)
+       VALUES ('ws_default', '0123456789abcdef', '\\x00');
+       INSERT INTO webhook_endpoints (id, workspace_id, kind, url, event_types, secret_ciphertext)
+       VALUES ('whk_${'c'.repeat(24)}', 'ws_default', 'teams_bot',
+               'https://smba.trafficmanager.net/emea/v3/conversations/19%3Ax/activities',
+               '{run.waiting_approval}', '\\x00')`,
+    );
+    expect((await db.pool.query('SELECT kind FROM webhook_endpoints')).rows).toEqual([
+      { kind: 'teams_bot' },
+    ]);
+  } finally {
+    await db.drop();
+  }
+});

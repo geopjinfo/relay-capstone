@@ -194,6 +194,20 @@ describe('budgetOutlook (REQ-429)', () => {
     expect(budgetOutlook(1n, new Map(), w, full)).toEqual({ status: 'within', hitOn: null });
   });
 
+  it('REQ-429: a budget at exactly the projected total is reached, one micro over is not', () => {
+    // Every weekday averages 1,000.25 (one week at 1,001), so the 11 days left add 11,002.75,
+    // which the projection rounds to 11,003. The outlook must agree with that rounded total.
+    const m = ledger('2026-11-20', 28, (day) => (day < '2026-10-30' ? 1_001n : 1_000n));
+    m.set('2026-11-20', 0n);
+    const projected = forecastSeries(m, w, full).projected;
+    expect(projected).toBe(19_000n + 11_003n);
+    expect(budgetOutlook(30_003n, m, w, full)).toEqual({
+      status: 'will_hit',
+      hitOn: '2026-11-30',
+    });
+    expect(budgetOutlook(30_004n, m, w, full)).toEqual({ status: 'within', hitOn: null });
+  });
+
   it('REQ-429: without enough history only a budget already passed has a date', () => {
     const short = historyDays(w, '2026-11-15');
     expect(budgetOutlook(25_000n, flat(), w, short)).toEqual({

@@ -64,6 +64,9 @@ export function createAiSpendForecastService(deps: {
       // Compared at millisecond precision: a bound a few microseconds ahead of the clock is "now".
       if (at.getTime() > clock.getTime())
         return Promise.resolve(fail('invalid_request', 'asOf must not be after now'));
+      // The ledger is younger than 1970, and Date.UTC reads years 0 to 99 as 1900s.
+      if (at.getUTCFullYear() < 1970)
+        return Promise.resolve(fail('invalid_request', 'asOf must not be before 1970'));
       const w = forecastWindow(at);
       return deps.uow.transaction(async (repos) => {
         const read = await repos.stats.aiSpendDays({ from: w.readFrom, to: w.asOf });

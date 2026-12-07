@@ -3,6 +3,8 @@ import {
   withHttpRequestParams,
 } from '../executors/http-request-params.js';
 import { MAX_DELAY_SECONDS } from '../executors/delay.js';
+import { agentTurnSchema } from '../executors/agent.js';
+import { readAgentParams } from '../executors/agent-params.js';
 import { sendEmailParamProblems } from '../executors/send-email-params.js';
 import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
 import type {
@@ -271,6 +273,45 @@ function checkFailureRouting(
   }
 }
 
+/**
+ * An agent node needs its own flag, and its tools and turn schema must be usable as written
+ * (REQ-286). The input guard doesn't check agent turns yet, so a guarded workflow can't have one.
+ */
+function checkAgent(
+  def: WorkflowDefinition,
+  node: NodeDef,
+  base: string,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  if (options.agentNode !== true) {
+    issues.error('invalid_node_type', `${base}.type`, 'the agent node needs RELAY_AGENT_NODE');
+    return;
+  }
+  if (def.guards !== undefined) {
+    issues.error(
+      'invalid_guards',
+      'guards',
+      'guards do not cover agent steps yet; remove one or the other',
+    );
+  }
+  const params = node.params ?? {};
+  const { problems, agent } = readAgentParams(params);
+  for (const problem of problems)
+    issues.error('invalid_param_type', `${base}.params.${problem.path}`, problem.message);
+  const schema = params['output_schema'];
+  if (agent === null || !isJsonObject(schema)) return;
+  // Every tool's schema and the result's sit in one schema per turn; it must compile as one.
+  const turn = compileOutputSchema(agentTurnSchema(agent.tools, schema, false));
+  if (!turn.ok) {
+    issues.error(
+      'invalid_output_schema',
+      `${base}.params.tools`,
+      `the tools and output_schema don't compile together: ${turn.reason}`,
+    );
+  }
+}
+
 /** The input guard is a v2 field: refused unless its flag is on (REQ-499). */
 function checkGuards(def: WorkflowDefinition, options: ValidateOptions, issues: IssueList): void {
   if (def.guards !== undefined && options.aiInputGuard !== true) {
@@ -432,7 +473,10 @@ function checkParams(
       );
     }
   }
-  if ((spec.type === 'ai' || spec.type === 'code') && isJsonObject(params['output_schema'])) {
+  if (
+    (spec.type === 'ai' || spec.type === 'code' || spec.type === 'agent') &&
+    isJsonObject(params['output_schema'])
+  ) {
     checkOutputSchema(params['output_schema'], `${base}.params.output_schema`, issues);
   }
   if (spec.type === 'code') checkCodeSource(params, `${base}.params.source`, issues, options);
@@ -812,6 +856,8 @@ export interface ValidateOptions {
   readonly failureRouting?: boolean;
   /** RELAY_AI_INPUT_GUARD: a definition may carry a `guards` block (REQ-499). */
   readonly aiInputGuard?: boolean;
+  /** RELAY_AGENT_NODE: the extension's `agent` node may be published (REQ-286). */
+  readonly agentNode?: boolean;
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
   /** The limits RELAY_ENFORCE_LIMITS enforces, which publish no longer warns about (REQ-234). */
@@ -928,6 +974,7 @@ export function validateDefinition(
             : 'credential is a secret reference, which needs RELAY_SECRETS',
         );
       }
+      if (spec.type === 'agent') checkAgent(def, node, base, options, issues);
       if (spec.type === 'send_email')
         for (const problem of sendEmailParamProblems(node.params ?? {}))
           issues.error('invalid_param_type', `${base}.params.${problem.path}`, problem.message);
