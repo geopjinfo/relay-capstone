@@ -1,0 +1,64 @@
+import type {
+  OperationMethod,
+  OperationRef,
+  OperationSource,
+  PinnedOperation,
+} from '@relay/engine';
+import type { Kysely } from 'kysely';
+import type { Database } from '../schema/tables.js';
+
+const METHODS: ReadonlySet<string> = new Set([
+  'GET',
+  'PUT',
+  'POST',
+  'DELETE',
+  'OPTIONS',
+  'HEAD',
+  'PATCH',
+  'TRACE',
+]);
+
+function isMethod(value: string): value is OperationMethod {
+  return METHODS.has(value);
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The worker's read of a pinned operation (REQ-494, D-1514): one statement, no transaction, by
+ * the run's workspace. Migration 0073 grants only the columns read here.
+ */
+export function createOperationReader(db: Kysely<Database>): OperationSource {
+  return {
+    async get(ref: OperationRef): Promise<PinnedOperation | null> {
+      const row = await db
+        .selectFrom('integration_operations as o')
+        .innerJoin('integration_versions as v', (j) =>
+          j
+            .onRef('v.workspace_id', '=', 'o.workspace_id')
+            .onRef('v.name', '=', 'o.name')
+            .onRef('v.version', '=', 'o.version'),
+        )
+        .select(['o.method', 'o.path', 'o.params_check', 'o.output_check', 'v.servers'])
+        .where('o.workspace_id', '=', ref.workspaceId)
+        .where('o.name', '=', ref.integration)
+        .where('o.version', '=', ref.version)
+        .where('o.operation_id', '=', ref.operation)
+        .executeTakeFirst();
+      if (row === undefined) return null;
+      const method = row.method.toUpperCase();
+      if (!isMethod(method)) throw new Error(`stored operation method ${row.method} is not HTTP`);
+      const paramsCheck = row.params_check;
+      if (!isRecord(paramsCheck)) throw new Error('stored params_check is not an object');
+      return {
+        method,
+        path: row.path,
+        servers: row.servers,
+        paramsCheck,
+        outputCheck: row.output_check,
+      };
+    },
+  };
+}

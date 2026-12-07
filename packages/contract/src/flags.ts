@@ -337,10 +337,10 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_OPENAPI_IMPORT',
     description:
-      'Integrations imported from OpenAPI 3.0 or 3.1 specs at /integrations: each operation becomes a typed step with a linear run-time check (REQ-493)',
+      'Integrations imported from OpenAPI 3.0 or 3.1 specs at /integrations: each operation becomes a typed step with a linear run-time check (REQ-493); workers run call_operation steps (REQ-494)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
-    readBy: ['api'],
+    readBy: ['api', 'worker'],
     reportInGraded: false,
   },
   {

@@ -75,6 +75,10 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   email_unavailable: 'permanent',
   // REQ-463: a bad name or URL, or files over the budget, are the same on every try.
   invalid_attachment: 'permanent',
+  // REQ-494: a pinned version never changes, so the same operation and params fail the same way.
+  operation_unavailable: 'permanent',
+  invalid_params: 'permanent',
+  output_mismatch: 'permanent',
   upstream_timeout: 'caller',
   upstream_network: 'caller',
   upstream_http: 'caller',

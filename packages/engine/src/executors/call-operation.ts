@@ -1,0 +1,293 @@
+import type { PlannedStep } from '../planner/plan-next-step.js';
+import type {
+  OperationMethod,
+  OperationSource,
+  PinnedOperation,
+} from '../ports/operation-source.js';
+import type { OutboundRequest, SideEffectClient } from '../ports/side-effect-client.js';
+import { compileInputSchema } from '../schema/json-schema.js';
+import type { StepErrorCode, StepResult } from '../types.js';
+import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
+import { sendFailure, sentRecord } from './http-call.js';
+
+/** Methods that only read: no step key, no dispatching row (D-004). */
+export const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/** The methods a call_operation step names, as it pins them (REQ-494). TRACE is never sent. */
+export const CALL_OPERATION_METHODS = [
+  'GET',
+  'PUT',
+  'POST',
+  'DELETE',
+  'OPTIONS',
+  'HEAD',
+  'PATCH',
+] as const;
+
+// Relay sets these itself; a spec or a step that names one would split or spoof the request.
+const RESERVED_HEADERS = new Set([
+  'host',
+  'connection',
+  'content-length',
+  'content-type',
+  'transfer-encoding',
+  'idempotency-key',
+]);
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9a-z]+$/;
+
+type Validate = Extract<ReturnType<typeof compileInputSchema>, { ok: true }>['validate'];
+type Compiled = { readonly ok: true; readonly validate: Validate } | { readonly ok: false };
+
+/**
+ * Compiled checks by their JSON text. A recursive schema's check takes most of a second to
+ * compile (issue #466), and the same pinned operation runs again and again; keying by content
+ * means a deleted and re-imported integration can never reuse a stale entry.
+ */
+export class CheckCache {
+  private readonly entries = new Map<string, Compiled>();
+
+  constructor(private readonly size = 64) {}
+
+  get(check: unknown): Compiled {
+    const key = JSON.stringify(check);
+    const hit = this.entries.get(key);
+    if (hit !== undefined) {
+      this.entries.delete(key);
+      this.entries.set(key, hit);
+      return hit;
+    }
+    const compiled = compileCheck(check);
+    this.entries.set(key, compiled);
+    if (this.entries.size > this.size) {
+      const oldest = this.entries.keys().next();
+      if (oldest.done !== true) this.entries.delete(oldest.value);
+    }
+    return compiled;
+  }
+}
+
+// The grammar's root must be an object, so any check is wrapped, as the importer's compileCheck does.
+function compileCheck(check: unknown): Compiled {
+  if (typeof check !== 'object' || check === null || Array.isArray(check)) return { ok: false };
+  const compiled = compileInputSchema({
+    type: 'object',
+    properties: { value: check },
+    required: ['value'],
+    additionalProperties: false,
+  });
+  return compiled.ok ? { ok: true, validate: compiled.validate } : { ok: false };
+}
+
+/** The first problem, without the wrapper's `/value` prefix; null when the value passes. */
+function problemOf(validate: Validate, value: unknown): string | null {
+  if (validate({ value })) return null;
+  const first = validate.errors?.[0];
+  if (first === undefined) return 'does not match';
+  const at = first.instancePath.replace(/^\/value/, '');
+  return `${at === '' ? 'the value' : at} ${first.message ?? 'does not match'}`;
+}
+
+const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const isScalar = (v: unknown): v is string | number | boolean =>
+  typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
+
+function fail(code: StepErrorCode, message: string): Extract<StepResult, { kind: 'failed' }> {
+  return { kind: 'failed', class: 'permanent', error: { code, message } };
+}
+
+/** The first server the worker can call: an absolute http(s) URL with no `{variable}` left in it. */
+function serverOf(op: PinnedOperation): URL | null {
+  for (const raw of op.servers) {
+    if (raw.includes('{')) continue;
+    const url = URL.parse(raw);
+    if (url !== null && (url.protocol === 'https:' || url.protocol === 'http:')) return url;
+  }
+  return null;
+}
+
+type Built =
+  { readonly ok: true; readonly url: string } | { readonly ok: false; readonly message: string };
+
+function buildUrl(op: PinnedOperation, server: URL, path: unknown, query: unknown): Built {
+  const values = isObject(path) ? path : {};
+  const missing: string[] = [];
+  const filled = op.path.replace(/\{([^{}]+)\}/g, (_match, name: string) => {
+    const value = Object.hasOwn(values, name) ? values[name] : undefined;
+    // A dot segment, even percent-encoded, is folded away by URL parsing: another resource.
+    if (!isScalar(value) || value === '.' || value === '..') {
+      missing.push(name);
+      return '';
+    }
+    return encodeURIComponent(String(value));
+  });
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      message: `path parameter ${missing[0] ?? ''} needs a string, number or boolean other than . or ..`,
+    };
+  }
+  const base = server.href.replace(/\/+$/, '');
+  const url = URL.parse(`${base}${filled.startsWith('/') ? '' : '/'}${filled}`);
+  if (url === null) return { ok: false, message: 'the operation path does not make a URL' };
+  if (isObject(query)) {
+    for (const [name, value] of Object.entries(query)) {
+      // OpenAPI's default for a list is form style, exploded: one name=value per item.
+      const items: readonly unknown[] = Array.isArray(value) ? value : [value];
+      for (const item of items) {
+        if (!isScalar(item)) {
+          return {
+            ok: false,
+            message: `query parameter ${name} must be a string, number, boolean or a list of them`,
+          };
+        }
+        url.searchParams.append(name, String(item));
+      }
+    }
+  }
+  return { ok: true, url: url.href };
+}
+
+type Headers =
+  | { readonly ok: true; readonly headers: Record<string, string> }
+  | { readonly ok: false; readonly message: string };
+
+/** The spec's header params, then the credentials the worker opened for `auth`, which win. */
+function buildHeaders(header: unknown, auth: unknown): Headers {
+  const headers: Record<string, string> = {};
+  for (const [group, values] of [
+    ['header', header],
+    ['auth', auth],
+  ] as const) {
+    if (values === undefined) continue;
+    if (!isObject(values)) return { ok: false, message: `${group} must be an object` };
+    for (const [raw, value] of Object.entries(values)) {
+      const name = raw.toLowerCase();
+      if (!HEADER_NAME.test(name) || RESERVED_HEADERS.has(name)) {
+        return { ok: false, message: `${group} can't set the ${raw.slice(0, 60)} header` };
+      }
+      // A credential is a string once the worker opened it; anything else never resolved.
+      if (group === 'auth' ? typeof value !== 'string' : !isScalar(value)) {
+        return {
+          ok: false,
+          message:
+            group === 'auth'
+              ? `auth header ${name} has no credential`
+              : `header ${name} must be a string, number or boolean`,
+        };
+      }
+      headers[name] = String(value);
+    }
+  }
+  return { ok: true, headers };
+}
+
+/**
+ * Runs one operation of an imported integration, pinned by version (REQ-494, D-1514). The rendered
+ * `{path, query, header, body}` must pass the operation's params check before anything is sent,
+ * and a 2xx body its output check after; both fail the step for good. The output is {status, body}.
+ */
+export function callOperationExecutor(deps: {
+  readonly client: SideEffectClient;
+  readonly operations: OperationSource;
+  readonly checks?: CheckCache;
+}): NodeExecutor {
+  const checks = deps.checks ?? new CheckCache();
+  return {
+    type: 'call_operation',
+    async execute(step: PlannedStep, ctx: ExecutionContext): Promise<StepResult> {
+      const { integration, version, operation, method } = step.input;
+      if (
+        typeof integration !== 'string' ||
+        typeof operation !== 'string' ||
+        typeof version !== 'number' ||
+        !Number.isSafeInteger(version) ||
+        version < 1
+      ) {
+        return fail('invalid_params', 'integration, version and operation name no operation');
+      }
+      const label = `${integration} v${String(version)} ${operation}`;
+      if (ctx.workspaceId === undefined) {
+        return fail('operation_unavailable', `${label}: the run has no workspace to read it from`);
+      }
+      const op = await deps.operations.get(
+        { workspaceId: ctx.workspaceId, integration, version, operation },
+        ctx.signal,
+      );
+      if (op === null) return fail('operation_unavailable', `${label} is not imported`);
+      if (!isSendable(op.method) || op.method !== method) {
+        return fail(
+          'operation_unavailable',
+          `${label} is ${op.method}, and the step pinned ${String(method)}`,
+        );
+      }
+      const params = checks.get(op.paramsCheck);
+      const output = checks.get(op.outputCheck);
+      if (!params.ok || !output.ok) {
+        return fail('operation_unavailable', `${label}: its stored checks can't be compiled`);
+      }
+      const value: Record<string, unknown> = {};
+      for (const group of ['path', 'query', 'header', 'body'] as const) {
+        if (step.input[group] !== undefined) value[group] = step.input[group];
+      }
+      // Header names are case-insensitive and the importer keeps them lowercased.
+      const header = value['header'];
+      if (isObject(header)) {
+        const lowered = Object.fromEntries(
+          Object.entries(header).map(([name, v]) => [name.toLowerCase(), v]),
+        );
+        if (Object.keys(lowered).length !== Object.keys(header).length) {
+          return fail('invalid_params', `${label}: header names the same header twice`);
+        }
+        value['header'] = lowered;
+      }
+      const problem = problemOf(params.validate, value);
+      if (problem !== null) return fail('invalid_params', `${label}: ${problem}`);
+      const server = serverOf(op);
+      if (server === null) {
+        return fail('invalid_url', `${label}: the spec names no absolute http or https server`);
+      }
+      const built = buildUrl(op, server, value['path'], value['query']);
+      if (!built.ok) return fail('invalid_params', `${label}: ${built.message}`);
+      const headers = buildHeaders(value['header'], step.input['auth']);
+      if (!headers.ok) return fail('invalid_params', `${label}: ${headers.message}`);
+      const body = value['body'];
+      if (body !== undefined && (op.method === 'GET' || op.method === 'HEAD')) {
+        return fail('invalid_params', `${label}: a ${op.method} request sends no body`);
+      }
+      const request: OutboundRequest = {
+        method: op.method,
+        url: built.url,
+        headers: headers.headers,
+        ...(body === undefined ? {} : { body }),
+        ...(step.idempotencyKey !== null ? { idempotencyKey: step.idempotencyKey } : {}),
+      };
+      try {
+        const response = await deps.client.send(request, ctx.signal);
+        // No body (a 204, a HEAD) has nothing to check; the spec's schema is for the JSON one.
+        const mismatch = response.body === null ? null : problemOf(output.validate, response.body);
+        if (mismatch !== null) {
+          return {
+            ...fail('output_mismatch', `${label} answered ${String(response.status)}: ${mismatch}`),
+            attempts: [sentRecord(response, 'output_mismatch')],
+          };
+        }
+        return {
+          kind: 'succeeded',
+          output: { status: response.status, body: response.body },
+          next: nextOf(step),
+          attempts: [sentRecord(response)],
+        };
+      } catch (err) {
+        return sendFailure(err);
+      }
+    },
+  };
+}
+
+const SENDABLE: ReadonlySet<string> = new Set(CALL_OPERATION_METHODS);
+
+function isSendable(method: OperationMethod): method is OutboundRequest['method'] {
+  return SENDABLE.has(method);
+}

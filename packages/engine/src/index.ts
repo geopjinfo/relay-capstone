@@ -199,6 +199,18 @@ export {
   type RequestSigning,
 } from './executors/executor.js';
 export { httpRequestExecutor } from './executors/http-request.js';
+export {
+  CALL_OPERATION_METHODS,
+  callOperationExecutor,
+  CheckCache,
+  READ_METHODS,
+} from './executors/call-operation.js';
+export type {
+  OperationMethod,
+  OperationRef,
+  OperationSource,
+  PinnedOperation,
+} from './ports/operation-source.js';
 export { notifyExecutor } from './executors/notify.js';
 export {
   plainEmailAddress,

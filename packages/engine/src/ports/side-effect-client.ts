@@ -1,10 +1,11 @@
 import type { ErrorClass } from '../types.js';
 
 export interface OutboundRequest {
-  readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  /** http_request sends the first four; an imported operation can use any of them (REQ-494). */
+  readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'HEAD' | 'OPTIONS';
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
-  /** Sent as JSON; omitted on GET. */
+  /** Sent as JSON; never sent on GET or HEAD. */
   readonly body?: unknown;
   /**
    * The JSON body exactly as signed (REQ-465): sent byte for byte in place of `body`, so the

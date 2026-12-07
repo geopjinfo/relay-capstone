@@ -1,3 +1,4 @@
+import { READ_METHODS } from '../executors/call-operation.js';
 import { withHttpRequestParams } from '../executors/http-request-params.js';
 import type { Catalog, ExtensionCatalog, NodeSpec, StepType } from '../catalog/catalog.js';
 import { stepSpec } from '../catalog/step-spec.js';
@@ -90,6 +91,8 @@ function snapshotNode(definition: WorkflowDefinition, nodeId: string): NodeDef |
 function isSideEffect(spec: NodeSpec<StepType>, input: Readonly<Record<string, unknown>>): boolean {
   // A GET is a read; the catalog marks http_request as a side effect only for mutating methods.
   if (spec.type === 'http_request') return input['method'] !== 'GET';
+  // The step pins its operation's method, and the executor refuses a pin that doesn't match.
+  if (spec.type === 'call_operation') return !READ_METHODS.has(String(input['method']));
   return spec.sideEffect;
 }
 
@@ -125,8 +128,14 @@ function buildStep(
     };
   }
   const params = node.params ?? {};
-  // A code step's input keeps its values' types (D-955); every pack node renders text as in v1.
-  const typed = nodeType === 'code' ? ['input'] : [];
+  // A code step's input keeps its values' types (D-955), and so do an operation call's values,
+  // which its typed params check reads (D-1514); every pack node renders text as in v1.
+  const typed =
+    nodeType === 'code'
+      ? ['input']
+      : nodeType === 'call_operation'
+        ? ['path', 'query', 'header', 'body']
+        : [];
   // Only an ai step's prompt leaves Relay for a model, so only it is masked (REQ-571).
   const rules = input.definition.redaction;
   const redactors = nodeType === 'ai' && rules !== undefined ? { prompt: redactorFor(rules) } : {};

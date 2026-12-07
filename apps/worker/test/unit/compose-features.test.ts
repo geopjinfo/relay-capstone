@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { declaredFeatures } from '../../src/compose.js';
+import { declaredFeatures, runnableExtensionTypes } from '../../src/compose.js';
 
 describe('declared engine features', () => {
+  it('REQ-494: call_operation_step is declared only by a worker that can read imported operations', () => {
+    const listed = ['code', 'send_email', 'call_operation'];
+    const features = (operations: boolean) =>
+      declaredFeatures({
+        secrets: false,
+        enforceLimits: false,
+        extensionNodeTypes: runnableExtensionTypes(listed, { operations }),
+      });
+    expect(features(true)).toContain('call_operation_step');
+    expect(features(false)).not.toContain('call_operation_step');
+    expect(features(false)).toContain('send_email_step');
+  });
+
   it('REQ-581: production workers declare recovery independently of API admission', () => {
     expect(
       declaredFeatures({ secrets: false, enforceLimits: false, recoveryStepCeiling: 1_000 }),

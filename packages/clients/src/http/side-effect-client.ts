@@ -33,7 +33,7 @@ export class HttpSideEffectClient implements SideEffectClient {
         url: req.url,
         headers,
         ...(req.binary === true ? { binary: true } : {}),
-        ...(req.method === 'GET'
+        ...(req.method === 'GET' || req.method === 'HEAD'
           ? {}
           : req.rawBody !== undefined
             ? { rawJson: req.rawBody }
