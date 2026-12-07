@@ -43,6 +43,20 @@ function variablesFor(env: Record<string, string>): readonly string[] {
 }
 
 describe('recorded answers on the worker (REQ-551)', () => {
+  it('REQ-551: the graded profile refuses recording too, and a replay is never booked as spend', () => {
+    const recordTo = {
+      AI_PROVIDER: 'direct',
+      AI_BASE_URL: 'https://api.openai.com/v1',
+      AI_MODEL: 'gpt-6-luna',
+      AI_RECORD_TO: '/tmp/a.jsonl',
+    };
+    expect(variablesFor({ ...BASE, ...recordTo })).toEqual(['AI_RECORD_TO']);
+    const recorded = { AI_PROVIDER: 'recorded', AI_RECORDINGS_FILE: '/data/answers.jsonl' };
+    expect(variablesFor({ ...PROD, ...recorded, RELAY_COST_LEDGER: 'true' })).toEqual([
+      'RELAY_COST_LEDGER',
+    ]);
+  });
+
   it('REQ-551: the graded profile refuses AI_PROVIDER=recorded', () => {
     const recorded = { AI_PROVIDER: 'recorded', AI_RECORDINGS_FILE: '/data/answers.jsonl' };
     expect(variablesFor({ ...BASE, ...recorded })).toEqual(['AI_PROVIDER']);
@@ -57,11 +71,11 @@ describe('recorded answers on the worker (REQ-551)', () => {
     expect(variablesFor({ ...PROD, AI_RECORDINGS_FILE: '/data/answers.jsonl' })).toEqual([
       'AI_RECORDINGS_FILE',
     ]);
-    expect(variablesFor({ ...BASE, AI_PROVIDER: 'prism', AI_RECORD_TO: '/tmp/a.jsonl' })).toEqual([
+    expect(variablesFor({ ...PROD, AI_PROVIDER: 'prism', AI_RECORD_TO: '/tmp/a.jsonl' })).toContain(
       'AI_RECORD_TO',
-    ]);
+    );
     const direct = loadWorkerConfig({
-      ...BASE,
+      ...PROD,
       AI_PROVIDER: 'direct',
       AI_BASE_URL: 'https://api.openai.com/v1',
       AI_MODEL: 'gpt-6-luna',
@@ -93,14 +107,24 @@ describe('recorded answers on the worker (REQ-551)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'recorded-'));
     const file = join(dir, 'answers.jsonl');
     writeFileSync(file, 'not json\n');
+    writeFileSync(file, 'not json\n{}\n');
     const config = loadWorkerConfig({ ...PROD, AI_PROVIDER: 'recorded', AI_RECORDINGS_FILE: file });
-    expect(() => aiProviderFor(config)).toThrow('line 1 is not JSON');
+    expect(() => aiProviderFor(config)).toThrow(ConfigError);
+    expect(() => aiProviderFor(config)).toThrow('AI_RECORDINGS_FILE: line 1 is not JSON');
     const missing = loadWorkerConfig({
       ...PROD,
       AI_PROVIDER: 'recorded',
       AI_RECORDINGS_FILE: join(dir, 'none.jsonl'),
     });
-    expect(() => aiProviderFor(missing)).toThrow('ENOENT');
+    expect(() => aiProviderFor(missing)).toThrow('AI_RECORDINGS_FILE: cannot be read');
+    const unwritable = loadWorkerConfig({
+      ...PROD,
+      AI_PROVIDER: 'direct',
+      AI_BASE_URL: 'https://api.openai.com/v1',
+      AI_MODEL: 'gpt-6-luna',
+      AI_RECORD_TO: join(dir, 'no-such-dir', 'a.jsonl'),
+    });
+    expect(() => aiProviderFor(unwritable)).toThrow('AI_RECORD_TO: cannot be written');
   });
 
   it('REQ-551: a direct worker with AI_RECORD_TO appends each answer, and replays it after', async () => {
@@ -122,9 +146,11 @@ describe('recorded answers on the worker (REQ-551)', () => {
     try {
       const dir = mkdtempSync(join(tmpdir(), 'recorded-'));
       const file = join(dir, 'answers.jsonl');
+      // A file made earlier with looser rights is tightened at start.
+      writeFileSync(file, '', { mode: 0o644 });
       const live = aiProviderFor(
         loadWorkerConfig({
-          ...BASE,
+          ...PROD,
           AI_PROVIDER: 'direct',
           AI_BASE_URL: `http://127.0.0.1:${String(port)}/v1`,
           AI_MODEL: 'gpt-6-luna',

@@ -36,22 +36,27 @@ export function recordingKey(messages: readonly ChatMessage[]): string {
 
 export class RecordingsError extends Error {}
 
-/** Parses a recordings file (one JSON answer per line); a bad line or a repeated key is refused. */
+/**
+ * Parses a recordings file (one JSON answer per line). A prompt recorded more than once keeps its
+ * last answer, as a re-run while recording means. A cut-off last line (no newline after it, as a
+ * crash mid-append leaves) is dropped; any other bad line is refused.
+ */
 export function parseRecordings(text: string): ReadonlyMap<string, Recording> {
   const out = new Map<string, Recording>();
-  text.split('\n').forEach((line, i) => {
+  const lines = text.split('\n');
+  lines.forEach((line, i) => {
     if (line.trim() === '') return;
+    const last = i === lines.length - 1;
     let raw: unknown;
     try {
       raw = JSON.parse(line);
     } catch {
+      if (last) return;
       throw new RecordingsError(`line ${String(i + 1)} is not JSON`);
     }
     const parsed = Recording.safeParse(raw);
     if (!parsed.success)
       throw new RecordingsError(`line ${String(i + 1)} is not a recorded answer`);
-    if (out.has(parsed.data.key))
-      throw new RecordingsError(`line ${String(i + 1)} repeats key ${parsed.data.key}`);
     out.set(parsed.data.key, parsed.data);
   });
   return out;
@@ -95,18 +100,20 @@ export class RecordedAiProvider implements AiProvider {
 }
 
 /**
- * Wraps a live provider and hands each answered call to `append` as a recordings line. A failed
- * append fails the call, so a recording session never silently skips an answer.
+ * Wraps a live provider and hands each answered call to `append` as a recordings line. The model
+ * has already answered and been paid for, so a failed append goes to `onAppendError` and the
+ * answer is still used; a prompt missing from the file then fails at replay, not here.
  */
 export function recordingAiProvider(
   inner: AiProvider,
   append: (line: string) => Promise<void>,
+  onAppendError: (err: unknown) => void,
   now: () => Date = () => new Date(),
 ): AiProvider {
   return {
     async complete(request, signal) {
       const response = await inner.complete(request, signal);
-      await append(recordingLine(request, response, now()));
+      await append(recordingLine(request, response, now())).catch(onAppendError);
       return response;
     },
   };

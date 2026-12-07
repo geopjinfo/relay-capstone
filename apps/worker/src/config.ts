@@ -437,8 +437,9 @@ export class ConfigError extends Error {
   constructor(
     readonly variables: readonly string[],
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
   }
 }
 
@@ -517,6 +518,19 @@ export function loadWorkerConfig(
     profile.profile === 'graded' &&
     parsed.data.AI_PROVIDER === 'recorded'
       ? [{ path: 'AI_PROVIDER', message: 'recorded is refused under the graded profile' }]
+      : []),
+    ...(parsed.success &&
+    profile.ok &&
+    profile.profile === 'graded' &&
+    parsed.data.AI_RECORD_TO !== undefined
+      ? [{ path: 'AI_RECORD_TO', message: 'is refused under the graded profile' }]
+      : []),
+    // A replay costs nothing, so booking its recorded usage would show spend that never happened.
+    ...(parsed.success &&
+    profile.ok &&
+    parsed.data.AI_PROVIDER === 'recorded' &&
+    flagOn(profile.flags, 'RELAY_COST_LEDGER')
+      ? [{ path: 'RELAY_COST_LEDGER', message: 'is refused with AI_PROVIDER=recorded' }]
       : []),
     ...(parsed.success &&
     profile.ok &&

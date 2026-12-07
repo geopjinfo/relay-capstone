@@ -64,33 +64,54 @@ describe('recorded AI answers (REQ-551)', () => {
 
   it('REQ-551: a recording session appends one line per answered call and nothing on a failure', async () => {
     const lines: string[] = [];
+    const errors: unknown[] = [];
+    const push = (l: string) => {
+      lines.push(l);
+      return Promise.resolve();
+    };
     const recorder = recordingAiProvider(
       live,
-      (l) => {
-        lines.push(l);
-        return Promise.resolve();
-      },
+      push,
+      (e) => errors.push(e),
       () => on,
     );
     expect(await recorder.complete(request, signal)).toEqual(answer);
     const failing = recordingAiProvider(
       { complete: () => Promise.reject(new Error('down')) },
-      (l) => {
-        lines.push(l);
-        return Promise.resolve();
-      },
+      push,
+      (e) => errors.push(e),
     );
     await expect(failing.complete(request, signal)).rejects.toThrow('down');
     expect(lines).toEqual([recordingLine(request, answer, on)]);
-    const stuck = recordingAiProvider(live, () => Promise.reject(new Error('disk full')));
-    await expect(stuck.complete(request, signal)).rejects.toThrow('disk full');
+    expect(errors).toEqual([]);
   });
 
-  it('REQ-551: a recordings file with a bad line or a repeated key is refused', () => {
+  it('REQ-551: a failed append keeps the paid answer and reports the failure', async () => {
+    const errors: unknown[] = [];
+    const full = new Error('disk full');
+    const stuck = recordingAiProvider(
+      live,
+      () => Promise.reject(full),
+      (e) => errors.push(e),
+    );
+    expect(await stuck.complete(request, signal)).toEqual(answer);
+    expect(errors).toEqual([full]);
+  });
+
+  it('REQ-551: a prompt recorded twice keeps its last answer, and a cut-off last line is dropped', () => {
     const line = recordingLine(request, answer, on);
-    expect(() => parseRecordings(`${line}not json\n`)).toThrow('line 2 is not JSON');
-    expect(() => parseRecordings(line.replace('"stop"', '""'))).toThrow(RecordingsError);
-    expect(() => parseRecordings(`${line}${line}`)).toThrow('line 2 repeats key');
+    const again = recordingLine(request, { ...answer, text: '{"category":"refund"}' }, on);
+    expect(parseRecordings(`${line}${again}`).get(recordingKey(request.messages))?.text).toBe(
+      '{"category":"refund"}',
+    );
+    // A crash mid-append leaves a last line with no newline after it.
+    expect(parseRecordings(`${line}${again.slice(0, 30)}`).size).toBe(1);
     expect(parseRecordings(`\n${line}\n`).size).toBe(1);
+  });
+
+  it('REQ-551: a recordings file with a bad line before its end is refused', () => {
+    const line = recordingLine(request, answer, on);
+    expect(() => parseRecordings(`not json\n${line}`)).toThrow('line 1 is not JSON');
+    expect(() => parseRecordings(line.replace('"stop"', '""'))).toThrow(RecordingsError);
   });
 });

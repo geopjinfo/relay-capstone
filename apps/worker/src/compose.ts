@@ -1,6 +1,6 @@
 // The worker's object graph (CODING_STANDARDS 1.3), shared by main.ts and the test-only drill
 // entrypoints, so a drill runs the product worker and differs only in what it wraps.
-import { readFileSync } from 'node:fs';
+import { chmodSync, closeSync, openSync, readFileSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import {
   createLocalSecretCipher,
@@ -14,6 +14,7 @@ import {
   parseRecordings,
   RecordedAiProvider,
   recordingAiProvider,
+  RecordingsError,
   signedHeaders,
   signingKey,
   ResendTransport,
@@ -68,7 +69,7 @@ import {
   type EmailTransport,
   type SideEffectClient,
 } from '@relay/engine';
-import type { WorkerConfig } from './config.js';
+import { ConfigError, type WorkerConfig } from './config.js';
 import { createLogger, type Logger } from './observability/logger.js';
 import { createWorkerMetrics, type WorkerMetrics } from './observability/metrics.js';
 import { traceDbQuery, tracedAiProvider } from './observability/tracing.js';
@@ -96,12 +97,22 @@ const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.
 /**
  * mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
  * `recorded` replays a recordings file read once at start, and a direct worker with
- * AI_RECORD_TO appends each answer to that file (REQ-551).
+ * AI_RECORD_TO appends each answer to that file (REQ-551). A file that can't be read or written
+ * stops the worker here, naming its variable.
  */
-export function aiProviderFor(config: WorkerConfig): AiProvider {
+export function aiProviderFor(config: WorkerConfig, logger?: Logger): AiProvider {
   const ai = config.ai;
-  if (ai.provider === 'recorded' && ai.recordingsFile !== null)
-    return new RecordedAiProvider(parseRecordings(readFileSync(ai.recordingsFile, 'utf8')));
+  if (ai.provider === 'recorded') {
+    const file = ai.recordingsFile;
+    if (file === null)
+      throw new ConfigError(['AI_RECORDINGS_FILE'], 'AI_RECORDINGS_FILE: is required');
+    try {
+      return new RecordedAiProvider(parseRecordings(readFileSync(file, 'utf8')));
+    } catch (err) {
+      const why = err instanceof RecordingsError ? err.message : 'cannot be read';
+      throw new ConfigError(['AI_RECORDINGS_FILE'], `AI_RECORDINGS_FILE: ${why}`, { cause: err });
+    }
+  }
   const live = new OpenAiCompatibleProvider({
     baseUrl: ai.baseUrl,
     apiKey: ai.apiKey,
@@ -113,9 +124,19 @@ export function aiProviderFor(config: WorkerConfig): AiProvider {
     ...(ai.seed === null ? {} : { seed: ai.seed }),
   });
   const recordTo = ai.recordTo;
-  return recordTo === null
-    ? live
-    : recordingAiProvider(live, (line) => appendFile(recordTo, line, { mode: 0o600 }));
+  if (recordTo === null) return live;
+  try {
+    // Model output lands here, so only the worker's user may read it, also in a file made earlier.
+    closeSync(openSync(recordTo, 'a', 0o600));
+    chmodSync(recordTo, 0o600);
+  } catch (err) {
+    throw new ConfigError(['AI_RECORD_TO'], 'AI_RECORD_TO: cannot be written', { cause: err });
+  }
+  return recordingAiProvider(
+    live,
+    (line) => appendFile(recordTo, line),
+    (err) => logger?.error({ err }, 'recording an AI answer failed; the answer was still used'),
+  );
 }
 
 export interface ComposeOptions {
@@ -369,7 +390,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const attachmentHttp = attachmentHttpClient(config, guard);
   const attachmentClient = opts.wrapClient ? opts.wrapClient(attachmentHttp) : attachmentHttp;
   // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
-  const provider = tracedAiProvider(aiProviderFor(config));
+  const provider = tracedAiProvider(aiProviderFor(config, logger));
   const executors = workerExecutors(config, {
     client,
     attachmentClient,
