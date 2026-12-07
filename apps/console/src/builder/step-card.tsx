@@ -3,6 +3,7 @@ import { Handle, Position, useReactFlow, useStoreApi, type NodeProps } from '@xy
 import { Button } from '../components/button.js';
 import { StatusChip } from '../components/status-chip.js';
 import { plainText } from '../narrator/narrate.js';
+import { TestCardLine, TestRunContext } from './test-run-overlay.js';
 import { CategoryContext, CategoryMark } from './categories.js';
 import { branchKey, type Branch } from './collapse.js';
 import { BACK_IN, BACK_OUT, countLabel, type StepNode } from './graph-model.js';
@@ -63,6 +64,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   const fold = useContext(FoldContext);
   const categoryOf = useContext(CategoryContext);
   const badges = useContext(IdempotencyContext);
+  const testRun = useContext(TestRunContext);
   const visit = data.visit;
   const flow = useReactFlow();
   // Read on focus only, so panning and zooming don't re-render every card.
@@ -158,6 +160,9 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       ? categoryOf(data.type)
       : null;
   const badge = data.kind === 'step' ? badges?.get(props.id) : undefined;
+  // A builder test run says what each step would do in its own words (REQ-517).
+  const test =
+    data.kind === 'step' && data.duplicate !== true ? testRun?.steps.get(props.id) : undefined;
   const foldable =
     fold === null
       ? []
@@ -224,13 +229,16 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
           {badge !== undefined && <IdempotencyBadge badge={badge} />}
         </span>
       )}
-      {visit === null && <span className="text-xs text-fg-subtle">Not reached</span>}
+      {test !== undefined && <TestCardLine visit={test} />}
+      {test === undefined && visit === null && (
+        <span className="text-xs text-fg-subtle">Not reached</span>
+      )}
       {foldable.length > 0 && fold !== null && (
         <span className="flex gap-1">
           {foldable.map(({ branch, steps }) => branchControl(props.id, branch, data.label, steps))}
         </span>
       )}
-      {visit != null && (
+      {test === undefined && visit != null && (
         <span className="flex flex-wrap items-center gap-2 text-xs">
           <StatusChip status={visit.status} />
           {stepHref === null ? (

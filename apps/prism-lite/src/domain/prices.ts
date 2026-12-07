@@ -21,8 +21,9 @@ export function costMicros(
   promptTokens: number,
   completionTokens: number,
   prices: Readonly<Record<string, Price>> = PRICES,
+  price?: Price,
 ): bigint {
-  const p = Object.hasOwn(prices, model) ? prices[model] : undefined;
+  const p = price ?? (Object.hasOwn(prices, model) ? prices[model] : undefined);
   if (p === undefined) throw new Error(`no price for ${model}`);
   const total =
     BigInt(promptTokens) * p.inputPerMillion + BigInt(completionTokens) * p.outputPerMillion;
@@ -37,7 +38,7 @@ export function holdMicros(
   prices: Readonly<Record<string, Price>> = PRICES,
 ): bigint {
   return chain.reduce((max, t) => {
-    const c = costMicros(t.model, promptTokens, maxTokens, prices);
+    const c = costMicros(t.model, promptTokens, maxTokens, prices, t.price);
     return c > max ? c : max;
   }, 0n);
 }
@@ -53,4 +54,11 @@ export function formatUsd(micros: bigint): string {
 export function estimatePromptTokens(messages: readonly { readonly content: string }[]): number {
   const chars = messages.reduce((n, m) => n + m.content.length, 0);
   return Math.max(1, Math.ceil(chars / 3));
+}
+
+/** Allow one token per UTF-8 byte plus room for each role, message framing and reply priming. */
+export function reserveProviderPromptTokens(
+  messages: readonly { readonly content: string }[],
+): number {
+  return messages.reduce((tokens, { content }) => tokens + Buffer.byteLength(content) + 16, 16);
 }

@@ -3,9 +3,16 @@ import { z } from 'zod';
 
 // The same limit is set on the login in migration 0004, across all gateway instances.
 export const PRISM_POOL_MAX = 10;
-const roleCheck = z.object({ ready: z.boolean() });
+const roleCheck = z.object({
+  ready: z.boolean(),
+  migrations_ready: z.boolean(),
+  provider_grants_ready: z.boolean(),
+});
 
-export async function createPrismPool(connectionString: string): Promise<pg.Pool> {
+export async function createPrismPool(
+  connectionString: string,
+  providerConnections = false,
+): Promise<pg.Pool> {
   const pool = new pg.Pool({
     connectionString,
     max: PRISM_POOL_MAX,
@@ -60,13 +67,42 @@ export async function createPrismPool(connectionString: string): Promise<pg.Pool
                 r.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'
               )
           )
-      ) AS ready
+      ) AS ready,
+      (
+        pg_catalog.to_regclass('prism.provider_connections') IS NOT NULL
+        AND pg_catalog.to_regclass('prism.provider_credentials') IS NOT NULL
+        AND (
+          SELECT count(*) = 2 FROM pg_catalog.pg_attribute
+          WHERE attrelid IN (pg_catalog.to_regclass('prism.keys'), pg_catalog.to_regclass('prism.requests'))
+            AND attname = 'workspace_id' AND atttypid = 'text'::pg_catalog.regtype
+            AND attnum > 0 AND NOT attisdropped
+        )
+      ) AS migrations_ready,
+      CASE WHEN $2 THEN coalesce(
+        pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_connections'), 'SELECT')
+        AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_connections'), 'INSERT')
+        AND pg_catalog.has_column_privilege(pg_catalog.to_regclass('prism.provider_connections'), 'enabled', 'UPDATE')
+        AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'SELECT')
+        AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'INSERT'),
+        false
+      ) ELSE true END AS provider_grants_ready
     `,
-      [PRISM_POOL_MAX],
+      [PRISM_POOL_MAX, providerConnections],
     );
-    if (!roleCheck.parse(result.rows[0]).ready) {
+    const check = roleCheck.parse(result.rows[0]);
+    if (!check.ready) {
       throw new Error(
         'PRISM_DATABASE_URL must use the provisioned prism_gateway login with its required grants (RUNBOOK)',
+      );
+    }
+    if (!check.migrations_ready) {
+      throw new Error(
+        'Prism database needs migrations 0013_provider_connections and 0014_request_workspaces (RUNBOOK)',
+      );
+    }
+    if (!check.provider_grants_ready) {
+      throw new Error(
+        'prism_gateway needs the provider connection and credential table grants (RUNBOOK)',
       );
     }
     return pool;

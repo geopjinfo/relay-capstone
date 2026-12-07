@@ -235,6 +235,7 @@ describe('AI request log API (production, RELAY_AI_GATEWAY on)', () => {
     const sent = new URL(call?.url ?? '', 'http://x');
     expect(sent.pathname).toBe('/admin/requests');
     expect(Object.fromEntries(sent.searchParams)).toEqual({
+      workspace_id: 'ws_default',
       from: '2026-12-01T00:00:00Z',
       to: '2026-12-05T00:00:00Z',
       route: 'triage',
@@ -250,7 +251,9 @@ describe('AI request log API (production, RELAY_AI_GATEWAY on)', () => {
     });
     // Without a limit the api sends its default, so both sides agree on the page size.
     await get('/ai/requests');
-    expect(new URL(gw.calls[1]?.url ?? '', 'http://x').search).toBe('?limit=50');
+    expect(new URL(gw.calls[1]?.url ?? '', 'http://x').search).toBe(
+      '?limit=50&workspace_id=ws_default',
+    );
   });
 
   it('REQ-530: a gateway row from before the reconciliation columns is served with them as null', async () => {

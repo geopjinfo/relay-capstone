@@ -13,7 +13,10 @@ import type { AiRequestService } from '../services/ai-request-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 export interface AiRequestController {
-  list(query: AiRequestListQuery): Promise<HttpResult<AiRequestList | ErrorBody>>;
+  list(
+    workspaceId: string,
+    query: AiRequestListQuery,
+  ): Promise<HttpResult<AiRequestList | ErrorBody>>;
   capture(): Promise<HttpResult<AiCapture | ErrorBody>>;
   setCapture(
     body: AiCaptureUpdate,
@@ -58,8 +61,8 @@ export function createAiRequestController(
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.getAiRequestContent, body: res.value, headers: NO_STORE };
     },
-    async list(query) {
-      const res = await service.list(paramsOf(query));
+    async list(workspaceId, query) {
+      const res = await service.list({ ...paramsOf(query), workspace_id: workspaceId });
       if (!res.ok) return toErrorResult(res.error);
       return {
         status: SUCCESS_STATUS.listAiRequests,
