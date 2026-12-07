@@ -52,7 +52,17 @@ function configOrExit(): ApiConfig {
 const config = configOrExit();
 const logger = createLogger(config.log);
 
-// A recordings file that can't be read or written is a config error, reported like one (REQ-551).
+const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
+// The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
+const packCatalog: unknown = JSON.parse(readFileSync(CATALOG_URL, 'utf8'));
+const catalogs = loadCatalogs(packCatalog, {
+  extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+});
+const catalog = catalogs.pack;
+logger.info({ extension_catalog: catalogs.extension?.nodeTypes ?? null }, 'node catalogs loaded');
+// Built before the pool, so a recordings file that can't be read or written is reported as the
+// config error it is, even with no database (REQ-551).
+const compiler = compilerOrExit();
 function compilerOrExit(): ReturnType<typeof bindCompiler> {
   try {
     return bindCompiler(
@@ -67,14 +77,6 @@ function compilerOrExit(): ReturnType<typeof bindCompiler> {
     process.exit(1);
   }
 }
-const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
-// The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
-const packCatalog: unknown = JSON.parse(readFileSync(CATALOG_URL, 'utf8'));
-const catalogs = loadCatalogs(packCatalog, {
-  extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
-});
-const catalog = catalogs.pack;
-logger.info({ extension_catalog: catalogs.extension?.nodeTypes ?? null }, 'node catalogs loaded');
 // A default database login on a real deploy is one guess away (REQ-276); warn, don't refuse.
 const weakLogin =
   config.profile === 'production' ? weakDatabaseCredential(config.database.connectionString) : null;
@@ -190,7 +192,7 @@ const wired = wireApi({
       }),
   catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
   eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
-  ...compilerOrExit(),
+  ...compiler,
 });
 const app = buildApi(config, {
   ...wired,

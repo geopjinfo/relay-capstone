@@ -11,7 +11,7 @@ export function Tokens(props: { tokens: TokenUsage }): JSX.Element {
   );
 }
 
-// Set by the worker's recorded mode (REQ-551); the api writes it, the console only reads it.
+// The trace meta the worker's recorded provider sets (REQ-551); the api only serves it.
 const RECORDED_META = 'x-relay-recorded';
 
 function AiCall(props: { attempt: AiCallAttempt; stepSeq: number }): JSX.Element {

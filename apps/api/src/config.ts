@@ -43,6 +43,10 @@ export const MIN_TOKEN_LENGTH = 43;
 const PLACEHOLDER_TOKEN = 'change-me';
 
 // The api's rows of the SAD section 13 env schema. Nothing else reads process.env.
+// An uncommented `NAME=` in .env means unset, as on the worker.
+const blankIsUnset = (v: unknown): unknown =>
+  typeof v === 'string' && v.trim() === '' ? undefined : v;
+
 export const API_ENV_SCHEMA = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -78,8 +82,9 @@ export const API_ENV_SCHEMA = z
     AI_MAX_TOKENS: int().default(4_096),
     // The public demo replays the compiler's recorded answers with no model key (REQ-551).
     NL_COMPILER_AI: z.enum(['direct', 'recorded']).default('direct'),
-    AI_RECORDINGS_FILE: z.string().min(1).optional(),
-    AI_RECORD_TO: z.string().min(1).optional(),
+    // The api's own names, so a worker in .env replaying or recording doesn't drag the api along.
+    NL_COMPILER_RECORDINGS_FILE: z.preprocess(blankIsUnset, z.string().min(1).optional()),
+    NL_COMPILER_RECORD_TO: z.preprocess(blankIsUnset, z.string().min(1).optional()),
     // Session lifetimes for local login (REQ-211); ASVS L2's ceilings by default.
     [RUNTIME_SETTINGS.session_idle_minutes.env]: z.coerce
       .number()
@@ -211,7 +216,7 @@ export const API_ENV_SCHEMA = z
     if (env.NL_COMPILER_ENABLED) {
       const needed =
         env.NL_COMPILER_AI === 'recorded'
-          ? (['AI_MODEL', 'AI_RECORDINGS_FILE'] as const)
+          ? (['AI_MODEL', 'NL_COMPILER_RECORDINGS_FILE'] as const)
           : (['AI_MODEL', 'AI_API_KEY'] as const);
       for (const name of needed) {
         if (env[name] === undefined) {
@@ -219,24 +224,24 @@ export const API_ENV_SCHEMA = z
             code: 'custom',
             path: [name],
             message:
-              name === 'AI_RECORDINGS_FILE'
+              name === 'NL_COMPILER_RECORDINGS_FILE'
                 ? 'is required when NL_COMPILER_AI=recorded'
                 : 'is required when NL_COMPILER_ENABLED=true',
           });
         }
       }
     }
-    if (env.AI_RECORDINGS_FILE !== undefined && env.NL_COMPILER_AI !== 'recorded') {
+    if (env.NL_COMPILER_RECORDINGS_FILE !== undefined && env.NL_COMPILER_AI !== 'recorded') {
       ctx.addIssue({
         code: 'custom',
-        path: ['AI_RECORDINGS_FILE'],
+        path: ['NL_COMPILER_RECORDINGS_FILE'],
         message: 'is read only with NL_COMPILER_AI=recorded',
       });
     }
-    if (env.AI_RECORD_TO !== undefined && env.NL_COMPILER_AI !== 'direct') {
+    if (env.NL_COMPILER_RECORD_TO !== undefined && env.NL_COMPILER_AI !== 'direct') {
       ctx.addIssue({
         code: 'custom',
-        path: ['AI_RECORD_TO'],
+        path: ['NL_COMPILER_RECORD_TO'],
         message: 'records live answers, so it needs NL_COMPILER_AI=direct',
       });
     }
@@ -324,7 +329,7 @@ export interface ApiConfig {
         readonly apiKey: string;
         readonly timeoutMs: number;
         readonly maxTokens: number;
-        /** AI_RECORD_TO: each answered call is appended here as a recordings line. */
+        /** NL_COMPILER_RECORD_TO: each answered call is appended here as a recordings line. */
         readonly recordTo: string | null;
       }
     | {
@@ -465,13 +470,18 @@ export function loadApiConfig(
             ? [
                 {
                   path: 'NL_COMPILER_AI',
-                  message: 'can not be recorded under RELAY_PROFILE=graded',
+                  message: 'recorded is refused under RELAY_PROFILE=graded',
                 },
               ]
             : []),
-          ...(parsed.data.AI_RECORD_TO === undefined
+          ...(parsed.data.NL_COMPILER_RECORD_TO === undefined
             ? []
-            : [{ path: 'AI_RECORD_TO', message: 'can not be set under RELAY_PROFILE=graded' }]),
+            : [
+                {
+                  path: 'NL_COMPILER_RECORD_TO',
+                  message: 'can not be set under RELAY_PROFILE=graded',
+                },
+              ]),
         ]
       : []),
     // While the demo token is accepted it must be set (graded always accepts it).
@@ -685,11 +695,11 @@ type ApiEnv = z.infer<typeof API_ENV_SCHEMA>;
 function compilerAiOf(e: ApiEnv): ApiConfig['compilerAi'] {
   if (!e.NL_COMPILER_ENABLED || e.AI_MODEL === undefined) return null;
   if (e.NL_COMPILER_AI === 'recorded') {
-    if (e.AI_RECORDINGS_FILE === undefined) return null;
+    if (e.NL_COMPILER_RECORDINGS_FILE === undefined) return null;
     return {
       mode: 'recorded',
       model: e.AI_MODEL,
-      recordingsFile: e.AI_RECORDINGS_FILE,
+      recordingsFile: e.NL_COMPILER_RECORDINGS_FILE,
       timeoutMs: e.AI_TIMEOUT_MS,
       maxTokens: e.AI_MAX_TOKENS,
     };
@@ -702,7 +712,7 @@ function compilerAiOf(e: ApiEnv): ApiConfig['compilerAi'] {
     apiKey: e.AI_API_KEY,
     timeoutMs: e.AI_TIMEOUT_MS,
     maxTokens: e.AI_MAX_TOKENS,
-    recordTo: e.AI_RECORD_TO ?? null,
+    recordTo: e.NL_COMPILER_RECORD_TO ?? null,
   };
 }
 const OIDC_VARIABLES = [

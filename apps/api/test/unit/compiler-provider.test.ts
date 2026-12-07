@@ -69,17 +69,17 @@ describe('api compiler with recorded answers (REQ-551)', () => {
     writeFileSync(bad, 'not json\n{}\n');
     expect(() => compilerProviderFor(recorded(bad), LOG)).toThrow(ConfigError);
     expect(() => compilerProviderFor(recorded(bad), LOG)).toThrow(
-      'AI_RECORDINGS_FILE: line 1 is not JSON',
+      'NL_COMPILER_RECORDINGS_FILE: line 1 is not JSON',
     );
     expect(() => compilerProviderFor(recorded(join(dir, 'none.jsonl')), LOG)).toThrow(
-      'AI_RECORDINGS_FILE: cannot be read',
+      'NL_COMPILER_RECORDINGS_FILE: cannot be read',
     );
     expect(() =>
       compilerProviderFor(direct('https://api.openai.com/v1', join(dir, 'no', 'a.jsonl')), LOG),
-    ).toThrow('AI_RECORD_TO: cannot be written');
+    ).toThrow('NL_COMPILER_RECORD_TO: cannot be written');
   });
 
-  it('REQ-551: a live compiler with AI_RECORD_TO appends each answer, owner-only, and a live answer has no label', async () => {
+  it('REQ-551: a live compiler with NL_COMPILER_RECORD_TO appends each answer, owner-only, and a live answer has no label', async () => {
     const server = createServer((_req, res) => {
       res.setHeader('content-type', 'application/json');
       res.end(

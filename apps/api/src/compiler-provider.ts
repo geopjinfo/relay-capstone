@@ -14,8 +14,8 @@ import type { Logger } from './observability/logger.js';
 const COMPILER_MAX_RESPONSE_BYTES = 1_048_576;
 
 /**
- * The compiler's model: the live OpenAI-compatible one, recording to AI_RECORD_TO when set, or
- * recorded answers replayed from AI_RECORDINGS_FILE (REQ-551). A file that can't be read or
+ * The compiler's model: the live OpenAI-compatible one, recording to NL_COMPILER_RECORD_TO when set,
+ * or recorded answers replayed from NL_COMPILER_RECORDINGS_FILE (REQ-551). A file that can't be read or
  * written stops the api at start, naming its variable.
  */
 export function compilerProviderFor(
@@ -27,7 +27,13 @@ export function compilerProviderFor(
       return loadRecordedProvider(ai.recordingsFile);
     } catch (err) {
       const why = err instanceof RecordingsError ? err.message : 'cannot be read';
-      throw new ConfigError(['AI_RECORDINGS_FILE'], `AI_RECORDINGS_FILE: ${why}`, { cause: err });
+      throw new ConfigError(
+        ['NL_COMPILER_RECORDINGS_FILE'],
+        `NL_COMPILER_RECORDINGS_FILE: ${why}`,
+        {
+          cause: err,
+        },
+      );
     }
   }
   const live = new OpenAiCompatibleProvider({
@@ -40,7 +46,9 @@ export function compilerProviderFor(
   try {
     append = openRecordingFile(ai.recordTo);
   } catch (err) {
-    throw new ConfigError(['AI_RECORD_TO'], 'AI_RECORD_TO: cannot be written', { cause: err });
+    throw new ConfigError(['NL_COMPILER_RECORD_TO'], 'NL_COMPILER_RECORD_TO: cannot be written', {
+      cause: err,
+    });
   }
   return recordingAiProvider(live, append, (err, key) => {
     logger.error(
