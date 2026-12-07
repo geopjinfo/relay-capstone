@@ -60,8 +60,9 @@ export function WebhookForm({
   const [chosenKind, setChosenKind] = useState<WebhookKind>(webhook?.kind ?? 'standard');
   const email = chosenKind === 'email';
   // Only a create picks a conversation; the bot kind is offered once the api lists where it is.
-  const conversations = useTeamsConversations();
-  const botOffered = webhook === undefined && conversations.isSuccess;
+  const conversations = useTeamsConversations(webhook === undefined);
+  // Kept once loaded, so a failed refetch can't swap the picker back to a free URL mid-form.
+  const botOffered = webhook === undefined && conversations.data !== undefined;
   const picking = botOffered && chosenKind === 'teams_bot';
   const hintId = useId();
   function submit(event: SubmitEvent<HTMLFormElement>): void {
@@ -139,10 +140,13 @@ export function WebhookForm({
         <>
           <label className={SETTINGS_LABEL}>
             Teams conversation
-            <select className={SETTINGS_INPUT} name="url" defaultValue="">
-              <option value="" disabled>
-                Choose a conversation
-              </option>
+            <select
+              className={SETTINGS_INPUT}
+              name="url"
+              defaultValue=""
+              aria-describedby={conversations.data.length === 0 ? hintId : undefined}
+            >
+              <option value="">Choose a conversation</option>
               {conversations.data.map((c) => (
                 <option key={c.conversation_id} value={c.bot_url}>
                   {c.name} ({CONVERSATION_TYPES[c.conversation_type]})
@@ -151,7 +155,7 @@ export function WebhookForm({
             </select>
           </label>
           {conversations.data.length === 0 && (
-            <p className="m-0 text-sm">
+            <p id={hintId} className="m-0 text-sm">
               The Relay bot isn’t in any Teams conversation yet. Add its app to a team or chat in
               Teams, then come back.
             </p>
@@ -176,8 +180,9 @@ export function WebhookForm({
       )}
       {webhook !== undefined && isChat(webhook.kind) && (
         <p id={hintId} className="m-0 text-sm">
-          The saved URL stays hidden because it works as a password for the channel. Leave it as
-          shown to keep it, or paste a new one.
+          {webhook.kind === 'teams_bot'
+            ? 'The saved conversation address stays hidden. Leave it as shown to keep it; to post to another conversation, create a new endpoint.'
+            : 'The saved URL stays hidden because it works as a password for the channel. Leave it as shown to keep it, or paste a new one.'}
         </p>
       )}
       <label className={SETTINGS_LABEL}>

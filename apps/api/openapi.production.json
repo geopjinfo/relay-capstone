@@ -124577,7 +124577,7 @@
       "get": {
         "tags": ["teams"],
         "description": "The Teams conversations the bot is installed in, by name, each with the URL a `teams_bot` endpoint for it uses.",
-        "security": [{ "session": [] }],
+        "security": [{ "bearer": [] }],
         "responses": {
           "200": {
             "description": "Default Response",

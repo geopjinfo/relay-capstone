@@ -724,6 +724,26 @@ it('REQ-440: editing a chat channel leaves its masked URL out of the PATCH', asy
   });
 });
 
+it('REQ-462: editing a Teams bot endpoint keeps its kind and hidden address, with its own hint', async () => {
+  const user = userEvent.setup();
+  const bot = {
+    ...WEBHOOK,
+    kind: 'teams_bot',
+    url: 'https://smba.trafficmanager.net/…',
+  } satisfies Webhook;
+  renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: { 'GET /webhooks': () => json(200, { webhooks: [bot] }) },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Edit webhook' }));
+  const edit = within(screen.getByRole('form', { name: 'Edit webhook' }));
+  expect(edit.queryByLabelText('Send as')).toBeNull();
+  expect(edit.queryByLabelText('Teams conversation')).toBeNull();
+  expect(edit.getByLabelText('Endpoint URL')).toHaveAccessibleDescription(
+    /to post to another conversation, create a new endpoint/,
+  );
+});
+
 it('REQ-467: selects lifecycle events on create and preserves the subscription on edit', async () => {
   const user = userEvent.setup();
   const url = 'http://example.test/events';
