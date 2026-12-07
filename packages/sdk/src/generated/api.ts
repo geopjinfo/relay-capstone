@@ -35367,6 +35367,53 @@ export interface paths {
           content: {
             'application/json': {
               api_version: string;
+              auth_schemes:
+                | {
+                    name: string;
+                    scheme:
+                      | {
+                          connection_types: ['bearer'];
+                          /** @enum {string} */
+                          kind: 'bearer';
+                        }
+                      | {
+                          connection_types: ['basic'];
+                          /** @enum {string} */
+                          kind: 'basic';
+                        }
+                      | {
+                          connection_types: ['api_key'];
+                          header: string;
+                          /** @enum {string} */
+                          kind: 'api_key';
+                        }
+                      | {
+                          authorization_code?: {
+                            authorization_url?: string;
+                            token_url?: string;
+                          };
+                          client_credentials?: {
+                            token_url?: string;
+                          };
+                          connection_types: (
+                            | 'bearer'
+                            | 'basic'
+                            | 'api_key'
+                            | 'oauth2_client_credentials'
+                            | 'oauth2_authorization_code'
+                          )[];
+                          /** @enum {string} */
+                          kind: 'oauth2';
+                          scopes: string[];
+                        }
+                      | {
+                          connection_types: [];
+                          /** @enum {string} */
+                          kind: 'unsupported';
+                          reason: string;
+                        };
+                  }[]
+                | null;
               current_version: number;
               name: string;
               openapi: string;
@@ -35378,6 +35425,7 @@ export interface paths {
                 method: 'get' | 'put' | 'post' | 'delete' | 'options' | 'head' | 'patch' | 'trace';
                 name: string;
                 path: string;
+                tags: string[];
               }[];
               servers: string[];
               skipped: {
@@ -35987,6 +36035,53 @@ export interface paths {
           content: {
             'application/json': {
               api_version: string;
+              auth_schemes:
+                | {
+                    name: string;
+                    scheme:
+                      | {
+                          connection_types: ['bearer'];
+                          /** @enum {string} */
+                          kind: 'bearer';
+                        }
+                      | {
+                          connection_types: ['basic'];
+                          /** @enum {string} */
+                          kind: 'basic';
+                        }
+                      | {
+                          connection_types: ['api_key'];
+                          header: string;
+                          /** @enum {string} */
+                          kind: 'api_key';
+                        }
+                      | {
+                          authorization_code?: {
+                            authorization_url?: string;
+                            token_url?: string;
+                          };
+                          client_credentials?: {
+                            token_url?: string;
+                          };
+                          connection_types: (
+                            | 'bearer'
+                            | 'basic'
+                            | 'api_key'
+                            | 'oauth2_client_credentials'
+                            | 'oauth2_authorization_code'
+                          )[];
+                          /** @enum {string} */
+                          kind: 'oauth2';
+                          scopes: string[];
+                        }
+                      | {
+                          connection_types: [];
+                          /** @enum {string} */
+                          kind: 'unsupported';
+                          reason: string;
+                        };
+                  }[]
+                | null;
               current_version: number;
               name: string;
               openapi: string;
@@ -35998,6 +36093,7 @@ export interface paths {
                 method: 'get' | 'put' | 'post' | 'delete' | 'options' | 'head' | 'patch' | 'trace';
                 name: string;
                 path: string;
+                tags: string[];
               }[];
               servers: string[];
               skipped: {
@@ -36029,6 +36125,53 @@ export interface paths {
           content: {
             'application/json': {
               api_version: string;
+              auth_schemes:
+                | {
+                    name: string;
+                    scheme:
+                      | {
+                          connection_types: ['bearer'];
+                          /** @enum {string} */
+                          kind: 'bearer';
+                        }
+                      | {
+                          connection_types: ['basic'];
+                          /** @enum {string} */
+                          kind: 'basic';
+                        }
+                      | {
+                          connection_types: ['api_key'];
+                          header: string;
+                          /** @enum {string} */
+                          kind: 'api_key';
+                        }
+                      | {
+                          authorization_code?: {
+                            authorization_url?: string;
+                            token_url?: string;
+                          };
+                          client_credentials?: {
+                            token_url?: string;
+                          };
+                          connection_types: (
+                            | 'bearer'
+                            | 'basic'
+                            | 'api_key'
+                            | 'oauth2_client_credentials'
+                            | 'oauth2_authorization_code'
+                          )[];
+                          /** @enum {string} */
+                          kind: 'oauth2';
+                          scopes: string[];
+                        }
+                      | {
+                          connection_types: [];
+                          /** @enum {string} */
+                          kind: 'unsupported';
+                          reason: string;
+                        };
+                  }[]
+                | null;
               current_version: number;
               name: string;
               openapi: string;
@@ -36040,6 +36183,7 @@ export interface paths {
                 method: 'get' | 'put' | 'post' | 'delete' | 'options' | 'head' | 'patch' | 'trace';
                 name: string;
                 path: string;
+                tags: string[];
               }[];
               servers: string[];
               skipped: {
@@ -36999,10 +37143,12 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description One operation of the integration's current version. A step checks values only with params_check and output_check, in the input_schema grammar; the full schemas and defs are for the builder and docs. */
+    /** @description One operation of the integration's current version, or of `version` when given (a step pins one). A step checks values only with params_check and output_check, in the input_schema grammar; the full schemas and defs are for the builder and docs. */
     get: {
       parameters: {
-        query?: never;
+        query?: {
+          version?: string;
+        };
         header?: never;
         path: {
           name: string;
@@ -37019,6 +37165,53 @@ export interface paths {
           };
           content: {
             'application/json': {
+              auth_schemes:
+                | {
+                    name: string;
+                    scheme:
+                      | {
+                          connection_types: ['bearer'];
+                          /** @enum {string} */
+                          kind: 'bearer';
+                        }
+                      | {
+                          connection_types: ['basic'];
+                          /** @enum {string} */
+                          kind: 'basic';
+                        }
+                      | {
+                          connection_types: ['api_key'];
+                          header: string;
+                          /** @enum {string} */
+                          kind: 'api_key';
+                        }
+                      | {
+                          authorization_code?: {
+                            authorization_url?: string;
+                            token_url?: string;
+                          };
+                          client_credentials?: {
+                            token_url?: string;
+                          };
+                          connection_types: (
+                            | 'bearer'
+                            | 'basic'
+                            | 'api_key'
+                            | 'oauth2_client_credentials'
+                            | 'oauth2_authorization_code'
+                          )[];
+                          /** @enum {string} */
+                          kind: 'oauth2';
+                          scopes: string[];
+                        }
+                      | {
+                          connection_types: [];
+                          /** @enum {string} */
+                          kind: 'unsupported';
+                          reason: string;
+                        };
+                  }[]
+                | null;
               defs: {
                 [key: string]:
                   | {
@@ -37047,6 +37240,9 @@ export interface paths {
                 [key: string]: unknown;
               };
               path: string;
+              security?: string[][] | null;
+              servers: string[];
+              tags: string[];
               version: number;
             };
           };

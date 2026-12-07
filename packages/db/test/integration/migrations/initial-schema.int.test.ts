@@ -113,6 +113,7 @@ describe('initial migration', () => {
       '0072_teams_conversations',
       '0073_webhook_teams_bot_kind',
       '0074_approval_decisions_index',
+      '0075_integration_auth',
     ]);
   });
 

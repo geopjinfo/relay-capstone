@@ -795,6 +795,8 @@ export interface IntegrationVersionsTable {
   warnings: ColumnType<unknown, string, never>;
   /** Where the spec was fetched from, without query or fragment; null when sent inline. */
   source_url: ColumnType<string | null, string | null | undefined, never>;
+  /** Security schemes mapped to connection types; null for a version imported before 0072. */
+  auth_schemes: ColumnType<unknown, string | undefined, never>;
   created_at: CreatedAt;
 }
 
@@ -823,6 +825,9 @@ export interface IntegrationOperationsTable {
   params_check: ColumnType<unknown, string, never>;
   output_check: ColumnType<unknown, string, never>;
   def_names: ColumnType<string[], string[], never>;
+  tags: ColumnType<string[], string[] | undefined, never>;
+  /** Alternatives by scheme name, or JSON null when no kept scheme can carry the auth. */
+  security: ColumnType<unknown, string | undefined, never>;
 }
 
 export interface Database {
