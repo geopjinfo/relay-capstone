@@ -101,7 +101,12 @@ export function createConnectionClient(options: {
         };
       }
       const escapedKey = JSON.stringify(apiKey).slice(1, -1);
-      if (JSON.stringify(response.body).includes(escapedKey)) {
+      const completion = fromMessagesResponse(response.body);
+      // Checked on the joined answer too: a key split across two text blocks only shows there.
+      if (
+        JSON.stringify(response.body).includes(escapedKey) ||
+        (completion !== undefined && JSON.stringify(completion).includes(escapedKey))
+      ) {
         return {
           kind: 'failed',
           failure: 'unavailable',
@@ -109,7 +114,6 @@ export function createConnectionClient(options: {
           message: 'unsafe upstream response',
         };
       }
-      const completion = fromMessagesResponse(response.body);
       if (completion === undefined) {
         return {
           kind: 'failed',

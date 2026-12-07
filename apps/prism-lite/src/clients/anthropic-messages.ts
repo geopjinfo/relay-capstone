@@ -59,6 +59,8 @@ export function toMessagesRequest(body: ChatBody, model: string): MappedRequest 
     }
   }
   if (messages[0]?.role !== 'user') return { ok: false, reason: 'first turn must be the user' };
+  // The Messages API refuses an empty text turn; say so here rather than spend a call on it.
+  if (messages.some((m) => m.content === '')) return { ok: false, reason: 'empty message' };
   if (body.tools !== undefined || body.tool_choice !== undefined) {
     return { ok: false, reason: 'tool calls are not supported' };
   }
@@ -110,7 +112,8 @@ export function fromMessagesResponse(body: unknown): Json | undefined {
   const usage = isRecord(body.usage) ? body.usage : {};
   const input = count(usage.input_tokens);
   const output = count(usage.output_tokens);
-  // Cached prompt tokens are still prompt tokens for the ledger's count.
+  // Cached prompt tokens count as full-price prompt tokens: conservative, and Prism sends no cache
+  // markers today, so both counts are zero (D-1522).
   const cached =
     (count(usage.cache_read_input_tokens) ?? 0) + (count(usage.cache_creation_input_tokens) ?? 0);
   return {

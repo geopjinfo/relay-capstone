@@ -111,6 +111,7 @@ describe('provider adapters (REQ-413)', () => {
       { messages: [user], stream: true },
       { messages: [user], response_format: { type: 'json_schema', json_schema: { name: 'x' } } },
       { messages: 'hi' },
+      { messages: [{ role: 'user', content: '' }] },
     ];
     try {
       for (const body of cases) {
@@ -192,14 +193,24 @@ describe('provider adapters (REQ-413)', () => {
       [302, {}, { failure: 'unavailable', status: 302 }],
       [200, { ...MESSAGE, content: [{ type: 'text', text: apiKey }] }, { failure: 'unavailable' }],
       [200, { nope: true }, { failure: 'unavailable' }],
+      [
+        200,
+        {
+          ...MESSAGE,
+          content: [
+            { type: 'text', text: apiKey.slice(0, 10) },
+            { type: 'text', text: apiKey.slice(10) },
+          ],
+        },
+        { failure: 'unavailable', message: 'unsafe upstream response' },
+      ],
     ];
     try {
       for (const api of ['openai', 'anthropic'] as const satisfies readonly ProviderApi[]) {
         for (const [status, body, expected] of table) {
+          const echoes = status === 200 && JSON.stringify(body).includes(apiKey.slice(10));
           const okBody =
-            api === 'openai' && status === 200 && JSON.stringify(body).includes(apiKey)
-              ? { choices: [{ message: { content: apiKey } }] }
-              : body;
+            api === 'openai' && echoes ? { choices: [{ message: { content: apiKey } }] } : body;
           answer(status, okBody);
           const result = await client.complete(
             'https://api.example.com/v1',
@@ -266,7 +277,19 @@ describe('provider adapters through connections (REQ-413)', () => {
         Object.assign(row, { enabled });
         return Promise.resolve(row);
       },
-      rotate: () => Promise.resolve('ok' as const),
+      rotate: (_scope, id, key) => {
+        const row = rows.find((r) => r.id === id);
+        if (row === undefined) return Promise.resolve('not_found' as const);
+        const { secretRef, kekId, wrappedKey, ciphertext } = row;
+        Object.assign(row, {
+          previous: { secretRef, kekId, wrappedKey, ciphertext },
+          secretRef: key.secretRef,
+          kekId: key.kekId,
+          wrappedKey: key.wrappedKey,
+          ciphertext: key.ciphertext,
+        });
+        return Promise.resolve('ok' as const);
+      },
       revoke: () => Promise.resolve('ok' as const),
       keys: () => Promise.resolve([]),
       recordKeyError: () => Promise.resolve(),
@@ -302,6 +325,29 @@ describe('provider adapters through connections (REQ-413)', () => {
     const resolved = await service.resolve(workspace, `${id}/messages-model`);
     await resolved?.call(call(CHAT));
     expect(complete).toHaveBeenCalledWith(base, apiKey, expect.anything(), 'anthropic');
+  });
+
+  it('REQ-413: a key the Messages provider refuses falls back once to the previous key', async () => {
+    const { service, complete } = connections();
+    const created = await service.register(workspace, {
+      provider: 'anthropic',
+      baseUrl: base,
+      models: ['messages-model'],
+      apiKey,
+    });
+    const id = created?.id ?? '';
+    await service.setEnabled(workspace, id, true);
+    const newKey = `sk-${randomUUID()}`;
+    expect(await service.rotate(workspace, id, { apiKey: newKey })).toMatchObject({
+      connectionId: id,
+    });
+    complete
+      .mockResolvedValueOnce({ kind: 'failed', failure: 'rejected', status: 401, message: 'no' })
+      .mockResolvedValueOnce({ kind: 'ok', body: {}, usage: undefined });
+    const resolved = await service.resolve(workspace, `${id}/messages-model`);
+    expect(await resolved?.call(call(CHAT, 5_000))).toMatchObject({ kind: 'ok' });
+    expect(complete).toHaveBeenNthCalledWith(1, base, newKey, expect.anything(), 'anthropic');
+    expect(complete).toHaveBeenNthCalledWith(2, base, apiKey, expect.anything(), 'anthropic');
   });
 
   it('REQ-413: the allowlist accepts only the two adapter families', () => {
