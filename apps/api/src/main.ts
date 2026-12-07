@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { OpenAiCompatibleProvider } from '@relay/clients';
 import {
   createDb,
   createPool,
@@ -17,6 +16,7 @@ import { bindCompiler } from './services/compile-binding.js';
 import { apiKeyEnvFor } from './lib/api-key.js';
 import { catalogFilesFor } from './lib/catalog-files.js';
 import { CONSOLE_DIST } from './console.js';
+import { compilerProviderFor, recordedLabelOf } from './compiler-provider.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
 import { createGatewayAdmin } from './lib/gateway-admin-client.js';
 import { createOidcProvider } from './lib/oidc-client.js';
@@ -37,9 +37,6 @@ import { changeFeedRepositories, wireApi, wireLimitsSweeper, wireRetentionJob } 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
 
-// A model reply holds one workflow; 1 MiB is far above any real one and bounds a runaway.
-const COMPILER_MAX_RESPONSE_BYTES = 1_048_576;
-
 // Composition root (CODING_STANDARDS §10): config -> data sources -> services -> routes.
 function configOrExit(): ApiConfig {
   try {
@@ -54,6 +51,22 @@ function configOrExit(): ApiConfig {
 
 const config = configOrExit();
 const logger = createLogger(config.log);
+
+// A recordings file that can't be read or written is a config error, reported like one (REQ-551).
+function compilerOrExit(): ReturnType<typeof bindCompiler> {
+  try {
+    return bindCompiler(
+      config.compilerAi,
+      catalogs,
+      (ai) => compilerProviderFor(ai, logger),
+      recordedLabelOf,
+    );
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    process.stderr.write(`${err.message}\n`);
+    process.exit(1);
+  }
+}
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
 // The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
 const packCatalog: unknown = JSON.parse(readFileSync(CATALOG_URL, 'utf8'));
@@ -177,16 +190,7 @@ const wired = wireApi({
       }),
   catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
   eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
-  ...bindCompiler(
-    config.compilerAi,
-    catalogs,
-    (ai) =>
-      new OpenAiCompatibleProvider({
-        baseUrl: ai.baseUrl,
-        apiKey: ai.apiKey,
-        maxResponseBytes: COMPILER_MAX_RESPONSE_BYTES,
-      }),
-  ),
+  ...compilerOrExit(),
 });
 const app = buildApi(config, {
   ...wired,

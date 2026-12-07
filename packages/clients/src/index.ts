@@ -14,6 +14,7 @@ export {
   RecordingsError,
   type Recording,
 } from './ai/recorded-provider.js';
+export { loadRecordedProvider, openRecordingFile } from './ai/recordings-file.js';
 export { ResendTransport, type ResendTransportConfig } from './email/resend-transport.js';
 export {
   exchangeAuthorizationCode,

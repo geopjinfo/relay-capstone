@@ -1222,7 +1222,8 @@
                       },
                       "required": ["reason", "missing_capabilities"],
                       "additionalProperties": false
-                    }
+                    },
+                    "recorded": { "type": "string" }
                   },
                   "required": ["refusal"],
                   "additionalProperties": false
@@ -1413,7 +1414,8 @@
                       "additionalProperties": false
                     },
                     "explanation": { "type": "string" },
-                    "warnings": { "type": "array", "items": { "type": "string" } }
+                    "warnings": { "type": "array", "items": { "type": "string" } },
+                    "recorded": { "type": "string" }
                   },
                   "required": ["draft", "explanation", "warnings"],
                   "additionalProperties": false

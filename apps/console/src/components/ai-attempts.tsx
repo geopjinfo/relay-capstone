@@ -11,8 +11,12 @@ export function Tokens(props: { tokens: TokenUsage }): JSX.Element {
   );
 }
 
+// Set by the worker's recorded mode (REQ-551); the api writes it, the console only reads it.
+const RECORDED_META = 'x-relay-recorded';
+
 function AiCall(props: { attempt: AiCallAttempt; stepSeq: number }): JSX.Element {
   const { attempt } = props;
+  const recorded = attempt.meta?.[RECORDED_META];
   const title = attempt.call === 1 ? 'Call 1' : 'Call 2 (repair)';
   const id = `ai-call-${String(props.stepSeq)}-${String(attempt.call)}`;
   return (
@@ -26,6 +30,12 @@ function AiCall(props: { attempt: AiCallAttempt; stepSeq: number }): JSX.Element
             <> (answered by {attempt.model_returned})</>
           )}
         </dd>
+        {recorded !== undefined && (
+          <>
+            <dt>Answer</dt>
+            <dd>{recorded} (a replay, no model was called)</dd>
+          </>
+        )}
         <dt>Prompt version</dt>
         <dd>{attempt.prompt_version}</dd>
         <dt>Finish reason</dt>
