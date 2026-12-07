@@ -744,6 +744,84 @@ describe('slack approvals config (REQ-461)', () => {
   });
 });
 
+describe('teams approvals config (REQ-462)', () => {
+  const kek = Buffer.alloc(32, 8).toString('base64');
+  const APP = '0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0';
+  const TENANT = '11111111-2222-3333-4444-555555555555';
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_LOCAL_LOGIN: 'true',
+    RELAY_SECRETS: 'true',
+    RELAY_SECRETS_KEK: kek,
+    RELAY_WEBHOOKS: 'true',
+    RELAY_TEAMS_APPROVALS: 'true',
+    RELAY_TEAMS_APP_ID: APP,
+    RELAY_TEAMS_APP_PASSWORD: 'a-teams-app-client-secret',
+    RELAY_TEAMS_TENANT_ID: TENANT,
+    RELAY_PUBLIC_URL: 'https://relay.example.com/',
+  };
+
+  it('REQ-462: with every setting present the flag is on and the settings are read, ids lower-cased', () => {
+    const c = loadApiConfig(READY);
+    expect(c.flags.find((f) => f.name === 'RELAY_TEAMS_APPROVALS')).toMatchObject({ value: true });
+    expect(c.teams).toEqual({
+      appId: APP.toLowerCase(),
+      appPassword: 'a-teams-app-client-secret',
+      tenantId: TENANT,
+      publicUrl: 'https://relay.example.com',
+    });
+    expect(loadApiConfig({ ...READY, RELAY_TEAMS_APPROVALS: 'false' }).teams).toBeNull();
+    // The password can come from a file, like the api's other secrets.
+    const rest = Object.fromEntries(
+      Object.entries(READY).filter(([k]) => k !== 'RELAY_TEAMS_APP_PASSWORD'),
+    );
+    expect(
+      loadApiConfig(
+        { ...rest, RELAY_TEAMS_APP_PASSWORD_FILE: '/run/secrets/teams' },
+        () => 'from-a-file-secret-value\n',
+      ).teams?.appPassword,
+    ).toBe('from-a-file-secret-value');
+  });
+
+  it('REQ-462: the flag needs the app id, password, tenant, a public https URL, sign-in and outbound webhooks', () => {
+    const without = (name: keyof typeof READY) =>
+      errorFor(Object.fromEntries(Object.entries(READY).filter(([k]) => k !== name))).variables;
+    expect(without('RELAY_TEAMS_APP_ID')).toEqual(['RELAY_TEAMS_APP_ID']);
+    expect(without('RELAY_TEAMS_APP_PASSWORD')).toEqual(['RELAY_TEAMS_APP_PASSWORD']);
+    expect(without('RELAY_TEAMS_TENANT_ID')).toEqual(['RELAY_TEAMS_TENANT_ID']);
+    expect(without('RELAY_PUBLIC_URL')).toEqual(['RELAY_PUBLIC_URL']);
+    expect(without('RELAY_LOCAL_LOGIN')).toEqual(['RELAY_TEAMS_APPROVALS']);
+    expect(without('RELAY_WEBHOOKS')).toEqual(['RELAY_TEAMS_APPROVALS']);
+    expect(errorFor({ ...READY, RELAY_PUBLIC_URL: 'http://relay.example.com' }).variables).toEqual([
+      'RELAY_PUBLIC_URL',
+    ]);
+    expect(errorFor({ ...READY, RELAY_TEAMS_TENANT_ID: 'common' }).variables).toEqual([
+      'RELAY_TEAMS_TENANT_ID',
+    ]);
+    expect(errorFor({ ...READY, RELAY_TEAMS_APP_PASSWORD: 'short' }).variables).toEqual([
+      'RELAY_TEAMS_APP_PASSWORD',
+    ]);
+  });
+
+  it('REQ-462: with Slack approvals on too, a bad public URL is named once', () => {
+    const both = {
+      ...READY,
+      RELAY_SLACK_APPROVALS: 'true',
+      RELAY_SLACK_SIGNING_SECRET: 'a-slack-signing-secret',
+      RELAY_PUBLIC_URL: 'http://relay.example.com',
+    };
+    expect(errorFor(both).variables).toEqual(['RELAY_PUBLIC_URL']);
+  });
+
+  it('REQ-462: the flag is refused under graded', () => {
+    expect(
+      errorFor({ ...READY, RELAY_PROFILE: 'graded', RELAY_LOCAL_LOGIN: 'false' }).variables,
+    ).toContain('RELAY_TEAMS_APPROVALS');
+  });
+});
+
 describe('OAuth2 consent public URL (REQ-466 part two)', () => {
   const READY = {
     ...BASE,

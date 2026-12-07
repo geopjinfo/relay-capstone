@@ -335,6 +335,13 @@ export {
   type SlackRedeemed,
 } from './repositories/slack-link-repository.js';
 export {
+  createTeamsConversationRepository,
+  type TeamsConversation,
+  type TeamsConversationRepository,
+  type TeamsConversationType,
+  type TeamsInstall,
+} from './repositories/teams-conversation-repository.js';
+export {
   TOKEN_LEASE_SECONDS,
   TOKEN_MIN_REMAINING_SECONDS,
   refreshMarginSeconds,
@@ -415,6 +422,7 @@ export {
   MAX_SPEND_ROWS,
   RUN_STATUS_COLUMNS,
   type AiSpend,
+  type AiSpendBreakdown,
   type AiSpendQuery,
   type FailureGroup,
   type SpendTotals,

@@ -80,6 +80,8 @@ const TENANT_TABLES = [
   'ai_budgets',
   // AI budget holds (REQ-417 part two): only workers hold and drop them.
   'ai_budget_holds',
+  // Where the Teams bot is installed (REQ-462).
+  'teams_conversations',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -371,6 +373,15 @@ beforeAll(async () => {
      VALUES ($1, 'ws_default', 'T1', 'U2', 'u', 't', now() + interval '10 minutes'),
             ($2, 'ws_other', 'T1', 'U2', 'u', 't', now() + interval '10 minutes')`,
     [Buffer.alloc(32, 7), Buffer.alloc(32, 8)],
+  );
+  // A Teams conversation the bot is in, in each workspace (REQ-462).
+  await db.pool.query(
+    `INSERT INTO teams_conversations
+       (workspace_id, tenant_id, conversation_id, conversation_type, service_url, name)
+     VALUES ('ws_default', '11111111-2222-3333-4444-555555555555', '19:a@thread.tacv2', 'channel',
+             'https://smba.trafficmanager.net/emea/', 'General'),
+            ('ws_other', '11111111-2222-3333-4444-555555555555', '19:a@thread.tacv2', 'channel',
+             'https://smba.trafficmanager.net/emea/', 'General')`,
   );
   // A booked model call in each workspace (REQ-281); the ledger has no key to runs.
   await db.pool.query(
