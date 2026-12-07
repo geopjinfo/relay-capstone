@@ -341,8 +341,10 @@ function BudgetCard(props: {
           <Button
             variant="secondary"
             className="justify-self-start"
-            disabled={props.removing}
+            // Not disabled: the closed dialog hands focus back here, and a refusal shows beside it.
+            aria-disabled={props.removing}
             onClick={() => {
+              if (props.removing) return;
               props.onRemove(budget);
             }}
           >
