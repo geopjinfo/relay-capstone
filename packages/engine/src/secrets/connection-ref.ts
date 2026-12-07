@@ -9,11 +9,17 @@ export interface ConnectionRefValue {
   readonly [CONNECTION_REF_KEY]: string;
 }
 
-/** A reference in an `http_request` header: the header it fills and the connection it names. */
+/**
+ * A reference in a header value: the param group that holds it (`headers` on `http_request`,
+ * `auth` on `call_operation`), the header it fills and the connection it names.
+ */
 export interface ConnectionRefSite {
+  readonly group: ConnectionRefGroup;
   readonly header: string;
   readonly name: string;
 }
+
+export type ConnectionRefGroup = 'headers' | 'auth';
 
 function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -46,12 +52,20 @@ export function connectionKeySites(
 }
 
 /**
- * A connection is a credential for a request, so it may only be an `http_request` header value
- * (D-1272): the worker renders it for that header, checks the request's origin against the
- * connection's allowed origins, and never puts it anywhere a body, URL or log would show it.
+ * A connection is a credential for a request, so it may only be a header value (D-1272): an
+ * `http_request` header, or a `call_operation` auth header (D-1516). The worker renders it for
+ * that header, checks the request's origin against the connection's allowed origins, and never
+ * puts it anywhere a body, URL or log would show it.
  */
+export function connectionRefGroup(nodeType: string): ConnectionRefGroup | null {
+  if (nodeType === 'http_request') return 'headers';
+  if (nodeType === 'call_operation') return 'auth';
+  return null;
+}
+
 export function connectionRefAllowedAt(nodeType: string, path: readonly string[]): boolean {
-  return nodeType === 'http_request' && path.length === 2 && path[0] === 'headers';
+  const group = connectionRefGroup(nodeType);
+  return group !== null && path.length === 2 && path[0] === group;
 }
 
 /**
@@ -60,10 +74,12 @@ export function connectionRefAllowedAt(nodeType: string, path: readonly string[]
  * trigger data stays data.
  */
 export function nodeConnectionRefs(node: NodeDef): readonly ConnectionRefSite[] {
+  const group = connectionRefGroup(node.type);
+  if (group === null) return [];
   return connectionKeySites(node.params ?? {}).flatMap(({ path, value }) => {
     const header = path[1];
     return isConnectionRef(value) && connectionRefAllowedAt(node.type, path) && header !== undefined
-      ? [{ header, name: value[CONNECTION_REF_KEY] }]
+      ? [{ group, header, name: value[CONNECTION_REF_KEY] }]
       : [];
   });
 }
@@ -83,16 +99,20 @@ export function materializeConnections(
   sites: readonly ConnectionRefSite[],
   values: ReadonlyMap<string, string>,
 ): Record<string, unknown> {
-  const headers = input['headers'];
-  if (!isPlainObject(headers)) return { ...input };
-  const next: Record<string, unknown> = Object.fromEntries(Object.entries(headers));
-  for (const { header, name } of sites) {
-    const value = values.get(header);
-    const at = next[header];
-    if (value !== undefined && isConnectionRef(at) && at[CONNECTION_REF_KEY] === name)
-      next[header] = value;
+  const out: Record<string, unknown> = { ...input };
+  for (const group of new Set(sites.map((s) => s.group))) {
+    const headers = input[group];
+    if (!isPlainObject(headers)) continue;
+    const next: Record<string, unknown> = Object.fromEntries(Object.entries(headers));
+    for (const { header, name } of sites.filter((s) => s.group === group)) {
+      const value = values.get(header);
+      const at = next[header];
+      if (value !== undefined && isConnectionRef(at) && at[CONNECTION_REF_KEY] === name)
+        next[header] = value;
+    }
+    out[group] = next;
   }
-  return { ...input, headers: next };
+  return out;
 }
 
 /**

@@ -478,6 +478,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
             },
             owner: config.lease.owner,
           }),
+          ...(operations === null ? {} : { operations }),
         });
 
   const steps = createStepService({

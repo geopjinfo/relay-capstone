@@ -4,6 +4,8 @@ import {
   literalOrigin,
   materializeConnections,
   nodeConnectionRefs,
+  operationOrigin,
+  type OperationSource,
   parseCredentials,
   renderHeader,
   requestOrigin,
@@ -33,7 +35,7 @@ const failed = (
   code: StepErrorCode,
   message: string,
   cls: Failed['class'] = 'permanent',
-): Materialized => ({
+): Extract<Materialized, { ok: false }> => ({
   ok: false,
   result: { kind: 'failed', class: cls, error: { code, message } },
 });
@@ -60,24 +62,16 @@ export function createConnectionResolver(deps: {
   readonly cipher: SecretCipher;
   /** Access tokens for oauth2_client_credentials connections (REQ-466). */
   readonly tokens?: OAuth2Tokens;
+  /** Pinned imported operations, whose server is a call_operation's origin (REQ-494, D-1516). */
+  readonly operations?: OperationSource;
 }): ConnectionResolver {
   return {
     async materialize(run, planned, signal = new AbortController().signal) {
       const sites = nodeConnectionRefs(planned.node);
       if (sites.length === 0) return { ok: true, input: planned.input };
-      // Publish already refuses a templated origin; this holds even for a snapshot it never saw.
-      const published = literalOrigin(planned.node.params?.['url']);
-      const sending = planned.input['url'];
-      if (
-        published === null ||
-        typeof sending !== 'string' ||
-        URL.parse(sending)?.origin !== published
-      )
-        return failed(
-          'invalid_url',
-          'a step that uses a connection must go to the host its definition names',
-        );
-      const origin = requestOrigin(sending);
+      const target = await originOf(run, planned, deps.operations, signal);
+      if (!target.ok) return target;
+      const { origin, host } = target;
       const pins = run.connectionPins ?? {};
       const names = [...new Set(sites.map((s) => s.name))];
       const pinned: [string, number][] = [];
@@ -114,7 +108,7 @@ export function createConnectionResolver(deps: {
         if (origin === null || !row.allowedOrigins.includes(origin))
           return failed(
             'destination_blocked',
-            `connection ${name} version ${String(version)} doesn't allow ${URL.parse(sending)?.host ?? 'this host'}`,
+            `connection ${name} version ${String(version)} doesn't allow ${host}`,
           );
       }
       let dataKey: Buffer;
@@ -189,6 +183,7 @@ export function createConnectionResolver(deps: {
         }
         const input = withoutLookalikes(
           materializeConnections(planned.input, sites, values),
+          sites[0]?.group ?? 'headers',
           sites.map((s) => s.header),
         );
         return {
@@ -261,14 +256,74 @@ function signingFor(
  */
 function withoutLookalikes(
   input: Readonly<Record<string, unknown>>,
+  group: string,
   owned: readonly string[],
 ): Readonly<Record<string, unknown>> {
-  const headers = input['headers'];
+  const headers = input[group];
   if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) return input;
   const keep = new Set(owned);
   const lower = new Set(owned.map((h) => h.toLowerCase()));
   const next = Object.fromEntries(
     Object.entries(headers).filter(([k]) => keep.has(k) || !lower.has(k.toLowerCase())),
   );
-  return { ...input, headers: next };
+  return { ...input, [group]: next };
+}
+
+type Origin =
+  | { readonly ok: true; readonly origin: string | null; readonly host: string }
+  | Extract<Materialized, { ok: false }>;
+
+/**
+ * Where the step will send. An http_request goes to its url, whose origin publish kept literal;
+ * a call_operation goes to its pinned operation's server, read here as the executor reads it
+ * (the version is append-only, so both reads see the same server). A database failure is thrown.
+ */
+async function originOf(
+  run: RunState,
+  planned: PlannedStep,
+  operations: OperationSource | undefined,
+  signal: AbortSignal,
+): Promise<Origin> {
+  if (planned.node.type === 'call_operation') {
+    const { integration, version, operation } = planned.input;
+    if (operations === undefined)
+      return failed('connection_unusable', 'this worker can’t read imported operations');
+    if (
+      typeof integration !== 'string' ||
+      typeof operation !== 'string' ||
+      typeof version !== 'number'
+    )
+      return failed('invalid_params', 'integration, version and operation name no operation');
+    const op = await operations.get(
+      { workspaceId: run.workspaceId, integration, version, operation },
+      signal,
+    );
+    if (op === null)
+      return failed(
+        'operation_unavailable',
+        `${integration} v${String(version)} ${operation} is not imported`,
+      );
+    const origin = operationOrigin(op);
+    if (origin === null)
+      return failed('invalid_url', 'the spec names no absolute http or https server');
+    // Allowed origins carry an explicit port, as requestOrigin spells them.
+    return {
+      ok: true,
+      origin: requestOrigin(origin),
+      host: URL.parse(origin)?.host ?? 'this host',
+    };
+  }
+  // Publish already refuses a templated origin; this holds even for a snapshot it never saw.
+  const published = literalOrigin(planned.node.params?.['url']);
+  const sending = planned.input['url'];
+  if (published === null || typeof sending !== 'string' || URL.parse(sending)?.origin !== published)
+    return failed(
+      'invalid_url',
+      'a step that uses a connection must go to the host its definition names',
+    );
+  return {
+    ok: true,
+    origin: requestOrigin(sending),
+    host: URL.parse(sending)?.host ?? 'this host',
+  };
 }

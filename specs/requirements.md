@@ -2801,7 +2801,7 @@ Part three (fetch by URL, same flag and scopes):
 
 ### REQ-494 Imported operations in the builder (v2 Must, G10, size M)
 
-Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1510 to D-1515. Built in parts: part one keeps what the builder needs from the spec, and part two stores and serves it. Part three adds the `call_operation` step that runs a pinned operation (D-1510): first the engine and worker (D-1514), then connection credentials, the publish check and the idempotency badge. Part four adds the builder's operation picker, form, connection choice, badge and narration.
+Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1510 to D-1516. Built in parts: part one keeps what the builder needs from the spec, and part two stores and serves it. Part three adds the `call_operation` step that runs a pinned operation (D-1510): first the engine and worker (D-1514), then connection credentials, the publish check and the idempotency badge. Part four adds the builder's operation picker, form, connection choice, badge and narration.
 
 Part one (`packages/openapi-import`):
 
@@ -2829,6 +2829,13 @@ Part three, engine and worker (extension catalog, production with `RELAY_OPENAPI
 - Compiled checks are cached by their content, 64 at most, so a large one compiles once per worker.
 - A run with a `call_operation` node needs `call_operation_step`. A worker declares it, and registers the step, only with `RELAY_OPENAPI_IMPORT` on; with that flag on the api starts only when every live worker declares it, and without it the api's catalog has no `call_operation`, so publish refuses one.
 - Credential headers in `header` are redacted in stored step inputs and in served definitions, and restored on a PUT only for the same pinned operation, as `headers` are (REQ-045).
+
+Part three B, connections (with `RELAY_CONNECTIONS`, D-1516):
+
+- `auth` maps header names to `{"$connection": "NAME"}` references. Publish refuses `auth` without connections, any value that isn't a reference (a literal or a template), a reference anywhere else in the node, and a `header` that names an `auth` header in another case. The trigger pins each connection named, as for `http_request`.
+- The worker opens each pinned connection just before the call and allows it only for the pinned operation's server origin, or the step fails `destination_blocked` and nothing is sent. `auth` headers are sent after the params check and are not part of it.
+- An hmac connection signs the exact body bytes sent into its header; an OAuth2 token refused with a 401 is refreshed and sent once more.
+- Stored inputs keep the references, never the opened values. A worker that can't read operations fails such a step `connection_unusable`.
 
 ### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
 Depends on REQ-448. Decision D-1194.

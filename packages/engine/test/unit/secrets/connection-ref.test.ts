@@ -165,8 +165,8 @@ describe('connection references', () => {
     const node = def.nodes[1];
     if (node === undefined) throw new Error('missing node');
     expect(nodeConnectionRefs(node)).toEqual([
-      { header: 'Authorization', name: 'alpha' },
-      { header: 'X-Key', name: 'zeta' },
+      { group: 'headers', header: 'Authorization', name: 'alpha' },
+      { group: 'headers', header: 'X-Key', name: 'zeta' },
     ]);
   });
 
@@ -178,8 +178,8 @@ describe('connection references', () => {
     const out = materializeConnections(
       input,
       [
-        { header: 'Authorization', name: 'crm' },
-        { header: 'X-Key', name: 'crm' },
+        { group: 'headers', header: 'Authorization', name: 'crm' },
+        { group: 'headers', header: 'X-Key', name: 'crm' },
       ],
       new Map([
         ['Authorization', 'Bearer t'],
@@ -188,6 +188,37 @@ describe('connection references', () => {
     );
     expect(out['headers']).toEqual({ Authorization: 'Bearer t', 'X-Key': 'templated' });
     expect(input.headers.Authorization).toEqual({ $connection: 'crm' });
+  });
+
+  it('REQ-494: a call_operation reference sits in auth, and materializing fills only auth', () => {
+    const def = withNodes([
+      {
+        id: 'op',
+        next: null,
+        type: 'call_operation',
+        params: {
+          integration: 'Pay',
+          version: 1,
+          operation: 'create',
+          method: 'POST',
+          header: { 'X-Tag': { $connection: 'not_here' } },
+          auth: { Authorization: { $connection: 'pay' } },
+        },
+      },
+    ]);
+    const node = def.nodes[0];
+    if (node === undefined) throw new Error('missing node');
+    expect(nodeConnectionRefs(node)).toEqual([
+      { group: 'auth', header: 'Authorization', name: 'pay' },
+    ]);
+    const input = { header: { 'X-Tag': 't' }, auth: { Authorization: { $connection: 'pay' } } };
+    const out = materializeConnections(
+      input,
+      [{ group: 'auth', header: 'Authorization', name: 'pay' }],
+      new Map([['Authorization', 'Bearer p']]),
+    );
+    expect(out).toEqual({ header: { 'X-Tag': 't' }, auth: { Authorization: 'Bearer p' } });
+    expect(input.auth.Authorization).toEqual({ $connection: 'pay' });
   });
 
   it('REQ-460: a connection seals under a name no secret can have', () => {
