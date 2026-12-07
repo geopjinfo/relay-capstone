@@ -25,9 +25,10 @@ const isSuite = (s: string): s is NlSuite => NL_SUITES.some((n) => n === s);
 
 /** `--suite a,b` (default every suite), checked against the known names. */
 export function suitesFrom(argv: readonly string[]): readonly NlSuite[] {
+  const eq = argv.find((a) => a.startsWith('--suite='));
   const i = argv.indexOf('--suite');
-  if (i === -1) return NL_SUITES;
-  const raw = argv[i + 1];
+  if (eq === undefined && i === -1) return NL_SUITES;
+  const raw = eq === undefined ? argv[i + 1] : eq.slice('--suite='.length);
   if (raw === undefined || raw.startsWith('--')) throw new SuiteError('--suite needs a value');
   const names = raw.split(',').map((s) => s.trim());
   const unknown = names.filter((n) => !isSuite(n));

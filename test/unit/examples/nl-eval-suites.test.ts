@@ -58,5 +58,7 @@ describe('eval:nl v2 suites (REQ-563)', () => {
     expect(suitesFrom(['--suite', 'adversarial,held_out'])).toEqual(['held_out', 'adversarial']);
     expect(() => suitesFrom(['--suite', 'pack,extra'])).toThrow('unknown suite extra');
     expect(() => suitesFrom(['--suite'])).toThrow('--suite needs a value');
+    expect(suitesFrom(['--suite=pack'])).toEqual(['pack']);
+    expect(() => suitesFrom(['--suite='])).toThrow('unknown suite');
   });
 });

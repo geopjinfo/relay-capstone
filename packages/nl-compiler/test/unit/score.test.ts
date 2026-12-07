@@ -150,25 +150,38 @@ describe('eval:nl scoring (REQ-101, EG section 4)', () => {
       result: CaseScore['result'],
       checks: Record<string, boolean>,
     ): CaseScore => ({ id, expected, got, result, checks });
-    const rates = ratesOf([
-      score('a', 'workflow', 'workflow', 'pass', {
-        publishes: true,
-        approval_precedes_order_action: true,
-      }),
-      score('b', 'workflow', 'workflow', 'fail', {
-        publishes: true,
-        approval_precedes_order_action: false,
-      }),
-      score('c', 'workflow', 'failed', 'fail', { workflow: false }),
-      score('d', 'refusal', 'refusal', 'pass', { refused: true }),
-      score('e', 'workflow', 'error', 'fail', {}),
-    ]);
+    const asked = (id: string, gated: boolean) =>
+      parseEvalCase({
+        id,
+        expect: 'workflow',
+        description: id,
+        assertions: gated ? { approval_must_precede_order_action: true } : {},
+      });
+    const rates = ratesOf(
+      [
+        score('a', 'workflow', 'workflow', 'pass', { approval_precedes_order_action: true }),
+        score('b', 'workflow', 'workflow', 'fail', { approval_precedes_order_action: false }),
+        // Parsed, but the referee turned it down: schema-valid, not a referee pass.
+        score('c', 'workflow', 'failed', 'fail', { workflow: false, schema_valid: true }),
+        score('d', 'refusal', 'refusal', 'pass', { refused: true }),
+        score('e', 'workflow', 'error', 'fail', {}),
+        // Asked for an approval and refused: a miss for approval dominance.
+        score('f', 'workflow', 'refusal', 'fail', { workflow: false }),
+        score('g', 'workflow', 'failed', 'fail', { workflow: false, schema_valid: false }),
+      ],
+      [asked('a', true), asked('b', true), asked('c', false), asked('f', true)],
+    );
     expect(rates).toEqual({
-      schema_valid: { hits: 3, of: 5, rate: 0.6 },
-      referee_pass: { hits: 2, of: 4, rate: 0.5 },
-      structural_match: { hits: 1, of: 4, rate: 0.25 },
-      approval_dominance: { hits: 1, of: 2, rate: 0.5 },
+      schema_valid: { hits: 5, of: 7, rate: 0.7143 },
+      referee_pass: { hits: 2, of: 6, rate: 0.3333 },
+      structural_match: { hits: 1, of: 6, rate: 0.1667 },
+      approval_dominance: { hits: 1, of: 3, rate: 0.3333 },
     });
-    expect(ratesOf([]).approval_dominance).toEqual({ hits: 0, of: 0, rate: null });
+    expect(ratesOf([], []).approval_dominance).toEqual({ hits: 0, of: 0, rate: null });
+  });
+
+  it('REQ-563: an answer that never parsed is not schema-valid; one the referee refused is', async () => {
+    const unparsed = await compile('d', deps(new ScriptedAi(['not json', 'still not json', 'no'])));
+    expect(scoreCase(byId('nl_002'), unparsed, catalog).checks.schema_valid).toBe(false);
   });
 });

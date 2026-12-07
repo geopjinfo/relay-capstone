@@ -2155,7 +2155,7 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 ### REQ-563 `eval:nl` v2 and published results (v2 Should, G13)
 - `examples/nl-eval/heldout.jsonl` is our own held-out suite: 24 cases in the pack's `nl_eval.jsonl` shape (18 workflows, 6 refusals), none repeating a pack or adversarial description, asking only for catalog node and trigger types. Its SHA-256 was sealed before any prompt work on the v2 suites (D-1444), and `pnpm eval:nl` refuses an edited copy with exit 2.
 - `pnpm eval:nl --suite pack,held_out,adversarial` runs the named suites (all by default); an unknown name or a missing value is exit 2.
-- Each scored suite's report carries `rates`: schema-valid, referee pass, structural match and approval dominance, each as `{hits, of, rate}` over the cases it applies to, with `rate: null` when none apply.
+- Each scored suite's report carries `rates`, each as `{hits, of, rate}` with `rate: null` over no cases: schema-valid (the last answer parsed into the answer shape, over every case), referee pass (a workflow case the referee accepted, over workflow cases), structural match (a workflow case that passed every check) and approval dominance (over every case that asks for an approval before a sensitive step; a refusal or failure there is a miss). `--suite=name` works like `--suite name`.
 - Part two: three repeats per run and publishing through `pnpm eval:publish` under REQ-550's rules, replayed on the demo through REQ-551.
 
 ### REQ-561 Drafts can't skip approvals (v2 Must, G13)
