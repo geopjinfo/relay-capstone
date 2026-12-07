@@ -1,0 +1,39 @@
+{
+  "source": "https://www.rfc-editor.org/rfc/rfc6749 and https://www.rfc-editor.org/rfc/rfc6750",
+  "note": "Token endpoint answers as the RFCs print them. RFC 6749 4.4.3 uses the placeholder token_type \"example\", which a bearer-only client must refuse.",
+  "answers": {
+    "rfc6750_bearer": {
+      "status": 200,
+      "body": {
+        "access_token": "mF_9.B5f-4.1JqM",
+        "token_type": "Bearer",
+        "expires_in": 3600,
+        "refresh_token": "tGzv3JOkF0XG5Qx2TlKWIA"
+      }
+    },
+    "rfc6749_example_type": {
+      "status": 200,
+      "body": {
+        "access_token": "2YotnFZFEjr1zCsicMWpAA",
+        "token_type": "example",
+        "expires_in": 3600,
+        "example_parameter": "example_value"
+      }
+    },
+    "rfc6749_invalid_request": {
+      "status": 400,
+      "body": { "error": "invalid_request" }
+    },
+    "invalid_grant": {
+      "status": 400,
+      "body": {
+        "error": "invalid_grant",
+        "error_description": "The refresh token tGzv3JOkF0XG5Qx2TlKWIA has been revoked"
+      }
+    },
+    "invalid_client": {
+      "status": 401,
+      "body": { "error": "invalid_client", "error_description": "Client authentication failed" }
+    }
+  }
+}

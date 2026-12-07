@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   ApprovalPolicyList,
   ErrorBody,
@@ -509,5 +511,66 @@ describe('/integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on
       payload: raw,
     });
     expect(res.statusCode).toBe(400);
+  });
+
+  it('REQ-477: a recorded Slack block_actions payload, every field Slack sends left in, links and decides', async () => {
+    // Slack's own payload, with only the button ours: the route must read Slack's full shape.
+    const recorded = z
+      .object({ payload: z.record(z.string(), z.unknown()) })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            new URL('../../fixtures/vendors/slack-block-actions.json', import.meta.url),
+            'utf8',
+          ),
+        ),
+      ).payload;
+    const signedPress = (runId: string) => {
+      const actions = z.array(z.record(z.string(), z.unknown())).parse(recorded['actions']);
+      const raw = new URLSearchParams({
+        payload: JSON.stringify({
+          ...recorded,
+          actions: actions.map((a) => ({
+            ...a,
+            action_id: 'relay_approve',
+            value: JSON.stringify({ r: runId, n: GATE }),
+          })),
+        }),
+      }).toString();
+      const at = Math.floor(Date.now() / 1_000);
+      return h.app.inject({
+        method: 'POST',
+        url: '/integrations/slack/interactions',
+        headers: {
+          ...FORM,
+          'x-slack-request-timestamp': String(at),
+          'x-slack-signature': signSlackRequest(SECRET, at, raw),
+        },
+        payload: raw,
+      });
+    };
+    const m = await member('approver');
+    const first = await pending();
+    expect((await signedPress(first.runId)).statusCode).toBe(200);
+    const offered = await lastReply();
+    expect(offered.url).toBe('https://hooks.slack.com/actions/T111/111/random-value');
+    expect(offered.reply.kind).toBe('private');
+    expect((await approval(first.approvalId)).status).toBe('pending');
+    const code = /#\/link\/slack\/([A-Za-z0-9_-]{43})\|/.exec(offered.reply.text)?.[1] ?? '';
+    const linkedRes = await h.app.inject({
+      method: 'POST',
+      url: '/slack/links',
+      headers: { ...m.headers, ...JSON_TYPE },
+      payload: JSON.stringify({ code }),
+    });
+    expect(linkedRes.statusCode).toBe(201);
+    replies.length = 0;
+    const { runId, approvalId } = await pending();
+    expect((await signedPress(runId)).statusCode).toBe(200);
+    expect(await approval(approvalId)).toMatchObject({
+      status: 'approved',
+      decided_via: 'slack',
+      decided_by_user_id: m.id,
+    });
   });
 });

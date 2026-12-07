@@ -2513,6 +2513,17 @@ Depends on REQ-432 and REQ-460 part one. Decision D-1276.
 - The Developer view shows the flag names each card needs and the ones still off. The Simple view keeps them behind Technical details (REQ-359).
 - Showing which templates need a connection waits on the template manifest (REQ-340).
 
+### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
+
+Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decision D-1460 (part one: recorded vendor answers and the forgery corpus). Part two, the drills on the production stack, follows. Teams (REQ-462) joins the suite when it lands.
+
+- Recorded vendor answers live as JSON fixtures beside the tests that read them, each naming where it came from: Resend's send answer and error bodies, the token answers RFC 6749 and RFC 6750 print, the Standard Webhooks reference signing vector, and a Slack `block_actions` payload as Slack sends it. Fixtures are what the vendor documents or its own libraries test with, never invented shapes.
+- Resend's documented answers go through the real HTTP client and transport: the send answer gives the message id and the step key goes out as `Idempotency-Key`; a 409 `concurrent_idempotent_requests`, a 429 and a 500 are retried; a 409 `invalid_idempotent_request`, a 401 and a 422 are not.
+- OAuth2: RFC 6750's bearer answer gives the token, its lifetime and the refresh token; RFC 6749's placeholder `token_type` is refused, so a non-bearer token is never sent; error answers keep only the `error` code, never a description that could echo a token.
+- One forgery corpus runs against both inbound signature checks, Slack's and Standard Webhooks', and each refuses: another secret, a changed or re-serialised body, a signature moved onto another body, a changed timestamp, a signature 6 minutes old or ahead, a flipped, cut, empty or unprefixed signature, a timestamp that isn't a whole number, and a SHA-1 HMAC. Each scheme first accepts a request it signed, so a refusal means something. Our Standard Webhooks signer reproduces the reference vector and the verifier accepts it, also among other signatures sent while rotating.
+- The recorded Slack payload, with every field Slack sends and only the button ours, gets the unlinked person a private link offer and decides nothing; once that Slack account is linked, the same payload approves as the linked person.
+- Part two, on the production profile with graded unchanged: a worker killed with SIGKILL after Resend accepted a send, and after an authenticated HTTP call landed, is replaced and the receiver sees one effect for the step's key; two worker processes needing an expiring OAuth2 token make one token call.
+
 ### REQ-465 Authenticated HTTP step (v2 Must, G10, size M)
 
 Depends on REQ-207, REQ-268 and REQ-460. Decisions D-1277 (part one: signing and header guards) and D-1278 (part two: request and response params). OAuth2 connections are REQ-466.
