@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, createPurgeRepository } from '@relay/db';
+import { runner } from 'node-pg-migrate';
 import pg from 'pg';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { hashKey, RELAY_KEY_POLICY, type KeyPolicy } from '../../src/domain/keys.js';
-import { DEMO_KEY_ID, migratePrism } from '../../src/migrate.js';
+import { DEMO_KEY_ID, migratePrism, MIGRATIONS_DIR } from '../../src/migrate.js';
 import { createKeyRepository } from '../../src/repositories/key-repository.js';
 
 let db: TestDatabase;
@@ -27,6 +28,10 @@ const MIGRATIONS = [
   '0010_key_origin',
   '0011_pack_data',
   '0012_request_reconcile',
+  '0013_provider_connections',
+  '0014_request_workspaces',
+  '0015_backfill_request_workspaces',
+  '0016_index_request_workspaces',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -54,6 +59,8 @@ describe('prism migrate', () => {
       'keys',
       'model_prices',
       'pgmigrations',
+      'provider_connections',
+      'provider_credentials',
       'rate',
       'request_bodies',
       'requests',
@@ -92,10 +99,106 @@ describe('prism migrate', () => {
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
         DROP INDEX prism.requests_step_key;
         CREATE INDEX requests_step_key ON prism.requests (idempotency_key);
       `);
       await expect(migratePrism({ databaseUrl: upgrade.url })).rejects.toThrow(/requests_step_key/);
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
+
+  it('REQ-411: upgrades 0013 request history with the current key workspace without assigning legacy rows', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      await upgrade.pool.query(`
+        DELETE FROM prism.pgmigrations WHERE name >= '0014_request_workspaces';
+        ALTER TABLE prism.requests DROP COLUMN workspace_id;
+      `);
+      const keys = createKeyRepository(upgrade.pool);
+      await keys.upsert({
+        id: 'scoped',
+        keyHash: hashKey('scoped-key'),
+        workspaceId: 'ws_a',
+        allowedModels: ['fast'],
+        rpmLimit: 1,
+        monthlyBudgetMicros: 1n,
+      });
+      await upgrade.pool.query(`
+        INSERT INTO prism.requests (id, key_id, status, latency_ms)
+        VALUES ('scoped-history', 'scoped', 200, 1), ('legacy-history', NULL, 200, 1)
+      `);
+      expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual(MIGRATIONS.slice(13));
+      await upgrade.pool.query("UPDATE prism.keys SET workspace_id = 'ws_b' WHERE id = 'scoped'");
+      const result = await upgrade.pool.query(
+        'SELECT id, workspace_id FROM prism.requests ORDER BY id',
+      );
+      expect(result.rows).toEqual([
+        { id: 'legacy-history', workspace_id: null },
+        { id: 'scoped-history', workspace_id: 'ws_a' },
+      ]);
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
+
+  it('REQ-411: commits the workspace column before backfill and accepts only a valid concurrent index', async () => {
+    const upgrade = await createTestDatabase();
+    const next = () =>
+      runner({
+        databaseUrl: upgrade.url,
+        dir: MIGRATIONS_DIR,
+        schema: 'prism',
+        migrationsSchema: 'prism',
+        migrationsTable: 'pgmigrations',
+        direction: 'up',
+        count: 1,
+        singleTransaction: false,
+        log: () => undefined,
+      });
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      await upgrade.pool.query(`
+        DELETE FROM prism.pgmigrations WHERE name >= '0014_request_workspaces';
+        ALTER TABLE prism.requests DROP COLUMN workspace_id;
+      `);
+      await createKeyRepository(upgrade.pool).upsert({
+        id: 'scoped',
+        keyHash: hashKey('scoped-key'),
+        workspaceId: 'ws_a',
+        allowedModels: ['fast'],
+        rpmLimit: 1,
+        monthlyBudgetMicros: 1n,
+      });
+      await upgrade.pool.query(`
+        INSERT INTO prism.requests (id, key_id, status, latency_ms) VALUES ('history', 'scoped', 200, 1)
+      `);
+      expect((await next()).map(({ name }) => name)).toEqual([MIGRATIONS[13]]);
+      const history = () => upgrade.pool.query('SELECT workspace_id FROM prism.requests');
+      expect((await history()).rows).toEqual([{ workspace_id: null }]);
+      expect((await next()).map(({ name }) => name)).toEqual([MIGRATIONS[14]]);
+      expect((await history()).rows).toEqual([{ workspace_id: 'ws_a' }]);
+      await upgrade.pool.query(
+        'CREATE INDEX CONCURRENTLY requests_workspace_created ON prism.requests (id)',
+      );
+      await expect(next()).rejects.toThrow(/requests_workspace_created/);
+      await upgrade.pool.query('DROP INDEX CONCURRENTLY prism.requests_workspace_created');
+      await upgrade.pool.query(`
+        CREATE INDEX CONCURRENTLY requests_workspace_created ON prism.requests
+          ((coalesce(workspace_id, 'ws_default')), created_at DESC, id DESC)
+      `);
+      const writer = await upgrade.pool.connect();
+      try {
+        await writer.query('BEGIN');
+        await writer.query('LOCK prism.requests IN ROW EXCLUSIVE MODE');
+        expect((await next()).map(({ name }) => name)).toEqual([MIGRATIONS[15]]);
+      } finally {
+        await writer.query('ROLLBACK');
+        writer.release();
+      }
     } finally {
       await upgrade.drop();
     }
@@ -106,12 +209,14 @@ describe('prism migrate', () => {
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
-        DELETE FROM prism.pgmigrations WHERE name = '0012_request_reconcile';
-        ALTER TABLE prism.requests DROP COLUMN cache, DROP COLUMN route_reason,
+        DELETE FROM prism.pgmigrations WHERE name >= '0012_request_reconcile';
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
+        ALTER TABLE prism.requests DROP COLUMN workspace_id, DROP COLUMN cache, DROP COLUMN route_reason,
           DROP COLUMN attempts, DROP COLUMN charged_micros, DROP COLUMN charge_status;
         INSERT INTO prism.requests (id, status, latency_ms) VALUES ('before-0012', 200, 1);
       `);
-      expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual(['0012_request_reconcile']);
+      expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual(MIGRATIONS.slice(11));
       const old = await upgrade.pool.query(
         `SELECT cache, route_reason, attempts, charged_micros, charge_status
          FROM prism.requests WHERE id = 'before-0012'`,
@@ -142,8 +247,10 @@ describe('prism migrate', () => {
       }
       // Half-built by hand: the guard skips the ALTER, and the check refuses to go on.
       await upgrade.pool.query(`
-        DELETE FROM prism.pgmigrations WHERE name = '0012_request_reconcile';
-        ALTER TABLE prism.requests DROP COLUMN cache;
+        DELETE FROM prism.pgmigrations WHERE name >= '0012_request_reconcile';
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
+        ALTER TABLE prism.requests DROP COLUMN workspace_id, DROP COLUMN cache;
       `);
       await expect(migratePrism({ databaseUrl: upgrade.url })).rejects.toThrow(
         /only part of 0012_request_reconcile/,
@@ -162,10 +269,13 @@ describe('prism migrate', () => {
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
         ALTER TABLE prism.reservations
           DROP CONSTRAINT reservations_status_check,
           ADD CONSTRAINT reservations_status_check CHECK (status IN ('held', 'settled', 'expired'));
         DROP INDEX prism.reservations_retention, prism.requests_retention;
+        ALTER TABLE prism.requests DROP COLUMN workspace_id;
         CREATE INDEX requests_retention ON prism.requests (id);
       `);
       await expect(migratePrism({ databaseUrl: upgrade.url })).rejects.toThrow(
@@ -193,18 +303,23 @@ describe('prism migrate', () => {
       try {
         await writer.query('BEGIN');
         await writer.query('LOCK prism.reservations, prism.requests IN ROW EXCLUSIVE MODE');
-        expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual([
-          '0007_validate_retention',
-          '0008_request_search',
-          '0009_prompt_capture',
-          '0010_key_origin',
-          '0011_pack_data',
-          '0012_request_reconcile',
-        ]);
+        const reapplied = await runner({
+          databaseUrl: upgrade.url,
+          dir: MIGRATIONS_DIR,
+          schema: 'prism',
+          migrationsSchema: 'prism',
+          migrationsTable: 'pgmigrations',
+          direction: 'up',
+          count: 7,
+          singleTransaction: false,
+        });
+        expect(reapplied.map((migration) => migration.name)).toEqual(MIGRATIONS.slice(6, 13));
       } finally {
         await writer.query('ROLLBACK');
         writer.release();
       }
+      // 0014 adds a column, which needs an exclusive table lock.
+      expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual(MIGRATIONS.slice(13));
       expect((await constraint()).rows).toEqual([{ convalidated: true }]);
     } finally {
       await upgrade.drop();
@@ -258,6 +373,9 @@ describe('prism migrate', () => {
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
+        ALTER TABLE prism.requests DROP COLUMN workspace_id;
         ALTER SCHEMA prism OWNER TO prism_gateway;
         ALTER FUNCTION prism.purge_retention_batch(integer, integer) OWNER TO prism_gateway;
         INSERT INTO prism.requests (id, status, latency_ms, created_at)
@@ -293,6 +411,8 @@ describe('prism migrate', () => {
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
         DROP FUNCTION prism.purge_retention_batch(integer, integer);
         GRANT TRIGGER ON prism.${table} TO ${grantee};
       `);
