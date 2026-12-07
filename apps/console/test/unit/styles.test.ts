@@ -34,6 +34,22 @@ const DARK_SYSTEM = block(tokensCss, /:root:not\(\[data-theme='light'\]\) \{/);
 const DARK_CHOSEN = block(tokensCss, /:root\[data-theme='dark'\] \{/);
 const THEMES: Record<Theme, Tokens> = { light: LIGHT, dark: DARK_SYSTEM };
 
+// The more-contrast layer (REQ-309): two light copies and four dark ones, by their openers.
+const MORE_LIGHT = [
+  block(tokensCss, /@media \(prefers-contrast: more\) \{\s*:root \{/),
+  block(tokensCss, /^:root\[data-contrast='more'\] \{/m),
+];
+const MORE_DARK = [
+  block(tokensCss, /@media \(prefers-contrast: more\) \{\s*:root:not\(\[data-theme='light'\]\) \{/),
+  block(tokensCss, /:root\[data-contrast='more'\]:not\(\[data-theme='light'\]\) \{/),
+  block(tokensCss, /@media \(prefers-contrast: more\) \{\s*:root\[data-theme='dark'\] \{/),
+  block(tokensCss, /^:root\[data-theme='dark'\]\[data-contrast='more'\] \{/m),
+];
+const MORE: Record<Theme, Tokens> = {
+  light: new Map([...LIGHT, ...(MORE_LIGHT[0] ?? [])]),
+  dark: new Map([...DARK_SYSTEM, ...(MORE_DARK[0] ?? [])]),
+};
+
 function token(theme: Theme, name: string): string {
   const value = THEMES[theme].get(name);
   if (value === undefined) throw new Error(`${name} is not defined in the ${theme} theme`);
@@ -289,6 +305,49 @@ describe('console design tokens (brand C, REQ-240)', () => {
   });
 });
 
+describe('theme engine (REQ-309)', () => {
+  it('REQ-309: light is designed first: the plain :root block is the light theme', () => {
+    expect(tokensCss.indexOf(':root {')).toBeLessThan(tokensCss.indexOf('@media'));
+    expect(LIGHT.get('--bg')).toBe('#ffffff');
+    expect(/^:root \{[^}]*color-scheme: light;/m.test(tokensCss)).toBe(true);
+  });
+
+  it('REQ-309: dark follows the system unless the page says light, and is complete', () => {
+    expect(tokensCss).toMatch(
+      /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme='light'\]\) \{/,
+    );
+    expect([...DARK_SYSTEM.keys()].sort()).toEqual([...LIGHT.keys()].sort());
+    expect([...DARK_CHOSEN]).toEqual([...DARK_SYSTEM]);
+  });
+
+  it('REQ-309: every copy of the more-contrast layer agrees, light with light and dark with dark', () => {
+    const [light, ...lightCopies] = MORE_LIGHT;
+    const [dark, ...darkCopies] = MORE_DARK;
+    expect(light?.size).toBeGreaterThan(5);
+    for (const copy of lightCopies) expect([...copy]).toEqual([...(light ?? [])]);
+    for (const copy of darkCopies) expect([...copy]).toEqual([...(dark ?? [])]);
+    // Same tokens in both, so a dark page under More never keeps a light value.
+    expect([...(dark?.keys() ?? [])]).toEqual([...(light?.keys() ?? [])]);
+  });
+
+  describe.each(['light', 'dark'] as const)('%s theme with more contrast', (theme) => {
+    it.each(ROLE_PAIRS)('REQ-309: %s on %s never has less contrast than standard', (fg, bg) => {
+      const more = contrast(MORE[theme].get(fg) ?? '', MORE[theme].get(bg) ?? '');
+      expect(more).toBeGreaterThanOrEqual(pairRatio(theme, fg, bg) - 0.005);
+    });
+
+    it.each(['--fg-muted', '--fg-subtle', '--link'])(
+      'REQ-309: %s reaches 7:1 (WCAG AAA) on the page, surface and subtle fills',
+      (fg) => {
+        for (const bg of ['--bg', '--surface', '--subtle']) {
+          const ratio = contrast(MORE[theme].get(fg) ?? '', MORE[theme].get(bg) ?? '');
+          expect(ratio, `${fg} on ${bg}`).toBeGreaterThanOrEqual(7);
+        }
+      },
+    );
+  });
+});
+
 describe('console buttons (REQ-240)', () => {
   /** The token behind one Tailwind colour utility, e.g. `hover:bg-primary-hover`. */
   function colour(classes: string, prefix: string): string | undefined {
@@ -512,6 +571,19 @@ describe('brand C tokens (REQ-301)', () => {
     (theme) => {
       for (const [name, value] of THEMES[theme]) {
         if (CHART_TOKENS.has(name) || name.startsWith('--cat-') || OFF_RAMP.has(value)) continue;
+        const ramps = RAMP_OF.find(([prefix]) => prefix.test(name))?.[1] ?? [];
+        const steps = ramps.flatMap((r) => RAMPS[r] ?? []);
+        expect(steps, `${theme} ${name} ${value}`).toContain(value);
+      }
+    },
+  );
+
+  it.each(['light', 'dark'] as const)(
+    'REQ-309: every %s more-contrast token is a step on its brand C ramp',
+    (theme) => {
+      for (const [name, value] of theme === 'light'
+        ? (MORE_LIGHT[0] ?? [])
+        : (MORE_DARK[0] ?? [])) {
         const ramps = RAMP_OF.find(([prefix]) => prefix.test(name))?.[1] ?? [];
         const steps = ramps.flatMap((r) => RAMPS[r] ?? []);
         expect(steps, `${theme} ${name} ${value}`).toContain(value);

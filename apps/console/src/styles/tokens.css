@@ -3,7 +3,8 @@
  * from the brand's C tables; components use these names, never a raw hex.
  *
  * The light theme is the default. The dark theme follows the operating system unless the
- * page sets data-theme="light"; data-theme="dark" forces it. The two dark blocks hold the
+ * page sets data-theme="light"; data-theme="dark" forces it. A more-contrast layer for each
+ * follows at the end of the file. The two dark blocks hold the
  * same values, and test/unit/styles.test.ts checks that they do and that every pair from the
  * brand's contrast tables passes in both themes.
  */
@@ -246,4 +247,85 @@
   --scrim: rgb(0 0 0 / 0.6);
 
   color-scheme: dark;
+}
+
+/*
+ * More contrast (REQ-309): muted text, hairlines and the ultraviolet roles move two steps
+ * further from the page on their own ramps. It applies when the device asks for more contrast
+ * or Appearance says More. The light blocks come first; the dark blocks repeat the same tokens
+ * with higher specificity, so a dark page never keeps a light value. test/unit/styles.test.ts
+ * checks that every copy agrees and that no pair gets less contrast than the standard theme.
+ */
+@media (prefers-contrast: more) {
+  :root {
+    --fg-muted: #252729;
+    --fg-subtle: #3e4043;
+    --border: #6d6f72;
+    --border-strong: #3e4043;
+    --accent: #6337af;
+    --link: #4b2788;
+    --secondary: #6337af;
+    --focus: #4b2788;
+  }
+}
+
+:root[data-contrast='more'] {
+  --fg-muted: #252729;
+  --fg-subtle: #3e4043;
+  --border: #6d6f72;
+  --border-strong: #3e4043;
+  --accent: #6337af;
+  --link: #4b2788;
+  --secondary: #6337af;
+  --focus: #4b2788;
+}
+
+@media (prefers-color-scheme: dark) {
+  @media (prefers-contrast: more) {
+    :root:not([data-theme='light']) {
+      --fg-muted: #f3f4f6;
+      --fg-subtle: #d2d4d7;
+      --border: #6d6f72;
+      --border-strong: #a0a2a5;
+      --accent: #d7ccfe;
+      --link: #e8e2ff;
+      --secondary: #d7ccfe;
+      --focus: #e8e2ff;
+    }
+  }
+
+  :root[data-contrast='more']:not([data-theme='light']) {
+    --fg-muted: #f3f4f6;
+    --fg-subtle: #d2d4d7;
+    --border: #6d6f72;
+    --border-strong: #a0a2a5;
+    --accent: #d7ccfe;
+    --link: #e8e2ff;
+    --secondary: #d7ccfe;
+    --focus: #e8e2ff;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root[data-theme='dark'] {
+    --fg-muted: #f3f4f6;
+    --fg-subtle: #d2d4d7;
+    --border: #6d6f72;
+    --border-strong: #a0a2a5;
+    --accent: #d7ccfe;
+    --link: #e8e2ff;
+    --secondary: #d7ccfe;
+    --focus: #e8e2ff;
+  }
+}
+
+:root[data-theme='dark'][data-contrast='more'] {
+  --fg-muted: #f3f4f6;
+  --fg-subtle: #d2d4d7;
+  --border: #6d6f72;
+  --border-strong: #a0a2a5;
+  --accent: #d7ccfe;
+  --link: #e8e2ff;
+  --secondary: #d7ccfe;
+  --focus: #e8e2ff;
 }
