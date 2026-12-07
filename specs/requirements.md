@@ -1601,6 +1601,13 @@ Part one, the System health panel (D-1188):
 - No error, verb or action anywhere offers to retry a step. A failed run is re-run as a new run (REQ-230).
 - Claims of "sent once" appear only as "a service that honours the key acted on it at most once" (ADR-0003). A send that may have landed (a dropped connection, an oversized or malformed answer, a cancel or reclaim mid-send) says so.
 
+### REQ-309 Theme engine (v2 Should, G7a, size M)
+- Light is designed first: the plain `:root` block in `tokens.css` is the light theme. Dark is complete: it defines every token light does, and is the same whether the device or the page chooses it (REQ-240).
+- Appearance offers Theme (System, Light, Dark) and Contrast (System, More), each kept in this browser (`relay.appearance.theme`, `relay.appearance.contrast`); a missing or unknown value means System. System follows the device's colour scheme and contrast setting.
+- The entry module puts both choices on `<html data-theme>` and `<html data-contrast>` before React renders; `index.html` has no inline script (CSP). A choice made in another tab applies at once.
+- More contrast moves muted and subtle text, borders and the ultraviolet roles to further steps on their brand C ramps, in light and in dark: no role pair has less contrast than the standard theme, muted text, subtle text and links reach 7:1 on the page, surface and subtle fills, and borders reach 3:1 on every fill they sit on. Body, muted and subtle text stay three distinct tiers, one ramp step apart.
+- In Chromium, the device's colour scheme and contrast and the page's two choices land on the right tokens in every combination (48, counting a page with neither attribute set yet), including a dark choice on a device asking for more contrast.
+
 ## v2 G7e motion system
 
 ### REQ-347 Motion tokens and rules (v2 Must, G7e)
