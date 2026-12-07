@@ -89,7 +89,8 @@ export function createGate(opts: GateOptions) {
       send(res, 404, { error: 'not_found' });
     } catch (err) {
       opts.log.error({ err }, 'chaos gate call failed');
-      send(res, err instanceof DockerError ? err.status : 500, { error: 'docker_failed' });
+      const status = err instanceof DockerError ? err.status : 500;
+      send(res, status, { error: status === 404 ? 'not_a_target' : 'docker_failed' });
     }
   };
 }

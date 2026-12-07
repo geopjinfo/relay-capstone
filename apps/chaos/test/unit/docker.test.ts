@@ -69,7 +69,7 @@ describe('REQ-491: Docker over its socket', () => {
   });
 
   it('REQ-491: an answer other than 204 or 200 is an error', async () => {
-    const { docker } = await fakeDocker((method) => [method === 'POST' ? 500 : 500, {}]);
+    const { docker } = await fakeDocker(() => [500, {}]);
     await expect(docker.kill(ID)).rejects.toMatchObject({ status: 502 });
     await expect(docker.listLabelled('relay.chaos=allowed')).rejects.toThrow(
       'docker list answered 500',
