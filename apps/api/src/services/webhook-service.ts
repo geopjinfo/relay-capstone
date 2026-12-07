@@ -1,6 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import {
   isMailtoUrl,
+  parseTeamsBotUrl,
   TEST_EVENT_TYPE,
   WebhookEventType,
   type WebhookTestPayload,
@@ -8,6 +9,7 @@ import {
 import type {
   AuditRepository,
   SecretRepository,
+  TeamsConversationRepository,
   UnitOfWork,
   WebhookDeliveryRecord,
   WebhookDeliveryState,
@@ -32,6 +34,7 @@ export interface WebhookRepositories {
   readonly webhooks: WebhookRepository;
   readonly secrets: SecretRepository;
   readonly audit: AuditRepository;
+  readonly teamsConversations: Pick<TeamsConversationRepository, 'findInstalled'>;
 }
 
 export interface NewWebhookInput {
@@ -103,6 +106,8 @@ export function createWebhookService(deps: {
   readonly uow: UnitOfWork<WebhookRepositories>;
   readonly cipher: SecretCipher;
   readonly workspaceId: string;
+  /** RELAY_TEAMS_APPROVALS: `teams_bot` endpoints may be made (REQ-462). */
+  readonly teamsBot?: boolean;
   readonly now?: () => number;
 }): WebhookService {
   const { cipher, workspaceId: ws } = deps;
@@ -133,6 +138,28 @@ export function createWebhookService(deps: {
     }
   }
 
+  /**
+   * A `teams_bot` URL must name a conversation the bot is installed in, at the service URL Teams
+   * last gave for it: the worker sends the bot's token there, so no other address is taken.
+   */
+  async function teamsBotRefusal(
+    repos: WebhookRepositories,
+    url: string,
+  ): Promise<Result<never> | null> {
+    if (deps.teamsBot !== true)
+      return fail('invalid_request', 'teams_bot endpoints need RELAY_TEAMS_APPROVALS');
+    const parts = parseTeamsBotUrl(url);
+    if (parts === null)
+      return fail('invalid_request', "a teams_bot URL is a conversation's Bot Connector URL");
+    const found = await repos.teamsConversations.findInstalled(parts.conversationId);
+    if (found?.serviceUrl !== parts.serviceUrl)
+      return fail(
+        'invalid_request',
+        'the Teams bot is not installed in that conversation; add it in Teams first',
+      );
+    return null;
+  }
+
   async function guarded<T>(fn: () => Promise<Result<T>>): Promise<Result<T>> {
     try {
       return await fn();
@@ -147,6 +174,10 @@ export function createWebhookService(deps: {
       guarded(() =>
         deps.uow.transaction(async (repos) => {
           if (isMaskedUrl(input.url)) return maskedUrl();
+          if (input.kind === 'teams_bot') {
+            const refused = await teamsBotRefusal(repos, input.url);
+            if (refused !== null) return refused;
+          }
           if (input.workflowId !== null && !(await repos.webhooks.workflowExists(input.workflowId)))
             return fail('not_found', `workflow ${input.workflowId} not found`);
           const id = newEndpointId();
@@ -217,6 +248,10 @@ export function createWebhookService(deps: {
             !changes.url.startsWith('https://')
           )
             return fail('invalid_request', `a ${current.kind} URL must use https`);
+          if (current.kind === 'teams_bot') {
+            const refused = await teamsBotRefusal(repos, changes.url);
+            if (refused !== null) return refused;
+          }
         }
         const updated = await repos.webhooks.update(id, changes);
         if (updated === null) return notFound(id);

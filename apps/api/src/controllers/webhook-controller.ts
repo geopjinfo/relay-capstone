@@ -51,9 +51,11 @@ export interface WebhookController {
 
 const iso = (d: Date | null): string | null => (d === null ? null : d.toISOString());
 
-/** A chat incoming-webhook URL is the credential, so only its origin is ever read back. */
+/** A chat webhook URL is the credential and a bot's names a chat, so only the origin is shown. */
 const shownUrl = (w: WebhookView): string =>
-  w.kind === 'slack' || w.kind === 'teams' ? `${URL.parse(w.url)?.origin ?? ''}/…` : w.url;
+  w.kind === 'slack' || w.kind === 'teams' || w.kind === 'teams_bot'
+    ? `${URL.parse(w.url)?.origin ?? ''}/…`
+    : w.url;
 
 function toWire(w: WebhookView): Webhook {
   return {

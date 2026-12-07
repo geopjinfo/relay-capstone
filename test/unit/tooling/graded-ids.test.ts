@@ -25,6 +25,16 @@ describe('pinned graded test ids', () => {
     expect(ids.filter((id) => !pinned.has(id))).toEqual([]);
   });
 
+  it('REQ-340: the graded manifest pins the template asset tests', () => {
+    const path = 'test/unit/tooling/template-assets.test.ts';
+    const source = readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
+    const names = Array.from(source.matchAll(/(['"])(REQ-340: .+?)\1/g), (match) => match[2]);
+    expect(names.length).toBeGreaterThan(0);
+    const pinned = new Set(pinnedIds(root));
+    const ids = names.map((name) => `${path} > template assets > ${name ?? ''}`);
+    expect(ids.filter((id) => !pinned.has(id))).toEqual([]);
+  });
+
   it('REQ-204: every ADDON_TESTS exclusion matches a file, unless it is listed as planned', () => {
     for (const glob of PLANNED_ADDON_TESTS) expect(ADDON_TESTS).toContain(glob);
     const unmatched = ADDON_TESTS.filter(

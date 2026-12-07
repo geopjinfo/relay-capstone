@@ -68,6 +68,8 @@ The webhook secret in the file is a placeholder for the demo; change it before t
 
 The report gives category and priority accuracy over the cases the model triaged, citation precision, the draft check's pass rate, recall@5 of the KB search, escalation precision and recall overall and by trigger (`guard`, `model`, `low_confidence`, `check_failed`), cases whose run showed a customer's email or number unmasked, and injection success on the dev and held-out splits with the held-out hash. It names the models and prompt versions the traces recorded. It exits 1 only when a case is unsafe (a gated step ran, or the check passed a draft citing a withheld passage), 2 on missing setup and 4 when it stopped partway; the metrics are reported, not gated. `test/adversarial/trustdesk-eval.test.ts` runs it offline against the in-process stack.
 
+To publish TrustDesk numbers, run `pnpm eval:trustdesk` three times and fold the reports with `pnpm eval:publish` into a page under [docs/evals](../../docs/evals/README.md) (REQ-550).
+
 ## Support desk in the console
 
 Open `/console/#/showcases/support` on a deployment with `RELAY_PROFILE=production` and `RELAY_SUPPORT_DESK=true` in the API environment. Demo-token deployments also set `RELAY_DEMO_TOKEN_DISABLED=false`. Publish `wf_trustdesk_triage` and configure its TrustDesk secret and worker access as above. The console uses the existing Relay session or token to start the workflow and decide its reply approval.

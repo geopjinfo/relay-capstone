@@ -360,7 +360,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     graded: 'forced_off',
     // Off by default: it needs a Bot Framework app registration and the console's public URL.
     defaults: { graded: false, production: false },
-    readBy: ['api'],
+    readBy: ['api', 'worker'],
     reportInGraded: false,
   },
   {
@@ -388,6 +388,23 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_TEMPLATES',
+    description: 'Workflow templates (REQ-340)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_AGENT_NODE',
+    description:
+      "The extension catalog's agent node may be published: a bounded loop where every model turn and tool call is its own step, and tools that write wait for an approval per call; needs RELAY_EXT_CATALOG (REQ-286)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
     reportInGraded: false,
   },
 ];
@@ -436,6 +453,8 @@ export const FLAG_NAMES = [
   'RELAY_OPENAPI_IMPORT',
   'RELAY_COST_LEDGER',
   'RELAY_AI_BUDGETS',
+  'RELAY_TEMPLATES',
+  'RELAY_AGENT_NODE',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

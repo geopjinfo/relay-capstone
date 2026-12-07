@@ -4,6 +4,16 @@ export {
   OpenAiCompatibleProvider,
   type OpenAiCompatibleConfig,
 } from './ai/openai-compatible-provider.js';
+export {
+  parseRecordings,
+  RECORDED_META,
+  RecordedAiProvider,
+  recordingAiProvider,
+  recordingKey,
+  recordingLine,
+  RecordingsError,
+  type Recording,
+} from './ai/recorded-provider.js';
 export { ResendTransport, type ResendTransportConfig } from './email/resend-transport.js';
 export {
   exchangeAuthorizationCode,

@@ -714,6 +714,7 @@ export function wireApi(w: Wiring): WiredApi {
     priority: priorityOn,
     failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
     aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
+    agentNode: flagOn(flags.flags, 'RELAY_AGENT_NODE'),
   };
   const enforceLimits = flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS');
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
@@ -1695,11 +1696,13 @@ function webhookEndpointRoutesFor(
         webhooks: createWebhookRepository(ex, DEFAULT_SCOPE),
         secrets: createSecretRepository(ex, DEFAULT_SCOPE),
         audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        teamsConversations: createTeamsConversationRepository(ex, DEFAULT_SCOPE),
       }),
       hooks,
     ),
     cipher: w.secretCipher,
     workspaceId: DEFAULT_SCOPE.workspaceId,
+    teamsBot: w.teams !== undefined,
   });
   return [webhookEndpointRoutes(createWebhookController(service))];
 }
