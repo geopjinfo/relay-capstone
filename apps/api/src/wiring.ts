@@ -1588,10 +1588,7 @@ function teamsRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRe
   ];
 }
 
-/**
- * Slack approvals (REQ-461), only with RELAY_SLACK_APPROVALS on: a signed-in user's links, and
- * the public interactions endpoint Slack signs.
- */
+/** Approval email links (REQ-464), only with RELAY_EMAIL_APPROVALS on: session-only preview and confirm. */
 function emailApprovalRoutesFor(
   w: Wiring,
   hooks: UnitOfWorkHooks,
@@ -1622,6 +1619,10 @@ function emailApprovalRoutesFor(
   return [emailApprovalLinkRoutes(createEmailApprovalLinkController(service))];
 }
 
+/**
+ * Slack approvals (REQ-461), only with RELAY_SLACK_APPROVALS on: a signed-in user's links, and
+ * the public interactions endpoint Slack signs.
+ */
 function slackRoutesFor(
   w: Wiring,
   hooks: UnitOfWorkHooks,

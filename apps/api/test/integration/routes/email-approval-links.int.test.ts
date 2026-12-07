@@ -8,13 +8,16 @@ import {
   type WorkspaceRole,
 } from '@relay/contract';
 import {
+  createApiKeyRepository,
   createAuditRepository,
   createSessionRepository,
   createUnitOfWork,
   createUserRepository,
   DEFAULT_ORG_ID,
+  DEFAULT_SCOPE,
   DEFAULT_WORKSPACE_ID,
 } from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { hashSessionToken, mintSessionToken } from '../../../src/lib/session-token.js';
 import { createUserAdminService } from '../../../src/services/user-admin-service.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
@@ -216,11 +219,43 @@ describe('approval email links', () => {
     expect((await statusOf(gate.approvalId)).status).toBe('pending');
   });
 
-  it('REQ-464: an API key or the demo token cannot use a link', async () => {
+  it('REQ-464: a workflow grant counts as it does in the console, so a viewer granted approver may confirm', async () => {
+    const viewer = await member('viewer');
+    await h.db
+      .insertInto('workflow_grants')
+      .values({
+        workspace_id: DEFAULT_WORKSPACE_ID,
+        workflow_id: 'wf_expense_approval',
+        user_id: viewer.id,
+        role: 'approver',
+      })
+      .execute();
+    const gate = await pending();
+    const res = await post('confirm', viewer.headers, { token: link(gate, viewer.email) });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await statusOf(gate.approvalId)).status).toBe('approved');
+  });
+
+  it('REQ-464: an API key or the demo token cannot preview or confirm a link', async () => {
     const approver = await member('approver');
     const gate = await pending();
-    const res = await post('confirm', AUTH, { token: link(gate, approver.email) });
-    expect(res.statusCode).toBe(403);
+    const k = mintApiKey('test');
+    await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({
+      id: 'key_email_links',
+      name: 'email links',
+      prefix: k.prefix,
+      secretSha256: k.secretSha256,
+      scopes: ['approvals:read', 'approvals:decide'],
+      createdByUserId: null,
+      expiresAt: null,
+    });
+    const token = link(gate, approver.email);
+    for (const headers of [AUTH, { authorization: `Bearer ${k.key}` }]) {
+      for (const path of ['preview', 'confirm'] as const) {
+        const res = await post(path, headers, { token });
+        expect(res.statusCode, `${path} ${res.body}`).toBe(403);
+      }
+    }
     expect((await statusOf(gate.approvalId)).status).toBe('pending');
   });
 });

@@ -56,6 +56,6 @@ describe('approval links', () => {
       ...claims,
       expiresAt: now + APPROVAL_LINK_MAX_SECONDS + 1,
     });
-    expect(verifyApprovalLink(secret, far, now)).toEqual({ ok: false, reason: 'expired' });
+    expect(verifyApprovalLink(secret, far, now)).toEqual({ ok: false, reason: 'malformed' });
   });
 });

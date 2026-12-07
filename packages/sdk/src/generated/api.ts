@@ -13554,6 +13554,9 @@ export interface paths {
         content: {
           'application/json': {
             comment?: string;
+            form?: {
+              [key: string]: unknown;
+            };
             token: string;
           };
         };

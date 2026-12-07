@@ -11,6 +11,9 @@ export type EmailApprovalLinkRequest = z.infer<typeof EmailApprovalLinkRequest>;
 export const EmailApprovalLinkConfirm = z.strictObject({
   token: LinkToken,
   comment: z.string().trim().min(1).max(MAX_DECISION_COMMENT).optional(),
+  // A gate with a form (REQ-287 part two) still needs its answers; the page reads its schema
+  // from GET /approvals/{approval_id}.
+  form: z.record(z.string(), z.unknown()).optional(),
 });
 export type EmailApprovalLinkConfirm = z.infer<typeof EmailApprovalLinkConfirm>;
 

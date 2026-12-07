@@ -45,7 +45,7 @@ const field = (o: object, key: string): unknown =>
 
 /**
  * Checks the signature before reading the body, so a forged token never reaches the parser's
- * edge cases. Expired and too-far-future links are refused alike.
+ * edge cases.
  */
 export function verifyApprovalLink(
   secret: string,
@@ -60,7 +60,8 @@ export function verifyApprovalLink(
   }
   const given = Buffer.from(sig, 'base64url');
   const want = mac(secret, body);
-  if (given.length !== want.length || !timingSafeEqual(given, want)) {
+  // Node's decoder skips stray characters, so insist on the one spelling the signer writes.
+  if (b64(given) !== sig || given.length !== want.length || !timingSafeEqual(given, want)) {
     return { ok: false, reason: 'signature' };
   }
   let raw: unknown;
@@ -87,9 +88,9 @@ export function verifyApprovalLink(
   ) {
     return { ok: false, reason: 'malformed' };
   }
-  if (exp <= nowSeconds || exp > nowSeconds + APPROVAL_LINK_MAX_SECONDS) {
-    return { ok: false, reason: 'expired' };
-  }
+  if (exp <= nowSeconds) return { ok: false, reason: 'expired' };
+  // Only a misconfigured signer writes this, so it isn't reported as an ordinary expiry.
+  if (exp > nowSeconds + APPROVAL_LINK_MAX_SECONDS) return { ok: false, reason: 'malformed' };
   return {
     ok: true,
     claims: { runId: run, nodeId: node, stepSeq: seq, decision: d, email: to, expiresAt: exp },

@@ -117193,7 +117193,12 @@
                 "type": "object",
                 "properties": {
                   "token": { "type": "string", "minLength": 1, "maxLength": 2048 },
-                  "comment": { "type": "string", "minLength": 1, "maxLength": 1000 }
+                  "comment": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                  "form": {
+                    "type": "object",
+                    "propertyNames": { "type": "string" },
+                    "additionalProperties": {}
+                  }
                 },
                 "required": ["token"],
                 "additionalProperties": false

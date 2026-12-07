@@ -38,11 +38,17 @@ export interface EmailApprovalLinkDeps {
 
 type Session = Extract<Actor, { kind: 'session' }>;
 
+/** What the person adds on the confirm page. */
+export interface ConfirmAnswers {
+  readonly comment?: string | undefined;
+  readonly form?: Readonly<Record<string, unknown>> | undefined;
+}
+
 export interface EmailApprovalLinkService {
   preview(token: string, actor: Session): Promise<Result<EmailApprovalLinkPreview>>;
   confirm(
     token: string,
-    comment: string | undefined,
+    answers: ConfirmAnswers,
     actor: Session,
     log: Logger,
     source: AuditSource,
@@ -110,15 +116,12 @@ export function createEmailApprovalLinkService(
       const { claims, gate, workflowId } = found.value;
       return ok(previewOf(claims, gate, workflowId));
     },
-    async confirm(token, comment, actor, log, source) {
+    async confirm(token, answers, actor, log, source) {
       const found = await resolve(token, actor);
       if (!found.ok) return found;
       const { claims, gate, workflowId } = found.value;
-      if (gate === null) return fail('not_found', 'No approval is bound to that step');
-      if (gate.status !== 'pending') {
-        return fail('approval_already_decided', `Approval ${gate.id} is already ${gate.status}`);
-      }
-      // The route has no :approvalId for the permission hook, so the workflow is checked here.
+      // The route has no :approvalId for the permission hook, so the workflow is checked here,
+      // first, as the console's hook would.
       const verdict = decide(actor, 'approvals:decide', {
         workspaceId: deps.access.workspaceId,
         ...(workflowId === null ? {} : { workflowId }),
@@ -126,17 +129,32 @@ export function createEmailApprovalLinkService(
       if (!verdict.allowed) {
         return fail('forbidden', 'Your role does not allow deciding approvals for this workflow');
       }
-      log.info(
-        { run_id: claims.runId, step_seq: claims.stepSeq, approval_id: gate.id },
-        'approval email link confirmed',
-      );
-      return deps.approvals.decide(
+      if (gate === null) return fail('not_found', 'No approval is bound to that step');
+      if (gate.status !== 'pending') {
+        return fail('approval_already_decided', `Approval ${gate.id} is already ${gate.status}`);
+      }
+      const res = await deps.approvals.decide(
         gate.id,
         claims.decision === 'approve' ? 'approved' : 'rejected',
-        { actor, link: 'email', ...(comment === undefined ? {} : { comment }) },
+        {
+          actor,
+          link: 'email',
+          ...(answers.comment === undefined ? {} : { comment: answers.comment }),
+          ...(answers.form === undefined ? {} : { form: answers.form }),
+        },
         log,
         source,
       );
+      log.info(
+        {
+          run_id: claims.runId,
+          step_seq: claims.stepSeq,
+          approval_id: gate.id,
+          outcome: res.ok ? 'decided' : res.error.code,
+        },
+        'approval email link confirm',
+      );
+      return res;
     },
   };
 }

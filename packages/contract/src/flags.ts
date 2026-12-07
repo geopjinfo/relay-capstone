@@ -345,7 +345,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_EMAIL_APPROVALS',
     description:
-      'Email approvals: approval emails carry signed Approve and Reject links that open a confirm page after sign-in; needs RELAY_APPROVAL_LINK_SECRET and sign-in (REQ-464)',
+      'Email approvals: the api confirms signed Approve and Reject links for the signed-in person they were sent to (workers sending them comes in a later part); needs RELAY_APPROVAL_LINK_SECRET and sign-in (REQ-464)',
     graded: 'forced_off',
     // Off by default: it needs a link secret shared by the api and workers.
     defaults: { graded: false, production: false },

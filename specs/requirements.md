@@ -2542,6 +2542,7 @@ Depends on REQ-207, REQ-268 and REQ-460. Decisions D-1277 (part one: signing and
 - With `RELAY_CONNECTIONS` on, publish accepts four more `http_request` params; with it off (and always under graded) they stay `unknown_param`, as in v1. `query` maps up to 50 names to strings, numbers, booleans or templates for one; the worker appends them to the URL after any query it has, encoded. `response` maps 1 to 50 field names (`^[a-z][a-z0-9_]{0,63}$`) to RFC 6901 JSON Pointers into the response body, and the step's output gains `fields` with each value, or null where the pointer finds nothing. `timeout_ms` (100 to 120000) and `max_response_bytes` (1 to 10 MiB) can only shorten the worker's `HTTP_TIMEOUT_MS` and lower its `UPSTREAM_MAX_RESPONSE_BYTES`. Bad values are `invalid_param_type`.
 - A run whose snapshot uses any of them needs the engine feature `http_request_params`, which every worker from this change declares; with `RELAY_CONNECTIONS` on the api refuses to start while a live worker lacks it.
 - With connections off nothing changes, and the graded `http_request` is unchanged.
+
 ### REQ-464 Approval by email link, part one: confirm API (v2 Should, G10, size S, GR)
 
 Depends on REQ-463 and REQ-214. Decision D-1496. Production only, with `RELAY_EMAIL_APPROVALS` on (off by default, refused under graded), which needs `RELAY_APPROVAL_LINK_SECRET` (32 characters or more) and local or OIDC sign-in.
@@ -2550,7 +2551,7 @@ Depends on REQ-463 and REQ-214. Decision D-1496. Production only, with `RELAY_EM
 - `POST /approvals/email-links/preview {token}` answers the decision, run, node, step, workflow, expiry and the gate's approval id and status, and decides nothing. `POST /approvals/email-links/confirm {token, comment?}` decides. Both are POSTs, so opening a link, or a mail scanner fetching it, never decides; both need a signed-in session (an API key or the demo token is a 403).
 - Only the person whose account email is the link's address may use it (403 otherwise), so a forwarded email decides nothing.
 - The link binds `(run_id, node_id, step_seq)`: an approval at another step or node is a 404, so a link from an earlier loop pass can't decide a later gate.
-- Confirm goes through the same approval service as the console's Approve and Reject: the person needs `approvals:decide` on the run's workflow (403), and policies, self-approval and forms apply. The row records `decided_via: session` with their user id and role; the audit row adds `link: email`. A link works once: a decided gate answers 409 `approval_already_decided`.
+- Confirm goes through the same approval service as the console's Approve and Reject: the person needs `approvals:decide` on the run's workflow (403), and policies, self-approval and forms apply (confirm takes `form` answers like the decision API). The row records `decided_via: session` with their user id and role; the audit row adds `link: email`. A link works once: a decided gate answers 409 `approval_already_decided`.
 - Part two sends the links: workers sign them into the email channel's message for `run.waiting_approval`. The console's confirm page (`#/approvals/confirm`) is the console part.
 
 ### REQ-461 Slack interactive approvals (v2 Must, G10, size M, GR)

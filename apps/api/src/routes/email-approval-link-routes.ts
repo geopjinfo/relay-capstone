@@ -80,7 +80,7 @@ export function emailApprovalLinkRoutes(controller: EmailApprovalLinkController)
           reply,
           await controller.confirm(
             req.body.token,
-            req.body.comment,
+            { comment: req.body.comment, form: req.body.form },
             actor,
             req.log,
             auditSourceFor(req),

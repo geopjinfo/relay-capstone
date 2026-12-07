@@ -2,7 +2,10 @@ import type { DecisionResponse, EmailApprovalLinkPreview, ErrorBody } from '@rel
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Actor } from '../lib/permissions.js';
 import type { Logger } from '../observability/logger.js';
-import type { EmailApprovalLinkService } from '../services/email-approval-link-service.js';
+import type {
+  ConfirmAnswers,
+  EmailApprovalLinkService,
+} from '../services/email-approval-link-service.js';
 import { toApproval } from './approval-mappers.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
@@ -13,7 +16,7 @@ export interface EmailApprovalLinkController {
   preview(token: string, actor: Session): Res<EmailApprovalLinkPreview>;
   confirm(
     token: string,
-    comment: string | undefined,
+    answers: ConfirmAnswers,
     actor: Session,
     log: Logger,
     source: AuditSource,
@@ -28,8 +31,8 @@ export function createEmailApprovalLinkController(
       const res = await service.preview(token, actor);
       return res.ok ? { status: 200, body: res.value } : toErrorResult(res.error);
     },
-    async confirm(token, comment, actor, log, source) {
-      const res = await service.confirm(token, comment, actor, log, source);
+    async confirm(token, answers, actor, log, source) {
+      const res = await service.confirm(token, answers, actor, log, source);
       return res.ok
         ? {
             status: SUCCESS_STATUS.decideApproval,

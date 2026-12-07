@@ -554,7 +554,7 @@ With `RELAY_SLACK_APPROVALS=true` (production profile only) people link their Sl
 
 ## Email approval links
 
-`RELAY_EMAIL_APPROVALS=true` (production, off by default) turns on `POST /approvals/email-links/preview` and `/confirm` (REQ-464). Set `RELAY_APPROVAL_LINK_SECRET` to 32 or more random characters (`openssl rand -base64 48`, or `RELAY_APPROVAL_LINK_SECRET_FILE`) and give every api and worker the same one. A link decides nothing until the signed-in person it was emailed to confirms it, and only if they may decide that workflow's approvals; a forwarded email is refused. Rotating the secret voids every link already sent: people then decide in the console. To find decisions made from a link:
+`RELAY_EMAIL_APPROVALS=true` (production, off by default) turns on `POST /approvals/email-links/preview` and `/confirm` (REQ-464 part one; workers don't send links yet, so for now this only serves links signed elsewhere with the same secret). Set `RELAY_APPROVAL_LINK_SECRET` to 32 or more random characters (`openssl rand -base64 48`, or `RELAY_APPROVAL_LINK_SECRET_FILE`) and give every api and worker the same one. A link decides nothing until the signed-in person it was emailed to confirms it, and only if they may decide that workflow's approvals; a forwarded email is refused. Rotating the secret voids every link already sent: people then decide in the console. To find decisions made from a link:
 
 ```sh
 docker compose exec -T postgres psql -U relay -c \
