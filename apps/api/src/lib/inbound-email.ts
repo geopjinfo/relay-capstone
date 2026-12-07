@@ -33,7 +33,7 @@ function listed<T, U>(items: readonly T[] | undefined, map: (item: T) => U, cut:
  * Postmark's inbound post as a run's `trigger.body` (REQ-468, D-1498). Attachments keep their
  * name, type and size; their content is dropped, so a run never carries the files. Every string
  * is capped (the three body parts at 64 Ki characters, the rest at 1 Ki) and lists at 100
- * entries, so the result stays under the 1 MiB a plain hook body may be; `truncated` says when
+ * entries, so the result has a fixed upper bound whatever the post holds; `truncated` says when
  * anything was cut.
  */
 export function fromPostmark(p: PostmarkInbound): InboundEmail {

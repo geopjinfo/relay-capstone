@@ -202,6 +202,16 @@ describe('inbound email trigger (REQ-468, production, RELAY_INBOUND_EMAIL on)', 
     expect(errorOf(usage.body).code).toBe('input_invalid');
   });
 
+  it('REQ-468: the plain hook still refuses a NUL with 400', async () => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/hooks/wf_mail',
+      headers: { 'content-type': 'application/json', 'x-relay-secret': HOOK_SECRET },
+      payload: '{"a":"x\\u0000y"}',
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
   it('REQ-468: a body that is not a Postmark object is 400', async () => {
     const res = await post('wf_mail', { Subject: 7 }, { authorization: basic(HOOK_SECRET) });
     expect(res.statusCode).toBe(400);

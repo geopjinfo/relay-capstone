@@ -71,7 +71,7 @@ export const InboundEmail = z.strictObject({
   attachments: z.array(
     z.strictObject({ name: z.string(), content_type: z.string(), size: z.int().nonnegative() }),
   ),
-  /** True when `text`, `html`, `stripped_reply` or a list was cut to its cap. */
+  /** True when any string or list was cut to its cap. */
   truncated: z.boolean(),
 });
 export type InboundEmail = z.infer<typeof InboundEmail>;
