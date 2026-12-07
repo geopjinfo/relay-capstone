@@ -45,6 +45,8 @@ function composeConfig(): Config {
       'observability',
       '--profile',
       'email',
+      '--profile',
+      'scale',
       'config',
       '--format',
       'json',
@@ -213,6 +215,23 @@ describe('compose baseline', () => {
     // Nothing in the default set changes: every other service is as it was, or another profile's.
     const defaults = services.filter(([, s]) => s.profiles.length === 0).map(([n]) => n);
     expect(defaults.filter((n) => stack.includes(n))).toEqual([]);
+  });
+
+  it('REQ-587: Valkey runs only under the scale profile, pinned, unpublished, read-only and without persistence', () => {
+    const valkey = config.services['valkey'];
+    expect(valkey?.profiles).toEqual(['scale']);
+    expect(valkey?.image).toMatch(/^valkey\/valkey:[\d.]+-alpine@sha256:[0-9a-f]{64}$/);
+    expect(valkey?.ports).toEqual([]);
+    expect(valkey?.raw.read_only).toBe(true);
+    expect(valkey?.raw.cap_drop).toEqual(['ALL']);
+    expect(list(valkey?.raw.command)).toEqual(
+      expect.arrayContaining(['--save', '', '--appendonly', 'no']),
+    );
+    expect(env('api')).toMatchObject({
+      RELAY_ADAPTERS: 'postgres',
+      RELAY_REDIS_URL: 'redis://valkey:6379',
+    });
+    expect(record(config.services['api']?.raw.depends_on)).not.toHaveProperty('valkey');
   });
 
   it('REQ-627: Mailpit runs only under the email profile, pinned, on loopback ports', () => {

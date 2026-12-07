@@ -22,6 +22,8 @@ export interface ApiMetrics {
   failureRoute(outcome: 'routed' | 'duplicate' | 'refused'): void;
   /** One request refused by a rate limit (REQ-260), by bucket scope. */
   rateLimited(scope: RateScope): void;
+  /** One call a Redis adapter handed to its Postgres fallback (REQ-587), by port. */
+  adapterFallback(port: 'rate_limit'): void;
   /** One trigger refused by queue admission (REQ-261), by trigger type. */
   queueFull(triggerType: 'manual' | 'webhook' | 'recovery'): void;
   /**
@@ -100,6 +102,7 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
   // Same rule: only a production api with RELAY_SCHEDULES fires, so graded never registers it.
   let fires: Counter | undefined;
   let limited: Counter | undefined;
+  let fallbacks: Counter<'port'> | undefined;
   let full: Counter | undefined;
   // Lazy as well: only a production api works bulk actions.
   let bulkItems: Counter | undefined;
@@ -163,6 +166,16 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
         registers,
       });
       purged.inc(count);
+    },
+    adapterFallback(port) {
+      // Lazy, so only an api with RELAY_ADAPTERS=redis has the series.
+      fallbacks ??= new Counter({
+        name: 'relay_adapter_fallbacks_total',
+        help: 'Calls a Redis adapter handed to its Postgres fallback, by port (REQ-587)',
+        labelNames: ['port'],
+        registers,
+      });
+      fallbacks.inc({ port });
     },
     rateLimited(scope) {
       // Lazy too, so a graded scrape shows exactly v1's series.

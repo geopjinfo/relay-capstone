@@ -151,6 +151,10 @@ export const API_ENV_SCHEMA = z
       .optional(),
     AI_GATEWAY_ADMIN_TOKEN: z.string().min(32).optional(),
     AI_GATEWAY_TIMEOUT_MS: int(100, 60_000).default(5_000),
+    // Where rate limit buckets live (REQ-587, D-1450). Postgres is the default and graded's only
+    // choice; redis needs RELAY_REDIS_URL and still falls back to Postgres while Redis is down.
+    RELAY_ADAPTERS: z.enum(['postgres', 'redis']).default('postgres'),
+    RELAY_REDIS_URL: z.url({ protocol: /^rediss?$/ }).optional(),
     // The secrets store's KEK (REQ-223, D-310); required and used only with RELAY_SECRETS on.
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
@@ -265,6 +269,8 @@ export interface ApiConfig {
   };
   /** Request limits (REQ-260); null with RELAY_RATE_LIMITS off, always under graded. */
   readonly rateLimits: RateLimitPolicy | null;
+  /** REQ-587: null keeps every platform port on Postgres. */
+  readonly redis: { readonly url: string } | null;
   readonly settingsEnv: SettingsEnv;
   /** The gateway's admin API, set only when RELAY_AI_GATEWAY is on (REQ-419). The token is never logged. */
   readonly aiGateway: {
@@ -364,6 +370,8 @@ export const API_SECRET_FILES = [
   'AI_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
   'RELAY_SLACK_SIGNING_SECRET',
+  // The URL can carry the Redis password.
+  'RELAY_REDIS_URL',
 ] as const;
 
 /** Parses the api's env once at startup; a bad value throws naming the variable (REQ-070). */
@@ -438,6 +446,18 @@ export function loadApiConfig(
     profile.profile === 'graded' &&
     parsed.data.RELAY_TRUSTED_PROXIES.length > 0
       ? [{ path: 'RELAY_TRUSTED_PROXIES', message: 'can not be set under RELAY_PROFILE=graded' }]
+      : []),
+    // Graded keeps v1's Postgres-only stack (REQ-586).
+    ...(parsed.success &&
+    profile.ok &&
+    profile.profile === 'graded' &&
+    parsed.data.RELAY_ADAPTERS === 'redis'
+      ? [{ path: 'RELAY_ADAPTERS', message: 'must be postgres under RELAY_PROFILE=graded' }]
+      : []),
+    ...(parsed.success &&
+    parsed.data.RELAY_ADAPTERS === 'redis' &&
+    parsed.data.RELAY_REDIS_URL === undefined
+      ? [{ path: 'RELAY_REDIS_URL', message: 'is required when RELAY_ADAPTERS=redis' }]
       : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_OIDC_LOGIN')
       ? oidcIssues(parsed.data)
@@ -545,6 +565,10 @@ export function loadApiConfig(
           },
         }
       : null,
+    redis:
+      e.RELAY_ADAPTERS === 'redis' && e.RELAY_REDIS_URL !== undefined
+        ? { url: e.RELAY_REDIS_URL }
+        : null,
     aiGateway:
       flagOn(profile.flags, 'RELAY_AI_GATEWAY') &&
       e.AI_GATEWAY_ADMIN_URL !== undefined &&

@@ -121,6 +121,10 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
       # Metrics (9465) stay unpublished; only containers on this network can scrape them.
       METRICS_HOST: 0.0.0.0
+      # REQ-587: `RELAY_ADAPTERS=redis` with `--profile scale` (production only). The api falls
+      # back to Postgres while Valkey is down, so it doesn't wait for it.
+      RELAY_ADAPTERS: ${RELAY_ADAPTERS:-postgres}
+      RELAY_REDIS_URL: redis://valkey:6379
     ports: ["127.0.0.1:8080:8080"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -162,6 +166,36 @@ services:
       mock-llm: { condition: service_healthy }
     # Above WORKER_DRAIN_MS (30 s), so `docker compose stop worker` lets the drain finish (13.1.4).
     stop_grace_period: 40s
+
+  # Scale profile only (REQ-587, D-1450): rate limit buckets for an api with RELAY_ADAPTERS=redis.
+  # A cache, not a store: nothing is saved to disk, every key expires, and it publishes no port.
+  valkey:
+    image: valkey/valkey:9.0.8-alpine@sha256:872ac731782f040b1ce95c35b67e48bdcaaee7f229a314378e3124877940803a
+    profiles: ["scale"]
+    command:
+      [
+        "valkey-server",
+        "--save",
+        "",
+        "--appendonly",
+        "no",
+        "--maxmemory",
+        "256mb",
+        "--maxmemory-policy",
+        "volatile-ttl",
+      ]
+    # The image's own user, so its entrypoint never needs root to drop privileges.
+    user: "999:1000"
+    read_only: true
+    tmpfs: ["/data"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   # Dev only (REQ-627): an SMTP sink with a web inbox on http://localhost:8025, for a worker run
   # from source with RELAY_SMTP_URL=smtp://localhost:1025. Start it with `--profile email`.

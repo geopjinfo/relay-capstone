@@ -2072,6 +2072,12 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - The optional ObjectStore port has an in-memory adapter for exports and large payloads. It stores and returns independent byte copies, replaces an existing key on put, treats delete as idempotent and lists keys in order by optional prefix.
 - Reusable contracts cover cache expiry and invalidation and object put, get, delete and list. ESLint bans adapters in engine and nested domain files and database barrel imports in datasource files. The Postgres wake contract verifies an empty notification payload and callback fan-out.
 
+### REQ-587 Rate limits on a Redis-compatible server (v2 Should, G14)
+- `RELAY_ADAPTERS` is `postgres` (default) or `redis`. `redis` needs `RELAY_REDIS_URL` (`redis:` or `rediss:`, also as `RELAY_REDIS_URL_FILE`), and graded refuses it, so graded keeps v1's Postgres-only stack (D-1450).
+- With `redis`, the api counts the REQ-260 buckets on Redis with one Lua script per check: the window starts at a bucket's first hit, the key expires with it, a key found without a TTL gets the window again, and the key is a SHA-256 of `scope:id`, so no client address or key id is stored. The same contract suite as the Postgres buckets passes.
+- The client never queues a command while offline and each check has a 250 ms timeout. A failed check counts in the Postgres buckets instead, logs a warning, increments `relay_adapter_fallbacks_total{port="rate_limit"}`, and skips Redis for one second. The api starts while Redis is down and uses Redis once it answers. The Postgres sweep still runs.
+- `compose --profile scale` runs Valkey, pinned by tag and digest, unpublished, read-only, with no persistence and a `volatile-ttl` memory cap. The api doesn't wait for it. The queue and every durable write stay in Postgres.
+
 ### REQ-593 Fault-injection suite (v2 Must, G14)
 - `pnpm chaos:faults` runs locally and nightly-local, never in Actions. It starts its own Compose project, `relay-faults`, from `compose.yaml` plus `compose.faults.yaml` on other host ports, so it never touches the dev stack, and removes it at the end unless `--keep` is given.
 - Two workers reach Postgres through Toxiproxy and PgBouncer in transaction mode, with both PgBouncer legs and the direct `LISTEN` connection behind their own proxies, and reach the mock world through Toxiproxy. Images are pinned by tag and digest (D-PROOF, D-1000).
