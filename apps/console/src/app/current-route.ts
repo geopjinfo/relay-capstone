@@ -44,6 +44,9 @@ export function routeOf(
     case '/link/slack/$code':
       if (signedIn) return { name: 'slack_link', code: params['code'] ?? '' };
       break;
+    case '/link/teams/$code':
+      if (signedIn) return { name: 'teams_link', code: params['code'] ?? '' };
+      break;
     case '/settings/admin':
       return { name: 'settings', page: 'admin' };
     case '/settings/admin/$page':

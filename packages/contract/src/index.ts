@@ -250,6 +250,8 @@ export {
   TeamsLink,
   TeamsLinkCode,
   TeamsLinkConfirm,
+  TeamsConversation,
+  TeamsConversationList,
   TeamsLinkList,
   TeamsLinkParams,
   TeamsLinkPreview,
