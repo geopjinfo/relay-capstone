@@ -16,6 +16,7 @@ import {
   equalJitterMs,
   isNodeType,
   nodeConnectionRefs,
+  nodeRetryPolicy,
   nodeSecretRefs,
   planNextStep,
   resumeApproval,
@@ -80,6 +81,11 @@ export interface StepServiceDeps {
    * budgets before it calls the model, and fails ai_budget_exceeded when that doesn't fit (REQ-417).
    */
   readonly aiBudgets?: AiBudgetHolds;
+  /**
+   * RELAY_RETRY_POLICIES: a failed attempt retries by the node retry policy its run pinned, read
+   * in the result checkpoint; a node with none keeps `retry` (REQ-584).
+   */
+  readonly retryPolicies?: boolean;
 }
 
 export type StepMetrics = Pick<
@@ -628,11 +634,24 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       ...(dispatchProvedNoEffect ? { dispatchProvedNoEffect } : {}),
     };
     // Jitter is drawn outside the transaction, so a 40P01 retry of the callback reuses it.
-    const decision = result.kind === 'failed' ? decideRetry(result, attempt, deps.retry) : null;
-    const retryDelayMs =
-      decision?.kind === 'retry' ? equalJitterMs(decision.baseDelayMs, random()) : null;
+    const unit = random();
+    // Decided in the checkpoint: a node policy is read under the fence, so the decision is the
+    // one the committed transaction made.
+    const retryDelay = async (repos: Repositories): Promise<number | null> => {
+      if (result.kind !== 'failed') return null;
+      const pinned =
+        deps.retryPolicies === true
+          ? await repos.retryPolicies.pinnedFor(lease.runId, planned.node.id)
+          : null;
+      const decision = decideRetry(
+        result,
+        attempt,
+        pinned === null ? deps.retry : nodeRetryPolicy(pinned),
+      );
+      return decision.kind === 'retry' ? equalJitterMs(decision.baseDelayMs, unit) : null;
+    };
 
-    const checkpoint = (repos: Repositories): Promise<Committed> =>
+    const checkpoint = (repos: Repositories, retryDelayMs: number | null): Promise<Committed> =>
       result.kind === 'wait_until'
         ? parkDelay(repos, lease, planned, base, result.delayMs)
         : result.kind === 'wait_approval'
@@ -676,9 +695,21 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
               ...cancelledRow(result, err),
             });
             await endCancelled(repos, lease, outcome === 'inserted', spent, err);
-            return { ok: true, done: true, inserted: outcome === 'inserted', cancelled: true };
+            return {
+              ok: true,
+              done: true,
+              inserted: outcome === 'inserted',
+              cancelled: true,
+              retryDelayMs: null,
+            };
           }
-          return { ok: true, cancelled: false, ...(await checkpoint(repos)) };
+          const retryDelayMs = await retryDelay(repos);
+          return {
+            ok: true,
+            cancelled: false,
+            retryDelayMs,
+            ...(await checkpoint(repos, retryDelayMs)),
+          };
         }),
       { final: (r) => r.done },
     );
@@ -691,9 +722,9 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       const status = result.kind === 'succeeded' ? 'succeeded' : 'waiting';
       ctx.log.info({ status, ...elapsed }, 'step committed');
       if (result.kind === 'succeeded' && result.next === null) runEnded(ctx, 'succeeded');
-    } else if (retryDelayMs !== null) {
+    } else if (res.retryDelayMs !== null) {
       ctx.log.warn(
-        { error_code: result.error.code, ...elapsed, retry_in_ms: retryDelayMs },
+        { error_code: result.error.code, ...elapsed, retry_in_ms: res.retryDelayMs },
         'step retry scheduled',
       );
     } else {
@@ -701,7 +732,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     }
     annotateAttempt(result, res.cancelled);
     recordMetrics(deps.metrics, planned.nodeType, result, elapsedMs, {
-      retried: retryDelayMs !== null && !res.cancelled,
+      retried: res.retryDelayMs !== null && !res.cancelled,
     });
     if (!res.done && result.kind === 'succeeded') {
       p.currentNodeId = result.next;

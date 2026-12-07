@@ -32,6 +32,8 @@ COPY --from=build /src/LICENSE /src/NOTICE /src/THIRD_PARTY_NOTICES.md /relay/
 COPY --from=build /src/pack/data /relay/pack/data
 # The api reads ../../console/dist from its own dist, so the bundle sits beside it.
 COPY --from=build /src/apps/console/dist /relay/apps/console/dist
+# With RELAY_TEMPLATES on, dist/main.js reads ../../../templates, so the set sits where it does in the repo.
+COPY --from=build /src/templates /relay/templates
 # Inside a container the api must listen beyond loopback; compose publishes it on 127.0.0.1.
 ENV RELAY_API_HOST=0.0.0.0
 USER node

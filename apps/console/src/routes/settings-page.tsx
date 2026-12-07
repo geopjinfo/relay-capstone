@@ -92,6 +92,9 @@ function PreferenceField(props: { name: Preference; label: string; hint?: string
 const MOTION_HINT =
   "System follows your device's reduce motion setting. Reduced keeps the console still. Full keeps motion on even when the device asks for less.";
 
+const CONTRAST_HINT =
+  "System follows your device's contrast setting. More darkens secondary text, borders and links in light, and lightens them in dark. Secondary text gets closer to body text.";
+
 const VIEW_HINT =
   'Simple uses plain words and keeps ids, codes and raw data behind Technical details. Developer shows them in place. Until you pick one, approvers and viewers start in Simple and everyone else in Developer. Shift+D switches at any time.';
 
@@ -102,6 +105,7 @@ export function AppearancePage(): JSX.Element {
         Appearance
       </h1>
       <PreferenceField name="theme" label="Theme" />
+      <PreferenceField name="contrast" label="Contrast" hint={CONTRAST_HINT} />
       <PreferenceField name="motion" label="Motion" hint={MOTION_HINT} />
       <PreferenceField name="view" label="View" hint={VIEW_HINT} />
     </section>

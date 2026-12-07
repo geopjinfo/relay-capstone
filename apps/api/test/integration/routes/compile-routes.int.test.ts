@@ -8,6 +8,8 @@ import {
   type AiResponse,
 } from '@relay/engine';
 import { compile, MAX_REPAIRS } from '@relay/nl-compiler';
+import { recordedLabelOf } from '../../../src/compiler-provider.js';
+import { labelledCompile } from '../../../src/services/compile-binding.js';
 import type { CompileFn } from '../../../src/services/compile-service.js';
 import { AUTH, catalogJson, startApi, type ApiHarness } from '../../support/api-harness.js';
 
@@ -84,13 +86,29 @@ const REFUSAL = JSON.stringify({
 // One api with the compiler on; the model's answer is picked per test through `answer`.
 let answer: (call: number, req: AiRequest) => string = () => REFUSAL;
 const ai = new ScriptedAi((call, req) => answer(call, req));
+// A replaying model: the same answers, labelled the way the recorded provider labels them (REQ-551).
+const RECORDED = 'Recorded on openai/gpt-6-luna, 2026-12-01';
+const replay: AiProvider = {
+  async complete(request, signal) {
+    const res = await ai.complete(request);
+    signal.throwIfAborted();
+    return { ...res, meta: { 'x-relay-recorded': RECORDED } };
+  },
+};
 let on: ApiHarness;
 let off: ApiHarness;
+let rec: ApiHarness;
 beforeAll(async () => {
-  [on, off] = await Promise.all([startApi({ compile: bound(ai) }), startApi()]);
+  [on, off, rec] = await Promise.all([
+    startApi({ compile: bound(ai) }),
+    startApi(),
+    startApi({
+      compile: (d, id) => labelledCompile(replay, recordedLabelOf, (seen) => bound(seen)(d, id)),
+    }),
+  ]);
 });
 afterAll(async () => {
-  await Promise.all([on.close(), off.close()]);
+  await Promise.all([on.close(), off.close(), rec.close()]);
 });
 
 const post = (h: ApiHarness, payload: unknown, headers: Record<string, string> = AUTH) =>
@@ -206,5 +224,24 @@ describe('compile route on (REQ-101, REQ-105, REQ-106)', () => {
       const res = await post(on, payload);
       expect(res.statusCode, JSON.stringify(payload)).toBe(400);
     }
+  });
+});
+
+describe('compile route with recorded answers (REQ-551)', () => {
+  it('REQ-551: a replayed refusal or draft says when and on which model it was recorded', async () => {
+    answer = () => REFUSAL;
+    const refused = await post(rec, { description: 'Sync our Postgres table to Salesforce.' });
+    expect(refused.statusCode).toBe(200);
+    expect(CompileRefusalResponse.parse(refused.json()).recorded).toBe(RECORDED);
+    answer = () => asWorkflow({ ...GATED_REFUND, trigger: { type: 'webhook' } });
+    const drafted = await post(rec, { description: 'Refund an order after a manager approves.' });
+    expect(drafted.statusCode, drafted.body).toBe(201);
+    expect(CompileDraftResponse.parse(drafted.json()).recorded).toBe(RECORDED);
+  });
+
+  it('REQ-551: a live answer carries no recorded field', async () => {
+    answer = () => REFUSAL;
+    const res = await post(on, { description: 'Sync our Postgres table to Salesforce.' });
+    expect(res.json()).not.toHaveProperty('recorded');
   });
 });

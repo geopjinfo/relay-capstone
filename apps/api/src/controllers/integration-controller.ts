@@ -21,7 +21,7 @@ export interface IntegrationController {
   ): Res<Integration>;
   list(): Res<IntegrationList>;
   get(name: string): Res<Integration>;
-  operation(name: string, operationId: string): Res<IntegrationOperation>;
+  operation(name: string, operationId: string, version?: number): Res<IntegrationOperation>;
 }
 
 export function createIntegrationController(service: IntegrationService): IntegrationController {
@@ -67,8 +67,8 @@ export function createIntegrationController(service: IntegrationService): Integr
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.getIntegration, body: res.value };
     },
-    async operation(name, operationId) {
-      const res = await service.operation(name, operationId);
+    async operation(name, operationId, version) {
+      const res = await service.operation(name, operationId, version);
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.getIntegrationOperation, body: res.value };
     },

@@ -190,4 +190,20 @@ describe('feature guard for limits (REQ-234)', () => {
       { feature: 'ai_input_guard_approval', flag: 'RELAY_AI_INPUT_GUARD' },
     ]);
   });
+
+  it('REQ-584: RELAY_RETRY_POLICIES on while a live worker lacks retry_policies is refused', async () => {
+    const p = presence([{ owner: 'worker-old', workerVersion: 'claim-features/2' }]);
+    const on: ResolvedFlag[] = [
+      {
+        name: 'RELAY_RETRY_POLICIES',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'retry policies',
+      },
+    ];
+    const refusals = await featureRefusals(on, p);
+    expect(p.asked).toEqual([['retry_policies', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'retry_policies', flag: 'RELAY_RETRY_POLICIES' }]);
+  });
 });

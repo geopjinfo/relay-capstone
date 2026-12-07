@@ -7,8 +7,11 @@ import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
 import type { WorkflowService } from './workflow-service.js';
 
+/** A compile result, with the recorded answer's label when the model's answer was a replay (REQ-551). */
+export type CompileAnswer = CompileResult & { readonly recorded?: string };
+
 /** The compiler with its model already bound; main.ts builds it (addons.md section 2). */
-export type CompileFn = (description: string, identity: DraftIdentity) => Promise<CompileResult>;
+export type CompileFn = (description: string, identity: DraftIdentity) => Promise<CompileAnswer>;
 
 export type CompileOutcome =
   | {
@@ -16,11 +19,14 @@ export type CompileOutcome =
       readonly workflow: WorkflowRecord;
       readonly explanation: string;
       readonly warnings: readonly string[];
+      /** "Recorded on <slug>, <date>" when the answer was replayed (REQ-551). */
+      readonly recorded?: string;
     }
   | {
       readonly kind: 'refusal';
       readonly reason: string;
       readonly missing_capabilities: readonly string[];
+      readonly recorded?: string;
     };
 
 export interface CompileService {
@@ -50,7 +56,7 @@ export function createCompileService(deps: {
   const identity = deps.identity ?? newDraftIdentity;
   return {
     async compile(description, log, source) {
-      let result: CompileResult;
+      let result: CompileAnswer;
       try {
         result = await deps.compile(description, identity());
       } catch (err) {
@@ -65,6 +71,7 @@ export function createCompileService(deps: {
             kind: 'refusal',
             reason: result.reason,
             missing_capabilities: result.missing_capabilities,
+            ...recordedOf(result),
           });
         case 'failed':
           return fail(
@@ -81,6 +88,7 @@ export function createCompileService(deps: {
             workflow: created.value,
             explanation: result.explanation,
             warnings: result.warnings,
+            ...recordedOf(result),
           });
         }
         default:
@@ -88,4 +96,8 @@ export function createCompileService(deps: {
       }
     },
   };
+}
+
+function recordedOf(answer: CompileAnswer): { readonly recorded?: string } {
+  return answer.recorded === undefined ? {} : { recorded: answer.recorded };
 }

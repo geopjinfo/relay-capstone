@@ -66,6 +66,12 @@ export function renderHeader(name: string, header: string, c: OpenedConnection):
       if (want === undefined || key === undefined) return missing;
       return h === want.toLowerCase() ? { ok: true, value: key } : wrong(want);
     }
+    case 'mcp':
+      // Its token is for the MCP server's own client (REQ-470), not a header an HTTP step sends.
+      return {
+        ok: false,
+        message: `connection ${name} is an mcp connection, which only an agent's MCP tools use`,
+      };
     default:
       return {
         ok: false,
