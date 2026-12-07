@@ -126,8 +126,13 @@ export const IntegrationAuthScheme = z.discriminatedUnion('kind', [
 ]);
 export type IntegrationAuthScheme = z.infer<typeof IntegrationAuthScheme>;
 
-/** Security schemes by name; null for a version imported before they were kept (auth unknown). */
-const AuthSchemes = z.record(z.string(), IntegrationAuthScheme).nullable();
+/**
+ * Security schemes in spec order; null for a version imported before they were kept (auth
+ * unknown). A list rather than a map, so a scheme named like `__proto__` survives every parser.
+ */
+const AuthSchemes = z
+  .array(z.strictObject({ name: z.string(), scheme: IntegrationAuthScheme }))
+  .nullable();
 
 export const SkippedOperation = z.strictObject({
   operation: z.string(),

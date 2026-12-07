@@ -32,7 +32,7 @@ const version = (name: string, n: number, sha: string): NewIntegrationVersion =>
   servers: [],
   specSha256: sha.repeat(64),
   sourceUrl: null,
-  authSchemes: {},
+  authSchemes: [],
   skipped: [],
   warnings: [],
   defs: new Map(),
@@ -149,7 +149,7 @@ describe('integration repository', () => {
       security: [],
       ...extra,
     });
-    const schemes = { token: { kind: 'bearer', connection_types: ['bearer'] } };
+    const schemes = [{ name: 'token', scheme: { kind: 'bearer', connection_types: ['bearer'] } }];
     await uow.transaction(async ({ integrations }) => {
       const r = await integrations.reserve('Auth');
       await integrations.addVersion({
@@ -172,8 +172,8 @@ describe('integration repository', () => {
       current: await integrations.operation('Auth', 'refund'),
       missing: await integrations.operation('Auth', 'refund', 9),
     }));
-    // Version 2 came from a writer that records no auth.
-    expect(read.detail?.authSchemes).toEqual({});
+    // Version 2's writer recorded an empty scheme list: no schemes, which is not the same as unknown (null).
+    expect(read.detail?.authSchemes).toEqual([]);
     expect(read.v1).toMatchObject({
       version: 1,
       tags: ['Refunds', 'Money'],
@@ -185,7 +185,7 @@ describe('integration repository', () => {
     expect(read.missing).toBeNull();
   });
 
-  it('REQ-494: the database refuses a null tag, more than 20 tags, a security value that is not an array, and non-object auth schemes', async () => {
+  it('REQ-494: the database refuses a null tag, more than 20 tags, a security value that is not an array, and non-array auth schemes', async () => {
     await write('Checks', '2');
     const insertOp = (tags: string, security: string) =>
       db.pool.query(
@@ -206,7 +206,7 @@ describe('integration repository', () => {
       /integration_operations_security_check/,
     );
     await expect(
-      db.pool.query(`UPDATE integration_versions SET auth_schemes = '[]' WHERE name = 'Checks'`),
+      db.pool.query(`UPDATE integration_versions SET auth_schemes = '{}' WHERE name = 'Checks'`),
     ).rejects.toThrow(/integration_versions_auth_schemes_check/);
   });
 });

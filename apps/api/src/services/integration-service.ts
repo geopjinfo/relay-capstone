@@ -103,7 +103,18 @@ function toOperationSummary(o: IntegrationOperationSummaryRecord) {
   };
 }
 
-const Schemes = z.record(z.string(), IntegrationAuthScheme).nullable();
+interface NamedScheme {
+  readonly name: string;
+  readonly scheme: IntegrationAuthScheme;
+}
+
+const StoredSchemes = z
+  .array(z.strictObject({ name: z.string(), scheme: IntegrationAuthScheme }))
+  .nullable();
+
+/** Stored schemes in spec order (kept as an array: jsonb objects lose key order). */
+const parseSchemes = (stored: unknown): NamedScheme[] | null => StoredSchemes.parse(stored);
+
 const Security = z.array(z.array(z.string())).nullable();
 
 const toDetail = (d: IntegrationDetailRecord): Integration => ({
@@ -111,7 +122,7 @@ const toDetail = (d: IntegrationDetailRecord): Integration => ({
   openapi: d.openapi,
   source_url: d.sourceUrl,
   servers: [...d.servers],
-  auth_schemes: Schemes.parse(d.authSchemes),
+  auth_schemes: parseSchemes(d.authSchemes),
   operations: d.operations.map(toOperationSummary),
   skipped: Skipped.parse(d.skipped),
   warnings: Strings.parse(d.warnings),
@@ -128,13 +139,13 @@ const toDetail = (d: IntegrationDetailRecord): Integration => ({
 function operationAuth(
   o: IntegrationOperationRecord,
 ): Pick<IntegrationOperation, 'security' | 'auth_schemes'> {
-  const schemes = Schemes.parse(o.authSchemes);
+  const schemes = parseSchemes(o.authSchemes);
   if (schemes === null) return { auth_schemes: null };
   const security = Security.parse(o.security);
   const named = new Set((security ?? []).flat());
   return {
     security,
-    auth_schemes: Object.fromEntries(Object.entries(schemes).filter(([n]) => named.has(n))),
+    auth_schemes: schemes.filter((s) => named.has(s.name)),
   };
 }
 
@@ -297,7 +308,10 @@ export function createIntegrationService(deps: {
             servers: imported.servers,
             specSha256: sha,
             sourceUrl,
-            authSchemes: imported.auth_schemes,
+            authSchemes: Object.entries(imported.auth_schemes).map(([n, scheme]) => ({
+              name: n,
+              scheme,
+            })),
             skipped: imported.skipped,
             warnings: imported.warnings,
             defs,

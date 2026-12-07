@@ -331,12 +331,18 @@ describe('/integrations operation auth and tags (REQ-494 part two)', () => {
       ['health', []],
       ['legacy', []],
     ]);
-    expect(shopDetail.auth_schemes).toEqual({
-      token: { kind: 'bearer', connection_types: ['bearer'] },
-      key: { kind: 'api_key', connection_types: ['api_key'], header: 'x-shop-key' },
-      cookie: { kind: 'unsupported', connection_types: [], reason: 'an API key in the cookie' },
-      unused: { kind: 'basic', connection_types: ['basic'] },
-    });
+    expect(shopDetail.auth_schemes).toEqual([
+      { name: 'token', scheme: { kind: 'bearer', connection_types: ['bearer'] } },
+      {
+        name: 'key',
+        scheme: { kind: 'api_key', connection_types: ['api_key'], header: 'x-shop-key' },
+      },
+      {
+        name: 'cookie',
+        scheme: { kind: 'unsupported', connection_types: [], reason: 'an API key in the cookie' },
+      },
+      { name: 'unused', scheme: { kind: 'basic', connection_types: ['basic'] } },
+    ]);
   });
 
   it('REQ-494: an operation read carries its servers, security and only the schemes it names', async () => {
@@ -346,13 +352,16 @@ describe('/integrations operation auth and tags (REQ-494 part two)', () => {
       servers: ['https://api.shop.example.com/v1'],
       tags: ['Refunds', 'Money'],
       security: [['token'], ['key']],
-      auth_schemes: {
-        token: { kind: 'bearer', connection_types: ['bearer'] },
-        key: { kind: 'api_key', connection_types: ['api_key'], header: 'x-shop-key' },
-      },
+      auth_schemes: [
+        { name: 'token', scheme: { kind: 'bearer', connection_types: ['bearer'] } },
+        {
+          name: 'key',
+          scheme: { kind: 'api_key', connection_types: ['api_key'], header: 'x-shop-key' },
+        },
+      ],
     });
     const health = IntegrationOperation.parse(JSON.parse((await op('health')).body));
-    expect([health.security, health.auth_schemes]).toEqual([[], {}]);
+    expect([health.security, health.auth_schemes]).toEqual([[], []]);
   });
 
   it('REQ-494: version reads a pinned version; a missing version or a bad one is 404 or 400', async () => {
@@ -383,13 +392,41 @@ describe('/integrations operation auth and tags (REQ-494 part two)', () => {
     expect(unknown.auth_schemes).toBeNull();
     expect(unknown).not.toHaveProperty('security');
 
+    const audited = (await auditRows(h)).length;
     const again = await put(h, 'Shop', shop('Refund a charge, fully or in part'));
     expect(again.statusCode, again.body).toBe(201);
     const recorded = Integration.parse(JSON.parse(again.body));
     expect(recorded.current_version).toBe(3);
     expect(recorded.auth_schemes).not.toBeNull();
+    const rows = await auditRows(h);
+    expect(rows).toHaveLength(audited + 1);
+    expect(rows.at(-1)).toMatchObject({ target_id: 'Shop', summary: { version: 3 } });
     const same = await put(h, 'Shop', shop('Refund a charge, fully or in part'));
     expect(same.statusCode).toBe(200);
+    expect(await auditRows(h)).toHaveLength(audited + 1);
+  });
+
+  it('REQ-494: a scheme named __proto__ is served as a plain entry the operation security can name', async () => {
+    const text = JSON.stringify({
+      openapi: '3.0.3',
+      info: { title: 'Proto', version: '1' },
+      security: [{ PROTO: [] }],
+      paths: { '/x': { get: { operationId: 'x', responses: { '200': { description: 'ok' } } } } },
+      components: { securitySchemes: { PROTO: { type: 'http', scheme: 'bearer' } } },
+    }).replaceAll('"PROTO"', '"__proto__"');
+    const res = await put(h, 'Proto', text);
+    expect(res.statusCode, res.body).toBe(201);
+    expect(Integration.parse(JSON.parse(res.body)).auth_schemes).toEqual([
+      { name: '__proto__', scheme: { kind: 'bearer', connection_types: ['bearer'] } },
+    ]);
+    const read = await h.app.inject({
+      method: 'GET',
+      url: '/integrations/Proto/operations/x',
+      headers: AUTH,
+    });
+    const op = IntegrationOperation.parse(JSON.parse(read.body));
+    expect(op.security).toEqual([['__proto__']]);
+    expect(op.auth_schemes?.map((a) => a.name)).toEqual(['__proto__']);
   });
 });
 

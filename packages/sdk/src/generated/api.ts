@@ -31441,50 +31441,53 @@ export interface paths {
           content: {
             'application/json': {
               api_version: string;
-              auth_schemes: {
-                [key: string]:
-                  | {
-                      connection_types: ['bearer'];
-                      /** @enum {string} */
-                      kind: 'bearer';
-                    }
-                  | {
-                      connection_types: ['basic'];
-                      /** @enum {string} */
-                      kind: 'basic';
-                    }
-                  | {
-                      connection_types: ['api_key'];
-                      header: string;
-                      /** @enum {string} */
-                      kind: 'api_key';
-                    }
-                  | {
-                      authorization_code?: {
-                        authorization_url?: string;
-                        token_url?: string;
-                      };
-                      client_credentials?: {
-                        token_url?: string;
-                      };
-                      connection_types: (
-                        | 'bearer'
-                        | 'basic'
-                        | 'api_key'
-                        | 'oauth2_client_credentials'
-                        | 'oauth2_authorization_code'
-                      )[];
-                      /** @enum {string} */
-                      kind: 'oauth2';
-                      scopes: string[];
-                    }
-                  | {
-                      connection_types: [];
-                      /** @enum {string} */
-                      kind: 'unsupported';
-                      reason: string;
-                    };
-              } | null;
+              auth_schemes:
+                | {
+                    name: string;
+                    scheme:
+                      | {
+                          connection_types: ['bearer'];
+                          /** @enum {string} */
+                          kind: 'bearer';
+                        }
+                      | {
+                          connection_types: ['basic'];
+                          /** @enum {string} */
+                          kind: 'basic';
+                        }
+                      | {
+                          connection_types: ['api_key'];
+                          header: string;
+                          /** @enum {string} */
+                          kind: 'api_key';
+                        }
+                      | {
+                          authorization_code?: {
+                            authorization_url?: string;
+                            token_url?: string;
+                          };
+                          client_credentials?: {
+                            token_url?: string;
+                          };
+                          connection_types: (
+                            | 'bearer'
+                            | 'basic'
+                            | 'api_key'
+                            | 'oauth2_client_credentials'
+                            | 'oauth2_authorization_code'
+                          )[];
+                          /** @enum {string} */
+                          kind: 'oauth2';
+                          scopes: string[];
+                        }
+                      | {
+                          connection_types: [];
+                          /** @enum {string} */
+                          kind: 'unsupported';
+                          reason: string;
+                        };
+                  }[]
+                | null;
               current_version: number;
               name: string;
               openapi: string;
@@ -32100,50 +32103,53 @@ export interface paths {
           content: {
             'application/json': {
               api_version: string;
-              auth_schemes: {
-                [key: string]:
-                  | {
-                      connection_types: ['bearer'];
-                      /** @enum {string} */
-                      kind: 'bearer';
-                    }
-                  | {
-                      connection_types: ['basic'];
-                      /** @enum {string} */
-                      kind: 'basic';
-                    }
-                  | {
-                      connection_types: ['api_key'];
-                      header: string;
-                      /** @enum {string} */
-                      kind: 'api_key';
-                    }
-                  | {
-                      authorization_code?: {
-                        authorization_url?: string;
-                        token_url?: string;
-                      };
-                      client_credentials?: {
-                        token_url?: string;
-                      };
-                      connection_types: (
-                        | 'bearer'
-                        | 'basic'
-                        | 'api_key'
-                        | 'oauth2_client_credentials'
-                        | 'oauth2_authorization_code'
-                      )[];
-                      /** @enum {string} */
-                      kind: 'oauth2';
-                      scopes: string[];
-                    }
-                  | {
-                      connection_types: [];
-                      /** @enum {string} */
-                      kind: 'unsupported';
-                      reason: string;
-                    };
-              } | null;
+              auth_schemes:
+                | {
+                    name: string;
+                    scheme:
+                      | {
+                          connection_types: ['bearer'];
+                          /** @enum {string} */
+                          kind: 'bearer';
+                        }
+                      | {
+                          connection_types: ['basic'];
+                          /** @enum {string} */
+                          kind: 'basic';
+                        }
+                      | {
+                          connection_types: ['api_key'];
+                          header: string;
+                          /** @enum {string} */
+                          kind: 'api_key';
+                        }
+                      | {
+                          authorization_code?: {
+                            authorization_url?: string;
+                            token_url?: string;
+                          };
+                          client_credentials?: {
+                            token_url?: string;
+                          };
+                          connection_types: (
+                            | 'bearer'
+                            | 'basic'
+                            | 'api_key'
+                            | 'oauth2_client_credentials'
+                            | 'oauth2_authorization_code'
+                          )[];
+                          /** @enum {string} */
+                          kind: 'oauth2';
+                          scopes: string[];
+                        }
+                      | {
+                          connection_types: [];
+                          /** @enum {string} */
+                          kind: 'unsupported';
+                          reason: string;
+                        };
+                  }[]
+                | null;
               current_version: number;
               name: string;
               openapi: string;
@@ -32187,50 +32193,53 @@ export interface paths {
           content: {
             'application/json': {
               api_version: string;
-              auth_schemes: {
-                [key: string]:
-                  | {
-                      connection_types: ['bearer'];
-                      /** @enum {string} */
-                      kind: 'bearer';
-                    }
-                  | {
-                      connection_types: ['basic'];
-                      /** @enum {string} */
-                      kind: 'basic';
-                    }
-                  | {
-                      connection_types: ['api_key'];
-                      header: string;
-                      /** @enum {string} */
-                      kind: 'api_key';
-                    }
-                  | {
-                      authorization_code?: {
-                        authorization_url?: string;
-                        token_url?: string;
-                      };
-                      client_credentials?: {
-                        token_url?: string;
-                      };
-                      connection_types: (
-                        | 'bearer'
-                        | 'basic'
-                        | 'api_key'
-                        | 'oauth2_client_credentials'
-                        | 'oauth2_authorization_code'
-                      )[];
-                      /** @enum {string} */
-                      kind: 'oauth2';
-                      scopes: string[];
-                    }
-                  | {
-                      connection_types: [];
-                      /** @enum {string} */
-                      kind: 'unsupported';
-                      reason: string;
-                    };
-              } | null;
+              auth_schemes:
+                | {
+                    name: string;
+                    scheme:
+                      | {
+                          connection_types: ['bearer'];
+                          /** @enum {string} */
+                          kind: 'bearer';
+                        }
+                      | {
+                          connection_types: ['basic'];
+                          /** @enum {string} */
+                          kind: 'basic';
+                        }
+                      | {
+                          connection_types: ['api_key'];
+                          header: string;
+                          /** @enum {string} */
+                          kind: 'api_key';
+                        }
+                      | {
+                          authorization_code?: {
+                            authorization_url?: string;
+                            token_url?: string;
+                          };
+                          client_credentials?: {
+                            token_url?: string;
+                          };
+                          connection_types: (
+                            | 'bearer'
+                            | 'basic'
+                            | 'api_key'
+                            | 'oauth2_client_credentials'
+                            | 'oauth2_authorization_code'
+                          )[];
+                          /** @enum {string} */
+                          kind: 'oauth2';
+                          scopes: string[];
+                        }
+                      | {
+                          connection_types: [];
+                          /** @enum {string} */
+                          kind: 'unsupported';
+                          reason: string;
+                        };
+                  }[]
+                | null;
               current_version: number;
               name: string;
               openapi: string;
@@ -33214,50 +33223,53 @@ export interface paths {
           };
           content: {
             'application/json': {
-              auth_schemes: {
-                [key: string]:
-                  | {
-                      connection_types: ['bearer'];
-                      /** @enum {string} */
-                      kind: 'bearer';
-                    }
-                  | {
-                      connection_types: ['basic'];
-                      /** @enum {string} */
-                      kind: 'basic';
-                    }
-                  | {
-                      connection_types: ['api_key'];
-                      header: string;
-                      /** @enum {string} */
-                      kind: 'api_key';
-                    }
-                  | {
-                      authorization_code?: {
-                        authorization_url?: string;
-                        token_url?: string;
-                      };
-                      client_credentials?: {
-                        token_url?: string;
-                      };
-                      connection_types: (
-                        | 'bearer'
-                        | 'basic'
-                        | 'api_key'
-                        | 'oauth2_client_credentials'
-                        | 'oauth2_authorization_code'
-                      )[];
-                      /** @enum {string} */
-                      kind: 'oauth2';
-                      scopes: string[];
-                    }
-                  | {
-                      connection_types: [];
-                      /** @enum {string} */
-                      kind: 'unsupported';
-                      reason: string;
-                    };
-              } | null;
+              auth_schemes:
+                | {
+                    name: string;
+                    scheme:
+                      | {
+                          connection_types: ['bearer'];
+                          /** @enum {string} */
+                          kind: 'bearer';
+                        }
+                      | {
+                          connection_types: ['basic'];
+                          /** @enum {string} */
+                          kind: 'basic';
+                        }
+                      | {
+                          connection_types: ['api_key'];
+                          header: string;
+                          /** @enum {string} */
+                          kind: 'api_key';
+                        }
+                      | {
+                          authorization_code?: {
+                            authorization_url?: string;
+                            token_url?: string;
+                          };
+                          client_credentials?: {
+                            token_url?: string;
+                          };
+                          connection_types: (
+                            | 'bearer'
+                            | 'basic'
+                            | 'api_key'
+                            | 'oauth2_client_credentials'
+                            | 'oauth2_authorization_code'
+                          )[];
+                          /** @enum {string} */
+                          kind: 'oauth2';
+                          scopes: string[];
+                        }
+                      | {
+                          connection_types: [];
+                          /** @enum {string} */
+                          kind: 'unsupported';
+                          reason: string;
+                        };
+                  }[]
+                | null;
               defs: {
                 [key: string]:
                   | {

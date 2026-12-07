@@ -113832,107 +113832,114 @@
                     "auth_schemes": {
                       "anyOf": [
                         {
-                          "type": "object",
-                          "propertyNames": { "type": "string" },
-                          "additionalProperties": {
-                            "oneOf": [
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["bearer"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [{ "type": "string", "enum": ["bearer"] }],
-                                    "items": false,
-                                    "minItems": 1,
-                                    "maxItems": 1
-                                  }
-                                },
-                                "required": ["kind", "connection_types"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["basic"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [{ "type": "string", "enum": ["basic"] }],
-                                    "items": false,
-                                    "minItems": 1,
-                                    "maxItems": 1
-                                  }
-                                },
-                                "required": ["kind", "connection_types"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["api_key"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [{ "type": "string", "enum": ["api_key"] }],
-                                    "items": false,
-                                    "minItems": 1,
-                                    "maxItems": 1
-                                  },
-                                  "header": { "type": "string" }
-                                },
-                                "required": ["kind", "connection_types", "header"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["oauth2"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "string",
-                                      "enum": [
-                                        "bearer",
-                                        "basic",
-                                        "api_key",
-                                        "oauth2_client_credentials",
-                                        "oauth2_authorization_code"
-                                      ]
-                                    }
-                                  },
-                                  "client_credentials": {
-                                    "type": "object",
-                                    "properties": { "token_url": { "type": "string" } },
-                                    "additionalProperties": false
-                                  },
-                                  "authorization_code": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": { "type": "string" },
+                              "scheme": {
+                                "oneOf": [
+                                  {
                                     "type": "object",
                                     "properties": {
-                                      "token_url": { "type": "string" },
-                                      "authorization_url": { "type": "string" }
+                                      "kind": { "type": "string", "enum": ["bearer"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [{ "type": "string", "enum": ["bearer"] }],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      }
                                     },
+                                    "required": ["kind", "connection_types"],
                                     "additionalProperties": false
                                   },
-                                  "scopes": { "type": "array", "items": { "type": "string" } }
-                                },
-                                "required": ["kind", "connection_types", "scopes"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["unsupported"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [],
-                                    "items": false,
-                                    "maxItems": 0
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["basic"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [{ "type": "string", "enum": ["basic"] }],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      }
+                                    },
+                                    "required": ["kind", "connection_types"],
+                                    "additionalProperties": false
                                   },
-                                  "reason": { "type": "string" }
-                                },
-                                "required": ["kind", "connection_types", "reason"],
-                                "additionalProperties": false
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["api_key"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [{ "type": "string", "enum": ["api_key"] }],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      },
+                                      "header": { "type": "string" }
+                                    },
+                                    "required": ["kind", "connection_types", "header"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["oauth2"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "bearer",
+                                            "basic",
+                                            "api_key",
+                                            "oauth2_client_credentials",
+                                            "oauth2_authorization_code"
+                                          ]
+                                        }
+                                      },
+                                      "client_credentials": {
+                                        "type": "object",
+                                        "properties": { "token_url": { "type": "string" } },
+                                        "additionalProperties": false
+                                      },
+                                      "authorization_code": {
+                                        "type": "object",
+                                        "properties": {
+                                          "token_url": { "type": "string" },
+                                          "authorization_url": { "type": "string" }
+                                        },
+                                        "additionalProperties": false
+                                      },
+                                      "scopes": { "type": "array", "items": { "type": "string" } }
+                                    },
+                                    "required": ["kind", "connection_types", "scopes"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["unsupported"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [],
+                                        "items": false,
+                                        "maxItems": 0
+                                      },
+                                      "reason": { "type": "string" }
+                                    },
+                                    "required": ["kind", "connection_types", "reason"],
+                                    "additionalProperties": false
+                                  }
+                                ]
                               }
-                            ]
+                            },
+                            "required": ["name", "scheme"],
+                            "additionalProperties": false
                           }
                         },
                         { "type": "null" }
@@ -114066,107 +114073,114 @@
                     "auth_schemes": {
                       "anyOf": [
                         {
-                          "type": "object",
-                          "propertyNames": { "type": "string" },
-                          "additionalProperties": {
-                            "oneOf": [
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["bearer"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [{ "type": "string", "enum": ["bearer"] }],
-                                    "items": false,
-                                    "minItems": 1,
-                                    "maxItems": 1
-                                  }
-                                },
-                                "required": ["kind", "connection_types"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["basic"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [{ "type": "string", "enum": ["basic"] }],
-                                    "items": false,
-                                    "minItems": 1,
-                                    "maxItems": 1
-                                  }
-                                },
-                                "required": ["kind", "connection_types"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["api_key"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [{ "type": "string", "enum": ["api_key"] }],
-                                    "items": false,
-                                    "minItems": 1,
-                                    "maxItems": 1
-                                  },
-                                  "header": { "type": "string" }
-                                },
-                                "required": ["kind", "connection_types", "header"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["oauth2"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "string",
-                                      "enum": [
-                                        "bearer",
-                                        "basic",
-                                        "api_key",
-                                        "oauth2_client_credentials",
-                                        "oauth2_authorization_code"
-                                      ]
-                                    }
-                                  },
-                                  "client_credentials": {
-                                    "type": "object",
-                                    "properties": { "token_url": { "type": "string" } },
-                                    "additionalProperties": false
-                                  },
-                                  "authorization_code": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": { "type": "string" },
+                              "scheme": {
+                                "oneOf": [
+                                  {
                                     "type": "object",
                                     "properties": {
-                                      "token_url": { "type": "string" },
-                                      "authorization_url": { "type": "string" }
+                                      "kind": { "type": "string", "enum": ["bearer"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [{ "type": "string", "enum": ["bearer"] }],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      }
                                     },
+                                    "required": ["kind", "connection_types"],
                                     "additionalProperties": false
                                   },
-                                  "scopes": { "type": "array", "items": { "type": "string" } }
-                                },
-                                "required": ["kind", "connection_types", "scopes"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["unsupported"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [],
-                                    "items": false,
-                                    "maxItems": 0
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["basic"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [{ "type": "string", "enum": ["basic"] }],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      }
+                                    },
+                                    "required": ["kind", "connection_types"],
+                                    "additionalProperties": false
                                   },
-                                  "reason": { "type": "string" }
-                                },
-                                "required": ["kind", "connection_types", "reason"],
-                                "additionalProperties": false
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["api_key"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [{ "type": "string", "enum": ["api_key"] }],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      },
+                                      "header": { "type": "string" }
+                                    },
+                                    "required": ["kind", "connection_types", "header"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["oauth2"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "bearer",
+                                            "basic",
+                                            "api_key",
+                                            "oauth2_client_credentials",
+                                            "oauth2_authorization_code"
+                                          ]
+                                        }
+                                      },
+                                      "client_credentials": {
+                                        "type": "object",
+                                        "properties": { "token_url": { "type": "string" } },
+                                        "additionalProperties": false
+                                      },
+                                      "authorization_code": {
+                                        "type": "object",
+                                        "properties": {
+                                          "token_url": { "type": "string" },
+                                          "authorization_url": { "type": "string" }
+                                        },
+                                        "additionalProperties": false
+                                      },
+                                      "scopes": { "type": "array", "items": { "type": "string" } }
+                                    },
+                                    "required": ["kind", "connection_types", "scopes"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["unsupported"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [],
+                                        "items": false,
+                                        "maxItems": 0
+                                      },
+                                      "reason": { "type": "string" }
+                                    },
+                                    "required": ["kind", "connection_types", "reason"],
+                                    "additionalProperties": false
+                                  }
+                                ]
                               }
-                            ]
+                            },
+                            "required": ["name", "scheme"],
+                            "additionalProperties": false
                           }
                         },
                         { "type": "null" }
@@ -115424,107 +115438,114 @@
                     "auth_schemes": {
                       "anyOf": [
                         {
-                          "type": "object",
-                          "propertyNames": { "type": "string" },
-                          "additionalProperties": {
-                            "oneOf": [
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["bearer"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [{ "type": "string", "enum": ["bearer"] }],
-                                    "items": false,
-                                    "minItems": 1,
-                                    "maxItems": 1
-                                  }
-                                },
-                                "required": ["kind", "connection_types"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["basic"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [{ "type": "string", "enum": ["basic"] }],
-                                    "items": false,
-                                    "minItems": 1,
-                                    "maxItems": 1
-                                  }
-                                },
-                                "required": ["kind", "connection_types"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["api_key"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [{ "type": "string", "enum": ["api_key"] }],
-                                    "items": false,
-                                    "minItems": 1,
-                                    "maxItems": 1
-                                  },
-                                  "header": { "type": "string" }
-                                },
-                                "required": ["kind", "connection_types", "header"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["oauth2"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "string",
-                                      "enum": [
-                                        "bearer",
-                                        "basic",
-                                        "api_key",
-                                        "oauth2_client_credentials",
-                                        "oauth2_authorization_code"
-                                      ]
-                                    }
-                                  },
-                                  "client_credentials": {
-                                    "type": "object",
-                                    "properties": { "token_url": { "type": "string" } },
-                                    "additionalProperties": false
-                                  },
-                                  "authorization_code": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": { "type": "string" },
+                              "scheme": {
+                                "oneOf": [
+                                  {
                                     "type": "object",
                                     "properties": {
-                                      "token_url": { "type": "string" },
-                                      "authorization_url": { "type": "string" }
+                                      "kind": { "type": "string", "enum": ["bearer"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [{ "type": "string", "enum": ["bearer"] }],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      }
                                     },
+                                    "required": ["kind", "connection_types"],
                                     "additionalProperties": false
                                   },
-                                  "scopes": { "type": "array", "items": { "type": "string" } }
-                                },
-                                "required": ["kind", "connection_types", "scopes"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["unsupported"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [],
-                                    "items": false,
-                                    "maxItems": 0
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["basic"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [{ "type": "string", "enum": ["basic"] }],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      }
+                                    },
+                                    "required": ["kind", "connection_types"],
+                                    "additionalProperties": false
                                   },
-                                  "reason": { "type": "string" }
-                                },
-                                "required": ["kind", "connection_types", "reason"],
-                                "additionalProperties": false
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["api_key"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [{ "type": "string", "enum": ["api_key"] }],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      },
+                                      "header": { "type": "string" }
+                                    },
+                                    "required": ["kind", "connection_types", "header"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["oauth2"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "bearer",
+                                            "basic",
+                                            "api_key",
+                                            "oauth2_client_credentials",
+                                            "oauth2_authorization_code"
+                                          ]
+                                        }
+                                      },
+                                      "client_credentials": {
+                                        "type": "object",
+                                        "properties": { "token_url": { "type": "string" } },
+                                        "additionalProperties": false
+                                      },
+                                      "authorization_code": {
+                                        "type": "object",
+                                        "properties": {
+                                          "token_url": { "type": "string" },
+                                          "authorization_url": { "type": "string" }
+                                        },
+                                        "additionalProperties": false
+                                      },
+                                      "scopes": { "type": "array", "items": { "type": "string" } }
+                                    },
+                                    "required": ["kind", "connection_types", "scopes"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["unsupported"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [],
+                                        "items": false,
+                                        "maxItems": 0
+                                      },
+                                      "reason": { "type": "string" }
+                                    },
+                                    "required": ["kind", "connection_types", "reason"],
+                                    "additionalProperties": false
+                                  }
+                                ]
                               }
-                            ]
+                            },
+                            "required": ["name", "scheme"],
+                            "additionalProperties": false
                           }
                         },
                         { "type": "null" }
@@ -116854,107 +116875,114 @@
                     "auth_schemes": {
                       "anyOf": [
                         {
-                          "type": "object",
-                          "propertyNames": { "type": "string" },
-                          "additionalProperties": {
-                            "oneOf": [
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["bearer"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [{ "type": "string", "enum": ["bearer"] }],
-                                    "items": false,
-                                    "minItems": 1,
-                                    "maxItems": 1
-                                  }
-                                },
-                                "required": ["kind", "connection_types"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["basic"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [{ "type": "string", "enum": ["basic"] }],
-                                    "items": false,
-                                    "minItems": 1,
-                                    "maxItems": 1
-                                  }
-                                },
-                                "required": ["kind", "connection_types"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["api_key"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [{ "type": "string", "enum": ["api_key"] }],
-                                    "items": false,
-                                    "minItems": 1,
-                                    "maxItems": 1
-                                  },
-                                  "header": { "type": "string" }
-                                },
-                                "required": ["kind", "connection_types", "header"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["oauth2"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "string",
-                                      "enum": [
-                                        "bearer",
-                                        "basic",
-                                        "api_key",
-                                        "oauth2_client_credentials",
-                                        "oauth2_authorization_code"
-                                      ]
-                                    }
-                                  },
-                                  "client_credentials": {
-                                    "type": "object",
-                                    "properties": { "token_url": { "type": "string" } },
-                                    "additionalProperties": false
-                                  },
-                                  "authorization_code": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": { "type": "string" },
+                              "scheme": {
+                                "oneOf": [
+                                  {
                                     "type": "object",
                                     "properties": {
-                                      "token_url": { "type": "string" },
-                                      "authorization_url": { "type": "string" }
+                                      "kind": { "type": "string", "enum": ["bearer"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [{ "type": "string", "enum": ["bearer"] }],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      }
                                     },
+                                    "required": ["kind", "connection_types"],
                                     "additionalProperties": false
                                   },
-                                  "scopes": { "type": "array", "items": { "type": "string" } }
-                                },
-                                "required": ["kind", "connection_types", "scopes"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": { "type": "string", "enum": ["unsupported"] },
-                                  "connection_types": {
-                                    "type": "array",
-                                    "prefixItems": [],
-                                    "items": false,
-                                    "maxItems": 0
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["basic"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [{ "type": "string", "enum": ["basic"] }],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      }
+                                    },
+                                    "required": ["kind", "connection_types"],
+                                    "additionalProperties": false
                                   },
-                                  "reason": { "type": "string" }
-                                },
-                                "required": ["kind", "connection_types", "reason"],
-                                "additionalProperties": false
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["api_key"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [{ "type": "string", "enum": ["api_key"] }],
+                                        "items": false,
+                                        "minItems": 1,
+                                        "maxItems": 1
+                                      },
+                                      "header": { "type": "string" }
+                                    },
+                                    "required": ["kind", "connection_types", "header"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["oauth2"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "bearer",
+                                            "basic",
+                                            "api_key",
+                                            "oauth2_client_credentials",
+                                            "oauth2_authorization_code"
+                                          ]
+                                        }
+                                      },
+                                      "client_credentials": {
+                                        "type": "object",
+                                        "properties": { "token_url": { "type": "string" } },
+                                        "additionalProperties": false
+                                      },
+                                      "authorization_code": {
+                                        "type": "object",
+                                        "properties": {
+                                          "token_url": { "type": "string" },
+                                          "authorization_url": { "type": "string" }
+                                        },
+                                        "additionalProperties": false
+                                      },
+                                      "scopes": { "type": "array", "items": { "type": "string" } }
+                                    },
+                                    "required": ["kind", "connection_types", "scopes"],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": { "type": "string", "enum": ["unsupported"] },
+                                      "connection_types": {
+                                        "type": "array",
+                                        "prefixItems": [],
+                                        "items": false,
+                                        "maxItems": 0
+                                      },
+                                      "reason": { "type": "string" }
+                                    },
+                                    "required": ["kind", "connection_types", "reason"],
+                                    "additionalProperties": false
+                                  }
+                                ]
                               }
-                            ]
+                            },
+                            "required": ["name", "scheme"],
+                            "additionalProperties": false
                           }
                         },
                         { "type": "null" }

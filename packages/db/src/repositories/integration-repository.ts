@@ -84,7 +84,8 @@ export interface NewIntegrationVersion {
   readonly specSha256: string;
   /** Null for a spec sent inline. */
   readonly sourceUrl: string | null;
-  readonly authSchemes: unknown;
+  /** Always a list in spec order: a null here would store the version as auth unknown. */
+  readonly authSchemes: readonly { readonly name: string; readonly scheme: unknown }[];
   readonly skipped: unknown;
   readonly warnings: unknown;
   readonly defs: ReadonlyMap<string, unknown>;
@@ -345,12 +346,13 @@ export function createIntegrationRepository(
         )?.current_version;
       if (pinned === undefined) return null;
       const op = await db
-        .selectFrom('integration_operations as o')
-        .innerJoin('integration_versions as v', (j) =>
+        // Versions before operations, the order writes and migrations take them.
+        .selectFrom('integration_versions as v')
+        .innerJoin('integration_operations as o', (j) =>
           j
-            .onRef('v.workspace_id', '=', 'o.workspace_id')
-            .onRef('v.name', '=', 'o.name')
-            .onRef('v.version', '=', 'o.version'),
+            .onRef('o.workspace_id', '=', 'v.workspace_id')
+            .onRef('o.name', '=', 'v.name')
+            .onRef('o.version', '=', 'v.version'),
         )
         .select([
           'o.version',

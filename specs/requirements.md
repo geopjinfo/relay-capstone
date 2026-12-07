@@ -2658,7 +2658,7 @@ Part one (`packages/openapi-import`):
 
 Part two (api, same flag and scopes as REQ-493, D-1512):
 
-- Migration 0072 stores each version's `auth_schemes` (null for a version imported before it) and each operation's `tags` (at most 20, no nulls) and `security` (an array, or JSON null when unmet).
+- Migration 0072 stores each version's `auth_schemes` as a list of `{name, scheme}` in spec order (null for a version imported before it) and each operation's `tags` (at most 20, no nulls) and `security` (an array, or JSON null when unmet).
 - `GET /integrations/{name}` adds `auth_schemes` (null when unknown) and each operation's `tags`. `GET /integrations/{name}/operations/{operation_id}` adds `tags`, the version's `servers`, `security` (left out when the version's auth is unknown) and `auth_schemes` with only the schemes its `security` names (null when unknown).
 - `?version=N` on the operation read returns that version's operation, as a step that pins one will; a version or operation that isn't there is 404, and anything but a whole number from 1 is 400.
 - Putting the same text again adds a new version, with its audit row, when the current version's auth is unknown, so an admin can record it without changing the spec. Otherwise the same text still stores nothing.
