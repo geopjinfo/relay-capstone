@@ -214,10 +214,11 @@ describe('vendor-signed templates', () => {
       'High-priority bug pages on-call': ['page_oncall'],
       'Feature request goes to triage': ['post_triage'],
       'Setup ping ends quietly': [],
+      'Edited issue ends quietly': [],
     },
-    stripe_refund_review: {
-      'Large dispute approved and refunded': ['refund_order', 'notify_refunded'],
-      'Large dispute rejected': [],
+    stripe_dispute_review: {
+      'Large dispute is contested': ['notify_evidence'],
+      'Large dispute is accepted': [],
       'Small dispute goes to finance': ['notify_finance'],
       'Other event ends quietly': [],
     },
@@ -270,6 +271,14 @@ describe('vendor-signed templates', () => {
             : [],
         );
         expect(effects, `${id} / ${name}`).toEqual(samples[name]);
+        // An event a template ignores is decided before any model call, so injected text can't
+        // talk its way past the filter.
+        if (name.endsWith('ends quietly')) {
+          const modelSteps = result.events.filter(
+            (event) => event.type === 'step' && event.node_type === 'ai',
+          );
+          expect(modelSteps, `${id} / ${name}`).toEqual([]);
+        }
       }
     }
   });
@@ -302,6 +311,14 @@ describe('vendor-signed templates', () => {
         requires: ['RELAY_SECRETS', 'RELAY_TRIGGER_IDEMPOTENCY'],
       }).success,
     ).toBe(true);
+    const off = { ...signed.definition.trigger, dedupe: false };
+    expect(
+      TemplateManifest.safeParse({
+        ...signed,
+        definition: { ...signed.definition, trigger: off },
+        requires: ['RELAY_SECRETS'],
+      }).success,
+    ).toBe(false);
     expect(TemplateManifest.safeParse({ ...manifest, requires: ['RELAY_NOPE'] }).success).toBe(
       false,
     );

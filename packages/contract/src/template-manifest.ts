@@ -56,7 +56,8 @@ export const TemplateManifest = z
       }
     };
     if (definition.trigger.signing_secret !== undefined) needs('RELAY_SECRETS', 'signing_secret');
-    if (definition.trigger.dedupe === true) needs('RELAY_TRIGGER_IDEMPOTENCY', 'dedupe');
+    // Publish checks dedupe whenever it is set, false included.
+    if (definition.trigger.dedupe !== undefined) needs('RELAY_TRIGGER_IDEMPOTENCY', 'dedupe');
     for (const [index, { params }] of definition.nodes.entries()) {
       const headers = params?.['headers'];
       if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) continue;

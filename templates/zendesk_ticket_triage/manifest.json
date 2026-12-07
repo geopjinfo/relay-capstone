@@ -74,8 +74,7 @@
             "ticket": {
               "id": "35436",
               "subject": "Charged twice",
-              "description": "I was billed twice and need it fixed today.",
-              "requester_email": "customer@example.test"
+              "description": "I was billed twice and need it fixed today."
             }
           }
         },
@@ -99,8 +98,7 @@
             "ticket": {
               "id": "35436",
               "subject": "Shipping time",
-              "description": "How long does shipping take?",
-              "requester_email": "customer@example.test"
+              "description": "How long does shipping take?"
             }
           }
         },
