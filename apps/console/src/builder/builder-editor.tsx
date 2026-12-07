@@ -18,6 +18,8 @@ import { testRunOf } from '../simulator/test-run.js';
 import { TestRunCard, TestRunContext } from './test-run-overlay.js';
 import { TestPanel, type SimulationResult } from '../simulator/test-panel.js';
 import type { CodeStepEvent } from './code-editor.js';
+import { useView } from '../app/view.js';
+import { DefinitionJsonPanel, useJsonViewPreference } from './definition-json-panel.js';
 import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas } from './canvas.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
@@ -205,6 +207,8 @@ export function BuilderEditor(props: {
   const [simAsk, setSimAsk] = useState<{ node: string; n: number } | null>(null);
   const [simBusy, setSimBusy] = useState(false);
   const [simAskFailed, setSimAskFailed] = useState(false);
+  const view = useView();
+  const [jsonOpen, setJsonOpen] = useJsonViewPreference();
   const overlay = useMemo(
     () =>
       simulation !== null && simulation.definition === definition
@@ -475,7 +479,31 @@ export function BuilderEditor(props: {
         >
           Publish…
         </Button>
+        {/* The JSON view is a Developer view tool (REQ-324); Simple view never offers it. */}
+        {view === 'developer' && (
+          <Button
+            variant="secondary"
+            className={SMALL}
+            aria-pressed={jsonOpen}
+            onClick={() => {
+              setJsonOpen(!jsonOpen);
+            }}
+          >
+            JSON
+          </Button>
+        )}
       </div>
+      {view === 'developer' && jsonOpen && (
+        <DefinitionJsonPanel
+          definition={definition}
+          ui={{ names, branch_labels: branchNames }}
+          onApply={(next) => {
+            // Like a typed field: one undo step per visit to the box, not per keystroke.
+            setHistory((h) => record(h, next, `json\u0000${String(typingRound)}`));
+          }}
+          onLeave={endTyping}
+        />
+      )}
       {overlay !== undefined && (
         <p className="m-0 rounded-control border border-primary px-2 py-1 text-sm">
           Simulation: the cards show the path this draft would take. Nothing ran for real.
