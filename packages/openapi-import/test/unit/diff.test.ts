@@ -744,4 +744,33 @@ describe('createOperationDiffer on hostile shapes', () => {
     );
     expect(d).not.toBeNull();
   });
+
+  it('REQ-495: a deep place with a huge required list is worded only for the changes listed', async () => {
+    let before: unknown = {
+      type: 'object',
+      required: Array.from({ length: 200_000 }, (_, i) => `r${String(i)}`),
+    };
+    let after: unknown = { type: 'object' };
+    for (let i = 0; i < 63; i += 1) {
+      const name = `${String(i)}${'k'.repeat(119)}`;
+      before = { type: 'object', properties: { [name]: before } };
+      after = { type: 'object', properties: { [name]: after } };
+    }
+    const differ = createOperationDiffer({ before: {}, after: {} });
+    const started = performance.now();
+    const d = await differ.diff(op('x', before), op('x', after));
+    expect(performance.now() - started).toBeLessThan(3_000);
+    expect(d).toMatchObject({ breaking: true, truncated: true });
+    expect(d?.changes).toHaveLength(50);
+  });
+
+  it('REQ-495: long enum values are cut in messages', async () => {
+    const huge = 'v'.repeat(900_000);
+    const differ = createOperationDiffer({ before: {}, after: {} });
+    const d = await differ.diff(
+      op('x', { type: 'string', enum: [huge, 'x'] }),
+      op('x', { type: 'string', enum: ['x'] }),
+    );
+    expect(d?.changes[0]?.message.length).toBeLessThan(200);
+  });
 });

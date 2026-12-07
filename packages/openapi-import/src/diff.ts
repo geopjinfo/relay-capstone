@@ -98,7 +98,8 @@ interface Found {
   readonly pointer: string;
   readonly kind: ChangeKind;
   readonly breaking: boolean;
-  readonly message: string;
+  /** Built only for a change that is listed, so one that is dropped costs nothing to word. */
+  readonly message: () => string;
 }
 
 /** Changes kept up to a cap per kind of severity, so a huge list never sits in memory. */
@@ -313,10 +314,13 @@ function valuesOf(schema: Obj, canon: (v: unknown) => string): Map<string, unkno
 const typeLabel = (set: ReadonlySet<string> | null): string =>
   set === null ? 'any type' : [...set].sort().join(' or ');
 
-const listLabel = (values: readonly string[]): string =>
-  values.length <= 5
-    ? values.join(', ')
-    : `${values.slice(0, 5).join(', ')} and ${String(values.length - 5)} more`;
+/** Up to five values, each cut to 40 characters, since a spec's enum strings can be any length. */
+const listLabel = (values: readonly string[]): string => {
+  const shownValues = values.slice(0, 5).map((v) => (v.length <= 40 ? v : `${v.slice(0, 39)}…`));
+  return values.length <= 5
+    ? shownValues.join(', ')
+    : `${shownValues.join(', ')} and ${String(values.length - 5)} more`;
+};
 
 function requiredOf(schema: Obj): Set<string> {
   const r = schema['required'];
@@ -409,7 +413,8 @@ export function createOperationDiffer(
         pointer: '',
         kind: 'composition_changed',
         breaking: true,
-        message: `${t.def ?? 'the whole value'} refers to itself with no schema between; whether old values still fit isn't checked`,
+        message: () =>
+          `${t.def ?? 'the whole value'} refers to itself with no schema between; whether old values still fit isn't checked`,
       });
     else compare(before, after, t.dir, '', walk);
     const made = { changes: walk.out, edges: walk.edges };
@@ -507,7 +512,8 @@ export function createOperationDiffer(
         pointer,
         kind: 'type_changed',
         breaking: dir === 'params' ? narrowed : !narrowed,
-        message: `${label(walk, pointer)} ${narrowed ? 'now accepts no value' : 'now accepts values where it took none'}`,
+        message: () =>
+          `${label(walk, pointer)} ${narrowed ? 'now accepts no value' : 'now accepts values where it took none'}`,
       });
       return;
     }
@@ -517,7 +523,7 @@ export function createOperationDiffer(
   function compareObjects(a: Obj, b: Obj, dir: Direction, pointer: string, walk: Walk): void {
     // Messages print the place, so a long one costs its length.
     charge(Math.floor(pointer.length / 64));
-    const where = label(walk, pointer);
+    const where = (): string => label(walk, pointer);
     // params: a step's old values must still be accepted. output: what comes back must still be
     // something the step's readers were told to expect.
     const params = dir === 'params';
@@ -536,7 +542,7 @@ export function createOperationDiffer(
         pointer,
         kind: 'type_changed',
         breaking: params ? lost : gained,
-        message: `${where} was ${typeLabel(ta)}, now ${typeLabel(tb)}`,
+        message: () => `${where()} was ${typeLabel(ta)}, now ${typeLabel(tb)}`,
       });
     }
 
@@ -550,14 +556,14 @@ export function createOperationDiffer(
           pointer,
           kind: 'values_changed',
           breaking: params,
-          message: `${where} now takes only ${listLabel([...(vb?.keys() ?? [])])}`,
+          message: () => `${where()} now takes only ${listLabel([...(vb?.keys() ?? [])])}`,
         });
       } else if (vb === null) {
         walk.out.push({
           pointer,
           kind: 'values_changed',
           breaking: !params,
-          message: `${where} is no longer limited to a list of values`,
+          message: () => `${where()} is no longer limited to a list of values`,
         });
       } else {
         if (dropped.length > 0)
@@ -565,14 +571,14 @@ export function createOperationDiffer(
             pointer,
             kind: 'values_changed',
             breaking: params,
-            message: `${where} no longer has ${listLabel(dropped)}`,
+            message: () => `${where()} no longer has ${listLabel(dropped)}`,
           });
         if (added.length > 0)
           walk.out.push({
             pointer,
             kind: 'values_changed',
             breaking: !params,
-            message: `${where} adds ${listLabel(added)}`,
+            message: () => `${where()} adds ${listLabel(added)}`,
           });
       }
     }
@@ -586,7 +592,7 @@ export function createOperationDiffer(
         pointer,
         kind: 'format_changed',
         breaking: params ? narrowed : fa !== 'none',
-        message: `${where} format was ${fa}, now ${fb}`,
+        message: () => `${where()} format was ${fa}, now ${fb}`,
       });
     }
 
@@ -613,7 +619,8 @@ export function createOperationDiffer(
         pointer,
         kind: 'bound_changed',
         breaking: params ? tighter : looser,
-        message: `${where} ${key} was ${before === undefined ? 'unset' : canon(before)}, now ${after === undefined ? 'unset' : canon(after)}`,
+        message: () =>
+          `${where()} ${key} was ${before === undefined ? 'unset' : canon(before)}, now ${after === undefined ? 'unset' : canon(after)}`,
       });
     }
 
@@ -622,7 +629,7 @@ export function createOperationDiffer(
         pointer,
         kind: 'deprecated',
         breaking: false,
-        message: `${where} is now deprecated`,
+        message: () => `${where()} is now deprecated`,
       });
 
     const pa = propertiesOf(a);
@@ -646,9 +653,10 @@ export function createOperationDiffer(
           kind: 'property_removed',
           // A closed object refuses the name a step still sends; an output field a step reads is gone.
           breaking: params ? !othersFree : true,
-          message: params
-            ? `${label(walk, at)} is no longer taken`
-            : `${label(walk, at)} is no longer returned`,
+          message: () =>
+            params
+              ? `${label(walk, at)} is no longer taken`
+              : `${label(walk, at)} is no longer returned`,
         });
         continue;
       }
@@ -658,9 +666,10 @@ export function createOperationDiffer(
           pointer: at,
           kind: 'required_changed',
           breaking: params ? nowRequired : !nowRequired,
-          message: nowRequired
-            ? `${label(walk, at)} is now required`
-            : `${label(walk, at)} is now optional`,
+          message: () =>
+            nowRequired
+              ? `${label(walk, at)} is now required`
+              : `${label(walk, at)} is now optional`,
         });
       }
       compare(pa[name] ?? true, pb[name] ?? true, dir, at, walk);
@@ -673,9 +682,10 @@ export function createOperationDiffer(
         pointer: at,
         kind: 'property_added',
         breaking: params && required,
-        message: params
-          ? `${label(walk, at)} is new${required ? ' and required' : ''}`
-          : `${label(walk, at)} is newly returned`,
+        message: () =>
+          params
+            ? `${label(walk, at)} is new${required ? ' and required' : ''}`
+            : `${label(walk, at)} is newly returned`,
       });
     }
     // Required names with no property schema still bind what a value must hold.
@@ -685,7 +695,7 @@ export function createOperationDiffer(
           pointer: `${pointer}/properties/${token(name)}`,
           kind: 'required_changed',
           breaking: !params,
-          message: `${label(walk, `${pointer}/properties/${token(name)}`)} is now optional`,
+          message: () => `${label(walk, `${pointer}/properties/${token(name)}`)} is now optional`,
         });
     for (const name of rb)
       if (!ra.has(name) && !Object.hasOwn(pb, name))
@@ -693,7 +703,7 @@ export function createOperationDiffer(
           pointer: `${pointer}/properties/${token(name)}`,
           kind: 'required_changed',
           breaking: params,
-          message: `${label(walk, `${pointer}/properties/${token(name)}`)} is now required`,
+          message: () => `${label(walk, `${pointer}/properties/${token(name)}`)} is now required`,
         });
 
     if (closedA !== closedB) {
@@ -701,9 +711,10 @@ export function createOperationDiffer(
         pointer,
         kind: 'closed_changed',
         breaking: params && closedB,
-        message: closedB
-          ? `${where} no longer allows properties it doesn't list`
-          : `${where} now allows properties it doesn't list`,
+        message: () =>
+          closedB
+            ? `${where()} no longer allows properties it doesn't list`
+            : `${where()} now allows properties it doesn't list`,
       });
     } else if (
       isObject(a['additionalProperties'] ?? null) ||
@@ -736,7 +747,8 @@ export function createOperationDiffer(
         pointer,
         kind: 'composition_changed',
         breaking: true,
-        message: `${where} ${key} changed shape; whether old values still fit isn't checked`,
+        message: () =>
+          `${where()} ${key} changed shape; whether old values still fit isn't checked`,
       });
     }
 
@@ -747,7 +759,7 @@ export function createOperationDiffer(
         pointer,
         kind: 'composition_changed',
         breaking: true,
-        message: `${where} ${key} changed; whether old values still fit isn't checked`,
+        message: () => `${where()} ${key} changed; whether old values still fit isn't checked`,
       });
     }
   }
@@ -764,7 +776,8 @@ export function createOperationDiffer(
           pointer: '',
           kind: 'endpoint_changed',
           breaking: true,
-          message: `${before.method.toUpperCase()} ${before.path} is now ${after.method.toUpperCase()} ${after.path}`,
+          message: () =>
+            `${before.method.toUpperCase()} ${before.path} is now ${after.method.toUpperCase()} ${after.path}`,
         });
       try {
         for (const dir of ['params', 'output'] as const) {
@@ -809,7 +822,7 @@ export function createOperationDiffer(
           pointer: '',
           kind: 'not_compared',
           breaking: true,
-          message: 'too large to compare in one diff; treat it as breaking',
+          message: () => 'too large to compare in one diff; treat it as breaking',
         });
       }
       if (found.count === 0) return null;
@@ -827,7 +840,7 @@ export function createOperationDiffer(
           pointer: f.pointer,
           kind: f.kind,
           breaking: f.breaking,
-          message: f.message,
+          message: f.message(),
         })),
         truncated: found.count > listed.length,
       };
