@@ -557,11 +557,23 @@ describe('webhook sender', () => {
         last_error: 'approval_links_unavailable: gate read failed',
       });
 
+      // A retry keeps sending links once they have expired, so its body matches the attempt the
+      // provider may already hold; a fresh redelivery of a gate that old sends none.
       await due();
-      fail = false;
       gate = () => Promise.resolve({ stepSeq: 2, openedAt: new Date(Date.now() - 7_200_000) });
       expect(await sender({ email, approvalLinks }).pass()).toBe(1);
-      expect(bodies[2]).toBe('Run run_8 of workflow unknown is waiting for approval at step gate.');
+      expect(bodies[2]).toContain(
+        'Approve: https://relay.example.com/console/#/approvals/confirm?t=',
+      );
+
+      fail = false;
+      await db.pool.query(
+        `UPDATE webhook_deliveries SET state = 'pending', attempts = 0, next_attempt_at = now(),
+           redeliveries = redeliveries + 1 WHERE id = $1`,
+        [id],
+      );
+      expect(await sender({ email, approvalLinks }).pass()).toBe(1);
+      expect(bodies[3]).toBe('Run run_8 of workflow unknown is waiting for approval at step gate.');
     } finally {
       await db.pool.query(
         `UPDATE webhook_endpoints SET kind = 'standard', url = $2 WHERE id = $1`,

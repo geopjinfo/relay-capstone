@@ -303,7 +303,8 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
    * channel's address and the gate's exact step. A gate decided before the send gets none: the
    * links would only answer "already decided". The expiry counts from when the gate opened, so
    * every retry of the delivery signs the same tokens and sends the same body under its
-   * idempotency key; a gate older than the link lifetime gets none.
+   * idempotency key. A first attempt for a gate older than the link lifetime gets none; a retry
+   * keeps its expired links, which the verifier refuses, so its body still matches the first.
    */
   async function approvalLinkLines(d: ClaimedDelivery, to: string): Promise<string> {
     const links = deps.approvalLinks;
@@ -313,7 +314,7 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
     if (open === null) return '';
     const { stepSeq } = open;
     const expiresAt = Math.floor(open.openedAt.getTime() / 1_000) + links.ttlSeconds;
-    if (expiresAt <= Math.floor(now() / 1_000)) return '';
+    if (d.attempts === 0 && expiresAt <= Math.floor(now() / 1_000)) return '';
     const url = (decision: 'approve' | 'reject') =>
       `${links.publicUrl}/console/#/approvals/confirm?t=${links.sign({
         ...gate,
