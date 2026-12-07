@@ -849,6 +849,15 @@ A webhook trigger with `signing_secret` needs a Standard Webhooks signature as w
 - **Rotate.** `PUT` the new key as the next version; the old and new both verify. Move the sender to the new key, then revoke the old version. A third put retires the oldest key at once.
 - **401 `webhook_signature_missing` / 403 `webhook_signature_invalid`.** The sender isn't signing, is using a key that isn't one of the two newest active versions, or its clock is more than 5 minutes off. The api logs `webhook signing secret has no active version` or `is not a whsec_ key` when the stored secret itself is wrong.
 
+## Vendor-signed webhooks
+
+GitHub, Stripe, Zendesk and Intercom sign their webhooks their own way and can't send `X-Relay-Secret`. Set `"signature_scheme"` beside `"signing_secret"` on the trigger and Relay checks that vendor's signature instead (REQ-469, D-1540).
+
+- **Set up.** Copy the webhook secret the vendor shows (GitHub: the secret you typed; Stripe: the endpoint's `whsec_…` signing secret; Zendesk: the webhook's signing secret; Intercom: the app's client secret) and store it as is with `PUT /secrets/{name}`. Point the vendor at `https://<api host>/hooks/{workflowId}` and set `"signing_secret": "{name}", "signature_scheme": "github"` (or `stripe`, `zendesk`, `intercom`). `trigger.secret` is still required but the vendor never sends it.
+- **Retries.** Add `"dedupe": true` (needs `RELAY_TRIGGER_IDEMPOTENCY`). Stripe and Intercom retries replay by event id. GitHub redeliveries replay when the bytes match. A Zendesk retry that carries a new signed timestamp has different signed bytes, so it starts a new run.
+- **401 `webhook_signature_missing`** names the header the scheme needs; the vendor isn't signing or a proxy strips it. **403 `webhook_signature_invalid`** means the stored secret isn't the vendor's, a proxy changed the body, or (Stripe, Zendesk) the timestamp is more than 5 minutes off.
+- **Rotate** as for Standard Webhooks: put the new secret as the next version, move the vendor, then revoke the old version.
+
 ## OIDC sign-in
 
 People sign in at the console, `https://<api host>/console/`. With either sign-in flag on, a tab that holds no token shows the sign-in page: "Sign in with SSO" when OIDC is on, the email, password and code form when local login is on, and "Use an API token instead" for the demo token or an API key. With both flags off, and always under graded, the console shows the token prompt, as v1 did.

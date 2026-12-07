@@ -2670,6 +2670,15 @@ Depends on REQ-626 and REQ-627. Decision D-1342. Part one (email notification ch
 
 ## v2 G12 developer experience
 
+### REQ-469 Vendor-signed webhook triggers (v2 Should, G10, size M)
+- A webhook trigger with `signing_secret` may set `signature_scheme` to `standard_webhooks` (the default, REQ-224), `github`, `stripe`, `zendesk` or `intercom`. The secret's value is the key the vendor shows, used as plain text (D-1540).
+- With a vendor scheme, `X-Relay-Secret` is not asked for, since a vendor can't send it; the vendor's signature is the credential and is never skipped. `trigger.secret` stays required by the pack shape.
+- GitHub: `X-Hub-Signature-256: sha256=<hex HMAC-SHA256 of the body>`. Stripe: `Stripe-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">` (any number of `v1`, `v0` ignored), with `t` within 5 minutes. Zendesk: `X-Zendesk-Webhook-Signature` (base64 HMAC-SHA256 of timestamp then body) and `X-Zendesk-Webhook-Signature-Timestamp` (ISO 8601) within 5 minutes. Intercom: `X-Hub-Signature: sha1=<hex HMAC-SHA1 of the body>`.
+- A missing vendor header is 401 `webhook_signature_missing` naming the header; a signature no active version made, or a stale timestamp, is 403 `webhook_signature_invalid`. The two newest active versions both verify, as in REQ-224.
+- `dedupe: true` keys a redelivery on the event's own id for Stripe and Intercom (the body's top-level `id`), and on a SHA-256 of the signed bytes for GitHub and Zendesk, so a vendor retry replays the first run.
+- Publish refuses `signature_scheme` without `signing_secret` and any other value, with 422 `unknown_trigger_config`. The scheme is left out of the run's definition snapshot, and the graded OpenAPI document doesn't change.
+- Templates that use these triggers (GitHub issue triage, Stripe refund review, Zendesk triage) come in part two.
+
 ### REQ-502 `relay` CLI for workflows kept in files (v2 Must, G12)
 
 Extends REQ-228. Decisions D-740 to D-745.

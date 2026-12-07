@@ -57,6 +57,7 @@ export {
 export {
   MAX_CODE_SOURCE_BYTES,
   validateDefinition,
+  WEBHOOK_SIGNATURE_SCHEMES,
   type PublishError,
   type PublishErrorCode,
   type PublishIssue,

@@ -32828,17 +32828,27 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`. A workflow whose serving version has `usage.input_schema` refuses a body that doesn't match it with 422 `input_invalid`, naming the first field that fails as `trigger.body.<field>`, and starts nothing. */
+    /** @description A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`. A trigger whose `signature_scheme` names a vendor (github, stripe, zendesk, intercom) checks that vendor's signature header instead, and needs no X-Relay-Secret. A workflow whose serving version has `usage.input_schema` refuses a body that doesn't match it with 422 `input_invalid`, naming the first field that fails as `trigger.body.<field>`, and starts nothing. */
     post: {
       parameters: {
         query?: never;
         header?: {
+          /** @description With signature_scheme stripe: `t=<unix>,v1=<hex HMAC-SHA256 of t.body>`. */
+          'stripe-signature'?: string;
           /** @description The message id; with `dedupe` on, a repeat replays the first run. */
           'webhook-id'?: string;
           /** @description `v1,<base64 HMAC-SHA256 of id.timestamp.body>`, several space-separated while rotating. */
           'webhook-signature'?: string;
           /** @description Unix seconds; refused when over 5 minutes from now. */
           'webhook-timestamp'?: string;
+          /** @description With signature_scheme intercom: `sha1=<hex HMAC-SHA1 of the body>`. */
+          'x-hub-signature'?: string;
+          /** @description With signature_scheme github: `sha256=<hex HMAC-SHA256 of the body>`. */
+          'x-hub-signature-256'?: string;
+          /** @description With signature_scheme zendesk: base64 HMAC-SHA256 of the timestamp and the body. */
+          'x-zendesk-webhook-signature'?: string;
+          /** @description With signature_scheme zendesk: the ISO 8601 time Zendesk signed. */
+          'x-zendesk-webhook-signature-timestamp'?: string;
         };
         path: {
           workflowId: string;
@@ -45561,6 +45571,8 @@ export interface paths {
                       priority?: string;
                       /** @enum {string} */
                       secret?: '[Redacted]';
+                      /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                      signature_scheme?: string;
                       signing_secret?: string;
                       timezone?: string;
                       type: string;
@@ -45749,6 +45761,8 @@ export interface paths {
                       priority?: string;
                       /** @enum {string} */
                       secret?: '[Redacted]';
+                      /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                      signature_scheme?: string;
                       signing_secret?: string;
                       timezone?: string;
                       type: string;
@@ -52044,6 +52058,8 @@ export interface paths {
                 overlap?: string;
                 priority?: string;
                 secret?: string;
+                /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                signature_scheme?: string;
                 signing_secret?: string;
                 timezone?: string;
                 type: string;
@@ -74916,6 +74932,8 @@ export interface paths {
               overlap?: string;
               priority?: string;
               secret?: string;
+              /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+              signature_scheme?: string;
               signing_secret?: string;
               timezone?: string;
               type: string;
@@ -74997,6 +75015,8 @@ export interface paths {
                   priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
+                  /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                  signature_scheme?: string;
                   signing_secret?: string;
                   timezone?: string;
                   type: string;
@@ -75946,6 +75966,8 @@ export interface paths {
                   priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
+                  /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                  signature_scheme?: string;
                   signing_secret?: string;
                   timezone?: string;
                   type: string;
@@ -76504,6 +76526,8 @@ export interface paths {
               overlap?: string;
               priority?: string;
               secret?: string;
+              /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+              signature_scheme?: string;
               signing_secret?: string;
               timezone?: string;
               type: string;
@@ -76585,6 +76609,8 @@ export interface paths {
                   priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
+                  /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                  signature_scheme?: string;
                   signing_secret?: string;
                   timezone?: string;
                   type: string;
@@ -79193,6 +79219,8 @@ export interface paths {
                     priority?: string;
                     /** @enum {string} */
                     secret?: '[Redacted]';
+                    /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                    signature_scheme?: string;
                     signing_secret?: string;
                     timezone?: string;
                     type: string;
@@ -82218,6 +82246,8 @@ export interface paths {
                     priority?: string;
                     /** @enum {string} */
                     secret?: '[Redacted]';
+                    /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                    signature_scheme?: string;
                     signing_secret?: string;
                     timezone?: string;
                     type: string;
@@ -87003,6 +87033,8 @@ export interface paths {
                   priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
+                  /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                  signature_scheme?: string;
                   signing_secret?: string;
                   timezone?: string;
                   type: string;
@@ -95073,6 +95105,8 @@ export interface paths {
                   priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
+                  /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                  signature_scheme?: string;
                   signing_secret?: string;
                   timezone?: string;
                   type: string;
@@ -95746,6 +95780,8 @@ export interface paths {
                   priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
+                  /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                  signature_scheme?: string;
                   signing_secret?: string;
                   timezone?: string;
                   type: string;
@@ -96809,6 +96845,8 @@ export interface paths {
                     priority?: string;
                     /** @enum {string} */
                     secret?: '[Redacted]';
+                    /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                    signature_scheme?: string;
                     signing_secret?: string;
                     timezone?: string;
                     type: string;
@@ -97844,6 +97882,8 @@ export interface paths {
               overlap?: string;
               priority?: string;
               secret?: string;
+              /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+              signature_scheme?: string;
               signing_secret?: string;
               timezone?: string;
               type: string;
