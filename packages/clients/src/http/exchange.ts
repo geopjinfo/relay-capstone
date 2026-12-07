@@ -14,7 +14,7 @@ export interface ExchangeOptions {
 }
 
 export interface ExchangeRequest {
-  readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'HEAD' | 'OPTIONS';
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly json?: unknown;
@@ -203,7 +203,8 @@ export async function exchange(
     const resHeaders = flatHeaders(res.headers);
     const declared = Number(resHeaders['content-length']);
     let bytes: Buffer | undefined;
-    if (Number.isFinite(declared) && declared > opts.maxResponseBytes) {
+    // A HEAD's content-length is the size of a GET's body; none of it comes back.
+    if (req.method !== 'HEAD' && Number.isFinite(declared) && declared > opts.maxResponseBytes) {
       discard(res.body);
     } else {
       bytes = await readCapped(res.body, opts.maxResponseBytes);

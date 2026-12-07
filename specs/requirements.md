@@ -2910,7 +2910,7 @@ Part three (fetch by URL, same flag and scopes):
 
 ### REQ-494 Imported operations in the builder (v2 Must, G10, size M)
 
-Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1510, D-1511, D-1512 and D-1513. Built in parts: part one keeps what the builder needs from the spec, and part two stores and serves it. Part three adds the `call_operation` step that runs a pinned operation (D-1510). Part four adds the builder's operation picker, form, connection choice, badge and narration.
+Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1510 to D-1515. Built in parts: part one keeps what the builder needs from the spec, and part two stores and serves it. Part three adds the `call_operation` step that runs a pinned operation (D-1510): first the engine and worker (D-1514), then connection credentials, the publish check and the idempotency badge. Part four adds the builder's operation picker, form, connection choice, badge and narration.
 
 Part one (`packages/openapi-import`):
 
@@ -2927,6 +2927,17 @@ Part two (api, same flag and scopes as REQ-493, D-1512):
 - `?version=N` on the operation read returns that version's operation, as a step that pins one will; a version or operation that isn't there is 404, and anything but a whole number from 1 is 400.
 - Putting the same text again adds a new version, with its audit row, when the current version's auth is unknown, so an admin can record it without changing the spec. Otherwise the same text still stores nothing.
 - The builder searches the operations the detail lists (at most 2,000) by name, id, path and tag in the console, so there is no search route.
+
+Part three, engine and worker (extension catalog, production with `RELAY_OPENAPI_IMPORT`, D-1514):
+
+- A `call_operation` node names `integration`, `version`, `operation` and the operation's `method` as written, with templatable `path`, `query`, `header` and `body`. A whole-string `{{path}}` in those four keeps its value's type, as in a code step's input (D-955), because the check is typed.
+- The worker reads the pinned operation in the run's workspace when the step runs: its method, path, the version's servers and the two checks. Migration 0080 lets the worker role read only those columns, and nothing else of an import. A missing operation, or one whose method isn't the step's, fails `operation_unavailable` for good; a database failure while reading it hands the lease back with backoff, so the run retries (no retry policy needed), and a stored row the worker can't read fails `operation_unavailable` for good. TRACE is never sent.
+- `{path, query, header, body}` must pass the operation's params check, with header names lowercased, or the step fails `invalid_params` and nothing is sent. So does a body on GET or HEAD, an empty path value, `.` or `..`, a non-scalar path, query or header value (a list of scalars in `query` goes out as one pair per item), and a header Relay sets itself (`Host`, `Connection`, `Content-Length`, `Content-Type`, `Transfer-Encoding`, `Idempotency-Key`).
+- The call goes to the first server that is an absolute http or https URL with no `{variable}`, query or fragment, or fails `invalid_url`; path values are percent-encoded. It uses the worker's client, so the SSRF guard, timeout and response cap apply. GET, HEAD and OPTIONS are reads with no step key; any other method is a side effect with the `{run_id}:{step_seq}` key and the dispatching checkpoint. The client now sends PATCH, HEAD and OPTIONS.
+- A 2xx body must pass the output check, or the step fails `output_mismatch` with the send recorded; a 2xx with an empty body is not checked. The output is `{status, body}`. A non-2xx fails as an `http_request` does.
+- Compiled checks are cached by their content, 64 at most, so a large one compiles once per worker.
+- A run with a `call_operation` node needs `call_operation_step`. A worker declares it, and registers the step, only with `RELAY_OPENAPI_IMPORT` on; with that flag on the api starts only when every live worker declares it, and without it the api's catalog has no `call_operation`, so publish refuses one.
+- Credential headers in `header` are redacted in stored step inputs and in served definitions, and restored on a PUT only for the same pinned operation, as `headers` are (REQ-045).
 
 ### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
 Depends on REQ-448. Decision D-1194.
