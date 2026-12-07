@@ -2640,7 +2640,7 @@ Part two (api, production profile, `RELAY_OPENAPI_IMPORT`, off by default and fo
 
 ### REQ-494 Imported operations in the builder (v2 Must, G10, size M)
 
-Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1440 and D-1441. Built in parts: part one, below, keeps what the builder needs from the spec. Part two adds the `call_operation` step that runs a pinned operation (D-1440). Part three adds the builder's operation picker, form, connection choice, badge and narration.
+Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1510 and D-1511. Built in parts: part one, below, keeps what the builder needs from the spec. Part two adds the `call_operation` step that runs a pinned operation (D-1510). Part three adds the builder's operation picker, form, connection choice, badge and narration.
 
 Part one (`packages/openapi-import`):
 
