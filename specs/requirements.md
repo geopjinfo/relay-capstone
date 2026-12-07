@@ -2778,6 +2778,11 @@ Part three, spend splits in the api (D-1382):
 - An empty window answers zeros and empty splits. A bad window or run id is 400 `invalid_request`. With the flag off, and always under graded, the route is 404 and the graded OpenAPI document is unchanged.
 - The ledger holds no route, connection, latency or error, so splits by route and connection and the latency and error and fallback rates wait on the provider connections and routes (REQ-411, REQ-415) and the gateway's request log; the console panels for these splits are the next part.
 
+Part four, the splits on the page (D-1383):
+
+- Once the window has spend, the `#/ai/usage` page also reads `GET /stats/ai-spend/breakdown` for the same window and shows three more tables: spend by UTC day, with every day the window touches listed oldest first and quiet days as zero, and a bar against the dearest day that is hidden from screen readers since the cost cell says it; spend by the model that answered with calls, tokens, unpriced calls, cost and share; and spend by step (node and workflow, the workflow linking to its page) with calls, cost and share.
+- A failed split read shows its own error with a retry and leaves the totals and the workflow and run tables in place. A window with no spend reads no splits. The bars are SVG, so the console's CSP needs no inline style.
+
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 
 Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change with an `ai_` action and checking `ai:manage`. Decisions D-1261 onward.
