@@ -70,6 +70,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   slack_link_invalid: 422,
   spec_refused: 422,
   budget_not_nested: 422,
+  key_rotation_in_progress: 409,
+  key_limit_reached: 409,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -179,6 +181,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Integration import: the OpenAPI spec is refused as a whole (too large, a remote $ref, an unsupported version and the like); the message names the importer code (REQ-493, production profile)',
   budget_not_nested:
     'AI budget: the change would leave a budget larger than one it spends inside (a workflow budget or run cap above the workspace budget, or a run cap above the budget of a workflow it applies to), raising the inner one or lowering the outer one alike; details name each pair (REQ-417, production profile)',
+  key_rotation_in_progress:
+    'Provider key rotation: the connection already has two active keys; revoke one before adding another (REQ-412, production profile)',
+  key_limit_reached:
+    'Provider key rotation: the connection holds 50 keys, revoked ones included (REQ-412, production profile)',
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:
