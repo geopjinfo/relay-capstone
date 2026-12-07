@@ -305,7 +305,7 @@ describe('/integrations (production profile, RELAY_OPENAPI_IMPORT on)', () => {
 describe('/integrations import limits', () => {
   it('REQ-493: when every import slot is taken the put answers 429 with Retry-After', async () => {
     const busy: SpecImporter = () =>
-      Promise.resolve({ ok: false, code: 'import_busy', message: '2 imports are already running' });
+      Promise.resolve({ ok: false, code: 'import_busy', message: 'the api is already running 1 import' });
     const h = await startApi({ env: ENV, specImporter: busy });
     try {
       const res = await put(h, 'Pets', PETS_JSON);

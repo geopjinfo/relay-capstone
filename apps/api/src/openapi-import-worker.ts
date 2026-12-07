@@ -53,7 +53,7 @@ export function createSpecImporter(
       return {
         ok: false,
         code: 'import_busy',
-        message: `${String(limits.maxConcurrent)} imports are already running; try again shortly`,
+        message: `the api is already running ${String(limits.maxConcurrent)} import${limits.maxConcurrent === 1 ? '' : 's'}; try again shortly`,
       };
     running += 1;
     let thread: Worker | undefined;
