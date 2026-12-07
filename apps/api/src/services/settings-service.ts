@@ -275,7 +275,10 @@ export function createSettingsService(deps: {
     return ok(updated);
   }
 
-  /** The workspace's own value of each key, null where it inherits. */
+  /**
+   * The workspace's own value of each key, null where it inherits. A stored value outside today's
+   * bounds already reads as unset everywhere else, so it exports as null too.
+   */
   function ownValues(rows: SettingRows, keys: readonly RuntimeSettingKey[]) {
     return keys.map((key) => {
       const row = rows.workspace.find((r) => r.key === key);

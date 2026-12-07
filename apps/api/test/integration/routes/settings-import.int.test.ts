@@ -34,6 +34,7 @@ beforeAll(async () => {
 afterAll(async () => h.close());
 beforeEach(async () => {
   await h.db.deleteFrom('workspace_settings').execute();
+  await h.db.deleteFrom('org_settings').execute();
   await h.db.deleteFrom('audit_events').where('target_type', '=', 'setting').execute();
 });
 
@@ -203,6 +204,29 @@ it('REQ-445: an API key cannot import session settings, and a refused write keep
   expect(own.runtime.session_idle_minutes).toBeNull();
   expect(limitsOnly.statusCode, limitsOnly.body).toBe(200);
   expect(await ownValue('hook_ip')).toBe(50);
+});
+
+it('REQ-445: a value the organization binds is refused, and nothing else in the document lands', async () => {
+  // Admin TOTP can't be overridden by a workspace, so an org value binds it. It comes after
+  // hook_ip in registry order, so hook_ip is written first and must roll back.
+  await h.db
+    .insertInto('org_settings')
+    .values({
+      org_id: DEFAULT_ORG_ID,
+      key: 'require_totp_for_admins',
+      value: 0,
+      version: 1,
+      changed_by: 'test',
+    })
+    .execute();
+  const response = await importDoc({
+    document: { relay_settings: 1, runtime: { hook_ip: 40, require_totp_for_admins: 1 } },
+    apply: true,
+    versions: { hook_ip: 0, require_totp_for_admins: 0 },
+  });
+  expect(response.statusCode).toBe(403);
+  expect(await ownValue('hook_ip')).toBeNull();
+  expect(await ownValue('require_totp_for_admins')).toBeNull();
 });
 
 it('REQ-445: a session pair that ends invalid is refused whole', async () => {
