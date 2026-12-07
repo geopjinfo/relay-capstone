@@ -2056,6 +2056,13 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - A lint test fails a page under `docs/evals/` that drops a record field or leaves one empty, a page with no run file, a page that differs from what its run file renders, a run file with a problem above, and a release over the cap.
 - Publishing NL compiler and triage runs comes with REQ-563.
 
+### REQ-551 Recorded answers for the public demo (v2 Must, G13)
+- `AI_PROVIDER=recorded` on the worker replays answers a real model gave earlier, from the file `AI_RECORDINGS_FILE` names: one JSON line per answer with its key, model, `recorded_on` date, text, usage and finish reason. The worker reads it once at start; a line that isn't a recorded answer, a missing or unreadable file or a missing variable stops it with a config error naming `AI_RECORDINGS_FILE`. A prompt recorded more than once keeps its last answer, and a cut-off last line (no newline after it) is dropped.
+- The key is the SHA-256 of the call's messages exactly as sent (the engine's wrapper, the resolved prompt and its schema), so any change in wording misses. A hit returns the recorded text, model, usage and finish reason, labelled in the trace's attempt meta as `x-relay-recorded: Recorded on <slug>, <date>`. A miss fails the call as a permanent `upstream_http` 404, with no outbound call.
+- A direct worker with `AI_RECORD_TO` appends each answered call to that file as a recordings line. At start the file is opened for append and set to `0600` (a file that can't be written stops the worker naming `AI_RECORD_TO`). A failed append later is logged and the answer is still used, since the call was made and paid for. `AI_RECORD_TO` needs `AI_PROVIDER=direct`, and `AI_RECORDINGS_FILE` needs `recorded`.
+- The graded profile refuses `AI_PROVIDER=recorded` and `AI_RECORD_TO` (tests). `RELAY_COST_LEDGER` is refused with `recorded`, so a replay is never booked as spend.
+- Recording the demo tickets and composer prompts on the pinned model, the composer on the api, and the console's label come in part two.
+
 ### REQ-560 Compiler on the active catalog (v2 Must, G13)
 - The compiler, its referee and the eval scorer read one active catalog view (`activeCatalog` in `packages/nl-compiler`): the pack catalog always, then the extension catalog when `RELAY_EXT_CATALOG` loaded one (REQ-207). Imported operations join through the same view when they exist (D-1030).
 - The prompt's catalog digest lists every active node type with its flags, params and edges, pack types first in catalog order. An extension type, which carries no prose, gets a fixed note. Triggers still come from the pack, since the referee stamps only pack trigger types.
