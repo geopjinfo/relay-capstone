@@ -64,11 +64,16 @@ export type VendorCheck =
   | {
       readonly ok: true;
       /**
-       * What a repeat of this delivery shares, for `dedupe`: the signed event id where the body
-       * carries one (Stripe, Intercom), else a digest of the signed bytes, so only a byte-for-byte
-       * replay or redelivery matches.
+       * What a repeat of this delivery shares, for `dedupe`: `id:<event id>` where the signed body
+       * carries one (Stripe, Intercom), else `sha256:<digest of the signed bytes>`, so only a
+       * byte-for-byte replay or redelivery matches.
        */
       readonly deliveryId: string;
+      /**
+       * True when `deliveryId` is the vendor's event id. A vendor may change other fields on a
+       * retry (an attempt count, say), so a repeat id replays whatever the body.
+       */
+      readonly byEventId: boolean;
     }
   | { readonly ok: false; readonly reason: 'missing' | 'stale' | 'mismatch' };
 
@@ -113,6 +118,22 @@ function bodyId(rawBody: string): string | undefined {
 const digestOf = (signed: string): string =>
   `sha256:${createHash('sha256').update(signed, 'utf8').digest('hex')}`;
 
+const byDigest = (signed: string): VendorCheck => ({
+  ok: true,
+  deliveryId: digestOf(signed),
+  byEventId: false,
+});
+
+function byIdOrDigest(rawBody: string, signed: string): VendorCheck {
+  const id = bodyId(rawBody);
+  return id === undefined
+    ? byDigest(signed)
+    : { ok: true, deliveryId: `id:${id}`, byEventId: true };
+}
+
+// Zendesk documents an ISO 8601 UTC time; Date.parse alone would take "2026" or "Dec 7 2026".
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+
 const fresh = (timestamp: string, nowSeconds: number): boolean =>
   Math.abs(nowSeconds - Number(timestamp)) <= VENDOR_TOLERANCE_SECONDS;
 
@@ -135,7 +156,7 @@ export function verifyVendorSignature(
         [sent],
         keys.map((k) => hmac('sha256', k, rawBody)),
       );
-      return ok ? { ok: true, deliveryId: digestOf(rawBody) } : { ok: false, reason: 'mismatch' };
+      return ok ? byDigest(rawBody) : { ok: false, reason: 'mismatch' };
     }
     case 'intercom': {
       const header = headers['x-hub-signature'];
@@ -147,7 +168,7 @@ export function verifyVendorSignature(
         keys.map((k) => hmac('sha1', k, rawBody)),
       );
       if (!ok) return { ok: false, reason: 'mismatch' };
-      return { ok: true, deliveryId: bodyId(rawBody) ?? digestOf(rawBody) };
+      return byIdOrDigest(rawBody, rawBody);
     }
     case 'stripe': {
       const header = headers['stripe-signature'];
@@ -171,15 +192,14 @@ export function verifyVendorSignature(
         keys.map((k) => hmac('sha256', k, signed)),
       );
       if (!ok) return { ok: false, reason: 'mismatch' };
-      return { ok: true, deliveryId: bodyId(rawBody) ?? digestOf(signed) };
+      return byIdOrDigest(rawBody, signed);
     }
     case 'zendesk': {
       const header = headers[ZENDESK_SIGNATURE_HEADER];
       const t = headers[ZENDESK_TIMESTAMP_HEADER];
       if (header === undefined || t === undefined) return { ok: false, reason: 'missing' };
-      // Zendesk sends an ISO 8601 time; anything that doesn't parse is refused.
       const at = Date.parse(t);
-      if (Number.isNaN(at) || t.length > 40) return { ok: false, reason: 'mismatch' };
+      if (!ISO_TIME.test(t) || Number.isNaN(at)) return { ok: false, reason: 'mismatch' };
       if (!fresh(String(Math.floor(at / 1000)), nowSeconds)) return { ok: false, reason: 'stale' };
       const sent = Buffer.from(header.trim(), 'base64');
       const signed = `${t}${rawBody}`;
@@ -187,7 +207,7 @@ export function verifyVendorSignature(
         [sent],
         keys.map((k) => hmac('sha256', k, signed)),
       );
-      return ok ? { ok: true, deliveryId: digestOf(signed) } : { ok: false, reason: 'mismatch' };
+      return ok ? byDigest(signed) : { ok: false, reason: 'mismatch' };
     }
   }
 }

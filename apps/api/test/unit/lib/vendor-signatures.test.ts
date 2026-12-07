@@ -68,7 +68,7 @@ describe('vendor webhook signatures (REQ-469)', () => {
     const header = `t=${t},v0=deadbeef,v1=${'00'.repeat(32)},v1=${v1},payload=a25aefc6`;
     expect(
       verifyVendorSignature('stripe', { 'stripe-signature': header }, body, [secret], NOW),
-    ).toEqual({ ok: true, deliveryId: 'evt_123' });
+    ).toEqual({ ok: true, deliveryId: 'id:evt_123', byEventId: true });
   });
 
   it('REQ-469: a Stripe timestamp outside the tolerance is stale, even with a good signature', () => {
@@ -130,6 +130,27 @@ describe('vendor webhook signatures (REQ-469)', () => {
         NOW,
       ),
     ).toEqual({ ok: false, reason: 'mismatch' });
+    // Only ISO 8601: a date Date.parse would read is refused even when it was signed.
+    const loose = new Date(NOW * 1000).toUTCString();
+    const looseHeaders = {
+      'x-zendesk-webhook-signature': hmac('sha256', secret, `${loose}${body}`).toString('base64'),
+      [ZENDESK_TIMESTAMP_HEADER]: loose,
+    };
+    expect(verifyVendorSignature('zendesk', looseHeaders, body, [secret], NOW)).toEqual({
+      ok: false,
+      reason: 'mismatch',
+    });
+  });
+
+  it('REQ-469: an event id and a digest never share a key, even when the id looks like a digest', () => {
+    const digestLike = `sha256:${'a'.repeat(64)}`;
+    const body = JSON.stringify({ id: digestLike });
+    const header = { 'x-hub-signature': `sha1=${hmac('sha1', 'hub', body).toString('hex')}` };
+    expect(verifyVendorSignature('intercom', header, body, ['hub'], NOW)).toEqual({
+      ok: true,
+      deliveryId: `id:${digestLike}`,
+      byEventId: true,
+    });
   });
 
   it('REQ-469: Intercom signs the body with HMAC-SHA1 and keys on the notification id', () => {
@@ -137,7 +158,8 @@ describe('vendor webhook signatures (REQ-469)', () => {
     const header = { 'x-hub-signature': `sha1=${hmac('sha1', 'hub', body).toString('hex')}` };
     expect(verifyVendorSignature('intercom', header, body, ['hub'], NOW)).toEqual({
       ok: true,
-      deliveryId: 'notif_9',
+      deliveryId: 'id:notif_9',
+      byEventId: true,
     });
     expect(verifyVendorSignature('intercom', header, body, ['other'], NOW)).toEqual({
       ok: false,

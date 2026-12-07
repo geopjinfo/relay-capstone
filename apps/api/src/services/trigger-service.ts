@@ -242,6 +242,12 @@ async function within<T>(trace: RunTrace, fn: (t: RunTrace) => Promise<T>): Prom
   }
 }
 
+/** A verified signature's trigger key; `anyBody` when the key is the vendor's own event id. */
+interface SignedKey {
+  readonly key: string;
+  readonly anyBody: boolean;
+}
+
 export function createTriggerService(deps: {
   readonly uow: UnitOfWork<TriggerRepositories>;
   readonly runId?: () => string;
@@ -289,7 +295,7 @@ export function createTriggerService(deps: {
     scheme: string | undefined,
     signed: SignedRequest | undefined,
     log: Logger,
-  ): Promise<Result<string>> {
+  ): Promise<Result<SignedKey>> {
     const vendor = isVendorScheme(scheme) ? scheme : null;
     if (vendor === null) {
       if (
@@ -315,7 +321,8 @@ export function createTriggerService(deps: {
         values.value,
         nowSeconds(),
       );
-      if (checked.ok) return ok(`${vendor}:${checked.deliveryId}`);
+      if (checked.ok)
+        return ok({ key: `${vendor}:${checked.deliveryId}`, anyBody: checked.byEventId });
       return fail(
         'webhook_signature_invalid',
         checked.reason === 'stale'
@@ -324,7 +331,7 @@ export function createTriggerService(deps: {
       );
     }
     const checked = verifySignature(signed, values.value, nowSeconds());
-    if (checked.ok) return ok(`webhook-id:${checked.id}`);
+    if (checked.ok) return ok({ key: `webhook-id:${checked.id}`, anyBody: false });
     if (checked.reason === 'bad_secret')
       log.error(
         { signing_secret: name },
@@ -599,9 +606,10 @@ export function createTriggerService(deps: {
           return { ok: false, error: refused };
         }
         if (wf === null) return fail('not_found', `Workflow ${workflowId} not found`);
-        // A signed webhook (REQ-224): verified after X-Relay-Secret, before anything is claimed.
-        // With dedupe on, its verified webhook-id is the trigger key, so a redelivery replays.
+        // A signed webhook (REQ-224, REQ-469): verified before anything is claimed. With dedupe on,
+        // its verified delivery id is the trigger key, so a redelivery replays.
         let key = idempotencyKey;
+        let anyBody = false;
         const {
           signing_secret: signingSecret,
           signature_scheme: scheme,
@@ -610,7 +618,10 @@ export function createTriggerService(deps: {
         if (triggerType === 'webhook' && signingSecret !== undefined) {
           const verified = await checkSignature(repos, signingSecret, scheme, signed, log);
           if (!verified.ok) return verified;
-          if (dedupe === true) key = verified.value;
+          if (dedupe === true) {
+            key = verified.value.key;
+            anyBody = verified.value.anyBody;
+          }
         }
         const id = runId();
         // The key is claimed before the run exists, so a concurrent request with the same key
@@ -627,7 +638,7 @@ export function createTriggerService(deps: {
             windowSeconds: TRIGGER_KEY_WINDOW_SECONDS,
           });
           if (claim.kind === 'existing') {
-            if (!claim.requestSha256.equals(digest)) {
+            if (!anyBody && !claim.requestSha256.equals(digest)) {
               return fail(
                 'idempotency_key_reused',
                 'Idempotency-Key was already used with a different request body',
@@ -788,16 +799,30 @@ export function createTriggerService(deps: {
       trigger(workflowId, 'manual', input, checkManual, log, source, idempotencyKey),
     webhook: async (workflowId, secret, body, log, signed) => {
       // The limit is asked outside the trigger's transaction, so a request waiting for the
-      // limiter's connection never holds one the run insert needs. A short read checks
-      // X-Relay-Secret first, and its refusal is the answer: junk costs one read, never the
-      // limit or a second transaction. The signature, when there is one, is checked later.
+      // limiter's connection never holds one the run insert needs. A short read checks the
+      // credential first, and its refusal is the answer: junk costs one read, never the limit
+      // or a second transaction. That's X-Relay-Secret, or for a vendor scheme, which has no
+      // such header, the vendor's signature (REQ-469). A Standard Webhooks signature is checked
+      // later, after the relay secret already proved the caller.
       if (deps.admitWebhook !== undefined) {
-        const read = await deps.uow.transaction(async (repos) => ({
-          ok: true,
-          target: await repos.workflows.getTriggerTarget(workflowId),
-        }));
-        const refused = checkWebhook(read.target, workflowId, secret);
-        if (refused !== null) return { ok: false, error: refused };
+        const read = await deps.uow.transaction(async (repos): Promise<Result<null>> => {
+          const target = await repos.workflows.getTriggerTarget(workflowId);
+          const refused = checkWebhook(target, workflowId, secret);
+          if (refused !== null) return { ok: false, error: refused };
+          const t = target?.definition.trigger;
+          if (t?.signing_secret !== undefined && isVendorScheme(t.signature_scheme)) {
+            const verified = await checkSignature(
+              repos,
+              t.signing_secret,
+              t.signature_scheme,
+              signed,
+              log,
+            );
+            if (!verified.ok) return verified;
+          }
+          return ok(null);
+        });
+        if (!read.ok) return read;
         const verdict = await deps.admitWebhook(workflowId);
         if (!verdict.allowed) {
           return {
