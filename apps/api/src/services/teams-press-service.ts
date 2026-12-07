@@ -93,6 +93,10 @@ export function createTeamsPressService(deps: TeamsPressDeps): TeamsPressService
         return ended() ?? teamsLineCard(line, 'Nothing is waiting for approval here.');
       }
 
+      // An ended gate shows where it ended before anything else, so no answer brings its buttons back.
+      if (found.approvalId === null) {
+        return ended() ?? teamsLineCard(line, 'Nothing is waiting for approval here.');
+      }
       const ctx = { tenant_id: p.tenantId, aad_object_id: p.aadObjectId, run_id: p.runId };
       if (found.userId === null) {
         const offer = await deps.links.offer({
@@ -120,9 +124,7 @@ export function createTeamsPressService(deps: TeamsPressDeps): TeamsPressService
       if ((await deps.mustEnrolTotp?.(found.userId, member.role)) === true) {
         return pending('Set up two-factor sign-in in Relay before deciding approvals.');
       }
-      if (found.approvalId === null) {
-        return ended() ?? teamsLineCard(line, 'Nothing is waiting for approval here.');
-      }
+      const approvalId = found.approvalId;
       const actor: Actor = {
         kind: 'session',
         sessionId: `teams:${p.tenantId}:${p.aadObjectId}`,
@@ -143,7 +145,8 @@ export function createTeamsPressService(deps: TeamsPressDeps): TeamsPressService
         );
         return pending('Your Relay role does not allow deciding approvals for this workflow.');
       }
-      const reason = p.reason?.slice(0, MAX_REASON);
+      const reason =
+        p.reason === undefined ? undefined : Array.from(p.reason).slice(0, MAX_REASON).join('');
       if (p.verb === 'reject' && reason === undefined) {
         return pending('Type a reason in the box, then press Reject.');
       }
@@ -156,7 +159,7 @@ export function createTeamsPressService(deps: TeamsPressDeps): TeamsPressService
         traceId: null,
       };
       const res = await deps.approvals.decide(
-        found.approvalId,
+        approvalId,
         decision,
         { actor, via: 'teams', ...(reason === undefined ? {} : { comment: reason }) },
         log,
@@ -170,7 +173,7 @@ export function createTeamsPressService(deps: TeamsPressDeps): TeamsPressService
             ok: true as const,
             approvalId: await r.approvals.pendingAt(p.runId, p.nodeId),
           }));
-          if (still.approvalId === found.approvalId) {
+          if (still.approvalId === approvalId) {
             return pending('You have already voted on this approval; it still needs more votes.');
           }
           return teamsLineCard(line, `Approval for ${subject}: already decided.`);

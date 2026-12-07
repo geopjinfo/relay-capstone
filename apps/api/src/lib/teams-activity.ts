@@ -1,4 +1,5 @@
 import {
+  TEAMS_CARD_TEXT_MAX,
   TEAMS_VERB_APPROVE,
   TEAMS_VERB_REFRESH,
   TEAMS_VERB_REJECT,
@@ -106,12 +107,15 @@ export function sameServiceUrl(claim: string, activity: string): boolean {
 }
 
 // Display text: control and bidi characters go, so a name can't spoof the console's picker.
-const display = (v: string | undefined): string =>
-  (v ?? '')
-    .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 200);
+const display = (v: string | undefined, max = 200): string =>
+  Array.from(
+    (v ?? '')
+      .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  )
+    .slice(0, max)
+    .join('');
 
 function nameOf(a: TeamsActivityBody, type: ConversationType): string {
   if (type === 'channel') {
@@ -213,7 +217,7 @@ function readPress(
       verb,
       runId: data.data.r,
       nodeId: data.data.n,
-      text: data.data.t === undefined ? null : display(data.data.t) || null,
+      text: data.data.t === undefined ? null : display(data.data.t, TEAMS_CARD_TEXT_MAX) || null,
       ...(reason === undefined || reason === '' ? {} : { reason }),
     },
   };
