@@ -172,7 +172,7 @@
     "/hooks/{workflowId}": {
       "post": {
         "tags": ["triggers"],
-        "description": "A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`. A workflow whose serving version has `usage.input_schema` refuses a body that doesn't match it with 422 `input_invalid`, naming the first field that fails as `trigger.body.<field>`, and starts nothing.",
+        "description": "A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`. A trigger whose `signature_scheme` names a vendor (github, stripe, zendesk, intercom) checks that vendor's signature header instead, and needs no X-Relay-Secret. A workflow whose serving version has `usage.input_schema` refuses a body that doesn't match it with 422 `input_invalid`, naming the first field that fails as `trigger.body.<field>`, and starts nothing.",
         "requestBody": {
           "required": true,
           "content": {
@@ -206,6 +206,41 @@
             "name": "webhook-signature",
             "required": false,
             "description": "`v1,<base64 HMAC-SHA256 of id.timestamp.body>`, several space-separated while rotating."
+          },
+          {
+            "schema": { "type": "string" },
+            "in": "header",
+            "name": "x-hub-signature-256",
+            "required": false,
+            "description": "With signature_scheme github: `sha256=<hex HMAC-SHA256 of the body>`."
+          },
+          {
+            "schema": { "type": "string" },
+            "in": "header",
+            "name": "stripe-signature",
+            "required": false,
+            "description": "With signature_scheme stripe: `t=<unix>,v1=<hex HMAC-SHA256 of t.body>`."
+          },
+          {
+            "schema": { "type": "string" },
+            "in": "header",
+            "name": "x-zendesk-webhook-signature",
+            "required": false,
+            "description": "With signature_scheme zendesk: base64 HMAC-SHA256 of the timestamp and the body."
+          },
+          {
+            "schema": { "type": "string" },
+            "in": "header",
+            "name": "x-zendesk-webhook-signature-timestamp",
+            "required": false,
+            "description": "With signature_scheme zendesk: the ISO 8601 time Zendesk signed."
+          },
+          {
+            "schema": { "type": "string" },
+            "in": "header",
+            "name": "x-hub-signature",
+            "required": false,
+            "description": "With signature_scheme intercom: `sha1=<hex HMAC-SHA1 of the body>`."
           }
         ],
         "security": [{ "relaySecret": [] }],
@@ -22551,6 +22586,10 @@
                                 "cron": { "type": "string" },
                                 "signing_secret": { "type": "string" },
                                 "dedupe": { "type": "boolean" },
+                                "signature_scheme": {
+                                  "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                                  "type": "string"
+                                },
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
@@ -23895,6 +23934,10 @@
                       "cron": { "type": "string" },
                       "signing_secret": { "type": "string" },
                       "dedupe": { "type": "boolean" },
+                      "signature_scheme": {
+                        "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                        "type": "string"
+                      },
                       "timezone": { "type": "string" },
                       "overlap": { "type": "string" },
                       "catch_up": { "type": "string" },
@@ -25768,6 +25811,10 @@
                                 "cron": { "type": "string" },
                                 "signing_secret": { "type": "string" },
                                 "dedupe": { "type": "boolean" },
+                                "signature_scheme": {
+                                  "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                                  "type": "string"
+                                },
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
@@ -31212,6 +31259,10 @@
                                 "cron": { "type": "string" },
                                 "signing_secret": { "type": "string" },
                                 "dedupe": { "type": "boolean" },
+                                "signature_scheme": {
+                                  "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                                  "type": "string"
+                                },
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
@@ -40234,6 +40285,10 @@
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
                             "dedupe": { "type": "boolean" },
+                            "signature_scheme": {
+                              "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                              "type": "string"
+                            },
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
@@ -41904,6 +41959,10 @@
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
                             "dedupe": { "type": "boolean" },
+                            "signature_scheme": {
+                              "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                              "type": "string"
+                            },
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
@@ -67698,6 +67757,10 @@
                           "cron": { "type": "string" },
                           "signing_secret": { "type": "string" },
                           "dedupe": { "type": "boolean" },
+                          "signature_scheme": {
+                            "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                            "type": "string"
+                          },
                           "timezone": { "type": "string" },
                           "overlap": { "type": "string" },
                           "catch_up": { "type": "string" },
@@ -80327,6 +80390,10 @@
                       "cron": { "type": "string" },
                       "signing_secret": { "type": "string" },
                       "dedupe": { "type": "boolean" },
+                      "signature_scheme": {
+                        "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                        "type": "string"
+                      },
                       "timezone": { "type": "string" },
                       "overlap": { "type": "string" },
                       "catch_up": { "type": "string" },
@@ -80506,6 +80573,10 @@
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
                             "dedupe": { "type": "boolean" },
+                            "signature_scheme": {
+                              "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                              "type": "string"
+                            },
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
@@ -81761,6 +81832,10 @@
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
                             "dedupe": { "type": "boolean" },
+                            "signature_scheme": {
+                              "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                              "type": "string"
+                            },
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
@@ -82516,6 +82591,10 @@
                       "cron": { "type": "string" },
                       "signing_secret": { "type": "string" },
                       "dedupe": { "type": "boolean" },
+                      "signature_scheme": {
+                        "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                        "type": "string"
+                      },
                       "timezone": { "type": "string" },
                       "overlap": { "type": "string" },
                       "catch_up": { "type": "string" },
@@ -82703,6 +82782,10 @@
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
                             "dedupe": { "type": "boolean" },
+                            "signature_scheme": {
+                              "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                              "type": "string"
+                            },
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
@@ -83971,6 +84054,10 @@
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
                             "dedupe": { "type": "boolean" },
+                            "signature_scheme": {
+                              "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                              "type": "string"
+                            },
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
@@ -96263,6 +96350,10 @@
                                 "cron": { "type": "string" },
                                 "signing_secret": { "type": "string" },
                                 "dedupe": { "type": "boolean" },
+                                "signature_scheme": {
+                                  "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                                  "type": "string"
+                                },
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
@@ -96810,6 +96901,10 @@
                                 "cron": { "type": "string" },
                                 "signing_secret": { "type": "string" },
                                 "dedupe": { "type": "boolean" },
+                                "signature_scheme": {
+                                  "description": "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+                                  "type": "string"
+                                },
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },

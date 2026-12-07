@@ -2756,6 +2756,15 @@ Depends on REQ-626 and REQ-627. Decision D-1342. Part one (email notification ch
 - The builder's simulator records each would-fetch as an outbound GET and each file as zero bytes, and fetches and sends nothing.
 - Known limits: a file is fetched again on every attempt, so a URL whose content changes between attempts sends what the last fetch got (Resend refuses a reused key with a different body, permanently). A templated URL is stored in the step's resolved input like any other value, so a signed URL should be short-lived. Escaping keeps a value from adding markup only in element text or a quoted attribute: a template in an unquoted attribute or inside `<style>` can still add attributes or CSS, and one in an author's `href` can still be a `javascript:` link. Files go in name order as JavaScript keeps object keys, so names that are whole numbers come first.
 
+### REQ-469 Vendor-signed webhook triggers (v2 Should, G10, size M)
+- A webhook trigger with `signing_secret` may set `signature_scheme` to `standard_webhooks` (the default, REQ-224), `github`, `stripe`, `zendesk` or `intercom`. The secret's value is the key the vendor shows, used as plain text (D-1540).
+- With a vendor scheme, `X-Relay-Secret` is not asked for, since a vendor can't send it; the vendor's signature is the credential and is never skipped. It is checked before the per-workflow rate limit (REQ-260), as `X-Relay-Secret` is, so unsigned requests can't use that limit up. `trigger.secret` stays required by the pack shape.
+- GitHub: `X-Hub-Signature-256: sha256=<hex HMAC-SHA256 of the body>`. Stripe: `Stripe-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">` (any number of `v1`, `v0` ignored), with `t` within 5 minutes. Zendesk: `X-Zendesk-Webhook-Signature` (base64 HMAC-SHA256 of timestamp then body) and `X-Zendesk-Webhook-Signature-Timestamp` (ISO 8601) within 5 minutes. Intercom: `X-Hub-Signature: sha1=<hex HMAC-SHA1 of the body>`.
+- A missing vendor header is 401 `webhook_signature_missing` naming the header; a signature no active version made, or a stale timestamp, is 403 `webhook_signature_invalid`. The two newest active versions both verify, as in REQ-224.
+- `dedupe: true` keys a delivery on the event's own id for Stripe and Intercom (the body's top-level `id`), so their retries replay the first run even when the vendor changes other fields; GitHub and Zendesk are keyed on a SHA-256 of the signed bytes, so a byte-identical redelivery replays and a Zendesk retry with a new signed timestamp is a new run.
+- Publish refuses `signature_scheme` without `signing_secret` and any other value, with 422 `unknown_trigger_config`. The scheme is left out of the run's definition snapshot, and the graded OpenAPI document doesn't change.
+- Templates that use these triggers (GitHub issue triage, Stripe refund review, Zendesk triage) come in part two.
+
 ## v2 G12 developer experience
 
 ### REQ-498 Code step editor (v2 Should, G12, size M)
