@@ -128,7 +128,8 @@ export function failedRow(adapters, workers, reason) {
     adapter_fallbacks: null,
     duplication_check_exit: null,
     pass: false,
-    error: reason,
+    // One table cell: the first line only, with no column breaks.
+    error: String(reason).split('\n')[0].replaceAll('|', '/'),
   };
 }
 
