@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Shapes
-  version: '2'
+  version: "2"
 servers:
   - url: https://shapes.example.com/v2
 paths:
@@ -16,12 +16,12 @@ paths:
       operationId: getFolder
       summary: Read a folder and everything under it
       responses:
-        '200':
+        "200":
           description: The folder
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Folder'
+                $ref: "#/components/schemas/Folder"
   /shapes:
     post:
       operationId: createShape
@@ -31,14 +31,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Shape'
+              $ref: "#/components/schemas/Shape"
       responses:
-        '201':
+        "201":
           description: Created
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StoredShape'
+                $ref: "#/components/schemas/StoredShape"
   /people/{personId}:
     get:
       operationId: getPerson
@@ -50,12 +50,12 @@ paths:
             type: integer
             minimum: 1
       responses:
-        '200':
+        "200":
           description: A person and the team they lead
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Person'
+                $ref: "#/components/schemas/Person"
   /search:
     get:
       operationId: search
@@ -67,7 +67,7 @@ paths:
             type: string
             maxLength: 200
       responses:
-        '200':
+        "200":
           description: Mixed results
           content:
             application/json:
@@ -75,9 +75,9 @@ paths:
                 type: array
                 items:
                   anyOf:
-                    - $ref: '#/components/schemas/Folder'
-                    - $ref: '#/components/schemas/Person'
-                    - type: 'null'
+                    - $ref: "#/components/schemas/Folder"
+                    - $ref: "#/components/schemas/Person"
+                    - type: "null"
 components:
   schemas:
     # Direct cycle: a folder holds folders.
@@ -91,12 +91,12 @@ components:
           type: string
         parent:
           oneOf:
-            - $ref: '#/components/schemas/Folder'
-            - type: 'null'
+            - $ref: "#/components/schemas/Folder"
+            - type: "null"
         children:
           type: array
           items:
-            $ref: '#/components/schemas/Folder'
+            $ref: "#/components/schemas/Folder"
     # Mutual cycle: a person leads a team whose members are people.
     Person:
       type: object
@@ -105,26 +105,26 @@ components:
         id:
           type: integer
         team:
-          $ref: '#/components/schemas/Team'
+          $ref: "#/components/schemas/Team"
     Team:
       type: object
       properties:
         lead:
-          $ref: '#/components/schemas/Person'
+          $ref: "#/components/schemas/Person"
         members:
           type: array
           items:
-            $ref: '#/components/schemas/Person'
+            $ref: "#/components/schemas/Person"
     # oneOf with a discriminator, each branch an allOf over a shared base.
     Shape:
       oneOf:
-        - $ref: '#/components/schemas/Circle'
-        - $ref: '#/components/schemas/Square'
+        - $ref: "#/components/schemas/Circle"
+        - $ref: "#/components/schemas/Square"
       discriminator:
         propertyName: kind
         mapping:
-          circle: '#/components/schemas/Circle'
-          square: '#/components/schemas/Square'
+          circle: "#/components/schemas/Circle"
+          square: "#/components/schemas/Square"
     ShapeBase:
       type: object
       required: [kind]
@@ -133,10 +133,10 @@ components:
           type: string
           enum: [circle, square]
         label:
-          type: [string, 'null']
+          type: [string, "null"]
     Circle:
       allOf:
-        - $ref: '#/components/schemas/ShapeBase'
+        - $ref: "#/components/schemas/ShapeBase"
         - type: object
           required: [radius]
           properties:
@@ -145,7 +145,7 @@ components:
               exclusiveMinimum: 0
     Square:
       allOf:
-        - $ref: '#/components/schemas/ShapeBase'
+        - $ref: "#/components/schemas/ShapeBase"
         - type: object
           required: [side]
           properties:
@@ -154,7 +154,7 @@ components:
               exclusiveMinimum: 0
     StoredShape:
       allOf:
-        - $ref: '#/components/schemas/Shape'
+        - $ref: "#/components/schemas/Shape"
         - type: object
           required: [id]
           properties:
