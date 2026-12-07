@@ -108184,7 +108184,7 @@ export interface paths {
                 path: string;
               }[];
               lint: {
-                /** @description templated_url_origin, template_unresolvable, template_some_paths, template_unknown_field, approval_context_missing, condition_not_numeric, unreachable_node or step_cap_too_low */
+                /** @description templated_url_origin, template_unresolvable, template_some_paths, template_unknown_field, approval_context_missing, condition_not_numeric, unreachable_node, step_cap_too_low or unprotected_send */
                 code: string;
                 /** @description The param, edge or config key the path names; null when it names a whole node */
                 field: string | null;

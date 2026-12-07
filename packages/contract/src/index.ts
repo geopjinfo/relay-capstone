@@ -512,3 +512,15 @@ export {
   WaitpointParams,
   WaitpointStatus,
 } from './waitpoints.js';
+export {
+  addCheckFirst,
+  isCheckedFirst,
+  isSendNode,
+  CHECK_FIRST_OPS,
+  type CheckFirstLookup,
+  type CheckFirstOp,
+  type CheckFirstResult,
+  type PatternDefinition,
+  type PatternNode,
+  type WithNodes,
+} from './check-before-send.js';

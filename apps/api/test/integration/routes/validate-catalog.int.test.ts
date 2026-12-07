@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  addCheckFirst,
   CatalogResponse,
   ErrorBody,
   JsonObject,
@@ -156,6 +157,53 @@ describe('validate and catalog endpoints', () => {
       JSON.parse((await post(prod, '/workflows/validate', pathOnly)).body),
     );
     expect(clean.lint).toEqual([]);
+  });
+
+  it('REQ-481: validate lints a send that may repeat with no lookup in front, and stops once one is added', async () => {
+    const send = (id: string, url: string) => ({
+      id,
+      type: 'http_request',
+      params: { method: 'POST', url, body: { ref: 'r1' } },
+      next: null,
+    });
+    const lintOf = async (definition: Record<string, unknown>) =>
+      ValidateResponse.parse(JSON.parse((await post(prod, '/workflows/validate', definition)).body))
+        .lint;
+    const unknown = base('wf_v_unprotected', [send('a', 'https://crm.example.test/notes')]);
+    expect(await lintOf(unknown)).toEqual([
+      {
+        code: 'unprotected_send',
+        path: 'nodes.0',
+        node_id: 'a',
+        field: null,
+        message:
+          'May repeat, not known: the target may act twice if this step is sent again, and no lookup checks first; add a GET lookup and a condition in front of it (check-before-send)',
+      },
+    ]);
+    // Slack's APIs take no key: may repeat. Stripe dedupes on the key, and notify is Relay's own.
+    const slack = base('wf_v_slack_send', [send('a', 'https://slack.com/api/chat.postMessage')]);
+    expect((await lintOf(slack)).map((l) => [l.code, l.message.split(':')[0]])).toEqual([
+      ['unprotected_send', 'May repeat'],
+    ]);
+    const stripe = base('wf_v_stripe_send', [send('a', 'https://api.stripe.com/v1/refunds')]);
+    expect(await lintOf(stripe)).toEqual([]);
+    expect(await lintOf(FIXTURES[2] ?? {})).toEqual([]);
+
+    const checked = addCheckFirst(
+      { ...unknown, entry: 'a', nodes: [send('a', 'https://crm.example.test/notes')] },
+      'a',
+      {
+        url: 'https://crm.example.test/notes?ref=r1',
+        field: 'body.count',
+        op: 'equals',
+        value: '0',
+      },
+    );
+    if (!checked.ok) throw new Error(checked.reason);
+    expect(await lintOf({ ...checked.definition })).toEqual([]);
+    // Lint never changes what publish answers.
+    const published = await publishOutcome(prod, unknown);
+    expect(published.valid).toBe(true);
   });
 
   it('REQ-312: errors, warnings and lint carry the node id and field they point at', async () => {

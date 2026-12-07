@@ -1860,6 +1860,15 @@ Decisions D-1264 onward. REQ-482, REQ-494, REQ-507, REQ-517, REQ-582 and REQ-601
 - In the builder, each side-effect step card shows its badge. The step inspector shows the badge, its source and what it means for a retried or resumed step. The publish dialog lists the side-effect steps by badge. Only `honoured` uses the words "sent once"; `not_honoured` says "may repeat" and `unknown` says "may repeat, not known". The badge code loads with the builder chunk, never in the first load.
 - The template card arrives with REQ-342's gallery and calls the same function; nothing in this REQ draws one.
 
+### REQ-481 Check-before-send pattern (v2 Should, G11, size M)
+
+Depends on REQ-480 and REQ-316. Decision D-1542.
+
+- `@relay/contract` exports `addCheckFirst(definition, sendId, lookup)`: it puts an `http_request` GET (`<send>_lookup`) and a `condition` (`<send>_check`) in front of a send, repoints every edge into the send and the entry to the lookup, and the condition runs the send when `{{nodes.<send>_lookup.output.<field>}} op value` holds (for example `body.count equals 0`), else goes where the send would have gone. It refuses a node that isn't a send (an HTTP GET is a read), a send already checked, a taken id and a field outside the template path grammar. The result is ordinary nodes, so publish, the worker and the simulator need no change.
+- `isCheckedFirst(definition, sendId)` is true when every edge into the send comes from a `condition` that reaches it on one branch only and reads the output of an `http_request` GET. A send at the entry is never checked.
+- With the production profile, `POST /workflows/validate` adds lint `unprotected_send` (path `nodes.<i>`) for each send whose idempotency badge (REQ-480, with connections' declarations when `RELAY_CONNECTIONS` is on) isn't `honoured` and that isn't checked first. It is lint: publish never runs it.
+- Best effort: a step resumed in `dispatching` after a crash sends again without re-running the lookup, so the pattern narrows the window across runs and is never counted as zero-duplicate evidence. Recovery of a run whose send may have landed stays refused in part one; restarting such a recovery at the lookup, and the builder's "check first" offer, come in part two.
+
 ## v2 integration and input routing
 
 How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
