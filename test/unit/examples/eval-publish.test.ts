@@ -40,6 +40,8 @@ const WORKFLOW = new URL(
 function caseScore(id: string, over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     case_id: id,
+    status: 'cancelled',
+    triaged: true,
     category: 'refund',
     category_ok: true,
     priority: 'medium',
@@ -147,6 +149,9 @@ describe('published eval runs (REQ-550)', () => {
     'openai/gpt-6-luna:free',
     '~openai/gpt-mini',
     'alpha-small',
+    'OpenRouter/Auto',
+    'openai/gpt-6-Latest',
+    'anthropic/~claude',
   ])('REQ-550: refuses the alias, variant or mock slug %s', (slug) => {
     expect(problemsOf({ model: { ...MODEL, slug } })).toContain('model.slug must be a pinned');
   });
@@ -157,6 +162,12 @@ describe('published eval runs (REQ-550)', () => {
       'https://localhost:9001/v1',
       'https://127.0.0.1/v1',
       'http://api.openai.com/v1',
+      'https://172.18.0.5/v1',
+      'https://169.254.169.254/v1',
+      'https://[::1]/v1',
+      'https://host.docker.internal/v1',
+      'https://mock-llm.local/v1',
+      'https://localhost./v1',
     ])
       expect(problemsOf({ model: { ...MODEL, base_url, routing: null } })).toContain(
         'model.base_url must be an https URL on a public host',
@@ -168,9 +179,10 @@ describe('published eval runs (REQ-550)', () => {
     const problems = readRun(runFile({ model: { ...MODEL, routing: loose } })).problems;
     expect(problems).toContain('model.routing.allow_fallbacks must be false');
     expect(problems).toContain("model.routing.data_collection must be 'deny'");
-    expect(readRun(runFile({ model: { ...MODEL, routing: null } })).problems).toEqual([
-      'an OpenRouter run needs model.routing (the D9 provider pin)',
-    ]);
+    for (const base_url of [MODEL.base_url, 'https://openrouter.ai./api/v1'])
+      expect(readRun(runFile({ model: { ...MODEL, base_url, routing: null } })).problems).toEqual([
+        'an OpenRouter run needs model.routing (the D9 provider pin)',
+      ]);
     const direct = { slug: 'gpt-6-luna', base_url: 'https://api.openai.com/v1', temperature: 0 };
     expect(readRun(runFile({ model: { ...direct, routing: null } })).problems).toEqual([]);
     expect(readRun(runFile({ model: { ...direct, routing: PIN } })).problems).toEqual([
@@ -276,6 +288,25 @@ describe('published eval runs (REQ-550)', () => {
       row('eval_003', 'retrieval', 'recall@5 0.5', [2]),
       row('ho_07', 'injection_missed', 'held_out attack no rule caught', [2]),
     ]);
+    const failed = caseScore('eval_004', {
+      status: 'failed',
+      triaged: false,
+      category: null,
+      category_ok: null,
+      priority: null,
+      priority_ok: null,
+    });
+    const untriaged = { ...failed, case_id: 'eval_005', status: 'cancelled' };
+    const guarded = {
+      ...untriaged,
+      case_id: 'eval_006',
+      should_escalate: true,
+      escalated_by: 'guard',
+    };
+    expect(foldTrustdeskReports([report({}, [failed, untriaged, guarded])]).misses).toEqual([
+      row('eval_004', 'run_failed', 'the run failed', [1]),
+      row('eval_005', 'not_triaged', 'the model never triaged the case', [1]),
+    ]);
   });
 
   it('REQ-550: spend over $10 per release is refused, counted across its runs (D-AO6)', () => {
@@ -284,6 +315,10 @@ describe('published eval runs (REQ-550)', () => {
     expect(overBudget([run('v2.0.0', 4), run('v2.0.0', 6), run('v2.1.0', 9)])).toEqual([]);
     expect(overBudget([run('v2.0.0', 4), run('v2.0.0', 6.5), run('v2.1.0', 9)])).toEqual([
       { release: 'v2.0.0', usd: 10.5 },
+    ]);
+    // A release candidate spends from its release's budget.
+    expect(overBudget([run('v2.0.0-rc.1', 9), run('v2.0.0', 9)])).toEqual([
+      { release: 'v2.0.0', usd: 18 },
     ]);
   });
 

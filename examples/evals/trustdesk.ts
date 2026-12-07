@@ -71,6 +71,8 @@ function caseMisses(score: unknown, where: string): Found[] {
   const id = at(score, 'case_id');
   const ok =
     typeof id === 'string' &&
+    typeof at(score, 'status') === 'string' &&
+    typeof at(score, 'triaged') === 'boolean' &&
     isBoolOrNull(at(score, 'category_ok')) &&
     isBoolOrNull(at(score, 'priority_ok')) &&
     isStrOrNull(at(score, 'category')) &&
@@ -84,6 +86,10 @@ function caseMisses(score: unknown, where: string): Found[] {
   if (!ok) throw new ReportError(`${where} has a case score of the wrong shape`);
   const out: Found[] = [];
   const add = (kind: string, detail: string) => out.push({ case: id, kind, detail });
+  const by0 = at(score, 'escalated_by');
+  if (at(score, 'status') === 'failed') add('run_failed', 'the run failed');
+  else if (at(score, 'triaged') === false && by0 !== 'guard')
+    add('not_triaged', 'the model never triaged the case');
   if (at(score, 'category_ok') === false)
     add('category', `answered ${String(at(score, 'category'))}`);
   if (at(score, 'priority_ok') === false)

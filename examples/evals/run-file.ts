@@ -101,16 +101,24 @@ export function answeredBy(returned: string, slug: string): boolean {
 
 // The pack's mock LLM and Prism-lite's mock targets answer as `<word>-small` or `<word>-large`.
 const MOCK_SLUG = /^[a-z]+-(small|large)$/;
+// A trailing dot names the same host, so it can't dodge the checks below.
+const hostOf = (base: string): string =>
+  URL.canParse(base) ? new URL(base).hostname.toLowerCase().replace(/\.$/, '') : '';
 const isOpenRouter = (host: string): boolean =>
   host === OPENROUTER_HOST || host.endsWith(`.${OPENROUTER_HOST}`);
 
-/** A real model is reached over https on a public name, never the compose mock or a loopback. */
+/**
+ * A real model is reached over https on a public DNS name. Any IP literal is refused, since
+ * vendors serve on names and an address is how a compose network or a private host is reached.
+ */
 function baseUrlProblems(base: string): string[] {
   if (!URL.canParse(base)) return ['model.base_url must be a URL'];
   const u = new URL(base);
-  const host = u.hostname;
+  const host = hostOf(base);
   const local =
-    !host.includes('.') || host === 'localhost' || /^(127\.|10\.|192\.168\.|\[)/.test(host);
+    !host.includes('.') ||
+    /^\d+\.\d+\.\d+\.\d+$|^\[/.test(host) ||
+    /\.(localhost|local|internal|lan|home|test|example|invalid)$/.test(host);
   return u.protocol !== 'https:' || local
     ? ['model.base_url must be an https URL on a public host, not a mock or local server']
     : [];
@@ -118,7 +126,7 @@ function baseUrlProblems(base: string): string[] {
 
 function routingProblems(model: Json): string[] {
   const base = typeof model.base_url === 'string' ? model.base_url : '';
-  const host = URL.canParse(base) ? new URL(base).hostname : '';
+  const host = hostOf(base);
   const r = model.routing;
   if (!isOpenRouter(host)) {
     return r === null ? [] : ['model.routing must be null unless model.base_url is OpenRouter'];
@@ -195,7 +203,7 @@ export function readRun(v: unknown): { run: PublishedRun; problems: string[] } {
   const slug = text(model, 'slug');
   need(isObject(o.model), 'model is missing');
   need(
-    slug !== '' && !/-latest$|^openrouter\/auto$|:|^~/.test(slug) && !MOCK_SLUG.test(slug),
+    slug !== '' && !/-latest$|^openrouter\/auto$|:|~/i.test(slug) && !MOCK_SLUG.test(slug),
     'model.slug must be a pinned real model, not a mock, an alias or a variant',
   );
   need(model.temperature === 0, 'model.temperature must be 0');
@@ -273,7 +281,9 @@ export function parseRun(v: unknown): PublishedRun {
 /** Releases whose runs together spent more than the D-AO6 cap, with the total. */
 export function overBudget(runs: readonly PublishedRun[]): { release: string; usd: number }[] {
   const totals = new Map<string, number>();
-  for (const r of runs) totals.set(r.release, (totals.get(r.release) ?? 0) + r.cost_usd);
+  // A pre-release spends from its release's budget: v2.0.0-rc.1 counts against v2.0.0.
+  const key = (release: string) => release.replace(/-.*$/, '');
+  for (const r of runs) totals.set(key(r.release), (totals.get(key(r.release)) ?? 0) + r.cost_usd);
   return [...totals]
     .filter(([, usd]) => usd > RELEASE_BUDGET_USD)
     .map(([release, usd]) => ({ release, usd: Math.round(usd * 100) / 100 }));
