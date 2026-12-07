@@ -1,0 +1,82 @@
+import { randomUUID } from 'node:crypto';
+import * as clients from '@relay/clients';
+import { describe, expect, it, vi } from 'vitest';
+import { createGatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
+
+describe('gateway route client (REQ-415 part three)', () => {
+  it("REQ-415: calls the gateway's route admin for the workspace and maps each refusal", async () => {
+    const workspaceId = 'ws_routes';
+    const adminToken = randomUUID();
+    const adminUrl = 'https://gateway.example.com';
+    const gateway = createGatewayAdmin({ adminUrl, adminToken, timeoutMs: 300 });
+    const exchange = vi.spyOn(clients, 'exchange');
+    const response = { headers: {}, tooLarge: false, unparsedJson: false };
+    const base = `${adminUrl}/admin/workspaces/${workspaceId}/routes`;
+    const headers = { authorization: `Bearer ${adminToken}` };
+    const answer = (status: number, body: unknown) =>
+      exchange.mockResolvedValueOnce({ ...response, status, body });
+    const input = { steps: [], expectedVersion: 1 };
+    const save = () => gateway.route(workspaceId, { operation: 'save', alias: 'smart', input });
+    try {
+      answer(200, []);
+      expect(await gateway.route(workspaceId, { operation: 'list' })).toEqual({
+        kind: 'ok',
+        body: [],
+      });
+      expect(exchange).toHaveBeenLastCalledWith(
+        { method: 'GET', url: base, headers, json: undefined },
+        expect.objectContaining({ timeoutMs: 300 }),
+      );
+      answer(200, {});
+      await save();
+      expect(exchange).toHaveBeenLastCalledWith(
+        { method: 'POST', url: `${base}/smart`, headers, json: input },
+        expect.anything(),
+      );
+      answer(200, {});
+      await gateway.route(workspaceId, {
+        operation: 'retire',
+        alias: 'smart',
+        input: { expectedVersion: 2 },
+      });
+      expect(exchange).toHaveBeenLastCalledWith(
+        { method: 'POST', url: `${base}/smart/retire`, headers, json: { expectedVersion: 2 } },
+        expect.anything(),
+      );
+
+      answer(400, {
+        error: { code: 'invalid_route_step', message: 'x', index: 2, reason: 'unknown_model' },
+      });
+      expect(await save()).toEqual({ kind: 'invalid_step', index: 2, reason: 'unknown_model' });
+      answer(409, { error: { code: 'route_version_conflict', message: 'x', latestVersion: 3 } });
+      expect(await save()).toEqual({ kind: 'conflict', latestVersion: 3 });
+      answer(409, { error: { code: 'route_limit', message: 'x' } });
+      expect(await save()).toEqual({ kind: 'route_limit' });
+      answer(409, { error: { code: 'route_version_limit', message: 'x' } });
+      expect(await save()).toEqual({ kind: 'version_limit' });
+      answer(400, { error: { code: 'invalid_request', message: adminToken } });
+      expect(await save()).toEqual({ kind: 'refused' });
+      answer(409, { error: { code: 'something_else' } });
+      expect(await save()).toEqual({ kind: 'unavailable' });
+      answer(404, { error: { code: 'not_found', message: 'route not found' } });
+      expect(await save()).toEqual({ kind: 'not_found' });
+      // A bare 404 is a gateway without the endpoint, not a missing route.
+      answer(404, 'Not Found');
+      expect(await save()).toEqual({ kind: 'unavailable' });
+      answer(404, { error: { code: 'not_found', message: 'x' } });
+      expect(await gateway.route(workspaceId, { operation: 'list' })).toEqual({
+        kind: 'unavailable',
+      });
+      exchange.mockResolvedValueOnce({ ...response, tooLarge: true, status: 200, body: [] });
+      expect(await gateway.route(workspaceId, { operation: 'list' })).toEqual({
+        kind: 'unavailable',
+      });
+      exchange.mockRejectedValueOnce(new Error('connect refused'));
+      expect(await gateway.route(workspaceId, { operation: 'list' })).toEqual({
+        kind: 'unavailable',
+      });
+    } finally {
+      exchange.mockRestore();
+    }
+  });
+});
