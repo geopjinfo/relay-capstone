@@ -93,6 +93,17 @@ export interface TriggerService {
     signed?: SignedRequest,
   ): Promise<Result<QueuedRun>>;
   /**
+   * An inbound email posted to the workflow's webhook (REQ-468): the same checks as `webhook`,
+   * with the provider's message id as the trigger key, so a retried post replays the first run.
+   */
+  inboundEmail(
+    workflowId: string,
+    secret: string | undefined,
+    body: Readonly<Record<string, unknown>>,
+    log: Logger,
+    key: string | undefined,
+  ): Promise<Result<QueuedRun>>;
+  /**
    * One schedule occurrence (REQ-233), inside the scheduler's fire transaction: the serving
    * version, as a manual trigger would run it, with `scheduled_for` recorded. A run that already
    * exists for the occurrence comes back with `replayed: true`.
@@ -731,36 +742,48 @@ export function createTriggerService(deps: {
       }),
     manual: (workflowId, input, log, source, idempotencyKey) =>
       trigger(workflowId, 'manual', input, checkManual, log, source, idempotencyKey),
-    webhook: async (workflowId, secret, body, log, signed) => {
-      // The limit is asked outside the trigger's transaction, so a request waiting for the
-      // limiter's connection never holds one the run insert needs. A short read checks
-      // X-Relay-Secret first, and its refusal is the answer: junk costs one read, never the
-      // limit or a second transaction. The signature, when there is one, is checked later.
-      if (deps.admitWebhook !== undefined) {
-        const read = await deps.uow.transaction(async (repos) => ({
-          ok: true,
-          target: await repos.workflows.getTriggerTarget(workflowId),
-        }));
-        const refused = checkWebhook(read.target, workflowId, secret);
-        if (refused !== null) return { ok: false, error: refused };
-        const verdict = await deps.admitWebhook(workflowId);
-        if (!verdict.allowed) {
-          return {
-            ok: false,
-            error: { ...RATE_LIMITED, retryAfterSeconds: verdict.retryAfterSeconds },
-          };
-        }
-      }
-      return trigger(
-        workflowId,
-        'webhook',
-        body,
-        (wf) => checkWebhook(wf, workflowId, secret),
-        log,
-        null,
-        undefined,
-        signed,
-      );
-    },
+    webhook: (workflowId, secret, body, log, signed) =>
+      hook(workflowId, secret, body, log, signed, undefined),
+    inboundEmail: (workflowId, secret, body, log, key) =>
+      hook(workflowId, secret, body, log, undefined, key),
   };
+
+  async function hook(
+    workflowId: string,
+    secret: string | undefined,
+    body: Readonly<Record<string, unknown>>,
+    log: Logger,
+    signed: SignedRequest | undefined,
+    key: string | undefined,
+  ): Promise<Result<QueuedRun>> {
+    // The limit is asked outside the trigger's transaction, so a request waiting for the
+    // limiter's connection never holds one the run insert needs. A short read checks
+    // X-Relay-Secret first, and its refusal is the answer: junk costs one read, never the
+    // limit or a second transaction. The signature, when there is one, is checked later.
+    if (deps.admitWebhook !== undefined) {
+      const read = await deps.uow.transaction(async (repos) => ({
+        ok: true,
+        target: await repos.workflows.getTriggerTarget(workflowId),
+      }));
+      const refused = checkWebhook(read.target, workflowId, secret);
+      if (refused !== null) return { ok: false, error: refused };
+      const verdict = await deps.admitWebhook(workflowId);
+      if (!verdict.allowed) {
+        return {
+          ok: false,
+          error: { ...RATE_LIMITED, retryAfterSeconds: verdict.retryAfterSeconds },
+        };
+      }
+    }
+    return trigger(
+      workflowId,
+      'webhook',
+      body,
+      (wf) => checkWebhook(wf, workflowId, secret),
+      log,
+      null,
+      key,
+      signed,
+    );
+  }
 }

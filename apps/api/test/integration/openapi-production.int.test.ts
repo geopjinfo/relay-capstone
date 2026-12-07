@@ -26,6 +26,7 @@ const FULL_PRODUCTION = {
   RELAY_LOCAL_LOGIN: 'true',
   RELAY_EXT_CATALOG: 'true',
   RELAY_APPROVAL_POLICIES: 'true',
+  RELAY_INBOUND_EMAIL: 'true',
   RELAY_SLACK_APPROVALS: 'true',
   RELAY_SLACK_SIGNING_SECRET: 's'.repeat(32),
   RELAY_PUBLIC_URL: 'https://relay.example.com',

@@ -1,5 +1,7 @@
 import {
   ErrorBody,
+  INBOUND_EMAIL_BODY_BYTES,
+  PostmarkInbound,
   TriggerRequest,
   TriggerResponse,
   WebhookBody,
@@ -13,6 +15,7 @@ import type { TriggerController } from '../controllers/trigger-controller.js';
 import type { RateLimiter } from '../lib/rate-limiter.js';
 import { hookRateLimit } from './rate-limit-hooks.js';
 import { rawBodyOf } from '../lib/raw-body.js';
+import { basicAuthPassword } from '../lib/inbound-email.js';
 import { sendResult } from './send-result.js';
 import { auditSourceFor } from './audit-source.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
@@ -152,6 +155,8 @@ export function webhookRoutes(
     readonly admission?: boolean;
     /** Production only (REQ-216): a refused secret or signature, or a 429, is an event. */
     readonly events?: SecurityEventSink;
+    /** RELAY_INBOUND_EMAIL (REQ-468): also take Postmark's inbound posts. */
+    readonly inboundEmail?: boolean;
   } = { signing: false },
 ): RouteRegistrar {
   const check = opts.inputCheck === true ? INPUT_CHECK_NOTE : '';
@@ -227,5 +232,44 @@ export function webhookRoutes(
       noteRefusal(req, req.params.workflowId, res);
       return sendResult(reply, res);
     });
+    if (opts.inboundEmail !== true) return;
+    app.post(
+      '/hooks/:workflowId/email/postmark',
+      {
+        schema: {
+          tags: ['triggers'],
+          description:
+            "Postmark's inbound webhook (REQ-468). Point the inbound server's webhook URL here as " +
+            '`https://relay:<webhook secret>@<host>/hooks/{id}/email/postmark`: the Basic auth ' +
+            'password, or X-Relay-Secret, must be the trigger secret. The email becomes ' +
+            '`trigger.body` (from, to, cc, subject, text, html, attachments by name, type and ' +
+            'size, never their content). A retried post with the same MessageID replays the first run. `from` is what the sender wrote and proves nothing about who sent it.' +
+            check,
+          params: WorkflowParams,
+          body: PostmarkInbound,
+          response: {
+            200: TriggerResponse,
+            403: ErrorBody,
+            ...errors,
+            422: ErrorBody,
+            ...limited,
+            ...full,
+          },
+        },
+        onRequest,
+        bodyLimit: INBOUND_EMAIL_BODY_BYTES,
+      },
+      async (req, reply) => {
+        const res = await controller.inboundEmail(
+          req.params.workflowId,
+          joinedHeader(req.headers['x-relay-secret']) ??
+            basicAuthPassword(joinedHeader(req.headers.authorization)),
+          req.body,
+          req.log,
+        );
+        noteRefusal(req, req.params.workflowId, res);
+        return sendResult(reply, res);
+      },
+    );
   };
 }

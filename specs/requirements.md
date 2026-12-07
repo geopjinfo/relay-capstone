@@ -2668,6 +2668,18 @@ Depends on REQ-626 and REQ-627. Decision D-1342. Part one (email notification ch
 - The builder's simulator records each would-fetch as an outbound GET and each file as zero bytes, and fetches and sends nothing.
 - Known limits: a file is fetched again on every attempt, so a URL whose content changes between attempts sends what the last fetch got (Resend refuses a reused key with a different body, permanently). A templated URL is stored in the step's resolved input like any other value, so a signed URL should be short-lived. Escaping keeps a value from adding markup only in element text or a quoted attribute: a template in an unquoted attribute or inside `<style>` can still add attributes or CSS, and one in an author's `href` can still be a `javascript:` link. Files go in name order as JavaScript keeps object keys, so names that are whole numbers come first.
 
+### REQ-468 Inbound email trigger, part one: Postmark (v2 Should, G10, size M)
+
+Depends on REQ-224 and REQ-460. Decision D-1498. Production profile only, behind `RELAY_INBOUND_EMAIL` (off by default, refused under graded).
+
+- `POST /hooks/{id}/email/postmark` takes Postmark's inbound webhook for a workflow whose trigger is a webhook. Postmark can't add a header of Relay's, but it sends credentials put in the hook URL as HTTP Basic auth, so the Basic password, or `X-Relay-Secret`, must be the trigger secret: none is 401 `webhook_secret_missing`, a wrong one 403 `webhook_secret_invalid`, an unknown workflow 404, as on `/hooks/{id}`.
+- The email becomes the run's `trigger.body`, the same shape for every provider: `provider`, `message_id`, `date`, `subject`, `from` and each of `to` and `cc` as `{address, name}`, `reply_to`, `original_recipient`, `mailbox_hash`, `text`, `html`, `stripped_reply`, `attachments` as `{name, content_type, size}` and `truncated`. Attachment content is never kept. `text`, `html`, `stripped_reply` and `subject` are cut to 256 Ki characters and `to`, `cc` and `attachments` to 100 entries, and `truncated` says when anything was cut.
+- The post may be up to 10 MiB, attachments' base64 included; a bigger one is 413. A body that isn't a Postmark JSON object is 400.
+- The answer is 200 with the queued run, which is what Postmark counts as delivered. A post with the same `MessageID` within 24 hours replays the first run (`Idempotent-Replayed: true`), so Postmark's retries start one run per message; a post without a usable id starts a run each time.
+- Everything after the parse is the `/hooks/{id}` path: the per-workflow rate limit, queue admission, the `usage.input_schema` check (422) and the run itself. A trigger that names `signing_secret` refuses every inbound post, since Postmark can't sign it.
+- `from` is what the sender wrote and proves nothing about who sent the email; a workflow that acts on the sender must check it in its own steps.
+- Part two: Resend (its webhook carries only metadata, so the api fetches the message) and SES.
+
 ## v2 G12 developer experience
 
 ### REQ-502 `relay` CLI for workflows kept in files (v2 Must, G12)

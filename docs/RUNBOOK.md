@@ -841,6 +841,17 @@ With `RELAY_SCHEDULES` on (production profile, on by default) every api replica 
 - **Limit who a workflow can mail.** Set `RELAY_EMAIL_ALLOWED_DOMAINS` on the workers when every recipient should be in known domains. A workflow that emails an address from a public form needs rate limits and a bot check in front of it.
 - **Email notification channels.** In **Settings → Outbound webhooks**, choose **Send as: Email** and enter one address (REQ-463, D-1340). Failed runs and approvals waiting then arrive as a one-line email from `RELAY_EMAIL_FROM`, through the workers' `RELAY_EMAIL_TRANSPORT`, sent with `RELAY_EMAIL_CHANNEL_CREDENTIAL` (the Resend api key, or the SMTP password). `RELAY_EMAIL_ALLOWED_DOMAINS` applies too. Delivery uses the webhook queue: a refusal shows on the delivery as `email_unavailable`, `recipient_not_allowed` or the transport's error, retries on the webhook schedule, and an endpoint failing for five days is disabled. Resend dedupes a retry on the delivery's key; a redelivery or a changed address gets a new key and sends again. Over SMTP a lost answer can send the email twice. Roll out in this order: run migration 0065, upgrade the workers, then the api and console. A worker from before it reads an email channel as a signed webhook, can't post to a `mailto:` URL, and fails the attempt with `invalid_request`; an api from before it lists the channel as a signed webhook.
 
+## Inbound email
+
+With `RELAY_INBOUND_EMAIL=true` on the api (production only), a workflow with a webhook trigger can be started by email through Postmark (REQ-468, D-1498).
+
+- **Set up.** In Postmark, open the inbound server's settings and set its webhook URL to `https://relay:<trigger secret>@<api host>/hooks/<workflow id>/email/postmark`. Postmark sends the user and password as Basic auth; the password must be the trigger's `secret`. Send a test email to the server's inbound address and check the run's input.
+- **The run's input.** `trigger.body` holds `from`, `to`, `cc`, `subject`, `text`, `html`, `stripped_reply`, `message_id` and the attachments by name, type and size. Attachment files are not stored. Use `{{trigger.body.subject}}` and the like in steps.
+- **Treat `from` as untrusted.** Anyone can write any `From`. A workflow that acts on who sent the email has to check that some other way, for example with an approval.
+- **Retries.** Postmark retries anything but a 200 for about 10 hours. A retried message with the same `MessageID` replays the first run, so it starts one run. A 403 stops Postmark's retries; a 401, 404, 413, 422, 429 or 503 does not.
+- **413.** The message with its attachments is over 10 MiB. Postmark shows it as an inbound error; there is no way to take it.
+- **A trigger with `signing_secret`** refuses inbound posts (401 `webhook_signature_missing`): Postmark can't sign them. Use a workflow without it.
+
 ## Signed webhooks
 
 A webhook trigger with `signing_secret` needs a Standard Webhooks signature as well as `X-Relay-Secret` (REQ-224, D-312).

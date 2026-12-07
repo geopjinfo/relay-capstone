@@ -257,6 +257,13 @@ export {
   PutApprovalPolicyRequest,
 } from './approval-policies.js';
 export {
+  INBOUND_EMAIL_BODY_BYTES,
+  INBOUND_EMAIL_LIST_MAX,
+  INBOUND_EMAIL_PART_CHARS,
+  InboundEmail,
+  PostmarkInbound,
+} from './inbound-email.js';
+export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
   CompileRefusalResponse,
