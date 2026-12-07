@@ -160,8 +160,14 @@ describe('admin area in a real browser (REQ-447)', () => {
         });
         // A fresh load reads setup from the api again and opens the console, not the wizard.
         await page.goto(`${wizard.origin}/console/#/settings/admin`);
+        const read = page.waitForResponse(
+          (r) => r.url().endsWith('/workspace/setup') && r.status() === 200,
+        );
         await page.reload();
+        await read;
         await heading(page, 'Admin');
+        // The name comes from the setup read, so the wizard has had its chance to take over.
+        await page.getByText('Operations').waitFor();
         expect(await page.getByRole('heading', { name: 'Set up your workspace' }).count()).toBe(0);
       } finally {
         await page.close();
@@ -261,7 +267,7 @@ describe('admin area in a real browser (REQ-447)', () => {
           payload,
         });
         expect(res.statusCode, res.body).toBe(403);
-        expect(res.body).not.toMatch(/x-relay-csrf/);
+        expect(res.body).toMatch(/The editor role does not allow/);
       }
       expect(await auditRows('setting_changed')).toHaveLength(before.settings);
       expect(await auditRows('retention_changed')).toHaveLength(before.retention);
