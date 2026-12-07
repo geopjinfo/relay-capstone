@@ -661,7 +661,7 @@ With `RELAY_RETENTION` on (production profile, on by default) a workspace keeps 
 - **Audit events stay.** Run retention never deletes audit rows. Retire them as whole sealed months (Roles and grants, the audit trail paragraphs).
 - **Erase on request.** For one run: `POST /runs/{runId}/erase` with `{"confirm": true}`. For a person: `POST /data/erasure` with `{"subject": "<email or customer id>", "confirm": true}`, repeated until it answers `more: false`, `held: 0` and `live: 0`. A `live` run is still going: cancel it (`POST /runs/{id}/cancel`) or wait, then call again. Use the most specific subject you have; a short one such as a first name matches every run that mentions it. A call scans the workspace's runs, steps and approvals, so on a large workspace it can hit the statement timeout (503 `database_unavailable`); lower `RELAY_PURGE_BATCH` does not help there, so run it in a quiet period. Record the request: the audit row has the counts and who asked, never the subject. The subject is a bound query parameter, so a Postgres server with `log_min_duration_statement` or `log_statement = 'all'` can still write it to the server log: turn those off, or treat that log as personal data. Not erased: approval comments copied into `approvals` audit rows, which retire with their month (Roles and grants, the audit trail paragraphs), and anything already sent out (emails, webhooks, logs shipped elsewhere).
 
-## Console administration (REQ-432, REQ-434, REQ-435, REQ-436, REQ-437, REQ-443)
+## Console administration (REQ-432, REQ-434, REQ-435, REQ-436, REQ-437, REQ-443, REQ-449)
 
 Open **Settings → Admin** in a signed-in console. Production owners and admins can manage API keys, secrets, outbound webhooks and schedule pause or resume. **Data and retention** manages finished-run retention and erasure when the feature is enabled (REQ-441). Under graded it shows read-only guidance. Inbound URLs come from published workflows. Use **Members and roles** to manage the roster and issue invitations in production.
 
@@ -676,6 +676,8 @@ Before enabling admin TOTP, provision an owner with `user-create` and verify tha
 For an environment override, change the variable shown in **Runtime limits** and restart the API. The rate limit window and profile are read-only boot settings. Use **System** to see the API's boot profile and which feature flag values come from environment variables or profile defaults. To change boot configuration, update the deployment and restart the affected processes.
 
 In production, open **Features** under **System** for every registered flag, including its default for the active profile and which profiles allow it. Each flag's heading names the environment variable to change. The page shows the API's current values and sources. For a worker-only flag, check the worker's environment and startup log.
+
+**Organization** (REQ-449) sits in the **Workspace** group in production with `RELAY_WORKSPACE_PROJECTS` on. It shows the organization's name and id. Workspace owners and admins can rename it and set the runtime defaults every workspace inherits, including the admin TOTP policy, with **Save for the organization** or **Clear**; the api accepts either only from an organization owner or admin and shows its refusal otherwise. Each default says whether workspaces can override it and which value is in effect here. An environment variable still wins over both levels.
 
 ### First-run setup (REQ-431)
 

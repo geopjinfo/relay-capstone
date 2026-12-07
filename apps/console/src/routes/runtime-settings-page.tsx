@@ -12,7 +12,7 @@ import { Loading } from '../components/loading.js';
 import { useRuntimeSettings } from '../hooks/use-runtime-settings.js';
 import { SettingHistoryPanel } from './setting-history-panel.js';
 
-const LABELS: Record<RuntimeSettingKey, string> = {
+export const SETTING_LABELS: Record<RuntimeSettingKey, string> = {
   hook_ip: 'Hooks per client address',
   hook_workflow: 'Hooks per workflow',
   api_key: 'Requests per API key',
@@ -179,7 +179,7 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
         return (
           <article key={setting.key} aria-labelledby={title} className={PANEL}>
             <h2 id={title} className="mt-0">
-              {LABELS[setting.key]}
+              {SETTING_LABELS[setting.key]}
             </h2>
             <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
               <dt>Current value</dt>

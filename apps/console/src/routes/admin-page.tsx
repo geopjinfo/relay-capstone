@@ -17,6 +17,7 @@ import { SchedulesPage } from './schedules-page.js';
 import { SecretsPage } from './secrets-page.js';
 import { WorkspaceSetupLink } from './setup-context.js';
 import { MembersPage } from './members-page.js';
+import { OrganizationPage } from './organization-page.js';
 import { ProjectsPage } from './projects-page.js';
 import { SystemHealthPanel } from './system-health.js';
 import { MemberRoleGuidance } from './settings-page.js';
@@ -24,7 +25,7 @@ import { MemberRoleGuidance } from './settings-page.js';
 type AdminPageId = 'admin' | AdminSectionId;
 
 const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = [
-  { label: 'Workspace', pages: ['admin', 'projects'] },
+  { label: 'Workspace', pages: ['admin', 'organization', 'projects'] },
   { label: 'Access', pages: ['members', 'api-keys', 'security'] },
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
   { label: 'Data', pages: ['data'] },
@@ -87,7 +88,8 @@ function AdminNav({
               .filter((page) =>
                 page === 'security' ? production && writable : writable || !isManagementPage(page),
               )
-              .filter((page) => projects || page !== 'projects')
+              // The organization and its projects come with the same flag (REQ-448).
+              .filter((page) => projects || (page !== 'projects' && page !== 'organization'))
               .map((page) => (
                 <li key={page}>
                   {page === 'admin' ? (
@@ -186,6 +188,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
     if (
       page === 'admin' ||
       page === 'projects' ||
+      page === 'organization' ||
       page === 'system' ||
       page === 'features' ||
       page === 'data' ||
@@ -246,6 +249,16 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
             </p>
           );
         return <ProjectsPage writable={writable} />;
+      case 'organization':
+        if (graded) return <p>Organization settings are available in production.</p>;
+        if (verified === undefined || !bootFlagEnabled(verified.boot, 'RELAY_WORKSPACE_PROJECTS'))
+          return (
+            <p>
+              Organization settings are disabled for this deployment. Enable{' '}
+              <code>RELAY_WORKSPACE_PROJECTS</code> on the api, then restart it.
+            </p>
+          );
+        return <OrganizationPage writable={writable} />;
       case 'members':
         if (graded) return <MemberRoleGuidance />;
         return writable ? <MembersPage /> : <p>Only admins and owners can manage members.</p>;

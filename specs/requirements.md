@@ -2629,6 +2629,17 @@ Part three (the message and the console link page, D-1354):
 - `POST /slack/links` also takes `slack_team_id` and `slack_user_id`, together or not at all (400 otherwise). Given, a code for any other Slack account is 422 `slack_link_invalid` and stays unspent.
 - `#/link/slack/{code}` is a signed-in session's page (a token tab gets Page not found and calls nothing). It previews the code, shows the Slack user and workspace with their ids and the expiry, warns that a link someone else sent would let their Slack presses decide as you, and links only when the person confirms, sending the account it showed. An unknown, spent, expired or refused code says to press in Slack again; with the flag off it says Slack approvals aren't on; another failure shows the error and the confirm can be sent again. The tab title is "Link Slack · Relay", without the code.
 
+### REQ-449 Organization admin (v2 Must, G9, size M)
+
+Dependencies REQ-448, REQ-436 and REQ-438. Decisions D-1427 onward. Org settings (name, SSO/OIDC, MFA policy, default BYOK connections and gateway policy, default retention), org admins and an org-wide audit view; workspace settings inherit and may override where the org allows. Built in parts: the console over the org routes on main (name and the runtime defaults workspaces inherit, MFA policy among them); then org admins and org audit, SSO/OIDC, and the BYOK and retention defaults as their apis land.
+
+Part one, name and inherited defaults (D-1427):
+
+- Admin's Workspace group gets "Organization" at `#/settings/admin/organization`, shown in production with `RELAY_WORKSPACE_PROJECTS` on (the flag the organization routes need). Elsewhere the address says it is off and calls nothing.
+- Anyone in Admin sees the organization's name and id from `GET /organization`. Workspace owners and admins get a rename form (1 to 120 characters, trimmed) that sends `PATCH /organization`; the api's refusal for someone who isn't an organization owner or admin shows as it came.
+- Workspace owners and admins see every runtime setting an organization can set (its `levels` include `org`): the organization's value or "Not set", whether workspaces can override it, the value in effect here and where it comes from (an environment variable wins over both levels), and who changed the organization value and when. The MFA policy (require TOTP for admins and owners) is one of them.
+- Each has a form that sets the organization value with `PUT /settings/org/{key}` at the read `org_version`, and Clear sends `null`. A 409 rereads and says someone changed it first; any other refusal shows the api's message. Members who aren't admins see no defaults and the console asks for none.
+
 ### REQ-462 Microsoft Teams interactive approvals (v2 Must, G10, size M, GR)
 
 Depends on REQ-461. Decisions D-1355 onward. Production profile only, behind `RELAY_TEAMS_APPROVALS` (off by default, refused under graded), which needs `RELAY_TEAMS_APP_ID` and `RELAY_TEAMS_TENANT_ID` (Entra GUIDs), `RELAY_TEAMS_APP_PASSWORD` (or its `_FILE`), an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in and `RELAY_WEBHOOKS`. A card posted through a Teams incoming webhook can't send a button press anywhere, so Teams approvals run through a registered Bot Framework bot. Part two posts the approval card from the worker through the bot; part three takes Approve and Reject presses and links Teams users.
