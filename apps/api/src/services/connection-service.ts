@@ -1,4 +1,4 @@
-import type { PutConnectionRequest } from '@relay/contract';
+import { mcpToolNames, type PutConnectionRequest } from '@relay/contract';
 import type {
   AuditRepository,
   ConnectionGrantRepository,
@@ -117,6 +117,18 @@ export type ConnectionTokenProbe = (
   | { readonly kind: 'failed'; readonly error: string }
 >;
 
+/**
+ * Lists an MCP server's tools for a check (REQ-470): their names, or what stopped the listing
+ * (`HTTP <status>` or the transport's code). Built on the same guard and budget as the GET probe.
+ */
+export type McpToolsProbe = (server: {
+  readonly url: string;
+  readonly authorization: string | undefined;
+}) => Promise<
+  | { readonly kind: 'tools'; readonly names: readonly string[] }
+  | { readonly kind: 'failed'; readonly error: string; readonly status?: number }
+>;
+
 /** The most workflows a usage answer lists. */
 export const CONNECTION_USAGE_MAX = 200;
 
@@ -128,6 +140,7 @@ export function createConnectionService(deps: {
   readonly tokenProbe?: ConnectionTokenProbe;
   /** RELAY_MCP_CLIENT: whether `mcp` connections may be stored (REQ-470). */
   readonly mcp?: boolean;
+  readonly mcpProbe?: McpToolsProbe;
 }): ConnectionService {
   const { cipher, workspaceId: ws } = deps;
   const notFound = (name: string) => fail('not_found', `connection ${name} not found`);
@@ -284,13 +297,18 @@ export function createConnectionService(deps: {
         return refused(
           `connection ${name} version ${String(current.version)} doesn't allow ${URL.parse(url)?.host ?? 'that host'}`,
         );
+      const isMcp = current.type === 'mcp';
+      // An MCP server answers JSON-RPC at its own endpoint, so that is the only url it's checked at.
+      if (isMcp && url !== current.config['url'])
+        return refused(
+          `connection ${name} is an mcp connection, checked only at its server url ${current.config['url'] ?? ''}`,
+        );
       const header = current.type === 'api_key' ? current.config['header'] : 'Authorization';
       // A consent connection's token belongs to the workers' grant; part three checks it.
       if (
         header === undefined ||
         current.type === 'hmac' ||
-        current.type === 'oauth2_authorization_code' ||
-        current.type === 'mcp'
+        current.type === 'oauth2_authorization_code'
       )
         return refused(
           `connection ${name} is a ${current.type} connection, which a check can't send`,
@@ -302,6 +320,7 @@ export function createConnectionService(deps: {
       let error: string | null = null;
       let dataKey: Buffer | null = null;
       let clientSecret: string | null = null;
+      let mcpAuthorization: string | undefined;
       try {
         dataKey = await cipher.unwrap(ws, read.key);
         const secrets = parseCredentials(
@@ -314,7 +333,9 @@ export function createConnectionService(deps: {
         if (secrets === null) {
           error = 'credentials_unreadable';
         } else {
-          if (current.type !== 'oauth2_client_credentials') {
+          if (isMcp) {
+            mcpAuthorization = secrets['token'];
+          } else if (current.type !== 'oauth2_client_credentials') {
             const rendered = renderHeader(name, header, {
               type: current.type,
               config: current.config,
@@ -344,6 +365,23 @@ export function createConnectionService(deps: {
         const got = await deps.tokenProbe(current.config, clientSecret);
         if (got.kind === 'token') value = `Bearer ${got.token}`;
         else error = `token: ${got.error}`;
+      }
+      // REQ-470: a tools/list, and every allowlisted tool must be on it; names only are kept.
+      if (isMcp && error === null) {
+        if (deps.mcpProbe === undefined) throw new Error('mcp connection checks are not wired');
+        const listed = await deps.mcpProbe({
+          url: current.config['url'] ?? url,
+          authorization: mcpAuthorization,
+        });
+        if (listed.kind === 'failed') {
+          httpStatus = listed.status ?? null;
+          error = listed.error;
+        } else {
+          const missing = mcpToolNames(current.config['tools']).filter(
+            (n) => !listed.names.includes(n),
+          );
+          error = missing.length === 0 ? null : `tools not listed: ${missing.join(', ')}`;
+        }
       }
       // The call: guarded, bounded, no redirects; only its status is kept.
       if (value !== null) {

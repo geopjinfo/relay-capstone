@@ -2682,6 +2682,16 @@ Depends on REQ-460. Promoted to Must by REQ-487. Decision D-1462. Part two adds 
 - An mcp connection's token is never a header value: an HTTP step that names one is refused, and a connection check of one is refused before anything is sent.
 - The database checks accept the new type on both connection tables (migration 0079).
 
+### REQ-470 MCP client, part two (a): the client and the connection check (v2 Must, G10, size S)
+
+Depends on REQ-470 part one. Decision D-1463.
+
+- An MCP client speaks the Streamable HTTP transport, negotiating the protocol version with the server (the 2026-07-28 stateless revision or the earlier `initialize` handshake), and is opened for one operation and closed after it, ending a 2025-11-25 session with a DELETE.
+- Every request goes through undici on the SSRF-guarded dispatcher, with one deadline for the whole exchange; a redirect is never followed; each answer is read under a byte cap and the call fails past it, never truncated.
+- Failures are typed by the request that broke the exchange: a timeout, 429, 5xx or lost connection is transient; a blocked destination, any other HTTP status, a redirect, an answer past the cap, a JSON-RPC error or an answer that isn't MCP is permanent. The optional GET stream's status never decides it. Messages name the status or a printable, cut error text, never the token or what was sent.
+- A tool call sends its arguments and a `_meta` map (the step's key, so a server that dedupes can), and a result the tool marks `isError` comes back as a result, not an exception.
+- `POST /connections/{name}/check` on an mcp connection lists the server's tools at the connection's own url with its sealed token: `ok` when every allowlisted tool is listed, otherwise `failing` with `tools not listed: <names>`, `HTTP <status>` or the transport's code. A check at any other url is refused before anything is sent.
+
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
 Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decisions D-1460 (part one: recorded vendor answers and the forgery corpus) and D-1461 (part two: the drills on the production profile). Teams (REQ-462) joins the suite when it lands.
