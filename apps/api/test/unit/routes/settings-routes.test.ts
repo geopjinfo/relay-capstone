@@ -56,6 +56,7 @@ beforeEach(() => {
       platformRoutes: [
         settingsRoutes({
           list: vi.fn(),
+          limits: vi.fn(),
           get: vi.fn(),
           put,
           putOrg: vi.fn(),

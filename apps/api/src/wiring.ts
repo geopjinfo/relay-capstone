@@ -76,7 +76,7 @@ import {
   type SecretCipher,
 } from '@relay/engine';
 import { checkCode } from '@relay/code-sandbox';
-import type { ApiDeps, RouteRegistrar } from './app.js';
+import { BODY_LIMIT_BYTES, type ApiDeps, type RouteRegistrar } from './app.js';
 import { validateSessionLimits } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
@@ -732,6 +732,12 @@ export function wireApi(w: Wiring): WiredApi {
     profile: flags.profile,
     workspaceId: DEFAULT_SCOPE.workspaceId,
     windowSeconds: ratePolicy.windowSeconds,
+    limits: {
+      rateLimitsOn: flagOn(flags.flags, 'RELAY_RATE_LIMITS'),
+      admissionOn: flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION'),
+      defaultMaxReadyJobs: DEFAULT_MAX_READY_JOBS,
+      maxBodyBytes: BODY_LIMIT_BYTES,
+    },
     env: w.settingsEnv ?? {
       overrides: w.rateLimits?.limits ?? {},
       profileFromEnv: false,

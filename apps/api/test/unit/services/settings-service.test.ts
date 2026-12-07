@@ -95,6 +95,7 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
     workspaceId: 'home',
     env: { overrides, profileFromEnv: true },
     windowSeconds: 60,
+    limits: { rateLimitsOn: true, admissionOn: true, defaultMaxReadyJobs: 10_000, maxBodyBytes: 1 },
     cache: createMemoryCache({ now: () => time }),
     uow: {
       async transaction(fn) {

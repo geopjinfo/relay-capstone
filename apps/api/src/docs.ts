@@ -150,7 +150,11 @@ function securityFor(url: string): Record<string, string[]>[] {
     return [{ session: [] }];
   // Slack's request signature is the credential, checked by the route itself (REQ-461).
   if (url === '/integrations/slack/interactions') return [];
-  if (url === '/settings/runtime' || url.startsWith('/settings/runtime/')) {
+  if (
+    url === '/settings/runtime' ||
+    url.startsWith('/settings/runtime/') ||
+    url === '/settings/limits'
+  ) {
     return [{ session: [] }, { bearer: [] }];
   }
   if (url.startsWith(WEBHOOK_PREFIX)) return [{ relaySecret: [] }];

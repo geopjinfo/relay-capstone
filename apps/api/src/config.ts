@@ -525,6 +525,9 @@ export function loadApiConfig(
       ...(env['RELAY_RATE_WINDOW_SECONDS'] === undefined
         ? {}
         : { windowOverride: e.RELAY_RATE_WINDOW_SECONDS }),
+      ...(env['RELAY_MAX_READY_JOBS'] === undefined
+        ? {}
+        : { maxReadyJobsOverride: e.RELAY_MAX_READY_JOBS }),
       overrides: Object.fromEntries(
         Object.values(RUNTIME_SETTINGS)
           .filter(

@@ -480,6 +480,7 @@ describe('route scopes', () => {
       'PUT /ai/capture': 'no_key',
       'GET /ai/requests/:requestId/content': 'no_key',
       'GET /settings/runtime': 'settings:manage',
+      'GET /settings/limits': 'settings:manage',
       'GET /settings/runtime/:key': 'settings:manage',
       'PUT /settings/runtime/:key': 'settings:manage',
       'GET /settings/runtime/:key/history': 'settings:manage',
