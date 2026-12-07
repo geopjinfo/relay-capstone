@@ -3,17 +3,18 @@ import type { AiBudget, AiBudgetKeyQuery, AiBudgetScope, AiBudgetUpdate } from '
 /** The api's cap on one budget, $1,000,000,000, as AI_BUDGET_MAX_MICROS in the contract. */
 const BUDGET_MAX_MICROS = 1_000_000_000_000_000n;
 
-const DOLLARS = /^\$?(\d{1,10})(?:\.(\d{0,6}))?$/;
+const DOLLARS = /^\$?(\d{1,10}|\d{1,3}(?:,\d{3}){1,3})?(?:\.(\d{0,6}))?$/;
 
 /**
  * A typed dollar amount as micro-dollar digits, or null when it isn't one. Done on strings and
  * BigInt: `0.1 * 1e6` in floating point is already off by a fraction of a micro-dollar.
  */
 export function dollarsToMicros(text: string): string | null {
-  const match = DOLLARS.exec(text.trim().replaceAll(',', ''));
-  if (match === null) return null;
+  const match = DOLLARS.exec(text.trim());
+  // Commas only as thousands groups, so a typed 1,2 isn't read as $12.
+  if (match === null || (match[1] === undefined && (match[2] ?? '') === '')) return null;
   const [, whole = '0', fraction = ''] = match;
-  const micros = BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, '0'));
+  const micros = BigInt(whole.replaceAll(',', '')) * 1_000_000n + BigInt(fraction.padEnd(6, '0'));
   return micros <= BUDGET_MAX_MICROS ? micros.toString() : null;
 }
 

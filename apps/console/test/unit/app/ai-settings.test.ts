@@ -23,6 +23,11 @@ describe('REQ-438: AI settings helpers', () => {
     expect(dollarsToMicros('-5')).toBeNull();
     expect(dollarsToMicros('1e3')).toBeNull();
     expect(dollarsToMicros('')).toBeNull();
+    expect(dollarsToMicros('.5')).toBe('500000');
+    expect(dollarsToMicros('$.')).toBeNull();
+    expect(dollarsToMicros('1,2')).toBeNull();
+    expect(dollarsToMicros('12,50.00')).toBeNull();
+    expect(dollarsToMicros('1,000,000,000')).toBe('1000000000000000');
   });
 
   it('REQ-438: shows micro-dollars as exact dollars', () => {

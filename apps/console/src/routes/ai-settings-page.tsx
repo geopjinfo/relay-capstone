@@ -73,7 +73,6 @@ function AddConnection(props: {
 
   async function submit(event: SubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (sending) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
     const text = (name: string): string => {
@@ -84,6 +83,14 @@ function AddConnection(props: {
     // The key belongs to this request alone: out of the field before anything else happens.
     const keyField = form.elements.namedItem('apiKey');
     if (keyField instanceof HTMLInputElement) keyField.value = '';
+    if (sending) return;
+    // The status line is the live region, so a refused field is heard as well as marked.
+    const refuse = (field: string, message: string): void => {
+      setProblem({ field, message });
+      setStatus(`${message} Enter the key again to retry.`);
+      const input = form.elements.namedItem(field);
+      if (input instanceof HTMLElement) input.focus();
+    };
     setStatus('');
     const draft = checkConnectionDraft({
       provider: text('provider').trim(),
@@ -91,14 +98,11 @@ function AddConnection(props: {
       models: text('models'),
     });
     if (!draft.ok) {
-      setProblem({ field: draft.field, message: draft.message });
+      refuse(draft.field, draft.message);
       return;
     }
     if (!validApiKey(apiKey)) {
-      setProblem({
-        field: 'apiKey',
-        message: 'Enter the key again: 8 to 4,096 characters, with no spaces.',
-      });
+      refuse('apiKey', 'The key must be 8 to 4,096 characters, with no spaces.');
       return;
     }
     setProblem(null);
@@ -114,7 +118,7 @@ function AddConnection(props: {
       setStatus(`Added ${made.provider}. It starts off: test it, then turn it on.`);
     } catch (error) {
       setStatus(
-        `Could not add the connection. ${refusal(error, 'Check your access and try again.')} Enter the key again to retry.`,
+        `Could not add the connection. ${refusal(error, 'Check your connection and try again.')} Enter the key again to retry.`,
       );
     } finally {
       setSending(false);
@@ -302,6 +306,7 @@ function Connections(): JSX.Element {
 function BudgetCard(props: {
   budget: AiBudget;
   writable: boolean;
+  removing: boolean;
   onRemove: (budget: AiBudget) => void;
 }): JSX.Element {
   const id = useId();
@@ -336,6 +341,7 @@ function BudgetCard(props: {
           <Button
             variant="secondary"
             className="justify-self-start"
+            disabled={props.removing}
             onClick={() => {
               props.onRemove(budget);
             }}
@@ -365,6 +371,8 @@ function SetBudget(props: { save: ReturnType<typeof useAiBudgets>['save'] }): JS
     const draft = budgetUpdateOf({ scope, workflowId, amount });
     if (!draft.ok) {
       setProblem({ field: draft.field, message: draft.message });
+      setStatus(draft.message);
+      document.getElementById(`${id}-${draft.field}`)?.focus();
       return;
     }
     setProblem(null);
@@ -394,7 +402,10 @@ function SetBudget(props: { save: ReturnType<typeof useAiBudgets>['save'] }): JS
           value={scope}
           onChange={(event) => {
             const next = event.currentTarget.value;
-            if (next === 'workspace' || next === 'workflow' || next === 'run') setScope(next);
+            if (next !== 'workspace' && next !== 'workflow' && next !== 'run') return;
+            setScope(next);
+            setProblem(null);
+            setStatus('');
           }}
         >
           {Object.entries(BUDGET_SCOPES).map(([value, label]) => (
@@ -409,6 +420,7 @@ function SetBudget(props: { save: ReturnType<typeof useAiBudgets>['save'] }): JS
           <label className={SETTINGS_LABEL}>
             {scope === 'run' ? 'Workflow (leave empty for every workflow)' : 'Workflow'}
             <input
+              id={`${id}-workflow`}
               className={SETTINGS_INPUT}
               value={workflowId}
               list={`${id}-workflows`}
@@ -433,6 +445,7 @@ function SetBudget(props: { save: ReturnType<typeof useAiBudgets>['save'] }): JS
       <label className={SETTINGS_LABEL}>
         Amount in dollars
         <input
+          id={`${id}-amount`}
           className={SETTINGS_INPUT}
           value={amount}
           inputMode="decimal"
@@ -462,6 +475,7 @@ function Budgets({ writable }: { writable: boolean }): JSX.Element {
   const { budgets, save, remove } = useAiBudgets();
   const [removing, setRemoving] = useState<AiBudget | null>(null);
   const [status, setStatus] = useState('');
+  const statusId = useId();
   if (budgets.data === undefined)
     return (
       <SettingsReadState
@@ -488,6 +502,7 @@ function Budgets({ writable }: { writable: boolean }): JSX.Element {
               key={`${budget.scope}:${budget.workflow_id ?? ''}`}
               budget={budget}
               writable={writable}
+              removing={remove.isPending}
               onRemove={(chosen) => {
                 setStatus('');
                 setRemoving(chosen);
@@ -496,7 +511,7 @@ function Budgets({ writable }: { writable: boolean }): JSX.Element {
           ))}
         </ul>
       )}
-      <p role="status" className="m-0 empty:hidden">
+      <p id={statusId} role="status" tabIndex={-1} className="m-0 empty:hidden">
         {status}
       </p>
       {writable ? (
@@ -526,6 +541,10 @@ function Budgets({ writable }: { writable: boolean }): JSX.Element {
           remove.mutate(budgetKey(removing), {
             onSuccess: () => {
               setStatus(`Removed the ${name.toLowerCase()}.`);
+              // The removed budget's card took the dialog's return target with it.
+              requestAnimationFrame(() => {
+                document.getElementById(statusId)?.focus();
+              });
             },
             onError: (error) => {
               setStatus(`Could not remove the budget. ${refusal(error, 'Try again.')}`);

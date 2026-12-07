@@ -109,6 +109,22 @@ describe('REQ-438: AI providers and budgets in Admin', () => {
     expect(window.location.hash).toBe('#/settings/admin/ai');
   });
 
+  it('REQ-438: under graded the section stays off even with the gateway flag set', async () => {
+    const { calls } = renderSignedIn({
+      hash: '#/settings/admin/ai',
+      routes: { 'GET /ops/flags': flags(ALL_ON, 'graded') },
+    });
+    expect(
+      await screen.findByText(/AI providers and budgets are off for this deployment/),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Admin' })).queryByRole('heading', {
+        name: 'AI',
+      }),
+    ).not.toBeInTheDocument();
+    expect(aiCalls(calls)).toEqual([]);
+  });
+
   it('REQ-438: each half names its flag when off and calls nothing for it', async () => {
     const { calls } = open({ 'GET /ops/flags': flags(['RELAY_AI_GATEWAY']) });
     expect(await screen.findByText(/Provider connections are off/)).toHaveTextContent(
@@ -145,6 +161,10 @@ describe('REQ-438: AI providers and budgets in Admin', () => {
     // A refused field clears the key too: it is typed again for each try.
     expect(form.getByLabelText('Base URL')).toHaveAccessibleDescription(/Enter an https address/);
     expect(form.getByLabelText('Base URL')).toHaveAttribute('aria-invalid', 'true');
+    expect(form.getByLabelText('Base URL')).toHaveFocus();
+    expect(form.getByRole('status')).toHaveTextContent(
+      /^Enter an https address.*Enter the key again to retry\.$/,
+    );
     expect(key).toHaveValue('');
     expect(calls.some(({ method }) => method === 'POST')).toBe(false);
 
@@ -200,10 +220,18 @@ describe('REQ-438: AI providers and budgets in Admin', () => {
   it('REQ-438: tests a connection and turns it on, with a refusal shown beside that connection', async () => {
     const user = userEvent.setup();
     let toggles = 0;
+    let tests = 0;
     let current = connection;
+    const other = { ...connection, id: '8f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e', provider: 'acme' };
     const { calls } = open({
-      'GET /ai/connections': () => json(200, [current]),
-      [`POST /ai/connections/${connection.id}/test`]: () => json(200, { ok: true }),
+      'GET /ai/connections': () => json(200, [current, other]),
+      [`POST /ai/connections/${connection.id}/test`]: () => {
+        tests += 1;
+        if (tests === 1) return json(200, { ok: false });
+        if (tests === 2)
+          return apiError(502, 'provider_unreachable', 'The provider did not answer');
+        return json(200, { ok: true });
+      },
       [`PUT /ai/connections/${connection.id}/enabled`]: () => {
         toggles += 1;
         return toggles === 1
@@ -213,12 +241,23 @@ describe('REQ-438: AI providers and budgets in Admin', () => {
     });
     const card = within(await screen.findByRole('article', { name: 'openai' }));
     await user.click(card.getByRole('button', { name: 'Test connection' }));
+    expect(
+      await card.findByText("The provider refused the stored key or didn't answer."),
+    ).toBeInTheDocument();
+    await user.click(card.getByRole('button', { name: 'Test connection' }));
+    expect(
+      await card.findByText('Could not test the connection. The provider did not answer'),
+    ).toBeInTheDocument();
+    await user.click(card.getByRole('button', { name: 'Test connection' }));
     expect(await card.findByText('The stored key worked.')).toBeInTheDocument();
 
     await user.click(card.getByRole('button', { name: 'Turn on' }));
     expect(await card.findByRole('alert')).toHaveTextContent(
       'Could not turn on the connection. Test the connection before turning it on',
     );
+    const untouched = within(screen.getByRole('article', { name: 'acme' }));
+    expect(untouched.queryByRole('alert')).not.toBeInTheDocument();
+    expect(untouched.getByRole('button', { name: 'Turn on' })).toBeEnabled();
     await user.click(card.getByRole('button', { name: 'Turn on' }));
     expect(await card.findByRole('button', { name: 'Turn off' })).toBeInTheDocument();
     expect(card.getByText('On')).toBeInTheDocument();
@@ -284,14 +323,38 @@ describe('REQ-438: AI providers and budgets in Admin', () => {
 
   it('REQ-438: removes a budget only after confirming', async () => {
     const user = userEvent.setup();
+    const workflowBudget = {
+      scope: 'workflow',
+      workflow_id: 'wf a/b',
+      limit_micros: '5000000',
+      spent_micros: '1',
+      updated_at: at,
+      updated_by: null,
+    };
     const { calls } = open({
+      'GET /ai/budgets': () =>
+        json(200, { ...budgets, budgets: [...budgets.budgets, workflowBudget] }),
       'DELETE /ai/budgets?scope=run': () => json(200, { before: '250000', after: null }),
+      'DELETE /ai/budgets?scope=workflow&workflowId=wf+a%2Fb': () =>
+        json(200, { before: '5000000', after: null }),
     });
+    const flow = within(await screen.findByRole('article', { name: 'Monthly budget for wf a/b' }));
+    expect(flow.getByText('$5.00')).toBeInTheDocument();
+    expect(flow.getByText('$0.000001')).toBeInTheDocument();
+    await user.click(flow.getByRole('button', { name: 'Remove budget' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove budget' }),
+    );
+    const removed = await screen.findByText('Removed the monthly budget for wf a/b.');
+    await waitFor(() => {
+      expect(removed).toHaveFocus();
+    });
+
     const cap = within(await screen.findByRole('article', { name: 'Cap on each run' }));
     await user.click(cap.getByRole('button', { name: 'Remove budget' }));
     const dialog = within(await screen.findByRole('alertdialog'));
     await user.click(dialog.getByRole('button', { name: 'Cancel' }));
-    expect(calls.some(({ method }) => method === 'DELETE')).toBe(false);
+    expect(calls.filter(({ method }) => method === 'DELETE')).toHaveLength(1);
 
     await user.click(cap.getByRole('button', { name: 'Remove budget' }));
     await user.click(
@@ -300,6 +363,7 @@ describe('REQ-438: AI providers and budgets in Admin', () => {
     expect(await screen.findByText('Removed the cap on each run.')).toBeInTheDocument();
     await waitFor(() => {
       expect(calls.filter(({ method }) => method === 'DELETE').map(({ path }) => path)).toEqual([
+        '/ai/budgets?scope=workflow&workflowId=wf+a%2Fb',
         '/ai/budgets?scope=run',
       ]);
     });

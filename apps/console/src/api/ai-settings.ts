@@ -22,7 +22,7 @@ export interface ProviderConnectionInput {
   apiKey: string;
 }
 
-// Every route here is a signed-in member's: no API key holds these scopes (REQ-411, REQ-417).
+// Only Admin calls these, and Admin is a signed-in session's page, so no bearer token goes along.
 const SESSION = { cookieOnly: true } as const;
 
 export async function listProviderConnections(
