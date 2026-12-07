@@ -263,6 +263,17 @@ export {
   PutApprovalPolicyRequest,
 } from './approval-policies.js';
 export {
+  PutRetryPolicyRequest,
+  RETRY_POLICY_MAX_ATTEMPTS,
+  RETRY_POLICY_MAX_BASE_MS,
+  RETRY_POLICY_MAX_CAP_MS,
+  RETRY_POLICY_MIN_BASE_MS,
+  RetryableCode,
+  RetryPolicy,
+  RetryPolicyList,
+  RetryPolicyParams,
+} from './retry-policies.js';
+export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
   CompileRefusalResponse,

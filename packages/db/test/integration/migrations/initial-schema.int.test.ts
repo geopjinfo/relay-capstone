@@ -114,6 +114,7 @@ describe('initial migration', () => {
       '0073_webhook_teams_bot_kind',
       '0074_approval_decisions_index',
       '0075_integration_auth',
+      '0076_retry_policies',
     ]);
   });
 

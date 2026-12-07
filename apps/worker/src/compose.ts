@@ -239,6 +239,8 @@ export function declaredFeatures(on: {
   readonly secrets: boolean;
   readonly connections?: boolean;
   readonly enforceLimits: boolean;
+  /** RELAY_RETRY_POLICIES: the worker reads each run's pinned node retry policy (REQ-584). */
+  readonly retryPolicies?: boolean;
   readonly recoveryStepCeiling?: number;
   /** The node types this worker's extension catalog lists; each adds its step feature (D-1222, D-1193). */
   readonly extensionNodeTypes?: readonly string[];
@@ -250,6 +252,7 @@ export function declaredFeatures(on: {
       ? (['connection_refs', 'oauth2_connections', 'oauth2_consent'] as const)
       : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
+    ...(on.retryPolicies === true ? (['retry_policies'] as const) : []),
     'priority_credit',
     'failure_routing',
     'ai_input_guard',
@@ -460,6 +463,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ...(connections === null ? {} : { connections }),
     enforceLimits: config.enforceLimits,
     costLedger: config.costLedger,
+    retryPolicies: config.retryPolicies,
     ...(config.aiBudgets
       ? {
           aiBudgets: {
@@ -477,6 +481,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     secrets: secrets !== null,
     connections: connections !== null,
     enforceLimits: config.enforceLimits,
+    retryPolicies: config.retryPolicies,
     extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
   });
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });

@@ -100,6 +100,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     projects: ['DELETE', 'SELECT'],
     // Request limits (REQ-260); the sweep deletes buckets whose window is long over.
     rate_limit_buckets: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Append-only node retry policy versions (REQ-584), like approval policies.
+    retry_policies: ['INSERT', 'SELECT'],
     // The change feed's stored positions (REQ-235); run_events itself only through functions.
     run_event_cursors: ['INSERT', 'SELECT', 'UPDATE'],
     run_recoveries: ['INSERT', 'SELECT'],
@@ -174,6 +176,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // OAuth2 consents (REQ-466 part two): refreshing and revoking are column grants.
     connection_grants: ['SELECT'],
     jobs: ['SELECT', 'UPDATE'],
+    // Read in the result checkpoint of a failed attempt (REQ-584).
+    retry_policies: ['SELECT'],
     runs: ['SELECT', 'UPDATE'],
     // Read only, to resolve a pinned secret version at step time (REQ-223).
     secrets: ['SELECT'],

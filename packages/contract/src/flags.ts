@@ -396,6 +396,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_RETRY_POLICIES',
+    description:
+      'Node retry policies: versioned attempts, backoff and retryable codes per node, kept outside the definition and pinned per run; the api needs every live worker to read them (REQ-584)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -443,6 +452,7 @@ export const FLAG_NAMES = [
   'RELAY_AI_BUDGETS',
   'RELAY_TEMPLATES',
   'RELAY_AGENT_NODE',
+  'RELAY_RETRY_POLICIES',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

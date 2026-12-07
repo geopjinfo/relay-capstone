@@ -6,6 +6,11 @@ export interface RetryPolicy {
   readonly maxAttempts: number;
   readonly baseMs: number;
   readonly capMs: number;
+  /**
+   * A node's own retry policy (REQ-584) lists the codes it retries; anything else gives up. The
+   * worker-wide v1 policy leaves it out and retries every transient code.
+   */
+  readonly retryOn?: readonly StepErrorCode[];
 }
 
 export function retryPolicy(config: {
@@ -113,6 +118,77 @@ export function decideRetry(
     throw new DomainError('invalid_argument', 'attempt must be an integer of at least 1');
   if (result.class === 'permanent' || CODE_CLASS[result.error.code] === 'permanent')
     return { kind: 'give_up' };
+  if (policy.retryOn !== undefined && !policy.retryOn.includes(result.error.code))
+    return { kind: 'give_up' };
   if (attempt >= policy.maxAttempts) return { kind: 'give_up' };
   return { kind: 'retry', nextAttempt: attempt + 1, baseDelayMs: baseDelayMs(attempt, policy) };
+}
+
+function isStepCode(code: string): code is StepErrorCode {
+  return Object.hasOwn(CODE_CLASS, code);
+}
+
+/**
+ * The codes a node's retry policy may list (REQ-584): the ones whose class the failure itself
+ * decides. A permanent code stays permanent, so a policy can narrow v1's retries, never widen them.
+ */
+export const RETRYABLE_STEP_CODES: readonly StepErrorCode[] = Object.freeze(
+  Object.keys(CODE_CLASS)
+    .filter(isStepCode)
+    .filter((c) => CODE_CLASS[c] === 'caller')
+    .sort(),
+);
+
+/** The fixed bounds a node's retry policy must sit inside (REQ-584, D-1476). */
+export const NODE_RETRY_BOUNDS = Object.freeze({
+  maxAttempts: { min: 1, max: 10 },
+  baseMs: { min: 100, max: 60_000 },
+  // Fifteen minutes: past that a wait belongs in a delay step, not a retry.
+  capMs: { max: 900_000 },
+});
+
+export interface NodeRetryPolicyInput {
+  readonly maxAttempts: number;
+  readonly baseMs: number;
+  readonly capMs: number;
+  readonly retryOn: readonly string[];
+}
+
+const inRange = (n: number, min: number, max: number): boolean =>
+  Number.isInteger(n) && n >= min && n <= max;
+
+/** Why a node retry policy can't be used, in wire names; empty when it can. */
+export function nodeRetryPolicyProblems(input: NodeRetryPolicyInput): string[] {
+  const { maxAttempts, baseMs, capMs } = NODE_RETRY_BOUNDS;
+  const problems: string[] = [];
+  if (!inRange(input.maxAttempts, maxAttempts.min, maxAttempts.max))
+    problems.push(
+      `max_attempts must be an integer from ${String(maxAttempts.min)} to ${String(maxAttempts.max)}`,
+    );
+  if (!inRange(input.baseMs, baseMs.min, baseMs.max))
+    problems.push(`base_ms must be an integer from ${String(baseMs.min)} to ${String(baseMs.max)}`);
+  if (!inRange(input.capMs, input.baseMs, capMs.max))
+    problems.push(`cap_ms must be an integer from base_ms to ${String(capMs.max)}`);
+  const seen = new Set<string>();
+  for (const code of input.retryOn) {
+    if (seen.has(code)) problems.push(`retry_on lists ${code} twice`);
+    seen.add(code);
+    if (!isStepCode(code) || !RETRYABLE_STEP_CODES.includes(code)) {
+      const allowed = RETRYABLE_STEP_CODES.join(', ').replace(/, (?=[^,]*$)/, ' and ');
+      problems.push(`retry_on can only list ${allowed}; ${code} is never retried`);
+    }
+  }
+  return problems;
+}
+
+/** A stored node retry policy as the engine uses it; throws if it is outside the bounds. */
+export function nodeRetryPolicy(input: NodeRetryPolicyInput): RetryPolicy {
+  const problems = nodeRetryPolicyProblems(input);
+  if (problems.length > 0) throw new DomainError('invalid_argument', problems.join('; '));
+  return Object.freeze({
+    maxAttempts: input.maxAttempts,
+    baseMs: input.baseMs,
+    capMs: input.capMs,
+    retryOn: Object.freeze(input.retryOn.filter(isStepCode)),
+  });
 }
