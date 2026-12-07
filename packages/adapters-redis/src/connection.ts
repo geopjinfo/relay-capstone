@@ -1,4 +1,4 @@
-import { createClient } from '@redis/client';
+import { ClientClosedError, createClient } from '@redis/client';
 
 export interface RedisConnectionOptions {
   readonly url: string;
@@ -20,7 +20,10 @@ const MAX_RECONNECT_DELAY_MS = 2_000;
 export function openRedis(opts: RedisConnectionOptions): RedisConnection {
   const client = createConnection(opts);
   client.on('error', opts.onError);
-  client.connect().catch(opts.onError);
+  client.connect().catch((err: unknown) => {
+    // A shutdown while Redis is down ends the pending connect; that isn't a connection problem.
+    if (!(err instanceof ClientClosedError)) opts.onError(err);
+  });
   return client;
 }
 

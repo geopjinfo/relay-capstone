@@ -507,6 +507,14 @@ describe('api config', () => {
       errorFor({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'http://valkey:6379' })
         .variables,
     ).toEqual(['RELAY_REDIS_URL']);
+    expect(
+      loadApiConfig({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'redis://valkey:6379/2' })
+        .redis,
+    ).toEqual({ url: 'redis://valkey:6379/2' });
+    expect(
+      errorFor({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'redis://valkey:6379/cache' })
+        .variables,
+    ).toEqual(['RELAY_REDIS_URL']);
     expect(errorFor({ ...PROD, RELAY_ADAPTERS: 'memcached' }).variables).toEqual([
       'RELAY_ADAPTERS',
     ]);

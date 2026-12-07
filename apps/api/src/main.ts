@@ -142,8 +142,9 @@ const purgePool =
       });
 const purgeDb = purgePool === null ? null : createDb(purgePool, dbOptions);
 // REQ-587: rate limit buckets on Redis, with Postgres as the fallback while it doesn't answer.
+// Rate limits are its only user so far, so with them off nothing connects.
 const redis =
-  config.redis === null
+  config.redis === null || config.rateLimits === null
     ? null
     : openRedis({
         url: config.redis.url,

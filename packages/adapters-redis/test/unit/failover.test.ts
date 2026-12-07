@@ -59,4 +59,20 @@ describe('failoverBuckets', () => {
     expect(fallback.sweep).toHaveBeenCalledWith(120, 500);
     expect(primary.sweep).not.toHaveBeenCalled();
   });
+
+  it('REQ-587: by default a failure skips Redis for one second', async () => {
+    let time = 0;
+    const primary = buckets(1);
+    primary.hit.mockRejectedValueOnce(new Error('offline'));
+    const fallback = buckets(9);
+    const limiter = failoverBuckets(primary.store, fallback.store, {
+      onFallback: vi.fn(),
+      now: () => time,
+    });
+    await limiter.hit('api_key', 'k', 60);
+    time = 999;
+    expect((await limiter.hit('api_key', 'k', 60)).hits).toBe(9);
+    time = 1_000;
+    expect((await limiter.hit('api_key', 'k', 60)).hits).toBe(1);
+  });
 });

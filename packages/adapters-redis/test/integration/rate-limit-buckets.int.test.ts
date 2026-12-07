@@ -1,7 +1,26 @@
+import { createServer } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startValkey, type Valkey } from '../../../../test/harness/valkey.js';
 import { closeRedis, openRedis, type RedisConnection } from '../../src/connection.js';
-import { createRedisRateLimitBuckets, redisBucketKey } from '../../src/rate-limit-buckets.js';
+import {
+  createRedisRateLimitBuckets,
+  DEFAULT_COMMAND_TIMEOUT_MS,
+  redisBucketKey,
+} from '../../src/rate-limit-buckets.js';
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close(() => {
+        if (typeof address === 'object' && address !== null) resolve(address.port);
+        else reject(new Error('no port'));
+      });
+    });
+  });
+}
 
 let valkey: Valkey;
 let client: RedisConnection;
@@ -99,5 +118,35 @@ describe('Redis rate limit buckets', () => {
     } finally {
       closeRedis(paused);
     }
+  });
+
+  it('REQ-587: a client opened while Redis is down uses it once it starts', async () => {
+    const port = await freePort();
+    const early = openRedis({
+      url: `redis://127.0.0.1:${String(port)}`,
+      name: 'relay-test-early',
+      onError: () => undefined,
+    });
+    let late: Valkey | undefined;
+    try {
+      const buckets = createRedisRateLimitBuckets(early);
+      await expect(buckets.hit('api_key', 'early', 60)).rejects.toThrow();
+      late = await startValkey(port);
+      await vi.waitFor(
+        async () => {
+          expect(await buckets.hit('api_key', 'early', 60)).toMatchObject({
+            windowLeftSeconds: 60,
+          });
+        },
+        { timeout: 15_000, interval: 200 },
+      );
+    } finally {
+      closeRedis(early);
+      await late?.stop();
+    }
+  }, 120_000);
+
+  it('REQ-587: a check gives up after 250 ms by default', () => {
+    expect(DEFAULT_COMMAND_TIMEOUT_MS).toBe(250);
   });
 });

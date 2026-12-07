@@ -154,7 +154,14 @@ export const API_ENV_SCHEMA = z
     // Where rate limit buckets live (REQ-587, D-1450). Postgres is the default and graded's only
     // choice; redis needs RELAY_REDIS_URL and still falls back to Postgres while Redis is down.
     RELAY_ADAPTERS: z.enum(['postgres', 'redis']).default('postgres'),
-    RELAY_REDIS_URL: z.url({ protocol: /^rediss?$/ }).optional(),
+    RELAY_REDIS_URL: z
+      .url({ protocol: /^rediss?$/ })
+      // The client reads the path as a database number and throws at startup on anything else.
+      .refine(
+        (v) => !URL.canParse(v) || /^\/?\d*$/.test(new URL(v).pathname),
+        'path must be a database number',
+      )
+      .optional(),
     // The secrets store's KEK (REQ-223, D-310); required and used only with RELAY_SECRETS on.
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),

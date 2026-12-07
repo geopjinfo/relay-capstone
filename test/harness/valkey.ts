@@ -10,9 +10,10 @@ export interface Valkey {
   stop(): Promise<void>;
 }
 
-export async function startValkey(): Promise<Valkey> {
+/** On a random host port, or the one given, so a client opened earlier finds it there. */
+export async function startValkey(hostPort?: number): Promise<Valkey> {
   const container = await new GenericContainer(VALKEY_IMAGE)
-    .withExposedPorts(6379)
+    .withExposedPorts(hostPort === undefined ? 6379 : { container: 6379, host: hostPort })
     .withWaitStrategy(Wait.forLogMessage(/Ready to accept connections/))
     .start();
   return {

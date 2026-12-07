@@ -227,6 +227,10 @@ describe('compose baseline', () => {
     expect(list(valkey?.raw.command)).toEqual(
       expect.arrayContaining(['--save', '', '--appendonly', 'no']),
     );
+    const command = list(valkey?.raw.command).join(' ');
+    expect(command).toMatch(/--maxmemory \d+mb/);
+    expect(command).toContain('--maxmemory-policy volatile-ttl');
+    expect(valkey?.raw.tmpfs).toEqual(['/data']);
     expect(env('api')).toMatchObject({
       RELAY_ADAPTERS: 'postgres',
       RELAY_REDIS_URL: 'redis://valkey:6379',
