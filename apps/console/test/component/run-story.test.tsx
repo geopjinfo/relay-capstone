@@ -45,19 +45,19 @@ describe('run story on the run page (REQ-361)', () => {
       'listitem',
     );
     expect(items.map((i) => i.textContent)).toEqual([
-      'classify Succeeded in 12 ms: category refund_request.',
-      'route Checked: yes, so it took the Yes branch.',
-      'refund_gate Waiting for someone to approve or reject.',
+      'classify, step 1 Succeeded in 12 ms: category refund_request.',
+      'route, step 2 Checked: yes, so the run went the "If yes" way.',
+      'refund_gate, step 3 Waiting for someone to approve or reject.',
       expect.stringMatching(/^issue_refund Not yet\. /),
       expect.stringMatching(/^notify_customer Not yet\. /),
       expect.stringMatching(/^notify_support Not yet\. /),
     ]);
-    expect(within(story()).getByRole('link', { name: 'route' })).toHaveAttribute(
+    expect(within(story()).getByRole('link', { name: 'route, step 2' })).toHaveAttribute(
       'href',
       runStepHref('run_1', 2),
     );
     // Steps not reached have no step to link to, and read muted.
-    expect(within(story()).queryByRole('link', { name: 'issue_refund' })).toBeNull();
+    expect(within(story()).queryByRole('link', { name: /issue_refund/ })).toBeNull();
     expect(items[3]).toHaveClass('text-fg-muted');
     expect(items[0]).not.toHaveClass('text-fg-muted');
     expect(await axeViolations(container)).toEqual([]);
@@ -87,7 +87,37 @@ describe('run story on the run page (REQ-361)', () => {
       await queryClient.refetchQueries({ type: 'active' });
     });
     await waitFor(() => {
-      expect(announcer()).toHaveTextContent('route: Checked: no, so it took the No branch.');
+      expect(announcer()).toHaveTextContent('route: Checked: no, so the run went the "If no" way.');
+    });
+  });
+
+  it('REQ-361: a poll with no change stays silent, and a gate decision is read out with the new run status', async () => {
+    const waiting = runOf(WF, {
+      status: 'waiting_approval',
+      steps: [stepOf({ step_seq: 1, node_id: 'refund_gate', type: 'approval', status: 'waiting' })],
+    });
+    let current: Run = waiting;
+    const { queryClient } = renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: { 'GET /runs/run_1': () => json(200, current) },
+    });
+    await openRun('run_1');
+    await screen.findByRole('region', { name: 'What happened' });
+    current = structuredClone(waiting);
+    await act(async () => {
+      await queryClient.refetchQueries({ type: 'active' });
+    });
+    expect(announcer()).toBeEmptyDOMElement();
+    current = {
+      ...waiting,
+      status: 'running',
+      steps: [stepOf({ step_seq: 1, node_id: 'refund_gate', type: 'approval', duration_ms: 2500 })],
+    };
+    await act(async () => {
+      await queryClient.refetchQueries({ type: 'active' });
+    });
+    await waitFor(() => {
+      expect(announcer()).toHaveTextContent(/^refund_gate: Approved after 2\.5 s\. Run status: \S/);
     });
   });
 });

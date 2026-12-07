@@ -21,20 +21,36 @@ export interface StoryLine {
 
 const LIVE: ReadonlySet<RunStatus> = new Set(['queued', 'running', 'waiting_approval']);
 const MAX_FIELDS = 2;
+const AT_MOST_ONCE = 'a service that honours the step key acted on it at most once';
 
-/** A whole number of seconds or ms, the way the waterfall's labels read. */
+/** A duration the way the waterfall's labels read. */
+function span(ms: number): string {
+  return ms < 1000 ? `${String(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
 function took(ms: number | null): string {
-  if (ms === null) return '';
-  return ms < 1000 ? ` in ${String(ms)} ms` : ` in ${(ms / 1000).toFixed(1)} s`;
+  return ms === null ? '' : ` in ${span(ms)}`;
+}
+/** A gate's duration is the wait for a decision, not work it did. */
+function after(ms: number | null): string {
+  return ms === null ? '' : ` after ${span(ms)}`;
 }
 
-/** A short "key value" summary of an object's first plain fields, or null when there are none. */
+// Enum-like values only (refund_request, 42, true): free text from a model or a service never
+// reaches the page or the announcer, however the step's schema was written.
+const PLAIN_VALUE = /^[A-Za-z0-9_.:-]{1,40}$/;
+// A response body is the other side's text, whatever its shape.
+const SKIPPED_FIELDS = new Set(['body']);
+
+/** A short "key value" summary of an object's first enum-like fields, or null when there are none. */
 function fieldsOf(output: unknown): string | null {
   if (typeof output !== 'object' || output === null || Array.isArray(output)) return null;
   const parts: string[] = [];
   for (const [k, v] of Object.entries(output)) {
-    if (typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean') continue;
-    parts.push(`${plainText(k)} ${plainText(String(v))}`);
+    if (SKIPPED_FIELDS.has(k)) continue;
+    const value: unknown = v;
+    const text = typeof value === 'number' || typeof value === 'boolean' ? String(value) : value;
+    if (typeof text !== 'string' || !PLAIN_VALUE.test(text)) continue;
+    parts.push(`${plainText(k)} ${text}`);
     if (parts.length === MAX_FIELDS) break;
   }
   return parts.length === 0 ? null : parts.join(', ');
@@ -47,22 +63,18 @@ function replayed(step: Step): boolean {
 /** One sentence for a step that ran, from its type, status and output (never from free text). */
 export function stepSentence(step: Step): { state: StoryState; text: string } {
   const time = took(step.duration_ms);
+  const gate = step.type === 'approval' || step.approval_id !== null;
   switch (step.status) {
     case 'dispatching':
       return { state: 'active', text: `${STEP_LABELS.dispatching}: the call is on its way.` };
     case 'retry_wait':
-      return {
-        state: 'active',
-        text: `${STEP_LABELS.retry_wait}: the last try failed, so it waits and tries again.`,
-      };
+      return { state: 'active', text: `${STEP_LABELS.retry_wait}: waiting before the next try.` };
     case 'waiting':
-      return step.type === 'approval'
+      return gate
         ? { state: 'active', text: 'Waiting for someone to approve or reject.' }
         : { state: 'active', text: `${STEP_LABELS.waiting}.` };
     case 'cancelled':
-      return step.type === 'approval'
-        ? { state: 'failed', text: 'Rejected, so the run stopped here.' }
-        : { state: 'failed', text: 'Cancelled before it finished.' };
+      return { state: 'failed', text: cancelledSentence(step, gate) };
     case 'failed':
       return {
         state: 'failed',
@@ -71,13 +83,14 @@ export function stepSentence(step: Step): { state: StoryState; text: string } {
     case 'succeeded':
       break;
   }
-  if (step.type === 'approval') return { state: 'done', text: `Approved${time}.` };
+  if (step.type === 'approval')
+    return { state: 'done', text: `Approved${after(step.duration_ms)}.` };
   if (step.type === 'condition' && typeof step.output === 'object' && step.output !== null) {
     const result: unknown = Reflect.get(step.output, 'result');
     if (typeof result === 'boolean') {
       return {
         state: 'done',
-        text: `Checked: ${result ? 'yes' : 'no'}, so it took the ${result ? 'Yes' : 'No'} branch.`,
+        text: `Checked: ${result ? 'yes' : 'no'}, so the run went the "If ${result ? 'yes' : 'no'}" way.`,
       };
     }
   }
@@ -85,7 +98,7 @@ export function stepSentence(step: Step): { state: StoryState; text: string } {
     return {
       state: 'done',
       text: replayed(step)
-        ? `Sent${time}. The service had already acted on this step key, so it didn't act again.`
+        ? `Sent${time}. The service said it had seen this step key before, so ${AT_MOST_ONCE}.`
         : `Sent${time}, and the service answered.`,
     };
   }
@@ -94,6 +107,19 @@ export function stepSentence(step: Step): { state: StoryState; text: string } {
     state: 'done',
     text: fields === null ? `Succeeded${time}.` : `Succeeded${time}: ${fields}.`,
   };
+}
+
+/** A stopped step: who stopped a gate matters, and a send may have landed before it stopped. */
+function cancelledSentence(step: Step, gate: boolean): string {
+  const code = step.error?.code;
+  if (gate && code === 'approval_rejected') return 'Rejected, so the run stopped here.';
+  if (gate && code === 'approval_expired')
+    return 'No decision came in time, so the run stopped here.';
+  if (gate) return 'The run was stopped while this waited for a decision.';
+  if (step.idempotency_key !== null) {
+    return `Cancelled. Its call may already have reached the service; ${AT_MOST_ONCE}.`;
+  }
+  return 'Cancelled before it finished.';
 }
 
 /** The definition's steps in the order the narrator tells them, each once, with its sentence. */
@@ -107,8 +133,8 @@ function toldOrder(steps: readonly NarratedStep[], out: Map<string, string>): vo
 /**
  * What a run did, step by step, in plain words (REQ-361): one line per step that ran, in the
  * order it ran, then the definition's other steps, muted: "not yet" while the run can still
- * reach them, "didn't run" once it can't. Pure and deterministic, so the page, its text
- * alternative to the graph and the announcer all say the same thing.
+ * reach them, "didn't run" once it can't. Pure and deterministic, so the page and the announcer
+ * always say the same thing.
  */
 export function runStory(
   run: Pick<Run, 'status' | 'definition' | 'steps'>,
