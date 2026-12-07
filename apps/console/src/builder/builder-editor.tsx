@@ -15,6 +15,7 @@ import { useCatalog } from '../hooks/use-catalog.js';
 import { Narration } from '../narrator/narration.js';
 import { overlayOf } from '../simulator/simulation.js';
 import { TestPanel, type SimulationResult } from '../simulator/test-panel.js';
+import type { CodeStepEvent } from './code-editor.js';
 import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas } from './canvas.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
@@ -66,6 +67,14 @@ const CHOICES: readonly { value: BranchChoice; label: string }[] = [
   { value: 'end', label: 'Keep neither: the path ends here' },
 ];
 const SMALL = 'px-2! py-0.5! text-xs';
+
+/** The step's last simulated attempt in a result, for the code editor (REQ-498). */
+function lastStepEvent(result: SimulationResult | null, node: string): CodeStepEvent | null {
+  const steps = (result?.events ?? []).filter(
+    (e): e is CodeStepEvent => e.type === 'step' && e.node_id === node,
+  );
+  return steps.at(-1) ?? null;
+}
 
 function whereOf(edge: EdgeRef): string {
   return 'port' in edge
@@ -190,6 +199,9 @@ export function BuilderEditor(props: {
   }, []);
   // A simulation's path shows on the cards until the draft changes under it (REQ-335).
   const [simulation, setSimulation] = useState<SimulationResult | null>(null);
+  // The code editor's "Run with sample" asks the Simulation panel to run up to its step (REQ-498).
+  const [simAsk, setSimAsk] = useState<{ node: string; n: number } | null>(null);
+  const [simBusy, setSimBusy] = useState(false);
   const overlay = useMemo(
     () =>
       simulation !== null && simulation.definition === definition
@@ -567,6 +579,18 @@ export function BuilderEditor(props: {
               }}
               {...(conditionData === undefined ? {} : { condition: conditionData })}
               {...(approvalData === undefined ? {} : { approval: approvalData })}
+              {...(only.type === 'code'
+                ? {
+                    codeRun: {
+                      last: lastStepEvent(simulation, only.id),
+                      stale: simulation !== null && simulation.definition !== definition,
+                      busy: simBusy,
+                      onRun: () => {
+                        setSimAsk((a) => ({ node: only.id, n: (a?.n ?? 0) + 1 }));
+                      },
+                    },
+                  }
+                : {})}
               onRename={(rename, schema) => {
                 renameAnswer(only.id, rename, schema);
               }}
@@ -667,6 +691,8 @@ export function BuilderEditor(props: {
         selected={only?.id ?? null}
         result={simulation}
         onResult={setSimulation}
+        ask={simAsk}
+        onBusyChange={setSimBusy}
       />
       <Narration definition={definition} names={typeNames} />
       <PublishDialog

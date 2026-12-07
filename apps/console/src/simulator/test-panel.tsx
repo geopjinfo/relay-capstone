@@ -128,6 +128,9 @@ export function TestPanel(props: {
   selected: string | null;
   result: SimulationResult | null;
   onResult: (result: SimulationResult | null) => void;
+  /** A run up to a step asked for elsewhere, such as the code editor's "Run with sample"; a new `n` runs again. */
+  ask?: { readonly node: string; readonly n: number } | null;
+  onBusyChange?: (busy: boolean) => void;
 }): JSX.Element {
   const { definition, selected, result, onResult } = props;
   const calls = useTestCalls();
@@ -195,6 +198,19 @@ export function TestPanel(props: {
       if (!controller.signal.aborted) setBusy(false);
     }
   };
+  const { ask, onBusyChange } = props;
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
+  // Each ask runs once, with the panel's own trigger body and settings, like its own buttons.
+  const latestRun = useRef(run);
+  useEffect(() => {
+    latestRun.current = run;
+  });
+  useEffect(() => {
+    if (ask == null) return;
+    void latestRun.current({ kind: 'up_to', node: ask.node });
+  }, [ask]);
   const needStep = (go: (node: string) => TestMode): void => {
     if (selected === null) {
       setProblem({ message: 'Select one step on the canvas first.' });
