@@ -97,6 +97,127 @@ main {
   font-size: 0.875rem;
 }
 
+/*
+ * The live run demo (REQ-392): a recorded run on the workflow graph. Without the script every node
+ * is drawn finished; the script sets each node's data-state as the run plays.
+ */
+.demo {
+  padding: 2rem 0;
+}
+
+.demo h2 {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+}
+
+.demo-dag {
+  margin: 1rem 0;
+}
+
+.demo-dag svg {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+  height: auto;
+}
+
+.demo-dag figcaption {
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+
+.dag-edge {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 2;
+}
+
+.dag-node rect {
+  fill: var(--surface);
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+  rx: 2px;
+}
+
+.dag-node text {
+  fill: var(--fg);
+  font-family: 'IBM Plex Mono Variable', ui-monospace, monospace;
+  font-size: 13px;
+}
+
+.dag-node text.kind {
+  fill: var(--fg-muted);
+  font-family: 'IBM Plex Sans Variable', system-ui, sans-serif;
+  font-size: 12px;
+}
+
+.dag-node[data-state='idle'] rect {
+  stroke: var(--border);
+}
+
+.dag-node[data-state='idle'] text,
+.dag-node[data-state='skipped'] text {
+  fill: var(--fg-muted);
+}
+
+.dag-node[data-state='running'] rect {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.dag-node[data-state='waiting'] rect {
+  fill: var(--warning-subtle);
+  stroke: var(--warning-solid);
+  stroke-width: 3;
+}
+
+.dag-node[data-state='done'] rect {
+  fill: var(--success-subtle);
+  stroke: var(--success-solid);
+}
+
+.dag-node[data-state='skipped'] rect {
+  stroke-dasharray: 4 3;
+}
+
+.demo-controls:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.demo-controls button {
+  font: inherit;
+  cursor: pointer;
+  background: var(--surface);
+}
+
+.demo-controls button.primary {
+  background: var(--primary);
+}
+
+.demo-controls button[aria-disabled='true'] {
+  cursor: not-allowed;
+  color: var(--fg-muted);
+  border-style: dashed;
+}
+
+.demo-status {
+  margin: 0;
+  color: var(--fg-muted);
+}
+
+.demo h3 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1rem;
+}
+
+.demo-transcript {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+
 .proof {
   padding: 2rem 0;
 }

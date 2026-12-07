@@ -5,9 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "demo:record": "cd ../.. && RELAY_RECORD_DEMO=1 vitest run apps/site/test/unit/demo-run.test.ts && prettier --write apps/site/src/demo/expense-run.ts"
   },
   "devDependencies": {
+    "@relay/contract": "workspace:*",
+    "@relay/engine": "workspace:*",
+    "@relay/sandbox": "workspace:*",
     "vite": "8.3.8"
+  },
+  "dependencies": {
+    "motion": "14.14.0"
   }
 }
