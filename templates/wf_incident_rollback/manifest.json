@@ -3,7 +3,7 @@
   "definition": {
     "id": "wf_incident_rollback",
     "name": "Incident to rollback",
-    "description": "An alert webhook gets an AI incident summary; when the last deploy looks to blame, a person approves a rollback, a revert pull request opens on GitHub, and the status channel is told.",
+    "description": "An alert webhook gets an AI incident summary; when the last deploy looks to blame, a person approves a rollback, a pull request opens from the revert branch the deploy tool pushed, and the status channel is told. The GitHub token comes from the secrets store as GITHUB_TOKEN.",
     "trigger": {
       "type": "webhook",
       "secret": "[Redacted]"
@@ -68,7 +68,9 @@
           "method": "POST",
           "url": "https://api.github.com/repos/example-org/shop/pulls",
           "headers": {
-            "Authorization": "[Redacted]",
+            "Authorization": {
+              "$secret": "GITHUB_TOKEN"
+            },
             "Accept": "application/vnd.github+json"
           },
           "body": {
@@ -198,6 +200,6 @@
   ],
   "showcase": {
     "rank": 3,
-    "story": "An alert fires after a deploy. AI writes a short incident summary and says whether the last change looks to blame. A person approves the rollback, Relay opens the revert pull request on GitHub once under its idempotency key, and the status channel hears what happened."
+    "story": "An alert fires after a deploy. AI writes a short incident summary and says whether the last change looks to blame. Nothing changes until a person approves the rollback. Then Relay opens the revert pull request on GitHub with a token from the secrets store, and the status channel hears what happened either way."
   }
 }

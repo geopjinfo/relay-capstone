@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { REDACTED, TemplateManifest, flagOn, resolveProfile } from '@relay/contract';
+import {
+  REDACTED,
+  TemplateManifest,
+  flagOn,
+  resolveProfile,
+  templateNeedsFlags,
+} from '@relay/contract';
 import { loadCatalog } from '@relay/engine';
 import { check, resolveConfig } from 'prettier';
 import { describe, expect, it } from 'vitest';
@@ -25,6 +31,14 @@ const manifest = {
   fields: [],
   samples: [{ name: 'Example', fixtures: {}, expected_status: 'succeeded' }],
 };
+
+function validationFor(m: TemplateManifest): { aiInputGuard: boolean; secrets: boolean } {
+  const needs = templateNeedsFlags(m.definition);
+  return {
+    aiInputGuard: needs.includes('RELAY_AI_INPUT_GUARD'),
+    secrets: needs.includes('RELAY_SECRETS'),
+  };
+}
 
 describe('template assets', () => {
   it('REQ-340: every template directory contains a valid manifest with its own id', () => {
@@ -158,11 +172,8 @@ describe('template assets', () => {
         const result = await simulateRequest(
           catalog,
           { ...fixtures, definition: manifest.definition },
-          // A guards block needs its flag (REQ-499); the template says so in needs_flags.
-          {
-            validation: { aiInputGuard: manifest.definition.guards !== undefined },
-            stepCeiling: DEFAULT_STEP_CEILING,
-          },
+          // Only the flags the template lists are on, so a flag it needs but doesn't list fails.
+          { validation: validationFor(manifest), stepCeiling: DEFAULT_STEP_CEILING },
         );
         if (!result.ok) {
           throw new Error(`${context}: simulation refused (${result.refusal.code})`);
@@ -232,7 +243,7 @@ describe('template assets', () => {
       const result = await simulateRequest(
         catalog,
         { ...happy.fixtures, definition: manifest.definition },
-        { validation: { aiInputGuard: true }, stepCeiling: DEFAULT_STEP_CEILING },
+        { validation: validationFor(manifest), stepCeiling: DEFAULT_STEP_CEILING },
       );
       if (!result.ok) throw new Error(`${manifest.id}: refused (${result.refusal.code})`);
       const steps = result.events.flatMap((e) => (e.type === 'step' ? [e] : []));
@@ -246,5 +257,29 @@ describe('template assets', () => {
       expect(new Set(sending.map((e) => e.node_id)).size, manifest.id).toBe(sending.length);
       expect(result.events.at(-1), manifest.id).toMatchObject({ type: 'end', status: 'succeeded' });
     }
+  });
+
+  it('REQ-507: a credential header may be a $secret reference, and that needs RELAY_SECRETS', () => {
+    const withHeader = (value: unknown) => ({
+      ...manifest,
+      definition: {
+        ...manifest.definition,
+        nodes: [
+          { id: 'step', type: 'notify', params: { headers: { Authorization: value } }, next: null },
+        ],
+      },
+    });
+    const ref = TemplateManifest.safeParse(withHeader({ $secret: 'GITHUB_TOKEN' }));
+    expect(ref.success).toBe(true);
+    if (ref.success) expect(templateNeedsFlags(ref.data.definition)).toEqual(['RELAY_SECRETS']);
+    expect(TemplateManifest.safeParse(withHeader({ $secret: '1bad' })).success).toBe(false);
+    expect(TemplateManifest.safeParse(withHeader({ $secret: 'A', extra: 1 })).success).toBe(false);
+  });
+
+  it('REQ-507: showcase ranks are unique', () => {
+    const ranks = readTemplates().flatMap(({ manifest }) =>
+      manifest.showcase === undefined ? [] : [manifest.showcase.rank],
+    );
+    expect(new Set(ranks).size).toBe(ranks.length);
   });
 });

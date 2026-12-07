@@ -30,7 +30,10 @@ export function matchesFilter(t: TemplateSummary, f: TemplateFilter): boolean {
   if (f.uses !== '' && !t.step_types.includes(f.uses)) return false;
   const needle = f.q.trim().toLowerCase();
   if (needle === '') return true;
-  return [t.name, t.description ?? ''].some((s) => s.toLowerCase().includes(needle));
+  // A showcase card shows its story, so search reads it too.
+  return [t.name, t.description ?? '', t.showcase?.story ?? ''].some((s) =>
+    s.toLowerCase().includes(needle),
+  );
 }
 
 /** The "Starts" filter's options: each trigger some template uses, known categories first. */

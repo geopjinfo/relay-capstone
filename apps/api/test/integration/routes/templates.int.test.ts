@@ -18,19 +18,25 @@ const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
 let prod: ApiHarness;
 let off: ApiHarness;
 let graded: ApiHarness;
-let guarded: ApiHarness;
+let full: ApiHarness;
 beforeAll(async () => {
-  [prod, off, graded, guarded] = await Promise.all([
+  [prod, off, graded, full] = await Promise.all([
     startApi({ env: { RELAY_PROFILE: 'production', RELAY_TEMPLATES: 'true' } }),
     startApi({ env: { RELAY_PROFILE: 'production' } }),
     startApi(),
     startApi({
-      env: { RELAY_PROFILE: 'production', RELAY_TEMPLATES: 'true', RELAY_AI_INPUT_GUARD: 'true' },
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_TEMPLATES: 'true',
+        RELAY_AI_INPUT_GUARD: 'true',
+        RELAY_SECRETS: 'true',
+        RELAY_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
+      },
     }),
   ]);
 });
 afterAll(async () => {
-  await Promise.all([prod.close(), off.close(), graded.close(), guarded.close()]);
+  await Promise.all([prod.close(), off.close(), graded.close(), full.close()]);
 });
 
 const call = (h: ApiHarness, method: 'GET' | 'POST', url: string, payload?: unknown) =>
@@ -68,8 +74,10 @@ describe('template APIs (REQ-341)', () => {
       'wf_support_triage',
       'wf_triage_guarded',
     ]);
-    expect(await ids('?q=TICKET TRIAGE')).toEqual(['wf_support_triage']);
-    expect(await ids('?trigger=webhook&uses=order_action')).toEqual([
+    expect(await ids('?q=TRIAGE')).toEqual(['wf_support_triage', 'wf_triage_guarded']);
+    expect(await ids('?trigger=webhook')).toEqual([
+      'wf_expense_approval',
+      'wf_incident_rollback',
       'wf_refund_once',
       'wf_support_triage',
       'wf_triage_guarded',
@@ -255,7 +263,7 @@ describe('showcase templates (REQ-507)', () => {
     expect(showcases.sort()).toEqual([
       [1, 'wf_refund_once', []],
       [2, 'wf_triage_guarded', ['RELAY_AI_INPUT_GUARD']],
-      [3, 'wf_incident_rollback', []],
+      [3, 'wf_incident_rollback', ['RELAY_SECRETS']],
     ]);
     for (const t of list)
       if (t.showcase !== null) expect(t.showcase.story.length).toBeGreaterThan(80);
@@ -271,7 +279,7 @@ describe('showcase templates (REQ-507)', () => {
     });
     expect(refused.statusCode, refused.body).toBe(422);
     expect(refused.body).toContain('RELAY_AI_INPUT_GUARD');
-    const res = await call(guarded, 'POST', '/templates/wf_triage_guarded/simulate', {
+    const res = await call(full, 'POST', '/templates/wf_triage_guarded/simulate', {
       sample: 'Try an injection',
     });
     expect(res.statusCode, res.body).toBe(200);
@@ -284,7 +292,7 @@ describe('showcase templates (REQ-507)', () => {
     expect(endOf(res.body)).toMatchObject({ status: 'cancelled' });
   });
 
-  it('REQ-507: the refund showcase sends its refund once, after an approval, under one key', async () => {
+  it('REQ-507: the refund showcase sends its refund once, after an approval, keyed by run and step', async () => {
     const res = await call(prod, 'POST', '/templates/wf_refund_once/simulate', {
       sample: 'Over the limit, manager approves',
     });
@@ -297,8 +305,22 @@ describe('showcase templates (REQ-507)', () => {
     const refunds = steps.filter((e) => e.node_id === 'issue_refund');
     expect(refunds).toHaveLength(1);
     expect(refunds[0]?.sent).toHaveLength(1);
+    const refund = refunds[0];
+    expect(Reflect.get(Object(refund?.sent[0]), 'idempotencyKey')).toMatch(
+      new RegExp(`:${String(refund?.seq)}$`),
+    );
     const order = steps.map((e) => e.node_id);
     expect(order.indexOf('manager_gate')).toBeLessThan(order.indexOf('issue_refund'));
     expect(endOf(res.body)).toMatchObject({ status: 'succeeded' });
   });
+
+  it.each(['wf_refund_once', 'wf_triage_guarded', 'wf_incident_rollback'])(
+    'REQ-507: %s instantiates as a draft where its flags are on',
+    async (id) => {
+      const res = await call(full, 'POST', `/templates/${id}/instantiate`, {});
+      expect(res.statusCode, res.body).toBe(201);
+      const { workflow } = TemplateInstantiateResponse.parse(res.json());
+      expect(workflow.status).toBe('draft');
+    },
+  );
 });

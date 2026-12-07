@@ -102,4 +102,10 @@ describe('template gallery model (REQ-342)', () => {
       "Needs ai steps, which this deployment doesn't have. Needs RELAY_AI_INPUT_GUARD on.",
     );
   });
+
+  it('REQ-507: search also reads a showcase story', () => {
+    const shown = t({ showcase: { rank: 1, story: 'Charged back once and only once.' } });
+    expect(matchesFilter(shown, { ...NO_FILTER, q: 'only once' })).toBe(true);
+    expect(matchesFilter(t(), { ...NO_FILTER, q: 'only once' })).toBe(false);
+  });
 });
