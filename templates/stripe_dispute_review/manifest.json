@@ -1,0 +1,161 @@
+{
+  "id": "stripe_dispute_review",
+  "definition": {
+    "id": "stripe_dispute_review",
+    "name": "Stripe dispute review",
+    "description": "A Stripe-signed webhook: a new dispute above the review threshold waits for a manager to decide whether to contest it, and a contested one goes to the evidence channel; smaller ones go to finance, and other events end without a message.",
+    "trigger": {
+      "type": "webhook",
+      "secret": "[Redacted]",
+      "signing_secret": "STRIPE_WEBHOOK_SECRET",
+      "signature_scheme": "stripe",
+      "dedupe": true
+    },
+    "entry": "is_dispute",
+    "limits": { "max_steps": 10, "timeout_seconds": 86400 },
+    "nodes": [
+      {
+        "id": "is_dispute",
+        "type": "condition",
+        "params": {
+          "left": "{{trigger.body.type}}",
+          "op": "equals",
+          "right": "charge.dispute.created"
+        },
+        "on_true": "over_threshold",
+        "on_false": null
+      },
+      {
+        "id": "over_threshold",
+        "type": "condition",
+        "params": {
+          "left": "{{trigger.body.data.object.amount}}",
+          "op": "greater_than",
+          "right": "5000"
+        },
+        "on_true": "contest_gate",
+        "on_false": "notify_finance"
+      },
+      {
+        "id": "contest_gate",
+        "type": "approval",
+        "params": {
+          "message": "Dispute {{trigger.body.data.object.id}} on charge {{trigger.body.data.object.charge}}: {{trigger.body.data.object.amount}} {{trigger.body.data.object.currency}} (minor units), reason {{trigger.body.data.object.reason}}, evidence due {{trigger.body.data.object.evidence_details.due_by}} (Unix time). Approve to contest it; reject to accept the loss in Stripe yourself."
+        },
+        "next": "notify_evidence"
+      },
+      {
+        "id": "notify_evidence",
+        "type": "notify",
+        "params": {
+          "channel": "chat",
+          "to": "#disputes",
+          "message": "Contest dispute {{trigger.body.data.object.id}} on charge {{trigger.body.data.object.charge}} ({{trigger.body.data.object.reason}}): gather evidence by {{trigger.body.data.object.evidence_details.due_by}} (Unix time)."
+        },
+        "next": null
+      },
+      {
+        "id": "notify_finance",
+        "type": "notify",
+        "params": {
+          "channel": "chat",
+          "to": "#finance",
+          "message": "New dispute {{trigger.body.data.object.id}} below the review threshold: {{trigger.body.data.object.amount}} {{trigger.body.data.object.currency}} (minor units) on charge {{trigger.body.data.object.charge}}, reason {{trigger.body.data.object.reason}}."
+        },
+        "next": null
+      }
+    ]
+  },
+  "fields": [
+    { "label": "Signing secret name", "pointer": "/trigger/signing_secret" },
+    { "label": "Review threshold (minor units)", "pointer": "/nodes/1/params/right" },
+    { "label": "Evidence channel", "pointer": "/nodes/3/params/to" },
+    { "label": "Finance channel", "pointer": "/nodes/4/params/to" }
+  ],
+  "samples": [
+    {
+      "name": "Large dispute is contested",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "id": "evt_1Q2w3E",
+            "type": "charge.dispute.created",
+            "data": {
+              "object": {
+                "id": "dp_1Q2w3E",
+                "object": "dispute",
+                "amount": 12000,
+                "currency": "usd",
+                "reason": "product_not_received",
+                "charge": "ch_1Q2w3E",
+                "evidence_details": { "due_by": 1767225600 }
+              }
+            }
+          }
+        }
+      },
+      "expected_status": "succeeded"
+    },
+    {
+      "name": "Large dispute is accepted",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "id": "evt_1Q2w3E",
+            "type": "charge.dispute.created",
+            "data": {
+              "object": {
+                "id": "dp_1Q2w3E",
+                "object": "dispute",
+                "amount": 12000,
+                "currency": "usd",
+                "reason": "product_not_received",
+                "charge": "ch_1Q2w3E",
+                "evidence_details": { "due_by": 1767225600 }
+              }
+            }
+          }
+        },
+        "approvals": { "contest_gate": "reject" }
+      },
+      "expected_status": "cancelled"
+    },
+    {
+      "name": "Small dispute goes to finance",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "id": "evt_1Q2w3E",
+            "type": "charge.dispute.created",
+            "data": {
+              "object": {
+                "id": "dp_1Q2w3E",
+                "object": "dispute",
+                "amount": 1500,
+                "currency": "usd",
+                "reason": "product_not_received",
+                "charge": "ch_1Q2w3E",
+                "evidence_details": { "due_by": 1767225600 }
+              }
+            }
+          }
+        }
+      },
+      "expected_status": "succeeded"
+    },
+    {
+      "name": "Other event ends quietly",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "id": "evt_9",
+            "type": "charge.succeeded",
+            "data": { "object": { "id": "ch_9" } }
+          }
+        }
+      },
+      "expected_status": "succeeded"
+    }
+  ],
+  "requires": ["RELAY_SECRETS", "RELAY_TRIGGER_IDEMPOTENCY"]
+}
