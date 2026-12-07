@@ -24,6 +24,7 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   send_email_rich: 'RELAY_EXT_CATALOG',
   oauth2_connections: 'RELAY_CONNECTIONS',
   oauth2_consent: 'RELAY_CONNECTIONS',
+  agent_step: 'RELAY_AGENT_NODE',
 };
 
 export interface FeatureRefusal {

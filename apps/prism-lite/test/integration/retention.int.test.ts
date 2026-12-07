@@ -99,3 +99,24 @@ it('REQ-596: skips locked and held reservations, keeps ledger totals, and applie
     await purgeDb.destroy();
   }
 }, 15_000);
+
+it('REQ-596: default workspace retention purges old default and legacy requests only', async () => {
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`
+      INSERT INTO prism.requests (id, workspace_id, status, latency_ms, created_at)
+      VALUES ('old-legacy', NULL, 200, 0, now() - interval '31 days'),
+             ('old-default', 'ws_default', 200, 0, now() - interval '31 days'),
+             ('old-other', 'ws_other', 200, 0, now() - interval '31 days')
+    `);
+    await client.query('SET LOCAL ROLE relay_purge');
+    await client.query('SELECT prism.purge_retention_batch(30, 100)');
+    await client.query('RESET ROLE');
+    const remaining = await client.query("SELECT id FROM prism.requests WHERE id LIKE 'old-%'");
+    expect(remaining.rows).toEqual([{ id: 'old-other' }]);
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+});

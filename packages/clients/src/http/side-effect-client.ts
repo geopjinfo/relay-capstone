@@ -19,7 +19,7 @@ export interface HttpSideEffectClientConfig {
 /**
  * The engine's SideEffectClient over undici, for the mock world and every http_request node.
  * Sends the step's key as Idempotency-Key, reports a receiver replay, and throws UpstreamError
- * with the REQ-054 class for anything but a usable 2xx.
+ * with the REQ-054 class for anything but a usable 2xx (or a status the request lists, REQ-572).
  */
 export class HttpSideEffectClient implements SideEffectClient {
   constructor(private readonly config: HttpSideEffectClientConfig) {}
@@ -48,7 +48,11 @@ export class HttpSideEffectClient implements SideEffectClient {
         dispatcher: this.config.dispatcher,
       },
     );
-    if (res.status < 200 || res.status > 299) {
+    const answered =
+      req.successStatuses === undefined
+        ? res.status >= 200 && res.status <= 299
+        : req.successStatuses.includes(res.status);
+    if (!answered) {
       throw new UpstreamError(
         'upstream_http',
         classifyHttpStatus(res.status),
@@ -57,7 +61,7 @@ export class HttpSideEffectClient implements SideEffectClient {
       );
     }
     const replayed = res.headers['x-mockworld-replayed'] === 'true';
-    // A 2xx the node can't use still landed, so the trace keeps its status and replay flag (D-087).
+    // An answer the node can't use still landed, so the trace keeps its status and replay flag (D-087).
     if (res.tooLarge) {
       throw new UpstreamError(
         'response_too_large',

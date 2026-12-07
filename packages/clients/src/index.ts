@@ -4,6 +4,16 @@ export {
   OpenAiCompatibleProvider,
   type OpenAiCompatibleConfig,
 } from './ai/openai-compatible-provider.js';
+export {
+  parseRecordings,
+  RECORDED_META,
+  RecordedAiProvider,
+  recordingAiProvider,
+  recordingKey,
+  recordingLine,
+  RecordingsError,
+  type Recording,
+} from './ai/recorded-provider.js';
 export { ResendTransport, type ResendTransportConfig } from './email/resend-transport.js';
 export {
   exchangeAuthorizationCode,
@@ -24,6 +34,8 @@ export {
 } from './email/smtp-transport.js';
 export {
   exchange,
+  fetchText,
+  type FetchTextResponse,
   type ExchangeOptions,
   type ExchangeRequest,
   type ExchangeResponse,
@@ -74,3 +86,13 @@ export {
   type OtlpEnv,
   type OtlpExport,
 } from './telemetry/otlp-env.js';
+export {
+  ProviderAllowlist,
+  ProviderConnection,
+  ProviderConnectionEnabled,
+  ProviderConnectionInput,
+  ProviderConnectionList,
+  ProviderConnectionParams,
+  ProviderConnectionSelector,
+  ProviderConnectionTest,
+} from './provider-connections.js';

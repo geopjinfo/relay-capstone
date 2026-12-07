@@ -28,6 +28,20 @@ function loadConfig(): WorkerConfig {
 
 const config = loadConfig();
 
+// A file a variable names (AI_RECORDINGS_FILE, AI_RECORD_TO) is checked while composing: report it
+// like any other config error.
+function composeOrExit(c: WorkerConfig): ReturnType<typeof composeWorker> {
+  try {
+    return composeWorker(c);
+  } catch (err) {
+    if (err instanceof ConfigError) {
+      process.stderr.write(`${err.message}\n`);
+      process.exit(1);
+    }
+    throw err;
+  }
+}
+
 // Before composeWorker starts claiming, so a seed's first localhost call finds the pipe (D-016).
 if (config.loopbackTarget !== null) {
   const target = config.loopbackTarget;
@@ -55,7 +69,7 @@ if (config.loopbackTarget !== null) {
 }
 // Off by default; on, the SDK loads here, before compose builds anything that is traced (SAD 12).
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-worker' });
-const { logger, shutdown, metrics } = composeWorker(config);
+const { logger, shutdown, metrics } = composeOrExit(config);
 // /ops/flags shows the api's view; this line is the worker's, so a profile mismatch is visible.
 logger.info(
   {

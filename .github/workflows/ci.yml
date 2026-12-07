@@ -20,7 +20,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The suite alone now takes over 16 minutes on the hosted runner (D-1550).
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
@@ -47,7 +48,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # High or critical advisories in production dependencies fail the check (REQ-276, D-408).
       - run: pnpm audit:prod
+      # Type-aware ESLint over the whole repo outgrew Node's default heap and died with an OOM (D-1471).
       - run: pnpm lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: pnpm typecheck
       # tsc emit plus the console's vite build, so a broken bundle fails the PR (REQ-042, D-176).
       - run: pnpm build

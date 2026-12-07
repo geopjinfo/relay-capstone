@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { QueryInt, Timestamp } from './common.js';
 import { RunEventMessage } from './events.js';
+import { parseTeamsBotUrl } from './teams.js';
 import type { RunStatus } from './runs.js';
 import { isMailtoUrl, WEBHOOK_EVENT_TYPES, WebhookEventType } from './webhook-events.js';
 
@@ -32,9 +33,11 @@ const EndpointUrl = z.union([
 /**
  * What an endpoint receives (REQ-440): `standard` is the signed Standard Webhooks body; `slack`
  * and `teams` are notification channels that get a chat message rendered from the same event;
- * `email` sends that message as an email through the worker's transport (REQ-463).
+ * `email` sends that message as an email through the worker's transport (REQ-463); `teams_bot`
+ * posts it into a Teams conversation through Relay's registered bot, with Approve and Reject on a
+ * pending approval (REQ-462).
  */
-export const WEBHOOK_KINDS = ['standard', 'slack', 'teams', 'email'] as const;
+export const WEBHOOK_KINDS = ['standard', 'slack', 'teams', 'email', 'teams_bot'] as const;
 export const WebhookKind = z.enum(WEBHOOK_KINDS);
 export type WebhookKind = z.infer<typeof WebhookKind>;
 
@@ -48,7 +51,7 @@ export const isChatKind = (kind: WebhookKind): boolean => kind === 'slack' || ki
 export const CreateWebhookRequest = z
   .strictObject({
     kind: WebhookKind.optional().describe(
-      'standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL. email: the same message as an email to a mailto: address',
+      "standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL. email: the same message as an email to a mailto: address. teams_bot: the message posted by Relay's Teams bot to a conversation it is installed in, at that conversation's Bot Connector URL (needs RELAY_TEAMS_APPROVALS)",
     ),
     url: EndpointUrl,
     description: z.string().trim().max(200).optional(),
@@ -61,6 +64,10 @@ export const CreateWebhookRequest = z
   })
   .refine((v) => (v.kind === 'email') === isMailtoUrl(v.url), {
     error: 'an email channel takes a mailto: address, and only an email channel does',
+    path: ['url'],
+  })
+  .refine((v) => v.kind !== 'teams_bot' || parseTeamsBotUrl(v.url) !== null, {
+    error: "a teams_bot URL is a conversation's Bot Connector activities URL",
     path: ['url'],
   });
 export type CreateWebhookRequest = z.infer<typeof CreateWebhookRequest>;
@@ -94,7 +101,7 @@ export const Webhook = z.strictObject({
   url: z
     .string()
     .describe(
-      'For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address',
+      'For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address',
     ),
   description: z.string(),
   event_types: z.array(WebhookEventType),

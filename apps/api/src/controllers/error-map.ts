@@ -67,6 +67,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   connection_check_refused: 422,
   connection_consent_refused: 422,
   consent_unavailable: 503,
+  teams_unavailable: 503,
   slack_link_invalid: 422,
   spec_refused: 422,
   budget_not_nested: 422,
@@ -173,6 +174,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Connection consent: the connection is disabled or is not an oauth2_authorization_code connection; disconnect: it is not an oauth2_authorization_code connection (REQ-466, production profile)',
   consent_unavailable:
     'Connection consent: RELAY_PUBLIC_URL is not set, so there is no address for the provider to send the person back to (REQ-466, production profile)',
+  teams_unavailable:
+    "Teams activity: the Bot Framework signing keys could not be loaded, so the token can't be checked; the Bot Connector retries (REQ-462, production profile)",
   slack_link_invalid:
     'Slack link: the code is unknown, already used or past its 10 minutes; press a button in Slack again for a new link (REQ-461, production profile)',
   spec_refused:

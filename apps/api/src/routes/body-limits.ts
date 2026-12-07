@@ -15,7 +15,8 @@ export const SAMPLE_BODY_BYTES = 320 * 1_024;
 /** A wait_event delivery (REQ-284): the contract caps the payload at 64 KiB, plus name and key. */
 export const WAIT_EVENT_BODY_BYTES = 80 * 1_024;
 /**
- * An OpenAPI spec (REQ-493): the contract caps the text at 5 Mi characters, and JSON escaping can
- * grow quotes, backslashes and control characters to two bytes or more each.
+ * An OpenAPI spec (REQ-493, REQ-496): the contract caps the text at 16 Mi characters, and JSON
+ * escaping grows quotes, backslashes and newlines to two bytes each. GitHub's spec, 14 MB as text,
+ * is 15 MB escaped; twice the cap leaves room for a YAML spec heavy on quotes and newlines.
  */
-export const INTEGRATION_SPEC_BODY_BYTES = 12 * 1_024 * 1_024;
+export const INTEGRATION_SPEC_BODY_BYTES = 32 * 1_024 * 1_024;

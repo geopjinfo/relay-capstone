@@ -3,7 +3,7 @@ import type { OutboundRequest, SideEffectClient } from '../ports/side-effect-cli
 import type { StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
 import { signBody } from '../secrets/connection-header.js';
-import { atPointer, withQuery } from './http-request-params.js';
+import { atPointer, parseSuccessStatuses, withQuery } from './http-request-params.js';
 import { sendFailure, sentRecord } from './http-call.js';
 
 const METHODS = new Set<string>(['GET', 'POST', 'PUT', 'DELETE']);
@@ -38,7 +38,8 @@ function httpUrl(value: unknown): string | undefined {
 
 /**
  * One HTTP call. A non-GET is a side effect and carries the step's key; a GET carries none.
- * Non-2xx fails the step through the client's error class (D-059), and the output is {status, body}.
+ * Non-2xx fails the step through the client's error class (D-059), unless `success_statuses` lists
+ * it (REQ-572), and the output is {status, body}.
  */
 export function httpRequestExecutor(deps: { client: SideEffectClient }): NodeExecutor {
   return {
@@ -83,6 +84,10 @@ export function httpRequestExecutor(deps: { client: SideEffectClient }): NodeExe
       }
       const timeoutMs = step.input['timeout_ms'];
       const maxResponseBytes = step.input['max_response_bytes'];
+      const successText = step.input['success_statuses'];
+      // A list publish never checked counts as absent, so the step keeps the v1 2xx rule.
+      const successStatuses =
+        typeof successText === 'string' ? parseSuccessStatuses(successText) : undefined;
       const request: OutboundRequest = {
         method,
         url: withQuery(url, step.input['query']),
@@ -91,6 +96,7 @@ export function httpRequestExecutor(deps: { client: SideEffectClient }): NodeExe
         // Publish checked both; a snapshot it never saw can't crash the client with a bad one.
         ...(positiveInteger(timeoutMs) ? { timeoutMs } : {}),
         ...(positiveInteger(maxResponseBytes) ? { maxResponseBytes } : {}),
+        ...(successStatuses === undefined ? {} : { successStatuses }),
         ...(step.idempotencyKey !== null ? { idempotencyKey: step.idempotencyKey } : {}),
       };
       try {
