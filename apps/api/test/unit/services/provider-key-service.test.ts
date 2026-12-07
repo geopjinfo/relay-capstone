@@ -129,6 +129,7 @@ describe('provider key service (REQ-412 part two)', () => {
     const res = await h.service.revoke(WS, CONNECTION, OLD_KEY, SOURCE);
     expect(res).toMatchObject({ ok: false, error: { code: 'internal_error' } });
     expect(h.lines.join('')).toContain('ai connection key change unaudited');
+    expect(h.lines.join('')).toContain(OLD_KEY);
   });
 
   it('REQ-412: an answer that is not a key list, or a gateway that is down, is a 500 that names nothing', async () => {
@@ -144,6 +145,21 @@ describe('provider key service (REQ-412 part two)', () => {
       });
       expect(h.lines.join('')).toContain('provider key request unavailable');
       expect(h.lines.join('')).not.toContain('leak');
+    }
+  });
+  it('REQ-412: a rotation or revocation whose answer is lost is logged as an unknown outcome to reconcile', async () => {
+    const rotate = harness({ kind: 'unavailable' });
+    const r1 = await rotate.service.rotate(WS, CONNECTION, { apiKey: 'sk-secret-value' }, SOURCE);
+    expect(r1).toMatchObject({ ok: false, error: { code: 'internal_error' } });
+    const revoke = harness({ kind: 'ok', body: { nope: true } });
+    const r2 = await revoke.service.revoke(WS, CONNECTION, OLD_KEY, SOURCE);
+    expect(r2).toMatchObject({ ok: false, error: { code: 'internal_error' } });
+    for (const h of [rotate, revoke]) {
+      const out = h.lines.join('');
+      expect(out).toContain('ai connection key change outcome unknown');
+      expect(out).toContain(CONNECTION);
+      expect(out).not.toContain('sk-secret-value');
+      expect(h.rows).toHaveLength(0);
     }
   });
 });

@@ -42,6 +42,22 @@ export function createProviderKeyService(deps: {
 }): ProviderKeyService {
   const log = deps.logger;
 
+  /**
+   * A rotate or revoke whose answer is lost may still have landed at the gateway, with no audit
+   * row behind it, so that case gets its own line for an operator to reconcile against GET keys.
+   */
+  function unavailable(request: ConnectionRequest, reason: string): Result<KeyList> {
+    if (request.operation === 'rotate' || request.operation === 'revoke') {
+      log.error(
+        { reason, operation: request.operation, connection_id: request.id },
+        'ai connection key change outcome unknown',
+      );
+    } else {
+      log.warn({ reason }, 'provider key request unavailable');
+    }
+    return fail('internal_error', UNAVAILABLE);
+  }
+
   async function ask(workspaceId: string, request: ConnectionRequest): Promise<Result<KeyList>> {
     const answer: ConnectionAnswer = await deps.gateway.connection(workspaceId, request);
     switch (answer.kind) {
@@ -49,8 +65,7 @@ export function createProviderKeyService(deps: {
         // The gateway is a separate service; an answer we can't vouch for never reaches the caller.
         const parsed = ProviderKeyList.safeParse(answer.body);
         if (parsed.success) return ok(parsed.data);
-        log.warn({ reason: 'unexpected_shape' }, 'provider key request unavailable');
-        return fail('internal_error', UNAVAILABLE);
+        return unavailable(request, 'unexpected_shape');
       }
       case 'not_found':
         return fail('not_found', 'Connection or key not found');
@@ -65,8 +80,7 @@ export function createProviderKeyService(deps: {
         return fail('invalid_request', 'The gateway refused the key request');
       case 'connection_limit':
       case 'unavailable':
-        log.warn({ reason: answer.kind }, 'provider key request unavailable');
-        return fail('internal_error', UNAVAILABLE);
+        return unavailable(request, answer.kind);
     }
   }
 
@@ -95,7 +109,7 @@ export function createProviderKeyService(deps: {
       return ok(out);
     } catch (err) {
       log.error(
-        { err, audit_action: action, connection_id: connectionId },
+        { err, audit_action: action, connection_id: connectionId, key_id: summary['key_id'] },
         'ai connection key change unaudited',
       );
       return fail('internal_error', UNAVAILABLE);
