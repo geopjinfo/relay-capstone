@@ -4,9 +4,9 @@
  *
  * The light theme is the default. The dark theme follows the operating system unless the
  * page sets data-theme="light"; data-theme="dark" forces it. A more-contrast layer for each
- * follows at the end of the file. The two dark blocks hold the
- * same values, and test/unit/styles.test.ts checks that they do and that every pair from the
- * brand's contrast tables passes in both themes.
+ * follows at the end of the file. The two standard dark blocks hold the same values, as do the
+ * two light and four dark more-contrast blocks. test/unit/styles.test.ts checks that they do
+ * and that every pair from the brand's contrast tables passes in both themes.
  */
 :root {
   --bg: #ffffff;
@@ -250,8 +250,9 @@
 }
 
 /*
- * More contrast (REQ-309): muted text, hairlines and the ultraviolet roles move two steps
- * further from the page on their own ramps. It applies when the device asks for more contrast
+ * More contrast (REQ-309): muted and subtle text, borders and the ultraviolet roles move to
+ * steps further from the page on their own ramps (one to three steps, per token). Text tiers stay
+ * one step apart, so 7:1 for subtle text leaves muted text close to body text by design. It applies when the device asks for more contrast
  * or Appearance says More. The light blocks come first; the dark blocks repeat the same tokens
  * with higher specificity, so a dark page never keeps a light value. test/unit/styles.test.ts
  * checks that every copy agrees and that no pair gets less contrast than the standard theme.
@@ -283,10 +284,10 @@
 @media (prefers-color-scheme: dark) {
   @media (prefers-contrast: more) {
     :root:not([data-theme='light']) {
-      --fg-muted: #f3f4f6;
+      --fg-muted: #e5e6e9;
       --fg-subtle: #d2d4d7;
-      --border: #6d6f72;
-      --border-strong: #a0a2a5;
+      --border: #a0a2a5;
+      --border-strong: #d2d4d7;
       --accent: #d7ccfe;
       --link: #e8e2ff;
       --secondary: #d7ccfe;
@@ -295,10 +296,10 @@
   }
 
   :root[data-contrast='more']:not([data-theme='light']) {
-    --fg-muted: #f3f4f6;
+    --fg-muted: #e5e6e9;
     --fg-subtle: #d2d4d7;
-    --border: #6d6f72;
-    --border-strong: #a0a2a5;
+    --border: #a0a2a5;
+    --border-strong: #d2d4d7;
     --accent: #d7ccfe;
     --link: #e8e2ff;
     --secondary: #d7ccfe;
@@ -308,10 +309,10 @@
 
 @media (prefers-contrast: more) {
   :root[data-theme='dark'] {
-    --fg-muted: #f3f4f6;
+    --fg-muted: #e5e6e9;
     --fg-subtle: #d2d4d7;
-    --border: #6d6f72;
-    --border-strong: #a0a2a5;
+    --border: #a0a2a5;
+    --border-strong: #d2d4d7;
     --accent: #d7ccfe;
     --link: #e8e2ff;
     --secondary: #d7ccfe;
@@ -320,10 +321,10 @@
 }
 
 :root[data-theme='dark'][data-contrast='more'] {
-  --fg-muted: #f3f4f6;
+  --fg-muted: #e5e6e9;
   --fg-subtle: #d2d4d7;
-  --border: #6d6f72;
-  --border-strong: #a0a2a5;
+  --border: #a0a2a5;
+  --border-strong: #d2d4d7;
   --accent: #d7ccfe;
   --link: #e8e2ff;
   --secondary: #d7ccfe;

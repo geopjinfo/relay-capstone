@@ -119,6 +119,23 @@ describe('theme engine (REQ-309)', () => {
     stop();
   });
 
+  it('REQ-309: main.tsx puts the saved theme and contrast on <html> before the first render', () => {
+    const path = ['apps/console/src/main.tsx', 'src/main.tsx']
+      .map((p) => resolve(process.cwd(), p))
+      .find((p) => existsSync(p));
+    if (path === undefined) throw new Error('main.tsx not found from the working directory');
+    const main = readFileSync(path, 'utf8');
+    const applied = main.indexOf('applyStoredPreferences();');
+    expect(applied).toBeGreaterThan(-1);
+    expect(applied).toBeLessThan(main.indexOf('createRoot('));
+    // The call main.tsx makes is the one that sets both attributes from storage.
+    window.localStorage.setItem('relay.appearance.theme', 'dark');
+    window.localStorage.setItem('relay.appearance.contrast', 'more');
+    applyStoredPreferences();
+    expect(html.dataset.theme).toBe('dark');
+    expect(html.dataset.contrast).toBe('more');
+  });
+
   it('REQ-309: the theme is set from the entry module, never an inline script', () => {
     const path = ['apps/console/index.html', 'index.html']
       .map((p) => resolve(process.cwd(), p))

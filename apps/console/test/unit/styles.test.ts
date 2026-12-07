@@ -345,6 +345,22 @@ describe('theme engine (REQ-309)', () => {
         }
       },
     );
+
+    it('REQ-309: borders reach 3:1 (WCAG non-text) on every fill they sit on', () => {
+      for (const border of ['--border', '--border-strong']) {
+        for (const bg of ['--bg', '--surface', '--subtle', '--hover']) {
+          const ratio = contrast(MORE[theme].get(border) ?? '', MORE[theme].get(bg) ?? '');
+          expect(ratio, `${border} on ${bg}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+    });
+
+    it('REQ-309: body, muted and subtle text stay three different tiers, in that order', () => {
+      const fromBody = (name: string): number =>
+        contrast(MORE[theme].get('--fg') ?? '', MORE[theme].get(name) ?? '');
+      expect(fromBody('--fg-muted')).toBeGreaterThan(1.1);
+      expect(fromBody('--fg-subtle')).toBeGreaterThan(fromBody('--fg-muted'));
+    });
   });
 });
 
