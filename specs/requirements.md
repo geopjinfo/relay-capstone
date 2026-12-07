@@ -2840,6 +2840,12 @@ Part one, the forecast in the api (D-1500, D-1501):
 - The numbers are plain statistics over one read-only snapshot of the ledger, so the same ledger and `as_of` always give the same answer. The ledger has no route column, so a per-route forecast waits on REQ-415's routes.
 - With the flag off, and always under graded, the route is 404 and the graded OpenAPI document is unchanged.
 
+Part two, the panels (D-1507):
+
+- The `#/ai/usage` page opens with "This month, UTC": spent this month, the projection to the month's last day with its likely range, a line saying how many of the 7 days of history there are when there is no projection yet, every monthly budget (reached first, then the soonest to be reached) with spent, limit and what the forecast says, and the month-end forecast of the top 10 workflows, each linking to its workflow, and the top 10 answering models. It reads the forecast once and keeps it for a minute.
+- The overview shows "AI spend this month" with the same totals and only the budgets reached or projected to be reached, and a link to the usage page, for a signed-in session in production with `RELAY_COST_LEDGER` on. Anywhere else it shows nothing and makes no call.
+- A failed forecast read is one line with a retry, not an alert, and leaves the rest of either page in place. Days are named in UTC. The panel passes axe.
+
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 
 Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change with an `ai_` action and checking `ai:manage`. Decisions D-1261 onward.
