@@ -10,7 +10,7 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { Time } from '../components/time.js';
 import { useOrganization, useOrgSettings } from '../hooks/use-organization.js';
-import { SETTING_LABELS } from './runtime-settings-page.js';
+import { SETTING_LABELS, SETTING_SOURCES } from './runtime-settings-page.js';
 import { SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
 
 /** The api's words for a refusal it explains (403 not an org admin, 400 out of range). */
@@ -93,10 +93,21 @@ function OrgDefault(props: {
 }): JSX.Element {
   const { setting, busy, save } = props;
   const id = useId();
-  const [value, setValue] = useState(String(setting.org_value ?? setting.value));
-  const { bounds, schema, env } = RUNTIME_SETTINGS[setting.key];
-  const parsed = schema.safeParse(Number(value));
   const totp = setting.key === 'require_totp_for_admins';
+  // Never start from the value in effect: it may be this workspace's own or an env var's.
+  const start = (): string =>
+    setting.org_value === null ? (totp ? '0' : '') : String(setting.org_value);
+  const [value, setValue] = useState(start);
+  // A save or a reread moves the version: show the new value without remounting the card,
+  // so focus stays on the control that was used.
+  const [seen, setSeen] = useState(setting.org_version);
+  if (seen !== setting.org_version) {
+    setSeen(setting.org_version);
+    setValue(start());
+  }
+  const { bounds, schema, env } = RUNTIME_SETTINGS[setting.key];
+  const parsed = value.trim() === '' ? null : schema.safeParse(Number(value));
+  const valid = parsed?.success === true;
   return (
     <li>
       <article aria-labelledby={`${id}-title`} className={SETTINGS_CARD}>
@@ -113,7 +124,9 @@ function OrgDefault(props: {
           <dt className="text-fg-muted">In effect here</dt>
           <dd className="m-0">
             {shown(setting, setting.value)}
-            {setting.source === 'env' ? ` (from ${env}, which wins over both levels)` : ''}
+            {setting.source === 'env'
+              ? ` (from ${env}, which wins over both levels)`
+              : ` (${SETTING_SOURCES[setting.source].toLowerCase()})`}
           </dd>
           <dt className="text-fg-muted">Changed</dt>
           <dd className="m-0">
@@ -131,7 +144,8 @@ function OrgDefault(props: {
           className="grid justify-items-start gap-1"
           onSubmit={(event) => {
             event.preventDefault();
-            if (parsed.success && !busy) save({ version: setting.org_version, value: parsed.data });
+            if (parsed?.success === true && !busy)
+              save({ version: setting.org_version, value: parsed.data });
           }}
         >
           <label htmlFor={`${id}-value`}>Organization value</label>
@@ -144,10 +158,9 @@ function OrgDefault(props: {
             {totp ? (
               <select
                 id={`${id}-value`}
-                aria-describedby={`${id}-range`}
+                aria-describedby={`${id}-title ${id}-range`}
                 className={`${SETTINGS_INPUT} min-h-8`}
                 value={value}
-                disabled={busy}
                 onChange={(event) => {
                   setValue(event.currentTarget.value);
                 }}
@@ -158,7 +171,7 @@ function OrgDefault(props: {
             ) : (
               <input
                 id={`${id}-value`}
-                aria-describedby={`${id}-range`}
+                aria-describedby={`${id}-title ${id}-range`}
                 className={`${SETTINGS_INPUT} min-h-8 w-36`}
                 type="number"
                 required
@@ -166,20 +179,28 @@ function OrgDefault(props: {
                 max={bounds.max}
                 step={1}
                 value={value}
-                disabled={busy}
                 onChange={(event) => {
                   setValue(event.currentTarget.value);
                 }}
               />
             )}
-            <Button type="submit" variant="secondary" disabled={!parsed.success || busy}>
+            {/* aria-disabled, not disabled, while saving: a disabled button drops the focus. */}
+            <Button
+              type="submit"
+              variant="secondary"
+              aria-describedby={`${id}-title`}
+              aria-disabled={busy}
+              disabled={!valid}
+            >
               Save for the organization
             </Button>
             {setting.org_value !== null && (
               <Button
                 variant="secondary"
-                disabled={busy}
+                aria-describedby={`${id}-title`}
+                aria-disabled={busy}
                 onClick={() => {
+                  if (busy) return;
                   save({ version: setting.org_version, value: null });
                 }}
               >
@@ -219,7 +240,7 @@ function OrgDefaults(): JSX.Element {
       <ul className="m-0 grid gap-2 p-0" role="list">
         {inherited.map((setting) => (
           <OrgDefault
-            key={`${setting.key}-${String(setting.org_version)}`}
+            key={setting.key}
             setting={setting}
             busy={busy}
             save={(write) => {

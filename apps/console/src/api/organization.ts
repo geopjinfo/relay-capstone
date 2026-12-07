@@ -18,7 +18,7 @@ export async function renameOrganization(client: ApiClient, name: string): Promi
     .body;
 }
 
-/** The value every workspace inherits (REQ-430); the api checks the caller is an org admin. */
+/** The value every workspace inherits (REQ-450); the api checks the caller is an org admin. */
 export async function putOrgSetting(
   client: ApiClient,
   key: RuntimeSettingKey,

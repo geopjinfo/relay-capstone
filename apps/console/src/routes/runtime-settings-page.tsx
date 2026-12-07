@@ -21,7 +21,7 @@ export const SETTING_LABELS: Record<RuntimeSettingKey, string> = {
   require_totp_for_admins: 'Require TOTP for admins and owners',
 };
 
-const SOURCES: Record<WorkspaceSetting['source'], string> = {
+export const SETTING_SOURCES: Record<WorkspaceSetting['source'], string> = {
   env: 'Environment variable',
   workspace: 'Workspace',
   org: 'Organization',
@@ -191,7 +191,7 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
                   : setting.value}
               </dd>
               <dt>Source</dt>
-              <dd className="m-0">{SOURCES[setting.source]}</dd>
+              <dd className="m-0">{SETTING_SOURCES[setting.source]}</dd>
               <dt>Changed by</dt>
               <dd className="m-0 wrap-anywhere">{changedBy ?? '—'}</dd>
               <dt>Changed at</dt>
@@ -239,7 +239,7 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
                     <code className="wrap-anywhere">{BOOT_NAMES[setting.key]}</code>
                   </dt>
                   <dd className="m-0">{setting.value}</dd>
-                  <dd className="m-0 text-fg-muted">{SOURCES[setting.source]}</dd>
+                  <dd className="m-0 text-fg-muted">{SETTING_SOURCES[setting.source]}</dd>
                 </div>
               ))}
           </dl>

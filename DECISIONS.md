@@ -3631,7 +3631,6 @@ A grant with no refresh token is never made due by a 401 (a due grant without on
 - **Review fixes:** jumps use the router instead of setting the hash, which bypassed the leave guard; focus moves to the new page; the key after `G` passes the text-field and composition checks; open menus and listboxes block single keys; the selected option scrolls into view; a chunk that fails to load stays inside a section boundary.
 - **Trade-off:** the palette doesn't search workflows or runs by name yet; that needs a search api and can come with REQ-514's builder palette. Row lookup picks up any `ul > li` with a link in `<main>`, so a page with a secondary list (for example a list inside a card) is walked too. `G X` letters are fixed in English labels.
 
-
 ## D-1427 Organization settings are an Admin section over the org routes that already exist
 - **Date:** 2026-12-07
 - **Decision:** REQ-449 part one is an "Organization" section in Admin's Workspace group (`#/settings/admin/organization`), not the plan's `#/settings/organization`, shown where `RELAY_WORKSPACE_PROJECTS` serves the organization routes. It reads `GET /organization` and the runtime settings list already used by Limits and Security, and writes with `PATCH /organization` and `PUT /settings/org/{key}`. The console shows the rename and default forms to every workspace owner and admin and leaves the organization-role check to the api, showing its 403 message; it has no way to read the caller's organization role. Org admins, org audit, SSO/OIDC and the BYOK and retention defaults wait for their apis.

@@ -50,6 +50,7 @@ export function useOrgSettings() {
     },
     onSuccess: async (updated) => {
       if (updated === 'conflict') return;
+      await cache.cancelQueries({ queryKey });
       void cache.invalidateQueries({ queryKey: queryKeys.audit() });
       await cache.invalidateQueries({ queryKey });
     },

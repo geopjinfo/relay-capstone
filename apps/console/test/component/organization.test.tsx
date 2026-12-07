@@ -165,11 +165,13 @@ describe('REQ-449: Organization in Admin', () => {
         apiError(403, 'forbidden', 'An organization owner or admin is required'),
     });
     const hooks = within(await screen.findByRole('article', { name: 'Hooks per client address' }));
-    expect(hooks.getAllByText('200')).toHaveLength(2);
+    expect(hooks.getByText('200')).toBeInTheDocument();
+    expect(hooks.getByText('200 (organization)')).toBeInTheDocument();
     expect(hooks.getByText('No, it binds them')).toBeInTheDocument();
     expect(hooks.getByText(/usr_org_admin/)).toBeInTheDocument();
     const mfa = within(screen.getByRole('article', { name: 'Require TOTP for admins and owners' }));
     expect(mfa.getByText('Not set')).toBeInTheDocument();
+    expect(mfa.getByText('Off (default)')).toBeInTheDocument();
     expect(mfa.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
     expect(screen.queryByText('RELAY_PROFILE')).not.toBeInTheDocument();
 
@@ -190,6 +192,8 @@ describe('REQ-449: Organization in Admin', () => {
     expect(
       await screen.findByText('Saved hooks per client address for the organization.'),
     ).toBeInTheDocument();
+    // The card is kept, so the button that saved still has focus.
+    expect(fresh.getByRole('button', { name: 'Save for the organization' })).toHaveFocus();
     const saved = within(screen.getByRole('article', { name: 'Hooks per client address' }));
     await user.click(saved.getByRole('button', { name: 'Clear' }));
     expect(
@@ -221,5 +225,55 @@ describe('REQ-449: Organization in Admin', () => {
     ).toBeInTheDocument();
     expect(screen.queryByLabelText('New name')).not.toBeInTheDocument();
     expect(calls.some(({ path }) => path === '/settings/runtime')).toBe(false);
+  });
+
+  it('REQ-449: names where the value in effect comes from and starts an unset field empty', async () => {
+    const workspaceOwn = {
+      ...base,
+      key: 'api_key',
+      value: 500,
+      source: 'workspace',
+      workspace_value: 500,
+    };
+    const fromEnv = { ...base, key: 'hook_workflow', value: 700, source: 'env' };
+    open({ 'GET /settings/runtime': () => json(200, [workspaceOwn, fromEnv]) });
+    const own = within(await screen.findByRole('article', { name: 'Requests per API key' }));
+    expect(own.getByText('500 (workspace)')).toBeInTheDocument();
+    expect(own.getByRole('spinbutton', { name: 'Organization value' })).toHaveValue(null);
+    expect(own.getByRole('button', { name: 'Save for the organization' })).toBeDisabled();
+    const env = within(screen.getByRole('article', { name: 'Hooks per workflow' }));
+    expect(
+      env.getByText('700 (from RELAY_RATE_HOOK_WORKFLOW, which wins over both levels)'),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-449: shows a range refusal and a network failure from an org save', async () => {
+    const user = userEvent.setup();
+    let puts = 0;
+    open({
+      'PUT /settings/org/hook_ip': () => {
+        puts += 1;
+        if (puts === 1) return apiError(400, 'invalid_request', 'Value is out of range');
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    const hooks = within(await screen.findByRole('article', { name: 'Hooks per client address' }));
+    await user.click(hooks.getByRole('button', { name: 'Save for the organization' }));
+    expect(await screen.findByText('Could not save. Value is out of range')).toBeInTheDocument();
+    await user.click(hooks.getByRole('button', { name: 'Save for the organization' }));
+    expect(
+      await screen.findByText('Could not save. Check your connection and try again.'),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-449: under graded Admin says organization settings are a production feature', async () => {
+    const { calls } = renderSignedIn({
+      hash: '#/settings/admin/organization',
+      routes: { 'GET /ops/flags': () => json(200, { profile: 'graded', flags: [] }) },
+    });
+    expect(
+      await screen.findByText('Organization settings are available in production.'),
+    ).toBeInTheDocument();
+    expect(calls.some(({ path }) => path === '/organization')).toBe(false);
   });
 });
