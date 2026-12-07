@@ -103,6 +103,20 @@ describe('builder palette and shortcuts (REQ-514)', () => {
     });
   });
 
+  it('REQ-514: Ctrl+K and ? reach the builder from a branch fold button on a card', async () => {
+    const { canvas, user } = await openBuilder();
+    const fold = within(canvas).getAllByRole('button', { name: /^Collapse/ })[0];
+    if (fold === undefined) throw new Error('no fold button');
+    fold.focus();
+    await openPalette(user);
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(fold).toHaveFocus();
+    });
+    await user.keyboard('?');
+    expect(await screen.findByRole('dialog', { name: 'Builder shortcuts' })).toBeInTheDocument();
+  });
+
   it('REQ-514: Ctrl+K works from a Steps row, and not inside the step picker', async () => {
     const { user } = await openBuilder();
     const row = document.querySelector('[data-step-row]');
