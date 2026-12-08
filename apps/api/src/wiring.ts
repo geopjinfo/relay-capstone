@@ -135,6 +135,9 @@ import {
   createOpsController,
 } from './controllers/ops-controller.js';
 import { createRunController } from './controllers/run-controller.js';
+import { createWaitReasonController } from './controllers/wait-reason-controller.js';
+import { createWaitReasonService } from './services/wait-reason-service.js';
+import { waitReasonRoutes } from './routes/wait-reason-routes.js';
 import { createStatsController } from './controllers/stats-controller.js';
 import { createAiBudgetController } from './controllers/ai-budget-controller.js';
 import { aiBudgetRoutes } from './routes/ai-budget-routes.js';
@@ -2711,6 +2714,10 @@ export function wireApi(w: Wiring): WiredApi {
         ),
         production,
       ),
+      // REQ-382: only where keyed claims exist, so graded and flag-off apis have no such route.
+      ...(production && concurrencyKeysOn
+        ? [waitReasonRoutes(createWaitReasonController(createWaitReasonService({ uow })))]
+        : []),
       ...(recovery === null ? [] : [recoveryRoutes(createRecoveryController(recovery))]),
       // REQ-386: explains a step's retries from the trace; production only, like the run version.
       ...(production
