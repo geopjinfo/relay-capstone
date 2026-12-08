@@ -543,6 +543,19 @@ RESET lock_timeout;
 
 Resume the normal Prism migration command. Migration 0016 verifies that the index is valid and matches the expected definition. A database that already ran the original combined 0014 can reuse its index.
 
+### Live simulations
+
+Turn on `RELAY_SANDBOX_LIVE_AI` (production only, with `RELAY_AI_GATEWAY` and `RELAY_PROVIDER_CONNECTIONS`) to let editors try a workflow's AI steps on the real model (REQ-338, D-1821). `POST /sandbox/simulate/live` takes the simulate body; each `ai` step calls its `ai_routes` entry, else the workspace default route, as the workspace's run key. Everything else stays simulated.
+
+- **Cost.** Each call is billed to the run key and shows in the gateway's request log like a run's call. A simulation makes at most 10. Relay's own AI budgets don't see these calls yet; the run key's gateway budget does.
+- **Who.** Editors, admins and owners in the console. API keys and the demo token get 403.
+- **`invalid_request` on an ai step.** The step has no route and the workspace has no default route. Set one (`PUT /ai/default-route`) or give the step a route.
+- **`ai_run_key_missing`.** Mint the run key (`POST /ai/run-key`).
+- **`ai_budget_exceeded`.** The simulation used its 10 calls, or the next step's call and repair wouldn't fit. Pin earlier AI steps' outputs to spend calls only where needed.
+- **`upstream_http` / `upstream_network`.** The route answered an error, or the gateway was out of reach; 429 and 5xx retry within the 10 calls.
+- **Audit.** Each simulation that called the model writes one `sandbox_live_ai` row (calls, failed calls, routes, end status). `live simulation unaudited` in the api log means the row was lost after the calls were billed.
+- A live simulation stops at 120 s. At most 2 run at once per api process; the rest get 429.
+
 ## AI cost ledger
 
 With `RELAY_COST_LEDGER=true` on the workers (production profile only), every model call an `ai` step makes is booked in `ai_cost_ledger` with its tokens and its cost in micro-dollars (REQ-281, D-1349). Mixed fleets book only the calls the flagged workers ran, so turn it on for every worker at once.
