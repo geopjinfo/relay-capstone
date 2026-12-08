@@ -264,6 +264,10 @@ describe('external gateway keys (REQ-423)', () => {
     ['a negative budget', { monthly_budget_micros: '-1' }],
     ['a budget over a million dollars', { monthly_budget_micros: '1000000000001' }],
     ['an empty label', { label: '  ' }],
+    ['a NUL in the label', { label: 'a\u0000b' }],
+    ['a newline in the label', { label: 'billing\napp' }],
+    ['a bell in the label', { label: 'billing\u0007' }],
+    ['a DEL in the label', { label: 'billing\u007f' }],
     ['an unknown field', { stream: true }],
   ])('REQ-423: a mint with %s is a 400 and stores nothing', async (_name, over) => {
     const { app, repo } = setup();

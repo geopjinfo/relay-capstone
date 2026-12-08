@@ -17,7 +17,8 @@ import { createGatewayService } from '../../src/services/gateway-service.js';
 import type { NewExternalKey } from '../../src/services/ports.js';
 import { createExternalKeys, MAX_ACTIVE_EXTERNAL_KEYS } from '../../src/services/external-keys.js';
 import { ok } from '../support/fakes.js';
-import { awayFromMinuteEdge, createPrismDb, type PrismDb } from '../support/prism-db.js';
+import { migratePrism } from '../../src/migrate.js';
+import { awayFromMinuteEdge, createPrismDb, type PrismDb, UNDO_0022 } from '../support/prism-db.js';
 
 let db: PrismDb;
 beforeAll(async () => {
@@ -294,4 +295,43 @@ describe('external keys through the real meter and request log (REQ-423)', () =>
     expect(text).not.toContain(key);
     expect(text).not.toContain(hashKey(key));
   });
+});
+
+describe('REQ-423: migration 0022 refuses to add the key functions over an unsafe table', () => {
+  it.each([
+    [
+      'the gateway login holds a column write on prism.keys',
+      'GRANT UPDATE (enabled) ON prism.keys TO prism_gateway',
+      'REVOKE UPDATE (enabled) ON prism.keys FROM prism_gateway',
+      /must not write prism\.keys directly/,
+    ],
+    [
+      'the gateway login holds a table write on prism.keys',
+      'GRANT INSERT ON prism.keys TO prism_gateway',
+      'REVOKE INSERT ON prism.keys FROM prism_gateway',
+      /must not write prism\.keys directly/,
+    ],
+    [
+      'a user trigger sits on prism.keys',
+      `CREATE FUNCTION prism.keys_touch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
+       CREATE TRIGGER keys_touch BEFORE INSERT ON prism.keys FOR EACH ROW EXECUTE FUNCTION prism.keys_touch()`,
+      'DROP TRIGGER keys_touch ON prism.keys; DROP FUNCTION prism.keys_touch()',
+      /must have no triggers/,
+    ],
+  ])('when %s', async (_name, unsafe, undo, refusal) => {
+    const own = await createPrismDb();
+    try {
+      await own.pool.query(UNDO_0022);
+      await own.pool.query(unsafe);
+      await expect(migratePrism({ databaseUrl: own.url })).rejects.toThrow(refusal);
+      const fn = await own.pool.query<{ f: string | null }>(
+        "SELECT to_regprocedure('prism.mint_external_key(text, text, text, text, text[], integer, bigint)')::text AS f",
+      );
+      expect(fn.rows[0]?.f).toBeNull();
+      await own.pool.query(undo);
+      expect(await migratePrism({ databaseUrl: own.url })).toEqual(['0022_external_keys']);
+    } finally {
+      await own.drop();
+    }
+  }, 60_000);
 });

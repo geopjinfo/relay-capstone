@@ -11,13 +11,29 @@ export const MAX_ACTIVE_EXTERNAL_KEYS = 20;
 /** A million dollars a month, in micro-dollars. */
 export const MAX_MONTHLY_BUDGET_MICROS = 1_000_000_000_000n;
 
+function hasControl(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    const n = text.charCodeAt(i);
+    if (n < 0x20 || (n >= 0x7f && n <= 0x9f)) return true;
+  }
+  return false;
+}
+
 // The same shape as a provider connection's route selector (`<connection>/<model>`), bounded.
 const Route = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}\/[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/);
 
 export const ExternalKeyInput = z.strictObject({
-  label: z.string().trim().min(1).max(100),
+  // Control characters would reach logs and the console as-is, and a NUL fails in Postgres.
+  label: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .refine((l) => !hasControl(l), {
+      error: 'label must not hold control characters',
+    }),
   routes: z
     .array(Route)
     .min(1)
