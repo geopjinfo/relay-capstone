@@ -205,8 +205,16 @@ export function createRecoveryService(deps: RecoveryDeps) {
         if (!inserted) return ok({ plan: recoveryRefusal('workflow_not_published') });
         await repos.recovery.link(run.id, childId, plan.restart.step_seq);
         await repos.recovery.copyPrefix(run.id, childId);
-        if (deps.intakeHold === undefined) await repos.jobs.enqueue(childId, priorityMs, rules.concurrency, rules.throttle);
-        else await repos.jobs.enqueueAtIntake(childId, priorityMs, intake.held, rules.concurrency, rules.throttle);
+        if (deps.intakeHold === undefined)
+          await repos.jobs.enqueue(childId, priorityMs, rules.concurrency, rules.throttle);
+        else
+          await repos.jobs.enqueueAtIntake(
+            childId,
+            priorityMs,
+            intake.held,
+            rules.concurrency,
+            rules.throttle,
+          );
         await recordAudit(repos.audit, operation.actor, {
           area: 'runs',
           action: 'recovered',

@@ -764,7 +764,13 @@ export function createTriggerService(deps: {
       await repos.jobs.enqueue(id, priorityMs, rules.concurrency, rules.throttle);
     } else {
       if (repos.jobs.enqueueAtIntake === undefined) throw new Error('enqueueAtIntake is not wired');
-      await repos.jobs.enqueueAtIntake(id, priorityMs, held.value, rules.concurrency, rules.throttle);
+      await repos.jobs.enqueueAtIntake(
+        id,
+        priorityMs,
+        held.value,
+        rules.concurrency,
+        rules.throttle,
+      );
     }
     // A replay or a duplicate occurrence started nothing, so only a new run is audited.
     if (extra.source !== null) {
