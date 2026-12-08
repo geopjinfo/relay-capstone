@@ -142,7 +142,7 @@ async function claim(): Promise<string | null> {
 
 describe('keyed claim behind full keys (REQ-264)', { timeout: 120_000 }, () => {
   it.each([1, 1000])(
-    'REQ-264: 10,000 due jobs of five full keys at limit %i cost one hashed lookup each, inside the claim budget',
+    'REQ-264: 10,000 due jobs of five full keys at limit %i cost one map lookup each, inside the claim budget',
     async (limit) => {
       await seed(limit);
       const times: number[] = [];
