@@ -15,6 +15,7 @@ export {
   type Recording,
 } from './ai/recorded-provider.js';
 export {
+  callListedMcpTool,
   callMcpTool,
   listMcpTools,
   MCP_LIST_MAX,

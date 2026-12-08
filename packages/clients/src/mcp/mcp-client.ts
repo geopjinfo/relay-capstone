@@ -294,22 +294,52 @@ function mcpError(
   );
 }
 
+async function listedTools(client: Client, request: { signal: AbortSignal; timeout: number }) {
+  const listed = await client.listTools(undefined, request);
+  if (listed.tools.length > MCP_LIST_MAX)
+    throw new UpstreamError(
+      'upstream_invalid_response',
+      'permanent',
+      `MCP server lists more than ${String(MCP_LIST_MAX)} tools`,
+    );
+  return listed.tools;
+}
+
+async function invoke(
+  client: Client,
+  request: { signal: AbortSignal; timeout: number },
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+  meta: Readonly<Record<string, string>>,
+): Promise<McpToolResult> {
+  const result: unknown = await client.callTool(
+    { name, arguments: { ...args }, _meta: { ...meta } },
+    request,
+  );
+  if (!isRecord(result))
+    throw new UpstreamError(
+      'upstream_invalid_response',
+      'permanent',
+      'MCP tool answer is not an object',
+    );
+  return {
+    isError: result['isError'] === true,
+    content: result['content'] ?? null,
+    ...(result['structuredContent'] === undefined
+      ? {}
+      : { structuredContent: result['structuredContent'] }),
+  };
+}
+
 /** The server's tools, every page, as it lists them now. */
 export function listMcpTools(server: McpServer, opts: McpCallOptions): Promise<McpToolInfo[]> {
-  return withClient(server, opts, async (client, request) => {
-    const listed = await client.listTools(undefined, request);
-    if (listed.tools.length > MCP_LIST_MAX)
-      throw new UpstreamError(
-        'upstream_invalid_response',
-        'permanent',
-        `MCP server lists more than ${String(MCP_LIST_MAX)} tools`,
-      );
-    return listed.tools.map((t) => ({
+  return withClient(server, opts, async (client, request) =>
+    (await listedTools(client, request)).map((t) => ({
       name: t.name,
       description: t.description ?? '',
       inputSchema: t.inputSchema,
-    }));
-  });
+    })),
+  );
 }
 
 /**
@@ -323,23 +353,29 @@ export function callMcpTool(
   opts: McpCallOptions,
   meta: Readonly<Record<string, string>> = {},
 ): Promise<McpToolResult> {
+  return withClient(server, opts, (client, request) => invoke(client, request, name, args, meta));
+}
+
+/**
+ * Lists the server's tools and calls `name` only if the listing still holds it, in one exchange
+ * (REQ-470): a tool the server removed or renamed since the admin allowed it fails closed,
+ * permanently, before anything is called.
+ */
+export function callListedMcpTool(
+  server: McpServer,
+  name: string,
+  args: Readonly<Record<string, unknown>>,
+  opts: McpCallOptions,
+  meta: Readonly<Record<string, string>> = {},
+): Promise<McpToolResult> {
   return withClient(server, opts, async (client, request) => {
-    const result: unknown = await client.callTool(
-      { name, arguments: { ...args }, _meta: { ...meta } },
-      request,
-    );
-    if (!isRecord(result))
+    const tools = await listedTools(client, request);
+    if (!tools.some((t) => t.name === name))
       throw new UpstreamError(
         'upstream_invalid_response',
         'permanent',
-        'MCP tool answer is not an object',
+        `MCP server no longer lists the tool ${name}`,
       );
-    return {
-      isError: result['isError'] === true,
-      content: result['content'] ?? null,
-      ...(result['structuredContent'] === undefined
-        ? {}
-        : { structuredContent: result['structuredContent'] }),
-    };
+    return invoke(client, request, name, args, meta);
   });
 }

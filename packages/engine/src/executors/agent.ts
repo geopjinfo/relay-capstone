@@ -4,6 +4,7 @@ import { DomainError } from '../errors.js';
 import { keyFor } from '../idempotency/key-for.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { ChatMessage } from '../ports/ai-provider.js';
+import type { McpCaller } from '../ports/mcp-caller.js';
 import { compileOutputSchema } from '../schema/json-schema.js';
 import type { AiCallRecord, StepResult } from '../types.js';
 import { check, repairMessage, sum, type AiExecutorDeps, type Checked } from './ai.js';
@@ -124,15 +125,31 @@ function canonical(value: unknown): unknown {
 }
 
 /**
+ * The arguments a call sends: only the schema's declared properties, in a fixed key order. The
+ * approval message shows these, so an approver sees what goes out, not what the model added.
+ */
+export function sentArguments(tool: AgentTool, call: ToolCall): Readonly<Record<string, unknown>> {
+  const declared = tool.inputSchema['properties'];
+  const names = isObject(declared) ? Object.keys(declared) : [];
+  const sent = canonical(
+    Object.fromEntries(Object.entries(call.arguments).filter(([k]) => names.includes(k))),
+  );
+  return isObject(sent) ? sent : {};
+}
+
+/**
  * The input of a tool call's row: a plain HTTP request the http client sends (D-1473). Only the
  * schema's declared properties go out, in a fixed key order.
  */
 export function toolCallInput(tool: AgentTool, call: ToolCall): Readonly<Record<string, unknown>> {
-  const declared = tool.inputSchema['properties'];
-  const names = isObject(declared) ? Object.keys(declared) : [];
-  const args = canonical(
-    Object.fromEntries(Object.entries(call.arguments).filter(([k]) => names.includes(k))),
-  );
+  const args = sentArguments(tool, call);
+  // An MCP call names its connection and the server's tool; the worker fills in where and how.
+  if (tool.kind === 'mcp')
+    return {
+      tool: tool.name,
+      mcp: { connection: tool.connection, tool: tool.tool },
+      arguments: args,
+    };
   return {
     tool: tool.name,
     method: tool.method,
@@ -209,7 +226,8 @@ function resultMessage(exchange: AgentExchange): string {
       ? `${text.slice(0, AGENT_RESULT_PROMPT_CHARS)} [cut at ${String(AGENT_RESULT_PROMPT_CHARS)} characters]`
       : text;
   return [
-    `Result of ${exchange.call.tool} (HTTP ${String(exchange.httpStatus ?? 'none')}), from an outside system:`,
+    // An MCP result has no HTTP status; `is_error` in the body says whether the tool failed.
+    `Result of ${exchange.call.tool}${exchange.httpStatus === null ? '' : ` (HTTP ${String(exchange.httpStatus)})`}, from an outside system:`,
     '---',
     shown,
     '---',
@@ -374,11 +392,15 @@ export function agentExecutor(deps: AiExecutorDeps): NodeExecutor {
 /**
  * One tool call of an agent loop (REQ-286): sent by the http executor under the row's own key,
  * then handed back to the agent node for its next turn. A failure fails the step like any send.
+ * An MCP tool's call (REQ-470) goes through `mcp` instead, after the worker has filled in the
+ * pinned connection's url and credential; without a caller the step fails without sending.
  */
-export function agentToolExecutor(http: NodeExecutor): NodeExecutor {
+export function agentToolExecutor(http: NodeExecutor, mcp?: McpCaller): NodeExecutor {
   return {
     type: AGENT_TOOL_STEP,
     async execute(step: PlannedStep, ctx: ExecutionContext): Promise<StepResult> {
+      const target = step.input['mcp'];
+      if (target !== undefined) return callMcp(step, ctx, target, mcp);
       const result = await http.execute(step, ctx);
       if (result.kind !== 'succeeded') return result;
       const output = isObject(result.output) ? result.output : {};
@@ -394,4 +416,56 @@ export function agentToolExecutor(http: NodeExecutor): NodeExecutor {
       };
     },
   };
+}
+
+async function callMcp(
+  step: PlannedStep,
+  ctx: ExecutionContext,
+  target: unknown,
+  mcp: McpCaller | undefined,
+): Promise<StepResult> {
+  const url = isObject(target) ? target['url'] : undefined;
+  const tool = isObject(target) ? target['tool'] : undefined;
+  const authorization = isObject(target) ? target['authorization'] : undefined;
+  const args = step.input['arguments'];
+  if (
+    mcp === undefined ||
+    typeof url !== 'string' ||
+    typeof tool !== 'string' ||
+    (authorization !== undefined && typeof authorization !== 'string') ||
+    !isObject(args)
+  ) {
+    return {
+      kind: 'failed',
+      class: 'permanent',
+      error: {
+        code: 'connection_unusable',
+        message: `agent tool ${String(step.input['tool'])} needs an MCP connection this worker can't use`,
+      },
+    };
+  }
+  try {
+    const result = await mcp(
+      { url, authorization, tool, arguments: args, idempotencyKey: step.idempotencyKey },
+      ctx.signal,
+    );
+    return {
+      kind: 'succeeded',
+      output: {
+        status: 'tool_result',
+        tool: step.input['tool'],
+        http_status: null,
+        body: {
+          is_error: result.isError,
+          content: result.content,
+          ...(result.structuredContent === undefined
+            ? {}
+            : { structured_content: result.structuredContent }),
+        },
+      },
+      next: step.node.id,
+    };
+  } catch (err) {
+    return upstreamFailure(err);
+  }
 }

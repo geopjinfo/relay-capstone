@@ -65,6 +65,7 @@ export {
   type PublishWarningCode,
   type EnforcedLimit,
   type CodeSourceProblem,
+  type McpConnectionView,
   type ValidateOptions,
   type ValidationResult,
 } from './validate/validate-definition.js';
@@ -191,13 +192,17 @@ export {
   type AgentTurn,
   type StepHistoryEntry,
 } from './executors/agent.js';
+export type { McpCaller, McpCallRequest, McpCallResult } from './ports/mcp-caller.js';
 export {
   AGENT_DEFAULT_TURNS,
   AGENT_MAX_TOOLS,
   AGENT_MAX_TURNS,
+  agentMcpConnections,
   readAgentParams,
   type AgentParams,
   type AgentTool,
+  type HttpAgentTool,
+  type McpAgentTool,
 } from './executors/agent-params.js';
 export { codeExecutor, randomSeedFor, type CodeExecutorDeps } from './executors/code.js';
 export {
