@@ -89,6 +89,29 @@ describe('hygiene-check.sh generic rules', () => {
     expect(r.out).toContain('process trace in: apps/api/src/a.ts');
     expect(r.out).toContain('process trace in: apps/api/src/b.ts');
   });
+
+  it.each([
+    ['<'.repeat(7) + ' HEAD', 2],
+    ['='.repeat(7), 3],
+    ['>'.repeat(7) + ' origin/main', 2],
+    ['>'.repeat(7), 4],
+  ])('blocks a left-over conflict marker line %s', (marker, line) => {
+    const before = ['# Changelog', 'a', 'b'].slice(0, line - 1).join('\n');
+    stage('CHANGELOG.md', `${HEADER}${before}\n${marker}\n- entry\n`);
+    const r = hygiene();
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(`conflict marker in: CHANGELOG.md (line ${line + 2})`);
+  });
+
+  it('passes marker-like text that is not a whole marker line', () => {
+    stage(
+      'apps/api/src/a.ts',
+      `const sep = '${'='.repeat(7)}';\n// ${'<'.repeat(7)}HEAD\n${'='.repeat(8)}\n`,
+    );
+    const r = hygiene();
+    expect(r.out).toContain('hygiene check passed');
+    expect(r.status).toBe(0);
+  });
 });
 
 describe('hygiene-check.sh local rules', () => {
