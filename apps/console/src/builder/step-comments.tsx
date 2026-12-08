@@ -21,7 +21,7 @@ function CommentBody(props: { comment: StepComment; now: number }): JSX.Element 
           </span>
         )}
       </p>
-      <p className="m-0 text-sm whitespace-pre-wrap">{c.body}</p>
+      <p className="m-0 text-sm whitespace-pre-wrap wrap-anywhere">{c.body}</p>
     </div>
   );
 }
@@ -261,7 +261,8 @@ export function StepComments(props: { workflowId: string; nodeId: string }): JSX
           }
         />
       )}
-      <p aria-live="polite" className="m-0 text-xs empty:hidden">
+      {/* Displayed even when empty, so a message that arrives is announced. */}
+      <p aria-live="polite" className="m-0 text-xs">
         {said}
       </p>
     </section>

@@ -714,7 +714,7 @@ export function BuilderEditor(props: {
                 applyFix(fix, 'step');
               }}
             />
-            <StepComments workflowId={props.workflowId} nodeId={only.id} />
+            <StepComments key={only.id} workflowId={props.workflowId} nodeId={only.id} />
             {portsOf(only).map((port) => (
               <WayOut
                 key={`${only.id}:${port}`}

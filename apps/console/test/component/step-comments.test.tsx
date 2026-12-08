@@ -135,6 +135,10 @@ describe('review comments on steps (REQ-331)', () => {
     );
     const sent = posts(calls, '/comments');
     expect(sent).toHaveLength(1);
+    // The answer is the thread: the list is not read again.
+    expect(
+      calls.filter((c) => c.method === 'GET' && c.path.startsWith(`/workflows/${WF}/comments`)),
+    ).toHaveLength(1);
     expect(JSON.parse(sent[0]?.body ?? '{}')).toEqual({
       node_id: STEP,
       body: 'Ping @ana@example.com',
@@ -216,6 +220,82 @@ describe('review comments on steps (REQ-331)', () => {
     await user.click(within(section).getByRole('button', { name: 'Comment' }));
     expect(await within(section).findByText(/^Not saved: /)).toBeInTheDocument();
     expect(box).toHaveValue('One more');
+  });
+
+  it('REQ-331: lists threads oldest first and keeps that order when a newer one is added', async () => {
+    const older = thread({ id: 'cmt_000000000000000000000001', body: 'First', created_at: AT });
+    const newer = thread({
+      id: 'cmt_000000000000000000000002',
+      body: 'Second',
+      created_at: '2026-12-08T11:00:00.000Z',
+    });
+    const { user } = await openStep({
+      routes: {
+        [`GET /workflows/${WF}/comments?node_id=${STEP}`]: () =>
+          json(200, { threads: [older, newer] }),
+        [`POST /workflows/${WF}/comments`]: () =>
+          json(
+            201,
+            thread({
+              id: 'cmt_000000000000000000000003',
+              body: 'Third',
+              created_at: '2026-12-08T12:00:00.000Z',
+            }),
+          ),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Comments' });
+    const bodies = () =>
+      within(within(section).getByRole('list', { name: 'Open threads' }))
+        .getAllByText(/^(First|Second|Third)$/)
+        .map((e) => e.textContent);
+    await within(section).findByText('Second');
+    expect(bodies()).toEqual(['First', 'Second']);
+    await user.type(
+      within(section).getByRole('textbox', { name: `New comment on ${STEP}` }),
+      'Third',
+    );
+    await user.click(within(section).getByRole('button', { name: 'Comment' }));
+    await within(section).findByText('Third');
+    expect(bodies()).toEqual(['First', 'Second', 'Third']);
+  });
+
+  it('REQ-331: a list that fails to load says so and Try again reads it again', async () => {
+    let reads = 0;
+    const { user } = await openStep({
+      routes: {
+        [`GET /workflows/${WF}/comments?node_id=${STEP}`]: () => {
+          reads += 1;
+          return reads === 1
+            ? json(500, { error: { code: 'internal', message: 'Database unavailable' } })
+            : json(200, { threads: [thread()] });
+        },
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Comments' });
+    await user.click(await within(section).findByRole('button', { name: 'Try again' }));
+    expect(
+      await within(section).findByText('Should this wait for the refund?'),
+    ).toBeInTheDocument();
+    expect(reads).toBe(2);
+  });
+
+  it('REQ-331: switching steps starts an empty comment box for the new step', async () => {
+    const { user } = await openStep();
+    const section = await screen.findByRole('region', { name: 'Comments' });
+    await user.type(
+      await within(section).findByRole('textbox', { name: `New comment on ${STEP}` }),
+      'half typed',
+    );
+    const pane = screen.getByRole('region', { name: 'Steps' });
+    const other = [...pane.querySelectorAll<HTMLElement>('[data-step-row]')].find((b) =>
+      within(b).queryByText('refund_gate', { selector: 'code' }),
+    );
+    if (other !== undefined) await user.click(other);
+    await screen.findByRole('heading', { name: 'Step refund_gate' });
+    expect(
+      screen.queryByRole('textbox', { name: `New comment on ${STEP}` }),
+    ).not.toBeInTheDocument();
   });
 
   it('REQ-331: with the flag off the step panel has no comments and asks for none', async () => {

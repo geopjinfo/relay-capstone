@@ -17,17 +17,22 @@ export function useStepComments(workflowId: string, nodeId: string) {
     retry: false,
     queryFn: ({ signal }) => listStepComments(client, workflowId, nodeId, signal),
   });
-  // Each write answers the whole thread, so the list updates without a second read.
+  // Each write answers the whole thread, so the list updates without a second read. The key
+  // comes from the thread, not the step shown now: the selection may have moved since it was sent.
   const put = (thread: StepThread): void => {
-    queryClient.setQueryData<StepThreadList>(key, (old) => {
-      const rest = (old?.threads ?? []).filter((t) => t.id !== thread.id);
-      const threads = [...rest, thread].sort((a, b) =>
-        a.created_at === b.created_at
-          ? a.id.localeCompare(b.id)
-          : a.created_at.localeCompare(b.created_at),
-      );
-      return { threads };
-    });
+    queryClient.setQueryData<StepThreadList>(
+      queryKeys.stepComments(workflowId, thread.node_id),
+      (old) => {
+        if (old === undefined) return old;
+        const rest = old.threads.filter((t) => t.id !== thread.id);
+        const threads = [...rest, thread].sort((a, b) =>
+          a.created_at === b.created_at
+            ? a.id.localeCompare(b.id)
+            : a.created_at.localeCompare(b.created_at),
+        );
+        return { threads };
+      },
+    );
   };
   const add = useMutation({
     mutationFn: (c: { body: string; threadId?: string }) =>
