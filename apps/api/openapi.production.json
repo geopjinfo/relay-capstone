@@ -45139,6 +45139,7 @@
                               },
                               "collapsed": { "type": "boolean" },
                               "group_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+                              "drafted": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
                               "composer": {
                                 "type": "object",
                                 "properties": {
@@ -46367,6 +46368,7 @@
                             },
                             "collapsed": { "type": "boolean" },
                             "group_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+                            "drafted": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
                             "composer": {
                               "type": "object",
                               "properties": {
@@ -46500,6 +46502,7 @@
                               },
                               "collapsed": { "type": "boolean" },
                               "group_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+                              "drafted": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
                               "composer": {
                                 "type": "object",
                                 "properties": {
@@ -47993,6 +47996,7 @@
                                         "minLength": 1,
                                         "maxLength": 64
                                       },
+                                      "drafted": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
                                       "composer": {
                                         "type": "object",
                                         "properties": {
@@ -49053,6 +49057,7 @@
                             },
                             "collapsed": { "type": "boolean" },
                             "group_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+                            "drafted": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
                             "composer": {
                               "type": "object",
                               "properties": {
@@ -49212,6 +49217,7 @@
                                         "minLength": 1,
                                         "maxLength": 64
                                       },
+                                      "drafted": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
                                       "composer": {
                                         "type": "object",
                                         "properties": {
@@ -51814,6 +51820,7 @@
                               },
                               "collapsed": { "type": "boolean" },
                               "group_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+                              "drafted": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
                               "composer": {
                                 "type": "object",
                                 "properties": {
@@ -53545,6 +53552,10 @@
                                             "type": "string",
                                             "minLength": 1,
                                             "maxLength": 64
+                                          },
+                                          "drafted": {
+                                            "type": "string",
+                                            "pattern": "^[0-9a-f]{16}$"
                                           },
                                           "composer": {
                                             "type": "object",

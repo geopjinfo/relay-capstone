@@ -5,7 +5,13 @@ import '../support/builder-chunk.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import type { ValidateResponse, WorkflowDefinition } from '@relay/contract';
+import {
+  WorkflowUiRequest,
+  type ValidateResponse,
+  type WorkflowDefinition,
+  type WorkflowUi,
+} from '@relay/contract';
+import { stepPrint } from '../../src/builder/drafted-steps.js';
 import { axeViolations } from '../support/axe.js';
 import { json, type Recorded, type Responder } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
@@ -184,6 +190,41 @@ describe('describe into a builder draft', () => {
     expect(
       await screen.findByText('Kept. The workflow now has what the editor shows.'),
     ).toBeTruthy();
+  });
+
+  it("REQ-328: Keep stores the review's marks in the layout, so they outlast the visit", async () => {
+    const committed = { ...workflow, status: 'draft', definition: DRAFTED };
+    const SAVE = `PUT /workflows/${WF}/builder/ui`;
+    let stored: WorkflowUi = { schema: 1, nodes: {}, notes: [], groups: [] };
+    let revision = 1;
+    const { calls, user } = await openBuilder({
+      [`GET /workflows/${WF}/builder`]: () =>
+        json(200, { workflow, ui: stored, revision, updated_at: null }),
+      [SAVE]: (req) => {
+        stored = WorkflowUiRequest.parse(JSON.parse(req.body ?? '{}')).ui;
+        revision += 1;
+        return json(200, { ui: stored, revision, updated_at: '2026-12-08T11:00:00Z' });
+      },
+      [`POST /workflows/${WF}/builder/draft/compile`]: () => json(200, described(3)),
+      [`POST /workflows/${WF}/builder/draft/commit`]: () =>
+        json(200, {
+          workflow: committed,
+          ui: described(3).draft.ui,
+          revision: 1,
+          updated_at: null,
+        }),
+    });
+    const tell = DRAFTED.nodes.find((n) => n.id === 'tell_team');
+    if (tell === undefined) throw new Error('no tell_team in the draft');
+    const review = await draftIt(user);
+    await user.click(within(review).getByRole('button', { name: 'Keep' }));
+    await waitFor(
+      () => {
+        expect(stored.nodes['tell_team']?.drafted).toBe(stepPrint(tell));
+      },
+      { timeout: 3_000 },
+    );
+    expect(callTo(calls, 'PUT', `/workflows/${WF}/builder/ui`).length).toBeGreaterThan(0);
   });
 
   it('REQ-562: Keep after an edit saves the edit into the draft first, then commits the new revision', async () => {

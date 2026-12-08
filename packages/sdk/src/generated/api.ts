@@ -178482,6 +178482,7 @@ export interface paths {
                       };
                     };
                     description?: string;
+                    drafted?: string;
                     group_id?: string;
                     label?: string;
                     x: number;
@@ -179439,6 +179440,7 @@ export interface paths {
                         };
                       };
                       description?: string;
+                      drafted?: string;
                       group_id?: string;
                       label?: string;
                       x: number;
@@ -180282,6 +180284,7 @@ export interface paths {
                     };
                   };
                   description?: string;
+                  drafted?: string;
                   group_id?: string;
                   label?: string;
                   x: number;
@@ -180349,6 +180352,7 @@ export interface paths {
                         };
                       };
                       description?: string;
+                      drafted?: string;
                       group_id?: string;
                       label?: string;
                       x: number;
@@ -182521,6 +182525,7 @@ export interface paths {
                       };
                     };
                     description?: string;
+                    drafted?: string;
                     group_id?: string;
                     label?: string;
                     x: number;
@@ -183872,6 +183877,7 @@ export interface paths {
                             };
                           };
                           description?: string;
+                          drafted?: string;
                           group_id?: string;
                           label?: string;
                           x: number;
@@ -188071,6 +188077,7 @@ export interface paths {
                     };
                   };
                   description?: string;
+                  drafted?: string;
                   group_id?: string;
                   label?: string;
                   x: number;
@@ -188132,6 +188139,7 @@ export interface paths {
                       };
                     };
                     description?: string;
+                    drafted?: string;
                     group_id?: string;
                     label?: string;
                     x: number;
