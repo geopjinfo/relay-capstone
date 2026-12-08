@@ -312,7 +312,8 @@ const CHANGE_LABEL = {
 export function delta(d: number | null): string {
   if (d === null) return '–';
   if (d === 0) return '±0 pts';
-  const points = Math.trunc(Math.abs(d) * 1000) / 10;
+  // Rounded to a millionth first: 3/5 - 2/5 arrives as 0.19999999999999996, which is 20 points.
+  const points = Math.trunc(Math.round(Math.abs(d) * 1e6) / 1e3) / 10;
   return `${d > 0 ? '+' : '−'}${points === 0 ? '<0.1' : String(points)} pts`;
 }
 
@@ -339,9 +340,13 @@ function Comparison(props: { data: EvalRunComparison }): JSX.Element {
       <p className="m-0 text-sm text-fg-muted" role="status">
         Over the {count(data.counts.compared)} cases both runs scored
         {going ? ', while a run is still going' : ''}.
-        {data.only_in_base.length + data.only_in_head.length > 0 &&
-          ` Left out: ${[...data.only_in_base, ...data.only_in_head].join(', ')}.`}
       </p>
+      {data.only_in_base.length + data.only_in_head.length > 0 && (
+        <p className="m-0 text-sm text-fg-muted">
+          Left out, scored by one run only:{' '}
+          {[...data.only_in_base, ...data.only_in_head].join(', ')}.
+        </p>
+      )}
       {data.changes.length === 0 ? (
         <p className="m-0 text-sm">No case changed.</p>
       ) : (
@@ -367,11 +372,15 @@ function Comparison(props: { data: EvalRunComparison }): JSX.Element {
 }
 
 /** Pick an earlier run of the suite and see what changed since (REQ-501). */
-function CompareRuns(props: { suite: string; id: string }): JSX.Element | null {
+function CompareRuns(props: { suite: string; id: string; createdAt: string }): JSX.Element | null {
   const runs = useEvalRuns(props.suite);
   const [against, setAgainst] = useState<string | null>(null);
   const compare = useEvalCompare(props.id, against);
-  const others = (runs.data?.runs ?? []).filter((r) => r.id !== props.id);
+  const started = Date.parse(props.createdAt);
+  // Earlier runs only, so "before" is always the older one.
+  const others = (runs.data?.runs ?? []).filter(
+    (r) => r.id !== props.id && Date.parse(r.created_at) < started,
+  );
   if (others.length === 0) return null;
   return (
     <section aria-label="Compare runs" className="grid content-start gap-2">
@@ -388,7 +397,8 @@ function CompareRuns(props: { suite: string; id: string }): JSX.Element | null {
           <option value="">None</option>
           {others.map((r) => (
             <option key={r.id} value={r.id}>
-              {r.id} (version {r.suite_version}, {r.model ?? 'default'})
+              {new Date(r.created_at).toLocaleString()}, version {r.suite_version},{' '}
+              {r.model ?? 'default model'} ({r.id})
             </option>
           ))}
         </select>
@@ -465,7 +475,7 @@ function RunPanel(props: { suite: string; id: string }): JSX.Element {
         <Confusion key={m.field} matrix={m} />
       ))}
       {data.results.length > 0 && <Results run={data} />}
-      <CompareRuns suite={props.suite} id={data.id} />
+      <CompareRuns suite={props.suite} id={data.id} createdAt={data.created_at} />
     </section>
   );
 }

@@ -426,7 +426,17 @@ describe('REQ-501: comparing runs', () => {
       routes: {
         ...ON,
         'GET /ai/eval-runs?suite=triage': () =>
-          json(200, { runs: [run(), run({ id: NEW_ID, model: 'luna-old', suite_version: 1 })] }),
+          json(200, {
+            runs: [
+              run(),
+              run({
+                id: NEW_ID,
+                model: 'luna-old',
+                suite_version: 1,
+                created_at: '2026-12-07T07:00:00.000000Z',
+              }),
+            ],
+          }),
         [`GET /ai/eval-runs/${RUN_ID}/compare?against=${NEW_ID}`]: () =>
           json(200, {
             base: run({ id: NEW_ID, suite_version: 1 }),
@@ -475,10 +485,61 @@ describe('REQ-501: comparing runs', () => {
     expect(rows[0]).toHaveTextContent('crashFixedError (ai_timeout)Pass: {"category":"bug"}');
     expect(rows[1]).toHaveTextContent('lateAnswer changed');
     expect(screen.getByText('+16.6 pts')).toBeInTheDocument();
-    expect(
-      screen.getByText(/Over the 3 cases both runs scored\. Left out: new\./),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Over the 3 cases both runs scored.')).toBeInTheDocument();
+    expect(screen.getByText('Left out, scored by one run only: new.')).toBeInTheDocument();
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-501: only earlier runs are offered, and the compare reads again until both runs finish', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+      let reads = 0;
+      const later = 'evr_77777777-2222-3333-4444-555555555555';
+      const empty = {
+        pass_rate: { base: null, head: null, delta: null },
+        counts: { compared: 0, fixed: 0, broke: 0, answer_changed: 0, unchanged: 0 },
+        changes: [],
+        only_in_base: [],
+        only_in_head: [],
+      };
+      renderSignedIn({
+        hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+        routes: {
+          ...ON,
+          'GET /ai/eval-runs?suite=triage': () =>
+            json(200, {
+              runs: [
+                run({ id: later, created_at: '2026-12-09T07:00:00.000000Z' }),
+                run(),
+                run({ id: NEW_ID, created_at: '2026-12-07T07:00:00.000000Z' }),
+              ],
+            }),
+          [`GET /ai/eval-runs/${RUN_ID}/compare?against=${NEW_ID}`]: () => {
+            reads += 1;
+            // The head is still running for the first two reads.
+            const head = reads <= 2 ? run({ state: 'running', finished_at: null }) : run();
+            return json(200, { base: run({ id: NEW_ID }), head, ...empty });
+          },
+        },
+      });
+      const picker = await screen.findByLabelText('Compare with an earlier run');
+      const values = within(picker)
+        .getAllByRole('option')
+        .map((o) => o.getAttribute('value'));
+      expect(values).toEqual(['', NEW_ID]);
+      await user.selectOptions(picker, NEW_ID);
+      await screen.findByText('Over the 0 cases both runs scored, while a run is still going.');
+      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await screen.findByText('Over the 0 cases both runs scored.');
+      const settled = reads;
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(reads).toBe(settled);
+      expect(settled).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('REQ-501: a suite with one run offers nothing to compare', async () => {
@@ -493,6 +554,9 @@ describe('REQ-501: comparing runs', () => {
     expect(delta(0.25)).toBe('+25 pts');
     expect(delta(-0.0004)).toBe('−<0.1 pts');
     expect(delta(2 / 3 - 0.5)).toBe('+16.6 pts');
+    // 3/5 - 2/5 in floating point is just under 0.2.
+    expect(delta(3 / 5 - 2 / 5)).toBe('+20 pts');
+    expect(delta(2 / 10 - 7 / 10)).toBe('−50 pts');
   });
 });
 

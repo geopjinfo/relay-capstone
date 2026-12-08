@@ -152,7 +152,12 @@ export function compareResults(
       changes.push({ caseId: now.caseId, change: 'fixed', base: was, head: now });
     else if (wasPass && !isPass)
       changes.push({ caseId: now.caseId, change: 'broke', base: was, head: now });
-    else if (was.outcome !== now.outcome || canonical(was.output) !== canonical(now.output))
+    else if (
+      was.outcome !== now.outcome ||
+      was.errorCode !== now.errorCode ||
+      canonical(was.output) !== canonical(now.output) ||
+      canonical([...was.mismatched].sort()) !== canonical([...now.mismatched].sort())
+    )
       changes.push({ caseId: now.caseId, change: 'answer_changed', base: was, head: now });
     else unchanged += 1;
   }

@@ -57,6 +57,18 @@ describe('compareResults', () => {
     expect(diff.passRate).toEqual({ base: 0.4, head: 0.4, delta: 0 });
   });
 
+  it('REQ-501: another error code, or other wrong fields for the same answer, is an answer change', () => {
+    const timeout = { ...result(0, 'a', 'error'), errorCode: 'ai_timeout' };
+    const schema = { ...result(0, 'a', 'error'), errorCode: 'ai_schema_invalid' };
+    const wrongA = { ...result(1, 'b', 'fail', { category: 'bug' }), mismatched: ['category'] };
+    const wrongB = { ...result(1, 'b', 'fail', { category: 'bug' }), mismatched: ['urgent'] };
+    const diff = compareResults([timeout, wrongA], [schema, wrongB]);
+    expect(diff.changes.map((c) => [c.caseId, c.change])).toEqual([
+      ['a', 'answer_changed'],
+      ['b', 'answer_changed'],
+    ]);
+  });
+
   it('REQ-501: an answer with the same values in another key order is unchanged', () => {
     const diff = compareResults(
       [result(0, 'a', 'pass', { category: 'billing', urgent: false })],
