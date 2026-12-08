@@ -291,7 +291,10 @@ describe('REQ-486: deploy.sh', () => {
         'docker',
         [
           'if [ "$2" = version ]; then echo 2.29.1; exit 0; fi',
-          'if [ "$1" = image ]; then echo "$FAKE_REV"; exit 0; fi',
+          'if [ "$1" = image ]; then',
+          '  case "$5" in *worker*) if [ -n "$FAKE_REV_WORKER" ]; then echo "$FAKE_REV_WORKER"; exit 0; fi ;; esac',
+          '  echo "$FAKE_REV"; exit 0',
+          'fi',
           `echo "$RELAY_TRIAL_IMAGES:$RELAY_TRIAL_TAG $*" >> "${dir}/docker.log"`,
         ].join('\n'),
       );
@@ -304,11 +307,13 @@ describe('REQ-486: deploy.sh', () => {
       const env = { RELAY_VPS_ENV: join(dir, 'pull.env'), FAKE_REV: head };
       run(['up'], env);
       const g = 'ghcr.io/geopjinfo/relay-trial';
+      // trial names the commit through the api; every image is then pulled by that commit.
       expect(calls()).toEqual([
-        `${g}:trial pull ${g}-api:trial`,
-        `${g}:trial pull ${g}-worker:trial`,
-        `${g}:trial pull ${g}-chaos:trial`,
-        `${g}:trial compose -p relay-trial -f compose.yaml -f compose.demo.yaml -f ${VPS} --profile demo up -d --wait --remove-orphans --no-build`,
+        `: pull ${g}-api:trial`,
+        `: pull ${g}-api:sha-${head}`,
+        `: pull ${g}-worker:sha-${head}`,
+        `: pull ${g}-chaos:sha-${head}`,
+        `${g}:sha-${head} compose -p relay-trial -f compose.yaml -f compose.demo.yaml -f ${VPS} --profile demo up -d --wait --remove-orphans --no-build`,
       ]);
     });
 
@@ -324,8 +329,16 @@ describe('REQ-486: deploy.sh', () => {
         /git pull first/,
       );
       expect(() => run(['up'], { RELAY_VPS_ENV: envFile, FAKE_REV: '' })).toThrow(
-        /no revision label/,
+        /carries no commit/,
       );
+      // Images of two commits under one tag are refused, whatever pulled them.
+      expect(() =>
+        run(['up', '--tag', 'sha-abc123'], {
+          RELAY_VPS_ENV: envFile,
+          FAKE_REV: head,
+          FAKE_REV_WORKER: 'e'.repeat(40),
+        }),
+      ).toThrow(/pull a tag of one commit/);
     });
 
     it('REQ-486: --tag pulls the images of the commit it names, and refuses a tag Docker would not take', () => {
@@ -333,9 +346,7 @@ describe('REQ-486: deploy.sh', () => {
       rmSync(join(dir, 'docker.log'), { force: true });
       const envFile = join(dir, 'tag.env');
       run(['up', '--tag', 'sha-abc123'], { RELAY_VPS_ENV: envFile, FAKE_REV: 'f'.repeat(40) });
-      expect(calls()[0]).toBe(
-        'ghcr.io/geopjinfo/relay-trial:sha-abc123 pull ghcr.io/geopjinfo/relay-trial-api:sha-abc123',
-      );
+      expect(calls()[0]).toBe(': pull ghcr.io/geopjinfo/relay-trial-api:sha-abc123');
       expect(calls().at(-1)).toMatch(/^ghcr\.io\/geopjinfo\/relay-trial:sha-abc123 compose /);
       expect(() => run(['up', '--tag', 'a;b'], { RELAY_VPS_ENV: envFile })).toThrow(
         /is not a Docker tag/,
@@ -359,8 +370,8 @@ describe('REQ-486: deploy.sh', () => {
       );
       rmSync(join(dir, 'docker.log'), { force: true });
       run(['up'], { RELAY_VPS_ENV: envFile, FAKE_REV: head });
-      expect(calls().filter((c) => c.includes(' pull '))).toHaveLength(4);
-      expect(calls()[3]).toMatch(/ pull ghcr\.io\/geopjinfo\/relay-trial-site:trial$/);
+      expect(calls().filter((c) => c.includes(' pull '))).toHaveLength(5);
+      expect(calls()[4]).toBe(`: pull ghcr.io/geopjinfo/relay-trial-site:sha-${head}`);
       expect(calls().at(-1)).toContain('--profile demo --profile site up -d');
     });
 
@@ -410,14 +421,10 @@ describe('REQ-486: the trial-images workflow (D-1845)', () => {
     expect(workflow).toContain('tags: ${{ env.IMAGE }}:sha-${{ github.sha }}');
     expect(workflow).toMatch(/app: \[api, worker, chaos, site\]/);
     expect(workflow).toMatch(/trial-tag:\n {4}needs: images/);
-    // A newer push cancels the older build of the same image, never a sibling leg of its own run.
-    expect(workflow).toContain(
-      'group: trial-images-build-${{ github.ref }}-${{ matrix.app }}\n      cancel-in-progress: true',
-    );
-    // Only main moves trial, and its tagging is never cancelled halfway by a newer push.
-    expect(workflow).toMatch(
-      /trial-tag:[\s\S]*if: github\.ref == 'refs\/heads\/main'[\s\S]*group: trial-images-tag\n {6}cancel-in-progress: false/,
-    );
+    // One run per ref at a time; only main moves trial, and the api, which deploy.sh reads, last.
+    expect(workflow).toContain('group: trial-images-${{ github.ref }}\n  cancel-in-progress: true');
+    expect(workflow).toMatch(/trial-tag:[\s\S]*if: github\.ref == 'refs\/heads\/main'/);
+    expect(workflow).toContain('apps="${apps} api"');
     expect(workflow).toMatch(/^permissions:\n {2}contents: read$/m);
     // Only the GITHUB_TOKEN: no stored secret reaches this workflow.
     expect([...workflow.matchAll(/secrets\.(\w+)/g)].map((m) => m[1])).toEqual([

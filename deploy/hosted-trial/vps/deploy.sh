@@ -126,12 +126,14 @@ ready() {
 APPS=(api worker chaos)
 [ -n "${RELAY_VPS_SITE_URL:-}" ] && APPS+=(site)
 
+revision() {
+  docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" ||
+    die "can't read $1"
+}
+
 # The images' commit must be this checkout's, or one with no image change since.
 check_fresh() {
-  local image=$1 rev
-  rev=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image") ||
-    die "can't read $image"
-  [ -n "$rev" ] || die "$image carries no revision label"
+  local rev=$1
   command -v git >/dev/null && git rev-parse --git-dir >/dev/null 2>&1 || {
     echo "deploy.sh: not a git checkout; images are from $rev, not checked against it" >&2
     return 0
@@ -171,14 +173,27 @@ case "${1:-}" in
       COMPOSE_PARALLEL_LIMIT=1 compose build
       compose up -d --wait --remove-orphans
     else
-      export RELAY_TRIAL_IMAGES=${RELAY_VPS_IMAGES:-ghcr.io/geopjinfo/relay-trial}
-      export RELAY_TRIAL_TAG=$tag
+      images=${RELAY_VPS_IMAGES:-ghcr.io/geopjinfo/relay-trial}
+      pull() {
+        docker pull "$images-$1:$2" || die "couldn't pull $images-$1:$2; see RUNBOOK, hosted trial images"
+      }
+      if [ "$pinned" = false ]; then
+        # `trial` names a commit through the api image; every image is then pulled by that commit,
+        # so a tagging run cut short can't mix two commits here.
+        pull api trial
+        rev=$(revision "$images-api:trial")
+        [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || die "$images-api:trial carries no commit in its revision label"
+        check_fresh "$rev"
+        tag=sha-$rev
+      fi
+      for app in "${APPS[@]}"; do pull "$app" "$tag"; done
+      first=
       for app in "${APPS[@]}"; do
-        docker pull "$RELAY_TRIAL_IMAGES-$app:$tag" ||
-          die "couldn't pull $RELAY_TRIAL_IMAGES-$app:$tag; see RUNBOOK, hosted trial images"
+        rev=$(revision "$images-$app:$tag")
+        [ -z "$first" ] && first=$rev
+        [ "$rev" = "$first" ] || die "$images-$app:$tag is from $rev, the api from $first; pull a tag of one commit"
       done
-      # A tag named by hand is the operator's call; the moving one must match this checkout.
-      [ "$pinned" = true ] || for app in "${APPS[@]}"; do check_fresh "$RELAY_TRIAL_IMAGES-$app:$tag"; done
+      export RELAY_TRIAL_IMAGES=$images RELAY_TRIAL_TAG=$tag
       compose up -d --wait --remove-orphans --no-build
     fi
     ready

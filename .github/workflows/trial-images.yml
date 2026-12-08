@@ -3,7 +3,7 @@ name: trial-images
 # Hosted trial images (D-1845): built here and pushed to GHCR, so the trial's VPS only pulls them
 # and never spends its one CPU on a build. Runs on main pushes that change what the images or the
 # trial's compose files hold, and by hand. Each image gets `sha-<commit>`; `trial` moves only once
-# every image of that commit is pushed, so a half-failed run never mixes two commits under it.
+# every image of that commit is pushed.
 # deploy/hosted-trial/vps/deploy.sh keeps the same path list (IMAGE_PATHS) to tell a stale tag.
 on:
   push:
@@ -31,13 +31,16 @@ on:
 permissions:
   contents: read
 
+# The newest push of a ref wins; an older run has nothing left to add. A run cancelled while it
+# moves `trial` can leave the images' `trial` tags on two commits, so deploy.sh reads the commit
+# from the api's `trial` and pulls every image by that commit's `sha-` tag, which a run pushes in
+# full before it tags anything.
+concurrency:
+  group: trial-images-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   images:
-    # The newest push wins; an older build still running has nothing left to add. One group per
-    # image, or the legs of one run would cancel each other.
-    concurrency:
-      group: trial-images-build-${{ github.ref }}-${{ matrix.app }}
-      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -97,11 +100,6 @@ jobs:
     needs: images
     # Only main's builds move `trial`; a manual run from a branch leaves its sha- tags alone.
     if: github.ref == 'refs/heads/main'
-    # Never cancelled halfway, so a newer push can't leave some images on one commit and some on
-    # another; a newer push's tagging waits for this one.
-    concurrency:
-      group: trial-images-tag
-      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -119,9 +117,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Tag the commit's images trial
+        # The api goes last: deploy.sh reads the commit from it, and by then the rest point there too.
         run: |
-          apps="api worker chaos"
+          apps="worker chaos"
           if [ "${SITE}" = true ]; then apps="${apps} site"; fi
+          apps="${apps} api"
           for app in ${apps}; do
             image="ghcr.io/${OWNER}/relay-trial-${app}"
             docker buildx imagetools create -t "${image}:trial" "${image}:sha-${SHA}"
