@@ -93,7 +93,7 @@ export function checkDraft(
       ok: false,
       problem: {
         field: 'name',
-        message: `A route named ${draft.name} already exists. Edit it instead.`,
+        message: `A route named ${draft.name} already exists. Edit or bring it back instead.`,
       },
     };
   }

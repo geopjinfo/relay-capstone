@@ -317,7 +317,7 @@ describe('REQ-415: AI routes in Admin', () => {
     await user.type(nameBox, 'archive');
     await user.click(form.getByRole('button', { name: 'Save route' }));
     expect(form.getByRole('alert')).toHaveTextContent(
-      'A route named archive already exists. Edit it instead.',
+      'A route named archive already exists. Edit or bring it back instead.',
     );
     await waitFor(() => {
       expect(nameBox).toHaveFocus();
@@ -441,6 +441,45 @@ describe('REQ-415: AI routes in Admin', () => {
     ).toHaveFocus();
     expect(posts(calls)).toEqual([
       { path: '/ai/routes/fast/retire', body: { expectedVersion: 2 } },
+    ]);
+  });
+
+  it('REQ-415: a retire that loses a race reloads the list and retries with the latest version', async () => {
+    const user = userEvent.setup();
+    let latest = fast;
+    let retires = 0;
+    const { calls } = open({
+      'GET /ai/routes': () => json(200, [old, latest]),
+      'POST /ai/routes/fast/retire': () => {
+        retires += 1;
+        if (retires === 1) {
+          latest = { ...fast, version: 3 };
+          return apiError(409, 'route_version_conflict', 'The route changed since that version');
+        }
+        return json(200, {
+          route: { ...fast, version: 4, steps: [], retired: true },
+          previousVersion: 3,
+          changes: [],
+        });
+      },
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    const retireOnce = async () => {
+      await user.click(card.getByRole('button', { name: 'Retire' }));
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: 'Retire route',
+        }),
+      );
+    };
+    await retireOnce();
+    expect(await screen.findByText(/Could not retire the route/)).toBeInTheDocument();
+    expect(await card.findByText('Version 3')).toBeInTheDocument();
+    await retireOnce();
+    expect(await screen.findByText('Retired fast as version 4.')).toBeInTheDocument();
+    expect(posts(calls).map(({ body }) => body)).toEqual([
+      { expectedVersion: 2 },
+      { expectedVersion: 3 },
     ]);
   });
 

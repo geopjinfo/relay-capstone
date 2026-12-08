@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type JSX, type SubmitEvent } from 'react';
+import { useEffect, useId, useRef, useState, type JSX, type SubmitEvent } from 'react';
 import { ApiError } from '../api/api-fetch.js';
 import type { RouteVersion } from '../api/ai-settings.js';
 import {
@@ -98,6 +98,7 @@ function StepRow(props: {
   name: ConnectionName;
   problem: { part: StepPart | null; message: string } | null;
   onChange: (step: StepDraft) => void;
+  locked: boolean;
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
 }): JSX.Element {
@@ -212,7 +213,7 @@ function StepRow(props: {
         <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"
-            disabled={index === 0}
+            disabled={props.locked || index === 0}
             aria-label={`Move step ${n} up`}
             onClick={() => {
               props.onMove(-1);
@@ -222,7 +223,7 @@ function StepRow(props: {
           </Button>
           <Button
             variant="secondary"
-            disabled={index === props.count - 1}
+            disabled={props.locked || index === props.count - 1}
             aria-label={`Move step ${n} down`}
             onClick={() => {
               props.onMove(1);
@@ -232,7 +233,7 @@ function StepRow(props: {
           </Button>
           <Button
             variant="secondary"
-            disabled={props.count === 1}
+            disabled={props.locked || props.count === 1}
             aria-label={`Remove step ${n}`}
             onClick={props.onRemove}
           >
@@ -245,6 +246,13 @@ function StepRow(props: {
 }
 
 const stepBase = (id: string, key: number) => `${id}-step-${String(key)}`;
+
+/** Focuses the element after the render that follows the request, so it exists and shows. */
+function useFocusAfterCommit(target: { id: string } | null): void {
+  useEffect(() => {
+    if (target !== null) document.getElementById(target.id)?.focus();
+  }, [target]);
+}
 
 /** Where a refusal from the api shows: on its step when it names one, else above Save. */
 function problemFromError(error: unknown): DraftProblem {
@@ -268,6 +276,8 @@ function RouteEditor(props: {
   const [problem, setProblem] = useState<DraftProblem | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
   const editing = props.route !== null;
+  const [focusOn, setFocusOn] = useState<{ id: string } | null>(null);
+  useFocusAfterCommit(focusOn);
   const setSteps = (steps: StepDraft[]) => {
     setDraft((d) => ({ ...d, steps }));
   };
@@ -279,9 +289,7 @@ function RouteEditor(props: {
       const step = draft.steps[next.index];
       if (step !== undefined) target = fieldId(stepBase(id, step.key), next.part ?? 'connection');
     }
-    queueMicrotask(() => {
-      document.getElementById(target)?.focus();
-    });
+    setFocusOn({ id: target });
   };
 
   function submit(event: SubmitEvent<HTMLFormElement>): void {
@@ -377,6 +385,8 @@ function RouteEditor(props: {
             connections={props.connections}
             name={props.name}
             problem={stepProblem(index)}
+            // A refusal names steps in the order sent, so the order holds while a save is out.
+            locked={props.save.isPending}
             onChange={(next) => {
               setSteps(draft.steps.map((s, i) => (i === index ? next : s)));
             }}
@@ -485,15 +495,17 @@ function RouteList(props: {
   const statusId = useId();
   const newButton = useRef<HTMLButtonElement>(null);
   const name = namer(props.connections);
-  // Saving, retiring and cancelling remove the control that had focus; put it somewhere useful.
+  // Saving and retiring remove the control that had focus; the status line takes it once the
+  // line has rendered (a mutation callback commits later than a click would).
+  const [focusOn, setFocusOn] = useState<{ id: string } | null>(null);
+  useFocusAfterCommit(focusOn);
   const focusStatus = () => {
-    queueMicrotask(() => {
-      document.getElementById(statusId)?.focus();
-    });
+    setFocusOn({ id: statusId });
   };
   const startEditing = (target: RouteVersion | 'new') => {
     setSaid([]);
-    retire.reset();
+    // A retire still in flight keeps its result; only a finished one's error is cleared.
+    if (retire.isError) retire.reset();
     setEditing(target);
   };
   if (isForbidden(routes.error) || routes.data === undefined)

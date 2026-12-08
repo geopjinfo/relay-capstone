@@ -59,7 +59,10 @@ describe('REQ-415: route editor helpers', () => {
     expect(edited.ok && edited.input.expectedVersion).toBe(4);
     expect(checkDraft(d, null, new Set(['eu-only']))).toEqual({
       ok: false,
-      problem: { field: 'name', message: 'A route named eu-only already exists. Edit it instead.' },
+      problem: {
+        field: 'name',
+        message: 'A route named eu-only already exists. Edit or bring it back instead.',
+      },
     });
   });
 
