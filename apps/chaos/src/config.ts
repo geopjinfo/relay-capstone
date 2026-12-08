@@ -74,6 +74,10 @@ export const CONTROLLER_ENV_SCHEMA = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  // The scripted demo model (REQ-509): the port the demo workers' AI_BASE_URL names, 0 for none.
+  // It answers the showcase templates' ai steps from their samples, read from this folder.
+  RELAY_DEMO_MODEL_PORT: int(0, 65_535).default(0),
+  RELAY_DEMO_TEMPLATES_DIR: z.string().min(1).default('/relay/templates'),
 });
 
 // One leaked token must not open both doors: the gate's token reaches Docker directly.

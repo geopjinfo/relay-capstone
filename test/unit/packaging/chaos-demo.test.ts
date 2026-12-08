@@ -77,6 +77,37 @@ describe('REQ-490: the chaos demo deployment', () => {
     expect(env('chaos')['RELAY_DEMO_ORDER_RESET']).toBe('true');
   });
 
+  it('REQ-509: demo workers call the scripted model on the chaos controller, named for what it is', () => {
+    const model = new URL(String(env('worker')['AI_BASE_URL']));
+    expect(model.hostname).toBe('chaos');
+    expect(model.port).toBe(String(env('chaos')['RELAY_DEMO_MODEL_PORT']));
+    expect(model.pathname).toBe('/v1');
+    expect(env('worker')['AI_MODEL']).toBe('relay-demo-scripted');
+  });
+
+  it('REQ-509: graded compose and the hosted deploy templates never name the scripted model', () => {
+    const graded = record(
+      JSON.parse(
+        execFileSync('docker', ['compose', '-f', 'compose.yaml', 'config', '--format', 'json'], {
+          cwd: repoRoot,
+          encoding: 'utf8',
+          env: { ...process.env, ...TOKENS },
+        }),
+      ),
+    );
+    const worker = record(record(record(graded['services'])['worker'])['environment']);
+    expect(new URL(String(worker['AI_BASE_URL'])).hostname).toBe('mock-llm');
+    // Only the chaos controller runs the model, and only the demo overlay starts it.
+    for (const file of [
+      'compose.yaml',
+      'deploy/hosted-trial/render.yaml',
+      'deploy/hosted-trial/railway/api.json',
+      'deploy/hosted-trial/railway/worker.json',
+    ]) {
+      expect(read(file)).not.toMatch(/relay-demo-scripted|RELAY_DEMO_MODEL_PORT|:9212/);
+    }
+  });
+
   it('REQ-490: the edge is the one way in, with no socket, no privileges and a pinned image', () => {
     const edge = service('demo-edge');
     expect(list(edge.profiles)).toEqual(['demo']);
