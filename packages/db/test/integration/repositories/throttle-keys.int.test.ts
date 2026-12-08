@@ -114,7 +114,7 @@ async function awayFromWindowEdge(periodMs: number, minLeftMs: number): Promise<
 
 describe('throttled claim', () => {
   it('REQ-266: four concurrent claimers admit exactly the limit of one key per window', async () => {
-    await awayFromWindowEdge(HOUR_MS, 60_000);
+    await awayFromWindowEdge(HOUR_MS, 3_000);
     const runs: string[] = [];
     for (let i = 0; i < 10; i += 1)
       runs.push(await throttledRun('vendor-a', 3, HOUR_MS, -10_000 + i));
@@ -130,7 +130,7 @@ describe('throttled claim', () => {
   });
 
   it('REQ-266: a held job stays ready and due with its run_at and throttle untouched', async () => {
-    await awayFromWindowEdge(HOUR_MS, 60_000);
+    await awayFromWindowEdge(HOUR_MS, 3_000);
     const first = await throttledRun('vendor-b', 1, HOUR_MS, -2_000);
     const held = await throttledRun('vendor-b', 1, HOUR_MS, -1_000);
     const before = await jobOf(held);
@@ -149,7 +149,7 @@ describe('throttled claim', () => {
   });
 
   it('REQ-266: another key is claimed past a full one', async () => {
-    await awayFromWindowEdge(HOUR_MS, 60_000);
+    await awayFromWindowEdge(HOUR_MS, 3_000);
     const hot = await throttledRun('hot', 1, HOUR_MS, -5_000);
     await throttledRun('hot', 1, HOUR_MS, -4_000);
     await throttledRun('hot', 1, HOUR_MS, -3_000);
@@ -162,17 +162,17 @@ describe('throttled claim', () => {
   });
 
   it('REQ-266: the next window admits the held job', async () => {
-    await awayFromWindowEdge(1_000, 400);
-    await throttledRun('per-second', 1, 1_000, -2_000);
-    const held = await throttledRun('per-second', 1, 1_000, -1_000);
+    await awayFromWindowEdge(2_000, 1_500);
+    await throttledRun('two-seconds', 1, 2_000, -2_000);
+    const held = await throttledRun('two-seconds', 1, 2_000, -1_000);
     claimedRun(await claimKeyed());
     expect(await claimKeyed()).toBeNull();
-    await new Promise((r) => setTimeout(r, 1_100));
+    await new Promise((r) => setTimeout(r, 2_100));
     expect(claimedRun(await claimKeyed())).toBe(held);
   });
 
   it('REQ-266: admission clears the throttle, so a resumed run is never throttled again', async () => {
-    await awayFromWindowEdge(HOUR_MS, 60_000);
+    await awayFromWindowEdge(HOUR_MS, 3_000);
     const run = await throttledRun('once', 1, HOUR_MS, -1_000);
     const lease = await claimKeyed();
     if (lease === null || lease.kind !== 'claimed') throw new Error('expected a claim');
@@ -192,7 +192,7 @@ describe('throttled claim', () => {
   });
 
   it('REQ-266: a claim that finds the throttle key locked is contended and counts nothing', async () => {
-    await awayFromWindowEdge(HOUR_MS, 60_000);
+    await awayFromWindowEdge(HOUR_MS, 3_000);
     const run = await throttledRun('locked', 5, HOUR_MS, -1_000);
     const holder = await db.pool.connect();
     try {
@@ -210,8 +210,40 @@ describe('throttled claim', () => {
     expect(claimedRun(await claimKeyed())).toBe(run);
   });
 
+  it('REQ-266: a claim that finds the window filled since its probe is contended and leases nothing', async () => {
+    await awayFromWindowEdge(HOUR_MS, 3_000);
+    const run = await throttledRun('raced', 2, HOUR_MS, -1_000);
+    // Another admission fills the window but hasn't committed, so the probe still sees room; the
+    // count then waits on that row and, once it commits, finds it full.
+    const holder = await db.pool.connect();
+    let claim: Promise<Keyed> | undefined;
+    try {
+      await holder.query('BEGIN');
+      await holder.query(
+        `INSERT INTO throttle_buckets (workspace_id, throttle_key, period_ms, window_start, window_end, starts)
+         SELECT 'ws_default', 'raced', 3600000, s, s + interval '1 hour', 2
+           FROM (SELECT date_bin('1 hour', now(), timestamptz '2000-01-01 00:00:00+00') AS s) w`,
+      );
+      claim = claimKeyed();
+      // Long enough for the claim to reach the count and wait on the uncommitted row.
+      await new Promise((r) => setTimeout(r, 300));
+      await holder.query('COMMIT');
+    } finally {
+      holder.release();
+    }
+    expect(await claim).toEqual({ kind: 'contended' });
+    const job = await jobOf(run);
+    expect(job).toMatchObject({ state: 'ready', throttle_key: 'raced', claims: 0 });
+    const { rows } = await db.pool.query<{ starts: number }>(
+      `SELECT starts FROM throttle_buckets WHERE throttle_key = 'raced'`,
+    );
+    expect(rows).toEqual([{ starts: 2 }]);
+    // The next poll's map sees the full window and skips the job.
+    expect(await claimKeyed()).toBeNull();
+  });
+
   it('REQ-266: an admission sweeps windows ended over a minute ago and keeps the rest', async () => {
-    await awayFromWindowEdge(HOUR_MS, 60_000);
+    await awayFromWindowEdge(HOUR_MS, 3_000);
     await db.pool.query(
       `INSERT INTO throttle_buckets (workspace_id, throttle_key, period_ms, window_start, window_end, starts)
        VALUES ('ws_default', 'old', 60000, now() - interval '3 minutes', now() - interval '2 minutes', 4),
@@ -227,7 +259,7 @@ describe('throttled claim', () => {
   });
 
   it('REQ-266: a key with another period is counted in its own windows', async () => {
-    await awayFromWindowEdge(HOUR_MS, 60_000);
+    await awayFromWindowEdge(HOUR_MS, 3_000);
     const first = await throttledRun('shared', 1, HOUR_MS, -3_000);
     await throttledRun('shared', 1, HOUR_MS, -2_000);
     const longer = await throttledRun('shared', 1, 2 * HOUR_MS, -1_000);

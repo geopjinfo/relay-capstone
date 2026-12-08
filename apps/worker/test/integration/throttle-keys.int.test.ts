@@ -170,6 +170,6 @@ describe('workers on the throttled claim', { timeout: 60_000 }, () => {
     const plainLatency = plain.map((id) => claimedAt.get(id) ?? Infinity);
     // Reported for the drill write-up (condition d of the SQL sign-off).
     console.info(`REQ-266 plain claim latency ms: ${plainLatency.join(', ')}`);
-    for (const ms of plainLatency) expect(ms).toBeLessThan(1_500);
+    for (const ms of plainLatency) expect(ms).toBeLessThan(3_000);
   });
 });

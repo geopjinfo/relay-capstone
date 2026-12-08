@@ -1318,7 +1318,7 @@ A throttle counts starts, not runs in flight: a run that started keeps going thr
 
 Held jobs count as due work: they can trip `queue_full` admission (REQ-261) for the workspace and make the due-work gauge ask for workers that can't help. If a backlog sits behind a throttle, raise the limit or period in the definition (new runs only), not the worker count. Windows are fixed, so a key can start up to twice its limit across one window edge; pick a limit below the vendor's with that in mind.
 
-To turn it off, unset the flag on the api first, so new runs carry no throttle, and wait until the first query returns nothing; then unset it on the workers. Migration 0101 adds three nullable columns, a `NOT VALID` check and the small `throttle_buckets` table, and 0102 validates the check without blocking claims; no prebuild is needed.
+To turn it off, unset the flag on the api first, so new runs carry no throttle, and wait until the first query returns nothing; then unset it on the workers. Only a throttled admission sweeps ended windows, so after turning it off the last windows stay in `throttle_buckets`; they are a few small rows and can be deleted by hand (`DELETE FROM throttle_buckets WHERE window_end < now();`). Migration 0101 adds three nullable columns, a `NOT VALID` check and the small `throttle_buckets` table, and 0102 validates the check without blocking claims; no prebuild is needed.
 
 ## Tracing
 
