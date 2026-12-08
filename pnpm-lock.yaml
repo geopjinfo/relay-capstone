@@ -311,6 +311,9 @@ importers:
 
   apps/site:
     devDependencies:
+      sharp:
+        specifier: 0.35.6
+        version: 0.35.6(@types/node@22.20.7)
       vite:
         specifier: 8.3.8
         version: 8.3.8(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)

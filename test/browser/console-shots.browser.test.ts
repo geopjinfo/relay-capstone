@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +39,8 @@ const ANSWERS = [
   },
 ];
 const DESKTOP = { width: 1280, height: 800 };
-const PHONE = { width: 390, height: 844 };
+const PHONE = { width: 430, height: 932 };
+const STEPS = ['classify', 'route', 'refund_gate', 'issue_refund', 'notify_customer'];
 const SCALE = 2;
 
 interface Stub {
@@ -95,11 +96,21 @@ async function startModel(): Promise<Stub> {
   return { url: `http://127.0.0.1:${String(port)}/v1`, stop: () => close(server) };
 }
 
-/**
- * The pack's mock world on a port of its own, not the drills' 9210, so ci:local's gate and the
- * drills never wait on this test.
- */
-async function startWorld(): Promise<Stub & { mode(mode: 'ok' | 'down'): Promise<void> }> {
+type World = Stub & { mode(mode: 'ok' | 'down'): Promise<void> };
+
+/** Stops a child process and waits for it, also when it has already gone. */
+function stopChild(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  const exited = new Promise<void>((resolve) => {
+    child.once('exit', () => {
+      resolve();
+    });
+  });
+  child.kill('SIGTERM');
+  return exited;
+}
+
+async function startWorldOnce(): Promise<World> {
   const probe = createServer();
   const port = await listen(probe);
   await close(probe);
@@ -109,21 +120,26 @@ async function startWorld(): Promise<Stub & { mode(mode: 'ok' | 'down'): Promise
     { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'] },
   );
   const url = `http://127.0.0.1:${String(port)}`;
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error('mock world did not start'));
-    }, 10_000);
-    child.stdout.on('data', (b: Buffer) => {
-      if (b.toString('utf8').includes('Mock world on')) {
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error('mock world did not start'));
+      }, 10_000);
+      child.stdout.on('data', (b: Buffer) => {
+        if (b.toString('utf8').includes('Mock world on')) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      child.once('exit', () => {
         clearTimeout(timer);
-        resolve();
-      }
+        reject(new Error('mock world exited'));
+      });
     });
-    child.once('exit', () => {
-      clearTimeout(timer);
-      reject(new Error('mock world exited'));
-    });
-  });
+  } catch (err) {
+    await stopChild(child);
+    throw err;
+  }
   return {
     url,
     mode: async (mode) => {
@@ -134,16 +150,23 @@ async function startWorld(): Promise<Stub & { mode(mode: 'ok' | 'down'): Promise
       });
       expect(res.status).toBe(200);
     },
-    stop: async () => {
-      const exited = new Promise<void>((resolve) => {
-        child.once('exit', () => {
-          resolve();
-        });
-      });
-      child.kill('SIGTERM');
-      await exited;
-    },
+    stop: () => stopChild(child),
   };
+}
+
+/**
+ * The pack's mock world on a port of its own, not the drills' 9210, so ci:local's gate and the
+ * drills never wait on this test. Another process can take the free port before python binds
+ * it, so a failed start tries a new port.
+ */
+async function startWorld(): Promise<World> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await startWorldOnce();
+    } catch (err) {
+      if (attempt >= 3) throw err;
+    }
+  }
 }
 
 async function runStatus(h: ApiHarness, runId: string): Promise<string> {
@@ -169,12 +192,15 @@ interface Ids {
   readonly approvalId: string;
 }
 
-async function shoot(page: Page, target: Locator | null): Promise<Buffer> {
+/** A locator's box, or the whole page ('page', for a screen whose buttons sit at its foot). */
+async function shoot(page: Page, target: Locator | 'page' | null): Promise<Buffer> {
   await page.evaluate(async () => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     await document.fonts.ready;
   });
-  return target === null ? page.screenshot() : target.screenshot();
+  if (target === null) return page.screenshot();
+  if (target === 'page') return page.screenshot({ fullPage: true });
+  return target.screenshot();
 }
 
 /** Opens the screen a shot frames, waits for the facts its caption names, and takes it. */
@@ -186,6 +212,11 @@ async function frame(page: Page, origin: string, id: ShotId, ids: Ids): Promise<
       const table = page.getByRole('table', { name: 'Step timeline' });
       await table.getByText('Attempt 1 of step 4: HTTP 503, upstream_http').waitFor();
       await table.getByText('Attempt 2 of step 4: HTTP 200').waitFor();
+      await table
+        .getByText('Attempt 2 of step 1: model call 2 (repair): matched the schema')
+        .waitFor();
+      for (const node of STEPS) await table.getByText(node, { exact: true }).waitFor();
+      expect(await table.getByText('Succeeded', { exact: true }).count()).toBe(STEPS.length);
       return shoot(page, table);
     }
     case 'inspector': {
@@ -197,9 +228,11 @@ async function frame(page: Page, origin: string, id: ShotId, ids: Ids): Promise<
     case 'approval': {
       await page.goto(`${origin}/console/#/approve/${ids.approvalId}`);
       await page.getByText('Waiting for approval').waitFor();
+      await page.getByText(/order ord_2002/).waitFor();
+      await page.getByText('refund_gate, step 3').waitFor();
       await page.getByRole('button', { name: 'Approve' }).waitFor();
       await page.getByRole('button', { name: 'Reject' }).waitFor();
-      return shoot(page, null);
+      return shoot(page, 'page');
     }
     case 'ai': {
       await page.goto(`${run}?step=1`);
@@ -216,6 +249,9 @@ async function frame(page: Page, origin: string, id: ShotId, ids: Ids): Promise<
       await page.goto(`${run}?step=4`);
       await page.getByRole('heading', { name: `Run ${ids.runId}` }).waitFor();
       await page.getByRole('button', { name: 'Re-run' }).waitFor();
+      await page.getByText('Steps').first().waitFor();
+      await page.getByText('5 of 50').waitFor();
+      await page.getByRole('heading', { name: 'Graph' }).waitFor();
       await page.getByRole('region', { name: 'Step 4: issue_refund (order_action)' }).waitFor();
       return shoot(page, null);
     }
@@ -238,6 +274,9 @@ async function capture(
         deviceScaleFactor: SCALE,
         colorScheme: theme,
         reducedMotion: 'reduce',
+        // Times on screen read the same whoever records.
+        timezoneId: 'UTC',
+        locale: 'en-US',
       });
       await context.addCookies([
         {
@@ -272,35 +311,42 @@ async function record(shots: ReadonlyMap<string, Buffer>): Promise<void> {
       writeFileSync(`${SHOTS_DIR}${shotFile(id, theme, 'webp')}`, webp);
     }
     const { width, height } = await sharp(shots.get(`${id}-light`)).metadata();
-    html = html.replace(
-      new RegExp(`(<img\\s+data-shot="${id}"[^>]*?\\swidth=)"\\d+"(\\s+height=)"\\d+"`),
-      `$1"${String(width / SCALE)}"$2"${String(height / SCALE)}"`,
-    );
+    const sized = new RegExp(`(<img\\s+data-shot="${id}"[^>]*?\\swidth=)"\\d+"(\\s+height=)"\\d+"`);
+    expect(html, `${id} has no width and height to set`).toMatch(sized);
+    html = html.replace(sized, `$1"${String(width / SCALE)}"$2"${String(height / SCALE)}"`);
   }
   writeFileSync(SITE_HTML, html);
 }
 
 it('REQ-398: the landing screenshots come from the seeded console, in light and dark', async () => {
-  const world = await startWorld();
-  const model = await startModel();
-  const h = await startApi({
-    env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' },
-    consoleDir: CONSOLE_DIST,
-  });
-  const worker = spawnWorker('../../apps/worker/src/main.ts', {
-    NODE_ENV: 'test',
-    LOG_LEVEL: 'info',
-    DATABASE_URL: h.tdb.url,
-    WORKER_ID: 'console-shots',
-    WORKER_POLL_MS: '100',
-    RETRY_BASE_MS: '500',
-    MOCK_WORLD_URL: world.url,
-    AI_MODEL: 'alpha-small',
-    AI_API_KEY: 'mock-key',
-    AI_BASE_URL: model.url,
-  });
-  let browser: Browser | undefined;
+  // Stopped last-started first, whatever step fails.
+  const cleanups: (() => Promise<unknown>)[] = [];
+  const stopFailures: string[] = [];
   try {
+    const world = await startWorld();
+    cleanups.push(() => world.stop());
+    const model = await startModel();
+    cleanups.push(() => model.stop());
+    const h = await startApi({
+      env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' },
+      consoleDir: CONSOLE_DIST,
+    });
+    cleanups.push(() => h.close());
+    const worker = spawnWorker('../../apps/worker/src/main.ts', {
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'info',
+      DATABASE_URL: h.tdb.url,
+      WORKER_ID: 'console-shots',
+      WORKER_POLL_MS: '100',
+      // The first retry comes 3 to 6 s after the failed send (equal jitter), long past the
+      // moment the test turns the order service back on, however busy the machine is.
+      RETRY_BASE_MS: '6000',
+      MOCK_WORLD_URL: world.url,
+      AI_MODEL: 'alpha-small',
+      AI_API_KEY: 'mock-key',
+      AI_BASE_URL: model.url,
+    });
+    cleanups.push(() => worker.stop());
     await h.seed();
     const bound = await h.app.listen({ host: '127.0.0.1', port: 0 });
     const origin = `http://localhost:${new URL(bound).port}`;
@@ -321,7 +367,8 @@ it('REQ-398: the landing screenshots come from the seeded console, in light and 
       typeof first === 'object' && first !== null && 'id' in first ? String(first.id) : '';
     expect(approvalId).toMatch(/^apr_/);
 
-    browser = await chromium.launch();
+    const browser = await chromium.launch();
+    cleanups.push(() => browser.close());
     const ids = { runId, approvalId };
     // The approval card while the run waits on it; everything else once it has finished.
     const shots = await capture(browser, origin, token, ids, ['approval']);
@@ -337,10 +384,7 @@ it('REQ-398: the landing screenshots come from the seeded console, in light and 
     expect(decided.statusCode, decided.body).toBe(200);
     await worker.waitFor((line) => line['step_seq'] === 4 && 'retry_in_ms' in line, 20_000);
     await world.mode('ok');
-    await waitForStatus(h, runId, 'succeeded').catch((err: unknown) => {
-      writeFileSync('/tmp/shots-worker.log', worker.lines.map((l) => JSON.stringify(l)).join('\n'));
-      throw err;
-    });
+    await waitForStatus(h, runId, 'succeeded');
     const rest = SHOTS.map((s) => s.id).filter((id) => id !== 'approval');
     for (const [key, png] of await capture(browser, origin, token, ids, rest)) {
       shots.set(key, png);
@@ -359,10 +403,15 @@ it('REQ-398: the landing screenshots come from the seeded console, in light and 
     }
     if (RECORD) await record(shots);
   } finally {
-    await browser?.close();
-    await worker.stop();
-    await h.close();
-    await world.stop();
-    await model.stop();
+    for (const cleanup of cleanups.reverse()) {
+      try {
+        await cleanup();
+      } catch (err) {
+        stopFailures.push(err instanceof Error ? err.message : String(err));
+      }
+    }
   }
+  // After a failed test its own error is the one reported; after a passing one, a stop that
+  // failed still fails it.
+  expect(stopFailures).toEqual([]);
 }, 240_000);

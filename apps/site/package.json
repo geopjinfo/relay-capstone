@@ -9,6 +9,7 @@
     "shots:record": "pnpm --filter @relay/console build && cd ../.. && RELAY_RECORD_SHOTS=1 vitest run --mode browser --project root:browser test/browser/console-shots.browser.test.ts && prettier --write apps/site/index.html"
   },
   "devDependencies": {
+    "sharp": "0.35.6",
     "vite": "8.3.8"
   }
 }
