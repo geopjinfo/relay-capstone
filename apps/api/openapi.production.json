@@ -139931,6 +139931,52 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "workflows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": { "type": "string" },
+                          "name": { "type": "string" },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991,
+                            "description": "The workflow version that is serving"
+                          },
+                          "breaking": {
+                            "type": "boolean",
+                            "description": "True when any of its steps uses a breaking operation"
+                          },
+                          "steps": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "node_id": { "type": "string" },
+                                "operation": {
+                                  "type": "string",
+                                  "description": "The operation id the step pins"
+                                },
+                                "breaking": {
+                                  "type": "boolean",
+                                  "description": "True when the operation is removed or changed in a breaking way"
+                                }
+                              },
+                              "required": ["node_id", "operation", "breaking"],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": ["id", "name", "version", "breaking", "steps"],
+                        "additionalProperties": false
+                      },
+                      "description": "Published workflows whose steps pin from_version on a removed or changed operation, by id"
+                    },
+                    "workflows_truncated": {
+                      "type": "boolean",
+                      "description": "True when more steps use them than the 1,000 listed"
                     }
                   },
                   "required": [
@@ -139940,7 +139986,9 @@
                     "breaking",
                     "added",
                     "removed",
-                    "changed"
+                    "changed",
+                    "workflows",
+                    "workflows_truncated"
                   ],
                   "additionalProperties": false
                 }

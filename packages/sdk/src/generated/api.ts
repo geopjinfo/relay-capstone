@@ -42453,6 +42453,24 @@ export interface paths {
                 tags: string[];
               }[];
               to_version: number;
+              /** @description Published workflows whose steps pin from_version on a removed or changed operation, by id */
+              workflows: {
+                /** @description True when any of its steps uses a breaking operation */
+                breaking: boolean;
+                id: string;
+                name: string;
+                steps: {
+                  /** @description True when the operation is removed or changed in a breaking way */
+                  breaking: boolean;
+                  node_id: string;
+                  /** @description The operation id the step pins */
+                  operation: string;
+                }[];
+                /** @description The workflow version that is serving */
+                version: number;
+              }[];
+              /** @description True when more steps use them than the 1,000 listed */
+              workflows_truncated: boolean;
             };
           };
         };

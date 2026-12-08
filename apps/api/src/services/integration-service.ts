@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   integrationSourceUrl,
   IntegrationAuthScheme,
+  INTEGRATION_DIFF_STEPS_LISTED,
   INTEGRATION_METHODS,
   JsonObject,
   SkippedOperation,
@@ -17,6 +18,7 @@ import type {
   IntegrationDiffSideRecord,
   IntegrationOperationRecord,
   IntegrationOperationSummaryRecord,
+  IntegrationPinnedStepRecord,
   IntegrationRepository,
   IntegrationSummaryRecord,
   NewIntegrationOperation,
@@ -173,6 +175,34 @@ const toOperation = (name: string, o: IntegrationOperationRecord): IntegrationOp
 
 /** Diffs running at once in this process; each holds two versions' changed schemas in memory. */
 export const MAX_CONCURRENT_DIFFS = 1;
+
+/** Groups pinned steps by workflow, in the order read, marking those on a breaking operation. */
+function affectedWorkflows(
+  steps: readonly IntegrationPinnedStepRecord[],
+  breakingOf: ReadonlyMap<string, boolean>,
+): IntegrationDiff['workflows'] {
+  const byId = new Map<string, IntegrationDiff['workflows'][number]>();
+  for (const s of steps) {
+    const breaking = breakingOf.get(s.operation) ?? false;
+    const step = { node_id: s.nodeId, operation: s.operation, breaking };
+    const seen = byId.get(s.workflowId);
+    if (seen === undefined)
+      byId.set(s.workflowId, {
+        id: s.workflowId,
+        name: s.workflowName,
+        version: s.workflowVersion,
+        breaking,
+        steps: [step],
+      });
+    else
+      byId.set(s.workflowId, {
+        ...seen,
+        breaking: seen.breaking || breaking,
+        steps: [...seen.steps, step],
+      });
+  }
+  return [...byId.values()];
+}
 
 function diffOperations(
   side: IntegrationDiffSideRecord,
@@ -446,6 +476,22 @@ export function createIntegrationService(deps: {
         }
         const added = after.operations.filter((o) => !oldIds.has(o.id)).map(toOperationSummary);
         const removed = before.operations.filter((o) => !newIds.has(o.id)).map(toOperationSummary);
+        // Steps pinned to the older version on what moving to the newer one would change.
+        const breakingOf = new Map<string, boolean>([
+          ...removed.map((o): [string, boolean] => [o.id, true]),
+          ...changed.map((o): [string, boolean] => [o.id, o.breaking]),
+        ]);
+        const pinned = await deps.uow.transaction(async ({ integrations }) =>
+          ok(
+            await integrations.pinnedSteps(
+              name,
+              from,
+              [...breakingOf.keys()],
+              INTEGRATION_DIFF_STEPS_LISTED + 1,
+            ),
+          ),
+        );
+        if (!pinned.ok) return pinned;
         return ok({
           integration: name,
           from_version: from,
@@ -454,6 +500,11 @@ export function createIntegrationService(deps: {
           added,
           removed,
           changed,
+          workflows: affectedWorkflows(
+            pinned.value.slice(0, INTEGRATION_DIFF_STEPS_LISTED),
+            breakingOf,
+          ),
+          workflows_truncated: pinned.value.length > INTEGRATION_DIFF_STEPS_LISTED,
         });
       } finally {
         diffing -= 1;

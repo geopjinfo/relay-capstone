@@ -140,3 +140,79 @@ describe('IntegrationRepository.diffSides', () => {
     await expect(read((r) => r.currentVersion('Nope'))).resolves.toBeNull();
   });
 });
+
+/** A published workflow serving `nodes` as its version 1, written as publish leaves it. */
+async function publish(id: string, nodes: unknown[], status = 'published', ws = 'ws_default') {
+  const definition = { id, name: id, trigger: { type: 'manual' }, entry: 'a', nodes };
+  await db.pool.query(
+    `WITH w AS (
+       INSERT INTO workflows (id, name, status, definition, published_at, published_version,
+                              workspace_id)
+       VALUES ($1, $1, $2, $3, CASE WHEN $2 = 'published' THEN now() END,
+               CASE WHEN $2 = 'published' THEN 1 END, $4)
+       RETURNING id, workspace_id, definition, status)
+     INSERT INTO workflow_versions (workspace_id, workflow_id, version, definition)
+     SELECT workspace_id, id, 1, definition FROM w WHERE status = 'published'`,
+    [id, status, definition, ws],
+  );
+}
+
+const call = (id: string, operation: string, version: unknown = 1, integration = 'Pins') => ({
+  id,
+  type: 'call_operation',
+  params: { integration, version, operation, method: 'GET' },
+});
+
+describe('IntegrationRepository.pinnedSteps', () => {
+  it('REQ-495: lists published call_operation steps pinned to the version on the named operations, by workflow then node order', async () => {
+    await publish('wf_pin_b', [
+      call('b1', 'getOrder'),
+      { id: 'n', type: 'notify', params: { operation: 'getOrder' } },
+      call('b2', 'refund'),
+      call('b3', 'ping'),
+    ]);
+    await publish('wf_pin_a', [call('a1', 'refund'), call('a2', 'getOrder', 2)]);
+    // Not counted: another integration, another version, a draft, another workspace, odd shapes.
+    await publish('wf_pin_c', [
+      call('c1', 'getOrder', 1, 'Other'),
+      call('c2', 'getOrder', '1'),
+      { id: 'c3', type: 'call_operation', params: 'getOrder' },
+      'call_operation',
+      { type: 'call_operation', params: { integration: 'Pins', version: 1, operation: 'refund' } },
+    ]);
+    await publish('wf_pin_d', [call('d1', 'getOrder')], 'draft');
+    await db.pool.query(
+      `INSERT INTO workspaces (id, org_id, name) SELECT 'ws_pins', org_id, 'pins' FROM workspaces WHERE id = 'ws_default'`,
+    );
+    await publish('wf_pin_e', [call('e1', 'getOrder')], 'published', 'ws_pins');
+
+    const steps = await read((r) => r.pinnedSteps('Pins', 1, ['getOrder', 'refund'], 10));
+    expect(steps).toEqual([
+      {
+        workflowId: 'wf_pin_a',
+        workflowName: 'wf_pin_a',
+        workflowVersion: 1,
+        nodeId: 'a1',
+        operation: 'refund',
+      },
+      {
+        workflowId: 'wf_pin_b',
+        workflowName: 'wf_pin_b',
+        workflowVersion: 1,
+        nodeId: 'b1',
+        operation: 'getOrder',
+      },
+      {
+        workflowId: 'wf_pin_b',
+        workflowName: 'wf_pin_b',
+        workflowVersion: 1,
+        nodeId: 'b2',
+        operation: 'refund',
+      },
+    ]);
+    // The same operation pinned to the other version.
+    expect(await read((r) => r.pinnedSteps('Pins', 2, ['getOrder'], 10))).toHaveLength(1);
+    expect(await read((r) => r.pinnedSteps('Pins', 1, ['getOrder', 'refund'], 2))).toHaveLength(2);
+    expect(await read((r) => r.pinnedSteps('Pins', 1, [], 10))).toEqual([]);
+  });
+});

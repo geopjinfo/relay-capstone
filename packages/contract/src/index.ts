@@ -536,6 +536,8 @@ export {
   INTEGRATION_URL_MAX_CHARS,
   IntegrationSpecUrl,
   IntegrationDiff,
+  IntegrationDiffWorkflow,
+  INTEGRATION_DIFF_STEPS_LISTED,
   IntegrationDiffQuery,
   IntegrationOperationChange,
   IntegrationSchemaChange,

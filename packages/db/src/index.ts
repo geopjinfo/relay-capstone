@@ -393,6 +393,7 @@ export {
   type IntegrationDetailRecord,
   type IntegrationDiffOperationRecord,
   type IntegrationDiffSideRecord,
+  type IntegrationPinnedStepRecord,
   type IntegrationOperationRecord,
   type IntegrationOperationSummaryRecord,
   type IntegrationRepository,
