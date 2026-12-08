@@ -29,6 +29,7 @@
     "eval:triage": "node --conditions=@relay/source --import tsx examples/support-triage/run-eval.ts",
     "eval:trustdesk": "node --conditions=@relay/source --import tsx examples/support-triage/run-trustdesk-eval.ts",
     "eval:publish": "node --conditions=@relay/source --import tsx examples/evals/publish.ts",
+    "eval:suites": "node --conditions=@relay/source --import tsx examples/eval-suites/run.ts",
     "req:coverage": "node scripts/req-coverage.mjs",
     "docs:check": "node scripts/docs-check.mjs",
     "wiki:build": "node scripts/wiki-build.mjs",
