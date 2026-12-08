@@ -1911,6 +1911,13 @@ Part one, the open `/demo` api:
 - `POST /demo/runs/{runId}/approve` and `/reject` decide the gate the visitor's own run waits on, recorded as `demo-approver`, and answer like the platform's decision. Another visitor's run is 404; a run not waiting on a gate, or one already decided, is 409 `approval_already_decided`.
 - Starts and decisions are audited as the system with the request's id; `demo_runs` links each run to its visitor. Migration 0082 adds `demo_visitors` and `demo_runs`, workspace-scoped under row-level security, with the api granted only what the routes use.
 
+Part two, the console page and the landing link:
+- `#/try` in the console is the trial page, outside the console's sign-in: no token prompt, no session probe, and no call outside `/demo`. It loads as its own chunk, so the console's first load is unchanged.
+- "Start the trial" calls `POST /demo/visitors` with no credential and keeps the token and its expiry in this tab's session storage, apart from the platform token. An expired token reads as none and is dropped, and so is one the api answers 401 to; either way the page returns to its join screen without the old visitor's runs. Polls back off while they fail and slow down while a run only waits for a decision.
+- The page lists the allowed workflows, each with its sample input from the pack (editable; anything but a JSON object is refused before a call), starts one, lists the visitor's runs, and shows a chosen run's steps, polling until it ends. A run waiting on a gate shows Approve and Reject.
+- A 404 from `POST /demo/visitors` says the trial isn't open on this server; 429 and 503 answers are shown in words, not codes.
+- The landing page shows "Try it" between "See it run" and "Read the docs" only when the build sets `RELAY_SITE_TRY_URL` (an https URL ending in `#/try`, a Docker build argument of the site image); otherwise the hero is unchanged.
+
 ### REQ-480 Idempotency support badge (v2 Must, G11)
 Decisions D-1264 onward. REQ-482, REQ-494, REQ-507, REQ-517, REQ-582 and REQ-601 read this badge.
 
