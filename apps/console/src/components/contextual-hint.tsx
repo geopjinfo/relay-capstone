@@ -6,7 +6,7 @@ import { Button } from './button.js';
 
 /**
  * A screen's one tip (REQ-367): a note under the heading, never a popup or a tour. "Got it"
- * hides it for good and hands focus to the heading, which the caller passes in.
+ * hides it for good and hands focus to the heading (tabIndex -1), which the caller passes in.
  */
 export function ContextualHint(props: {
   screen: HintScreen;
@@ -29,11 +29,8 @@ export function ContextualHint(props: {
         variant="secondary"
         onClick={() => {
           // Focus moves before the note goes, so it never falls back to the page body.
-          const heading = props.heading();
-          if (heading !== null) {
-            if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
-            heading.focus();
-          }
+          // Each screen's heading carries tabIndex -1 for this.
+          props.heading()?.focus();
           dismissHint(props.screen);
         }}
       >

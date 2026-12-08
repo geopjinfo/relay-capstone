@@ -28,10 +28,13 @@ export function BuilderPage(props: { workflowId: string }): JSX.Element {
   }, [catalog.data]);
   return (
     <section aria-labelledby="builder-title" className="grid gap-3">
-      <h1 id="builder-title" className="m-0">
+      <h1 id="builder-title" tabIndex={-1} className="m-0">
         Builder: {workflow.data?.name ?? workflowId}
       </h1>
-      <ContextualHint screen="builder" heading={() => document.getElementById('builder-title')} />
+      {/* Only beside a canvas: a tip about moving steps means nothing on a load error. */}
+      {workflow.data !== undefined && (
+        <ContextualHint screen="builder" heading={() => document.getElementById('builder-title')} />
+      )}
       <p className="m-0 text-sm">
         <a href={hrefFor({ name: 'workflow', workflowId })}>Back to the workflow</a>
       </p>

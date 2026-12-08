@@ -4,7 +4,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { claimProblems, HINTS } from '../../src/copy/copy.js';
-import { HINT_SCREENS } from '../../src/help/hints.js';
+import { HINT_SCREENS, showHintsAgain } from '../../src/help/hints.js';
 import { axeViolations } from '../support/axe.js';
 import { json } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
@@ -83,7 +83,7 @@ describe('contextual hints (REQ-367)', () => {
     expect(tip()).toBeNull();
   });
 
-  it('REQ-367: with storage blocked, Got it still hides the tip for this page', async () => {
+  it('REQ-367: with storage full, Got it still hides the tip for this page', async () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError');
     });
@@ -91,6 +91,40 @@ describe('contextual hints (REQ-367)', () => {
     await pageHeading('Workflows');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Got it' }));
     expect(tip()).toBeNull();
+    // What this tab held back is page memory; clear it for the next test.
+    vi.restoreAllMocks();
+    act(showHintsAgain);
+  });
+
+  it('REQ-367: with storage blocked, Got it hides the tip and Show tips again brings it back', async () => {
+    // Block only the tip keys; the session and motion stores read storage too.
+    const store = window.localStorage;
+    const realGet = store.getItem.bind(store);
+    const realSet = store.setItem.bind(store);
+    const realRemove = store.removeItem.bind(store);
+    const guard = (key: string): void => {
+      if (key.startsWith('relay.hints.')) throw new DOMException('blocked', 'SecurityError');
+    };
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key) => {
+      guard(key);
+      return realGet(key);
+    });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key, value) => {
+      guard(key);
+      realSet(key, value);
+    });
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation((key) => {
+      guard(key);
+      realRemove(key);
+    });
+    renderSignedIn({ hash: '#/workflows', routes: ROUTES });
+    await pageHeading('Workflows');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Got it' }));
+    expect(tip()).toBeNull();
+    act(showHintsAgain);
+    expect(tip()).toHaveTextContent(HINTS.workflows);
+    vi.restoreAllMocks();
+    act(showHintsAgain);
   });
 
   it('REQ-367: Help > Show tips again brings every tip back and says so', async () => {
@@ -122,10 +156,12 @@ describe('contextual hints (REQ-367)', () => {
       claimProblems(text).map((why) => `${key}: ${why}`),
     );
     expect(problems).toEqual([]);
-    renderConsole({ hash: '#/runs' });
-    await waitFor(() => {
-      expect(document.body.textContent).not.toBe('');
+    renderConsole({
+      hash: '#/runs',
+      routes: { 'GET /runs': () => json(200, { runs: [], next_cursor: null }) },
     });
+    // The token tab's own runs page has drawn, and it has no tip.
+    await pageHeading('Runs');
     expect(tip()).toBeNull();
   });
 });

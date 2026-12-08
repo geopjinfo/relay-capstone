@@ -139,7 +139,7 @@ export function RunsExplorer(props: {
   return (
     <section aria-labelledby="runs-title">
       <div className="flex items-center gap-2">
-        <h1 id="runs-title" className="min-w-0">
+        <h1 id="runs-title" tabIndex={-1} className="min-w-0">
           {filter.workflowId === null ? 'Runs' : `Runs of ${filter.workflowId}`}
         </h1>
         <ConceptHelp term="Run" />
