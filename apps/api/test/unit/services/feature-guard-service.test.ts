@@ -251,3 +251,22 @@ describe('feature guard for limits (REQ-234)', () => {
     expect(refusals).toMatchObject([{ feature: 'mcp_tools', flag: 'RELAY_MCP_CLIENT' }]);
   });
 });
+
+describe('feature guard for routed ai steps (REQ-416)', () => {
+  it('REQ-416: RELAY_PROVIDER_CONNECTIONS on while a live worker lacks ai_routes is refused, naming it', async () => {
+    const on: ResolvedFlag[] = [
+      {
+        name: 'RELAY_PROVIDER_CONNECTIONS',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'provider connections',
+      },
+    ];
+    const p = presence([{ owner: 'worker-direct', workerVersion: 'claim-features/1' }]);
+    const refusals = await featureRefusals(on, p);
+    expect(p.asked).toEqual([['ai_routes', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'ai_routes', flag: 'RELAY_PROVIDER_CONNECTIONS' }]);
+    expect(describeRefusals(refusals)).toContain('worker-direct');
+  });
+});

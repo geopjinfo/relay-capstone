@@ -24,6 +24,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_guards',
   'invalid_redaction',
   'invalid_connection_ref',
+  'invalid_ai_routes',
   'invalid_operation',
 ] as const;
 
@@ -109,6 +110,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   // A redaction block is production-only (REQ-571), so graded publish never sends this.
   'invalid_redaction',
   'invalid_connection_ref',
+  // An ai_routes block is production-only (REQ-416), so graded publish never sends this.
+  'invalid_ai_routes',
   // call_operation is production-only (REQ-494), so graded publish never sends this.
   'invalid_operation',
   'connection_missing',

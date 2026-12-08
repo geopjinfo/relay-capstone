@@ -44,6 +44,9 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `mcp_tools` is needed by a run whose snapshot has an `agent` tool on an MCP server and guards
  * RELAY_MCP_CLIENT (REQ-470): an older worker would refuse the call. The insert derives them
  * from the pinned versions' types, since the pin map alone doesn't carry them.
+ * `ai_routes` is needed by a run whose snapshot declares `ai_routes` and guards
+ * RELAY_PROVIDER_CONNECTIONS: an older worker would call the model it was configured with
+ * instead of the node's route (REQ-416, D-1640).
  * `retry_policies` is never required by a run; like `enforced_limits` it guards the api's start
  * with RELAY_RETRY_POLICIES on, so every live worker reads a run's pinned node retry policy and no
  * run retries by whichever worker happened to claim it (REQ-584).
@@ -74,6 +77,7 @@ export const ENGINE_FEATURES = [
   'send_email_rich',
   'oauth2_connections',
   'oauth2_consent',
+  'ai_routes',
   'agent_step',
   'retry_policies',
   'call_operation_step',
@@ -135,7 +139,10 @@ export function requiredFeatures(run: {
   readonly secretPins?: Readonly<Record<string, number>>;
   readonly connectionPins?: Readonly<Record<string, number>>;
   readonly priorityCredit?: boolean;
-  readonly snapshot?: Pick<WorkflowDefinition, 'on_failure' | 'trigger' | 'guards'> & {
+  readonly snapshot?: Pick<
+    WorkflowDefinition,
+    'on_failure' | 'trigger' | 'guards' | 'ai_routes'
+  > & {
     readonly nodes?: readonly {
       readonly type: string;
       readonly params?: Readonly<Record<string, unknown>> | undefined;
@@ -149,6 +156,9 @@ export function requiredFeatures(run: {
   needs.push(...extensionStepFeatures(run.snapshot?.nodes?.map((node) => node.type) ?? []));
   if (run.snapshot?.guards?.ai_input !== undefined) needs.push('ai_input_guard');
   if (run.snapshot?.guards?.ai_input === 'require_approval') needs.push('ai_input_guard_approval');
+  if (run.snapshot?.ai_routes !== undefined && Object.keys(run.snapshot.ai_routes).length > 0) {
+    needs.push('ai_routes');
+  }
   if (
     run.snapshot?.on_failure !== undefined ||
     run.snapshot?.trigger.type === FAILURE_TRIGGER ||

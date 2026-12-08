@@ -30,6 +30,7 @@ import {
   createOperationReader,
   createConnectionGrantRepository,
   createConnectionTokenRepository,
+  createAiRunKeyRepository,
   createSecretReader,
   createUnitOfWork,
   createApprovalRepository,
@@ -107,6 +108,7 @@ import {
   type ConnectionResolver,
 } from './services/connection-resolver.js';
 import { createSecretResolver, type SecretResolver } from './services/secret-resolver.js';
+import { createRunKeyResolver, type RunKeyResolver } from './services/run-key-resolver.js';
 import { sandboxCodeRunner } from '@relay/code-sandbox';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
 import { startWorker, workerRetryPolicy } from './worker.js';
@@ -276,6 +278,8 @@ export function mcpCallerFor(
 export function declaredFeatures(on: {
   readonly secrets: boolean;
   readonly connections?: boolean;
+  /** A worker that calls the gateway can send an ai step to its route (REQ-416). */
+  readonly aiRoutes?: boolean;
   /** RELAY_MCP_CLIENT: this worker sends agent MCP tool calls (REQ-470). */
   readonly mcp?: boolean;
   readonly enforceLimits: boolean;
@@ -293,6 +297,7 @@ export function declaredFeatures(on: {
       : []),
     ...(on.connections === true && on.mcp === true ? (['mcp_tools'] as const) : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
+    ...(on.aiRoutes === true ? (['ai_routes'] as const) : []),
     ...(on.retryPolicies === true ? (['retry_policies'] as const) : []),
     'priority_credit',
     'failure_routing',
@@ -445,6 +450,22 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           uow: createUnitOfWork(db, (ex) => ({ secretReads: createSecretReader(ex) }), hooks),
           cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
         });
+  // REQ-416: a routed ai step's run key is sealed under the same workspace key as secrets.
+  // Only a worker that calls the gateway gets the run key, so it can never go to another provider.
+  const runKeys: RunKeyResolver | null =
+    config.secrets === null || config.ai.provider !== 'prism'
+      ? null
+      : createRunKeyResolver({
+          uow: createUnitOfWork(
+            db,
+            (ex) => ({
+              secretReads: createSecretReader(ex),
+              runKeyReads: (workspaceId: string) => createAiRunKeyRepository(ex, { workspaceId }),
+            }),
+            hooks,
+          ),
+          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+        });
 
   const metrics = createWorkerMetrics({
     queueDepth: async () =>
@@ -559,6 +580,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     metrics,
     ...(secrets === null ? {} : { secrets }),
     ...(connections === null ? {} : { connections }),
+    ...(runKeys === null ? {} : { runKeys }),
     enforceLimits: config.enforceLimits,
     costLedger: config.costLedger,
     retryPolicies: config.retryPolicies,
@@ -579,6 +601,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       : {}),
     secrets: secrets !== null,
     connections: connections !== null,
+    // Only a worker holding the run key resolver (gateway provider, secrets on) claims routed runs.
+    aiRoutes: runKeys !== null,
     mcp: mcpOn,
     enforceLimits: config.enforceLimits,
     retryPolicies: config.retryPolicies,
