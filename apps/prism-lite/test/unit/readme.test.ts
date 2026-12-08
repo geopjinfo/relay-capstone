@@ -71,11 +71,25 @@ describe('apps/prism-lite/README.md', () => {
     }));
     expect(table).toEqual(expect.arrayContaining(expected));
     expect(table).toHaveLength(expected.length);
+    // Relay retries what D-236 makes transient: rate limits and upstream or server failures.
+    const retried = rows(
+      readme.slice(readme.indexOf('### Errors'), readme.indexOf('## Architecture')),
+    )
+      .slice(1)
+      .filter((r) => r[4]?.startsWith('yes') === true)
+      .map(([c]) => code(c));
+    const transient = Object.entries(STATUS)
+      .filter(([, status]) => status === 429 || status >= 500)
+      .map(([c]) => c);
+    expect(retried.sort()).toEqual(transient.sort());
   });
 
   it('REQ-533: the key table matches the bundled pack', async () => {
     const pack = await loadPackData(BUNDLED_PACK_DIR);
     const table = rows(section('Setup').slice(section('Setup').indexOf('### Keys in the pack')));
+    // Every pack key plus the demo key, and nothing else.
+    expect(pack.keys.length).toBeGreaterThan(0);
+    expect(table.slice(1)).toHaveLength(pack.keys.length + 1);
     for (const key of pack.keys) {
       const row = table.find(([k]) => code(k) === key.key);
       expect(row, key.key).toBeDefined();
@@ -101,9 +115,12 @@ describe('apps/prism-lite/README.md', () => {
     const total = beats.reduce((s, [, , t]) => s + Number.parseInt(t ?? '', 10), 0);
     expect(total).toBeGreaterThanOrEqual(60);
     expect(total).toBeLessThanOrEqual(90);
-    const prompts = [...readme.matchAll(/^(?:for q in |\s+)'([^']+)'(?: \\)?(?:; do)?$/gm)]
-      .map(([, q]) => String(q))
-      .slice(0, 2);
+    const commands = section('Demo segment (60 to 90 s)').split('```')[1] ?? '';
+    const beat2 = commands.slice(commands.indexOf('# 2.'), commands.indexOf('# 3.'));
+    const prompts = [...beat2.matchAll(/^(?:for q in |\s+)'([^']+)'(?: \\)?(?:; do)?$/gm)].map(
+      ([, q]) => String(q),
+    );
+    expect(prompts).toHaveLength(2);
     expect(prompts.map((q) => scorePrompt(q).alias)).toEqual(['fast', 'smart']);
   });
 });

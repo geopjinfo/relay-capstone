@@ -29,7 +29,7 @@ To run the tests: `npx vitest run --project prism-lite:unit`, and with Docker up
 | `prism-team-beta` | `fast` | 30 a minute | 1 USD | `smart` refused 403 `model_not_allowed` |
 | `prism-team-throttled` | `fast` | 2 a minute | 1 USD | the third call in a minute is 429 |
 | `prism-team-broke` | `fast` | 60 a minute | 0 | every call is 402 |
-| `PRISM_DEMO_KEY` | `fast`, `smart` | `PRISM_DEMO_RPM` (60) | `PRISM_DEMO_BUDGET_MICROS` (5 USD) | a `relay` key: one pass, no streaming, no semantic cache |
+| `PRISM_DEMO_KEY` | `fast`, `smart` | `PRISM_DEMO_RPM` (60) | `PRISM_DEMO_BUDGET_MICROS` (5 USD) | a `relay` key: one pass, no streaming, no semantic cache, no `auto` |
 
 The pack keys are `showcase` keys: same-target retries with backoff, streaming and the semantic cache are on for them. The `fast` chain is `alpha-small` then `beta-small`; `smart` is `alpha-large` then `beta-large`. Prices are in `data/model_pricing.json`, local and illustrative.
 
@@ -45,7 +45,7 @@ The pack keys are `showcase` keys: same-target retries with backoff, streaming a
 | `GET /console`, `GET /console/app.js` | admin token in the page | The ops console, outside the production profile only (REQ-531) |
 | `/admin/workspaces/{id}/connections`, `/routes`, `/run-key` | admin token | Relay's per-workspace provider keys, routes and run keys (G8); Relay's api calls these, never a browser |
 
-The admin routes exist only when `PRISM_ADMIN_TOKEN` is set.
+The admin routes exist only when `PRISM_ADMIN_TOKEN` is set. The `/admin/workspaces/…` routes also need `PRISM_PROVIDER_CONNECTIONS=true` under `RELAY_PROFILE=production`, so the showcase stack doesn't serve them.
 
 **Request headers.** `x-prism-timeout-ms` caps the whole call; `x-prism-cache: allow` opts a temperature-0 call into the exact-match cache; `x-prism-route-version` pins a workspace route version; `idempotency-key` and `x-relay-call-phase` are Relay's step key and attempt kind, used for answer replay and the log, never to dedupe; `x-relay-trace-id` and `traceparent` land in the log.
 
@@ -53,14 +53,14 @@ The admin routes exist only when `PRISM_ADMIN_TOKEN` is set.
 
 ### Errors
 
-Every refusal is `{"error": {"code", "type", "message"}}`, with `type` the OpenAI-style class so an OpenAI client can branch on it (D-236, REQ-529).
+Every refusal from the chat route is `{"error": {"code", "type", "message"}}`, with `type` the OpenAI-style class so an OpenAI client can branch on it (D-236, REQ-529). The table lists every code it answers with. The admin routes answer `{"error": {"code", "message"}}` without a `type`, with their own codes: `unauthorized` 401 for a wrong admin token, `invalid_request` 400, and 409 `conflict` or `route_version_conflict` on the workspace routes.
 
 | Code | Status | Type | When | Relay retries |
 |---|---|---|---|---|
 | `invalid_request` | 400 | `invalid_request_error` | Body or header fails validation; the message names fields, never values | no |
 | `invalid_api_key` | 401 | `authentication_error` | Unknown or disabled key | no |
 | `budget_exhausted` | 402 | `insufficient_quota` | The hold doesn't fit in the month's budget | no |
-| `model_not_allowed` | 403 | `permission_error` | Alias not on the key's list, or `auto` picked one that isn't | no |
+| `model_not_allowed` | 403 | `permission_error` | Alias not on the key's list; `auto` from a key that isn't a showcase key or doesn't list both `fast` and `smart` (or `auto`); or an `auto` pick the key doesn't allow | no |
 | `rate_limited` | 429 | `rate_limit_error` | Key over its per-minute limit, with `Retry-After` | yes, with backoff |
 | `upstream_rejected` | 422 | `invalid_request_error` | A provider refused the request itself (a 4xx other than 408 and 429) | no |
 | `upstream_rate_limited` | 429 | `rate_limit_error` | Every target in the chain was rate limited | yes |
@@ -105,7 +105,7 @@ One call, in order:
 
 ## Routing and failover
 
-Aliases name chains, not models. A `relay` key makes one pass over its chain and never retries a target, because Relay owns retries and two layers of retries multiply calls (REQ-128): one Relay step makes at most 24 upstream calls, not dozens. A showcase key with `max_retries` N tries each target up to 1 + N times on a retryable failure, waiting a uniform random time up to `min(PRISM_RETRY_CAP_MS, PRISM_RETRY_BASE_MS × 2^n)` before retry n, and skips a wait that would leave less than `PRISM_MIN_ATTEMPT_MS` of the deadline (REQ-522, D-1120). A provider's own 4xx stops the pass, because the next target would refuse it too. A stream fails over only before its first event (D-1130).
+Aliases name chains, not models. A `relay` key makes one pass over its chain and never retries a target, because Relay owns retries and two layers of retries multiply calls (REQ-128): with Relay's default `HTTP_MAX_RETRIES=5`, one step makes at most 24 upstream calls across its attempts and its repair, not dozens. A showcase key with `max_retries` N tries each target up to 1 + N times on a retryable failure, waiting a uniform random time up to `min(PRISM_RETRY_CAP_MS, PRISM_RETRY_BASE_MS × 2^n)` before retry n, and skips a wait that would leave less than `PRISM_MIN_ATTEMPT_MS` of the deadline (REQ-522, D-1120). A provider's own 4xx stops the pass, because the next target would refuse it too. A stream fails over only before its first event (D-1130).
 
 `model: "auto"` scores the latest user turn with a logistic model over nine hand-written features (length, the ask's length, how much is pasted material, reasoning, mechanical-task, code, maths, constraint and question cues) and picks `smart` at or above the fitted threshold (REQ-527, D-1100). The reply carries the reason, for example `x-prism-route-reason: smart score=0.91 drivers=reasoning_terms:high,code:high`. `pnpm prism:fit:routing` refits the weights on `data/routing/train.jsonl`; `pnpm prism:eval:routing` scores the router against a length-only baseline on the held-out set (REQ-528, D-1101).
 
@@ -128,7 +128,7 @@ The threshold is never set by hand. `pnpm prism:eval:cache` picks the lowest thr
 | Decision | Why |
 |---|---|
 | Own app, schema, migrations, login and `PRISM_` env (D-235) | The gateway can be dropped without touching Relay, and its SQL can't share Relay's pool or role |
-| Money in integer micro-dollars, admitted in one guarded `UPDATE` (D-237) | 50 parallel calls against one key serialise on its row, so none passes the check on a stale value; floats would drift |
+| Money in integer micro-dollars, admitted in one guarded `UPDATE` (D-237) | Parallel calls against one key serialise on its row, so none passes the check on a stale value (the integration tests run 50 at once); floats would drift |
 | An expired hold costs 0 (D-237) | A holder that died leaves the outcome unknown; the sweeper frees the money rather than guessing |
 | Key errors are permanent 4xx, a rate limit is a 429 with `Retry-After` (D-236) | Relay's existing error classes then retry exactly the calls worth retrying |
 | Relay keys make one pass; only showcase keys retry (REQ-128, D-1120) | Retries at two layers multiply cost and duplicate side effects |
@@ -202,6 +202,26 @@ curl -s -o /dev/null -D - 127.0.0.1:8091/v1/chat/completions -H "Authorization: 
 curl -s -X POST 127.0.0.1:9101/admin/config -d '{"mode":"ok"}'
 ```
 
-Expected: beat 2 prints a `fast` reason, then a `smart` one; beat 3 is `{"error":{"code":"budget_exhausted",…}}`; beat 4 prints `200`, `200`, `429` (wait a minute before a retake); beat 5 prints `x-prism-cache: miss` then `x-prism-cache: hit` with `x-prism-cost-usd: 0.000000`; beat 6 prints `x-prism-provider: beta` and `x-prism-fallback: true`, and the console's recent requests show the row with fallback set.
+Expected: beat 2 prints a `fast` reason, then a `smart` one; beat 3 is `{"error":{"code":"budget_exhausted",…}}`; beat 4 prints `200`, `200`, `429` (the limit is per calendar minute, so start it just after a minute turns, and wait a minute before a retake); beat 5 prints `x-prism-cache: miss` then `x-prism-cache: hit` with `x-prism-cost-usd: 0.000000`; beat 6 prints `x-prism-provider: beta` and `x-prism-fallback: true`, and the console's recent requests show the row with fallback set.
 
-Beat 5 runs only on an image built with `--build-arg PRISM_MODEL=minilm-1` and started with `PRISM_EMBEDDER=onnx`, a `PRISM_CACHE_TTL_SECONDS`, and the `PRISM_SEMANTIC_CACHE_THRESHOLD` that `pnpm prism:eval:cache` picked ([RUNBOOK](../../docs/RUNBOOK.md#prism-embedding-model)). Until the model is published, record beats 1 to 4 and 6 and leave beat 5 out; the segment is then about 65 seconds.
+Beat 5 needs the embedding model in the image and the cache turned on, with the threshold that `pnpm prism:eval:cache` picked on that model ([RUNBOOK](../../docs/RUNBOOK.md#prism-embedding-model)). Compose doesn't pass those variables through, so use an override file kept outside the repo, for example `~/prism-cache.yaml`:
+
+```yaml
+services:
+  prism-lite:
+    environment:
+      PRISM_EMBEDDER: onnx
+      PRISM_EMBED_VOCAB_SHA256: <vocab sha256>
+      PRISM_CACHE_TTL_SECONDS: "3600"
+      PRISM_SEMANTIC_CACHE_THRESHOLD: <threshold from the eval>
+```
+
+Build the image with the model under the name compose uses, then start without rebuilding:
+
+```bash
+docker build -f apps/prism-lite/Dockerfile --build-arg PRISM_MODEL=minilm-1 \
+  --build-arg MINILM_VOCAB_SHA256=<vocab sha256> -t relay-prism-showcase:local .
+docker compose -f compose.prism.yaml -f ~/prism-cache.yaml up -d --no-build --wait
+```
+
+Until the model is published, record beats 1 to 4 and 6 and leave beat 5 out; the segment is then about 65 seconds.
