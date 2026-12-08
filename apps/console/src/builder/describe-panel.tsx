@@ -1,8 +1,14 @@
-import { useId, useState, type JSX } from 'react';
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
-import { useDescribeDraft, type Described, type DescribeOutcome } from './use-describe.js';
+import {
+  useDescribeDraft,
+  useWaitingDraft,
+  type Described,
+  type DescribeOutcome,
+  type Drafted,
+} from './use-describe.js';
 import type { Checks } from './use-validation.js';
 
 const SMALL = 'justify-self-start px-2! py-0.5! text-xs';
@@ -12,6 +18,7 @@ const DESCRIPTION_MAX = 4_000;
 type Outcome =
   | { readonly kind: 'idle' }
   | { readonly kind: 'busy' }
+  | { readonly kind: 'empty' }
   | Exclude<DescribeOutcome, { kind: 'drafted' }>;
 
 /**
@@ -21,7 +28,7 @@ type Outcome =
 export function DescribePanel(props: {
   workflowId: string;
   current: WorkflowDefinition;
-  onDrafted: (described: Described) => void;
+  onDrafted: (drafted: Drafted) => void;
 }): JSX.Element {
   const fieldId = useId();
   const [text, setText] = useState('');
@@ -30,17 +37,25 @@ export function DescribePanel(props: {
   const blank = text.trim() === '';
 
   const describe = useDescribeDraft(props.workflowId);
-
-  const draft = async () => {
-    if (busy || blank) return;
-    setOutcome({ kind: 'busy' });
-    const res = await describe(text.trim(), props.current);
+  const waitingDraft = useWaitingDraft(props.workflowId, true);
+  const settle = (res: DescribeOutcome) => {
     if (res.kind === 'drafted') {
-      props.onDrafted(res.described);
+      props.onDrafted(res.drafted);
       setOutcome({ kind: 'idle' });
     } else {
       setOutcome(res);
     }
+  };
+
+  const draft = async () => {
+    if (busy) return;
+    if (blank) {
+      setOutcome({ kind: 'empty' });
+      return;
+    }
+    setOutcome({ kind: 'busy' });
+    // The editor stays usable meanwhile; it compares with what it shows when the draft arrives.
+    settle(await describe(text.trim(), props.current));
   };
 
   return (
@@ -65,10 +80,24 @@ export function DescribePanel(props: {
         The draft replaces what the editor shows until you keep or discard it. Nothing runs, and the
         workflow doesn't change until you keep it.
       </p>
+      {waitingDraft.waiting && !busy && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <p className="m-0">A draft saved earlier is waiting to be kept or discarded.</p>
+          <Button
+            variant="secondary"
+            className={SMALL}
+            onClick={() => {
+              settle(waitingDraft.review(props.current));
+            }}
+          >
+            Review it
+          </Button>
+        </div>
+      )}
       {/* Never disabled: a button disabled under focus drops focus to the page. */}
       <Button
         className={SMALL}
-        aria-disabled={busy || blank}
+        aria-disabled={busy}
         onClick={() => {
           void draft();
         }}
@@ -77,11 +106,15 @@ export function DescribePanel(props: {
       </Button>
       <div role="status" className="m-0 text-sm">
         {busy && 'Drafting from your description. This can take a minute.'}
+        {outcome.kind === 'empty' && 'Write what the workflow should do first.'}
         {outcome.kind === 'refused' && (
           <>
             <p className="m-0">{`Not drafted: ${outcome.reason}`}</p>
             {outcome.missing.length > 0 && (
               <p className="m-0 text-fg-muted">{`Missing: ${outcome.missing.join(', ')}.`}</p>
+            )}
+            {outcome.recorded !== null && (
+              <p className="m-0 text-xs text-fg-muted">{outcome.recorded}</p>
             )}
           </>
         )}
@@ -118,12 +151,17 @@ export function DescribeReview(props: {
 }): JSX.Element {
   const { described: d } = props;
   const headingId = useId();
+  // The panel and its button are gone once a draft arrives; focus moves here instead.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
   return (
     <section
       aria-labelledby={headingId}
       className="grid gap-2 rounded-control border border-primary p-3"
     >
-      <h2 id={headingId} className="m-0 text-base">
+      <h2 id={headingId} ref={heading} tabIndex={-1} className="m-0 text-base">
         Drafted from your description
       </h2>
       <p className="m-0 text-sm">{d.explanation}</p>
@@ -141,7 +179,9 @@ export function DescribeReview(props: {
           ? 'Keeping it saves it as the workflow, which goes back to draft until you publish again.'
           : 'Keeping it saves it as the workflow; publish when it is ready.'}
         {props.shown !== d.drafted && ' Your changes since the draft are kept with it.'}
-        {' Discard puts back what the editor showed before.'}
+        {
+          ' Discard puts back what the editor showed before the draft arrived, and drops any change made since.'
+        }
       </p>
       <div className="flex flex-wrap gap-1">
         <Button className={SMALL} aria-disabled={props.busy !== null} onClick={props.onKeep}>

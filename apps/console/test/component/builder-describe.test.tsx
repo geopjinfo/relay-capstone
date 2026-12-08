@@ -33,6 +33,8 @@ const flags = (profile: string, value: boolean): Response =>
 
 const DRAFTED: WorkflowDefinition = {
   ...workflow.definition,
+  // The server drew a fresh secret for a workflow with none, and shows it redacted.
+  trigger: { ...workflow.definition.trigger, secret: '[Redacted]' },
   entry: 'tell_team',
   nodes: [
     {
@@ -43,10 +45,17 @@ const DRAFTED: WorkflowDefinition = {
     },
   ],
 };
-const described = (revision: number) => ({
+const UI = {
+  schema: 1,
+  nodes: {},
+  notes: [{ id: 'n1', x: 0, y: 0, w: 100, h: 40, text: 'Owned by support' }],
+  groups: [],
+};
+const described = (revision: number, extra: Record<string, unknown> = {}) => ({
+  ...extra,
   draft: {
     definition: DRAFTED,
-    ui: { schema: 1, nodes: {}, notes: [], groups: [] },
+    ui: UI,
     revision,
     stale: false,
     updated_at: '2026-12-08T10:00:00Z',
@@ -57,11 +66,11 @@ const described = (revision: number) => ({
 });
 const NO_DRAFT = { draft: null, commit_unpublishes: true };
 
-async function openBuilder(routes: Record<string, Responder>, on = true) {
+async function openBuilder(routes: Record<string, Responder>, on = true, profile = 'production') {
   const view = renderSignedIn({
     hash: `#/workflows/${WF}/builder`,
     routes: {
-      'GET /ops/flags': () => flags('production', on),
+      'GET /ops/flags': () => flags(profile, on),
       [`GET /workflows/${WF}`]: () => json(200, workflow),
       'GET /catalog': () => json(200, { nodes: [], triggers: [] }),
       'POST /workflows/validate': () => json(200, CLEAN),
@@ -88,8 +97,20 @@ async function draftIt(
 
 describe('describe into a builder draft', () => {
   it('REQ-562: offered only in production with the NL compiler on', async () => {
-    await openBuilder({}, false);
-    expect(screen.queryByRole('region', { name: 'Describe it' })).toBeNull();
+    const shown = await openBuilder({});
+    expect(await screen.findByRole('region', { name: 'Describe it' })).toBeTruthy();
+    shown.unmount();
+    for (const [on, profile] of [
+      [false, 'production'],
+      [true, 'development'],
+    ] as const) {
+      const view = await openBuilder({}, on, profile);
+      await waitFor(() => {
+        expect(view.calls.some((c) => c.path === '/ops/flags')).toBe(true);
+      });
+      expect(screen.queryByRole('region', { name: 'Describe it' })).toBeNull();
+      view.unmount();
+    }
   });
 
   it('REQ-562: drafts at the open revision, shows the draft with its new cards arriving and the checks', async () => {
@@ -135,7 +156,9 @@ describe('describe into a builder draft', () => {
     expect(commit[0]?.headers.get('if-match')).toBe('"3"');
     expect(callTo(calls, 'PUT', `/workflows/${WF}/builder/draft`)).toHaveLength(0);
     expect(canvas.querySelector('[data-id="tell_team"]')).not.toBeNull();
-    expect(await screen.findByText('Kept. The workflow now has the drafted steps.')).toBeTruthy();
+    expect(
+      await screen.findByText('Kept. The workflow now has what the editor shows.'),
+    ).toBeTruthy();
   });
 
   it('REQ-562: Keep after an edit saves the edit into the draft first, then commits the new revision', async () => {
@@ -162,7 +185,10 @@ describe('describe into a builder draft', () => {
     });
     const put = callTo(calls, 'PUT', `/workflows/${WF}/builder/draft`);
     expect(put[0]?.headers.get('if-match')).toBe('"1"');
-    expect(JSON.parse(put[0]?.body ?? '{}')).toMatchObject({ definition: workflow.definition });
+    expect(JSON.parse(put[0]?.body ?? '{}')).toMatchObject({
+      definition: workflow.definition,
+      ui: UI,
+    });
     expect(
       callTo(calls, 'POST', `/workflows/${WF}/builder/draft/commit`)[0]?.headers.get('if-match'),
     ).toBe('"2"');
@@ -205,5 +231,103 @@ describe('describe into a builder draft', () => {
     await user.click(screen.getByRole('button', { name: 'Publish…' }));
     expect(await screen.findByText('Keep or discard the drafted workflow first.')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('REQ-562: drafts at the revision of a draft already open, offered for review first', async () => {
+    const { calls, user } = await openBuilder({
+      [`GET /workflows/${WF}/builder/draft`]: () =>
+        json(200, { ...described(4), explanation: undefined, warnings: undefined }),
+      [`POST /workflows/${WF}/builder/draft/compile`]: () => json(200, described(5)),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Review it' }));
+    const waiting = await screen.findByRole('region', { name: 'Drafted from your description' });
+    expect(
+      within(waiting).getByText('A draft saved earlier and not yet kept or discarded.'),
+    ).toBeTruthy();
+    expect(callTo(calls, 'POST', `/workflows/${WF}/builder/draft/compile`)).toHaveLength(0);
+  });
+
+  it('REQ-562: Draft it sends the open draft revision as If-Match', async () => {
+    let first = true;
+    const { calls, user } = await openBuilder({
+      [`GET /workflows/${WF}/builder/draft`]: () => {
+        // The panel's first read finds nothing; the read before the compile finds revision 4.
+        if (first) {
+          first = false;
+          return json(200, NO_DRAFT);
+        }
+        return json(200, described(4));
+      },
+      [`POST /workflows/${WF}/builder/draft/compile`]: () => json(200, described(5)),
+    });
+    await draftIt(user);
+    expect(
+      callTo(calls, 'POST', `/workflows/${WF}/builder/draft/compile`)[0]?.headers.get('if-match'),
+    ).toBe('"4"');
+  });
+
+  it('REQ-562: a replayed answer shows when and on which model it was recorded', async () => {
+    const { user } = await openBuilder({
+      [`POST /workflows/${WF}/builder/draft/compile`]: () =>
+        json(200, described(1, { recorded: 'Recorded on openai/gpt-6-luna, 2026-12-01' })),
+    });
+    const review = await draftIt(user);
+    expect(within(review).getByText('Recorded on openai/gpt-6-luna, 2026-12-01')).toBeTruthy();
+    expect(document.activeElement).toBe(within(review).getByRole('heading'));
+  });
+
+  it('REQ-562: a failed commit after saving an edit retries at the saved revision', async () => {
+    const committed = { ...workflow, status: 'draft', definition: workflow.definition };
+    let commits = 0;
+    const { calls, user, canvas } = await openBuilder({
+      [`POST /workflows/${WF}/builder/draft/compile`]: () => json(200, described(1)),
+      [`PUT /workflows/${WF}/builder/draft`]: () => json(200, described(2)),
+      [`POST /workflows/${WF}/builder/draft/commit`]: () => {
+        commits += 1;
+        return commits === 1
+          ? json(422, { error: { code: 'validation_failed', message: 'not valid', details: [] } })
+          : json(200, { workflow: committed, ui: UI, revision: 1, updated_at: null });
+      },
+    });
+    const review = await draftIt(user);
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await within(canvas).findByText('refund_gate');
+    await user.click(within(review).getByRole('button', { name: 'Keep' }));
+    await within(review).findByRole('alert');
+    await user.click(within(review).getByRole('button', { name: 'Keep' }));
+    await waitFor(() => {
+      expect(commits).toBe(2);
+    });
+    expect(callTo(calls, 'PUT', `/workflows/${WF}/builder/draft`)).toHaveLength(1);
+    const ifMatch = callTo(calls, 'POST', `/workflows/${WF}/builder/draft/commit`).map((c) =>
+      c.headers.get('if-match'),
+    );
+    expect(ifMatch).toEqual(['"2"', '"2"']);
+  });
+
+  it('REQ-562: an edit made while the draft compiled is what Discard puts back', async () => {
+    let answer: (r: Response) => void = () => undefined;
+    const { canvas, user } = await openBuilder({
+      [`POST /workflows/${WF}/builder/draft/compile`]: () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+      [`DELETE /workflows/${WF}/builder/draft`]: () => new Response(null, { status: 204 }),
+    });
+    await user.type(await screen.findByLabelText('What should this workflow do?'), 'Tell support');
+    await user.click(screen.getByRole('button', { name: 'Draft it' }));
+    const support = canvas.querySelector('[data-id="notify_support"]');
+    if (!(support instanceof HTMLElement)) throw new Error('no notify_support card');
+    support.focus();
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Delete step' }));
+    await waitFor(() => {
+      expect(canvas.querySelector('[data-id="notify_support"]')).toBeNull();
+    });
+    answer(json(200, described(1)));
+    const review = await screen.findByRole('region', { name: 'Drafted from your description' });
+    await user.click(within(review).getByRole('button', { name: 'Discard' }));
+    await within(canvas).findByText('refund_gate');
+    expect(canvas.querySelector('[data-id="notify_support"]')).toBeNull();
   });
 });

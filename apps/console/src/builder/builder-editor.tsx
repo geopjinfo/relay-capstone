@@ -60,7 +60,7 @@ import { useStepIdempotency } from './use-idempotency.js';
 import { useSampleData } from './use-sample-data.js';
 import { useValidation } from './use-validation.js';
 import { DescribePanel, DescribeReview } from './describe-panel.js';
-import { useDescribeReview } from './use-describe.js';
+import { addedSteps, useDescribeReview } from './use-describe.js';
 import { nlCompilerEnabled, useBootFlags } from '../hooks/use-profile.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
@@ -233,6 +233,11 @@ export function BuilderEditor(props: {
   // REQ-562: a description drafted on the server, shown here until it is kept or discarded.
   const canDescribe = nlCompilerEnabled(useBootFlags());
   const review = useDescribeReview(props.workflowId);
+  // What the editor shows right now, read when a draft arrives after a long model call.
+  const shownNow = useRef(definition);
+  useEffect(() => {
+    shownNow.current = definition;
+  }, [definition]);
   const [shownPath, setShownPath] = useState<string | null>(null);
   const pathIds = checks.issues.find((i) => i.key === shownPath)?.path_node_ids;
   const graph = useMemo(
@@ -527,7 +532,8 @@ export function BuilderEditor(props: {
             void review.keep(definition).then((kept) => {
               if (kept === null) return;
               setSaved(kept.definition);
-              setStatus('Kept. The workflow now has the drafted steps.');
+              setStatus('Kept. The workflow now has what the editor shows.');
+              toHeading();
             });
           }}
           onDiscard={() => {
@@ -535,6 +541,7 @@ export function BuilderEditor(props: {
               if (previous === null) return;
               setHistory((h) => record(h, previous));
               setStatus('Discarded. The editor shows what it had before.');
+              toHeading();
             });
           }}
         />
@@ -544,9 +551,10 @@ export function BuilderEditor(props: {
             workflowId={props.workflowId}
             current={definition}
             onDrafted={(d) => {
+              const before = shownNow.current;
               setHistory((h) => record(h, d.drafted));
               setSelected(new Set());
-              review.start(d);
+              review.start({ ...d, previous: before, added: addedSteps(before, d.drafted) });
               const n = d.drafted.nodes.length;
               setStatus(
                 `Drafted ${String(n)} ${n === 1 ? 'step' : 'steps'} from your description. Keep or discard it.`,
@@ -601,7 +609,7 @@ export function BuilderEditor(props: {
                   {...(definition.on_failure === undefined
                     ? {}
                     : { onFailure: definition.on_failure.workflow_id })}
-                  {...(review.described === null ? {} : { arriving: review.described.added })}
+                  arriving={review.arriving}
                 />
               </TestRunContext.Provider>
             </IdempotencyContext.Provider>
