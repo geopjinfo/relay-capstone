@@ -1331,6 +1331,18 @@ Depends on REQ-214 and REQ-225. Decision D-1491. Production profile only; graded
 - Both routes take `approvals:read`, like the approvals list, and read under the workspace's row-level security. A partial index on decided rows, `(workspace_id, decided_at, id)`, serves the newest-first read.
 - The console page (P16) is the console lane's part.
 
+### REQ-383 Approval receipt (v2 Could, G7, GR, size M)
+
+Depends on REQ-214 and REQ-227. Decisions D-1761 (design) and D-1762 (SQL and lock sign-off). Behind `RELAY_APPROVAL_RECEIPTS` (api only, production off by default, refused under graded).
+
+- Every production approval answer (get, list, page, decide) carries `context_sha256`: sha256 of the RFC 8785 canonical JSON of `{v: 1, approval_id, step_seq, message}`, the message exactly as served. It is computed from the row, so it never changes for a gate.
+- Approve and reject take an optional `Relay-Context-SHA256` header. A value that isn't 64 lowercase hex characters is 400 `invalid_request`. On a pending gate, a value that isn't the gate's hash is 409 `approval_context_mismatch`, checked under the job lock before any vote, form answer or decision, so nothing is written. A decided gate still answers `approval_already_decided`. The pack's decision body is unchanged.
+- Each decision (approve, reject or an expiry; not a vote that doesn't decide) appends one `approval_receipts` row in the decision transaction, after the run update and before the audit row. Receipts form a hash chain per run: `chain_index` from 1, `prev_receipt_sha256` the previous link (null on the first), and `receipt_sha256` over the run, index, previous hash, approval, step, context hash, decision, decider, channel, decision time (milliseconds) and whether the header was sent and matched (`context_verified`).
+- The decision's audit summary carries `context_sha256`, `context_verified`, `receipt_sha256` and `chain_index`, so the append-only audit log anchors the chain.
+- `GET /runs/{runId}/approval-receipts` (scope `runs:read`) answers the chain oldest first with `chain_consistent` and `broken_at`, recomputing every link. An unknown run, or one of another workspace, is 404.
+- The api can only read and add receipts (no UPDATE or DELETE grant); row-level security keeps them in their workspace; purge removes them with their run.
+- Without the flag, or under graded, the header is never read, no hash is served, no receipt is written and the route doesn't exist.
+
 ## v2 G5 scale and operations
 
 ### REQ-260 Postgres rate limiter (v2 Must, G5)
