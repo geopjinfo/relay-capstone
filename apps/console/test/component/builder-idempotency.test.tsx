@@ -159,3 +159,67 @@ describe('idempotency support badge (REQ-480)', () => {
     ]);
   });
 });
+
+/** The triage seed with notify_support swapped for an imported operation pinned at version 3. */
+function withOperationStep(method = 'POST') {
+  const wf = workflowFor(WF);
+  return {
+    ...wf,
+    definition: {
+      ...wf.definition,
+      nodes: wf.definition.nodes.map((n) =>
+        n.id === 'notify_support'
+          ? {
+              id: n.id,
+              type: 'call_operation',
+              params: { integration: 'stripe', version: 3, operation: 'PostCharges', method },
+              next: null,
+            }
+          : n,
+      ),
+    },
+  };
+}
+
+const OPERATION_PATH = 'GET /integrations/stripe/operations/PostCharges?version=3';
+const pinned = (): Response =>
+  json(200, {
+    id: 'PostCharges',
+    name: 'PostCharges',
+    method: 'post',
+    path: '/v1/charges',
+    tags: [],
+    integration: 'stripe',
+    version: 3,
+    servers: ['{region}.example.test', 'https://api.stripe.com/'],
+    security: [],
+    auth_schemes: [],
+    params_schema: { type: 'object', properties: {} },
+    output_schema: true,
+    params_check: {},
+    output_check: {},
+    defs: {},
+  });
+
+describe('idempotency badge for imported operations (REQ-494)', () => {
+  it("REQ-494: the pinned operation's server picks the vendor preset", async () => {
+    const { canvas, calls } = await openBuilder(withOperationStep(), {
+      [OPERATION_PATH]: pinned,
+    });
+    expect(await within(card(canvas, 'notify_support')).findByText('Sent once')).toBeVisible();
+    expect(calls.filter((c) => c.path.startsWith('/integrations/')).length).toBe(1);
+  });
+
+  it('REQ-494: an operation that fails to read is never sent once', async () => {
+    const { canvas } = await openBuilder(withOperationStep());
+    expect(
+      await within(card(canvas, 'notify_support')).findByText('May repeat, not known'),
+    ).toBeVisible();
+  });
+
+  it('REQ-494: a read operation has no badge', async () => {
+    const { canvas } = await openBuilder(withOperationStep('GET'), { [OPERATION_PATH]: pinned });
+    await within(canvas).findByText('notify_support');
+    expect(card(canvas, 'notify_support').querySelector('[data-idempotency]')).toBeNull();
+  });
+});

@@ -3074,6 +3074,14 @@ Part three, engine and worker (extension catalog, production with `RELAY_OPENAPI
 - A run with a `call_operation` node needs `call_operation_step`. A worker declares it, and registers the step, only with `RELAY_OPENAPI_IMPORT` on; with that flag on the api starts only when every live worker declares it, and without it the api's catalog has no `call_operation`, so publish refuses one.
 - Credential headers in `header` are redacted in stored step inputs and in served definitions, and restored on a PUT only for the same pinned operation, as `headers` are (REQ-045).
 
+Part four, console (builder only, D-1630):
+
+- A `call_operation` step's integration, version, operation and method are picked, never typed: the picker lists the workspace's imported integrations, then searches the chosen one's current operations (at most 50 shown) by name, id, path, method, tag and description, every word matching, name and id hits first and spec order otherwise. Picking pins the current version and the method in upper case as one undo step, keeps the `path`, `query` and `header` values the new operation still takes and `body` when it takes one, and drops the rest. With nothing imported it links to Integrations.
+- A pinned step shows its method, path and name, the pinned version, and the latest import's version when it is newer; picking again is the only way to move. An operation that can't be read says publish refuses it.
+- The idempotency badge passes the pinned operation's first usable server, chosen as the worker does, so the vendor preset applies; an operation that doesn't load is badged as if it had no server, which can only understate.
+- The narrator reads a step as "Calls METHOD operation on integration version N."
+- The operation reads share the Integrations page's query keys (`['integrations', name, 'operations', id, version]`), so an invalidation there reaches the builder. A pinned version never changes once imported, so its read is kept for the session.
+
 ### REQ-495 Import updates and versioning (v2 Should, G12, size M)
 
 Depends on REQ-493. Decision D-1530. Built in parts: part one, below, compares stored versions. REQ-494's `call_operation` step pins the version it calls; flagging breaking changes on the published workflows that use an operation comes once that step lands, and the console view of a diff after that.

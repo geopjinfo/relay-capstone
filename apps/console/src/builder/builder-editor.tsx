@@ -37,6 +37,7 @@ import {
   portsOf,
   setEntry,
   setParam,
+  setParams,
   type BranchChoice,
   type EdgeRef,
   type EditResult,
@@ -678,6 +679,12 @@ export function BuilderEditor(props: {
               {...(fieldData === undefined ? {} : { data: fieldData })}
               onParam={(key, value) => {
                 setParamOf(only.id, key, value);
+              }}
+              onParams={(params) => {
+                apply(
+                  setParams(definition, only.id, params),
+                  `Picked an operation for ${only.id}.`,
+                );
               }}
               {...(conditionData === undefined ? {} : { condition: conditionData })}
               {...(approvalData === undefined ? {} : { approval: approvalData })}

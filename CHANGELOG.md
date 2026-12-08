@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Builder operation picker (REQ-494 part four, D-1630): a `call_operation` step picks its integration and operation from a search over the imported operations. The picker pins the current version in one edit and keeps the values the new operation still takes. The badge uses the pinned operation's server for vendor presets, and the narrator reads the call in plain words.
 - `call_operation` idempotency badge (REQ-494 part three D, D-1519): a write gets the vendor preset of its pinned server, or its `auth` connections' declaration. A read gets no badge. The re-run preview now lists `call_operation` writes.
 - `call_operation` publish check (REQ-494 part three C, D-1517): publish refuses with `invalid_operation` (422) a pinned operation the workspace hasn't imported, a method other than the operation's, and literal values that fail the operation's params check. Templated values are still checked when the step runs.
 - Teams approvals, part three, console (REQ-462, D-1359): the link on an unlinked Teams user's card opens `#/link/teams/{code}`, which shows whose Teams account it is and links it on confirm. `GET /teams/conversations` lists where the bot is installed, and the outbound webhook form offers "Teams (Relay bot)" with a picker of those conversations instead of a URL.

@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import {
+  firstServer,
+  operationForm,
+  pickOperation,
+  pinIn,
+  pinOf,
+  searchOperations,
+  type OperationSummary,
+} from '../../../src/builder/call-operation.js';
+
+const op = (
+  id: string,
+  method: OperationSummary['method'],
+  path: string,
+  tags: string[] = [],
+  description?: string,
+): OperationSummary => ({
+  id,
+  name: id,
+  method,
+  path,
+  tags,
+  ...(description === undefined ? {} : { description }),
+});
+
+const OPS = [
+  op('ListCharges', 'get', '/v1/charges', ['charges']),
+  op('PostCharges', 'post', '/v1/charges', ['charges'], 'Create a charge'),
+  op('GetCustomer', 'get', '/v1/customers/{id}', ['customers']),
+  op('RefundCharge', 'post', '/v1/refunds', ['refunds'], 'Refund a charge'),
+];
+
+describe('REQ-494: operation search', () => {
+  it('REQ-494: every word must match; name hits sort before path or tag hits', () => {
+    expect(searchOperations(OPS, 'charge').map((o) => o.id)).toEqual([
+      'ListCharges',
+      'PostCharges',
+      'RefundCharge',
+    ]);
+    expect(searchOperations(OPS, 'post charge').map((o) => o.id)).toEqual([
+      'PostCharges',
+      'RefundCharge',
+    ]);
+    expect(searchOperations(OPS, 'customers').map((o) => o.id)).toEqual(['GetCustomer']);
+    expect(searchOperations(OPS, 'nothing here')).toEqual([]);
+  });
+
+  it('REQ-494: an empty query lists operations in spec order, capped', () => {
+    expect(searchOperations(OPS, '  ', 2).map((o) => o.id)).toEqual(['ListCharges', 'PostCharges']);
+  });
+});
+
+describe('REQ-494: operation pin', () => {
+  it('REQ-494: pins integration, version, operation id and the upper-case method', () => {
+    const pin = pinOf('stripe', 3, op('PostCharges', 'post', '/v1/charges'));
+    expect(pin).toEqual({
+      integration: 'stripe',
+      version: 3,
+      operation: 'PostCharges',
+      method: 'POST',
+    });
+    expect(pinIn(pin)).toEqual(pin);
+  });
+
+  it('REQ-494: a half-filled or wrongly typed pin reads as no pin', () => {
+    expect(
+      pinIn({ integration: 'stripe', version: '3', operation: 'x', method: 'GET' }),
+    ).toBeNull();
+    expect(pinIn({ integration: 'stripe', version: 0, operation: 'x', method: 'GET' })).toBeNull();
+    expect(pinIn({ integration: '', version: 1, operation: 'x', method: 'GET' })).toBeNull();
+    expect(pinIn(null)).toBeNull();
+  });
+
+  it('REQ-494: re-picking keeps values the new operation still takes and drops the rest', () => {
+    const form = operationForm({
+      type: 'object',
+      properties: {
+        path: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+      },
+    });
+    const next = pickOperation(
+      {
+        integration: 'old',
+        version: 1,
+        operation: 'A',
+        method: 'POST',
+        path: { id: '{{input.id}}', gone: 'x' },
+        query: { limit: 5 },
+        body: { a: 1 },
+        auth: { Authorization: { $connection: 'stripe' } },
+      },
+      { integration: 'stripe', version: 4, operation: 'GetCustomer', method: 'GET' },
+      form,
+    );
+    expect(next).toEqual({
+      integration: 'stripe',
+      version: 4,
+      operation: 'GetCustomer',
+      method: 'GET',
+      path: { id: '{{input.id}}' },
+      auth: { Authorization: { $connection: 'stripe' } },
+    });
+  });
+});
+
+describe('REQ-494: target server', () => {
+  it('REQ-494: picks the first absolute http(s) server as the worker does', () => {
+    expect(
+      firstServer([
+        '/relative',
+        'https://{region}.example.com',
+        'ftp://files.example.com',
+        'https://api.example.com/v1?x=1',
+        'https://api.stripe.com/',
+        'https://second.example.com',
+      ]),
+    ).toBe('https://api.stripe.com/');
+    expect(firstServer(['/only-relative'])).toBeNull();
+  });
+});
+
+describe('REQ-494: operation form', () => {
+  it('REQ-494: one field per path, query and header property, and a body flag', () => {
+    const form = operationForm({
+      type: 'object',
+      properties: {
+        path: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+        query: {
+          type: 'object',
+          properties: {
+            limit: { type: 'integer', description: 'page size' },
+            sort: { type: 'string', enum: ['asc', 'desc'] },
+            expand: { type: 'array' },
+          },
+        },
+        header: { type: 'object', properties: { 'x-trace': { type: 'string' } } },
+        body: { type: 'object' },
+      },
+      required: ['path', 'body'],
+    });
+    expect(form.fields).toEqual([
+      { group: 'path', name: 'id', required: true, type: 'string', options: [] },
+      {
+        group: 'query',
+        name: 'limit',
+        required: false,
+        type: 'integer',
+        options: [],
+        description: 'page size',
+      },
+      { group: 'query', name: 'sort', required: false, type: 'string', options: ['asc', 'desc'] },
+      { group: 'query', name: 'expand', required: false, type: 'json', options: [] },
+      { group: 'header', name: 'x-trace', required: false, type: 'string', options: [] },
+    ]);
+    expect(form.body).toEqual({ required: true });
+  });
+
+  it('REQ-494: an unexpected schema gives an empty form rather than a crash', () => {
+    expect(operationForm(null)).toEqual({ fields: [], body: null });
+    expect(operationForm({ properties: { path: 'nope' } })).toEqual({ fields: [], body: null });
+  });
+});
