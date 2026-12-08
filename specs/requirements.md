@@ -4457,7 +4457,13 @@ Part one, the sweep and the api (D-1611, D-1612):
 - The ledger has no route column, so per-route flags wait on REQ-415's routes.
 - With the flag off, and always under graded, the routes are 404, no sweep runs, the webhook form doesn't offer `ai.spend_anomaly`, the api refuses an endpoint subscribing to it (400), and the graded OpenAPI document is unchanged.
 
-Part two, the panels (not built): flags on the `#/ai/usage` page and in the overview attention list, with acknowledge.
+Part two, the panels (D-1615):
+
+- With `RELAY_SPEND_ANOMALIES` on in production, `#/ai/usage` shows "AI spend flags" under the month's forecast: every listed flag as one sentence naming the subject (a workflow links to its page), the UTC day, the amount against its usual amount (a day's spend, or cost per run) and the cause in plain words. An acknowledged flag says who acknowledged it and when, as a person: "you", the member's email for owners and admins (who may read the roster), else "another member"; never the stored user id.
+- Owners and admins get an Acknowledge button on each open flag; the flag's sentence describes the button. A new acknowledgement updates the flag in place and says so in a status line; one someone made first is an outcome ("had already acknowledged"), not an error; a flag that is gone (404) says so and reads the list again, and says the list is refreshed only once that read answered; a 403 says only owners and admins can. Each flag acted on keeps its own outcome line, so a second quick acknowledgement never hides the first one's. Editors and viewers see the flags with no button.
+- The overview's "Needs attention" lists up to five open flags, newest first, with a link to all of them on the usage page. Acknowledged flags never appear there, and "Nothing needs attention" shows only when the flag list answered with none open, never while the boot flags are still unknown or after they failed to load (then the section says the flags couldn't load). The section's loading line waits for the flag list too.
+- The usage page and the overview share one read, kept for a minute and not read again on focus. A failed read is one line with "Retry the spend flags", never an alert, and the rest of either page stays. With the flag off, off the production profile, or in a token tab, neither page shows or reads the flags.
+- Both panels pass axe loaded, failed and empty, on both pages.
 
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 
