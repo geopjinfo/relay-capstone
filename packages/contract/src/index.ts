@@ -406,6 +406,10 @@ export {
   resolveSetting,
   RUNTIME_SETTINGS,
   RuntimeSettingKey,
+  LIMIT_KEYS,
+  Limit,
+  LimitsList,
+  type LimitKey,
   OrgSettingParams,
   Setting,
   SETTING_LEVELS,
@@ -421,9 +425,28 @@ export {
   WorkspaceSetting,
 } from './settings.js';
 export { SettingHistory, SettingHistoryEntry, WorkspaceSettingsList } from './settings-history.js';
-export { RuntimeSettingParams, SettingRollback, SettingsRollback } from './settings-rollback.js';
+export {
+  RuntimeSettingParams,
+  SettingRollback,
+  SettingsDocument,
+  SettingsImport,
+  SettingsImportChange,
+  SettingsImportResult,
+  SettingsRollback,
+} from './settings-rollback.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export { TemplateManifest } from './template-manifest.js';
+export {
+  TemplateDetail,
+  TemplateInstantiateRequest,
+  TemplateWebhookSecret,
+  TemplateInstantiateResponse,
+  TemplateList,
+  TemplateListQuery,
+  TemplateParams,
+  TemplateSimulateRequest,
+  TemplateSummary,
+} from './templates.js';
 export {
   InputGuard,
   ProductionRunResponse,
@@ -474,6 +497,8 @@ export {
   ConnectionType,
   ConnectionUsage,
   ConnectionVersion,
+  MCP_TOOLS_MAX,
+  mcpToolNames,
   normalizeOrigin,
   PutConnectionRequest,
 } from './connections.js';

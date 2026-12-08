@@ -282,6 +282,19 @@ it('REQ-252, REQ-084: Appearance applies and restores theme, motion and view wit
   expect(document.documentElement).toHaveAttribute('data-motion', 'full');
 });
 
+it('REQ-309: Contrast explains its choices and puts More on the page', async () => {
+  const user = userEvent.setup();
+  renderSignedIn({ hash: '#/settings/appearance' });
+  const contrast = await screen.findByLabelText('Contrast');
+  expect(contrast).toHaveValue('system');
+  expect(contrast).toHaveAccessibleDescription(/System follows your device's contrast setting/);
+  await user.selectOptions(contrast, 'more');
+  expect(document.documentElement).toHaveAttribute('data-contrast', 'more');
+  expect(window.localStorage.getItem('relay.appearance.contrast')).toBe('more');
+  await user.selectOptions(contrast, 'system');
+  expect(document.documentElement).toHaveAttribute('data-contrast', 'system');
+});
+
 it('REQ-348: Motion explains its choices and follows a choice made in another tab', async () => {
   renderSignedIn({ hash: '#/settings/appearance' });
   const motion = await screen.findByLabelText('Motion');

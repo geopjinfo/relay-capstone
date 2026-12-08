@@ -82,15 +82,17 @@ import {
   type SecretCipher,
 } from '@relay/engine';
 import { checkCode } from '@relay/code-sandbox';
-import type { ApiDeps, RouteRegistrar } from './app.js';
+import { BODY_LIMIT_BYTES, type ApiDeps, type RouteRegistrar } from './app.js';
 import { validateSessionLimits } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
+import type { TemplateStore } from './lib/template-store.js';
 import { createMemoryCache } from './adapters/memory-cache.js';
 import { createSandboxController } from './controllers/sandbox-controller.js';
+import { createTemplateController } from './controllers/template-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
 import { createHealthController, createOpsController } from './controllers/ops-controller.js';
@@ -125,6 +127,7 @@ import {
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { catalogRoutes, workflowDiscoveryRoutes } from './routes/catalog-routes.js';
 import { sandboxRoutes } from './routes/sandbox-routes.js';
+import { templateRoutes } from './routes/template-routes.js';
 import { createInputChecker } from './lib/input-check.js';
 import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes.js';
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
@@ -202,6 +205,7 @@ import {
 } from './services/approval-expiry-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
+import { createTemplateService } from './services/template-service.js';
 import { connectionDeclarations, createRerunPreviewService } from './services/rerun-preview.js';
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
@@ -389,6 +393,8 @@ export interface Wiring {
   readonly totpSealer?: KekSealer;
   /** The catalog files as read, for `GET /catalog`; required under the production profile (REQ-222). */
   readonly catalogFiles?: CatalogFiles;
+  /** The checked-in templates; main.ts loads them only with RELAY_TEMPLATES on (REQ-341). */
+  readonly templates?: TemplateStore;
   /** `GET /events` tuning (REQ-235), used only with RELAY_EVENT_STREAM on; defaults when absent. */
   readonly eventStream?: Partial<EventStreamTuning>;
   /** Bulk cancel and re-run (REQ-232), production only; the config's defaults when absent. */
@@ -645,6 +651,7 @@ function connectionRoutesFor(
   w: Wiring,
   cipher: SecretCipher,
   hooks: ReturnType<typeof apiHooks>,
+  mcp: boolean,
 ): RouteRegistrar {
   const uow = createUnitOfWork(
     w.db,
@@ -663,6 +670,7 @@ function connectionRoutesFor(
     probe: w.connectionProbe ?? createConnectionProbe(createSsrfGuardedAgent({ allow: [] })),
     tokenProbe:
       w.connectionTokenProbe ?? createConnectionTokenProbe(createSsrfGuardedAgent({ allow: [] })),
+    mcp,
   });
   const consent = createConnectionConsentService({
     uow,
@@ -770,6 +778,13 @@ export function wireApi(w: Wiring): WiredApi {
     profile: flags.profile,
     workspaceId: DEFAULT_SCOPE.workspaceId,
     windowSeconds: ratePolicy.windowSeconds,
+    limits: {
+      rateLimitsOn: flagOn(flags.flags, 'RELAY_RATE_LIMITS'),
+      admissionOn: flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION'),
+      // Admission's own cap; with the flag off, config passes none, so show the env value it would use.
+      maxReadyJobs: w.maxReadyJobs ?? w.settingsEnv?.maxReadyJobsOverride ?? DEFAULT_MAX_READY_JOBS,
+      maxBodyBytes: BODY_LIMIT_BYTES,
+    },
     env: w.settingsEnv ?? {
       overrides: w.rateLimits?.limits ?? {},
       profileFromEnv: false,
@@ -981,7 +996,7 @@ export function wireApi(w: Wiring): WiredApi {
   }
   const connectionsRoutes =
     flagOn(flags.flags, 'RELAY_CONNECTIONS') && w.secretCipher !== undefined
-      ? [connectionRoutesFor(w, w.secretCipher, hooks)]
+      ? [connectionRoutesFor(w, w.secretCipher, hooks, flagOn(flags.flags, 'RELAY_MCP_CLIENT'))]
       : [];
   // Integrations imported from OpenAPI specs (REQ-493 part two).
   const integrationsRoutes = flagOn(flags.flags, 'RELAY_OPENAPI_IMPORT')
@@ -1187,6 +1202,21 @@ export function wireApi(w: Wiring): WiredApi {
       'the production profile serves GET /catalog, so the api needs its catalog files',
     );
   }
+  const templateStore =
+    production && flagOn(flags.flags, 'RELAY_TEMPLATES') ? w.templates : undefined;
+  // A missing store with the flag on is a wiring bug, not a reason to serve no routes.
+  if (production && flagOn(flags.flags, 'RELAY_TEMPLATES') && templateStore === undefined) {
+    throw new Error('RELAY_TEMPLATES is on but no templates were loaded');
+  }
+  const sandbox = createSandboxService({
+    catalog: w.catalog,
+    code: w.extension?.nodeTypes.includes('code') === true,
+    ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
+    validation: {
+      ...publishFlags,
+      enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
+    },
+  });
   const workflowController = createWorkflowController(workflows);
   const statsController = createStatsController(
     createStatsService({ uow, maxWindowDays: STATS_MAX_WINDOW_DAYS }),
@@ -1447,19 +1477,16 @@ export function wireApi(w: Wiring): WiredApi {
       ),
       // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
       ...authoringRoutes,
-      sandboxRoutes(
-        createSandboxController(
-          createSandboxService({
-            catalog: w.catalog,
-            code: w.extension?.nodeTypes.includes('code') === true,
-            ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
-            validation: {
-              ...publishFlags,
-              enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
-            },
-          }),
-        ),
-      ),
+      sandboxRoutes(createSandboxController(sandbox)),
+      ...(templateStore !== undefined
+        ? [
+            templateRoutes(
+              createTemplateController(
+                createTemplateService({ store: templateStore, sandbox, workflows }),
+              ),
+            ),
+          ]
+        : []),
       hierarchyRoutes(
         createHierarchyController(
           createHierarchyService({

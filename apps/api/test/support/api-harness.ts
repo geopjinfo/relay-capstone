@@ -21,6 +21,7 @@ import type { SlackResponder } from '../../src/routes/slack-interaction-routes.j
 import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js';
 import { loadApiConfig } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
+import { loadTemplates } from '../../src/lib/template-store.js';
 import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
 import type { Logger } from '../../src/observability/logger.js';
@@ -158,6 +159,10 @@ export async function startApi(
     extension: catalogs.extension,
     stepCeiling: config.stepCeiling,
     catalogFiles: catalogFilesFor(catalogJson, catalogs.extension !== null),
+    // As main.ts does: the checked-in templates, with RELAY_TEMPLATES on (REQ-341).
+    ...(config.profile === 'production' && flagOn(config.flags, 'RELAY_TEMPLATES')
+      ? { templates: loadTemplates(new URL('../../../../templates/', import.meta.url)) }
+      : {}),
     logger: opts.logger ?? pino({ level: 'silent' }),
     state: { draining: false },
     metrics,
