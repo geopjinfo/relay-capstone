@@ -9,8 +9,11 @@ import {
   noteCardId,
   noteIdOf,
   noteName,
+  NOTES_TEXT_BUDGET,
+  notesRoom,
   type Note,
 } from '../../../src/builder/notes.js';
+import { layoutTooLarge } from '../../../src/builder/use-layout-save.js';
 import { workflowFor } from '../../support/fixtures.js';
 
 const note = (id: string, text = id): Note => ({ id, x: 0, y: 0, w: 10, h: 10, text });
@@ -51,5 +54,26 @@ describe('canvas notes (REQ-326 part four)', () => {
     // A card placed by hand higher up moves the note above it.
     const higher = newNotePlace(definition, { classify: { x: 0, y: -500 } }, 0);
     expect(higher.y).toBe(-500 - NOTE_SIZE.h - 48);
+  });
+});
+
+describe('notesRoom (REQ-326 part four)', () => {
+  it('REQ-326: all notes share one text budget that keeps the layout under its cap', () => {
+    expect(notesRoom([])).toBe(NOTES_TEXT_BUDGET);
+    expect(notesRoom([note('a', 'x'.repeat(4_000))])).toBe(NOTES_TEXT_BUDGET - 4_000);
+    const full = Array.from({ length: 20 }, (_, i) => note(`n${String(i)}`, 'x'.repeat(4_000)));
+    expect(notesRoom(full)).toBe(0);
+    const ui = {
+      schema: 1 as const,
+      nodes: Object.fromEntries(
+        Array.from({ length: 1_000 }, (_, i) => [
+          `step_${String(i)}`,
+          { x: -100_000, y: -100_000, label: 'x'.repeat(120) },
+        ]),
+      ),
+      notes: full.map((n) => ({ ...n, text: '一'.repeat(4_000) })),
+      groups: [],
+    };
+    expect(layoutTooLarge(ui)).toBeNull();
   });
 });

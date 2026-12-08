@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { Button } from '../components/button.js';
-import { NOTE_TEXT_MAX, NOTES_MAX, noteName, type Note } from './notes.js';
+import { NOTE_TEXT_MAX, NOTES_MAX, noteName, notesRoom, type Note } from './notes.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
 
@@ -32,7 +32,8 @@ export function NotesPanel(props: NotesPanelProps): JSX.Element {
     if (box === undefined) add.current?.focus();
     else box.focus();
   }, [focusOn]);
-  const full = notes.length >= NOTES_MAX;
+  const room = notesRoom(notes);
+  const full = notes.length >= NOTES_MAX || room === 0;
   return (
     <section aria-labelledby="canvas-notes" className="grid gap-2 rounded-control border p-3">
       <h2 id="canvas-notes" className="m-0 text-base">
@@ -56,7 +57,7 @@ export function NotesPanel(props: NotesPanelProps): JSX.Element {
                   data-note={note.id}
                   className="min-h-16 rounded-control border px-2 py-1 text-sm"
                   value={note.text}
-                  maxLength={NOTE_TEXT_MAX}
+                  maxLength={Math.min(NOTE_TEXT_MAX, note.text.length + room)}
                   onChange={(e) => {
                     props.onWrite(note.id, e.target.value);
                   }}
@@ -65,7 +66,7 @@ export function NotesPanel(props: NotesPanelProps): JSX.Element {
                   <Button
                     variant="secondary"
                     className={SMALL}
-                    aria-label={`Show note ${n} on the canvas`}
+                    aria-label={`Show on canvas: note ${n}`}
                     onClick={() => {
                       props.onShow(note.id);
                     }}
@@ -102,8 +103,14 @@ export function NotesPanel(props: NotesPanelProps): JSX.Element {
         >
           Add a note
         </Button>
-        {full && (
+        {notes.length >= NOTES_MAX ? (
           <span className="text-sm text-fg-muted">{`A workflow keeps up to ${String(NOTES_MAX)} notes.`}</span>
+        ) : (
+          room < NOTE_TEXT_MAX && (
+            <span className="text-sm text-fg-muted">
+              {`The notes have room for ${room.toLocaleString('en')} more characters.`}
+            </span>
+          )
         )}
       </div>
     </section>

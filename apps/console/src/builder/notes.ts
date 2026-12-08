@@ -7,6 +7,17 @@ export type Note = WorkflowUi['notes'][number];
 /** The sidecar's note caps (REQ-313). */
 export const NOTE_TEXT_MAX = 4_000;
 export const NOTES_MAX = 200;
+/**
+ * All notes' text together. 200 full notes would pass the layout's 448 KiB, and an oversized
+ * layout saves nothing at all, steps included; 80,000 characters stay under it with room for
+ * 1,000 placed and named steps.
+ */
+export const NOTES_TEXT_BUDGET = 80_000;
+
+/** Characters the notes have left, all together. */
+export function notesRoom(notes: readonly Note[]): number {
+  return Math.max(0, NOTES_TEXT_BUDGET - notes.reduce((sum, n) => sum + n.text.length, 0));
+}
 export const NOTE_SIZE = { w: 220, h: 96 };
 
 // Step ids are the author's, so a note's card id starts with a character no step id can hold.
@@ -31,9 +42,11 @@ const cardsOf = new WeakMap<Note, StepNode>();
 
 /** Notes as cards among the steps: moved and selected like a step, never linked to one. */
 export function noteCards(notes: readonly Note[]): StepNode[] {
-  return notes.map((note) => {
+  return notes.map((note, i) => {
     const known = cardsOf.get(note);
-    if (known !== undefined) return known;
+    // The number matches the Notes list, so two notes that start alike can be told apart.
+    const ariaLabel = `Note ${String(i + 1)}: ${noteName(note.text)}`;
+    if (known !== undefined && known.ariaLabel === ariaLabel) return known;
     const card: StepNode = {
       id: noteCardId(note.id),
       type: 'note',
@@ -55,7 +68,7 @@ export function noteCards(notes: readonly Note[]): StepNode[] {
       selectable: true,
       focusable: true,
       ariaRole: 'group' as const,
-      ariaLabel: `Note: ${noteName(note.text)}`,
+      ariaLabel,
     };
     cardsOf.set(note, card);
     return card;

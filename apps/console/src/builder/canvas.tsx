@@ -292,13 +292,21 @@ function withTabStop(nodes: StepNode[], stop: string): StepNode[] {
   );
 }
 
-/** A note selected on the canvas stays selected when the cards are redrawn, so arrows keep moving it. */
+/** A note selected on the canvas stays selected through a redraw, so the arrows keep moving it. */
 function keepNoteSelection(nodes: StepNode[], before: readonly StepNode[]): StepNode[] {
   const picked = new Set(
     before.filter((n) => n.type === 'note' && n.selected === true).map((n) => n.id),
   );
   if (picked.size === 0) return nodes;
   return nodes.map((n) => (picked.has(n.id) ? { ...n, selected: true } : n));
+}
+
+// Steps picked outside the canvas replace a note's selection, or the arrows would move both.
+function dropNoteSelection(nodes: StepNode[]): StepNode[] {
+  if (!nodes.some((n) => n.type === 'note' && n.selected === true)) return nodes;
+  return nodes.map((n) =>
+    n.type === 'note' && n.selected === true ? { ...n, selected: false } : n,
+  );
 }
 
 function withSelection(nodes: StepNode[], selected: ReadonlySet<string> | undefined): StepNode[] {
@@ -396,9 +404,13 @@ export function Canvas(props: CanvasProps): JSX.Element {
   // selection made outside the canvas (the Steps list, REQ-317) is shown on the cards too.
   const nodes =
     state.from !== initial
-      ? keepNoteSelection(withSelection(initial, selectedIds), state.nodes)
+      ? state.sel === selectedIds || selectedIds === undefined || selectedIds.size === 0
+        ? keepNoteSelection(withSelection(initial, selectedIds), state.nodes)
+        : withSelection(initial, selectedIds)
       : state.sel !== selectedIds && selectedIds !== undefined
-        ? syncSelection(state.nodes, selectedIds)
+        ? selectedIds.size === 0
+          ? syncSelection(state.nodes, selectedIds)
+          : dropNoteSelection(syncSelection(state.nodes, selectedIds))
         : state.nodes;
   if (state.from !== initial || state.sel !== selectedIds) {
     setState({ from: initial, nodes, sel: selectedIds });

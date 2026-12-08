@@ -6,9 +6,7 @@ import type { StepNode } from './graph-model.js';
 export function NoteCard(props: NodeProps<StepNode>): JSX.Element {
   const { data } = props;
   return (
-    <div
-      className="graph-note h-full w-full overflow-auto rounded-control border border-dashed px-3 py-2 text-left text-sm whitespace-pre-wrap"
-    >
+    <div className="graph-note h-full w-full overflow-auto rounded-control border border-dashed px-3 py-2 text-left text-sm whitespace-pre-wrap">
       {data.text === undefined || data.text.trim() === '' ? (
         <span className="text-fg-muted">Empty note</span>
       ) : (

@@ -982,6 +982,8 @@ export function BuilderEditor(props: {
             setStatus('Deleted the note.');
           }}
           onShow={(id) => {
+            // Under 768 px the canvas waits behind a button; showing a note opens it.
+            setShowCanvas(true);
             showCard.current?.(noteCardId(id));
           }}
         />

@@ -2566,7 +2566,7 @@ Part three, keeping the layout (D-1636):
 
 Part four A, notes (D-1637):
 
-- When the layout is kept (production, loaded), a Notes list beside the canvas shows every stored note as a labelled text box ("Note 1", "Note 2"…), with Show on canvas and Delete. Add a note adds an empty note above the top left card and puts focus in its text. A workflow keeps up to 200 notes of up to 4,000 characters, plain text only (D-533).
+- When the layout is kept (production, loaded), a Notes list beside the canvas shows every stored note as a labelled text box ("Note 1", "Note 2"…), with Show on canvas and Delete. Add a note adds an empty note above the top left card and puts focus in its text. A workflow keeps up to 200 notes of up to 4,000 characters each and 80,000 in all, plain text only (D-533); the list says how much room is left once it's under 4,000.
 - Each note is drawn on the canvas as a card named "Note: " and its first line. It is moved like a step, by dragging or with Enter and the arrow keys, and Tidy leaves it where it is. A note is never a step: runs, checks and publish don't see it.
 - Writing, adding, deleting or moving a note saves the layout like any other layout change. On a `revision_conflict` the save keeps a note another tab added, and a note deleted here stays deleted; where both changed the same note, this page's copy wins.
 - Under graded, or when the layout fails to load, there is no Notes list, since nothing would keep them.

@@ -9,11 +9,16 @@ import { WorkflowUiRequest, type ValidateResponse, type WorkflowUi } from '@rela
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
 import { renderSignedIn } from '../support/render.js';
+import { buildGraph } from '../../src/builder/graph-model.js';
+import { layoutGraph } from '../../src/builder/layout.js';
+import { NOTES_MAX } from '../../src/builder/notes.js';
 
 // REQ-326 part four: notes on the builder canvas, kept in the layout sidecar.
 const WF = 'wf_support_triage';
 const workflow = workflowFor(WF);
 const CLEAN: ValidateResponse = { valid: true, errors: [], warnings: [], lint: [] };
+const laid = layoutGraph(buildGraph(workflow.definition));
+const at = (id: string) => laid.nodes.find((c) => c.id === id)?.position;
 const NOTE = { id: 'n1', x: -400, y: -200, w: 220, h: 96, text: 'Owned by support' };
 const STORED: WorkflowUi = { schema: 1, nodes: {}, notes: [NOTE], groups: [] };
 const view = (revision: number, ui: WorkflowUi = STORED) =>
@@ -55,9 +60,9 @@ const saved = async (calls: readonly Recorded[], n: number): Promise<void> => {
 describe('notes on the builder canvas (REQ-326 part four)', () => {
   it('REQ-326: opens with the stored notes on the canvas and in the Notes list, saving nothing', async () => {
     const { canvas, calls } = await openBuilder();
-    expect(within(canvas).getByRole('group', { name: 'Note: Owned by support' })).toHaveTextContent(
-      'Owned by support',
-    );
+    expect(
+      within(canvas).getByRole('group', { name: 'Note 1: Owned by support' }),
+    ).toHaveTextContent('Owned by support');
     expect(within(notesPanel()).getByRole('textbox', { name: 'Note 1' })).toHaveValue(
       'Owned by support',
     );
@@ -72,7 +77,7 @@ describe('notes on the builder canvas (REQ-326 part four)', () => {
     expect(text).toHaveFocus();
     await user.keyboard('Refunds over $500 need finance');
     expect(
-      within(canvas).getByRole('group', { name: 'Note: Refunds over $500 need finance' }),
+      within(canvas).getByRole('group', { name: 'Note 2: Refunds over $500 need finance' }),
     ).toBeInTheDocument();
     await waitFor(
       () => {
@@ -102,7 +107,7 @@ describe('notes on the builder canvas (REQ-326 part four)', () => {
 
   it('REQ-326: a note moved on the canvas by keyboard is saved at its new place', async () => {
     const { canvas, calls } = await openBuilder();
-    const card = within(canvas).getByRole('group', { name: 'Note: Owned by support' });
+    const card = within(canvas).getByRole('group', { name: 'Note 1: Owned by support' });
     act(() => {
       card.focus();
     });
@@ -112,25 +117,71 @@ describe('notes on the builder canvas (REQ-326 part four)', () => {
     const [note] = lastSaved(calls).notes;
     expect(note?.x).toBe(NOTE.x);
     expect(note?.y).toBeGreaterThan(NOTE.y);
-    // A note isn't a step: no step was placed by hand.
-    expect(lastSaved(calls).nodes['route']).toBeDefined();
+    // A note isn't a step: the steps stay on the layout.
+    expect(lastSaved(calls).nodes['route']).toEqual(at('route'));
   });
 
-  it('REQ-326: Tidy leaves notes where they are', async () => {
-    const { canvas, calls, user } = await openBuilder();
-    await user.click(within(notesPanel()).getByRole('button', { name: 'Add a note' }));
-    await user.keyboard('x');
+  it('REQ-326: Tidy leaves a note moved by hand where it is', async () => {
+    const { canvas, calls } = await openBuilder();
+    const card = within(canvas).getByRole('group', { name: 'Note 1: Owned by support' });
+    act(() => {
+      card.focus();
+    });
+    fireEvent.keyDown(card, { key: 'Enter' });
+    fireEvent.keyDown(card, { key: 'ArrowDown' });
     await saved(calls, 1);
-    expect(
-      within(canvas).getByRole('group', { name: 'Note: Owned by support' }),
-    ).toBeInTheDocument();
+    const moved = card.style.transform;
+    expect(moved).not.toBe(`translate(${String(NOTE.x)}px, ${String(NOTE.y)}px)`);
     act(() => {
       within(canvas).getByRole('button', { name: 'Tidy' }).click();
     });
-    expect(
-      within(canvas).getByRole('group', { name: 'Note: Owned by support' }),
-    ).toBeInTheDocument();
-    expect(within(canvas).getByRole('group', { name: 'Note: x' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        within(canvas).getByRole('group', { name: 'Note 1: Owned by support' }).style.transform,
+      ).toBe(moved);
+    });
+  });
+
+  it('REQ-326: Show on canvas focuses the note card', async () => {
+    const { canvas, user } = await openBuilder();
+    await user.click(within(notesPanel()).getByRole('button', { name: 'Show on canvas: note 1' }));
+    await waitFor(() => {
+      expect(within(canvas).getByRole('group', { name: 'Note 1: Owned by support' })).toHaveFocus();
+    });
+  });
+
+  it('REQ-326: a note selected on the canvas is no step selection, and picking a step clears it', async () => {
+    const { canvas } = await openBuilder();
+    const card = within(canvas).getByRole('group', { name: 'Note 1: Owned by support' });
+    act(() => {
+      card.focus();
+    });
+    fireEvent.keyDown(card, { key: 'Enter' });
+    await waitFor(() => {
+      expect(card).toHaveClass('selected');
+    });
+    expect(screen.getByRole('heading', { name: 'No step selected' })).toBeInTheDocument();
+    const row = [...document.querySelectorAll<HTMLElement>('[data-step-row]')].find(
+      (b) => b.querySelector('code')?.textContent === 'route',
+    );
+    act(() => {
+      row?.click();
+    });
+    await waitFor(() => {
+      expect(
+        within(canvas).getByRole('group', { name: 'Note 1: Owned by support' }),
+      ).not.toHaveClass('selected');
+    });
+    expect(screen.getByRole('heading', { name: 'Step route' })).toBeInTheDocument();
+  });
+
+  it('REQ-326: at 200 notes Add a note is off and says why', async () => {
+    const many = Array.from({ length: NOTES_MAX }, (_, i) => ({ ...NOTE, id: `n${String(i)}` }));
+    await openBuilder({
+      [`GET /workflows/${WF}/builder`]: () => view(4, { ...STORED, notes: many }),
+    });
+    expect(within(notesPanel()).getByRole('button', { name: 'Add a note' })).toBeDisabled();
+    expect(notesPanel()).toHaveTextContent('A workflow keeps up to 200 notes.');
   });
 
   it('REQ-326: on a conflict, a note another tab added is kept and one deleted here stays deleted', async () => {

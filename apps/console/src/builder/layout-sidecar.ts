@@ -100,7 +100,7 @@ export function uiFor(
   };
 }
 
-/** Where a new note goes: above the top left card, stepped so a few in a row don't stack. */
+/** Where a new note goes: above the top left card, stepped so notes added in a row don't stack. */
 export function newNotePlace(
   definition: WorkflowDefinition,
   pinned: Readonly<Record<string, CardPosition>>,
@@ -112,5 +112,7 @@ export function newNotePlace(
   const left = Math.min(0, ...cards.map((c) => c.x));
   const top = Math.min(0, ...cards.map((c) => c.y));
   const step = (count % 5) * 24;
-  return { x: left + step, y: top - NOTE_SIZE.h - 48 + step };
+  // Every fifth note starts a new column, so the sixth doesn't land on the first.
+  const column = Math.floor(count / 5) * (NOTE_SIZE.w + 24);
+  return { x: left + column + step, y: top - NOTE_SIZE.h - 48 + step };
 }
