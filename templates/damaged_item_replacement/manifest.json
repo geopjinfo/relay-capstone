@@ -95,7 +95,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["replace", "email_customer"]
     },
     {
       "name": "Replacement rejected",
@@ -114,7 +115,8 @@
         },
         "approvals": { "replacement_gate": "reject" }
       },
-      "expected_status": "cancelled"
+      "expected_status": "cancelled",
+      "sends": []
     },
     {
       "name": "Question goes to support",
@@ -132,7 +134,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["post_support"]
     }
   ]
 }

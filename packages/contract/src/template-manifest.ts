@@ -13,6 +13,11 @@ const TemplateSample = z.strictObject({
   name: z.string().trim().min(1),
   fixtures: SimulateRequest.omit({ definition: true, stop_after: true }),
   expected_status: z.enum(['succeeded', 'failed', 'cancelled']),
+  /**
+   * The send steps (notify, order_action, http_request other than GET) the sample tries, in order;
+   * a test compares them with the simulator's events, so a sample can't pass on the wrong branch.
+   */
+  sends: z.array(z.string().min(1)).optional(),
 });
 
 function resolvesEditableField(definition: unknown, pointer: string): boolean {
@@ -51,7 +56,7 @@ export const TemplateManifest = z
      */
     requires: z.array(z.enum(FLAG_NAMES)).min(1).optional(),
   })
-  .superRefine(({ definition, fields, requires = [] }, ctx) => {
+  .superRefine(({ definition, fields, samples, requires = [] }, ctx) => {
     const needs = (flag: (typeof FLAG_NAMES)[number], why: string) => {
       if (!requires.includes(flag)) {
         ctx.addIssue({ code: 'custom', path: ['requires'], message: `${why} needs ${flag}` });
@@ -70,6 +75,18 @@ export const TemplateManifest = z
             code: 'custom',
             path: ['definition', 'nodes', index, 'params', 'headers', name],
             message: 'credential headers must use the redaction marker',
+          });
+        }
+      }
+    }
+    const nodeIds = new Set(definition.nodes.map((n) => n.id));
+    for (const [index, { sends = [] }] of samples.entries()) {
+      for (const [at, id] of sends.entries()) {
+        if (!nodeIds.has(id)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['samples', index, 'sends', at],
+            message: 'must name a node in the definition',
           });
         }
       }

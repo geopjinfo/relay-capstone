@@ -126,6 +126,25 @@ describe('template drafts (REQ-341)', () => {
     expect(set.ok && set.value.definition.trigger).toMatchObject({ secret: 'x'.repeat(20) });
   });
 
+  it('REQ-344: a credential header field takes a secret-store reference in place of the token', () => {
+    const t = template('deploy_approval');
+    const reference = { $secret: 'DEPLOY_TOKEN' };
+    const built = buildDraft(
+      t,
+      { values: { '/nodes/2/params/headers/Authorization': reference } },
+      pinned,
+    );
+    expect(built.ok, JSON.stringify(built)).toBe(true);
+    if (!built.ok) return;
+    expect(built.value.definition.nodes[2]?.params?.['headers']).toMatchObject({
+      Authorization: reference,
+    });
+    const left = buildDraft(t, {}, pinned);
+    expect(!left.ok && left.error.details?.map((d) => d.path)).toEqual([
+      'body.values./nodes/2/params/headers/Authorization',
+    ]);
+  });
+
   it('REQ-341: every field a template lists is accepted with a value of its current type', () => {
     // A credential header ships as the placeholder, so it gets a header-shaped string.
     const valueFor = (t: StoredTemplate, pointer: string): unknown => {

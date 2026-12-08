@@ -91,7 +91,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["issue_refund", "notify_customer"]
     },
     {
       "name": "Refund declined",
@@ -105,7 +106,8 @@
         },
         "approvals": { "refund_gate": "reject" }
       },
-      "expected_status": "cancelled"
+      "expected_status": "cancelled",
+      "sends": []
     }
   ]
 }

@@ -36,5 +36,12 @@
   },
   "why": "Loops are allowed, and the step cap ends a runaway loop as failed with a reason that names the cap, so it can't run up calls forever.",
   "fields": [{ "label": "Step cap", "pointer": "/limits/max_steps" }],
-  "samples": [{ "name": "Polling hits the step cap", "fixtures": {}, "expected_status": "failed" }]
+  "samples": [
+    {
+      "name": "Polling hits the step cap",
+      "fixtures": {},
+      "expected_status": "failed",
+      "sends": []
+    }
+  ]
 }

@@ -78,7 +78,7 @@
       }
     ]
   },
-  "why": "The extracted amount is a number or the step fails loudly, so the limit compares numbers, not guesses. An approval can wait for days through restarts, and the bill request carries the step's idempotency key, so a retry doesn't file it twice when the ERP honours the key.",
+  "why": "The extracted amount must be a number or the step fails, so the limit compares numbers. The amount is still the model's reading of the invoice, so the finance channel sees every bill filed. An approval waits through restarts until the run's time limit, and the bill request carries the step's idempotency key, so a retry doesn't file it twice when the ERP honours the key.",
   "fields": [
     { "label": "Webhook secret", "pointer": "/trigger/secret" },
     { "label": "Approval limit (USD)", "pointer": "/nodes/1/params/right" },
@@ -108,7 +108,8 @@
         },
         "http": { "create_bill": { "status": 201, "body": { "id": "bill_4411" } } }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["create_bill", "post_finance"]
     },
     {
       "name": "Small invoice filed directly",
@@ -131,7 +132,8 @@
         },
         "http": { "create_bill": { "status": 201, "body": { "id": "bill_88" } } }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["create_bill", "post_finance"]
     },
     {
       "name": "Large invoice rejected",
@@ -154,7 +156,32 @@
         },
         "approvals": { "pay_gate": "reject" }
       },
-      "expected_status": "cancelled"
+      "expected_status": "cancelled",
+      "sends": []
+    },
+    {
+      "name": "ERP refuses the bill",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "invoice_text": "Courier Co, Invoice 88, total $42.50 due 2026-12-20",
+            "submitted_by": "ap@example.test"
+          }
+        },
+        "ai": {
+          "extract": {
+            "answer": {
+              "vendor": "Courier Co",
+              "amount": 42.5,
+              "category": "services",
+              "due_date": "2026-12-20"
+            }
+          }
+        },
+        "http": { "create_bill": { "status": 422, "body": { "error": "unknown vendor" } } }
+      },
+      "expected_status": "failed",
+      "sends": ["create_bill"]
     }
   ]
 }

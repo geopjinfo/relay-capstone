@@ -97,7 +97,6 @@ describe('template APIs (REQ-341)', () => {
     const list = TemplateList.parse((await call(prod, 'GET', '/templates')).json());
     expect(list.templates.find((t) => t.id === 'wf_support_triage')).toMatchObject({
       name: 'Support ticket triage',
-      why: expect.stringContaining('idempotency key') as unknown,
       trigger_type: 'webhook',
       step_types: ['ai', 'approval', 'condition', 'notify', 'order_action'],
       samples: [
@@ -105,6 +104,18 @@ describe('template APIs (REQ-341)', () => {
         { name: 'Refund declined', expected_status: 'cancelled' },
       ],
     });
+  });
+
+  it("REQ-344: answers each template's why line, null when it has none", async () => {
+    const list = TemplateList.parse((await call(prod, 'GET', '/templates')).json());
+    const why = new Map(list.templates.map((t) => [t.id, t.why]));
+    expect(why.get('wf_support_triage')).toContain('idempotency key');
+    expect(why.get('invoice_approval')).toContain("model's reading");
+    expect(why.get('github_issue_triage')).toBeNull();
+    const detail = TemplateDetail.parse(
+      (await call(prod, 'GET', '/templates/deploy_approval')).json(),
+    );
+    expect(detail.why).toBe(why.get('deploy_approval'));
   });
 
   it('REQ-341: gets one template with its definition, secrets as placeholders, and its thumbnail', async () => {
