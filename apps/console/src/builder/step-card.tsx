@@ -234,8 +234,11 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
             <Button
               variant="secondary"
               className={FOLD_BUTTON}
-              // A read-only card ignores the pointer; its Restore must not.
-              style={{ pointerEvents: 'all' }}
+              // A read-only card ignores the pointer; its Restore must not. Set through CSSOM,
+              // like the rest of the graph's styles (REQ-249), so CSP needs no inline style.
+              ref={(button) => {
+                button?.style.setProperty('pointer-events', 'all');
+              }}
               aria-label={`Restore ${data.label}`}
               {...(data.inTabOrder === false ? { tabIndex: -1 } : {})}
               onFocus={(event) => {
