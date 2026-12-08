@@ -19,6 +19,7 @@ type Outcome =
   | { readonly kind: 'idle' }
   | { readonly kind: 'busy' }
   | { readonly kind: 'empty' }
+  | { readonly kind: 'discarded' }
   | Exclude<DescribeOutcome, { kind: 'drafted' }>;
 
 /**
@@ -92,6 +93,17 @@ export function DescribePanel(props: {
           >
             Review it
           </Button>
+          <Button
+            variant="secondary"
+            className={SMALL}
+            onClick={() => {
+              void waitingDraft.discard().then((res) => {
+                setOutcome(res ?? { kind: 'discarded' });
+              });
+            }}
+          >
+            Discard it
+          </Button>
         </div>
       )}
       {/* Never disabled: a button disabled under focus drops focus to the page. */}
@@ -107,6 +119,7 @@ export function DescribePanel(props: {
       <div role="status" className="m-0 text-sm">
         {busy && 'Drafting from your description. This can take a minute.'}
         {outcome.kind === 'empty' && 'Write what the workflow should do first.'}
+        {outcome.kind === 'discarded' && 'The saved draft was discarded.'}
         {outcome.kind === 'refused' && (
           <>
             <p className="m-0">{`Not drafted: ${outcome.reason}`}</p>

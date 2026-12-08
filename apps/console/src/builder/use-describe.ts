@@ -156,8 +156,11 @@ export function useWaitingDraft(
 ): {
   readonly waiting: boolean;
   readonly review: (current: WorkflowDefinition) => DescribeOutcome;
+  /** Deletes the waiting draft, for one the editor can't show. */
+  readonly discard: () => Promise<{ readonly kind: 'failed'; readonly error: unknown } | null>;
 } {
   const { client } = useApi();
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: queryKeys.builderDraft(workflowId),
     queryFn: ({ signal }) => getBuilderDraft(client, workflowId, signal),
@@ -180,6 +183,19 @@ export function useWaitingDraft(
             },
             open.commit_unpublishes,
           ),
+    discard: async () => {
+      if (open?.draft == null) return null;
+      try {
+        await discardBuilderDraft(client, workflowId, open.draft.revision);
+        queryClient.setQueryData(queryKeys.builderDraft(workflowId), {
+          draft: null,
+          commit_unpublishes: open.commit_unpublishes,
+        });
+        return null;
+      } catch (error) {
+        return { kind: 'failed', error };
+      }
+    },
   };
 }
 

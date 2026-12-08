@@ -233,7 +233,7 @@ describe('describe into a builder draft', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('REQ-562: drafts at the revision of a draft already open, offered for review first', async () => {
+  it('REQ-562: a draft already open is offered for review without compiling again', async () => {
     const { calls, user } = await openBuilder({
       [`GET /workflows/${WF}/builder/draft`]: () =>
         json(200, { ...described(4), explanation: undefined, warnings: undefined }),
@@ -329,5 +329,24 @@ describe('describe into a builder draft', () => {
     await user.click(within(review).getByRole('button', { name: 'Discard' }));
     await within(canvas).findByText('refund_gate');
     expect(canvas.querySelector('[data-id="notify_support"]')).toBeNull();
+  });
+
+  it("REQ-562: a waiting draft the editor can't show can still be discarded", async () => {
+    const foreign = {
+      ...described(6),
+      draft: { ...described(6).draft, definition: { ...DRAFTED, id: 'wf_other' } },
+    };
+    const { calls, user } = await openBuilder({
+      [`GET /workflows/${WF}/builder/draft`]: () => json(200, foreign),
+      [`DELETE /workflows/${WF}/builder/draft`]: () => new Response(null, { status: 204 }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Review it' }));
+    expect(await screen.findByText(/The draft couldn't be shown/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Discard it' }));
+    expect(await screen.findByText('The saved draft was discarded.')).toBeTruthy();
+    expect(
+      callTo(calls, 'DELETE', `/workflows/${WF}/builder/draft`)[0]?.headers.get('if-match'),
+    ).toBe('"6"');
+    expect(screen.queryByRole('button', { name: 'Review it' })).toBeNull();
   });
 });
