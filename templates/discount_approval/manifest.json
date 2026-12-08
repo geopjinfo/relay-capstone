@@ -3,7 +3,7 @@
   "definition": {
     "id": "discount_approval",
     "name": "Deal-desk discount approval",
-    "description": "A new quote: discounts over the limit wait for a deal-desk approval before the quote is marked approved in the CRM, and the rep hears back either way.",
+    "description": "A new quote: discounts over the limit wait for a deal-desk approval before the quote is marked approved in the CRM, and the rep gets an email once it is. A rejection ends the run without an email.",
     "trigger": { "type": "webhook", "secret": "[Redacted]" },
     "entry": "over_limit",
     "limits": { "max_steps": 10, "timeout_seconds": 86400, "max_ai_tokens": 0 },

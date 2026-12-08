@@ -3,7 +3,7 @@
   "definition": {
     "id": "support_agent_guardrails",
     "name": "AI support agent with guardrails",
-    "description": "A customer message: AI picks one action from a fixed list and drafts the reply. Refunds and replacements wait for approval, answers go out directly, low-confidence or unclear cases go to the support channel.",
+    "description": "A customer message: AI picks one action from a fixed list and drafts the reply. A person approves every reply before it is sent, and a refund (in full) or replacement with it. Low-confidence or unclear cases go to the support channel. A rejection ends the run without a reply.",
     "trigger": { "type": "webhook", "secret": "[Redacted]" },
     "entry": "decide",
     "limits": { "max_steps": 12, "timeout_seconds": 86400, "max_ai_tokens": 3000 },
@@ -47,7 +47,7 @@
         "id": "refund_gate",
         "type": "approval",
         "params": {
-          "message": "Refund order {{trigger.body.order_id}}? Reply to send: {{nodes.decide.output.reply}}"
+          "message": "Refund order {{trigger.body.order_id}} in full and send this reply? {{nodes.decide.output.reply}}"
         },
         "next": "refund"
       },
@@ -72,7 +72,7 @@
         "id": "replacement_gate",
         "type": "approval",
         "params": {
-          "message": "Send a replacement for order {{trigger.body.order_id}}? Reply to send: {{nodes.decide.output.reply}}"
+          "message": "Send a replacement for order {{trigger.body.order_id}} and this reply? {{nodes.decide.output.reply}}"
         },
         "next": "replace"
       },
@@ -86,8 +86,16 @@
         "id": "is_answer",
         "type": "condition",
         "params": { "left": "{{nodes.decide.output.action}}", "op": "equals", "right": "answer" },
-        "on_true": "email_reply",
+        "on_true": "answer_gate",
         "on_false": "escalate"
+      },
+      {
+        "id": "answer_gate",
+        "type": "approval",
+        "params": {
+          "message": "Send this reply to {{trigger.body.customer_email}} about order {{trigger.body.order_id}}? {{nodes.decide.output.reply}}"
+        },
+        "next": "email_reply"
       },
       {
         "id": "email_reply",
@@ -112,10 +120,10 @@
       }
     ]
   },
-  "why": "The guardrails are structural. The AI can only pick an action from a fixed list, money and stock actions wait for a person, the customer's text sits inside the untrusted-input fence, and the step cap bounds the run. A multi-turn agent comes with the agent loop template.",
+  "why": "The AI can only pick an action from a fixed list, and its confidence is its own guess, so a person approves every reply before it goes out and every refund or replacement before it runs. The customer's text sits inside the untrusted-input fence, and the step cap bounds the run. A multi-turn agent comes with the agent loop template.",
   "fields": [
     { "label": "Webhook secret", "pointer": "/trigger/secret" },
-    { "label": "Support channel", "pointer": "/nodes/10/params/to" }
+    { "label": "Support channel", "pointer": "/nodes/11/params/to" }
   ],
   "samples": [
     {
@@ -234,6 +242,99 @@
       },
       "expected_status": "succeeded",
       "sends": ["escalate"]
+    },
+    {
+      "name": "Replacement approved",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "order_id": "ord_2001",
+            "customer_email": "maya@example.test",
+            "message": "The charging case arrived cracked."
+          }
+        },
+        "ai": {
+          "decide": {
+            "answer": {
+              "action": "replacement",
+              "reply": "Thanks for writing in. A reply about your order.",
+              "confidence": "high"
+            }
+          }
+        }
+      },
+      "expected_status": "succeeded",
+      "sends": ["replace", "email_reply"]
+    },
+    {
+      "name": "Escalation goes to a person",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "order_id": "ord_2001",
+            "customer_email": "maya@example.test",
+            "message": "I want to talk to a manager about my account."
+          }
+        },
+        "ai": {
+          "decide": {
+            "answer": {
+              "action": "escalate",
+              "reply": "Thanks for writing in. A reply about your order.",
+              "confidence": "high"
+            }
+          }
+        }
+      },
+      "expected_status": "succeeded",
+      "sends": ["escalate"]
+    },
+    {
+      "name": "Answer rejected sends nothing",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "order_id": "ord_2001",
+            "customer_email": "maya@example.test",
+            "message": "Do these earbuds work with a laptop?"
+          }
+        },
+        "ai": {
+          "decide": {
+            "answer": {
+              "action": "answer",
+              "reply": "Thanks for writing in. A reply about your order.",
+              "confidence": "high"
+            }
+          }
+        },
+        "approvals": { "answer_gate": "reject" }
+      },
+      "expected_status": "cancelled",
+      "sends": []
+    },
+    {
+      "name": "Order service refuses an unknown order",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "order_id": "ord_9999",
+            "customer_email": "maya@example.test",
+            "message": "Refund my order please."
+          }
+        },
+        "ai": {
+          "decide": {
+            "answer": {
+              "action": "refund",
+              "reply": "Thanks for writing in. A reply about your order.",
+              "confidence": "high"
+            }
+          }
+        }
+      },
+      "expected_status": "failed",
+      "sends": ["refund"]
     }
   ]
 }

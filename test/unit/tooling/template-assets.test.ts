@@ -448,6 +448,19 @@ describe('template content', () => {
     }
   });
 
+  it('REQ-344: a template that calls a vendor has a sample where the vendor refuses', () => {
+    for (const id of CATALOGUE.filter((t) => !t.startsWith('wf_'))) {
+      const { definition, samples } = find(id);
+      const vendorSends = definition.nodes.filter((n) => isSend(n) && n.type !== 'notify');
+      if (vendorSends.length === 0) continue;
+      const vendorIds = new Set(vendorSends.map((n) => n.id));
+      const refused = samples.filter(
+        (s) => s.expected_status === 'failed' && vendorIds.has(s.sends?.at(-1) ?? ''),
+      );
+      expect(refused.length, id).toBeGreaterThan(0);
+    }
+  });
+
   it('REQ-344: a sample can only name sends that are nodes of its template', () => {
     const named = (sends: string[]) =>
       TemplateManifest.safeParse({

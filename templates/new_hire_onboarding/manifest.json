@@ -61,11 +61,12 @@
       }
     ]
   },
-  "why": "The day-long wait survives deploys and restarts without holding a worker, and provisioning carries its step's idempotency key, so a resume doesn't create accounts twice when the IT service honours the key.",
+  "why": "The day-long wait survives deploys and restarts without holding a worker, until the run's time limit, which the form lets you set. Provisioning carries its step's idempotency key, so a resume doesn't create accounts twice when the IT service honours the key.",
   "fields": [
     { "label": "IT provisioning URL", "pointer": "/nodes/2/params/url" },
     { "label": "IT Authorization header", "pointer": "/nodes/2/params/headers/Authorization" },
-    { "label": "Wait before the manager email (seconds)", "pointer": "/nodes/3/params/seconds" }
+    { "label": "Wait before the manager email (seconds)", "pointer": "/nodes/3/params/seconds" },
+    { "label": "Run time limit (seconds)", "pointer": "/limits/timeout_seconds" }
   ],
   "samples": [
     {
@@ -101,6 +102,23 @@
       },
       "expected_status": "cancelled",
       "sends": ["welcome"]
+    },
+    {
+      "name": "IT service refuses provisioning",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "name": "Jordan Lee",
+            "email": "jordan@example.test",
+            "manager_email": "ana@example.test",
+            "role": "Support Engineer",
+            "start_date": "2026-12-14"
+          }
+        },
+        "http": { "provision": { "status": 409, "body": { "error": "account exists" } } }
+      },
+      "expected_status": "failed",
+      "sends": ["welcome", "provision"]
     }
   ]
 }

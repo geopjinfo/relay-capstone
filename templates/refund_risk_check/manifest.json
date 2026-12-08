@@ -139,6 +139,29 @@
       },
       "expected_status": "cancelled",
       "sends": []
+    },
+    {
+      "name": "Order service refuses an unknown order",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "order_id": "ord_9999",
+            "customer_email": "lena@example.test",
+            "reason": "Desk arrived scratched",
+            "order_total": 349
+          }
+        },
+        "ai": {
+          "assess_risk": {
+            "answer": {
+              "risk": "low",
+              "reason": "First refund on a delivered order with a clear damage report."
+            }
+          }
+        }
+      },
+      "expected_status": "failed",
+      "sends": ["refund"]
     }
   ]
 }

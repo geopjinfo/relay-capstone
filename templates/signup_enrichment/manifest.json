@@ -66,7 +66,7 @@
       }
     ]
   },
-  "why": "The industry and size can only be values from your picklists, so the CRM never gets a free-text category. Each call retries with backoff on its own, and the CRM update carries its step's idempotency key.",
+  "why": "The industry and size can only be values from your picklists, so the CRM never gets a free-text category. A call that fails for a moment retries with backoff and keeps its step's idempotency key, so the CRM isn't updated twice when it honours the key. A lookup the enrichment API refuses ends the run before the CRM.",
   "fields": [
     { "label": "Webhook secret", "pointer": "/trigger/secret" },
     { "label": "Enrichment lookup URL", "pointer": "/nodes/0/params/url" },
@@ -126,6 +126,15 @@
       },
       "expected_status": "failed",
       "sends": ["update_account"]
+    },
+    {
+      "name": "Unknown domain ends before the CRM",
+      "fixtures": {
+        "trigger": { "body": { "email": "pat@mail.example", "domain": "mail.example" } },
+        "http": { "lookup": { "status": 404, "body": { "error": "no company for this domain" } } }
+      },
+      "expected_status": "failed",
+      "sends": []
     }
   ]
 }

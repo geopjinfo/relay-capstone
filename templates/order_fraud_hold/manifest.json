@@ -3,11 +3,22 @@
   "definition": {
     "id": "order_fraud_hold",
     "name": "Order fraud hold",
-    "description": "A new order: AI looks for fraud signals, a risky order is put on hold at once and released only when a person approves, and a rejection keeps it held.",
+    "description": "A new order is put on hold first. AI looks for fraud signals: a low-risk order is released at once, a high-risk one only when a person approves. If the AI step fails or the release is rejected, the order stays held.",
     "trigger": { "type": "webhook", "secret": "[Redacted]" },
-    "entry": "assess",
+    "entry": "hold",
     "limits": { "max_steps": 10, "timeout_seconds": 86400, "max_ai_tokens": 2000 },
     "nodes": [
+      {
+        "id": "hold",
+        "type": "http_request",
+        "params": {
+          "method": "PUT",
+          "url": "https://store.example.test/orders/{{trigger.body.order_id}}/hold",
+          "headers": { "Authorization": "[Redacted]", "Content-Type": "application/json" },
+          "body": { "reason": "fraud screening" }
+        },
+        "next": "assess"
+      },
       {
         "id": "assess",
         "type": "ai",
@@ -29,19 +40,8 @@
         "id": "is_risky",
         "type": "condition",
         "params": { "left": "{{nodes.assess.output.risk}}", "op": "equals", "right": "high" },
-        "on_true": "hold",
-        "on_false": null
-      },
-      {
-        "id": "hold",
-        "type": "http_request",
-        "params": {
-          "method": "PUT",
-          "url": "https://store.example.test/orders/{{trigger.body.order_id}}/hold",
-          "headers": { "Authorization": "[Redacted]", "Content-Type": "application/json" },
-          "body": { "reason": "{{nodes.assess.output.signals}}" }
-        },
-        "next": "release_gate"
+        "on_true": "release_gate",
+        "on_false": "release"
       },
       {
         "id": "release_gate",
@@ -68,20 +68,20 @@
         "params": {
           "channel": "email",
           "to": "{{trigger.body.email}}",
-          "subject": "Your order is on its way",
+          "subject": "Your order is being prepared",
           "message": "Thanks for waiting. Order {{trigger.body.order_id}} has been checked and is being prepared."
         },
         "next": null
       }
     ]
   },
-  "why": "A risky order is held before anyone looks at it, and it leaves the hold only through an approval, so a rejected or timed-out run keeps it held. The AI can only answer low or high risk.",
+  "why": "The order is held before the AI reads it, so an AI failure or a rejected release leaves it held. The AI can only answer low or high, and it reads untrusted order fields, so a high answer always goes to a person and a low one releases the order.",
   "fields": [
     { "label": "Webhook secret", "pointer": "/trigger/secret" },
-    { "label": "Hold URL", "pointer": "/nodes/2/params/url" },
+    { "label": "Hold URL", "pointer": "/nodes/0/params/url" },
     {
       "label": "Store Authorization header (hold)",
-      "pointer": "/nodes/2/params/headers/Authorization"
+      "pointer": "/nodes/0/params/headers/Authorization"
     },
     { "label": "Release URL", "pointer": "/nodes/4/params/url" },
     {
@@ -91,7 +91,7 @@
   ],
   "samples": [
     {
-      "name": "Low-risk order passes",
+      "name": "Low-risk order is released",
       "fixtures": {
         "trigger": {
           "body": {
@@ -106,10 +106,11 @@
           "assess": {
             "answer": { "risk": "low", "signals": "Matching countries and a small total." }
           }
-        }
+        },
+        "http": { "hold": { "status": 200, "body": {} }, "release": { "status": 200, "body": {} } }
       },
       "expected_status": "succeeded",
-      "sends": []
+      "sends": ["hold", "release", "email_customer"]
     },
     {
       "name": "Risky order held and released",

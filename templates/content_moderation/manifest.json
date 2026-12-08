@@ -3,7 +3,7 @@
   "definition": {
     "id": "content_moderation",
     "name": "Content moderation queue",
-    "description": "A new post, held hidden: AI gives a first verdict, allowed posts are published, blocked ones go to the trust and safety channel, and the grey zone waits for a moderator. A rejection keeps the post hidden.",
+    "description": "A new post that your site keeps hidden until this run publishes it: AI gives a first verdict, allowed posts are published, blocked ones go to the trust and safety channel, and the grey zone waits for a moderator. A rejection keeps the post hidden.",
     "trigger": { "type": "webhook", "secret": "[Redacted]" },
     "entry": "moderate",
     "limits": { "max_steps": 10, "timeout_seconds": 86400, "max_ai_tokens": 2000 },
@@ -70,7 +70,7 @@
       }
     ]
   },
-  "why": "Nothing is published unless the AI allows it or a moderator approves it, so a failed or rejected run leaves the post hidden. The post text sits inside the prompt's untrusted-input fence, and the verdict can only be allow, review or block.",
+  "why": "Nothing is published unless the AI allows it or a moderator approves it, so a failed, rejected or timed-out run leaves the post hidden, as long as your site keeps new posts hidden until then. The post text sits inside the prompt's untrusted-input fence, and the verdict can only be allow, review or block.",
   "fields": [
     { "label": "Webhook secret", "pointer": "/trigger/secret" },
     { "label": "Publish URL", "pointer": "/nodes/4/params/url" },
@@ -149,6 +149,22 @@
       },
       "expected_status": "succeeded",
       "sends": ["post_blocked"]
+    },
+    {
+      "name": "Content API refuses the publish",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "post_id": "p_1011",
+            "author": "u_12",
+            "text": "Here are my notes from the meetup."
+          }
+        },
+        "ai": { "moderate": { "answer": { "verdict": "allow", "reasons": "Ordinary post." } } },
+        "http": { "publish": { "status": 403, "body": { "error": "forbidden" } } }
+      },
+      "expected_status": "failed",
+      "sends": ["publish"]
     }
   ]
 }
