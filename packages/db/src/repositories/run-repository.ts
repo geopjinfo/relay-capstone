@@ -893,7 +893,8 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
     },
 
     async lockAcknowledgement(runId) {
-      const key = `relay.run_ack:${ws ?? '*'}:${runId}`;
+      // Run ids are unique across workspaces, so every caller on one run takes the same key.
+      const key = `relay.run_ack:${runId}`;
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`.execute(db);
     },
 

@@ -191,11 +191,12 @@ describe('run acknowledgement (REQ-372)', () => {
     expect(refused.statusCode, refused.body).toBe(403);
     expect(await acknowledgements(prod, runId)).toEqual([]);
 
+    const otherWs = `ws_ack_${randomUUID().slice(0, 8)}`;
     await prod.tdb.pool.query(
-      `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_ack_other', $1, 'Other')`,
-      [DEFAULT_ORG_ID],
+      `INSERT INTO workspaces (id, org_id, name) VALUES ($2, $1, 'Other')`,
+      [DEFAULT_ORG_ID, otherWs],
     );
-    const wf = await insertWorkflow(prod.tdb.pool, { workspaceId: 'ws_ack_other' });
+    const wf = await insertWorkflow(prod.tdb.pool, { workspaceId: otherWs });
     const other = `run_${randomUUID()}`;
     await prod.tdb.pool.query(
       `INSERT INTO runs (id, workflow_id, workspace_id, definition_snapshot, status, trigger_type,
