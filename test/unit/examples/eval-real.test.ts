@@ -622,7 +622,7 @@ describe('pnpm eval:real, the E-010 and E-011 re-runs and the mock dry run (REQ-
     expect(overrideYaml(true)).not.toContain('RELAY_EVAL_AI_KEY');
   });
 
-  it('REQ-563: a dry run still fails on a crash, a setup error or a report holding a secret, and --mock and --candidate are one or the other', async () => {
+  it('REQ-563: a dry run still fails on a crash, an eval setup exit or a report holding a secret, and --mock and --candidate are one or the other', async () => {
     for (const answers of [
       { code: (s: StepCommand) => (s.name === 'nl' ? 4 : 0) },
       { code: (s: StepCommand) => (s.name === 'triage' ? 2 : 0) },
@@ -637,5 +637,34 @@ describe('pnpm eval:real, the E-010 and E-011 re-runs and the mock dry run (REQ-
     const both = harness({ OPENAI_API_KEY: KEY });
     expect((await runReal(['--mock', '--candidate'], both.deps)).code).toBe(2);
     expect(both.ran).toEqual([]);
+  });
+
+  it('REQ-563: a dry run fails when the mock never answered, and a stack that does not come up skips every step on it', async () => {
+    const silent = harness(
+      {},
+      { report: (s) => (s.name === 'nl-pack' ? nlReport([]) : nlReport([MOCK_MODEL.model])) },
+    );
+    const a = await runReal(['--mock', '--repeats', '1'], silent.deps);
+    expect(a.code).toBe(1);
+    expect(a.stdout).toContain('the mock alpha-small did not answer');
+    const down = harness({}, { code: (s) => (s.phase === 'setup' ? 1 : 0) });
+    const b = await runReal(['--mock', '--repeats', '1'], down.deps);
+    expect(b.code).toBe(1);
+    expect(down.ran.map((s) => `${s.name}:${s.phase}`)).toEqual([
+      'stack:setup',
+      'stack:teardown',
+      'routing:eval',
+    ]);
+  });
+
+  it('REQ-563: a dry run never hands a real key to any step, even with OPENAI_API_KEY set', async () => {
+    const h = harness(
+      { OPENAI_API_KEY: KEY },
+      { report: (s) => (s.name === 'routing' ? '{"overall":{}}' : nlReport([MOCK_MODEL.model])) },
+    );
+    await runReal(['--mock', '--repeats', '1'], h.deps);
+    expect(h.ran.length).toBeGreaterThan(0);
+    for (const step of h.ran) expect(Object.values(step.env)).not.toContain(KEY);
+    expect(h.ran[1]?.env['NO_PROXY']).toContain('127.0.0.1');
   });
 });

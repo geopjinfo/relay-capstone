@@ -165,6 +165,7 @@ export function stepCommands(
   const base = childEnv(env);
   // On the mock the compiler's model is the stack's mock-llm, so the NL steps need the stack too.
   const mock = stack.mock === true;
+  const loopback = [base['NO_PROXY'], '127.0.0.1', 'localhost'].filter(Boolean).join(',');
   const nlStep = (name: 'nl' | 'nl-pack', repeat: number): StepCommand => {
     // `nl` is the clarifying-question prompt eval:publish takes; `nl-pack` is E-010's plain run.
     const report = join(
@@ -192,6 +193,8 @@ export function stepCommands(
         // Called directly at the vendor, so no OpenRouter pin, and reasoning only as pinned.
         AI_PROVIDER_ROUTING: '',
         AI_REASONING_EFFORT: pin.reasoningEffort ?? '',
+        // The mock is on loopback, so a shell's proxy must not catch it.
+        ...(mock ? { NO_PROXY: loopback } : {}),
       },
       report,
       modelCalls: true,
@@ -199,7 +202,6 @@ export function stepCommands(
     };
   };
   const nl = (repeat: number): StepCommand => nlStep('nl', repeat);
-  const loopback = [base['NO_PROXY'], '127.0.0.1', 'localhost'].filter(Boolean).join(',');
   // Compose reads the worker's model, key and the stack's secrets from these, never from a file.
   const stackEnv = {
     ...base,
@@ -358,7 +360,13 @@ function judge(
   // can fail cases, and eval:triage exits 3 on purpose when only the mock answered.
   if (mock) {
     const ran = code === 0 || (cases && code === 1) || (step.name === 'triage' && code === 3);
-    return result(ran, ran ? null : `exited ${String(code)}`, modelsIn(text) ?? []);
+    if (!ran) return result(false, `exited ${String(code)}`);
+    if (!step.modelCalls) return result(true, null);
+    // The mock must have answered: a wrong endpoint fails every case yet still writes a report.
+    const answered = modelsIn(text) ?? [];
+    if (answered.length === 0 || answered.some((m) => !answeredBy(m, pin.model)))
+      return result(false, `the mock ${pin.model} did not answer`, answered);
+    return result(true, null, answered);
   }
   if (code !== 0)
     return result(
