@@ -5605,3 +5605,17 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `IdCell` takes an optional copy label. The context hash's button is "Copy context hash" and each receipt's is "Copy receipt hash, link N". The receipt chain shows the decider as the member's email when the workspace roster has it, with the user id as its hover. Only an admin or owner asks for the roster (it is theirs alone, REQ-435); anyone else sees the user id as before.
 - **Why:** follow-ups from the review of D-1813 (#784). A copy button named after a 64-character hash reads every digit aloud. A user id tells a reader nothing about who decided.
 - **Trade-off:** editors, approvers and viewers still see a user id. A member who left the workspace is not on the roster, so their id shows too.
+
+## D-1832 The landing page's G7h exit checks run on the built page in the browser suite
+
+- **Date:** 2026-12-08
+- **Decision:** `test/browser/site-exit.browser.test.ts` checks the G7h exit list on the page the build makes, served with the console's strict CSP like Caddy serves it. It counts `securitypolicyviolation` events (from a listener added before any page script) while the page loads, scrolls and plays the demo. It reads the page with JavaScript off, with motion on and reduced: scrolling top to bottom from the test, every heading, paragraph, list item, term and caption in `main` must be fully shown (no hidden ancestor, full opacity) at some stop in the middle of the viewport; closed `<details>` bodies and the demo's live regions are left out. It runs the REQ-307 claims check over every sentence of the built landing and proof pages' text, title, meta tags and labels.
+- **Why:** the source tests read `index.html`, but the build adds the head tags and the proof page, and only a browser shows what CSS, CSP and a missing script do to what a visitor can read.
+- **Trade-off:** "fully shown" is opacity and visibility, not contrast or clipping; axe (REQ-401) covers contrast.
+
+## D-1833 Lighthouse through @lhci/cli, pinned, in the browser suite
+
+- **Date:** 2026-12-08
+- **Decision:** add `@lhci/cli` 0.16.1 (Lighthouse 13.6) as a root dev dependency, exact pin, as the coordinator approved. `test/browser/site-lighthouse.browser.test.ts` runs `lhci collect` once against the built page in the Playwright Chromium (`CHROME_PATH`) and fails below 0.95 in any of the four categories, naming the audits that cost points. It is a dev dependency only, so the images and `THIRD_PARTY_NOTICES.md` don't change.
+- **Why:** the G7h exit asks for Lighthouse 95+; running it inside `test:browser` puts it in ci:local and the GitHub check without a CI change. One run takes about 15 s.
+- **Numbers:** on 2026-12-08 the page scored 98 performance (LCP 0.9 s, CLS 0), 100 accessibility, 100 best practices and 100 SEO. Lighthouse's simulated throttling makes the performance score steady between runs, and the 3-point margin is the headroom.
