@@ -70,7 +70,7 @@ const CACHE_ZERO_RETENTION =
   'A route that requires zero retention cannot keep answers in the cache; turn one of them off';
 
 /**
- * A route that must leave nothing behind can't keep its answers in prism.cache (REQ-422, D-1892).
+ * A route that must leave nothing behind can't keep its answers in prism.cache (REQ-422, D-1893).
  * Checked before the gate and the gateway, so a refused save runs no eval and stores no version.
  */
 export function cacheRefusal(input: RouteInput): Result<never> | undefined {
