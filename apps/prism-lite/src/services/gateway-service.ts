@@ -26,11 +26,13 @@ import type {
   StreamingUpstream,
   Upstream,
   UpstreamFailure,
+  UpstreamResult,
   UpstreamStreamResult,
 } from '../domain/ports.js';
 import type { RouteVersion } from '../provider-connection-dependencies.js';
 import type { SemanticEntry } from '../domain/cache/semantic.js';
 import type { SemanticCache, SemanticProbe } from './semantic-cache.js';
+import type { CallOutcome, ConnectionHealth } from '../domain/connection-health.js';
 import type { ProviderConnections } from './provider-connections.js';
 
 export interface ChatRequest {
@@ -148,6 +150,8 @@ export interface GatewayDeps {
   readonly random?: () => number;
   /** A timer; tests pass one that only moves the fake clock. */
   readonly sleep?: (ms: number) => Promise<void>;
+  /** Workspace connections' health and breaker (REQ-421); absent, nothing is counted or skipped. */
+  readonly health?: ConnectionHealth;
 }
 
 type MutableRow = { -readonly [K in keyof RequestRow]: RequestRow[K] };
@@ -174,6 +178,18 @@ function canonical(value: unknown): string {
 
 function cacheKey(keyId: string, alias: string, maxTokens: number, body: ChatBody): string {
   return createHash('sha256').update(canonical({ keyId, alias, maxTokens, body })).digest('hex');
+}
+
+/**
+ * What a call says about its connection (REQ-421): a refusal made here, or a timeout the caller's
+ * own deadline cut short, says nothing about the provider.
+ */
+function healthOutcome(result: UpstreamResult, clipped: boolean): CallOutcome {
+  if (result.kind === 'ok') return 'ok';
+  if (result.local === true) return 'neutral';
+  if (result.failure === 'rejected') return 'refused';
+  if (result.failure === 'timeout' && clipped) return 'neutral';
+  return 'failed';
 }
 
 export type CallPhase = 'first' | 'repair';
@@ -849,6 +865,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         return reply;
       }
       let last: PrismError = new PrismError('deadline_exceeded', 'no time left for an attempt');
+      let failedForReal = false;
       let attempt = 0;
       chain: for (const [i, leg] of legs.entries()) {
         const target = leg.target;
@@ -865,10 +882,52 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           const timeoutMs = Math.floor(Math.min(leg.timeoutMs, left));
           // An attempt that can't fit the caller's deadline isn't started (REQ-128).
           if (timeoutMs < config.minAttemptMs) break chain;
+          // Asked right before the call, so a trial it hands out is always made (REQ-421).
+          const admission =
+            workspaceId === undefined
+              ? undefined
+              : deps.health?.allow(workspaceId, target.provider, timeoutMs);
+          if (admission === 'open') {
+            // The log row names the step it skipped, so the request log finds it by connection,
+            // unless an earlier step really failed: then the row keeps the step the error is from.
+            if (!failedForReal) {
+              row.provider = target.provider;
+              row.model = target.model;
+              row.fallback = i > 0;
+            }
+            deps.log.info(
+              {
+                request_id: reservationId,
+                provider: target.provider,
+                model: target.model,
+                reason: 'circuit_open',
+                ...(routeVersion === undefined
+                  ? {}
+                  : { route: alias, route_version: routeVersion, route_step: leg.step }),
+              },
+              'route step skipped',
+            );
+            // A real failure earlier in the chain says more than a skip does.
+            if (!failedForReal) {
+              last = new PrismError(
+                'upstream_unavailable',
+                `${target.provider}: skipped while it cools down after repeated failures`,
+              );
+            }
+            continue chain;
+          }
           attempt += 1;
           row.attempts += 1;
           const callStarted = deps.now();
           const result = await leg.upstream.call({ target, body, timeoutMs });
+          if (workspaceId !== undefined)
+            deps.health?.record(
+              workspaceId,
+              target.provider,
+              healthOutcome(result, timeoutMs < leg.timeoutMs),
+              deps.now() - callStarted,
+              admission === 'trial',
+            );
           deps.log.info(
             {
               request_id: reservationId,
@@ -947,6 +1006,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           row.provider = target.provider;
           row.model = target.model;
           row.fallback = i > 0;
+          failedForReal = true;
           last = new PrismError(
             FAILURE_CODE[result.failure],
             `${target.provider}: ${result.message}`,

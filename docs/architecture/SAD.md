@@ -1725,6 +1725,9 @@ Not in the schema:
 | `PRISM_DRAIN_MS` | int, 1 to 9000, under the 10 s stop grace period | 5000 | no | default |
 | `PRISM_CACHE_TTL_SECONDS` | int, 0 to 2592000 (30 days). 0 turns the exact-match cache off (REQ-280) | 0 | no | default |
 | `PRISM_ANSWER_REPLAY` | `true` or `false`. A step's retry gets its finished answer back for 24 hours instead of a second paid call (REQ-570) | false | no | default |
+| `PRISM_CIRCUIT_BREAKER` | `true` or `false`. Skip a workspace provider connection after failures in a row, for a cool-down (REQ-421) | false | no | default |
+| `PRISM_BREAKER_FAILURES` | int, 1 to 100. Failures in a row that open a connection's breaker | 5 | no | default |
+| `PRISM_BREAKER_COOLDOWN_MS` | int, 1000 to 3600000. How long an open breaker skips the connection before one trial call | 30000 | no | default |
 | `PRISM_DEMO_KEY` | string, at least 32 characters, or empty for none. Read by the migrate step only; stored as its SHA-256 | none | no | `${PRISM_DEMO_KEY}` from `.env` |
 | `PRISM_DEMO_RPM` | int, positive | 60 | no | default |
 | `PRISM_DEMO_BUDGET_MICROS` | int, 0 or more | 5000000 ($5) | no | default |
