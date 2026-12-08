@@ -68,6 +68,7 @@ Scope is the core compose stack under `RELAY_PROFILE=graded` (api, worker, Postg
 | B13 | An OpenAPI spec into the importer (v2) | Nothing: the spec is untrusted, fetched through the SSRF guard and parsed within limits (REQ-493) |
 | B14 | Demo visitor to the chaos controller (v2, demo deployment only) | The `demo` session; the controller reaches Docker only through a kill-only filtered proxy (REQ-486, REQ-491) |
 | B15 | A Git repo and its CI to the publish path (v2) | A scoped API key per repo; everything goes through the same validate and publish API as the console (REQ-502, REQ-506) |
+| B16 | Public visitor to the hosted trial's `/demo` api (v2, demo deployment only) | A passwordless visitor token, only its hash stored, accepted by `/demo` routes and nothing else (REQ-486) |
 
 ## 4. STRIDE by boundary
 
@@ -269,6 +270,17 @@ Prism-lite already sits here as an add-on under `AI_PROVIDER=prism`: the worker 
 | D | A noisy branch publishes hundreds of versions | Deploys run only on the default branch and go through the api's per-key rate limits (REQ-260) | Planned (REQ-506) |
 | E | The CI key approves gates or manages keys | Key scopes keep `approvals:decide` off any key that doesn't name it, and keys can't mint keys (D-284); the deploy key is the scoped key REQ-506 names | Partial. Scopes are built (REQ-212); REQ-506 has to fix the deploy key to the publish scopes |
 
+### B16 Hosted trial visitors (v2, demo deployment only)
+
+| STRIDE | Threat | Control | Status |
+|---|---|---|---|
+| S | A visitor uses its token on platform routes, or someone guesses a token | `/demo` routes sit outside the platform hook and take only a visitor token; the platform takes no visitor token. A token is 32 random bytes, and only its SHA-256 is stored | Planned (REQ-486); part one's api is built and tested in `demo.int.test.ts` |
+| T | A visitor starts a workflow the operator didn't offer, or edits one | Only the ids in `RELAY_DEMO_WORKFLOWS` start, through the same trigger service as the console; `/demo` has no route that writes a definition | Planned (REQ-486); part one's api is built |
+| R | Nobody can say which visitor started or approved a run | Each run is linked to its visitor in `demo_runs`; starts and decisions are audited as the system with the request id, and decisions read `demo-approver` | Planned (REQ-486); part one's api is built |
+| I | A visitor reads another visitor's runs or real data | A visitor reads and decides only runs linked to it, and any other id is the same 404; the demo runs Mock AI on seeded data with a nightly reset | Planned (REQ-486); the api is built, the reset is part three |
+| D | Visitors flood the demo with runs or new tokens | Per-visitor starts an hour (429), a cap on unfinished demo runs (503 `queue_full`), and new visitors per address an hour (429); the counts can overshoot by the requests racing | Planned (REQ-486); part one's limits are built |
+| E | The demo api ships switched on in a real deployment | `RELAY_HOSTED_DEMO` is off by default, refused under graded, and the RUNBOOK keeps it to a separate demo deployment with Mock AI | Planned (REQ-486); the flag is built |
+
 ## 5. Abuse cases
 
 Each case is a story an attacker would try end to end, with the test or drill that shows it fails.
@@ -300,6 +312,7 @@ The v2 cases below are planned: each names the REQ whose test will prove it, and
 | AC18 | (B13) Import a spec with a remote `$ref`, a billion-laughs YAML and a huge enum | Each is refused within the size and depth limits | REQ-496 malicious-spec corpus |
 | AC19 | (B14) From the public demo, try to kill Postgres or press Kill worker in a loop | The filtered proxy refuses any container without the `relay.chaos=allowed` label; kills past one per 30 s are refused | REQ-491 proxy and image tests |
 | AC20 | (B15) Open a PR from a fork that changes a workflow and tries to read the deploy key | The preview runs offline with no key; nothing is published until the change merges to the default branch | REQ-505 and REQ-506 Action tests |
+| AC21 | (B16) Take a visitor token and call `GET /runs`, read another visitor's run, and start 1,000 runs | The platform answers 401; the other run is a 404; starts stop at the visitor's hourly limit with 429 and at the pool cap with 503 | REQ-486 `apps/api/test/integration/routes/demo.int.test.ts` |
 
 ## 6. Residual risk and what closes it
 
@@ -321,6 +334,7 @@ The v2 cases below are planned: each names the REQ whose test will prove it, and
 | An imported spec can still describe a hostile public API | Importing a public API is the feature | Accepted. Idempotency stays `unknown`, credentials stay on their origins, and the SSRF guard applies (REQ-493 to REQ-495) |
 | The chaos demo's Docker proxy is the one path from a public page to Docker | The demo needs to kill a real worker to be honest | Accepted for the demo deployment only. Kill-only filter, label check, global rate and the image test (REQ-491) |
 | A Git repo that exposes secrets to fork PRs leaks the deploy key | That setting lives in the customer's repo | Accepted. The docs ship a workflow that keeps the key off PR jobs (REQ-505, REQ-506) |
+| A public demo visitor can spend the demo's capacity within its limits | The trial is open to anyone by design | Accepted for the demo deployment only. Per-visitor, per-address and pool limits, Mock AI, and a nightly reset (REQ-486) |
 
 ## 7. How to keep this current
 

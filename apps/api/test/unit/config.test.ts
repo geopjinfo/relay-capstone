@@ -1185,4 +1185,46 @@ describe('REQ-433: what System health says about the instance', () => {
     });
     expect(c.flags.find((f) => f.name === 'RELAY_MCP_CLIENT')).toMatchObject({ value: true });
   });
+  it('REQ-486: the hosted trial is off by default, refused under graded, and reads its limits only when on', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(PROD).demo).toBeNull();
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: STRONG }).demo).toBeNull();
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_HOSTED_DEMO: 'true' }).variables,
+    ).toContain('RELAY_HOSTED_DEMO');
+    expect(loadApiConfig({ ...PROD, RELAY_HOSTED_DEMO: 'true' }).demo).toEqual({
+      workflowIds: ['wf_support_triage', 'wf_expense_approval', 'wf_slow_fulfillment'],
+      startsPerHour: 20,
+      activeRuns: 50,
+      visitorsPerAddressHour: 10,
+      visitorSeconds: 86_400,
+    });
+    expect(
+      loadApiConfig({
+        ...PROD,
+        RELAY_HOSTED_DEMO: 'true',
+        RELAY_DEMO_WORKFLOWS: ' wf_a, wf_b,,wf_a ',
+        RELAY_DEMO_STARTS_PER_HOUR: '3',
+        RELAY_DEMO_ACTIVE_RUNS: '7',
+        RELAY_DEMO_VISITORS_PER_HOUR: '2',
+        RELAY_DEMO_VISITOR_HOURS: '1',
+      }).demo,
+    ).toEqual({
+      workflowIds: ['wf_a', 'wf_b'],
+      startsPerHour: 3,
+      activeRuns: 7,
+      visitorsPerAddressHour: 2,
+      visitorSeconds: 3_600,
+    });
+    for (const [name, value] of [
+      ['RELAY_DEMO_WORKFLOWS', ' , '],
+      ['RELAY_DEMO_STARTS_PER_HOUR', '0'],
+      ['RELAY_DEMO_ACTIVE_RUNS', '10001'],
+      ['RELAY_DEMO_VISITOR_HOURS', '169'],
+    ] as const) {
+      expect(errorFor({ ...PROD, RELAY_HOSTED_DEMO: 'true', [name]: value }).variables).toEqual([
+        name,
+      ]);
+    }
+  });
 });

@@ -1884,6 +1884,19 @@ Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
 - `CONTRIBUTING.md` asks for a DCO 1.1 sign-off on every commit and sets the header policy: no per-file headers; a copied file keeps its own and is listed in `NOTICE`.
 - The README shows the licence, `relay --version` prints the version, licence and where the licence files are without calling the api, and the api, worker and TrustDesk images carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. The landing-page footer comes with `apps/site`.
 
+### REQ-486 Hosted trial (v2 Should, G11)
+A public demo instance on the production profile with Mock AI, seeded data and a nightly reset, where a passwordless visitor starts the seeded workflows and acts only on the runs it started; one-click deploy templates; "Try it" on the landing page. Part one is the api (D-1454); part two the console "Try it" page and landing link; part three the Render and Railway templates and the nightly reset.
+
+Part one, the open `/demo` api:
+- Behind `RELAY_HOSTED_DEMO`, off by default, production only and refused under graded. With it off, no `/demo` route exists.
+- `POST /demo/visitors` answers 201 with a visitor id, a token `rdv_` + 43 base64url characters (32 random bytes) shown once, and its expiry (`RELAY_DEMO_VISITOR_HOURS`, default 24), with `Cache-Control: no-store`. Only the token's SHA-256 is stored. An address (an IPv6 /64 counts as one) gets `RELAY_DEMO_VISITORS_PER_HOUR` new visitors an hour (default 10), then 429 `rate_limited` with `Retry-After: 3600`. Each new visitor sweeps up to 500 expired ones.
+- Every other `/demo` route takes `Authorization: Bearer <visitor token>` and answers 401 `unauthorized` for a missing, malformed, unknown or expired one. The routes take no other credential, and no platform route takes a visitor token.
+- `GET /demo/workflows` lists the published workflows among `RELAY_DEMO_WORKFLOWS` (default `wf_support_triage,wf_expense_approval,wf_slow_fulfillment`), with name and description.
+- `POST /demo/runs` with `{"workflow_id", "input"?}` (16 KiB body cap) starts a listed workflow through the manual trigger and answers 202 like `POST /workflows/{id}/trigger`. An unlisted id is 404. A visitor starts `RELAY_DEMO_STARTS_PER_HOUR` runs an hour (default 20), then 429 `rate_limited`; while `RELAY_DEMO_ACTIVE_RUNS` demo runs started within a visitor lifetime are unfinished (default 50), a start is 503 `queue_full` with `Retry-After: 60`. Both counts can overshoot by the starts racing.
+- `GET /demo/runs` lists the visitor's own runs, newest first, at most 50. `GET /demo/runs/{runId}` answers the run as `GET /runs/{runId}` does, for the visitor's own run; any other id is 404.
+- `POST /demo/runs/{runId}/approve` and `/reject` decide the gate the visitor's own run waits on, recorded as `demo-approver`, and answer like the platform's decision. Another visitor's run is 404; a run not waiting on a gate, or one already decided, is 409 `approval_already_decided`.
+- Starts and decisions are audited as the system with the request's id; `demo_runs` links each run to its visitor. Migration 0081 adds `demo_visitors` and `demo_runs`, workspace-scoped under row-level security, with the api granted only what the routes use.
+
 ### REQ-480 Idempotency support badge (v2 Must, G11)
 Decisions D-1264 onward. REQ-482, REQ-494, REQ-507, REQ-517, REQ-582 and REQ-601 read this badge.
 

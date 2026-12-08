@@ -25,6 +25,7 @@ import {
   createConnectionGrantRepository,
   createConnectionRepository,
   createSlackLinkRepository,
+  createDemoRepository,
   createTeamsLinkRepository,
   createTeamsConversationRepository,
   createIntegrationRepository,
@@ -84,7 +85,7 @@ import {
 } from '@relay/engine';
 import { checkCode } from '@relay/code-sandbox';
 import { BODY_LIMIT_BYTES, type ApiDeps, type RouteRegistrar } from './app.js';
-import { validateSessionLimits } from './config.js';
+import { validateSessionLimits, type DemoSettings } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
@@ -158,7 +159,9 @@ import { createSlackInteractionService } from './services/slack-interaction-serv
 import { createTeamsActivityService } from './services/teams-activity-service.js';
 import { createTeamsPressService } from './services/teams-press-service.js';
 import { createTeamsLinkService } from './services/teams-link-service.js';
+import { createDemoController } from './controllers/demo-controller.js';
 import { createTeamsLinkController } from './controllers/teams-link-controller.js';
+import { demoRoutes } from './routes/demo-routes.js';
 import { teamsLinkRoutes } from './routes/teams-link-routes.js';
 import { createTeamsActivityController } from './controllers/teams-activity-controller.js';
 import { teamsActivityRoutes, type TeamsTokenVerifier } from './routes/teams-activity-routes.js';
@@ -213,7 +216,8 @@ import { connectionDeclarations, createRerunPreviewService } from './services/re
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
-import { createTriggerService } from './services/trigger-service.js';
+import { createDemoService } from './services/demo-service.js';
+import { createTriggerService, type TriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
 import { deriveCatalog, outputFieldsOf } from './lib/catalog-schema.js';
 import { CATALOG_UI } from './lib/catalog-ui.js';
@@ -338,6 +342,8 @@ export interface Wiring {
     readonly publicUrl: string;
     readonly verifier?: TeamsTokenVerifier;
   };
+  /** The hosted trial's limits (REQ-486), from the config; set only with RELAY_HOSTED_DEMO on. */
+  readonly demo?: DemoSettings | null;
   /** How a PUT /integrations spec is imported (REQ-493); defaults to a worker thread per import. */
   readonly specImporter?: SpecImporter;
   /** How PUT /integrations fetches a spec URL; defaults to the SSRF guard with no allowlist. */
@@ -1422,6 +1428,11 @@ export function wireApi(w: Wiring): WiredApi {
     on: flagOn(flags.flags, 'RELAY_SLACK_APPROVALS'),
     ...chatDeps,
   });
+  const demo = demoRoutesFor(w, hooks, {
+    on: flagOn(flags.flags, 'RELAY_HOSTED_DEMO'),
+    triggers: triggerService,
+    approvals: approvalService,
+  });
   return {
     logger: w.logger,
     ...(schedules === undefined ? {} : { scheduler: schedules }),
@@ -1446,6 +1457,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,
+      ...demo,
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
@@ -1742,6 +1754,43 @@ function teamsRoutesFor(
     }),
   ];
   return { platform: [teamsLinkRoutes(createTeamsLinkController(links))], open };
+}
+
+/**
+ * The hosted trial (REQ-486), only with RELAY_HOSTED_DEMO on: the open /demo api, which takes a
+ * visitor token and nothing else.
+ */
+function demoRoutesFor(
+  w: Wiring,
+  hooks: UnitOfWorkHooks,
+  deps: {
+    readonly on: boolean;
+    readonly triggers: TriggerService;
+    readonly approvals: ApprovalService;
+  },
+): RouteRegistrar[] {
+  if (!deps.on) return [];
+  if (w.demo == null) {
+    throw new Error('RELAY_HOSTED_DEMO is on but the api was wired without its demo settings');
+  }
+  const service = createDemoService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        demo: createDemoRepository(ex, DEFAULT_SCOPE),
+        workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+    triggers: deps.triggers,
+    runs: createRunService({
+      uow: createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), hooks),
+      pageKey: toRunPageKey,
+    }),
+    approvals: deps.approvals,
+    settings: w.demo,
+  });
+  return [demoRoutes(createDemoController(service))];
 }
 
 /**

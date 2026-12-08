@@ -542,3 +542,15 @@ export {
   WaitpointParams,
   WaitpointStatus,
 } from './waitpoints.js';
+export {
+  DEMO_RUN_LIST_MAX,
+  DEMO_TOKEN_PATTERN,
+  DEMO_TOKEN_PREFIX,
+  DemoRunList,
+  DemoRunParams,
+  DemoRunRequest,
+  DemoRunSummary,
+  DemoVisitor,
+  DemoWorkflow,
+  DemoWorkflowList,
+} from './demo.js';
