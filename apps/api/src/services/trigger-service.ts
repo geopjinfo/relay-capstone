@@ -537,11 +537,6 @@ export function createTriggerService(deps: {
     });
   }
 
-  /**
-   * The tenant a run is for (REQ-384): the calling API key's, or for a re-run, a failure handler
-   * or a sub-workflow child, its source run's. A key of one tenant can't re-run another tenant's
-   * run. Null with the flag off, so nothing here runs in graded.
-   */
   /** A source run's tenant, for its handler or child (REQ-384); null with the flag off. */
   async function tenantOfRun(repos: TriggerRepositories, runId: string): Promise<string | null> {
     if (deps.secretBindings !== true) return null;
@@ -549,6 +544,11 @@ export function createTriggerService(deps: {
     return (await repos.runs.load(runId))?.secretBinding?.tenant ?? null;
   }
 
+  /**
+   * The tenant a run is for (REQ-384): the calling API key's, or for a re-run, a failure handler
+   * or a sub-workflow child, its source run's. A key of one tenant can't re-run another tenant's
+   * run. Null with the flag off, so nothing here runs in graded.
+   */
   async function tenantFor(
     repos: TriggerRepositories,
     source: AuditSource | null,
