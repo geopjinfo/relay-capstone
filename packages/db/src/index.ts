@@ -293,6 +293,13 @@ export {
   type SampleSummary,
 } from './repositories/sample-repository.js';
 export {
+  createBuilderPresenceRepository,
+  type BuilderPresenceRepository,
+  type LockRow,
+  type Presence,
+  type PresenceRow,
+} from './repositories/builder-presence-repository.js';
+export {
   createBulkActionRepository,
   type BulkAction,
   type BulkActionKind,

@@ -237,6 +237,9 @@ import { versionRoutes } from './routes/version-routes.js';
 import { createBuilderController } from './controllers/builder-controller.js';
 import { createScheduleController } from './controllers/schedule-controller.js';
 import { builderRoutes } from './routes/builder-routes.js';
+import { builderPresenceRoutes } from './routes/builder-presence-routes.js';
+import { createBuilderPresenceController } from './controllers/builder-presence-controller.js';
+import { createBuilderPresenceService } from './services/builder-presence-service.js';
 import { sampleRoutes } from './routes/sample-routes.js';
 import { createSampleController } from './controllers/sample-controller.js';
 import { createSampleService } from './services/sample-service.js';
@@ -1381,6 +1384,25 @@ export function wireApi(w: Wiring): WiredApi {
             ),
           ),
           sampleRoutes(createSampleController(createSampleService({ uow }))),
+          ...(flagOn(flags.flags, 'RELAY_BUILDER_PRESENCE')
+            ? [
+                builderPresenceRoutes(
+                  createBuilderPresenceController(
+                    createBuilderPresenceService({
+                      uow: createUnitOfWork(
+                        w.db,
+                        (ex) => ({
+                          ...createRepositories(ex, DEFAULT_SCOPE),
+                          users: createUserRepository(ex),
+                          apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                        }),
+                        hooks,
+                      ),
+                    }),
+                  ),
+                ),
+              ]
+            : []),
           workflowDiscoveryRoutes(workflowController),
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),

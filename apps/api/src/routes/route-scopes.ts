@@ -73,6 +73,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows/:workflowId/publish': on('workflows:publish', 'workflow'),
   'GET /workflows/:workflowId/builder': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/builder/ui': on('workflows:write', 'workflow'),
+  // Presence (REQ-330): a viewer may be seen; only someone who may edit takes the lock.
+  'PUT /workflows/:workflowId/builder/presence': on('workflows:read', 'workflow'),
+  'DELETE /workflows/:workflowId/builder/presence': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/builder/lock': on('workflows:write', 'workflow'),
   'GET /workflows/:workflowId/samples': on('workflows:read', 'workflow'),
   'POST /workflows/:workflowId/samples': on('workflows:write', 'workflow'),
   // A sample's data can be a copied run input, so reading it takes what reading the run takes.
