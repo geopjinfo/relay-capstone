@@ -9,15 +9,22 @@ export interface RunController {
   list(req: RunListRequest): Promise<HttpResult<RunList | ErrorBody>>;
 }
 
-export function createRunController(service: RunService): RunController {
+/**
+ * `versions` adds the version a run executes (REQ-374, production only): the graded run shape is
+ * v1's and has no such field.
+ */
+export function createRunController(
+  service: RunService,
+  opts: { versions?: boolean } = {},
+): RunController {
   return {
     async get(runId, summary = false) {
       const res = await service.get(runId, { summary });
       if (!res.ok) return toErrorResult(res.error);
-      return {
-        status: SUCCESS_STATUS.getRun,
-        body: summary ? toRunOverview(res.value) : toRun(res.value),
-      };
+      const body = summary ? toRunOverview(res.value) : toRun(res.value);
+      const version = res.value.run.workflowVersion;
+      const extra = opts.versions === true && version != null ? { workflow_version: version } : {};
+      return { status: SUCCESS_STATUS.getRun, body: { ...body, ...extra } };
     },
     async getStep(runId, stepSeq) {
       const res = await service.getStep(runId, stepSeq);

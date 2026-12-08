@@ -1772,6 +1772,11 @@ Decision D-1486.
 
 ## v2 G7g operator safety
 
+### REQ-374 Run to version link (v2 Should, G7, size S)
+Decisions D-1680 (api), D-1681 (console).
+- Production profile: `GET /runs/{id}` (full and `steps=summary`) carries `workflow_version`, the version the run executes as recorded when it was triggered (re-runs keep theirs). A later publish doesn't change it. A run from before versions has no such field rather than a guessed one. The graded profile's run shape, and `apps/api/openapi.json`, are unchanged.
+- Console: the run page header says "Ran on v7" and, when the workflow serves another version now, "(current v9)" with a link to the workflow page's comparison of the two. A run with no version, or on a deployment without versions, shows neither.
+
 ### REQ-368 Read-only re-run impact preview (v2 Must, G7, size S)
 - Production exposes `GET /runs/{runId}/rerun/preview` with the re-run route's run scope and `runs:trigger` permission. The preview reads a finished source run and creates no run, job or approval. Missing or inaccessible runs follow re-run's scope checks, and an unfinished run returns `run_not_finished`. Graded and the demo-token console keep v1 behavior.
 - From the source snapshot and trace, list succeeded sends under “Already happened”, uncertain sends under “May have happened”, and side-effect nodes with no step under “Could happen”. Identify recorded sends by step sequence, including repeated visits. Mark approval gates “Ask again” if reached in the new run.

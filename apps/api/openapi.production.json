@@ -124719,6 +124719,12 @@
                             "additionalProperties": false
                           }
                         },
+                        "workflow_version": {
+                          "description": "The version this run executes (REQ-374); absent for runs from before versions",
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "recovery_of": { "type": "string" },
                         "recovery_child_id": { "type": "string" }
                       },
@@ -125139,6 +125145,12 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "workflow_version": {
+                          "description": "The version this run executes (REQ-374); absent for runs from before versions",
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
                         },
                         "recovery_of": { "type": "string" },
                         "recovery_child_id": { "type": "string" }

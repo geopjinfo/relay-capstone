@@ -69524,6 +69524,8 @@ export interface paths {
                   trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure';
                   workflow_id: string;
                   workflow_name: string;
+                  /** @description The version this run executes (REQ-374); absent for runs from before versions */
+                  workflow_version?: number;
                 }
               | {
                   ai_tokens_used: number;
@@ -69668,6 +69670,8 @@ export interface paths {
                   trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure';
                   workflow_id: string;
                   workflow_name: string;
+                  /** @description The version this run executes (REQ-374); absent for runs from before versions */
+                  workflow_version?: number;
                 };
           };
         };
