@@ -346,6 +346,7 @@ describe('template content', () => {
     'support_agent_guardrails',
     'scheduled_health_check',
     'wait_for_photo',
+    'research_agent',
   ];
   // A GET reads; every other call is a send.
   const isSend = (node: { type: string; params?: Record<string, unknown> | undefined }) =>
@@ -414,7 +415,7 @@ describe('template content', () => {
     for (const id of CATALOGUE) {
       const { nodes } = find(id).definition;
       for (const node of nodes) {
-        if (node.type !== 'ai') continue;
+        if (node.type !== 'ai' && node.type !== 'agent') continue;
         expect(node.params?.['output_schema'], `${id} / ${node.id}`).toMatchObject({
           additionalProperties: false,
         });
@@ -491,6 +492,28 @@ describe('template content', () => {
     if (!missing.success) expect(missing.error.issues[0]?.message).toContain('RELAY_EXT_CATALOG');
     expect(
       TemplateManifest.safeParse({ ...waiting, requires: ['RELAY_EXT_CATALOG'] }).success,
+    ).toBe(true);
+    const agent = {
+      ...manifest,
+      definition: {
+        ...manifest.definition,
+        nodes: [
+          {
+            id: 'step',
+            type: 'agent',
+            params: { prompt: 'p', output_schema: { type: 'object' }, tools: {} },
+            next: null,
+          },
+        ],
+      },
+    };
+    const noAgentFlag = TemplateManifest.safeParse({ ...agent, requires: ['RELAY_EXT_CATALOG'] });
+    expect(noAgentFlag.success).toBe(false);
+    if (!noAgentFlag.success)
+      expect(noAgentFlag.error.issues[0]?.message).toContain('RELAY_AGENT_NODE');
+    expect(
+      TemplateManifest.safeParse({ ...agent, requires: ['RELAY_EXT_CATALOG', 'RELAY_AGENT_NODE'] })
+        .success,
     ).toBe(true);
   });
 

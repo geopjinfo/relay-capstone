@@ -18,9 +18,26 @@ export const SimulateRequest = z.strictObject({
   definition: WorkflowDefinition,
   /** What the trigger would receive; `{}` when left out. */
   trigger: z.strictObject({ body: JsonObject }).optional(),
-  /** Per AI node: the answer the simulated model gives, or a first answer that isn't JSON. */
+  /**
+   * Per AI node: the answer the simulated model gives, or a first answer that isn't JSON. For an
+   * agent node (REQ-286), `turns` gives each model turn's answer in order; past the list, or with
+   * no fixture, the agent finishes with a result made from its output schema.
+   */
   ai: fixtures(
-    z.strictObject({ answer: z.unknown().optional(), malformed_once: z.boolean().optional() }),
+    z.strictObject({
+      answer: z.unknown().optional(),
+      malformed_once: z.boolean().optional(),
+      turns: z.array(z.unknown()).max(20).optional(),
+    }),
+  ),
+  /** Per agent node, per tool name: the simulated tool's answer; 200 `{}` when left out. */
+  tools: fixtures(
+    z
+      .record(
+        z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+        z.strictObject({ status: z.int().min(100).max(599), body: z.unknown().optional() }),
+      )
+      .refine((r) => Object.keys(r).length <= 10, { error: 'at most 10 tools' }),
   ),
   /** Per http_request node: the simulated upstream's answer; 200 `{}` when left out. */
   http: fixtures(

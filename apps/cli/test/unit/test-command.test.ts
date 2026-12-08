@@ -102,6 +102,17 @@ describe('relay test', () => {
     expect(odd.out).toContain('error invalid_request: (root): Unrecognized key: "extra"');
   });
 
+  it("REQ-344: refuses a guarded definition, since the simulator doesn't play the guard", async () => {
+    const guarded = {
+      ...(typeof expense === 'object' && expense !== null ? expense : {}),
+      guards: { ai_input: 'block' },
+    };
+    const res = await run(['test', file(guarded), '--fixtures', file(big, 'fx.json')], noServer);
+    expect(res.code).toBe(EXIT.failed);
+    expect(res.out.at(-1)).toBe('invalid');
+    expect(res.out.some((l) => l.startsWith('error invalid_guards'))).toBe(true);
+  });
+
   it('REQ-502: a fixtures file that is not an object, or that names a definition or another stop, is invalid', async () => {
     const cases: [unknown, string][] = [
       [[], 'error invalid_request: (root): the fixtures file must be a JSON object'],

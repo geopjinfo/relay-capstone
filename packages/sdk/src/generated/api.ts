@@ -76552,6 +76552,7 @@ export interface paths {
               [key: string]: {
                 answer?: unknown;
                 malformed_once?: boolean;
+                turns?: unknown[];
               };
             };
             approvals?: {
@@ -76649,6 +76650,14 @@ export interface paths {
               };
             };
             stop_after?: string;
+            tools?: {
+              [key: string]: {
+                [key: string]: {
+                  body?: unknown;
+                  status: number;
+                };
+              };
+            };
             trigger?: {
               body: {
                 [key: string]: unknown;

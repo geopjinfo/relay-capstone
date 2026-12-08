@@ -88,6 +88,7 @@ export async function simulateRequest(
       ...(request.http === undefined ? {} : { http: request.http }),
       ...(request.approvals === undefined ? {} : { approvals: request.approvals }),
       ...(request.events === undefined ? {} : { events: request.events }),
+      ...(request.tools === undefined ? {} : { tools: request.tools }),
       ...(request.pins === undefined ? {} : { pins: request.pins }),
       ...(stop === undefined ? {} : { stopAfter: stop }),
     },
