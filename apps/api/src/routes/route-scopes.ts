@@ -225,6 +225,13 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ai/routes/:alias': on('ai:read'),
   'POST /ai/routes/:alias': on('provider_connections:manage'),
   'POST /ai/routes/:alias/retire': on('provider_connections:manage'),
+  // Eval suites (REQ-283) sit beside the workflows they measure: anyone who reads workflows reads
+  // them and editors save them, so a key can keep suites in CI next to its definitions.
+  'GET /ai/eval-suites': on('workflows:read'),
+  'GET /ai/eval-suites/:name': on('workflows:read'),
+  'GET /ai/eval-suites/:name/versions': on('workflows:read'),
+  'GET /ai/eval-suites/:name/versions/:version': on('workflows:read'),
+  'POST /ai/eval-suites/:name': on('workflows:write'),
   'GET /ai/run-key': on('ai:read'),
   'POST /ai/run-key': on('provider_connections:manage'),
   'GET /ai/capture': on('ai:manage'),

@@ -363,6 +363,18 @@ export {
   AiBudgetScope,
   AiBudgetUpdate,
 } from './ai-budgets.js';
+export {
+  EVAL_SUITE_LIMITS,
+  EvalCase,
+  EvalSuite,
+  EvalSuiteList,
+  EvalSuiteName,
+  EvalSuiteParams,
+  EvalSuiteSave,
+  EvalSuiteSummary,
+  EvalSuiteVersionParams,
+  EvalSuiteVersions,
+} from './eval-suites.js';
 export { AiRunKey, RUN_KEY_SEAL_NAME } from './ai-run-keys.js';
 export {
   AiSpend,

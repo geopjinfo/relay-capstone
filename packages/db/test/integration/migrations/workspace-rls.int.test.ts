@@ -95,6 +95,8 @@ const TENANT_TABLES = [
   'demo_runs',
   // A workspace's run key (REQ-416 part two): the api mints it, workers read it.
   'ai_run_keys',
+  // Eval suites (REQ-283): only the api reads and saves them.
+  'eval_suites',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -447,6 +449,12 @@ beforeAll(async () => {
   await db.pool.query(
     `INSERT INTO ai_budgets (workspace_id, scope, limit_micros)
      VALUES ('ws_default', 'workspace', 1000000), ('ws_other', 'workspace', 2000000)`,
+  );
+  // An eval suite in each workspace (REQ-283).
+  await db.pool.query(
+    `INSERT INTO eval_suites (workspace_id, name, version, prompt, output_schema, cases)
+     VALUES ('ws_default', 'home', 1, 'p', '{}', '[{"id":"a","input":{},"expected":{"x":1}}]'),
+            ('ws_other', 'other', 1, 'p', '{}', '[{"id":"a","input":{},"expected":{"x":1}}]')`,
   );
   // A retry policy in each workspace (REQ-584).
   await db.pool.query(

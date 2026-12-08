@@ -3638,6 +3638,23 @@ Follow-ups (D-1220, D-1221, D-1222):
 - A run whose snapshot holds a `code` node needs the engine feature `code_step` (D-1222). A worker declares it only when its extension catalog lists `code`, so a worker without the extension never claims such a run. Recovery's worker check requires it, so a recovery with no live worker declaring it is refused as `worker_step_ceiling_unverified`. With `RELAY_EXT_CATALOG` on, the api refuses to start while a live worker lacks it. Runs without a code node, graded runs included, need nothing new.
 - With `RELAY_EXT_CATALOG` on, a run holding `code` steps can be recovered (REQ-581): a succeeded code step is carried like any other, and a failed one can be the restart boundary with no gate, since it has no side effect and needs no approval. Without the extension a code step stays an `invalid_boundary`.
 
+### REQ-283 Eval suites (v2 Could, promoted by REQ-500 to Should, G12, size M)
+
+Depends on REQ-282 for prompt references and REQ-415 for routes. Decisions D-1671 onward. A workspace keeps eval suites: a prompt, an `output_schema`, a model and up to 200 labelled cases. A suite runs on demand and reports its pass rate, a confusion matrix per enum field, cost and latency, and the console shows them at `#/ai/evals` (REQ-500). Built in parts: the suite store and its API; eval runs in the worker; the console page; then REQ-500's example suites, route pin and schedule.
+
+Part one, the suite store (D-1671):
+
+- The v2 flag `RELAY_EVAL_SUITES` (off by default, refused under `graded`, hidden from graded `/ops/flags`, production only) adds `GET /ai/eval-suites` (the newest version of each suite, without its cases, by name, at most 100), `GET /ai/eval-suites/{name}` (the newest version in full), `GET /ai/eval-suites/{name}/versions` (every version without cases, newest first, at most 200), `GET /ai/eval-suites/{name}/versions/{version}` (one version in full) and `POST /ai/eval-suites/{name}`. With the flag off those routes don't exist.
+- A suite name is 1 to 64 lowercase letters, digits, `_`, `.` and `-`, starting with a letter or digit. A save's body is `{"expectedVersion", "prompt", "output_schema", "model", "cases"}`:
+  - `prompt`: 1 byte to 32 KiB of UTF-8, the same template an `ai` node takes. Each case's `input` fills `{{input.…}}`.
+  - `output_schema`: a JSON object of at most 16 KiB that compiles the way an `ai` node's does. Anything else is 422 `invalid_output_schema`.
+  - `model`: null for the worker's default model, or a model name of 1 to 200 characters.
+  - `cases`: 1 to 200 cases, each `{"id", "input", "expected"}`. A case id is 1 to 64 characters from the name alphabet and is unique within the suite. `input` is a JSON object of at most 8 KiB. `expected` holds 1 to 20 fields, each a string, number, boolean or null. Every expected field must be a property `output_schema` declares, and a value outside that property's `enum` can never pass. Either one is 422 `invalid_eval_case`, naming `cases.N.expected.field`.
+  - The whole body is at most 1 MiB. A malformed body is 400 and stores nothing.
+- A save stores version `expectedVersion + 1` and answers 201. Use `expectedVersion` 0 for a new suite. If another save landed first, the answer is 409 `eval_suite_version_conflict`, with the latest version in its details. A save equal to the newest version answers that version with 200 and stores nothing. Versions never change and are never deleted. A workspace holds at most 100 suites, and a 101st name is 409 `eval_suite_limit_reached`. A suite holds at most 1000 versions, and a save past that is 409 `eval_suite_version_limit_reached`. Migration `0111_eval_suites.sql` holds the same checks.
+- Reading takes `workflows:read`, and saving takes `workflows:write`, so an API key can keep suites beside its workflow definitions. Each stored version is audited as `eval_suite_saved` with its name, version, model and case count, never its prompt or cases.
+- An unknown name or version is 404. Under `graded`, the routes and the graded OpenAPI document are unchanged.
+
 ### REQ-284 `wait_event` step (v2 Should, G6, GR, size M)
 
 Extends REQ-207 with another extension node, beside `code` and `match_input`. Decisions D-1190 onward. Built in two parts: the engine, database and worker first, then the api's delivery routes. The REQ is done when both have landed.

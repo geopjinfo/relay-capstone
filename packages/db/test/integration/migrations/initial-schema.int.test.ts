@@ -127,6 +127,7 @@ describe('initial migration', () => {
       '0086_run_ai_node_models',
       '0087_ai_run_keys',
       '0088_approval_assignees',
+      '0111_eval_suites',
     ]);
   });
 
