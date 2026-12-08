@@ -3,8 +3,8 @@
 -- the api wrote it after its allowlist parse (never as sent), with an optional dark-theme file.
 -- One row per integration, replaced whole on each upload; the hash names the stored bytes, so a
 -- console URL carrying it changes when the mark does. Adding the FK takes SHARE ROW EXCLUSIVE on
--- integrations for the moment it is created, which waits behind an import's row lock at most
--- lock_timeout.
+-- integrations until the migration commits: it waits at most lock_timeout for an import's
+-- write in flight, and holds further integration writes back meanwhile.
 SET lock_timeout = '5s';
 
 CREATE TABLE integration_marks (

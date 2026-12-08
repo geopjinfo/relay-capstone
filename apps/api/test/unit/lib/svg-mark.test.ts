@@ -158,8 +158,11 @@ describe('REQ-511: integration mark sanitiser', () => {
   it('REQ-511: keeps long paths, whitespace references, emoji ids, colours and transforms', () => {
     const long = 'M0 0 '.repeat(2000);
     expect(ok(wrap(`<path d="${long}"/>`))).toContain(long.trim());
-    expect(ok(wrap('<path d="M0&#9;0&#10;L1&#13;1"/>'))).toContain('d="M0\t0\nL1\r1"');
+    const spaced = ok(wrap('<path d="M0&#9;0&#10;L1&#13;1"/>'));
+    expect(spaced).toContain('d="M0&#9;0&#10;L1&#13;1"');
+    expect(ok(spaced)).toBe(spaced);
     expect(ok(wrap('<path id="🐾" d="M0"/>'))).toContain('id="🐾"');
+    expect(ok(wrap('<path id="logo(1)" d="M0"/>'))).toContain('id="logo(1)"');
     expect(
       ok(
         wrap(

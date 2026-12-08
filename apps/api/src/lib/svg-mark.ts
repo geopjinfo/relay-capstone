@@ -144,7 +144,15 @@ function decode(text: string): string {
 }
 
 const escapeAttr = (value: string): string =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    // Written raw, a reader would normalise these to spaces; as references they round-trip.
+    .replace(/\t/g, '&#9;')
+    .replace(/\n/g, '&#10;')
+    .replace(/\r/g, '&#13;');
 
 /**
  * CSS functions a value may call: colours, transforms and `url(#id)`. Anything else, such as
@@ -172,7 +180,9 @@ function checkValue(name: string, value: string): string {
   if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(v)) refuse(`a control character in ${name}`);
   // With the u flag a surrogate pair is one code point, so only a lone half matches.
   if (/[\uD800-\uDFFF]/u.test(v)) refuse(`an unpaired surrogate in ${name}`);
-  for (const call of v.matchAll(/([A-Za-z_-][A-Za-z0-9_-]*)\s*\(/g)) {
+  // An id is a name, never read as CSS, so `logo(1)` there is just text.
+  const calls = name === 'id' ? [] : v.matchAll(/([A-Za-z_-][A-Za-z0-9_-]*)\s*\(/g);
+  for (const call of calls) {
     const fn = (call[1] ?? '').toLowerCase();
     if (!FUNCTIONS.has(fn)) refuse(`the ${fn}() function in ${name}`);
   }

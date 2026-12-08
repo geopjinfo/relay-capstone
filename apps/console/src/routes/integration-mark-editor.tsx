@@ -40,6 +40,7 @@ export function IntegrationMarkEditor(props: { name: string; hasMark: boolean })
     const form = event.currentTarget;
     setProblem(null);
     setNotice(null);
+    remove.reset();
     const light = await readSvg('Light', lightInput.current);
     if (!light.ok) {
       setProblem(light.problem);
