@@ -33,9 +33,11 @@ import {
   ref,
 } from '@relay/sdk';
 
+const token = process.env['RELAY_TOKEN'];
+if (token === undefined) throw new Error('set RELAY_TOKEN to the demo token or an API key');
 const relay = createRelayClient({
   baseUrl: process.env['RELAY_URL'] ?? 'http://localhost:8080',
-  token: process.env['RELAY_TOKEN'] ?? '',
+  token,
 });
 
 const amount = ref('trigger.body.amount_usd');
@@ -60,11 +62,13 @@ const expenses = defineWorkflow({
 const check = await checkDefinition(relay, expenses);
 if (!check.valid) throw new Error(check.errors.map((e) => e.message).join('\n'));
 
-await relay.POST('/workflows', { body: expenses });
-await relay.POST('/workflows/{workflowId}/publish', {
+const created = await relay.POST('/workflows', { body: expenses });
+if (created.error !== undefined) throw new Error(created.error.error.message);
+const published = await relay.POST('/workflows/{workflowId}/publish', {
   params: { path: { workflowId: expenses.id } },
   body: null,
 });
+if (published.error !== undefined) throw new Error(published.error.error.message);
 const { data, error } = await relay.POST('/workflows/{workflowId}/trigger', {
   params: { path: { workflowId: expenses.id } },
   body: { input: { amount_usd: 250, employee_email: 'sam@example.com' } },
@@ -86,14 +90,14 @@ console.log(`run ${data.run_id} started`);
 | `defineWorkflow(spec)` | Takes the workflow's fields, `nodes` keyed by node id and `edges` keyed by the same ids, and returns the definition `POST /workflows` takes. Nodes keep the order they were written in. |
 | `httpRequest`, `condition`, `delay`, `notify`, `ai`, `approval`, `orderAction` | One factory per pack node type, with the catalog's required params and enums typed. |
 | `step(type, params?)` | Any other node type, such as an extension node, with untyped params. |
-| `webhook({ secret })`, `schedule(...)`, `manual()` | Triggers. |
-| `ref(path)` | Writes `{{path}}`. Only `trigger.body...` and `nodes.<id>.output...` paths are accepted. It is a path lookup, never an expression. |
+| `webhook({ secret })`, `schedule({ cron, timezone? })`, `manual()` | Triggers. |
+| `ref(path)` | Writes `{{path}}`. Only `trigger.body...` and `nodes.<id>.output...` paths are accepted; any other path throws `DefinitionError` when `ref` is called. It is a path lookup, never an expression. |
 | `checkDefinition(client, definition)` | Sends the definition to `POST /workflows/validate` and returns `valid`, `errors` and `warnings`. |
 
 Edges: a `condition` node takes `{ on_true, on_false }`; any other node takes the next node's id, or `null` to end. Naming an id that isn't a node, leaving a branch out, or giving `on_true` to a node that isn't a `condition` fails to compile.
 
 ## Errors
 
-- `DefinitionError` is thrown by `defineWorkflow` before anything is sent, for mistakes made from JavaScript or through a cast: an unknown edge target, a missing branch, an empty id, or an id that is a whole number (an object would reorder it).
-- `RelayApiError` is thrown by `checkDefinition` on any status other than 200 and carries the `status` and the api's error body. The client's own calls never throw on a status.
+- `DefinitionError` is thrown by `defineWorkflow` before anything is sent, for mistakes made from JavaScript or through a cast: an edge, edge key or `entry` naming an id that isn't a node, a missing branch, `on_true` on a node that isn't a condition, a node not made by a factory, params that aren't plain JSON values, an empty id, or an id that is a whole number (an object would reorder it).
+- `RelayApiError` is thrown by `checkDefinition` on any status other than 200 and carries `status` and `body`, the api's error answer. The client's own calls never throw on a status.
 - Publish validation (node types the server doesn't know, the approval-path warning, limits) runs on the server only, so `checkDefinition` is how you see it before publishing.

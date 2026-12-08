@@ -36,6 +36,23 @@ function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
+/** Runs `pnpm sdk:pack`'s script; a failure keeps its output in the error. */
+function pack(outDir: string): { status: number; stderr: string } {
+  try {
+    execFileSync(process.execPath, ['scripts/sdk-pack.mjs', outDir], {
+      cwd: repo,
+      stdio: ['ignore', 'ignore', 'pipe'],
+      encoding: 'utf8',
+    });
+    return { status: 0, stderr: '' };
+  } catch (err) {
+    if (typeof err === 'object' && err !== null && 'status' in err && 'stderr' in err) {
+      return { status: Number(err.status), stderr: String(err.stderr) };
+    }
+    throw err;
+  }
+}
+
 let tarball = '';
 /** The tarball unpacked as a package manager would, in a project outside the repo. */
 let project = '';
@@ -43,7 +60,7 @@ let installed = '';
 
 beforeAll(() => {
   const out = tempDir('relay-sdk-pack-');
-  execFileSync(process.execPath, ['scripts/sdk-pack.mjs', out], { cwd: repo, stdio: 'ignore' });
+  pack(out);
   const name = readdirSync(out).find((n) => n.endsWith('.tgz'));
   if (name === undefined) throw new Error('sdk:pack wrote no tarball');
   tarball = join(out, name);
@@ -92,8 +109,11 @@ describe('@relay/sdk tarball (REQ-503)', () => {
       name: '@relay/sdk',
       license: 'Apache-2.0',
       type: 'module',
-      exports: { '.': { types: './dist/index.d.ts', default: './dist/index.js' } },
       engines: { node: '>=22' },
+      repository: { directory: 'packages/sdk' },
+    });
+    expect(manifest).toHaveProperty('exports', {
+      '.': { types: './dist/index.d.ts', default: './dist/index.js' },
     });
     const text = JSON.stringify(manifest);
     expect(text).not.toContain('@relay/source');
@@ -179,6 +199,27 @@ describe('@relay/sdk tarball (REQ-503)', () => {
       failed = typeof err === 'object' && err !== null && 'stdout' in err ? String(err.stdout) : '';
     }
     expect(failed).toContain(`error TS2322: Type '"nowhere"' is not assignable`);
+  }, 120_000);
+
+  it('REQ-503: refuses a folder holding other files or a file in place of the folder, and replaces an earlier tarball', () => {
+    const crowded = tempDir('relay-sdk-crowded-');
+    writeFileSync(join(crowded, 'keep.txt'), 'mine');
+    const refused = pack(crowded);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("holds files that aren't sdk tarballs (keep.txt)");
+    expect(readdirSync(crowded)).toEqual(['keep.txt']);
+
+    const notAFolder = join(crowded, 'keep.txt');
+    expect(pack(notAFolder).stderr).toContain('exists and is not a folder');
+    expect(readFileSync(notAFolder, 'utf8')).toBe('mine');
+
+    const earlier = tempDir('relay-sdk-earlier-');
+    writeFileSync(join(earlier, 'relay-sdk-0.0.0-old.tgz'), 'stale');
+    expect(pack(earlier).status).toBe(0);
+    const left = readdirSync(earlier);
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatch(/^relay-sdk-.*\.tgz$/);
+    expect(readFileSync(join(earlier, left[0] ?? ''), 'utf8')).not.toBe('stale');
   }, 120_000);
 
   it('REQ-503: the README shows the quick start exactly as the compiled example', () => {

@@ -35,7 +35,7 @@ copied into this package.
 `;
 
 /** Only an empty folder or one holding earlier tarballs is written to, so `.` can't be cleared. */
-function prepareOutDir(outDir) {
+function checkOutDir(outDir) {
   let stat;
   try {
     stat = statSync(outDir);
@@ -50,7 +50,6 @@ function prepareOutDir(outDir) {
       `${outDir} holds files that aren't sdk tarballs (${foreign.slice(0, 3).join(', ')}); pick an empty folder`,
     );
   }
-  for (const name of readdirSync(outDir)) rmSync(join(outDir, name), { force: true });
 }
 
 /** The published shape: no `@relay/source` condition (src isn't shipped), no workspace fields. */
@@ -71,13 +70,23 @@ export function packedManifest(pkg) {
       url: 'git+https://github.com/geopjinfo/relay-capstone.git',
       directory: 'packages/sdk',
     },
-    dependencies: pkg.dependencies,
+    dependencies: installable(pkg.dependencies ?? {}),
   };
+}
+
+/** A workspace or file reference means nothing outside this repo, so the tarball wouldn't install. */
+function installable(deps) {
+  const local = Object.entries(deps).filter(([, v]) => /^(workspace|file|link):/.test(String(v)));
+  if (local.length > 0) {
+    throw new Error(`dependencies only this repo can resolve: ${local.map(([k]) => k).join(', ')}`);
+  }
+  return deps;
 }
 
 export function packSdk(outDir = join(repo, 'dist', 'sdk')) {
   const pkg = JSON.parse(readFileSync(join(sdkDir, 'package.json'), 'utf8'));
-  prepareOutDir(outDir);
+  const manifest = packedManifest(pkg);
+  checkOutDir(outDir);
   const stage = mkdtempSync(join(tmpdir(), 'relay-sdk-stage-'));
   try {
     // A fresh compile into the stage, so a stale file in packages/sdk/dist can't ship, and no
@@ -103,18 +112,29 @@ export function packSdk(outDir = join(repo, 'dist', 'sdk')) {
     copyFileSync(join(sdkDir, 'README.md'), join(stage, 'README.md'));
     copyFileSync(join(repo, 'LICENSE'), join(stage, 'LICENSE'));
     writeFileSync(join(stage, 'NOTICE'), NOTICE);
-    writeFileSync(join(stage, 'package.json'), `${JSON.stringify(packedManifest(pkg), null, 2)}\n`);
-    // The stage sits outside the workspace, so pnpm packs it as a plain package.
-    execFileSync('pnpm', ['pack', '--pack-destination', outDir], {
-      cwd: stage,
-      stdio: ['ignore', 'ignore', 'inherit'],
-    });
+    writeFileSync(join(stage, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    // The stage sits outside the workspace, so pnpm packs it as a plain package. Packing into the
+    // stage first keeps the last good tarball in outDir if the compile or the pack fails.
+    const packed = join(stage, 'packed');
+    try {
+      execFileSync('pnpm', ['pack', '--pack-destination', packed], {
+        cwd: stage,
+        stdio: ['ignore', 'ignore', 'inherit'],
+      });
+    } catch (err) {
+      if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
+        throw new Error('pnpm not found on PATH', { cause: err });
+      }
+      throw err;
+    }
+    const tarball = readdirSync(packed).find((n) => TARBALL.test(n));
+    if (tarball === undefined) throw new Error('pnpm pack wrote no tarball');
+    for (const name of readdirSync(outDir)) rmSync(join(outDir, name), { force: true });
+    copyFileSync(join(packed, tarball), join(outDir, tarball));
+    return join(outDir, tarball);
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
-  const tarball = readdirSync(outDir).find((n) => TARBALL.test(n));
-  if (tarball === undefined) throw new Error('pnpm pack wrote no tarball');
-  return join(outDir, tarball);
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
