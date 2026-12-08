@@ -46,7 +46,7 @@ async function added(address = 'addr-1') {
 async function expire(ids: readonly string[]): Promise<void> {
   await db.pool.query(
     `UPDATE demo_visitors SET created_at = now() - interval '2 days',
-       expires_at = now() - interval '1 second' WHERE id = ANY($1)`,
+       expires_at = now() - interval '1 hour' WHERE id = ANY($1)`,
     [ids],
   );
 }
@@ -129,6 +129,16 @@ describe('demo repository', () => {
       [withRun.id, empty.id, run],
     );
     expect(left.rows[0]).toEqual({ kept: '1', swept: '0', link: '1' });
+    // Just expired, with no runs yet: kept a while, since a start that passed the token check a
+    // moment ago may still be about to link its run.
+    const fresh = await added();
+    await db.pool.query(
+      `UPDATE demo_visitors SET created_at = now() - interval '1 day',
+         expires_at = now() - interval '1 second' WHERE id = $1`,
+      [fresh.id],
+    );
+    await asApi((d) => d.dropExpired(500));
+    expect(await visitorCount(fresh.id)).toBe(1);
   });
 
   it('REQ-486: the trial sweep sees only runs of expired visitors, oldest first, and drops emptied visitors', async () => {
@@ -150,8 +160,8 @@ describe('demo repository', () => {
       [older, newer, current].includes(r.runId),
     );
     expect(expired).toEqual([
-      { runId: older, status: 'queued' },
-      { runId: newer, status: 'waiting_approval' },
+      { runId: older, status: 'queued', cancelRequested: false },
+      { runId: newer, status: 'waiting_approval', cancelRequested: false },
     ]);
     expect(await asApi((d) => d.expiredRuns(1))).toHaveLength(1);
     // With runs left the visitor stays; once they are gone it goes, and a live one never does.

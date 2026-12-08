@@ -55,7 +55,8 @@ export function createDemoSweep(opts: DemoSweepOptions): DemoSweep {
   async function cancelOne(runId: string): Promise<boolean> {
     try {
       const res = await opts.cancel.cancel(runId, opts.log, DEMO_SWEEP_SOURCE);
-      if (res.ok) return true;
+      // A held run is only flagged; it ends at its worker's next checkpoint and counts then.
+      if (res.ok) return res.value.kind === 'ended';
       if (res.error.code === 'run_already_terminal' || res.error.code === 'not_found') return false;
       opts.log.warn({ run_id: runId, code: res.error.code }, 'demo sweep cancel refused');
       return false;
@@ -73,7 +74,9 @@ export function createDemoSweep(opts: DemoSweepOptions): DemoSweep {
     }));
     let cancelled = 0;
     for (const r of found.runs) {
-      if (!FINISHED.has(r.status) && (await cancelOne(r.runId))) cancelled += 1;
+      // Asked once is enough: asking again would only add another audit row.
+      if (FINISHED.has(r.status) || r.cancelRequested) continue;
+      if (await cancelOne(r.runId)) cancelled += 1;
     }
     const finished = found.runs.filter((r) => FINISHED.has(r.status)).map((r) => r.runId);
     const erased =

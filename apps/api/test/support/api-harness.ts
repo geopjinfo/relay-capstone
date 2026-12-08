@@ -19,7 +19,7 @@ import { flagOn } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import type { SlackResponder } from '../../src/routes/slack-interaction-routes.js';
 import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js';
-import { loadApiConfig } from '../../src/config.js';
+import { loadApiConfig, purgeDatabaseOf } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
 import { loadTemplates } from '../../src/lib/template-store.js';
 import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
@@ -150,7 +150,7 @@ export async function startApi(
     log: pino({ level: 'silent' }),
   });
   // As main.ts does: its own pool, acting as relay_purge (REQ-218).
-  const purgeDatabase = config.retention?.purgeDatabase ?? null;
+  const purgeDatabase = purgeDatabaseOf(config);
   const purgePool =
     purgeDatabase === null
       ? null

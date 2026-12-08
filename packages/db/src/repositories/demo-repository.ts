@@ -20,7 +20,16 @@ export interface NewDemoVisitor {
 export interface ExpiredDemoRun {
   readonly runId: string;
   readonly status: RunStatus;
+  /** A cancel was already asked of its worker, so asking again changes nothing. */
+  readonly cancelRequested: boolean;
 }
+
+/**
+ * How long past expiry a visitor row is kept with no runs. A start that passed the token check
+ * just before expiry links its run a moment later; deleting the visitor in between would drop
+ * or refuse that link and leave a run the sweep can't find.
+ */
+const DROP_GRACE_SECONDS = 600;
 
 export interface DemoRunRecord {
   readonly runId: string;
@@ -62,7 +71,7 @@ export interface DemoRepository {
   owns(visitorId: string, runId: string): Promise<boolean>;
   /** Up to `limit` runs of expired visitors, oldest first: what the trial sweep clears. */
   expiredRuns(limit: number): Promise<readonly ExpiredDemoRun[]>;
-  /** Deletes up to `limit` expired visitors with no runs left; returns how many went. */
+  /** Deletes up to `limit` visitors expired over ten minutes ago with no runs left; returns how many went. */
   dropExpired(limit: number): Promise<number>;
 }
 
@@ -82,7 +91,11 @@ export function createDemoRepository(db: Kysely<Database>, scope: WorkspaceScope
           .selectFrom('demo_visitors as v')
           .select('v.id')
           .where('v.workspace_id', '=', ws)
-          .where('v.expires_at', '<=', sql<Date>`now()`)
+          .where(
+            'v.expires_at',
+            '<=',
+            sql<Date>`now() - make_interval(secs => ${DROP_GRACE_SECONDS})`,
+          )
           .where((eb) =>
             eb.not(
               eb.exists(
@@ -115,14 +128,18 @@ export function createDemoRepository(db: Kysely<Database>, scope: WorkspaceScope
         .innerJoin('runs as r', (j) =>
           j.onRef('r.id', '=', 'd.run_id').onRef('r.workspace_id', '=', 'd.workspace_id'),
         )
-        .select(['r.id', 'r.status'])
+        .select(['r.id', 'r.status', 'r.cancel_requested_at'])
         .where('d.workspace_id', '=', ws)
         .where('v.expires_at', '<=', sql<Date>`now()`)
         .orderBy('d.created_at')
         .orderBy('d.run_id')
         .limit(limit)
         .execute();
-      return rows.map((r) => ({ runId: r.id, status: r.status }));
+      return rows.map((r) => ({
+        runId: r.id,
+        status: r.status,
+        cancelRequested: r.cancel_requested_at !== null,
+      }));
     },
 
     async addVisitor(v, perHour) {

@@ -30,7 +30,13 @@ import { catalogFilesFor } from './lib/catalog-files.js';
 import { loadTemplates } from './lib/template-store.js';
 import { CONSOLE_DIST } from './console.js';
 import { compilerProviderFor, recordedLabelOf } from './compiler-provider.js';
-import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
+import {
+  ConfigError,
+  demoSweepProblem,
+  loadApiConfigFromProcess,
+  purgeDatabaseOf,
+  type ApiConfig,
+} from './config.js';
 import { createGatewayAdmin } from './lib/gateway-admin-client.js';
 import { createOidcProvider } from './lib/oidc-client.js';
 import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
@@ -161,7 +167,7 @@ const metrics = createApiMetrics({
   approvalsPending: () => pendingApprovalCount(db),
   log: logger,
 });
-const purgeDatabase = config.retention?.purgeDatabase ?? null;
+const purgeDatabase = purgeDatabaseOf(config);
 if (config.retention !== null && purgeDatabase === null) {
   // Not fatal: retention is on by default under production, and with no retention set nothing
   // needs purging. PUT /settings/retention refuses a number until a purge login is set.
@@ -344,11 +350,8 @@ const retentionJob =
       });
 // The hosted trial's sweep (REQ-486 part three): it erases through the purge login, so a trial
 // without one would keep every visitor's runs; say so loudly rather than fail the start.
-if (config.demo !== null && purgeDb === null) {
-  logger.error(
-    'the hosted trial is on but DATABASE_PURGE_URL is not set: expired visitors and their runs will not be cleared (RUNBOOK, Hosted trial)',
-  );
-}
+const demoProblem = demoSweepProblem(config);
+if (demoProblem !== null) logger.error(demoProblem);
 const demoSweep =
   config.demo === null || purgeDb === null
     ? null

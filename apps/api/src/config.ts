@@ -452,6 +452,22 @@ export interface DemoSettings {
   readonly visitorSeconds: number;
   /** How often expired visitors' runs are cancelled and erased (needs DATABASE_PURGE_URL). */
   readonly sweepMs: number;
+  /** The purge login the sweep erases through, whether or not retention is on; null without it. */
+  readonly purgeDatabase: DatabasePoolConfig | null;
+}
+
+/** The purge login's pool when retention or the trial's sweep needs one; null otherwise. */
+export function purgeDatabaseOf(
+  config: Pick<ApiConfig, 'retention' | 'demo'>,
+): DatabasePoolConfig | null {
+  return config.retention?.purgeDatabase ?? config.demo?.purgeDatabase ?? null;
+}
+
+/** Why the trial's sweep can't run, for an error at start (REQ-486); null when it can or the trial is off. */
+export function demoSweepProblem(config: Pick<ApiConfig, 'demo'>): string | null {
+  return config.demo !== null && config.demo.purgeDatabase === null
+    ? 'the hosted trial is on but DATABASE_PURGE_URL is not set: expired visitors and their runs will not be cleared (RUNBOOK, Hosted trial)'
+    : null;
 }
 
 export class ConfigError extends Error {
@@ -687,6 +703,19 @@ export function loadApiConfig(
     );
   }
   const e = parsed.data;
+  // Retention and the trial's sweep both delete through it (REQ-218); one pool serves both.
+  const purgeDatabase: DatabasePoolConfig | null =
+    e.DATABASE_PURGE_URL === undefined
+      ? null
+      : {
+          connectionString: e.DATABASE_PURGE_URL,
+          // Each job runs one batch at a time.
+          max: 2,
+          applicationName: 'relay-purge',
+          statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
+          idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
+          lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
+        };
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     profile: profile.profile,
@@ -815,6 +844,7 @@ export function loadApiConfig(
           visitorsPerAddressHour: e.RELAY_DEMO_VISITORS_PER_HOUR,
           visitorSeconds: e.RELAY_DEMO_VISITOR_HOURS * 3_600,
           sweepMs: e.RELAY_DEMO_SWEEP_SECONDS * 1_000,
+          purgeDatabase,
         }
       : null,
     limits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS')
@@ -831,18 +861,7 @@ export function loadApiConfig(
       ? {
           batch: e.RELAY_PURGE_BATCH,
           everyMs: e.RELAY_PURGE_EVERY_SECONDS * 1_000,
-          purgeDatabase:
-            e.DATABASE_PURGE_URL === undefined
-              ? null
-              : {
-                  connectionString: e.DATABASE_PURGE_URL,
-                  // The job runs one batch at a time.
-                  max: 2,
-                  applicationName: 'relay-purge',
-                  statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
-                  idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
-                  lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
-                },
+          purgeDatabase,
         }
       : null,
     bulk:

@@ -2,7 +2,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { API_ENV_SCHEMA, ConfigError, loadApiConfig, MIN_TOKEN_LENGTH } from '../../src/config.js';
+import {
+  API_ENV_SCHEMA,
+  ConfigError,
+  demoSweepProblem,
+  loadApiConfig,
+  MIN_TOKEN_LENGTH,
+  purgeDatabaseOf,
+} from '../../src/config.js';
 
 const STRONG = 'k'.repeat(MIN_TOKEN_LENGTH);
 const BASE = { DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay' };
@@ -1185,6 +1192,23 @@ describe('REQ-433: what System health says about the instance', () => {
     });
     expect(c.flags.find((f) => f.name === 'RELAY_MCP_CLIENT')).toMatchObject({ value: true });
   });
+  it('REQ-486: the trial sweep gets the purge login with retention on or off, and says when it has none', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    const PURGE = 'postgres://relay_purge_login:pw@db:5432/relay';
+    const on = { ...PROD, RELAY_HOSTED_DEMO: 'true' };
+    for (const retention of ['true', 'false']) {
+      const c = loadApiConfig({ ...on, RELAY_RETENTION: retention, DATABASE_PURGE_URL: PURGE });
+      expect(purgeDatabaseOf(c)?.connectionString, retention).toBe(PURGE);
+      expect(demoSweepProblem(c), retention).toBeNull();
+      const none = loadApiConfig({ ...on, RELAY_RETENTION: retention });
+      expect(purgeDatabaseOf(none), retention).toBeNull();
+      expect(demoSweepProblem(none), retention).toMatch(/DATABASE_PURGE_URL is not set/);
+    }
+    // With the trial off there is nothing to say, and no pool without retention.
+    const off = loadApiConfig({ ...PROD, RELAY_RETENTION: 'false', DATABASE_PURGE_URL: PURGE });
+    expect(demoSweepProblem(off)).toBeNull();
+    expect(purgeDatabaseOf(off)).toBeNull();
+  });
   it('REQ-486: the hosted trial is off by default, refused under graded, and reads its limits only when on', () => {
     const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
     expect(loadApiConfig(PROD).demo).toBeNull();
@@ -1199,6 +1223,7 @@ describe('REQ-433: what System health says about the instance', () => {
       visitorsPerAddressHour: 10,
       visitorSeconds: 86_400,
       sweepMs: 300_000,
+      purgeDatabase: null,
     });
     expect(
       loadApiConfig({
@@ -1218,6 +1243,7 @@ describe('REQ-433: what System health says about the instance', () => {
       visitorsPerAddressHour: 2,
       visitorSeconds: 3_600,
       sweepMs: 60_000,
+      purgeDatabase: null,
     });
     for (const [name, value] of [
       ['RELAY_DEMO_WORKFLOWS', ' , '],
