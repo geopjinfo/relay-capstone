@@ -12,6 +12,7 @@ import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
+import { useBootFlags } from '../hooks/use-profile.js';
 import { Narration } from '../narrator/narration.js';
 import { overlayOf } from '../simulator/simulation.js';
 import { testRunOf } from '../simulator/test-run.js';
@@ -35,6 +36,7 @@ import {
   insertStep,
   isCondition,
   portsOf,
+  done,
   setEntry,
   setParam,
   type BranchChoice,
@@ -54,6 +56,8 @@ import { StepIssues } from './step-issues.js';
 import { PublishDialog } from './publish-dialog.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
 import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
+import { TriggerPanel } from './trigger-panel.js';
+import { asInput } from './trigger-setup.js';
 import { said as selectionSaid, StepsList } from './steps-list.js';
 import { keepUnchanged } from './stable-graph.js';
 import { useStepIdempotency } from './use-idempotency.js';
@@ -299,6 +303,11 @@ export function BuilderEditor(props: {
   const [wantSamples, setWantSamples] = useState(false);
   const stored = useSampleData(props.workflowId, ids, wantSamples);
   const example = definition.usage?.examples?.[0]?.input;
+  const boot = useBootFlags();
+  const schedulesOn =
+    boot === undefined
+      ? undefined
+      : boot.flags.some(({ name, value }) => name === 'RELAY_SCHEDULES' && value);
   const samples = useMemo(
     (): SampleData =>
       stored.data.trigger === undefined && example !== undefined
@@ -705,6 +714,16 @@ export function BuilderEditor(props: {
           </div>
         )}
       </section>
+      <TriggerPanel
+        workflowId={props.workflowId}
+        trigger={definition.trigger}
+        sample={example ?? asInput(samples.trigger)}
+        schedulesOn={schedulesOn}
+        onChange={(trigger, said) => {
+          apply(done({ ...definition, trigger }), said);
+        }}
+        onLeave={endTyping}
+      />
       <IssuesPanel
         checks={checks}
         definition={definition}
