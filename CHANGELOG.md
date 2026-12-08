@@ -398,6 +398,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - The TrustDesk tool and guard HTTP integration tests no longer fail the suite with an uncaught `57P01` (admin shutdown): they use the test database's own pool, which listens for the error its `DROP DATABASE ... WITH (FORCE)` can raise on a socket still closing after `pool.end()`. A tooling test now fails any test file that opens a `pg.Pool` without an error listener (D-1551).
+- Console tests no longer flake under a busy full suite (REQ-359 role view, REQ-252 Secrets): the shared jsdom setup waits up to 3 s for an element instead of 1 s and gives each test 10 s instead of 5 s, because a file's first lazy page suspends once and React holds that reveal about 300 ms (D-1552).
 - The GitHub `check` job's time limit goes from 20 to 45 minutes. The full suite now takes over 16 minutes on the hosted runner, so the job was cancelled mid-suite with every test passing so far (D-1550).
 - OpenAPI step checks stay small for self-referencing schemas (REQ-493, D-1298, #466): a schema that refers to itself twice used to write out a 108 KB check of about 3,570 subschemas that took 600 ms to compile. Checks now count a shared def at every place it appears against the 1,000-subschema budget and cut every branch at the same depth, so that schema's check is 25 KB with 840 subschemas.
 - The GitHub `check` job's lint step gets a 6 GiB Node heap, so type-aware ESLint over the whole repo no longer runs out of memory before it reports anything (D-1471).
