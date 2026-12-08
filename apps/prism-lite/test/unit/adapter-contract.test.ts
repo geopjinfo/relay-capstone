@@ -11,7 +11,8 @@ import type { ProviderApi, UpstreamCall } from '../../src/domain/upstream.js';
 
 const apiKey = `sk-${randomUUID()}`;
 const MAX_BYTES = 4_096;
-const TIMEOUT_MS = 300;
+// Long enough that a busy CI lane never turns a success into a timeout.
+const TIMEOUT_MS = 1_000;
 const ANSWER = '{"label":"refund"}';
 const SCHEMA = {
   type: 'object',
@@ -111,13 +112,21 @@ const FAILURES: readonly {
   },
   {
     name: 'timeout',
-    reply: (api) => ({ ...SUCCESS[api], delayMs: TIMEOUT_MS * 3 }),
+    // Never answers within the test, so only the client's own timeout ends the call.
+    reply: (api) => ({ ...SUCCESS[api], delayMs: 60_000 }),
     failure: 'timeout',
     status: 0,
   },
   {
     name: 'oversize body',
-    reply: () => ({ status: 200, body: { padding: 'x'.repeat(MAX_BYTES * 2) } }),
+    // A valid success made too big, so only the size cap can fail it.
+    reply: (api) => {
+      const { body } = SUCCESS[api];
+      return {
+        status: 200,
+        body: typeof body === 'string' ? body : { ...body, padding: 'x'.repeat(MAX_BYTES * 2) },
+      };
+    },
     failure: 'unavailable',
     status: 200,
   },
