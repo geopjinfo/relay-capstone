@@ -56,7 +56,13 @@ async function ids(query: string): Promise<string[]> {
 describe('template APIs (REQ-341)', () => {
   it('REQ-341: lists the checked-in templates in id order, narrowed by text, trigger and step type', async () => {
     expect(await ids('')).toEqual([
+      'damaged_item_replacement',
+      'deploy_approval',
       'github_issue_triage',
+      'incident_alert_triage',
+      'invoice_approval',
+      'lead_qualification',
+      'refund_risk_check',
       'stripe_dispute_review',
       'wf_expense_approval',
       'wf_runaway',
@@ -66,11 +72,18 @@ describe('template APIs (REQ-341)', () => {
     ]);
     expect(await ids('?q=TRIAGE')).toEqual([
       'github_issue_triage',
+      'incident_alert_triage',
       'wf_support_triage',
       'zendesk_ticket_triage',
     ]);
     expect(await ids('?trigger=webhook')).toEqual([
+      'damaged_item_replacement',
+      'deploy_approval',
       'github_issue_triage',
+      'incident_alert_triage',
+      'invoice_approval',
+      'lead_qualification',
+      'refund_risk_check',
       'stripe_dispute_review',
       'wf_expense_approval',
       'wf_support_triage',
@@ -84,6 +97,7 @@ describe('template APIs (REQ-341)', () => {
     const list = TemplateList.parse((await call(prod, 'GET', '/templates')).json());
     expect(list.templates.find((t) => t.id === 'wf_support_triage')).toMatchObject({
       name: 'Support ticket triage',
+      why: expect.stringContaining('idempotency key') as unknown,
       trigger_type: 'webhook',
       step_types: ['ai', 'approval', 'condition', 'notify', 'order_action'],
       samples: [

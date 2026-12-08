@@ -18,10 +18,14 @@ const expense = {
   body: { amount_usd: 125, description: 'Train fare', employee_email: 'employee@example.test' },
 };
 
-const seedContent: ReadonlyMap<string, Pick<TemplateManifest, 'fields' | 'samples'>> = new Map([
+const seedContent: ReadonlyMap<
+  string,
+  Pick<TemplateManifest, 'fields' | 'samples'> & { why: string }
+> = new Map([
   [
     'wf_support_triage',
     {
+      why: "The AI answer must match its schema, with one repair try, or the step fails. Even if a message talks the AI into a refund, the refund still waits for a person's approval. A worker restart doesn't refund twice: the refund carries the step's idempotency key, and the order service honours it.",
       fields: [
         { label: 'Webhook secret', pointer: '/trigger/secret' },
         { label: 'Support channel', pointer: '/nodes/5/params/to' },
@@ -39,6 +43,7 @@ const seedContent: ReadonlyMap<string, Pick<TemplateManifest, 'fields' | 'sample
   [
     'wf_expense_approval',
     {
+      why: 'The approval wait survives restarts and deploys for as long as it takes, and the audit trail records who decided and when.',
       fields: [
         { label: 'Webhook secret', pointer: '/trigger/secret' },
         { label: 'Approval threshold', pointer: '/nodes/0/params/right' },
@@ -56,6 +61,7 @@ const seedContent: ReadonlyMap<string, Pick<TemplateManifest, 'fields' | 'sample
   [
     'wf_slow_fulfillment',
     {
+      why: "Stop the worker during the wait and the run picks up where it left off: one email of each kind and one shipment, because each send carries its step's idempotency key.",
       fields: [{ label: 'Packing delay', pointer: '/nodes/1/params/seconds' }],
       samples: [
         {
@@ -71,6 +77,7 @@ const seedContent: ReadonlyMap<string, Pick<TemplateManifest, 'fields' | 'sample
   [
     'wf_runaway',
     {
+      why: "Loops are allowed, and the step cap ends a runaway loop as failed with a reason that names the cap, so it can't run up calls forever.",
       fields: [{ label: 'Step cap', pointer: '/limits/max_steps' }],
       samples: [{ name: 'Polling hits the step cap', fixtures: {}, expected_status: 'failed' }],
     },
@@ -94,7 +101,9 @@ export function generateSeedManifests(): TemplateManifest[] {
     return TemplateManifest.parse({
       id: definition.id,
       definition: { ...definition, trigger },
-      ...content,
+      why: content.why,
+      fields: content.fields,
+      samples: content.samples,
     });
   });
 }

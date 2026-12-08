@@ -79632,6 +79632,8 @@ export interface paths {
                 /** @description Each node type the template uses, once, sorted */
                 step_types: string[];
                 trigger_type: string;
+                /** @description What Relay guarantees in this flow, in one paragraph */
+                why: string | null;
               }[];
             };
           };
@@ -80337,6 +80339,8 @@ export interface paths {
               /** @description Each node type the template uses, once, sorted */
               step_types: string[];
               trigger_type: string;
+              /** @description What Relay guarantees in this flow, in one paragraph */
+              why: string | null;
             };
           };
         };

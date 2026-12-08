@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { REDACTED } from '@relay/contract';
-import { loadTemplates } from '../../../src/lib/template-store.js';
+import { loadTemplates, type StoredTemplate } from '../../../src/lib/template-store.js';
 import { buildDraft } from '../../../src/services/template-service.js';
 
 const dir = new URL('../../../../../templates/', import.meta.url);
@@ -26,7 +26,13 @@ function template(id: string) {
 describe('template drafts (REQ-341)', () => {
   it('REQ-341: loads the checked-in templates in id order', () => {
     expect(store.list().map((t) => t.manifest.id)).toEqual([
+      'damaged_item_replacement',
+      'deploy_approval',
       'github_issue_triage',
+      'incident_alert_triage',
+      'invoice_approval',
+      'lead_qualification',
+      'refund_risk_check',
       'stripe_dispute_review',
       'wf_expense_approval',
       'wf_runaway',
@@ -121,14 +127,15 @@ describe('template drafts (REQ-341)', () => {
   });
 
   it('REQ-341: every field a template lists is accepted with a value of its current type', () => {
+    // A credential header ships as the placeholder, so it gets a header-shaped string.
+    const valueFor = (t: StoredTemplate, pointer: string): unknown => {
+      if (pointer === '/trigger/secret') return 'z'.repeat(24);
+      const current = currentAt(t.manifest.definition, pointer);
+      return current === REDACTED ? 'Bearer placeholder-value' : current;
+    };
     for (const t of store.list()) {
       const values = Object.fromEntries(
-        t.manifest.fields.map((f) => [
-          f.pointer,
-          f.pointer === '/trigger/secret'
-            ? 'z'.repeat(24)
-            : currentAt(t.manifest.definition, f.pointer),
-        ]),
+        t.manifest.fields.map((f) => [f.pointer, valueFor(t, f.pointer)]),
       );
       const built = buildDraft(t, { values }, pinned);
       expect(built.ok, `${t.manifest.id}: ${JSON.stringify(built)}`).toBe(true);

@@ -2514,6 +2514,18 @@ Depends on REQ-341 and REQ-342. Decision D-1425.
 - Graded has no templates, so it uses literal secrets only. In production the webhook secret stays the trigger's own secret; secret-store references for step credentials come with the templates that need them (REQ-344).
 - Axe finds no violations on the form, with or without problems shown, or on the result.
 
+### REQ-344 Template content (v2 Must, G7d, size M)
+
+Depends on REQ-340 to REQ-343. Decisions D-1466 onward. Absorbs P21.
+
+- The catalogue is T1 to T20. T1 to T4 are the pack seeds, T5 to T16 are ready on today's steps, and T17 to T20 need a v2 capability (schedules, `wait_event`, sub-workflows, the agent loop) and name the REQ they need.
+- A manifest may carry `why`, one paragraph on what Relay guarantees in that flow, and `GET /templates` answers it as `why` (`null` when absent). Every catalogue template has one.
+- Each template's name, description and `why` pass the console's claims check (REQ-307): no overclaims, no "we" or "I", no exclamation marks. "Effectively once" claims say what they depend on, such as a vendor honouring the idempotency key.
+- Each template ships simulator test cases: every sample names the sends it reaches in order (notify, order_action, and http_request other than GET), and a test runs each sample and compares. A rejection ends `cancelled`; a refused vendor call ends `failed`.
+- Every AI step in a new template fences its input as untrusted and answers from a closed schema with enums for anything a condition reads.
+- A credential header ships as the redaction marker and is a field the use-template form asks for, so instantiate never leaves a placeholder behind. With `RELAY_SECRETS` on, its value can be a secret-store reference (`{"$secret": "NAME"}`, REQ-223) instead of the token itself.
+- Part one: the `why` field and seed copy, plus T5 refund risk check, T6 damaged-item replacement, T7 invoice approval, T8 incident alert triage, T9 deploy approval and T10 lead qualification. Part two: T11 to T16. Part three: T17 to T20 and the gallery's "tests pass" badge.
+
 ## v2 G9 administration
 
 ### REQ-431 First-run setup wizard (v2 Must, G9, size M)

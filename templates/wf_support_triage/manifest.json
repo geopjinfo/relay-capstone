@@ -74,6 +74,7 @@
       }
     ]
   },
+  "why": "The AI answer must match its schema, with one repair try, or the step fails. Even if a message talks the AI into a refund, the refund still waits for a person's approval. A worker restart doesn't refund twice: the refund carries the step's idempotency key, and the order service honours it.",
   "fields": [
     { "label": "Webhook secret", "pointer": "/trigger/secret" },
     { "label": "Support channel", "pointer": "/nodes/5/params/to" }

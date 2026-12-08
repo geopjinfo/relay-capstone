@@ -41,6 +41,8 @@ export const TemplateManifest = z
   .strictObject({
     id: z.string().regex(/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/),
     definition: RedactedDefinition,
+    /** One plain paragraph on what Relay guarantees in this flow; the gallery shows it (REQ-344). */
+    why: z.string().trim().min(1).max(600).optional(),
     fields: z.array(TemplateField),
     samples: z.array(TemplateSample).min(1),
     /**

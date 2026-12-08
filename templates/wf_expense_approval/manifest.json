@@ -47,6 +47,7 @@
       }
     ]
   },
+  "why": "The approval wait survives restarts and deploys for as long as it takes, and the audit trail records who decided and when.",
   "fields": [
     { "label": "Webhook secret", "pointer": "/trigger/secret" },
     { "label": "Approval threshold", "pointer": "/nodes/0/params/right" }

@@ -48,6 +48,7 @@
       }
     ]
   },
+  "why": "Stop the worker during the wait and the run picks up where it left off: one email of each kind and one shipment, because each send carries its step's idempotency key.",
   "fields": [{ "label": "Packing delay", "pointer": "/nodes/1/params/seconds" }],
   "samples": [
     {
