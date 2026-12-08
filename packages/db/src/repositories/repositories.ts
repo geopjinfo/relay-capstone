@@ -4,6 +4,8 @@ import { createApprovalRepository, type ApprovalRepository } from './approval-re
 import { createAuditRepository, type AuditRepository } from './audit-repository.js';
 import { createBulkActionRepository, type BulkActionRepository } from './bulk-action-repository.js';
 import { createAiBudgetRepository, type AiBudgetRepository } from './ai-budget-repository.js';
+import { createEvalRunRepository, type EvalRunRepository } from './eval-run-repository.js';
+import { createEvalSuiteRepository, type EvalSuiteRepository } from './eval-suite-repository.js';
 import { createAiRunKeyRepository, type AiRunKeyRepository } from './ai-run-key-repository.js';
 import { createCostLedgerRepository, type CostLedgerRepository } from './cost-ledger-repository.js';
 import {
@@ -30,16 +32,30 @@ import {
   type WorkflowGitSourceRepository,
 } from './workflow-git-source-repository.js';
 import {
+  createWorkflowCommentRepository,
+  type WorkflowCommentRepository,
+} from './workflow-comment-repository.js';
+import {
   createBuilderDraftRepository,
   type BuilderDraftRepository,
 } from './builder-draft-repository.js';
+import {
+  createBuilderPresenceRepository,
+  type BuilderPresenceRepository,
+} from './builder-presence-repository.js';
 import { createSampleRepository, type SampleRepository } from './sample-repository.js';
+import {
+  createSampleCaptureRepository,
+  type SampleCaptureRepository,
+} from './sample-capture-repository.js';
 import { createWaitpointRepository, type WaitpointRepository } from './waitpoint-repository.js';
 
 /** The repositories one transaction can use; each is built on that transaction. */
 export interface Repositories {
   /** AI budgets (REQ-417): the api sets them, workers hold spend against them. */
   readonly aiBudgets: AiBudgetRepository;
+  readonly evalSuites: EvalSuiteRepository;
+  readonly evalRuns: EvalRunRepository;
   readonly aiRunKeys: AiRunKeyRepository;
   readonly approvals: ApprovalRepository;
   /** The api's audit writer (REQ-215); the worker never appends. */
@@ -68,8 +84,14 @@ export interface Repositories {
   readonly workflowUi: WorkflowUiRepository;
   /** The api's Git links (REQ-504); the worker never calls it. */
   readonly workflowGitSources: WorkflowGitSourceRepository;
+  /** Review comments on steps (REQ-331); the worker never calls it. */
+  readonly workflowComments: WorkflowCommentRepository;
   readonly builderDrafts: BuilderDraftRepository;
+  /** Who has the builder open and the soft edit lock (REQ-330); the worker never calls it. */
+  readonly builderPresence: BuilderPresenceRepository;
   readonly samples: SampleRepository;
+  /** Sample capture sessions (REQ-336); the worker never calls it. */
+  readonly sampleCaptures: SampleCaptureRepository;
   /** wait_event waitpoints (REQ-284): the worker opens and settles them, delivery receives them. */
   readonly waitpoints: WaitpointRepository;
 }
@@ -84,6 +106,8 @@ export function createRepositories(
 ): Repositories {
   return {
     aiBudgets: createAiBudgetRepository(executor, scope),
+    evalSuites: createEvalSuiteRepository(executor, scope),
+    evalRuns: createEvalRunRepository(executor, scope),
     aiRunKeys: createAiRunKeyRepository(executor, scope),
     approvals: createApprovalRepository(executor, scope),
     audit: createAuditRepository(executor, scope),
@@ -102,8 +126,11 @@ export function createRepositories(
     workflows: createWorkflowRepository(executor, scope),
     workflowUi: createWorkflowUiRepository(executor, scope),
     workflowGitSources: createWorkflowGitSourceRepository(executor, scope),
+    workflowComments: createWorkflowCommentRepository(executor, scope),
     builderDrafts: createBuilderDraftRepository(executor, scope),
+    builderPresence: createBuilderPresenceRepository(executor, scope),
     samples: createSampleRepository(executor, scope),
+    sampleCaptures: createSampleCaptureRepository(executor, scope),
     waitpoints: createWaitpointRepository(executor, scope),
   };
 }

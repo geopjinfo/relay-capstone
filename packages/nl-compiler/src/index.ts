@@ -2,8 +2,11 @@ export {
   compile,
   MAX_REPAIRS,
   PROMPT_VERSION,
+  PROMPT_VERSION_QUESTIONS,
   promptTemplate,
+  promptVersion,
   type CompileDeps,
+  type PromptOptions,
   type CompileResult,
 } from './compile.js';
 export { activeCatalog, type ActiveCatalog, type CatalogInput } from './active-catalog.js';

@@ -51,3 +51,40 @@ export function createRelayClient(opts: RelayClientOptions): RelayClient {
   if (opts.token !== undefined) client.use(bearer(opts.token));
   return client;
 }
+
+export {
+  ai,
+  approval,
+  condition,
+  delay,
+  httpRequest,
+  notify,
+  orderAction,
+  step,
+  type AiParams,
+  type ApprovalParams,
+  type ConditionOp,
+  type ConditionParams,
+  type DelayParams,
+  type HttpMethod,
+  type HttpRequestParams,
+  type NotifyParams,
+  type OrderActionParams,
+  type Params,
+  type Step,
+} from './definition/nodes.js';
+export {
+  checkDefinition,
+  defineWorkflow,
+  DefinitionError,
+  ref,
+  RelayApiError,
+  type Branches,
+  type Edges,
+  type Limits,
+  type Trigger,
+  type ValidateResult,
+  type WorkflowDefinition,
+  type WorkflowSpec,
+} from './definition/workflow.js';
+export { manual, schedule, webhook } from './definition/triggers.js';

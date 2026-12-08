@@ -36,6 +36,7 @@ export type StepErrorCode =
   | 'connection_token_failed'
   | 'connection_consent_required'
   | 'ai_input_flagged'
+  | 'ai_run_key_missing'
   | 'invalid_email'
   | 'recipient_not_allowed'
   | 'email_unavailable'

@@ -1,5 +1,6 @@
 import {
   classifyHttpStatus,
+  ROUTE_VERSION_HEADER,
   UpstreamError,
   type AiProvider,
   type AiRequest,
@@ -198,13 +199,17 @@ export class OpenAiCompatibleProvider implements AiProvider {
         method: 'POST',
         url: this.url,
         headers: {
-          authorization: `Bearer ${this.config.apiKey}`,
+          // A routed call goes with the workspace's run key, never the worker's own (REQ-416).
+          authorization: `Bearer ${req.route === undefined ? this.config.apiKey : req.route.apiKey}`,
           // The timer starts with this call, so all of the deadline is still left as it goes out.
           [DEADLINE_HEADER]: String(Math.max(0, req.deadlineMs - DEADLINE_MARGIN_MS)),
           ...(this.config.stepHeaders === true ? stepHeaders(req) : {}),
+          ...(req.route?.version === undefined
+            ? {}
+            : { [ROUTE_VERSION_HEADER]: String(req.route.version) }),
         },
         json: {
-          model: req.model,
+          model: req.route === undefined ? req.model : req.route.name,
           messages: req.messages,
           temperature: req.temperature,
           max_tokens: req.maxTokens,

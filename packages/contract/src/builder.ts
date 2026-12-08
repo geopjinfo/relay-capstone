@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Workflow } from './workflows.js';
+import { CompileQuestions } from './compile.js';
 
 // Per-field bounds stop a client storing a novel; the total cap below keeps every layout the
 // schema accepts inside the save route's 512 KiB body limit, so a valid layout always saves.
@@ -136,6 +137,7 @@ export type BuilderDraftResponse = z.infer<typeof BuilderDraftResponse>;
 export const DescribedDraftResponse = BuilderDraftResponse.extend({
   explanation: z.string(),
   warnings: z.array(z.string()),
+  questions: CompileQuestions.optional(),
   /** "Recorded on <slug>, <date>" when the demo replayed a recorded answer (REQ-551). */
   recorded: z.string().optional(),
 });

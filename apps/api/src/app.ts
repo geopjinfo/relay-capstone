@@ -195,14 +195,26 @@ function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply
 // flow's state (REQ-211, REQ-466): the request line logs the path only, so neither reaches a log.
 const QUERY_NOT_LOGGED = new Set(['/auth/oidc/callback', '/connections/oauth/callback']);
 
+// A capture URL's path is its credential (REQ-336): the request line logs the route only.
+const PATH_NOT_LOGGED = ['/capture/'];
+
+function loggedUrl(url: string): string | null {
+  const q = url.indexOf('?');
+  const path = q === -1 ? url : url.slice(0, q);
+  const hidden = PATH_NOT_LOGGED.find((prefix) => path.startsWith(prefix));
+  if (hidden !== undefined) return `${hidden}${REDACTED}`;
+  if (q !== -1 && QUERY_NOT_LOGGED.has(path)) return `${path}?${REDACTED}`;
+  return null;
+}
+
 class RelayLogController extends LogController {
   override incomingRequest(
     request: FastifyRequest,
     reply: FastifyReply,
     metadata?: Record<string, unknown>,
   ): void {
-    const q = request.url.indexOf('?');
-    if (q === -1 || !QUERY_NOT_LOGGED.has(request.url.slice(0, q))) {
+    const url = loggedUrl(request.url);
+    if (url === null) {
       super.incomingRequest(request, reply, metadata);
       return;
     }
@@ -211,7 +223,7 @@ class RelayLogController extends LogController {
       {
         req: {
           method: request.method,
-          url: `${request.url.slice(0, q)}?${REDACTED}`,
+          url,
           headers: request.headers,
           host: request.host,
           ip: request.ip,

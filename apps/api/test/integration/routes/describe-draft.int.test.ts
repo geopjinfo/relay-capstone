@@ -47,7 +47,7 @@ const replay: AiProvider = {
   },
 };
 const boundTo =
-  (model: AiProvider): CompileFn =>
+  (model: AiProvider, questions = false): CompileFn =>
   (description, identity) =>
     compile(description, {
       ai: model,
@@ -56,6 +56,7 @@ const boundTo =
       maxTokens: 2048,
       timeoutMs: 5_000,
       identity,
+      questions,
     });
 const bound = boundTo(ai);
 
@@ -87,8 +88,9 @@ let on: ApiHarness;
 let off: ApiHarness;
 let graded: ApiHarness;
 let rec: ApiHarness;
+let asking: ApiHarness;
 beforeAll(async () => {
-  [on, off, graded, rec] = await Promise.all([
+  [on, off, graded, rec, asking] = await Promise.all([
     startApi({ env: { RELAY_PROFILE: 'production' }, compile: bound }),
     startApi({ env: { RELAY_PROFILE: 'production' } }),
     startApi({ compile: bound }),
@@ -96,10 +98,11 @@ beforeAll(async () => {
       env: { RELAY_PROFILE: 'production' },
       compile: (d, id) => labelledCompile(replay, recordedLabelOf, (seen) => boundTo(seen)(d, id)),
     }),
+    startApi({ env: { RELAY_PROFILE: 'production' }, compile: boundTo(ai, true) }),
   ]);
 });
 afterAll(async () => {
-  await Promise.all([on.close(), off.close(), graded.close(), rec.close()]);
+  await Promise.all([on.close(), off.close(), graded.close(), rec.close(), asking.close()]);
 });
 
 const call = (
@@ -370,6 +373,29 @@ describe('describe into a builder draft (REQ-562)', () => {
     answer = () => COMPILED;
     const res = await describeInto(rec, 'wf_desc_rec', '0');
     expect(DescribedDraftResponse.parse(res.json()).recorded).toBe(RECORDED);
+  });
+
+  it('REQ-328: with questions on the described draft carries them; off, or with none, it has no questions field', async () => {
+    const withQuestions = JSON.stringify({
+      ...JSON.parse(COMPILED),
+      questions: ['Which channel should hear about orders?'],
+    });
+    await published(asking, 'wf_desc_ask');
+    answer = () => withQuestions;
+    const res = await describeInto(asking, 'wf_desc_ask', '0');
+    expect(res.statusCode, res.body).toBe(200);
+    expect(DescribedDraftResponse.parse(res.json()).questions).toEqual([
+      'Which channel should hear about orders?',
+    ]);
+    await published(on, 'wf_desc_noask');
+    const unasked = await describeInto(on, 'wf_desc_noask', '0');
+    expect(unasked.statusCode).toBe(200);
+    expect(unasked.json()).not.toHaveProperty('questions');
+    await published(asking, 'wf_desc_none');
+    answer = () => JSON.stringify({ ...JSON.parse(COMPILED), questions: [] });
+    expect((await describeInto(asking, 'wf_desc_none', '0')).json()).not.toHaveProperty(
+      'questions',
+    );
   });
 
   it('REQ-562: the longest description the contract takes fits the body limit, even fully escaped', async () => {

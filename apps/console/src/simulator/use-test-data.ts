@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import type { SampleSummary } from '@relay/contract';
+import type { SampleCapture, SampleCaptureOpened, SampleSummary } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import {
   createSample,
   deletePin,
   getSample,
+  getSampleCapture,
+  openSampleCapture,
   listSamples,
   putPin,
   simulate,
@@ -71,4 +73,31 @@ export function useTestCalls() {
     createSample: (workflowId: string, body: Parameters<typeof createSample>[2]) =>
       createSample(client, workflowId, body),
   };
+}
+
+/** How often a waiting capture session is asked about; its address lives ten minutes. */
+export const CAPTURE_POLL_MS = 2_000;
+
+/**
+ * One capture session (REQ-336): `open` asks for a new address, and its status is polled every
+ * two seconds while it waits. Nothing is read until a session is opened.
+ */
+export function useSampleCapture(
+  workflowId: string,
+  opened: Pick<SampleCaptureOpened, 'id'> | null,
+): {
+  open: (name: string) => Promise<SampleCaptureOpened>;
+  status: UseQueryResult<SampleCapture>;
+} {
+  const { client } = useApi();
+  const status = useQuery({
+    queryKey: queryKeys.sampleCapture(workflowId, opened?.id ?? ''),
+    enabled: opened !== null,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: ({ signal }) => getSampleCapture(client, workflowId, opened?.id ?? '', signal),
+    refetchInterval: (q) =>
+      q.state.data === undefined || q.state.data.status === 'waiting' ? CAPTURE_POLL_MS : false,
+  });
+  return { open: (name) => openSampleCapture(client, workflowId, { name }), status };
 }

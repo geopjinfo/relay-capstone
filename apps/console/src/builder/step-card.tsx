@@ -25,6 +25,9 @@ export interface FoldControls {
 /** Collapses or expands a condition's branch in the builder. Null where nothing collapses. */
 export const FoldContext = createContext<FoldControls | null>(null);
 
+/** Puts a removed step back into the draft, from its ghost on a version diff (REQ-325). */
+export const RestoreContext = createContext<((id: string) => void) | null>(null);
+
 // `nodrag` and `nopan` so pressing one neither drags the card nor pans the canvas.
 const FOLD_BUTTON = 'nodrag nopan px-1.5! py-0! text-xs';
 
@@ -45,6 +48,7 @@ const BASE =
 
 // The card is a fixed size, so it shows the first few and counts the rest.
 const SHOWN_ANSWERS = 3;
+const DIFF_WORDS = { added: 'Added', removed: 'Removed', changed: 'Changed' } as const;
 
 function AnswerChips(props: { answers: readonly string[] }): JSX.Element {
   const shown = props.answers.slice(0, SHOWN_ANSWERS);
@@ -74,6 +78,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   const badges = useContext(IdempotencyContext);
   const draftedSteps = useContext(DraftedContext);
   const testRun = useContext(TestRunContext);
+  const restore = useContext(RestoreContext);
   const visit = data.visit;
   const flow = useReactFlow();
   // Read on focus only, so panning and zooming don't re-render every card.
@@ -187,6 +192,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       data-status={visit === undefined ? undefined : (visit?.status ?? 'not_reached')}
       data-current={data.current ? 'true' : undefined}
       data-on-path={data.onPath === true ? 'true' : undefined}
+      data-diff={data.diff}
     >
       {data.kind !== 'trigger' && (
         <Handle type="target" position={Position.Top} isConnectable={false} />
@@ -224,6 +230,33 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         </>
       )}
       {data.answers !== undefined && <AnswerChips answers={data.answers} />}
+      {data.diff !== undefined && (
+        <span className="flex items-center gap-2">
+          <span className="graph-diff-mark text-xs font-medium">{DIFF_WORDS[data.diff]}</span>
+          {data.diff === 'removed' && data.kind === 'step' && restore !== null && (
+            <Button
+              variant="secondary"
+              className={FOLD_BUTTON}
+              // A read-only card ignores the pointer; its Restore must not. Set through CSSOM,
+              // like the rest of the graph's styles (REQ-249), so CSP needs no inline style.
+              ref={(button) => {
+                button?.style.setProperty('pointer-events', 'all');
+              }}
+              aria-label={`Restore ${data.label}`}
+              {...(data.inTabOrder === false ? { tabIndex: -1 } : {})}
+              onFocus={(event) => {
+                if (event.currentTarget.matches(':focus-visible')) showCard();
+              }}
+              onKeyDown={keepKeys}
+              onClick={() => {
+                restore(data.label);
+              }}
+            >
+              Restore
+            </Button>
+          )}
+        </span>
+      )}
       {data.duplicate === true && (
         <span className="text-xs text-danger-text">Duplicate id: publish refuses this</span>
       )}

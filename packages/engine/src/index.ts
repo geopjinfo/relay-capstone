@@ -49,6 +49,7 @@ export {
 export { loadSeedWorkflows } from './definition/seed-workflows.js';
 export {
   compileInputSchema,
+  compileOutputSchema,
   createAjv,
   errorFieldPath,
   INPUT_SCHEMA_FORMATS,
@@ -84,7 +85,12 @@ export {
   type LintFinding,
   type LintOptions,
 } from './validate/lint-definition.js';
-export { approvalWitness, type ApprovalWarningCode } from './validate/graph.js';
+export {
+  approvalWitness,
+  buildGraph,
+  type ApprovalWarningCode,
+  type DefinitionGraph,
+} from './validate/graph.js';
 export {
   definitionSecretNames,
   FIXED_DESTINATION_TYPES,
@@ -190,7 +196,13 @@ export type {
   StepResult,
   TokenUsage,
 } from './types.js';
-export { aiExecutor, aiMessages, PROMPT_VERSION, type AiExecutorDeps } from './executors/ai.js';
+export {
+  aiExecutor,
+  aiMessages,
+  PROMPT_VERSION,
+  routeVersionOf,
+  type AiExecutorDeps,
+} from './executors/ai.js';
 export {
   modelFor,
   modelNotAllowed,
@@ -261,6 +273,15 @@ export {
   isFirstPartyNodeType,
   type FirstPartyNodeType,
 } from './executors/first-party.js';
+export {
+  airtableFindRecordsExecutor,
+  airtableUpdateRecordExecutor,
+} from './executors/airtable-find-update.js';
+export {
+  NOTION_MATCH_TYPES,
+  notionQueryPagesExecutor,
+  notionUpdatePageExecutor,
+} from './executors/notion-query-update.js';
 export {
   NOTION_PROPERTY_TYPES,
   NOTION_VERSION,
@@ -346,7 +367,14 @@ export {
   type RetryPolicy,
 } from './retry/retry-policy.js';
 export { maxReclaimsError, reclaimBackoffMs, reclaimCapExceeded } from './reclaim/reclaim-cap.js';
-export type { AiProvider, AiRequest, AiResponse, ChatMessage } from './ports/ai-provider.js';
+export { ROUTE_VERSION_HEADER } from './ports/ai-provider.js';
+export type {
+  AiProvider,
+  AiRequest,
+  AiResponse,
+  AiRoute,
+  ChatMessage,
+} from './ports/ai-provider.js';
 export type { CodeRunner, CodeRunOutcome, CodeRunRequest, CodeSeed } from './ports/code-runner.js';
 export {
   type SecretCipher,
