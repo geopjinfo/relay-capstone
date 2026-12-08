@@ -612,3 +612,13 @@ export {
   DemoWorkflow,
   DemoWorkflowList,
 } from './demo.js';
+export {
+  APPROVAL_SLA_MAX,
+  APPROVAL_STATS_MAX_DAYS,
+  ApprovalSlaQuery,
+  ApprovalSlaResponse,
+  ApprovalStatsQuery,
+  ApprovalStatsResponse,
+  PendingApprovalSla,
+  WorkflowApprovalStats,
+} from './approval-sla.js';

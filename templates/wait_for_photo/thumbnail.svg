@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 336 458" role="img">
+<title>Wait for the customer's photo</title>
+<rect width="100%" height="100%" rx="14" fill="#f4f8fe"/>
+<defs><marker id="arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#587495"/></marker></defs>
+<g fill="none" stroke="#587495" marker-end="url(#arrow)"><path d="M256 68 H280 V106 H256"/><path d="M256 106 H290 V144 H256"/><path d="M256 144 H280 V182 H256"/><path d="M256 144 H300 V410 H256"/><path d="M256 182 H290 V220 H256"/><path d="M256 220 H280 V258 H256"/><path d="M256 220 H310 V372 H256"/><path d="M256 258 H290 V296 H256"/><path d="M256 296 H280 V334 H256"/></g>
+<g font-family="system-ui, sans-serif" fill="#14243b">
+<text x="24" y="34" font-size="16" font-weight="600">Wait for the customer's photo</text>
+<rect x="24" y="54" width="230" height="28" rx="7" fill="#c9ddfd"/><text x="34" y="72" font-size="12">ask_photo</text><text x="244" y="72" font-size="10" text-anchor="end" fill="#43536a">notify</text>
+<rect x="24" y="92" width="230" height="28" rx="7" fill="#e4ecf7"/><text x="34" y="110" font-size="12">photo_reply</text><text x="244" y="110" font-size="10" text-anchor="end" fill="#43536a">wait_event</text>
+<rect x="24" y="130" width="230" height="28" rx="7" fill="#e4ecf7"/><text x="34" y="148" font-size="12">replied</text><text x="244" y="148" font-size="10" text-anchor="end" fill="#43536a">condition</text>
+<rect x="24" y="168" width="230" height="28" rx="7" fill="#e4ecf7"/><text x="34" y="186" font-size="12">assess</text><text x="244" y="186" font-size="10" text-anchor="end" fill="#43536a">ai</text>
+<rect x="24" y="206" width="230" height="28" rx="7" fill="#e4ecf7"/><text x="34" y="224" font-size="12">is_valid</text><text x="244" y="224" font-size="10" text-anchor="end" fill="#43536a">condition</text>
+<rect x="24" y="244" width="230" height="28" rx="7" fill="#e4ecf7"/><text x="34" y="262" font-size="12">replacement_gate</text><text x="244" y="262" font-size="10" text-anchor="end" fill="#43536a">approval</text>
+<rect x="24" y="282" width="230" height="28" rx="7" fill="#e4ecf7"/><text x="34" y="300" font-size="12">replace</text><text x="244" y="300" font-size="10" text-anchor="end" fill="#43536a">order_action</text>
+<rect x="24" y="320" width="230" height="28" rx="7" fill="#e4ecf7"/><text x="34" y="338" font-size="12">email_done</text><text x="244" y="338" font-size="10" text-anchor="end" fill="#43536a">notify</text>
+<rect x="24" y="358" width="230" height="28" rx="7" fill="#e4ecf7"/><text x="34" y="376" font-size="12">post_support</text><text x="244" y="376" font-size="10" text-anchor="end" fill="#43536a">notify</text>
+<rect x="24" y="396" width="230" height="28" rx="7" fill="#e4ecf7"/><text x="34" y="414" font-size="12">no_reply</text><text x="244" y="414" font-size="10" text-anchor="end" fill="#43536a">notify</text>
+</g>
+</svg>

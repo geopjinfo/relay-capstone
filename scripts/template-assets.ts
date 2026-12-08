@@ -1,7 +1,16 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { REDACTED, TemplateManifest } from '@relay/contract';
-import { loadSeedWorkflows } from '@relay/engine';
+import {
+  EXTENSION_CATALOG_FILE,
+  loadExtensionCatalog,
+  loadSeedWorkflows,
+  type CodeRunner,
+} from '@relay/engine';
+import {
+  DEFAULT_STEP_CEILING,
+  type SimulateRequestOptions,
+} from '../packages/sandbox/src/index.js';
 import { format, resolveConfig } from 'prettier';
 
 const templatesRoot = new URL('../templates/', import.meta.url);
@@ -125,15 +134,34 @@ export function generateSeedManifests(): TemplateManifest[] {
 
 /**
  * The publish options a template's `requires` turns on, so the simulator checks it as an install
- * with those flags would (REQ-469 part two).
+ * with those flags would (REQ-469 part two, REQ-344).
  */
 export function validationFor({ requires = [] }: TemplateManifest): {
   secrets?: boolean;
   webhookDedupe?: boolean;
+  schedules?: boolean;
 } {
   return {
     ...(requires.includes('RELAY_SECRETS') ? { secrets: true } : {}),
     ...(requires.includes('RELAY_TRIGGER_IDEMPOTENCY') ? { webhookDedupe: true } : {}),
+    ...(requires.includes('RELAY_SCHEDULES') ? { schedules: true } : {}),
+  };
+}
+
+// Templates hold no code steps, so a code step reaching this runner is a template bug.
+const noCodeRunner: CodeRunner = {
+  run: () => Promise.reject(new Error('templates have no code steps')),
+};
+
+/** Simulator options for a template's samples: its flags, and the extension catalog it needs. */
+export function simulationFor(manifest: TemplateManifest): SimulateRequestOptions {
+  const extension = manifest.requires?.includes('RELAY_EXT_CATALOG')
+    ? loadExtensionCatalog(EXTENSION_CATALOG_FILE)
+    : null;
+  return {
+    validation: validationFor(manifest),
+    stepCeiling: DEFAULT_STEP_CEILING,
+    ...(extension === null ? {} : { code: { extension, runner: noCodeRunner, runCreatedAtMs: 0 } }),
   };
 }
 

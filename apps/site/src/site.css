@@ -165,26 +165,13 @@ main {
   color: var(--fg-muted);
 }
 
-/* A drawn stand-in for the console screen until the captured screenshots replace it (REQ-398). */
-.specimen {
-  display: grid;
-  gap: 0.5rem;
-  padding: 1rem;
+/* Screenshots of the console (REQ-398): width and height come from the page, so nothing shifts. */
+.proof-item img {
+  display: block;
+  max-width: 100%;
+  height: auto;
   border: 1px solid var(--border);
   border-radius: 2px;
-  background: var(--surface);
-  font-size: 0.875rem;
-}
-
-.specimen .row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.specimen .note {
-  color: var(--accent);
 }
 
 .mono,
@@ -200,11 +187,6 @@ code {
 .chip {
   padding: 0 0.375rem;
   border-radius: 2px;
-}
-
-.chip.ok {
-  color: var(--status-succeeded-fg);
-  background: var(--status-succeeded-bg);
 }
 
 .chip.wait {

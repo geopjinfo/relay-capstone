@@ -2542,6 +2542,26 @@
                     "propertyNames": { "type": "string", "minLength": 1, "maxLength": 200 },
                     "additionalProperties": { "type": "string", "enum": ["approve", "reject"] }
                   },
+                  "events": {
+                    "type": "object",
+                    "propertyNames": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "payload": {
+                              "description": "Becomes the wait_event step output payload",
+                              "type": "object",
+                              "additionalProperties": true
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        { "type": "string", "enum": ["timeout"] }
+                      ]
+                    }
+                  },
                   "pins": {
                     "type": "object",
                     "propertyNames": { "type": "string", "minLength": 1, "maxLength": 200 },

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { resolveProfile } from '@relay/contract';
 import { EXTENSION_CATALOG_FILE } from '@relay/engine';
-import { catalogFilesFor } from '../../../src/lib/catalog-files.js';
+import { catalogFilesFor, omittedNodeTypes } from '../../../src/lib/catalog-files.js';
 
 describe('catalogFilesFor', () => {
   it('REQ-222: serves the extension file only when the validator loaded it', () => {
@@ -8,5 +9,33 @@ describe('catalogFilesFor', () => {
     expect(catalogFilesFor(pack, false)).toEqual({ pack, extension: null });
     expect(catalogFilesFor(pack, true)).toEqual({ pack, extension: EXTENSION_CATALOG_FILE });
     expect(() => catalogFilesFor([], false)).toThrow('not a JSON object');
+  });
+});
+
+describe('omittedNodeTypes', () => {
+  const flagsOf = (env: Record<string, string>) => {
+    const r = resolveProfile(
+      { RELAY_PROFILE: 'production', RELAY_EXT_CATALOG: 'true', ...env },
+      'api',
+    );
+    if (!r.ok) throw new Error(JSON.stringify(r.issues));
+    return r.flags;
+  };
+  const nodeTypes = (files: ReturnType<typeof catalogFilesFor>): unknown[] => {
+    const nodes = files.extension?.['nodes'];
+    return Array.isArray(nodes)
+      ? nodes.map((n: unknown) =>
+          typeof n === 'object' && n !== null && 'type' in n ? n.type : null,
+        )
+      : [];
+  };
+
+  it('REQ-487: the api leaves slack_message out of its catalog while RELAY_CONNECTIONS is off', () => {
+    const off = omittedNodeTypes(flagsOf({}));
+    expect(off).toContain('slack_message');
+    expect(nodeTypes(catalogFilesFor({}, true, off))).not.toContain('slack_message');
+    const on = omittedNodeTypes(flagsOf({ RELAY_CONNECTIONS: 'true' }));
+    expect(on).not.toContain('slack_message');
+    expect(nodeTypes(catalogFilesFor({}, true, on))).toContain('slack_message');
   });
 });

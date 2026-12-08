@@ -742,7 +742,7 @@ function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): vo
       issues.error(
         'invalid_connection_ref',
         at,
-        'a connection reference can only be an http_request header value or a call_operation auth value; it would be sent as written here',
+        'a connection reference can only be an http_request header value or a call_operation or slack_message auth value; it would be sent as written here',
       );
     }
   }
@@ -831,7 +831,9 @@ function checkOperationAuth(
       issues.error(
         'invalid_connection_ref',
         `${base}.params.auth.${name}`,
-        `auth values are connection references, {"${CONNECTION_REF_KEY}": "NAME"}; put other headers in header`,
+        node.type === 'slack_message'
+          ? `auth values are connection references, {"${CONNECTION_REF_KEY}": "NAME"}`
+          : `auth values are connection references, {"${CONNECTION_REF_KEY}": "NAME"}; put other headers in header`,
       );
   }
   const header = node.params?.['header'];
@@ -844,6 +846,31 @@ function checkOperationAuth(
         `${base}.params.header.${name}`,
         `${name} is a header auth fills from a connection; keep it in auth only`,
       );
+}
+
+// slack_message sends one credential, the bot token, always as Authorization (REQ-487, D-1535):
+// the same refs-only rule as call_operation's auth, plus exactly that one header.
+function checkSlackAuth(
+  node: NodeDef,
+  base: string,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  const auth = node.params?.['auth'];
+  if (typeof auth !== 'object' || auth === null || Array.isArray(auth)) return;
+  const names = Object.keys(auth);
+  if (
+    options.connections === true &&
+    (names.length !== 1 || names[0]?.toLowerCase() !== 'authorization')
+  ) {
+    issues.error(
+      'invalid_connection_ref',
+      `${base}.params.auth`,
+      'slack_message sends one credential, as auth.authorization from a bearer connection',
+    );
+    return;
+  }
+  checkOperationAuth(node, base, options, issues);
 }
 
 function checkEdgeShape(
@@ -1233,6 +1260,7 @@ export function validateDefinition(
         checkOperationAuth(node, base, options, issues);
         checkPinnedOperation(node, base, options, issues);
       }
+      if (spec.type === 'slack_message') checkSlackAuth(node, base, options, issues);
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);
     }

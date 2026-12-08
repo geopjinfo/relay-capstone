@@ -4,13 +4,13 @@ import { REDACTED, TemplateManifest, flagOn, resolveProfile } from '@relay/contr
 import { loadCatalog } from '@relay/engine';
 import { check, resolveConfig } from 'prettier';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_STEP_CEILING, simulateRequest } from '../../../packages/sandbox/src/index.js';
+import { simulateRequest } from '../../../packages/sandbox/src/index.js';
 import {
   generateSeedManifests,
   readTemplates,
   serializeManifest,
   renderThumbnail,
-  validationFor,
+  simulationFor,
 } from '../../../scripts/template-assets.js';
 
 const manifest = {
@@ -159,7 +159,7 @@ describe('template assets', () => {
         const result = await simulateRequest(
           catalog,
           { ...fixtures, definition: manifest.definition },
-          { validation: validationFor(manifest), stepCeiling: DEFAULT_STEP_CEILING },
+          simulationFor(manifest),
         );
         if (!result.ok) {
           throw new Error(`${context}: simulation refused (${result.refusal.code})`);
@@ -260,7 +260,7 @@ describe('vendor-signed templates', () => {
         const result = await simulateRequest(
           catalog,
           { ...fixtures, definition: template.manifest.definition },
-          { validation: validationFor(template.manifest), stepCeiling: DEFAULT_STEP_CEILING },
+          simulationFor(template.manifest),
         );
         if (!result.ok) throw new Error(`${id} / ${name}: refused (${result.refusal.code})`);
         const effects = result.events.flatMap((event) =>
@@ -344,6 +344,8 @@ describe('template content', () => {
     'new_hire_onboarding',
     'order_fraud_hold',
     'support_agent_guardrails',
+    'scheduled_health_check',
+    'wait_for_photo',
   ];
   // A GET reads; every other call is a send.
   const isSend = (node: { type: string; params?: Record<string, unknown> | undefined }) =>
@@ -374,7 +376,7 @@ describe('template content', () => {
         const result = await simulateRequest(
           catalog,
           { ...fixtures, definition: manifest.definition },
-          { validation: validationFor(manifest), stepCeiling: DEFAULT_STEP_CEILING },
+          simulationFor(manifest),
         );
         if (!result.ok) throw new Error(`${id} / ${name}: refused (${result.refusal.code})`);
         const sends = result.events.flatMap((event) =>
@@ -459,6 +461,37 @@ describe('template content', () => {
       );
       expect(refused.length, id).toBeGreaterThan(0);
     }
+  });
+
+  it('REQ-344: a manifest must declare the flags its schedule trigger and extension steps need', () => {
+    const scheduled = {
+      ...manifest,
+      definition: { ...manifest.definition, trigger: { type: 'schedule', cron: '0 * * * *' } },
+    };
+    expect(TemplateManifest.safeParse(scheduled).success).toBe(false);
+    expect(
+      TemplateManifest.safeParse({ ...scheduled, requires: ['RELAY_SCHEDULES'] }).success,
+    ).toBe(true);
+    const waiting = {
+      ...manifest,
+      definition: {
+        ...manifest.definition,
+        nodes: [
+          {
+            id: 'step',
+            type: 'wait_event',
+            params: { event: 'x', key: 'k', timeout_seconds: 60 },
+            next: null,
+          },
+        ],
+      },
+    };
+    const missing = TemplateManifest.safeParse(waiting);
+    expect(missing.success).toBe(false);
+    if (!missing.success) expect(missing.error.issues[0]?.message).toContain('RELAY_EXT_CATALOG');
+    expect(
+      TemplateManifest.safeParse({ ...waiting, requires: ['RELAY_EXT_CATALOG'] }).success,
+    ).toBe(true);
   });
 
   it('REQ-344: a sample can only name sends that are nodes of its template', () => {

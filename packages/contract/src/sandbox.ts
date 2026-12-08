@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { JsonObject } from './common.js';
+import { WaitEventPayload } from './waitpoints.js';
 import { WorkflowDefinition } from './workflows.js';
 
 const NodeKey = z.string().min(1).max(200);
@@ -27,6 +28,14 @@ export const SimulateRequest = z.strictObject({
   ),
   /** Per approval node; approve when left out. */
   approvals: fixtures(z.enum(['approve', 'reject'])),
+  /**
+   * Per wait_event node (REQ-284): the event arrives with this payload (a JSON object, as
+   * `POST /wait-events` takes; null when left out, as a delivery without one), or it times out.
+   * A node with no entry receives an empty object.
+   */
+  events: fixtures(
+    z.union([z.strictObject({ payload: WaitEventPayload.optional() }), z.literal('timeout')]),
+  ),
   /** Per node: an output used instead of running it (a pin). Ignored on condition, delay and approval. */
   pins: fixtures(JsonObject),
   /** Stop after this node succeeds ("test up to here"). */

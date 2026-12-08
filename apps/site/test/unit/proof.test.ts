@@ -44,24 +44,24 @@ describe('proof points (REQ-393)', () => {
       'The run page',
     ]);
     for (const p of proofItems()) {
-      const label = /role="img"\s+aria-label="([^"]+)"/.exec(p.body)?.[1] ?? '';
-      expect(label.length, p.id).toBeGreaterThan(20);
+      const alt = /\salt="([^"]+)"/.exec(p.body)?.[1] ?? '';
+      expect(alt.length, p.id).toBeGreaterThan(40);
     }
   });
 
   it('REQ-393: each screen shows the product fact in the console words', () => {
-    const [finishes, once, decide, ai] = proofItems().map((p) => text(p.body));
-    expect(finishes).toContain('Resumed after restart at step 3');
-    expect(once).toContain('{run_id}:{step_seq}');
-    expect(once).toMatch(/a service that honours the key acted on it at most once/i);
-    expect(decide).toContain('Approve and continue');
-    expect(decide).toContain('Reject and stop run');
-    expect(ai).toMatch(/Chose escalate from 3 allowed options/);
+    const [finishes, once, decide, ai] = proofItems().map((p) => p.body);
+    expect(finishes).toContain('HTTP 503 on attempt 1 and HTTP 200 on attempt 2');
+    expect(text(once ?? '')).toContain('{run_id}:{step_seq}');
+    expect(text(once ?? '')).toMatch(/a service that honours the key acted on it at most once/i);
+    expect(once).toContain('succeeded on attempt 2, with the idempotency key');
+    expect(decide).toContain('with Reject and Approve buttons');
+    expect(ai).toContain('not one of the allowed values refund_request, complaint and question');
   });
 
   it('REQ-393: every sentence on the page passes the brand claims check', () => {
     const body = /<body>([\s\S]*)<\/body>/.exec(html)?.[1] ?? '';
-    const labels = [...html.matchAll(/(?:aria-label|content|title)="([^"]+)"/g)].map(
+    const labels = [...html.matchAll(/(?:aria-label|alt|content|title)="([^"]+)"/g)].map(
       (m) => m[1] ?? '',
     );
     const problems = [text(body), ...labels].flatMap((t) =>
@@ -75,8 +75,10 @@ describe('proof points (REQ-393)', () => {
     expect(text(body) + labels.join(' ')).not.toMatch(/sent once/i);
   });
 
-  it('REQ-393: says the screens are drawings, and draws nothing the product lacks', () => {
-    expect(html).toContain('The screens below are drawings of the console, not screenshots.');
+  it('REQ-393: says where the screens come from, and shows nothing the product lacks', () => {
+    expect(text(html)).toContain(
+      'The screens below are taken from the console, running the seeded support ticket triage workflow.',
+    );
     expect(html).not.toMatch(/download (the )?trace/i);
     expect(html).not.toMatch(/keeps its full trace/i);
   });

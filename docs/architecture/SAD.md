@@ -855,6 +855,7 @@ REQ-021 and REQ-045 are the secret rule applied to definitions and responses.
 | Prism-lite request log (add-on) | Key, alias, model, tokens, cost, the run's `trace_id` (from the `X-Relay-Trace-Id` header) and the claim trace's `otel_trace_id` (13.1.1). No prompt text ([addons.md section 3](addons.md#3-prism-lite-gateway-req-120)) | Prism-lite's own tables |
 | AI gateway prompt capture (REQ-419, off by default) | Each authenticated call's messages and answer text, with `{"$secret"}` references masked; kept for the capture retention (1 to 90 days, 7 by default) or until request retention deletes its log row. Run or subject erasure doesn't reach it | Prism-lite's own tables |
 | Prism-lite cache (add-on, REQ-280, off by default) | Raw model replies, which can quote the payload, for calls that sent `x-prism-cache: allow` at temperature 0; kept until `PRISM_CACHE_TTL_SECONDS` (at most 30 days), then purged. Run or subject erasure doesn't reach it; set the TTL short or leave it 0 where that matters | Prism-lite's own tables |
+| Prism-lite answer replay (add-on, REQ-570, off by default) | Raw model replies for calls that carried Relay's step key and call phase, workspace connection calls included; kept 24 hours in the same table as the cache, then purged. Run or subject erasure doesn't reach it; leave `PRISM_ANSWER_REPLAY` off where that matters | Prism-lite's own tables |
 | Logs | Ids, route, body size. Bodies never; prompts only at debug ([CODING_STANDARDS.md section 11](../CODING_STANDARDS.md#11-logging-and-metrics-in-code)) | Whoever reads stdout |
 | Traces (OTel, off by default) | Span names and ids, `node_type`, `step_seq`, `attempt`, error class. Outbound calls keep the url's origin only and no error message. No payload attributes | Jaeger, local only |
 | Backup dumps (`backups/relay-<UTC timestamp>.dump`, made by hand per [RUNBOOK.md](../RUNBOOK.md#backup-and-restore)) | A full copy of every table above, unredacted | Whoever can read the file on the laptop: mode `0600`, directory `0700`, never committed, never uploaded. Deleted per the backup rule below |
@@ -1703,6 +1704,7 @@ Not in the schema:
 | `PRISM_STREAM_MAX_MS` | int, 1000 to 3600000 | 300000 | no | default |
 | `PRISM_DRAIN_MS` | int, 1 to 9000, under the 10 s stop grace period | 5000 | no | default |
 | `PRISM_CACHE_TTL_SECONDS` | int, 0 to 2592000 (30 days). 0 turns the exact-match cache off (REQ-280) | 0 | no | default |
+| `PRISM_ANSWER_REPLAY` | `true` or `false`. A step's retry gets its finished answer back for 24 hours instead of a second paid call (REQ-570) | false | no | default |
 | `PRISM_DEMO_KEY` | string, at least 32 characters, or empty for none. Read by the migrate step only; stored as its SHA-256 | none | no | `${PRISM_DEMO_KEY}` from `.env` |
 | `PRISM_DEMO_RPM` | int, positive | 60 | no | default |
 | `PRISM_DEMO_BUDGET_MICROS` | int, 0 or more | 5000000 ($5) | no | default |

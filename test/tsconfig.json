@@ -20,7 +20,8 @@
     "../apps/console/src/builder/template-parts.ts",
     "../apps/console/src/narrator/narrate.ts",
     "../apps/site/vite.config.ts",
-    "../apps/site/plugins/**/*.ts"
+    "../apps/site/plugins/**/*.ts",
+    "../apps/site/src/shots.ts"
   ],
   "exclude": ["unit/tooling/fixtures/**"],
   "references": [

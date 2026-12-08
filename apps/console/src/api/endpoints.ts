@@ -1,4 +1,9 @@
 import type {
+  BuilderDraftResponse,
+  BuilderView,
+  CompileRefusalResponse,
+  DescribedDraftResponse,
+  WorkflowUi,
   CatalogResponse,
   ApiKey,
   ApiKeyList,
@@ -196,6 +201,88 @@ export async function updateWorkflow(
       body: definition,
     })
   ).body;
+}
+
+/** The builder's autosaved draft (REQ-314), or null; its revision goes in the next If-Match. */
+export async function getBuilderDraft(
+  client: ApiClient,
+  workflowId: string,
+  signal?: AbortSignal,
+): Promise<BuilderDraftResponse> {
+  return (
+    await client.request<BuilderDraftResponse>(`/workflows/${seg(workflowId)}/builder/draft`, {
+      ...(signal ? { signal } : {}),
+    })
+  ).body;
+}
+
+/** A model call with up to two repairs, each under the api's own timeout. */
+export const DESCRIBE_TIMEOUT_MS = 180_000;
+
+/**
+ * Compiles a description into the builder draft at `revision` (REQ-562). The workflow itself
+ * doesn't change; a refusal comes back as `refusal` and writes nothing.
+ */
+export async function describeIntoDraft(
+  client: ApiClient,
+  workflowId: string,
+  description: string,
+  revision: number,
+): Promise<DescribedDraftResponse | CompileRefusalResponse> {
+  return (
+    await client.request<DescribedDraftResponse | CompileRefusalResponse>(
+      `/workflows/${seg(workflowId)}/builder/draft/compile`,
+      {
+        method: 'POST',
+        body: { description },
+        ifMatch: revision,
+        timeoutMs: DESCRIBE_TIMEOUT_MS,
+      },
+    )
+  ).body;
+}
+
+/** Replaces the builder draft at `revision` (REQ-314); a `[Redacted]` secret keeps the draft's. */
+export async function saveBuilderDraft(
+  client: ApiClient,
+  workflowId: string,
+  definition: WorkflowDefinition,
+  ui: WorkflowUi,
+  revision: number,
+): Promise<BuilderDraftResponse> {
+  return (
+    await client.request<BuilderDraftResponse>(`/workflows/${seg(workflowId)}/builder/draft`, {
+      method: 'PUT',
+      body: { definition, ui },
+      ifMatch: revision,
+    })
+  ).body;
+}
+
+/** Makes the builder draft the workflow's definition (REQ-314); a published one goes to draft. */
+export async function commitBuilderDraft(
+  client: ApiClient,
+  workflowId: string,
+  revision: number,
+): Promise<BuilderView> {
+  return (
+    await client.request<BuilderView>(`/workflows/${seg(workflowId)}/builder/draft/commit`, {
+      method: 'POST',
+      body: {},
+      ifMatch: revision,
+    })
+  ).body;
+}
+
+export async function discardBuilderDraft(
+  client: ApiClient,
+  workflowId: string,
+  revision: number,
+): Promise<void> {
+  await client.request<null>(`/workflows/${seg(workflowId)}/builder/draft`, {
+    method: 'DELETE',
+    ifMatch: revision,
+  });
 }
 
 /** Publishes the stored draft as the next version (REQ-030, REQ-220). */
