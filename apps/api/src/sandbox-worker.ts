@@ -50,11 +50,14 @@ export const LiveAnswer = z.discriminatedUnion('kind', [
     transient: z.boolean(),
     status: z.int().optional(),
     message: z.string(),
+    /** Failed before anything went to the gateway, so it doesn't use one of the calls. */
+    unsent: z.literal(true).optional(),
   }),
   z.strictObject({
     kind: z.literal('refused'),
     code: z.enum(['ai_run_key_missing', 'invalid_request', 'ai_budget_exceeded']),
     message: z.string(),
+    unsent: z.literal(true).optional(),
   }),
 ]);
 export type LiveAnswer = z.infer<typeof LiveAnswer>;
@@ -90,6 +93,64 @@ export type SimulationMessage =
   | RejectedRequest
   | { readonly type: 'unexpected_error'; readonly error: unknown };
 
+/**
+ * The api's end of a live simulation's channel (REQ-338): each call the thread sends is answered
+ * by the bridge, within the cap. The cap counts calls that went to the gateway only, so a prompt
+ * refused before sending doesn't use one (D-1853).
+ */
+export function answerLiveCalls(
+  port: MessagePort,
+  live: LiveBridge,
+  onError: (err: unknown) => void,
+  stop: () => void,
+): void {
+  let calls = 0;
+  let malformedLogged = false;
+  port.on('message', (raw: unknown) => {
+    const parsed = LiveCall.safeParse(raw);
+    if (!parsed.success) {
+      if (!malformedLogged) onError(new Error('the simulation thread sent a malformed live call'));
+      malformedLogged = true;
+      // Answered all the same, so the step fails now instead of waiting out its deadline.
+      const id = z.object({ id: z.int() }).safeParse(raw);
+      if (id.success) {
+        port.postMessage({
+          id: id.data.id,
+          answer: { kind: 'refused', code: 'invalid_request', message: 'malformed live call' },
+        });
+      } else {
+        // No id to answer: the thread can't be trusted to go on, so the simulation ends now.
+        stop();
+      }
+      return;
+    }
+    const call = parsed.data;
+    // Taken before the call, so a second call can't pass the cap while the first is out.
+    calls += 1;
+    const answer: Promise<LiveAnswer> =
+      calls > live.maxCalls
+        ? Promise.resolve({
+            kind: 'refused',
+            code: 'ai_budget_exceeded',
+            message: `the simulation has used its ${String(live.maxCalls)} live model calls`,
+            unsent: true,
+          })
+        : live.complete(call).catch((err: unknown) => {
+            onError(err);
+            return {
+              kind: 'failed',
+              code: 'upstream_network',
+              transient: true,
+              message: 'the AI gateway could not be reached',
+            };
+          });
+    void answer.then((a) => {
+      if (a.kind !== 'answer' && a.unsent === true) calls -= 1;
+      port.postMessage({ id: call.id, answer: a });
+    });
+  });
+}
+
 export async function runSimulationWorker(
   catalog: Catalog,
   input: SimulateRequest,
@@ -111,45 +172,8 @@ export async function runSimulationWorker(
   // too, so a thread that miscounts still can't spend more.
   const channel = live === null ? null : new MessageChannel();
   if (channel !== null && live !== null) {
-    let calls = 0;
-    let malformedLogged = false;
-    channel.port1.on('message', (raw: unknown) => {
-      const parsed = LiveCall.safeParse(raw);
-      if (!parsed.success) {
-        // Answered all the same, so the step fails now instead of waiting out its deadline.
-        const id = z.object({ id: z.int() }).safeParse(raw);
-        if (id.success) {
-          channel.port1.postMessage({
-            id: id.data.id,
-            answer: { kind: 'refused', code: 'invalid_request', message: 'malformed live call' },
-          });
-        }
-        if (!malformedLogged)
-          onError(new Error('the simulation thread sent a malformed live call'));
-        malformedLogged = true;
-        return;
-      }
-      const call = parsed.data;
-      calls += 1;
-      const answer: Promise<LiveAnswer> =
-        calls > live.maxCalls
-          ? Promise.resolve({
-              kind: 'refused',
-              code: 'ai_budget_exceeded',
-              message: `the simulation has used its ${String(live.maxCalls)} live model calls`,
-            })
-          : live.complete(call).catch((err: unknown) => {
-              onError(err);
-              return {
-                kind: 'failed',
-                code: 'upstream_network',
-                transient: true,
-                message: 'the AI gateway could not be reached',
-              };
-            });
-      void answer.then((a) => {
-        channel.port1.postMessage({ id: call.id, answer: a });
-      });
+    answerLiveCalls(channel.port1, live, onError, () => {
+      void worker?.terminate();
     });
   }
 

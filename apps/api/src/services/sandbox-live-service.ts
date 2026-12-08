@@ -53,7 +53,9 @@ export function createSandboxLiveService(deps: {
         });
         return fallback;
       };
-      const calls: { route: string; ok: boolean }[] = [];
+      // 'out' until the gateway answers: a call still out when the simulation ends was sent and
+      // may yet be billed, so it is audited as in flight, not as failed (D-1853).
+      const calls: { route: string; state: 'out' | 'ok' | 'failed' }[] = [];
 
       async function complete(call: LiveCall): Promise<LiveAnswer> {
         const named = own(req.definition.ai_routes, call.nodeId);
@@ -64,6 +66,7 @@ export function createSandboxLiveService(deps: {
             code: 'upstream_network',
             transient: true,
             message: "the workspace's default route could not be read; try again",
+            unsent: true,
           };
         }
         const route = stored.value;
@@ -73,6 +76,7 @@ export function createSandboxLiveService(deps: {
             code: 'invalid_request',
             message:
               'this AI step has no route and the workspace has no default route; pick one to use the real model',
+            unsent: true,
           };
         }
         const input = RouteCompleteRequest.safeParse({
@@ -87,13 +91,14 @@ export function createSandboxLiveService(deps: {
             kind: 'refused',
             code: 'invalid_request',
             message: `the prompt is over the live model's limits (${String(ROUTE_COMPLETE_MAX_CHARS)} characters in all)`,
+            unsent: true,
           };
         }
         // Counted when sent: a call still out when the simulation ends is billed, so it is audited.
-        const sent = { route, ok: false };
+        const sent: (typeof calls)[number] = { route, state: 'out' };
         calls.push(sent);
         const res = await deps.routes.complete(workspaceId, route, input.data);
-        sent.ok = res.ok && res.value.ok;
+        sent.state = res.ok && res.value.ok ? 'ok' : 'failed';
         if (!res.ok && res.error.code === 'not_found') {
           return {
             kind: 'refused',
@@ -149,7 +154,8 @@ export function createSandboxLiveService(deps: {
         const end = result.ok ? result.value.at(-1) : undefined;
         const summary = {
           calls: calls.length,
-          failed_calls: calls.filter((c) => !c.ok).length,
+          failed_calls: calls.filter((c) => c.state === 'failed').length,
+          in_flight: calls.filter((c) => c.state === 'out').length,
           routes: [...new Set(calls.map((c) => c.route))].sort(),
           ...(end?.type === 'end' ? { end_status: end.status } : {}),
         };

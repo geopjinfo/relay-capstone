@@ -5,9 +5,10 @@ import { SimulationEvent, type SimulateRequest } from '@relay/contract';
 import type { AuditRepository, NewAuditEvent, UnitOfWork } from '@relay/db';
 import { loadCatalog } from '@relay/engine';
 import type { AuditSource } from '../../../src/lib/audit-source.js';
-import type {
-  RouteCompleteRequest,
-  RouteCompleteResult,
+import {
+  ROUTE_COMPLETE_MAX_CHARS,
+  type RouteCompleteRequest,
+  type RouteCompleteResult,
 } from '../../../src/lib/gateway-schemas.js';
 import type { AiDefaultRouteService } from '../../../src/services/ai-default-route-service.js';
 import type { AiRouteService } from '../../../src/services/ai-route-service.js';
@@ -151,6 +152,7 @@ describe('live simulations (REQ-338)', () => {
         summary: {
           calls: 2,
           failed_calls: 0,
+          in_flight: 0,
           routes: ['house', 'triage'],
           end_status: 'succeeded',
         },
@@ -274,9 +276,99 @@ describe('live simulations (REQ-338)', () => {
 
   it('REQ-338: a lost audit row still answers the simulation', async () => {
     const h = harness({ defaultRoute: 'house', auditFails: true });
-    const list = await events(h.service.simulate(WS, request(), SOURCE, log));
+    const lines: string[] = [];
+    const caught = pino({ level: 'error' }, { write: (line: string) => lines.push(line) });
+    const list = await events(h.service.simulate(WS, request(), SOURCE, caught));
     expect(list.at(-1)).toMatchObject({ type: 'end', status: 'succeeded' });
     expect(h.complete).toHaveBeenCalledTimes(2);
+    const logged = lines.map((l): unknown => JSON.parse(l));
+    expect(logged).toEqual([
+      expect.objectContaining({
+        msg: 'live simulation unaudited',
+        workspace_id: WS,
+        calls: 2,
+        failed_calls: 0,
+        in_flight: 0,
+      }),
+    ]);
+  });
+
+  it('REQ-338: a call still out when the simulation ends is audited in flight, not failed', async () => {
+    let answerFirst: (r: Result<RouteCompleteResult>) => void = () => undefined;
+    const rows: NewAuditEvent[] = [];
+    const audit: AuditRepository = {
+      append(e) {
+        rows.push(e);
+        return Promise.resolve();
+      },
+    };
+    let n = 0;
+    const service = createSandboxLiveService({
+      // Stands in for a simulation whose deadline passed with its second call still out.
+      sandbox: {
+        simulate: async (_req, _log, bridge) => {
+          if (bridge === undefined) throw new Error('a live simulation has a bridge');
+          const call = (id: number) => ({
+            id,
+            nodeId: 'first',
+            messages: [{ role: 'user' as const, content: 'hi' }],
+            maxTokens: 64,
+            temperature: 0,
+          });
+          await bridge.complete(call(1));
+          void bridge.complete(call(2));
+          await vi.waitFor(() => {
+            expect(n).toBe(2);
+          });
+          return ok([]);
+        },
+      },
+      routes: {
+        complete: (_ws, alias) => {
+          n += 1;
+          if (n === 1) return Promise.resolve(ok(answered(alias, '{}')));
+          return new Promise((resolve) => {
+            answerFirst = resolve;
+          });
+        },
+      },
+      defaultRoute: { get: () => Promise.resolve(ok({ route: 'house', version: 1 })) },
+      uow: () => ({ transaction: (fn) => fn({ audit }) }),
+    });
+    await service.simulate(WS, request(), SOURCE, log);
+    expect(rows.map((r) => r.action)).toEqual(['sandbox_live_ai']);
+    expect(rows[0]?.summary).toMatchObject({ calls: 2, failed_calls: 0, in_flight: 1 });
+    answerFirst(ok(answered('house', '{}')));
+  });
+
+  it('REQ-338: answers made before any call reach the gateway say so, so the cap skips them', async () => {
+    const answers: unknown[] = [];
+    const service = createSandboxLiveService({
+      sandbox: {
+        simulate: async (_req, _log, bridge) => {
+          if (bridge === undefined) throw new Error('a live simulation has a bridge');
+          const call = (content: string) => ({
+            id: 1,
+            nodeId: 'first',
+            messages: [{ role: 'user' as const, content }],
+            maxTokens: 64,
+            temperature: 0,
+          });
+          answers.push(await bridge.complete(call('hi')));
+          answers.push(await bridge.complete(call('x'.repeat(ROUTE_COMPLETE_MAX_CHARS + 1))));
+          return ok([]);
+        },
+      },
+      routes: { complete: () => Promise.reject(new Error('nothing is sent')) },
+      // No route on the step and no default: refused before sending.
+      defaultRoute: { get: () => Promise.resolve(ok({ route: null, version: 1 })) },
+      uow: () => ({ transaction: (fn) => fn({ audit: { append: () => Promise.resolve() } }) }),
+    });
+    await service.simulate(WS, request(), SOURCE, log);
+    expect(answers).toEqual([
+      expect.objectContaining({ kind: 'refused', unsent: true }),
+      expect.objectContaining({ kind: 'refused', unsent: true }),
+    ]);
   });
 
   it('REQ-338: at most 2 live simulations run at once; a plain one still gets a slot', async () => {
