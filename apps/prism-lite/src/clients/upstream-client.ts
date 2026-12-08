@@ -1,9 +1,4 @@
-import type {
-  StreamingUpstream,
-  Upstream,
-  UpstreamCall,
-  UpstreamResult,
-} from '../services/ports.js';
+import type { StreamingUpstream, Upstream, UpstreamCall, UpstreamResult } from '../domain/ports.js';
 import { openStream, statusFailure } from './upstream-stream.js';
 
 export interface UpstreamClientConfig {

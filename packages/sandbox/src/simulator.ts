@@ -17,7 +17,9 @@ import {
   planNextStep,
   resumeApproval,
   resumeDelay,
+  resumeCallWorkflow,
   resumeWaitEvent,
+  runCallWorkflow,
   runWaitEvent,
   UpstreamError,
   classifyHttpStatus,
@@ -101,10 +103,36 @@ export interface SimulationInput {
    * one), or a timeout; a node with no entry receives `{}`.
    */
   readonly events?: Readonly<Record<string, { readonly payload?: unknown } | 'timeout'>>;
+  /**
+   * Per call_workflow node: how the called run ends, or a timeout; a node with no entry gets a
+   * child that succeeds with `{}` (REQ-285). The simulator never runs the called workflow.
+   */
+  readonly children?: Readonly<Record<string, SimulatedChild | 'timeout'>>;
   /** Per node: an output used in place of running it (REQ-334 pins). Ignored on branching nodes. */
   readonly pins?: Readonly<Record<string, unknown>>;
   /** End after this node's step succeeds ("test up to here"). */
   readonly stopAfter?: string;
+}
+
+export interface SimulatedChild {
+  readonly status: 'succeeded' | 'failed' | 'cancelled' | 'refused';
+  readonly output?: unknown;
+  readonly error?: { readonly code: string; readonly message: string } | undefined;
+}
+
+/** The payload the child-run router would deliver for a fixture; run ids are simulated. */
+function childResult(seq: number, child: SimulatedChild | undefined): Record<string, unknown> {
+  const status = child?.status ?? 'succeeded';
+  const ended = status === 'succeeded';
+  return {
+    run_id: status === 'refused' ? null : `sim_child_${String(seq)}`,
+    status,
+    output: ended ? (child?.output ?? {}) : null,
+    // The router sends no error for a child that succeeded, whatever the fixture says.
+    error: ended
+      ? null
+      : (child?.error ?? { code: `child_${status}`, message: `the called run ended ${status}` }),
+  };
 }
 
 /** With the extension catalog on, how a `code` step runs (REQ-497): the real sandbox, as in the worker. */
@@ -131,6 +159,8 @@ export type SimulationEvent =
       /** What the step would have sent, exactly as built; secret references stay references. */
       readonly sent: readonly OutboundRequest[];
       readonly ai_calls?: readonly unknown[];
+      /** The route a routed AI step would call (REQ-416). */
+      readonly route?: string;
       readonly at_ms: number;
     }
   | {
@@ -558,6 +588,8 @@ export async function simulate(
   // An agent's loop is planned from its succeeded rows, and a tool call from its own approval.
   const history: StepHistoryEntry[] = [];
   let toolApproval: GateRow | null = null;
+  // A guarded ai step's approval, bound to its step like the worker's guard read (REQ-499).
+  let guardApproval: GateRow | null = null;
   const outputs: Record<string, { readonly output: unknown }> = {};
   const world = { sends: 0, refundedOrders: new Set<string>() };
   const ai = simulatedAiExecutor(input.ai);
@@ -569,6 +601,8 @@ export async function simulate(
     code?.extension.nodeTypes.includes('agent') === true ? simulatedAgentExecutor(input.ai) : null;
   // The simulator plays the event's sender from the request's fixtures (REQ-284).
   const waitEvents = code?.extension.nodeTypes.includes('wait_event') === true;
+  // The called run is played from the `children` fixtures, never run (REQ-285).
+  const callWorkflow = code?.extension.nodeTypes.includes('call_workflow') === true;
   // An email is a side effect, so the simulator records the would-send and sends nothing (REQ-626).
   const emailSent: { current: OutboundRequest[] } = { current: [] };
   const sendEmail =
@@ -620,6 +654,7 @@ export async function simulate(
         lastSensitiveStepSeq: lastSensitive,
         history,
         toolApproval,
+        guardApproval,
       });
       if (outcome.kind === 'finished') return end('succeeded');
       if (outcome.kind === 'cap_exceeded') {
@@ -646,7 +681,11 @@ export async function simulate(
       let result: StepResult;
       let attempt = 1;
       let sent: OutboundRequest[];
-      let extra: { readonly ai_calls?: readonly unknown[]; readonly pinned?: boolean };
+      let extra: {
+        readonly ai_calls?: readonly unknown[];
+        readonly pinned?: boolean;
+        readonly route?: string;
+      };
       for (;;) {
         sent = [];
         if (pinned) result = { kind: 'succeeded', output: pin, next: nextOf(planned) };
@@ -682,6 +721,8 @@ export async function simulate(
           });
         } else if (node.type === 'wait_event' && waitEvents) {
           result = runWaitEvent(planned);
+        } else if (node.type === 'call_workflow' && callWorkflow) {
+          result = runCallWorkflow(planned);
         } else if (node.type === 'send_email' && sendEmail !== null) {
           emailSent.current = sent;
           result = await sendEmail.execute(withSecretMarks(planned), {
@@ -694,8 +735,11 @@ export async function simulate(
         const attempts =
           result.kind === 'succeeded' || result.kind === 'failed' ? result.attempts : undefined;
         const aiCalls = attempts?.filter((a) => a.kind === 'ai_call') ?? [];
+        // A routed step would call its route; the simulation answers in its place (REQ-416).
+        const route = node.type === 'ai' ? own(input.definition.ai_routes, node.id) : undefined;
         extra = {
           ...(aiCalls.length > 0 ? { ai_calls: aiCalls } : {}),
+          ...(route === undefined ? {} : { route }),
           ...(pinned ? { pinned: true } : {}),
         };
         if (result.kind !== 'failed') break;
@@ -748,9 +792,21 @@ export async function simulate(
           at_ms: clock,
         };
         if (!push(waiting)) return overBudget();
-        const fixture = own(input.events, node.id);
         const { event, key } = result;
-        if (fixture === 'timeout') {
+        const child = planned.nodeType === 'call_workflow' ? own(input.children, node.id) : null;
+        const fixture = child === null ? own(input.events, node.id) : undefined;
+        if (child === 'timeout') {
+          clock += result.timeoutMs;
+          result = resumeCallWorkflow(planned, { status: 'timed_out', event, key });
+        } else if (child !== null) {
+          result = resumeCallWorkflow(planned, {
+            status: 'received',
+            event,
+            key,
+            payload: childResult(planned.stepSeq, child),
+            receivedAt: new Date(SIMULATED_EPOCH_MS + clock),
+          });
+        } else if (fixture === 'timeout') {
           clock += result.timeoutMs;
           result = resumeWaitEvent(planned, { status: 'timed_out', event, key });
         } else {
@@ -781,6 +837,33 @@ export async function simulate(
           if (!push(failed)) return overBudget();
           return end('failed', { node_id: node.id, error });
         }
+      } else if (result.kind === 'wait_approval' && planned.nodeType === 'ai') {
+        // The input guard parked it before the model saw anything; approved, the step is planned
+        // again with the approval and goes on to call the model under the same step.
+        const decision = own(input.approvals, node.id) ?? 'approve';
+        const asked: SimulationEvent = {
+          type: 'approval',
+          node_id: node.id,
+          message: result.message,
+          decision,
+          at_ms: clock,
+        };
+        if (!push(asked)) return overBudget();
+        if (decision === 'reject') {
+          return end('cancelled', {
+            node_id: node.id,
+            error: { code: 'approval_rejected', message: `Approval "${node.id}" was rejected` },
+          });
+        }
+        guardApproval = {
+          approvalId: `sim_guard_${String(planned.stepSeq)}`,
+          runId: RUN_ID,
+          nodeId: node.id,
+          stepSeq: planned.stepSeq,
+          status: 'approved',
+        };
+        stepsExecuted = planned.stepSeq - 1;
+        continue;
       } else if (result.kind === 'wait_approval' && planned.nodeType === AGENT_TOOL_STEP) {
         // A tool call's approval binds to its own row; approved, the same call is planned again.
         const decision = own(input.approvals, node.id) ?? 'approve';
@@ -858,6 +941,7 @@ export async function simulate(
         output: result.output,
       });
       toolApproval = null;
+      guardApproval = null;
       currentNodeId = result.next;
       // An agent stays on its node until its last turn, so "up to here" means the whole loop.
       if (input.stopAfter === node.id && result.next !== node.id) {

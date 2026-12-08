@@ -9,9 +9,9 @@ import type {
   UsageGroupBy,
   UsageQuery,
   UsageSums,
-} from './ports.js';
+} from '../domain/ports.js';
 
-export type { RequestSearch, UsageQuery } from './ports.js';
+export type { RequestSearch, UsageQuery } from '../domain/ports.js';
 
 /** One row of the admin search: names as the product uses them, never prompt or answer text. */
 export interface RequestView {
@@ -44,6 +44,8 @@ export interface RequestView {
   /** What the budget was charged, as a string like cost_micros. */
   readonly charged_micros: string | null;
   readonly charge_status: ChargeStatus | null;
+  /** Answered from the replay store with no upstream call (REQ-570); false on older rows. */
+  readonly replayed: boolean;
 }
 
 export interface RequestPage {
@@ -145,6 +147,7 @@ function toView(r: StoredRequest): RequestView {
     attempts: r.attempts,
     charged_micros: r.chargedMicros,
     charge_status: r.chargeStatus,
+    replayed: r.replayed,
   };
 }
 

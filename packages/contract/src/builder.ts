@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Workflow } from './workflows.js';
+import { CompileQuestions } from './compile.js';
 
 // Per-field bounds stop a client storing a novel; the total cap below keeps every layout the
 // schema accepts inside the save route's 512 KiB body limit, so a valid layout always saves.
@@ -27,6 +28,14 @@ export const WorkflowUiNode = z.strictObject({
     .optional(),
   collapsed: z.boolean().optional(),
   group_id: ItemId.optional(),
+  /**
+   * The fingerprint of the step as the NL compiler wrote it (REQ-328 part three); the card is
+   * marked "AI drafted" while the step still has this fingerprint.
+   */
+  drafted: z
+    .string()
+    .regex(/^[0-9a-f]{16}$/)
+    .optional(),
   /** The "Ask AI" composer's parts (REQ-321); the definition holds only the prompt and schema. */
   composer: z
     .strictObject({
@@ -136,6 +145,7 @@ export type BuilderDraftResponse = z.infer<typeof BuilderDraftResponse>;
 export const DescribedDraftResponse = BuilderDraftResponse.extend({
   explanation: z.string(),
   warnings: z.array(z.string()),
+  questions: CompileQuestions.optional(),
   /** "Recorded on <slug>, <date>" when the demo replayed a recorded answer (REQ-551). */
   recorded: z.string().optional(),
 });

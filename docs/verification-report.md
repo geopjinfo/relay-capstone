@@ -433,6 +433,67 @@ On main `2109464`, 2026-11-29, `pnpm ci:local` with every step passing. All 15 G
 
 No README known limitation closes at G0. The `limits` bullet names REQ-202 and REQ-234; REQ-202 made both limits warn at publish, and the bullet closes when REQ-234 enforces them in G3.
 
+### G7a Brand and design system
+
+On main `c3cd2759`, 2026-12-08. All 10 G7a requirements are merged (REQ-300 to REQ-309).
+
+| Exit check | Result |
+|---|---|
+| Every brand C contrast and chip pair asserted in both themes (REQ-301) | `apps/console/test/unit/styles.test.ts`: 31 role pairs and 6 status chips (text 4.5:1, dot 3:1) in light and dark, 74 tests, each also pinned to the ratio the brand table computed; the more-contrast layer adds 72 more |
+| Plex fonts load from `'self'` with zero CSP violations (REQ-302) | `build.test.ts`: only the Latin Plex Sans file is preloaded, as a same-origin font, with no `data:` fonts. `pnpm test:browser test/browser/console-csp.browser.test.ts`: every route in light and dark under the api's CSP, 5 passed, 0 violations |
+| Claims grep green on UI strings (REQ-307) | `copy.test.ts`: 7 tests, including "no console string breaks the voice rules or overclaims" over every console source |
+| Simple view shows no mono labels, ids or dotted grid (REQ-302, REQ-303, REQ-359) | `test/browser/console-simple-view.browser.test.ts` (D-1554): the runs list, empty approvals inbox, workflows list and a run page in Chromium, light and dark, read what the browser computes: no visible `label-caps` in a mono face or uppercase, no element with the dotted grid's `radial-gradient`, and the run id nowhere on screen. 8 passed, and the Developer view on the same run shows the id, so the check can fail |
+
+### G2 Workflow lifecycle and security baseline
+
+On main `2eabe436`, 2026-12-08. All 14 G2 requirements are merged (REQ-220 to REQ-229, REQ-223b, REQ-268, REQ-269 and REQ-573).
+
+| Exit check | Result |
+|---|---|
+| Editing a published workflow keeps its hooks live in the production profile (REQ-220) | `live-edit.int.test.ts`: with `RELAY_LIVE_EDIT` on, an edit keeps the published version serving hooks and triggers until the next publish, and a draft that fails validation never serves. With it off, D-024 holds (edit to draft, hook 409). 3 passed |
+| No plaintext secret in `runs.definition_snapshot` or a dump (REQ-223) | `secret-resolution.int.test.ts`: the step sends the pinned value, while the text of its `steps` and `runs` rows carries only `{"$secret": ...}`. `secret-routes.int.test.ts`: versions are sealed under the workspace key, and no answer or log carries the value. The same scenario was re-run once with a full `pg_dump` of the test database after the step: the dump holds the reference name and none of the three values |
+| SSRF guard blocks link-local and private ranges while seeds reach the mock world (REQ-268) | `ssrf-guard.test.ts`: private, loopback, link-local, CGNAT, multicast and reserved IPv4 and IPv6 ranges are blocked, and mapped IPv4 is checked as IPv4. `ssrf-guard.e2e.test.ts`: the refund example reaches the mock world through the allowlist, and the metadata address and an off-list loopback fail with nothing sent. 2 passed |
+| Every list paginates (REQ-225) | `runs-list`, `workflow-routes`, `approval-routes`, `list-pages` and `run-list-filters`: cursors cover every match once, including past the 200-row cap; the pages read their indexes with sequential scans off; a cursor from another list is a 400 |
+
+Together: 9 files and 126 tests passed, plus the SSRF e2e.
+
+### G2i Integration and input routing
+
+On main `2eabe436`, 2026-12-08. All 8 G2i requirements are merged (REQ-620 to REQ-627). The plan gives G2i no exit check beyond docs and board upkeep.
+
+### G3 Run operations
+
+On main `2eabe436`, 2026-12-08. All 8 G3 requirements are merged (REQ-230 and REQ-232 to REQ-238).
+
+| Exit check | Result |
+|---|---|
+| A schedule fires once per slot across 2 workers and a kill -9 (REQ-233) | `node scripts/gate-drills.mjs` on core compose under the production profile, with the D-1555 fix. `schedule occurrences, kill -9 of the api: 2 occurrences, one run each, executed 2, duplicates 0`. Schedules fire from the api, so the drill kills the api. The same run gave `kill -9 during pack_delay: executed 3, replays 0, duplicates 0` and `two workers, 20 runs: 20/20 succeeded, 2 workers claimed, duplicates 0`. `schedules.int.test.ts` covers replicas firing with no leader, each occurrence once |
+| SSE resumes from `Last-Event-ID` with no gaps under concurrent commits (REQ-235) | `event-routes.int.test.ts`: Last-Event-ID resumes with nothing missed or repeated. `run-events.int.test.ts`: an open transaction holds back later commits and nothing is skipped. `change-feed.int.test.ts`: two relays on one cursor deliver every transition once, in order |
+| A re-run is a new run with new keys and fresh approvals (REQ-230) | `rerun.int.test.ts`, 7 tests. Live on `wf_expense_approval`: after the original was approved and finished, its re-run parked on its own `pending` approval at `finance_gate`, while the original's stayed `approved`. The re-run's email went out under `run_0f4b…:3` against the original's `run_b818…:3` |
+
+Int and unit: 7 files, 68 tests passed.
+
+### G4b Console screens
+
+On main `2eabe436`, 2026-12-08. All 13 G4b requirements are merged (REQ-245 to REQ-256, with REQ-253 in two parts).
+
+| Exit check | Result |
+|---|---|
+| Each screen's Playwright flow and axe pass (REQ-256) | `pnpm test:browser` under CPU load: 18 files, 295 tests passed. That includes axe on every console route in light and dark with zero WCAG 2.2 AA violations, reflow at 320 px, and the admin, settings, builder, live and transition flows |
+| The v1 console complaints closed, with before and after screenshots | A cold reviewer compared the v1 screenshots (2026-11-27) with fresh ones from the seeded production console at 1280 and 1920 px. Pass on all five: a header bar, a capped content width, distinct button variants, a two-row run header, and truncated ids in mono with a copy button. Follow-ups: #642 (short cells break mid-word at 1280 px) and #662 (polish) |
+### G9 Admin and settings
+
+On main `85a75469`, 2026-12-08. All 26 G9 requirements are merged (REQ-430 to REQ-452 and REQ-600 to REQ-602).
+
+| Exit check | Result |
+|---|---|
+| Fresh production install: wizard to first run (REQ-431, REQ-447) | `console-admin.browser.test.ts`: on an unseeded production api with `RELAY_SETUP_WIZARD`, an owner names the workspace, confirms sign-in, passes the invite step and lands in the builder; a reload opens the console, not the wizard. Run once more choosing "Start with a showcase": the starter published (200), the manual trigger answered 202, a worker ran it to `succeeded` in 2 steps, and the run page showed it. `setup.int.test.ts`: setup survives an api restart, concurrent completion makes one draft, and each step is audited |
+| Every setting changed by admin and refused for editor, each audited with a diff (REQ-430, REQ-446, REQ-447) | Every writable runtime setting (`hook_ip`, `hook_workflow`, `api_key`, `session_idle_minutes`, `session_absolute_hours`, `require_totp_for_admins`) at workspace and org level: an editor gets 403 on both, an admin gets 200, and the audit row names the admin with `{"value": {"before": null, "after": ...}}`. `profile` and `rate_window_seconds` are boot settings and read-only. In the browser, an admin changes retention, a limit and a security setting with one audit row each, and an editor sees every writable section refused while the api refuses the write |
+| Export/import round-trip (REQ-445) | `settings-import.int.test.ts`: a dry run returns the diff and writes nothing; apply writes every change in one transaction, audited as imported; re-importing what export gives back yields no changes. A stale version is a 409 with nothing applied |
+| Graded admin area read-only (REQ-447) | `console-admin.browser.test.ts`: under the graded profile every admin section renders with no form, input or select, and the admin write routes answer 404 |
+
+Settings and admin suites together: 7 files, 86 tests passed, plus `console-admin.browser.test.ts` with 6 passed.
+
 ## 11. Published proof gate run (REQ-484)
 
 The duplicate count the landing page and the README publish. Main at `bac8fe3b` in a fresh `git worktree`, started 2026-12-08 01:40 UTC, `pnpm gate:graded --skip-suite` (the graded suite runs in every `ci:local`, so the gate run here covers the stack and the drills): fresh volume, images built from that commit, core compose under the graded profile with the pack's mock world. Excerpt of the output; the smoke test's per-check lines and the repeated results block are left out.

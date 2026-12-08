@@ -1,12 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ApiClient } from '../../api/api-fetch.js';
+import { ApiError, type ApiClient } from '../../api/api-fetch.js';
 import {
   addDemoVisitor,
   decideDemoRun,
+  getChaosStats,
+  getDemoRecovery,
   getDemoRun,
+  killDemoWorker,
   listDemoRuns,
   listDemoWorkflows,
+  recoverDemoRun,
   startDemoRun,
+  startEmailOutage,
 } from '../../api/demo-endpoints.js';
 import type { VisitorStore } from '../../api/demo-visitor-store.js';
 import {
@@ -100,6 +105,72 @@ export function useDecideDemoRun(client: ApiClient, runId: string) {
     mutationFn: (decision: 'approve' | 'reject') => decideDemoRun(client, runId, decision),
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ['try'] });
+    },
+  });
+}
+
+/** How often the chaos counters refresh: the controller reads the ledger at most this often. */
+export const CHAOS_POLL_MS = 5_000;
+
+/**
+ * The chaos demo's counters (REQ-490). A 404 means this server has no chaos demo, which is an
+ * answer, not a failure: the query stops and the page leaves the panel out.
+ */
+export function useChaosStats(client: ApiClient) {
+  return useQuery({
+    queryKey: key('chaos'),
+    queryFn: ({ signal }) => getChaosStats(client, signal),
+    retry: false,
+    refetchInterval: (q) => chaosPoll(q.state),
+  });
+}
+
+/** Every 5 s, backing off while failing; never again once the server says it has no demo. */
+export function chaosPoll(state: {
+  status: 'pending' | 'error' | 'success';
+  error: unknown;
+}): number | false {
+  if (state.error instanceof ApiError && state.error.status === 404) return false;
+  return trialPoll(CHAOS_POLL_MS, state, false);
+}
+
+export function useKillWorker(client: ApiClient, runId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => killDemoWorker(client, runId),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['try'] });
+    },
+  });
+}
+
+/** The recovery plan for a failed run (REQ-585), read fresh whenever the run is shown failed. */
+export function useDemoRecoveryPlan(client: ApiClient, runId: string) {
+  return useQuery({
+    queryKey: key('recovery', runId),
+    queryFn: ({ signal }) => getDemoRecovery(client, runId, signal),
+    retry: false,
+    staleTime: 0,
+  });
+}
+
+/** Sent once, never retried: a retry after a lost answer gets the same child anyway. */
+export function useRecoverDemoRun(client: ApiClient, runId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => recoverDemoRun(client, runId),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['try'] });
+    },
+  });
+}
+
+export function useEmailOutage(client: ApiClient) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => startEmailOutage(client),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: key('chaos') });
     },
   });
 }

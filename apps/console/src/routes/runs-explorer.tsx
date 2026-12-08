@@ -31,6 +31,7 @@ import { Time } from '../components/time.js';
 import { useRunCounts, useRunHistory } from '../hooks/use-runs.js';
 import { useSavedViews } from '../hooks/use-saved-views.js';
 import { useChangeFlash } from '../motion/use-change-flash.js';
+import { ContextualHint } from '../components/contextual-hint.js';
 
 const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
@@ -53,13 +54,15 @@ function RunRow(props: { run: RunSummary }): JSX.Element {
       ref={ref}
       className="max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2"
     >
-      <td role="cell" data-label="Run" className={CELL}>
+      <td role="cell" data-label="Run" className={`${CELL} md:whitespace-nowrap`}>
         <IdCell id={run.run_id} href={hrefFor({ name: 'run', runId: run.run_id })} />
       </td>
       <td role="cell" data-label="Workflow" className={CELL}>
         <span className="grid">
           <span>{run.workflow_name}</span>
-          <span className="font-mono text-xs text-fg-muted">{run.workflow_id}</span>
+          <span className="font-mono text-xs text-fg-muted md:whitespace-nowrap">
+            {run.workflow_id}
+          </span>
         </span>
       </td>
       <td role="cell" data-label="Status" className={CELL}>
@@ -71,7 +74,7 @@ function RunRow(props: { run: RunSummary }): JSX.Element {
           )}
         </span>
       </td>
-      <td role="cell" data-label="Trigger" className={CELL}>
+      <td role="cell" data-label="Trigger" className={`${CELL} md:whitespace-nowrap`}>
         {run.trigger_type}
       </td>
       <td role="cell" data-label="Created" className={CELL}>
@@ -135,12 +138,14 @@ export function RunsExplorer(props: {
 
   return (
     <section aria-labelledby="runs-title">
-      <div className="flex items-center gap-2">
-        <h1 id="runs-title" className="min-w-0">
+      {/* The title's margin moves to the row, so "?" centres on the words, not words plus gap. */}
+      <div className="mb-4 flex items-center gap-2">
+        <h1 id="runs-title" tabIndex={-1} className="m-0 min-w-0">
           {filter.workflowId === null ? 'Runs' : `Runs of ${filter.workflowId}`}
         </h1>
         <ConceptHelp term="Run" />
       </div>
+      <ContextualHint screen="runs" heading={() => document.getElementById('runs-title')} />
       {filter.workflowId !== null && (
         <p>
           <a href={hrefFor({ name: 'runs', workflowId: null })}>Show runs of every workflow</a>
@@ -189,6 +194,7 @@ export function RunsExplorer(props: {
             hrefOf={(query) => `#/runs${query}`}
             onSave={views.save}
             onRemove={views.remove}
+            onMove={views.move}
           />
         </aside>
         <div className="grid min-w-0 content-start gap-3">
@@ -298,40 +304,45 @@ export function RunsExplorer(props: {
             </Button>
           )}
           {rows.length > 0 && (
-            <table role="table" className="max-md:block">
-              <caption className="visually-hidden">
-                {filter.sort === 'longest'
-                  ? `Runs, longest first among the ${String(held.visible.length)} loaded`
-                  : 'Runs, newest first'}
-              </caption>
-              <thead role="rowgroup" className="max-md:sr-only">
-                <tr role="row">
-                  <th role="columnheader" scope="col">
-                    Run
-                  </th>
-                  <th role="columnheader" scope="col">
-                    Workflow
-                  </th>
-                  <th role="columnheader" scope="col">
-                    Status
-                  </th>
-                  <th role="columnheader" scope="col">
-                    Trigger
-                  </th>
-                  <th role="columnheader" scope="col">
-                    Created
-                  </th>
-                  <th role="columnheader" scope="col">
-                    Duration
-                  </th>
-                </tr>
-              </thead>
-              <tbody role="rowgroup" className="max-md:grid max-md:gap-2">
-                {held.visible.map((run) => (
-                  <RunRow key={run.run_id} run={run} />
-                ))}
-              </tbody>
-            </table>
+            // The shell wraps anywhere for 320 px reflow (REQ-256). Beside the facets that let
+            // the table shrink its columns below their words ("Queue/d", #642), so from md up
+            // cells break only between words and a long id scrolls the table instead.
+            <div className="table-scroll" role="region" aria-label="Run list" tabIndex={0}>
+              <table role="table" className="max-md:block md:wrap-break-word">
+                <caption className="visually-hidden">
+                  {filter.sort === 'longest'
+                    ? `Runs, longest first among the ${String(held.visible.length)} loaded`
+                    : 'Runs, newest first'}
+                </caption>
+                <thead role="rowgroup" className="max-md:sr-only">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      Run
+                    </th>
+                    <th role="columnheader" scope="col">
+                      Workflow
+                    </th>
+                    <th role="columnheader" scope="col">
+                      Status
+                    </th>
+                    <th role="columnheader" scope="col">
+                      Trigger
+                    </th>
+                    <th role="columnheader" scope="col">
+                      Created
+                    </th>
+                    <th role="columnheader" scope="col">
+                      Duration
+                    </th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup" className="max-md:grid max-md:gap-2">
+                  {held.visible.map((run) => (
+                    <RunRow key={run.run_id} run={run} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           {history.loadMoreError !== null && <ErrorBanner error={history.loadMoreError} />}
           {history.hasMore && (

@@ -3,17 +3,17 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import type { RouteRegistrar } from '../app.js';
 import { errorBody, toErrorResult } from '../controllers/http-result.js';
+import type { ConnectionRequest, GatewayAdmin } from '../adapters/gateway-admin-client.js';
 import {
-  type ConnectionRequest,
-  type GatewayAdmin,
   ProviderConnection,
   ProviderConnectionEnabled,
+  ProviderConnectionHealthList,
   ProviderConnectionInput,
   ProviderConnectionList,
   ProviderConnectionParams,
   ProviderConnectionTest,
   ProviderModelList,
-} from '../lib/gateway-admin-client.js';
+} from '../lib/gateway-schemas.js';
 import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
 
@@ -81,6 +81,20 @@ export function providerConnectionRoutes(
         },
       },
       async (req, reply) => proxy(req, reply, { operation: 'list' }, ProviderConnectionList),
+    );
+
+    app.get(
+      '/ai/connections/health',
+      {
+        schema: {
+          tags: ['ai'],
+          description:
+            "Each provider connection's breaker state and its last 5 minutes of calls, as the gateway saw them.",
+          response: { 200: ProviderConnectionHealthList, ...errors },
+        },
+      },
+      async (req, reply) =>
+        proxy(req, reply, { operation: 'health' }, ProviderConnectionHealthList),
     );
 
     app.post(

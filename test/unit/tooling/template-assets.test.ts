@@ -4,13 +4,14 @@ import { REDACTED, TemplateManifest, flagOn, resolveProfile } from '@relay/contr
 import { loadCatalog } from '@relay/engine';
 import { check, resolveConfig } from 'prettier';
 import { describe, expect, it } from 'vitest';
-import { simulateRequest } from '../../../packages/sandbox/src/index.js';
+import { DEFAULT_STEP_CEILING, simulateRequest } from '../../../packages/sandbox/src/index.js';
 import {
   generateSeedManifests,
   readTemplates,
   serializeManifest,
   renderThumbnail,
   simulationFor,
+  validationFor,
 } from '../../../scripts/template-assets.js';
 
 const manifest = {
@@ -159,6 +160,7 @@ describe('template assets', () => {
         const result = await simulateRequest(
           catalog,
           { ...fixtures, definition: manifest.definition },
+          // Only the flags the template lists are on, so a flag it needs but doesn't list fails.
           simulationFor(manifest),
         );
         if (!result.ok) {
@@ -204,6 +206,150 @@ describe('template assets', () => {
     expect(flagOn(enabled.flags, flag)).toBe(true);
     expect(graded.flags.some(({ name }) => name === flag)).toBe(false);
     expect(resolveProfile({ RELAY_PROFILE: 'graded', [flag]: 'true' }, 'api').ok).toBe(false);
+  });
+
+  it('REQ-507: three showcases, ranked 1 to 3', () => {
+    const showcases = readTemplates().flatMap(({ manifest }) =>
+      manifest.showcase === undefined ? [] : [{ id: manifest.id, ...manifest.showcase }],
+    );
+    expect(showcases.map((s) => [s.rank, s.id]).sort()).toEqual([
+      [1, 'wf_refund_once'],
+      [2, 'wf_triage_guarded'],
+      [3, 'wf_incident_rollback'],
+    ]);
+  });
+
+  it('REQ-507: every showcase sends its side effects only after an approval, once each', async () => {
+    const raw: unknown = JSON.parse(
+      readFileSync(new URL('../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+    );
+    const catalog = loadCatalog(raw);
+    for (const { manifest } of readTemplates()) {
+      if (manifest.showcase === undefined) continue;
+      const happy = manifest.samples[0];
+      if (happy === undefined) throw new Error(`${manifest.id} has no sample`);
+      const result = await simulateRequest(
+        catalog,
+        { ...happy.fixtures, definition: manifest.definition },
+        simulationFor(manifest),
+      );
+      if (!result.ok) throw new Error(`${manifest.id}: refused (${result.refusal.code})`);
+      const steps = result.events.flatMap((e) => (e.type === 'step' ? [e] : []));
+      const sending = steps.filter((e) => e.sent.length > 0);
+      expect(sending.length, manifest.id).toBeGreaterThanOrEqual(2);
+      // The run's first send comes after a person said yes, and no step sends twice.
+      const firstApproval = result.events.findIndex((e) => e.type === 'approval');
+      const firstSend = result.events.findIndex((e) => e.type === 'step' && e.sent.length > 0);
+      expect(firstApproval, manifest.id).toBeGreaterThanOrEqual(0);
+      expect(firstApproval, manifest.id).toBeLessThan(firstSend);
+      expect(new Set(sending.map((e) => e.node_id)).size, manifest.id).toBe(sending.length);
+      expect(result.events.at(-1), manifest.id).toMatchObject({ type: 'end', status: 'succeeded' });
+    }
+  });
+
+  it('REQ-507: each showcase sample tries the sends it names, and a vendor refusal fails the run', async () => {
+    const raw: unknown = JSON.parse(
+      readFileSync(new URL('../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+    );
+    const catalog = loadCatalog(raw);
+    for (const { manifest } of readTemplates()) {
+      if (manifest.showcase === undefined) continue;
+      // A GET reads; every other call is a send.
+      const vendor = manifest.definition.nodes.filter(
+        (n) =>
+          n.type === 'order_action' ||
+          (n.type === 'http_request' && n.params?.['method'] !== 'GET'),
+      );
+      const sending = new Set([
+        ...vendor.map((n) => n.id),
+        ...manifest.definition.nodes.filter((n) => n.type === 'notify').map((n) => n.id),
+      ]);
+      const failed: string[] = [];
+      for (const { name, fixtures, sends: named, expected_status } of manifest.samples) {
+        const result = await simulateRequest(
+          catalog,
+          { ...fixtures, definition: manifest.definition },
+          simulationFor(manifest),
+        );
+        if (!result.ok)
+          throw new Error(`${manifest.id} / ${name}: refused (${result.refusal.code})`);
+        // A refused send fails its step; it still counts as tried.
+        const sends = result.events.flatMap((e) =>
+          e.type === 'step' &&
+          (e.status === 'succeeded' || e.status === 'failed') &&
+          sending.has(e.node_id)
+            ? [e.node_id]
+            : [],
+        );
+        expect(sends, `${manifest.id} / ${name}`).toEqual(named);
+        if (expected_status === 'failed') failed.push(...sends);
+      }
+      if (vendor.length > 0) {
+        expect(
+          failed.some((id) => vendor.some((n) => n.id === id)),
+          `${manifest.id} has no sample where the vendor refuses`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('REQ-507: a credential header may be a $secret reference, and that needs RELAY_SECRETS', () => {
+    const withHeader = (value: unknown) => ({
+      ...manifest,
+      definition: {
+        ...manifest.definition,
+        nodes: [
+          { id: 'step', type: 'notify', params: { headers: { Authorization: value } }, next: null },
+        ],
+      },
+    });
+    const ref = withHeader({ $secret: 'GITHUB_TOKEN' });
+    expect(TemplateManifest.safeParse({ ...ref, requires: ['RELAY_SECRETS'] }).success).toBe(true);
+    // The template API hides a template whose required flags are off, so it must list them.
+    expect(TemplateManifest.safeParse(ref).success).toBe(false);
+    expect(TemplateManifest.safeParse(withHeader({ $secret: '1bad' })).success).toBe(false);
+    expect(TemplateManifest.safeParse(withHeader({ $secret: 'A', extra: 1 })).success).toBe(false);
+  });
+
+  it('REQ-507: the guarded triage simulates with the input guard on and is refused with it off', async () => {
+    const raw: unknown = JSON.parse(
+      readFileSync(new URL('../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+    );
+    const found = readTemplates().find((t) => t.manifest.id === 'wf_triage_guarded');
+    if (found === undefined) throw new Error('wf_triage_guarded is missing');
+    const { manifest: triage } = found;
+    const [sample] = triage.samples;
+    const request = { ...sample?.fixtures, definition: triage.definition };
+    const on = await simulateRequest(loadCatalog(raw), request, {
+      validation: validationFor(triage),
+      stepCeiling: DEFAULT_STEP_CEILING,
+    });
+    expect(on.ok).toBe(true);
+    const off = await simulateRequest(loadCatalog(raw), request, {
+      validation: {},
+      stepCeiling: DEFAULT_STEP_CEILING,
+    });
+    expect(off.ok ? null : off.refusal.code).toBe('invalid_guards');
+    // Exactly what the definition needs, so the API doesn't hide it for a flag it doesn't use.
+    expect(triage.requires).toEqual(['RELAY_AI_INPUT_GUARD']);
+  });
+
+  it('REQ-507: a guards block needs RELAY_AI_INPUT_GUARD in requires', () => {
+    const guarded = {
+      ...manifest,
+      definition: { ...manifest.definition, guards: { ai_input: 'require_approval' } },
+    };
+    expect(TemplateManifest.safeParse(guarded).success).toBe(false);
+    expect(
+      TemplateManifest.safeParse({ ...guarded, requires: ['RELAY_AI_INPUT_GUARD'] }).success,
+    ).toBe(true);
+  });
+
+  it('REQ-507: showcase ranks are unique', () => {
+    const ranks = readTemplates().flatMap(({ manifest }) =>
+      manifest.showcase === undefined ? [] : [manifest.showcase.rank],
+    );
+    expect(new Set(ranks).size).toBe(ranks.length);
   });
 });
 
@@ -347,6 +493,7 @@ describe('template content', () => {
     'scheduled_health_check',
     'wait_for_photo',
     'research_agent',
+    'onboarding_with_subworkflows',
   ];
   // A GET reads; every other call is a send.
   const isSend = (node: { type: string; params?: Record<string, unknown> | undefined }) =>
@@ -363,9 +510,13 @@ describe('template content', () => {
     return template.manifest;
   };
 
-  it.each(CATALOGUE)('REQ-344: %s says why Relay', (id) => {
-    expect(find(id).why, id).toEqual(expect.any(String));
-  });
+  // The workflows T19 calls ship beside it.
+  it.each([...CATALOGUE, 'provision_accounts', 'order_equipment'])(
+    'REQ-344: %s says why Relay',
+    (id) => {
+      expect(find(id).why, id).toEqual(expect.any(String));
+    },
+  );
 
   // Every shipped template, catalogue or not: the gallery's tests-pass badge rests on these.
   const SHIPPED = readTemplates().map(({ directory }) => directory);

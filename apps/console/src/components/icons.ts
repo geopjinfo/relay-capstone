@@ -3,6 +3,8 @@
  * reviewable in one place and each icon ships once. Lucide, drawn at stroke 1.5 (brand C).
  */
 export {
+  ArrowDown,
+  ArrowUp,
   Bell,
   Bot,
   Box,
@@ -17,6 +19,7 @@ export {
   Flag,
   GitBranch,
   Globe,
+  GripVertical,
   Hand,
   Hourglass,
   LoaderCircle,

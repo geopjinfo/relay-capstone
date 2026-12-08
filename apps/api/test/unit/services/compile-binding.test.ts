@@ -10,6 +10,7 @@ const packRaw: unknown = JSON.parse(
 const AI = {
   mode: 'direct' as const,
   recordTo: null,
+  questions: false,
   baseUrl: 'http://model.test/v1',
   model: 'm',
   apiKey: 'k',
@@ -65,6 +66,18 @@ describe('api compiler wiring (REQ-560)', () => {
     expect(on).toContain('order_action or payout');
     const off = await systemPromptFor(false);
     expect(off).not.toContain('payout');
+  });
+
+  it('REQ-328: NL_COMPILER_QUESTIONS reaches the compiler, which then asks for questions', async () => {
+    const catalogs = loadCatalogs(packRaw, { extension: false });
+    for (const questions of [false, true]) {
+      const recorder = new Recorder();
+      const { compile } = bindCompiler({ ...AI, questions }, catalogs, () => recorder, NO_LABEL);
+      if (compile === undefined) throw new Error('expected a compiler');
+      await compile('Tell the team.', IDENTITY);
+      const prompt = recorder.calls[0]?.messages[0]?.content ?? '';
+      expect(prompt.includes('ask about it in questions')).toBe(questions);
+    }
   });
 
   it('REQ-107: no compiler when NL_COMPILER_ENABLED is off', () => {

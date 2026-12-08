@@ -151,37 +151,45 @@ async function start(opts: StackOptions): Promise<Omit<InProcessStack, 'workerMe
         approvalsPending: () => pendingApprovalCount(apiDb),
         log: logger,
       });
+      const wired = wireApi({
+        db: apiDb,
+        catalog: loadCatalog(readPack('node_catalog.json')),
+        ...(extension === null ? {} : { extension }),
+        logger,
+        state: { draining: false },
+        metrics,
+        // As main.ts wires it, so RELAY_SECRETS and the stores sealed under it work here too.
+        ...(config.secrets === null
+          ? {}
+          : {
+              secretCipher: createLocalSecretCipher(
+                config.secrets.current,
+                config.secrets.previous,
+              ),
+              totpSealer: createLocalKekSealer(config.secrets.current, config.secrets.previous),
+            }),
+        ...(opts.apiEnv === undefined
+          ? {}
+          : {
+              flags: { profile: config.profile, flags: [...config.flags] },
+              catalogFiles: catalogFilesFor(readPack('node_catalog.json'), extension !== null),
+            }),
+        // A parked call_workflow step's child starts within a worker poll here (REQ-285).
+        childRunPollMs: 100,
+      });
       const app = buildApi(config, {
-        ...wireApi({
-          db: apiDb,
-          catalog: loadCatalog(readPack('node_catalog.json')),
-          ...(extension === null ? {} : { extension }),
-          logger,
-          state: { draining: false },
-          metrics,
-          // As main.ts wires it, so RELAY_SECRETS and the stores sealed under it work here too.
-          ...(config.secrets === null
-            ? {}
-            : {
-                secretCipher: createLocalSecretCipher(
-                  config.secrets.current,
-                  config.secrets.previous,
-                ),
-                totpSealer: createLocalKekSealer(config.secrets.current, config.secrets.previous),
-              }),
-          ...(opts.apiEnv === undefined
-            ? {}
-            : {
-                flags: { profile: config.profile, flags: [...config.flags] },
-                catalogFiles: catalogFilesFor(readPack('node_catalog.json'), extension !== null),
-              }),
-        }),
+        ...wired,
         metrics,
         version: readApiVersion(),
         ...(opts.consoleDir === undefined ? {} : { consoleDir: opts.consoleDir }),
       });
-      apiStops.push(() => app.close());
+      // As main.ts does: the router starts after listen and stops before the app closes.
+      apiStops.push(async () => {
+        await wired.childRuns?.stop();
+        await app.close();
+      });
       urls.push(await app.listen({ host: '127.0.0.1', port: 0 }));
+      wired.childRuns?.start();
     }
 
     const workerMetricsUrls: string[] = [];

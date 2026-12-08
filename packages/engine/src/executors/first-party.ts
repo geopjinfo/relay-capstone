@@ -8,7 +8,13 @@ export const FIRST_PARTY_ORIGINS = Object.freeze({
   slack_message: 'https://slack.com',
   sheets_append_row: 'https://sheets.googleapis.com',
   airtable_create_record: 'https://api.airtable.com',
+  airtable_find_records: 'https://api.airtable.com',
+  airtable_update_record: 'https://api.airtable.com',
   notion_create_page: 'https://api.notion.com',
+  notion_query_pages: 'https://api.notion.com',
+  notion_update_page: 'https://api.notion.com',
+  sheets_find_rows: 'https://sheets.googleapis.com',
+  sheets_update_row: 'https://sheets.googleapis.com',
 } as const);
 export type FirstPartyNodeType = keyof typeof FIRST_PARTY_ORIGINS;
 
@@ -53,4 +59,12 @@ export function badName(name: string, max: number): boolean {
     if (code < 32 || code === 127) return true;
   }
   return false;
+}
+
+/** A find's `limit`: a whole number from 1 to `max`, 10 when left out; null when it isn't one. */
+export function findLimit(raw: unknown, max: number): number | null {
+  const limit = raw === undefined || raw === null ? 10 : raw;
+  return typeof limit === 'number' && Number.isInteger(limit) && limit >= 1 && limit <= max
+    ? limit
+    : null;
 }

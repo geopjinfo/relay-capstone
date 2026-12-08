@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AiRequestEntry, AiRequestList } from '@relay/contract';
-import type { GatewayAdmin } from '../lib/gateway-admin-client.js';
+import type { GatewayAdmin } from '../adapters/gateway-admin-client.js';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
 
@@ -9,9 +9,11 @@ export interface AiRequestService {
   list(params: Readonly<Record<string, string>>): Promise<Result<AiRequestList>>;
 }
 
-// A gateway from before REQ-529 sends rows without these; they read as not recorded, so the api
-// can ship before or after the gateway (D-1172). Anything else in a row is still refused.
-const { cache, route_reason, attempts, charged_micros, charge_status } = AiRequestEntry.shape;
+// A gateway from before REQ-529 (or REQ-570, for replayed) sends rows without these; they read as
+// not recorded, so the api can ship before or after the gateway (D-1172). Anything else in a row
+// is still refused.
+const { cache, route_reason, attempts, charged_micros, charge_status, replayed } =
+  AiRequestEntry.shape;
 const GatewayPage = z.strictObject({
   requests: z.array(
     AiRequestEntry.extend({
@@ -20,6 +22,7 @@ const GatewayPage = z.strictObject({
       attempts: attempts.default(null),
       charged_micros: charged_micros.default(null),
       charge_status: charge_status.default(null),
+      replayed: replayed.default(null),
     }),
   ),
   next_cursor: AiRequestList.shape.next_cursor,

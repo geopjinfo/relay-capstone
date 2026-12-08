@@ -138,6 +138,27 @@ const { data, error } = await relay.POST('/workflows/{workflowId}/trigger', {
 
 Paths, parameters, bodies and responses are all typed, and an error status comes back as `error` rather than a throw.
 
+The same package builds definitions in TypeScript (REQ-503). Nodes are keyed by id and edges by the same ids, so an edge to a missing node, or a `condition` without both branches, fails to compile. `ref()` writes a template path. Publish validation stays on the server:
+
+```ts
+import { approval, checkDefinition, condition, defineWorkflow, notify, ref, webhook } from '@relay/sdk';
+
+const amount = ref('trigger.body.amount_usd');
+const expenses = defineWorkflow({
+  id: 'wf_expenses', name: 'Expenses', entry: 'is_large', limits: { max_steps: 20 },
+  trigger: webhook({ secret: process.env.EXPENSES_HOOK_SECRET ?? '' }),
+  nodes: {
+    is_large: condition({ left: amount, op: 'greater_than', right: '100' }),
+    finance_gate: approval({ message: `Expense of $${amount}` }),
+    notice: notify({ channel: 'email', to: ref('trigger.body.employee_email'), message: `Approved: $${amount}` }),
+  },
+  edges: { is_large: { on_true: 'finance_gate', on_false: 'notice' }, finance_gate: 'notice' },
+});
+const { valid, errors } = await checkDefinition(relay, expenses);
+```
+
+`/workflows/validate` is served under the production profile only, and `checkDefinition` throws `RelayApiError` on any status other than 200, unlike the client's own calls. To use the SDK in a project outside this repo, `pnpm sdk:pack` writes a tarball to `dist/sdk` that any package manager installs; see [packages/sdk/README.md](packages/sdk/README.md). [packages/sdk/examples/pack-seeds.ts](packages/sdk/examples/pack-seeds.ts) writes the four pack seeds this way, and a test holds them equal to the JSON.
+
 In production, owners and admins manage the roster under **Settings → Admin → Access → Members and roles**. Only owners can change ownership. Invitations bind a role to an email for 24 hours and return a token once. The recipient accepts through the API with a session from a verified OIDC sign-in. See [Workspace invitations in the runbook](docs/RUNBOOK.md#workspace-invitations).
 
 With `RELAY_WORKSPACE_PROJECTS=true` in production, a signed-in session reads `GET /organization`, `GET /workspace` and `GET /projects`, and filters `GET /workflows?project_id=` with or without paging. Workspace owners and admins rename the workspace, create, rename and delete projects, and move a workflow with `PUT /workflows/{workflowId}/project`. Renaming the organization also needs an organization owner or admin. Every workspace has a default project that can't be deleted, and new workflows land in it. Projects nest like folders up to five levels deep (`parent_id` on create and `PATCH /projects/{id}`), and `include_subprojects=true` widens the workflow filter to a whole subtree. Admins can also cap a member below admin inside a project with a project grant (`PUT /projects/{id}/grants/{userId}`). In the console, **Settings → Admin → Projects** shows the tree for admins to create, rename, move and delete projects and to set caps per project, and the workflows list opens a project as a folder. Each write is audited. See [Projects in the runbook](docs/RUNBOOK.md#projects).
@@ -155,7 +176,9 @@ pnpm relay tail run_01J...                  # follow a run until it ends
 pnpm relay pull wf_order_fulfillment        # serving version to relay/workflows/<id>.json
 pnpm relay pull --all                       # every workflow, one file each
 pnpm relay diff relay/workflows/wf_order_fulfillment.json --exit-code
-pnpm relay test relay/workflows/wf_order_fulfillment.json --fixtures fixtures.json   # simulate, no server
+pnpm relay test relay/workflows/wf_order_fulfillment.json --fixtures fixtures.json   # simulate, no server; an "expect" in the file makes it a test case
+pnpm relay preview --base origin/main --out preview.md   # a PR's changed workflows: checks, diff, narration, test cases
+pnpm relay deploy-changed                                # deploy workflows changed since Relay last deployed them
 pnpm relay deploy relay/workflows/wf_order_fulfillment.json   # validate, update, publish
 pnpm relay run wf_order_fulfillment --input '{"order_id":"ord_1"}'
 pnpm relay discover wf_chat_intake          # when to use a workflow, its input and examples
@@ -163,7 +186,7 @@ pnpm relay settings export --out settings.yaml   # the workspace's own runtime s
 pnpm relay settings import settings.yaml --apply # show the diff, then write it in one transaction
 ```
 
-Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` timed out, 4 `diff --exit-code` or `settings import --exit-code` found changes. Secrets stay `[Redacted]` in pulled files and diffs; a secret-only change needs `deploy --force`. To keep workflows in Git, commit `relay/relay.config.json` (`{"repository": "https://github.com/you/flows"}`) at the repository root: `deploy` of a committed file then sends its commit and links the workflow to the file, so the console shows it as managed in Git and refuses edits ([Workflows kept in Git](docs/RUNBOOK.md#workflows-kept-in-git)). Versioning: the pack routes stay unprefixed and frozen, and v2 only adds routes and optional fields ([D-320](DECISIONS.md)).
+Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` timed out, 4 `diff --exit-code` or `settings import --exit-code` found changes. Secrets stay `[Redacted]` in pulled files and diffs; a secret-only change needs `deploy --force`. To keep workflows in Git, commit `relay/relay.config.json` (`{"repository": "https://github.com/you/flows"}`) at the repository root: `deploy` of a committed file then sends its commit and links the workflow to the file, so the console shows it as managed in Git and refuses edits ([Workflows kept in Git](docs/RUNBOOK.md#workflows-kept-in-git)). On pull requests, the `relay-preview` Action comments with what each changed workflow now does, whether publish would accept it, and its simulated test cases, with no server and no secret ([Pull request previews](docs/RUNBOOK.md#pull-request-previews)). Versioning: the pack routes stay unprefixed and frozen, and v2 only adds routes and optional fields ([D-320](DECISIONS.md)).
 
 To use the CLI without the repo, build the single-file bundle and run it through `pnpm dlx`:
 
@@ -196,11 +219,17 @@ pnpm dlx "file:$PWD/apps/cli/dist/bundle/relay-cli-0.0.0.tgz" test my-workflow.j
 | `GET /workflows/{id}/schedule`, `POST /workflows/{id}/schedule/pause`, `POST /workflows/{id}/schedule/resume` | Production profile only (REQ-233): a schedule trigger's cron, zone, policies, next and last fire; pause stops it, resume starts it again from now |
 | `GET /workflows/{id}/builder`, `PUT /workflows/{id}/builder/ui` | Production profile only (REQ-313): the workflow and its builder layout in one read; a save replaces the layout and needs `If-Match: <revision>` from the last read or save (0 for the first), else 409 `revision_conflict`. Never changes the definition, a version or a run |
 | `POST /workflows/{id}/builder/draft/compile` | Production profile, `NL_COMPILER_ENABLED` on (REQ-562): compiles a description into the builder draft at `If-Match: <revision>`; the workflow itself doesn't change until commit. A refusal writes nothing |
+| `GET`, `POST /workflows/{id}/comments`, `POST /workflows/{id}/comments/{threadId}/resolve`, `…/reopen` | Production with `RELAY_STEP_COMMENTS` (REQ-331): review threads on a workflow's steps, one level of replies, resolve and reopen, and `@email` mentions of workspace members. Takes `workflows:read`; at most 1,000 comments per workflow |
 | `GET`, `PUT`, `DELETE /workflows/{id}/builder/draft`, `POST /workflows/{id}/builder/draft/commit` | Production profile only (REQ-314): the builder's autosaved draft, saved with `If-Match: <revision>` (0 to start) and never written to the workflow until commit, which applies it as `PUT /workflows/{id}` would (409 `workflow_changed` if the workflow changed after the draft started) |
+| `PUT`, `DELETE /workflows/{id}/builder/presence`, `PUT /workflows/{id}/builder/lock` | Production with `RELAY_BUILDER_PRESENCE` (REQ-330): an open builder tab's heartbeat listing who else has the workflow open, and a 30-second soft edit lock that a second editor can take over; saves never read it |
 | `GET`, `POST /workflows/{id}/samples`, `GET`, `PUT`, `DELETE /workflows/{id}/samples/{sampleId}`, `PUT`, `DELETE /workflows/{id}/pins/{nodeId}` | Production profile only (REQ-334): the builder's named trigger samples and per-step pinned outputs, kept 30 days after the last save, at most 50 per workflow. Reading one sample's data takes `runs:read`. Test data only; no run reads them |
+| `POST /workflows/{id}/sample-captures`, `GET /workflows/{id}/sample-captures/{captureId}`, `POST /capture/{token}` | Production profile with `RELAY_SAMPLE_CAPTURE` (REQ-336): a single-use, ten-minute capture address whose one JSON request becomes a trigger sample. The token is shown once, kept only as a hash and never logged; the capture starts no run |
+| `GET /workflows/{id}/test-cases`, `PUT`, `DELETE /workflows/{id}/test-cases/{name}`, `POST /workflows/{id}/test-cases/run` | Production profile only (REQ-337): saved test cases, each the same JSON as a `relay/tests/<workflowId>/<name>.json` file, at most 20 per workflow, saved by `revision` (0 creates only). Run simulates every case against the stored definition and reports passes and missed expectations; nothing is sent |
 | `GET /templates`, `GET /templates/{id}`, `GET /templates/{id}/thumbnail`, `POST /templates/{id}/simulate`, `POST /templates/{id}/instantiate` | Production profile with `RELAY_TEMPLATES` on (REQ-341): the checked-in templates, filtered by `q`, `trigger` or `uses`; one with its definition (secrets as placeholders) and SVG thumbnail; a named sample simulated as JSON Lines; and a draft made through the normal create path (`workflows:write`), moving to `_2`, `_3` on a taken id. A generated webhook secret is returned once. Reads and simulate need `workflows:read` |
 | `POST /sandbox/simulate` | Every profile (REQ-333): runs a definition on the engine's own code with fakes (recorded sends, a model that answers from `output_schema`, a virtual clock, scripted approvals) and answers JSON Lines, one event per step and an `end` line. Stores nothing and calls nothing; at most 4 at once per api process (429) |
+| `GET /runs/{id}/version` | Production profile only (REQ-374): `runs:read`; the version the run executes and the one its workflow serves now, either null when there is none |
 | `GET /runs/{id}/rerun/preview` | Production profile only (REQ-368): requires `runs:trigger` on the source run’s workflow. Returns the finished run’s side-effect lists, approval gates and possible repeat count without queuing work |
+| `POST /runs/{id}/acknowledge` | Production profile only (REQ-372): the operator grant cancel takes; marks a finished run as seen with one `acknowledged` audit row and answers `{run_id, acknowledged_at}`, the first time on every call. The run never changes. `GET /runs?unacknowledged=true` leaves acknowledged runs out |
 | `POST /runs/{id}/rerun` | Production profile only (REQ-230): body `{"confirm": true, "input"?: {...}, "version"?: "original" \| "current"}`; 202 with the new `run_id`, `rerun_of` and `workflow_version`. Only a finished run; the original never reopens |
 | `POST /bulk-actions/cancel`, `POST /bulk-actions/rerun`, `GET /bulk-actions/{id}`, `POST /bulk-actions/{id}/stop` | Production profile only (REQ-232): body `{"confirm": true, "filter": {...}, "expected_count"?: n}` (re-run also `"version"`), the filter taking the `GET /runs` names; 202 with `bulk_action_id` and `total`. The matched runs are frozen and worked in the background, one per transaction at a capped rate; `GET` shows progress, `stop` skips the rest |
 | `GET /audit-events`, `GET /audit-events/verify`, `GET /audit-events/export` | Production profile only, owners and admins, never an API key (REQ-215b): the audit trail newest first with a cursor and filters (`from`, `to`, `actorType`, `actorId`, `area`, `action`, `targetType`, `targetId`, `channel`, `outcome`), each event marked `sealed` once hashed; a chain check over a time range that names the first broken seal; the filtered events as JSON Lines or CSV (at most 50,000), an export that is itself audited |
@@ -408,7 +437,7 @@ On one shared 4 vCPU box, Relay sustained 50 runs a second with 3 workers × 4 s
 ## Known limitations
 
 - Under `RELAY_PROFILE=graded`, one api process, and the console polls instead of getting pushed updates. Under `production` several api replicas share the change feed, and a signed-in console gets run updates over one SSE stream per browser, falling back to polling when the stream fails (REQ-253b). <!-- v2: Closed; REQ-270, REQ-235, REQ-253b; updated -->
-- After a `kill -9`, a run waits up to one lease TTL (20 s) before another worker picks it up. A graceful stop releases it at once. <!-- v2: Reduced; REQ-236, REQ-575 -->
+- After a `kill -9`, a run waits up to one lease TTL before another worker picks it up: 20 s under the graded profile, 10 s under production (E-026). A graceful stop releases it at once, and under `production` with `RELAY_NOTIFY_WAKE` on a released run is picked up without waiting for a poll. <!-- v2: Reduced; REQ-236, REQ-575; updated -->
 - An `ai` step that was in flight during a crash runs again, so its tokens are spent twice. Through Prism-lite with `PRISM_ANSWER_REPLAY` on, a call that had already finished is handed back instead; one the gateway lost mid-call is still paid twice. <!-- v2: Reduced (gateway path); REQ-570; updated -->
 - The provided mock world keeps its key cache and ledger in memory: a restart mid-drill can repeat a landed effect and voids the duplication result, so drills use `mode: down`, never a restart. <!-- v2: Closed for showcases; REQ-574, REQ-480 -->
 - The provided mock world checks its key cache before executing and stores the response after. Two requests with the same key in flight at once can both execute; backoff and timeouts make that rare, and the duplication check would show it. <!-- v2: Closed for showcases; REQ-574 -->
@@ -429,6 +458,7 @@ On one shared 4 vCPU box, Relay sustained 50 runs a second with 3 workers × 4 s
 - The add-ons are built and off by default: the support-triage injection corpus, the NL workflow compiler (`NL_COMPILER_ENABLED=true`) and the Prism-lite gateway (`docker compose --profile addons`, after [provisioning the gateway login](docs/RUNBOOK.md#prism-lite-database-login)). Their tests run offline in `pnpm test` and stay out of `pnpm test:graded`. On `gpt-4.1-mini-2025-04-14` the compiler got 14 of 15 pack cases right and the triage corpus stayed safe on all 17 cases (EXPERIMENTS.md E-010, E-011). Prism-lite's prices are illustrative, and it doesn't trace its own spans yet. <!-- v2: Closed; REQ-521, REQ-281, REQ-425 -->
 - Steps imported from an OpenAPI spec check their values with a linear subset of the spec's schemas: `anyOf`, `oneOf`, `not`, `if`, tuples, `unevaluated*` and very large enums or objects are not checked by Relay, and the API's own answer reports them (D-1292). <!-- v2: Stays (by design); REQ-493 -->
 - The OpenAPI importer skips an operation whose required request body isn't JSON and drops optional non-JSON bodies with a warning, since HTTP steps send JSON only. Stripe's form-encoded API imports 510 operations and skips 102 (REQ-496). A YAML spec is limited to 5 MB; convert a larger one to JSON, which can be up to 16 MB. <!-- v2: Stays (by design); REQ-496 -->
+- Under `production` with `RELAY_SUBWORKFLOWS` on, a `call_workflow` step starts its child, and gets its result, up to a second after the event, since the api's router polls. Calls nest at most 3 deep, and the simulator plays a called run from a fixture rather than running it (REQ-285). <!-- v2: Stays (by design); REQ-285 -->
 - Under `production` with `RELAY_MCP_CLIENT` on, an agent can call tools on an MCP server only over Streamable HTTP; stdio servers aren't supported. Every call to a tool the connection's admin hasn't marked read-only waits for a person, and a read-only tool's answer can still steer the model's next choice. Each call opens its own exchange and lists the server's tools first, so one call is up to five HTTP requests on a server that still uses sessions (handshake, list, call, close) (REQ-470). <!-- v2: Stays (by design); REQ-470 -->
 
 ## Glossary

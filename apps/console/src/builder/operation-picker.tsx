@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import { Button } from '../components/button.js';
-import { plainText } from '../narrator/narrate.js';
+import { plainText } from '@relay/contract/narrate';
 import {
   operationForm,
   pickOperation,
@@ -9,12 +9,11 @@ import {
   searchOperations,
   type OperationSummary,
 } from './call-operation.js';
-import {
-  useFetchOperation,
-  useIntegrationDetail,
-  useIntegrationList,
-  usePinnedOperation,
-} from './use-operations.js';
+import { useIntegration, useIntegrations } from '../hooks/use-integrations.js';
+import { useFetchOperation, usePinnedOperation } from './use-operations.js';
+
+// The picker reopens often while a step is edited; a minute-old list is fresh enough.
+const PICKER_READ = { staleTime: 60_000 } as const;
 
 const INPUT = 'w-full rounded-control border px-2 py-1';
 
@@ -55,11 +54,11 @@ export function OperationPicker(props: {
   const pin = pinIn(props.params);
   const [changing, setChanging] = useState(pin === null);
   const pinned = usePinnedOperation(pin);
-  const list = useIntegrationList(changing);
+  const list = useIntegrations({ ...PICKER_READ, enabled: changing });
   const [chosen, setChosen] = useState<string>(pin?.integration ?? '');
-  const detail = useIntegrationDetail(changing && chosen !== '' ? chosen : null);
+  const detail = useIntegration(chosen, { ...PICKER_READ, enabled: changing });
   // Only to say a newer import exists; the pinned version stays until someone picks again.
-  const latest = useIntegrationDetail(!changing && pin !== null ? pin.integration : null);
+  const latest = useIntegration(pin?.integration ?? '', { ...PICKER_READ, enabled: !changing });
   const [query, setQuery] = useState('');
   const fetchOperation = useFetchOperation();
   const [picking, setPicking] = useState(false);

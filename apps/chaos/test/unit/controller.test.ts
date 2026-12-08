@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadControllerConfig } from '../../src/config.js';
+import { loadControllerConfig, loadGateConfig } from '../../src/config.js';
 import {
   createController,
   gateOverHttp,
@@ -123,5 +123,90 @@ describe('REQ-491: chaos controller wiring', () => {
       loadControllerConfig({ ...env, RELAY_CHAOS_TOKEN: TOKEN, CHAOS_GATE_TOKEN: 'g'.repeat(40) })
         .CHAOS_PORT,
     ).toBe(8096);
+  });
+
+  it('REQ-490: restarts a killed worker inside the kill gap, and keeps mock latency under the step timeout', () => {
+    const gateEnv = { CHAOS_GATE_TOKEN: 'g'.repeat(40) };
+    expect(loadGateConfig(gateEnv).CHAOS_RESTART_AFTER_MS).toBe(10_000);
+    expect(() => loadGateConfig({ ...gateEnv, CHAOS_RESTART_AFTER_MS: '30000' })).toThrow(
+      'CHAOS_RESTART_AFTER_MS',
+    );
+    expect(loadGateConfig({ ...gateEnv, CHAOS_RESTART_AFTER_MS: '0' }).CHAOS_RESTART_AFTER_MS).toBe(
+      0,
+    );
+    const env = {
+      DATABASE_URL: 'postgres://relay:relay@postgres:5432/relay',
+      RELAY_CHAOS_TOKEN: TOKEN,
+      CHAOS_GATE_TOKEN: 'g'.repeat(40),
+    };
+    expect(loadControllerConfig(env).RELAY_DEMO_MOCK_LATENCY_MS).toBe(0);
+    expect(() => loadControllerConfig({ ...env, RELAY_DEMO_MOCK_LATENCY_MS: '5000' })).toThrow(
+      'RELAY_DEMO_MOCK_LATENCY_MS',
+    );
+  });
+
+  it('REQ-585: the email relay and the order reset are off unless the demo turns them on', () => {
+    const env = {
+      DATABASE_URL: 'postgres://relay:relay@postgres:5432/relay',
+      RELAY_CHAOS_TOKEN: TOKEN,
+      CHAOS_GATE_TOKEN: 'g'.repeat(40),
+    };
+    const config = loadControllerConfig(env);
+    expect(config.RELAY_DEMO_EMAIL_PORT).toBe(0);
+    expect(config.RELAY_DEMO_EMAIL_OUTAGE_MS).toBe(45_000);
+    expect(config.RELAY_DEMO_ORDER_RESET).toBe(false);
+    expect(
+      loadControllerConfig({ ...env, RELAY_DEMO_ORDER_RESET: 'true' }).RELAY_DEMO_ORDER_RESET,
+    ).toBe(true);
+    for (const [name, bad] of [
+      ['RELAY_DEMO_EMAIL_OUTAGE_MS', '60000'],
+      ['RELAY_DEMO_ORDER_RESET', 'yes'],
+    ] as const) {
+      expect(() => loadControllerConfig({ ...env, [name]: bad })).toThrow(name);
+    }
+  });
+
+  it('REQ-509: runs no scripted model unless the demo overlay names its port', () => {
+    const env = {
+      DATABASE_URL: 'postgres://relay:relay@postgres:5432/relay',
+      RELAY_CHAOS_TOKEN: TOKEN,
+      CHAOS_GATE_TOKEN: 'g'.repeat(40),
+    };
+    expect(loadControllerConfig(env)).toMatchObject({
+      RELAY_DEMO_MODEL_PORT: 0,
+      RELAY_DEMO_TEMPLATES_DIR: '/relay/templates',
+    });
+    expect(
+      loadControllerConfig({ ...env, RELAY_DEMO_MODEL_PORT: '9212' }).RELAY_DEMO_MODEL_PORT,
+    ).toBe(9212);
+    expect(() => loadControllerConfig({ ...env, RELAY_DEMO_MODEL_PORT: '70000' })).toThrow(
+      'RELAY_DEMO_MODEL_PORT',
+    );
+  });
+
+  it('REQ-509: runs no mock GitHub by default, and needs a real token to run one', () => {
+    const env = {
+      DATABASE_URL: 'postgres://u:p@db:5432/relay',
+      RELAY_CHAOS_TOKEN: 'c'.repeat(40),
+      CHAOS_GATE_TOKEN: 'g'.repeat(40),
+    };
+    expect(loadControllerConfig(env).RELAY_DEMO_GITHUB_PORT).toBe(0);
+    expect(() => loadControllerConfig({ ...env, RELAY_DEMO_GITHUB_PORT: '9213' })).toThrow(
+      'RELAY_DEMO_GITHUB_TOKEN',
+    );
+    expect(() =>
+      loadControllerConfig({
+        ...env,
+        RELAY_DEMO_GITHUB_PORT: '9213',
+        RELAY_DEMO_GITHUB_TOKEN: 'short',
+      }),
+    ).toThrow('RELAY_DEMO_GITHUB_TOKEN');
+    expect(
+      loadControllerConfig({
+        ...env,
+        RELAY_DEMO_GITHUB_PORT: '9213',
+        RELAY_DEMO_GITHUB_TOKEN: 't'.repeat(40),
+      }),
+    ).toMatchObject({ RELAY_DEMO_GITHUB_PORT: 9213, RELAY_DEMO_GITHUB_TOKEN: 't'.repeat(40) });
   });
 });

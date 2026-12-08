@@ -4,7 +4,14 @@ import { pageFile, renderPage } from './page.js';
 import { overBudget, readRun, RELEASE_BUDGET_USD, SUITES, type PromptHash } from './run-file.js';
 import { loadRuns } from './runs.js';
 import { SUITE_FILES } from '../nl-eval/suites.js';
-import { fileSha256, foldNlReports, nlPrompts, nlPromptSha256, nlRanOn } from './nl.js';
+import {
+  fileSha256,
+  foldNlReports,
+  nlPromptOptionsOf,
+  nlPrompts,
+  nlPromptSha256,
+  nlRanOn,
+} from './nl.js';
 import { foldTrustdeskReports, trustdeskPrompts, type TrustdeskRepeats } from './trustdesk.js';
 
 // Both suites fold their reports into the same run-file fields.
@@ -66,9 +73,11 @@ function publish(input: PublishInput): string[] {
   } else {
     const catalog = loadCatalog(readJson('pack/data/node_catalog.json'));
     const fileHash = (path: string) => fileSha256(readFileSync(new URL(path, root), 'utf8'));
-    prompts = nlPrompts(catalog);
+    // A `--questions` run (REQ-328) is checked against the questions prompt, not the v1 one.
+    const prompt = nlPromptOptionsOf(reports);
+    prompts = nlPrompts(catalog, prompt);
     const { ran, ...rest } = foldNlReports(reports, {
-      prompt_sha256: nlPromptSha256(catalog),
+      prompt_sha256: nlPromptSha256(catalog, prompt),
       pack_sha256: fileHash(SUITE_FILES.pack),
       adversarial_sha256: fileHash(SUITE_FILES.adversarial),
     });

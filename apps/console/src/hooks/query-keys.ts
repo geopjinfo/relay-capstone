@@ -13,12 +13,17 @@ export const queryKeys = {
   testData: (workflowId: string) => ['test-data', workflowId] as const,
   /** Under testData, so saving a sample or pin in the Test panel refreshes the picker's too. */
   pickerSamples: (workflowId: string) => ['test-data', workflowId, 'picker'] as const,
+  /** One capture session's status (REQ-336), polled while it waits. */
+  sampleCapture: (workflowId: string, captureId: string) =>
+    ['sample-capture', workflowId, captureId] as const,
   /** Keyed by the definition itself, so undo back to a checked one reads the cache. */
   validate: (definition: WorkflowDefinition) => ['workflow-validate', definition] as const,
   /** The builder draft (REQ-314) a description writes (REQ-562). */
   builderDraft: (workflowId: string) => ['builder-draft', workflowId] as const,
   workflows: () => ['workflows'] as const,
   workflow: (workflowId: string) => ['workflows', workflowId] as const,
+  /** A source's undo handler (REQ-583), or null when none has its id. Its own writes refresh it. */
+  undoHandler: (handlerId: string) => ['undo-handler', handlerId] as const,
   workflowPages: () => ['workflow-pages'] as const,
   /** Under workflowPages, so anything that refreshes the list refreshes a project's too. */
   folderPages: (projectId: string, nested: boolean) =>
@@ -30,6 +35,12 @@ export const queryKeys = {
   workflowStats: (workflowId: string | null) => ['workflow-stats', workflowId] as const,
   versions: (workflowId: string) => ['workflow-versions', workflowId] as const,
   workflowDiffs: (workflowId: string) => ['workflow-diff', workflowId] as const,
+  // Its own root: a version never changes, so the history's refreshes must not read it again.
+  workflowVersion: (workflowId: string, version: number) =>
+    ['workflow-version', workflowId, version] as const,
+  /** Review threads on one step (REQ-331); under the workflow's prefix of its own. */
+  stepComments: (workflowId: string, nodeId: string) =>
+    ['step-comments', workflowId, nodeId] as const,
   workflowDiff: (workflowId: string, from: string, to: string) =>
     ['workflow-diff', workflowId, from, to] as const,
   runs: () => ['runs'] as const,
@@ -47,6 +58,8 @@ export const queryKeys = {
     ['runs', 'older', workflowId, from, filters] as const,
   runCounts: (from: string) => ['runs', 'counts', from] as const,
   run: (runId: string) => ['runs', 'detail', runId] as const,
+  // Its own root: refetching or invalidating runs must not read the version again.
+  runVersion: (runId: string) => ['run-version', runId] as const,
   rerunPreview: (runId: string) => ['runs', 'rerun-preview', runId] as const,
   overviewStats: (range: string) => ['runs', 'overview-stats', range] as const,
   overviewRuns: (filter: string) => ['runs', 'overview', filter] as const,
@@ -57,6 +70,8 @@ export const queryKeys = {
     ['approvals', 'inbox-older', status, from] as const,
   approval: (approvalId: string) => ['approvals', 'detail', approvalId] as const,
   overviewApprovals: () => ['approvals', 'overview'] as const,
+  /** One decided status's first page, for the getting-started list (REQ-365). */
+  gettingStartedApprovals: (status: string) => ['approvals', 'getting-started', status] as const,
   runSummary: (runId: string) => ['runs', 'summary', runId] as const,
   runStep: (runId: string, stepSeq: number) => ['runs', 'step', runId, stepSeq] as const,
   flags: () => ['ops', 'flags'] as const,
@@ -81,14 +96,29 @@ export const queryKeys = {
   auditVerify: (from: string) => ['audit', 'verify', from] as const,
   aiRequests: (query: string) => ['ai', 'requests', query] as const,
   aiSpend: (query: string) => ['ai', 'spend', query] as const,
+  evalSuites: () => ['ai', 'evals', 'suites'] as const,
+  evalSuite: (name: string) => ['ai', 'evals', 'suites', name] as const,
+  evalRuns: (suite: string) => ['ai', 'evals', 'runs', suite] as const,
+  evalRun: (id: string) => ['ai', 'evals', 'run', id] as const,
+  evalSchedule: (suite: string) => ['ai', 'evals', 'schedule', suite] as const,
+  evalCompare: (id: string, against: string) => ['ai', 'evals', 'compare', id, against] as const,
   organization: () => ['organization'] as const,
   templates: () => ['templates'] as const,
   template: (id: string) => ['templates', id] as const,
   aiConnections: () => ['ai', 'connections'] as const,
+  aiConnectionHealth: () => ['ai', 'connection-health'] as const,
   aiBudgets: () => ['ai', 'budgets'] as const,
   builderLayout: (workflowId: string) => ['workflows', workflowId, 'builder'] as const,
   integrations: () => ['integrations'] as const,
   integration: (name: string) => ['integrations', name] as const,
+  integrationOperation: (name: string, operation: string, version: number) =>
+    ['integrations', name, 'operations', operation, version] as const,
   integrationDiff: (name: string, from: number | null, to: number | null) =>
     ['integrations', name, 'diff', from, to] as const,
+  aiRoutes: () => ['ai', 'routes'] as const,
+  aiRoute: (alias: string) => ['ai', 'routes', alias] as const,
+  aiRouteGates: () => ['ai', 'route-gates'] as const,
+  aiModels: (connectionId: string) => ['ai', 'connections', connectionId, 'models'] as const,
+  aiRunKey: () => ['ai', 'run-key'] as const,
+  aiDefaultRoute: () => ['ai', 'default-route'] as const,
 };

@@ -1,4 +1,15 @@
-import type { AiBudgetChange, AiBudgetKeyQuery, AiBudgets, AiBudgetUpdate } from '@relay/contract';
+import type {
+  AiBudgetChange,
+  AiBudgetKeyQuery,
+  AiBudgets,
+  AiBudgetUpdate,
+  AiDefaultRoute,
+  AiDefaultRouteWrite,
+  AiRunKey,
+  AiRouteGates,
+  RouteChangeEvidence,
+  RouteChangeOverride,
+} from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
 
 /**
@@ -95,5 +106,172 @@ export async function deleteAiBudget(
       ...SESSION,
       method: 'DELETE',
     })
+  ).body;
+}
+
+/**
+ * Routes over provider connections (REQ-415), restated from packages/clients like the
+ * connection above.
+ */
+export interface RouteStep {
+  connectionId: string;
+  model: string;
+  timeoutMs: number;
+  /** When this step fails, try the next one; off means the call fails here. */
+  fallback: boolean;
+}
+
+export interface RouteVersion {
+  alias: string;
+  version: number;
+  steps: RouteStep[];
+  retired: boolean;
+  createdAt: string;
+}
+
+export interface RouteHistory {
+  alias: string;
+  versions: RouteVersion[];
+}
+
+export type RouteStepChange =
+  | { kind: 'added'; index: number; step: RouteStep }
+  | { kind: 'removed'; index: number; step: RouteStep }
+  | { kind: 'changed'; index: number; from: RouteStep; to: RouteStep }
+  | { kind: 'moved'; from: number; to: number; step: RouteStep };
+
+export interface RouteChange {
+  route: RouteVersion;
+  previousVersion: number | null;
+  changes: RouteStepChange[];
+}
+
+export interface RouteInput {
+  steps: RouteStep[];
+  expectedVersion?: number;
+  /** A gated route's change (REQ-501): the two runs it is scored on, or why it goes ahead without. */
+  evidence?: RouteChangeEvidence;
+  override?: RouteChangeOverride;
+}
+
+export interface ProviderModel {
+  model: string;
+  structuredOutput: boolean;
+  contextTokens: number | null;
+  inputPerMillion: number;
+  outputPerMillion: number;
+}
+
+const routePath = (alias: string) => `/ai/routes/${encodeURIComponent(alias)}`;
+
+export async function listRoutes(client: ApiClient, signal: AbortSignal): Promise<RouteVersion[]> {
+  return (await client.request<RouteVersion[]>('/ai/routes', { ...SESSION, signal })).body;
+}
+
+export async function getRouteHistory(
+  client: ApiClient,
+  alias: string,
+  signal: AbortSignal,
+): Promise<RouteHistory> {
+  return (await client.request<RouteHistory>(routePath(alias), { ...SESSION, signal })).body;
+}
+
+export async function saveRoute(
+  client: ApiClient,
+  alias: string,
+  body: RouteInput,
+): Promise<RouteChange> {
+  return (await client.request<RouteChange>(routePath(alias), { ...SESSION, method: 'POST', body }))
+    .body;
+}
+
+export async function retireRoute(
+  client: ApiClient,
+  alias: string,
+  expectedVersion: number,
+): Promise<RouteChange> {
+  return (
+    await client.request<RouteChange>(`${routePath(alias)}/retire`, {
+      ...SESSION,
+      method: 'POST',
+      body: { expectedVersion },
+    })
+  ).body;
+}
+
+/** The workspace's route gates (REQ-501 part two); only served with eval suites on. */
+export async function getRouteGates(client: ApiClient, signal: AbortSignal): Promise<AiRouteGates> {
+  return (await client.request<AiRouteGates>('/ai/route-gates', { ...SESSION, signal })).body;
+}
+
+export async function listConnectionModels(
+  client: ApiClient,
+  id: string,
+  signal: AbortSignal,
+): Promise<ProviderModel[]> {
+  return (
+    await client.request<{ connectionId: string; models: ProviderModel[] }>(
+      `/ai/connections/${encodeURIComponent(id)}/models`,
+      { ...SESSION, signal },
+    )
+  ).body.models;
+}
+
+/** The workspace's run key, which its runs call routes with (REQ-416): never the key itself. */
+export async function getRunKey(client: ApiClient, signal: AbortSignal): Promise<AiRunKey> {
+  return (await client.request<AiRunKey>('/ai/run-key', { ...SESSION, signal })).body;
+}
+
+export async function mintRunKey(client: ApiClient): Promise<AiRunKey> {
+  return (await client.request<AiRunKey>('/ai/run-key', { ...SESSION, method: 'POST' })).body;
+}
+
+/** The route the builder starts new AI steps on (REQ-416 part four). */
+export async function getDefaultRoute(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<AiDefaultRoute> {
+  return (await client.request<AiDefaultRoute>('/ai/default-route', { ...SESSION, signal })).body;
+}
+
+export async function putDefaultRoute(
+  client: ApiClient,
+  body: AiDefaultRouteWrite,
+): Promise<AiDefaultRoute> {
+  return (
+    await client.request<AiDefaultRoute>('/ai/default-route', { ...SESSION, method: 'PUT', body })
+  ).body;
+}
+
+/**
+ * Each connection's breaker and last 5 minutes, as `GET /ai/connections/health` answers it
+ * (REQ-421), restated from packages/clients like the connection itself.
+ */
+export interface ConnectionHealth {
+  connectionId: string;
+  state: 'closed' | 'open' | 'half_open';
+  consecutiveFailures: number;
+  retryInMs: number | null;
+  window: {
+    calls: number;
+    failures: number;
+    errorRate: number | null;
+    p50Ms: number | null;
+    p95Ms: number | null;
+  };
+}
+
+export interface ConnectionHealthList {
+  breaker: boolean;
+  windowMs: number;
+  connections: ConnectionHealth[];
+}
+
+export async function getConnectionHealth(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<ConnectionHealthList> {
+  return (
+    await client.request<ConnectionHealthList>('/ai/connections/health', { ...SESSION, signal })
   ).body;
 }

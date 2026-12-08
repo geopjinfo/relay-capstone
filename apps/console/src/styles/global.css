@@ -168,6 +168,15 @@
     padding: 0 0.25rem;
   }
 
+  /*
+   * A table is a column of names and ids, and a column of violet reads as visited (#662). Cells
+   * keep the underline in the link colour, so a link still shows as one without relying on hue.
+   */
+  td a {
+    color: var(--fg);
+    text-decoration-color: var(--link);
+  }
+
   nav {
     display: flex;
     flex-wrap: wrap;
@@ -226,6 +235,25 @@
     border-radius: 2px;
   }
 
+  /* A select is a field too, so a filter bar's controls line up and none looks unstyled (#662). */
+  select {
+    padding: 0.25rem 0.5rem;
+    font: inherit;
+    color: var(--fg);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 2px;
+  }
+
+  /* Checkboxes and radios keep their native box, in the brand ink rather than the browser's blue. */
+  input[type='checkbox'],
+  input[type='radio'] {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    accent-color: var(--primary);
+  }
+
   /* Tabular figures, so counts, durations and times line up down a column (REQ-302). */
   table {
     border-collapse: collapse;
@@ -270,6 +298,10 @@
     color: var(--status-queued-fg);
     background: var(--status-queued-bg);
     border-radius: 2px;
+  }
+
+  .status-badge[data-labelled] {
+    font-family: var(--font-sans);
   }
 
   .status-badge[data-status='running'],
@@ -516,5 +548,109 @@
 :root[data-motion='reduced']::view-transition-group(*),
 :root[data-motion='reduced']::view-transition-old(*),
 :root[data-motion='reduced']::view-transition-new(*) {
+  animation: none;
+}
+
+/*
+ * Saved views reorder by drag (REQ-358). The dragged view lifts, the view under the pointer
+ * draws a line where it will land, and the moved view settles with one tint like the change
+ * flash; one dropped nowhere snaps back. Box shadows only switch, they never animate.
+ */
+.saved-view {
+  transition: translate var(--dur-instant) var(--ease);
+}
+.saved-view[data-drag='lifted'] {
+  translate: 0 -2px;
+  background: var(--surface);
+  box-shadow: var(--elevation-popover);
+}
+.saved-view[data-drop='before'] {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.saved-view[data-drop='after'] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.saved-view[data-landed='settle'] {
+  animation: view-settle var(--dur-base) var(--ease) 1 both;
+}
+.saved-view[data-landed='snap-back'] {
+  animation: view-snap-back var(--dur-fast) var(--ease) 1 both;
+}
+
+@keyframes view-settle {
+  from {
+    background-color: var(--status-running-bg);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+@keyframes view-snap-back {
+  from {
+    translate: 0 -2px;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+/*
+ * The overview chart (REQ-357): on its first reveal each bar grows up from the baseline in four
+ * steps, like the plotter pen; a chart for a newly chosen range fades in instead. A poll redraws
+ * in place, so it never moves.
+ */
+.chart-enter-grow svg g {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: chart-grow var(--dur-watch) steps(4, end) 1 both;
+}
+.chart-enter-fade {
+  animation: chart-fade var(--dur-base) var(--ease) 1 both;
+}
+
+@keyframes chart-grow {
+  from {
+    scale: 1 0;
+  }
+  to {
+    scale: 1 1;
+  }
+}
+
+@keyframes chart-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) .saved-view {
+    transition: none;
+    animation: none;
+  }
+  :root:not([data-motion='full']) .saved-view[data-drag='lifted'] {
+    translate: none;
+  }
+}
+:root[data-motion='reduced'] .saved-view {
+  transition: none;
+  animation: none;
+}
+:root[data-motion='reduced'] .saved-view[data-drag='lifted'] {
+  translate: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) .chart-enter-grow svg g,
+  :root:not([data-motion='full']) .chart-enter-fade {
+    animation: none;
+  }
+}
+:root[data-motion='reduced'] .chart-enter-grow svg g,
+:root[data-motion='reduced'] .chart-enter-fade {
   animation: none;
 }

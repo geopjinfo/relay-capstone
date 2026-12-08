@@ -4,6 +4,8 @@ import { sandboxCodeRunner } from '@relay/code-sandbox';
 import {
   BRANCHES,
   EXTENSION_CATALOG_FILE,
+  EXTENSION_TYPES,
+  extensionFileWithout,
   loadExtensionCatalog,
   NODE_TYPES,
   PARAM_TYPES,
@@ -26,17 +28,19 @@ const Param = z.object({
 });
 const Job = z.object({
   input: SimulateRequest,
+  // Every flag the api passes, or the worker validates as if it were off. Extension node types
+  // are not carried: code steps come in through `code` below.
   validation: z.object({
     secrets: z.boolean().default(false),
+    connections: z.boolean().default(false),
+    httpRequestParams: z.boolean().default(false),
+    failureRouting: z.boolean().default(false),
+    aiInputGuard: z.boolean().default(false),
+    agentNode: z.boolean().default(false),
     webhookDedupe: z.boolean().default(false),
     workflowUsage: z.boolean().default(false),
     schedules: z.boolean().default(false),
     priority: z.boolean().default(false),
-    // Publish's other flags, so a definition publish accepts also simulates (REQ-344). The AI
-    // input guard stays off: the simulator doesn't play a guard's approval, so it refuses guards.
-    connections: z.boolean().default(false),
-    failureRouting: z.boolean().default(false),
-    agentNode: z.boolean().default(false),
     enforcedLimits: z.array(z.enum(['max_ai_tokens', 'timeout_seconds'])).default([]),
   }),
   budget: z.object({ maxEvents: z.int(), maxMs: z.int(), maxBytes: z.int() }),
@@ -62,10 +66,12 @@ const Job = z.object({
     }),
   ),
   code: z.boolean().default(false),
+  omitNodeTypes: z.array(z.string()).default([]),
 });
 
 // The API sends its request with a cloneable snapshot of the pack catalog.
-const { nodes, triggers, budget, stepCeiling, input, validation, code } = Job.parse(workerData);
+const { nodes, triggers, budget, stepCeiling, input, validation, code, omitNodeTypes } =
+  Job.parse(workerData);
 function lookup<K, V>(specs: ReadonlyMap<K, V>, type: K): V {
   const spec = specs.get(type);
   if (spec === undefined) throw new Error(`Missing catalog spec for ${String(type)}`);
@@ -94,7 +100,14 @@ const result = await simulateRequest(catalog, input, {
   ...(code
     ? {
         code: {
-          extension: loadExtensionCatalog(EXTENSION_CATALOG_FILE),
+          // Less the types the api's flags leave out, so a step publish refuses never simulates.
+          extension: loadExtensionCatalog(
+            extensionFileWithout(EXTENSION_CATALOG_FILE, omitNodeTypes),
+            {
+              ...EXTENSION_TYPES,
+              nodes: EXTENSION_TYPES.nodes.filter((t) => !omitNodeTypes.includes(t)),
+            },
+          ),
           runner: sandboxCodeRunner,
           runCreatedAtMs: Date.now(),
         },

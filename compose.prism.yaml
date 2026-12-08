@@ -54,6 +54,9 @@ services:
     environment:
       PRISM_DATABASE_URL: postgres://prism:prism@postgres:5432/prism
       PRISM_DEMO_KEY: ${PRISM_DEMO_KEY:-}
+      # pnpm prism:verify sends a hundred or so demo calls in a minute; raise these for it (REQ-532).
+      PRISM_DEMO_RPM: ${PRISM_DEMO_RPM:-60}
+      PRISM_DEMO_BUDGET_MICROS: ${PRISM_DEMO_BUDGET_MICROS:-5000000}
       # The bundled pack in the image: seed keys, prices and alias chains (REQ-521).
       PRISM_PACK_DIR: /relay/apps/prism-lite/data
     depends_on:
@@ -70,6 +73,8 @@ services:
       PRISM_ALPHA_URL: http://prism-alpha:9101/v1
       PRISM_BETA_URL: http://prism-beta:9102/v1
       PRISM_UPSTREAM_API_KEY: mock-key
+      # Unset, the admin API is off; pnpm prism:verify reads usage totals through it (REQ-532).
+      PRISM_ADMIN_TOKEN: ${PRISM_ADMIN_TOKEN:-}
     # 8091 on the host, so it never clashes with the add-on gateway on 8090.
     ports: ["127.0.0.1:8091:8090"]
     depends_on:

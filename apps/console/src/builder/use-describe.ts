@@ -32,6 +32,8 @@ export interface Described {
   readonly revision: number;
   readonly explanation: string;
   readonly warnings: readonly string[];
+  /** Choices the description left open (REQ-328); empty unless the server asks for them. */
+  readonly questions: readonly string[];
   readonly recorded: string | null;
   readonly commitUnpublishes: boolean;
   /** Step ids the description added, so the canvas fades in only those. */
@@ -89,7 +91,12 @@ function readDraft(
 function draftedFrom(
   draft: NonNullable<BuilderDraftResponse['draft']>,
   current: WorkflowDefinition,
-  said: { explanation: string; warnings: readonly string[]; recorded: string | null },
+  said: {
+    explanation: string;
+    warnings: readonly string[];
+    questions: readonly string[];
+    recorded: string | null;
+  },
   commitUnpublishes: boolean,
 ): DescribeOutcome {
   const read = readDraft(draft, current);
@@ -134,6 +141,7 @@ export function useDescribeDraft(
           {
             explanation: res.explanation,
             warnings: res.warnings,
+            questions: res.questions ?? [],
             recorded: res.recorded ?? null,
           },
           res.commit_unpublishes,
@@ -179,6 +187,7 @@ export function useWaitingDraft(
             {
               explanation: 'A draft saved earlier and not yet kept or discarded.',
               warnings: [],
+              questions: [],
               recorded: null,
             },
             open.commit_unpublishes,

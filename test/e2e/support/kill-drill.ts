@@ -40,7 +40,10 @@ export interface DrillStack {
    * Triggers the workflow, lets a worker crash right after the first call landed, then lets a
    * product worker reclaim the run and finish it.
    */
-  killAfterFirstCall(workflowId: string): Promise<KillDrillResult>;
+  killAfterFirstCall(
+    workflowId: string,
+    input?: Readonly<Record<string, unknown>>,
+  ): Promise<KillDrillResult>;
   stop(): Promise<void>;
 }
 
@@ -130,9 +133,9 @@ export async function startDrillStack(options: DrillStackOptions = {}): Promise<
       );
       await expectStatus(api('POST', `/workflows/${id}/publish`), 200);
     },
-    async killAfterFirstCall(workflowId) {
+    async killAfterFirstCall(workflowId, input = {}) {
       drills += 1;
-      const res = await api('POST', `/workflows/${workflowId}/trigger`, { input: {} });
+      const res = await api('POST', `/workflows/${workflowId}/trigger`, { input });
       if (res.status !== 202) throw new Error(`trigger answered ${String(res.status)}`);
       const runId = TriggerResponse.parse(await res.json()).run_id;
       const crashed = start(CRASH_WORKER, `drill-crash-${String(drills)}`, ['1']);

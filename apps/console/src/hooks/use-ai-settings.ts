@@ -1,20 +1,37 @@
-import type { AiBudgetKeyQuery, AiBudgetUpdate } from '@relay/contract';
+import type { AiBudgetKeyQuery, AiBudgetUpdate, AiDefaultRouteWrite } from '@relay/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../api/api-context.js';
+import { ApiError } from '../api/api-fetch.js';
 import {
   deleteAiBudget,
+  getConnectionHealth,
   getAiBudgets,
+  getDefaultRoute,
+  getRouteGates,
+  getRouteHistory,
+  getRunKey,
+  listConnectionModels,
   listProviderConnections,
+  listRoutes,
+  mintRunKey,
   putAiBudget,
+  putDefaultRoute,
   registerProviderConnection,
+  retireRoute,
+  saveRoute,
   setProviderConnectionEnabled,
   testProviderConnection,
   type ProviderConnection,
   type ProviderConnectionInput,
+  type RouteInput,
 } from '../api/ai-settings.js';
 import { queryKeys } from './query-keys.js';
 
-export type { ProviderConnection } from '../api/ai-settings.js';
+export type {
+  ConnectionHealth,
+  ConnectionHealthList,
+  ProviderConnection,
+} from '../api/ai-settings.js';
 
 /**
  * Provider connections (REQ-411, REQ-438). `register` is a plain call, not a mutation, so the
@@ -34,6 +51,19 @@ export function useProviderConnections() {
   };
   return { connections, register };
 }
+
+/** The gateway's view of each connection (REQ-421), kept fresh while Admin is open. */
+export function useConnectionHealth(enabled: boolean) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.aiConnectionHealth(),
+    queryFn: ({ signal }) => getConnectionHealth(client, signal),
+    enabled,
+    refetchInterval: HEALTH_REFRESH_MS,
+  });
+}
+
+const HEALTH_REFRESH_MS = 15_000;
 
 export function useConnectionActions(id: string) {
   const { client } = useApi();
@@ -74,4 +104,149 @@ export function useAiBudgets() {
     onSuccess: changed,
   });
   return { budgets, save, remove };
+}
+
+/**
+ * Routes (REQ-415). A save or retire writes an audit row and changes the route's history, so
+ * both go stale; the list is refreshed rather than patched, since the api sorts it.
+ */
+export function useAiRoutes() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const routes = useQuery({
+    queryKey: queryKeys.aiRoutes(),
+    queryFn: ({ signal }) => listRoutes(client, signal),
+  });
+  const changed = async (): Promise<void> => {
+    await Promise.all([
+      cache.invalidateQueries({ queryKey: queryKeys.aiRoutes() }),
+      cache.invalidateQueries({ queryKey: queryKeys.audit() }),
+    ]);
+  };
+  // A conflict means the list is behind the gateway: reload it so the next try starts from the
+  // latest version instead of repeating the stale one.
+  const stale = async (error: unknown): Promise<void> => {
+    if (error instanceof ApiError && error.code === 'route_version_conflict') {
+      await cache.invalidateQueries({ queryKey: queryKeys.aiRoutes() });
+    }
+  };
+  const save = useMutation({
+    mutationFn: ({ alias, input }: { alias: string; input: RouteInput }) =>
+      saveRoute(client, alias, input),
+    onSuccess: changed,
+    onError: stale,
+  });
+  const retire = useMutation({
+    mutationFn: ({ alias, expectedVersion }: { alias: string; expectedVersion: number }) =>
+      retireRoute(client, alias, expectedVersion),
+    onSuccess: changed,
+    onError: stale,
+  });
+  return { routes, save, retire };
+}
+
+export function useRouteHistory(alias: string, enabled: boolean) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.aiRoute(alias),
+    queryFn: ({ signal }) => getRouteHistory(client, alias, signal),
+    enabled,
+  });
+}
+
+/** A connection's models that can return structured output: the only ones a route step takes. */
+export function useStructuredModels(connectionId: string) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.aiModels(connectionId),
+    queryFn: ({ signal }) => listConnectionModels(client, connectionId, signal),
+    enabled: connectionId !== '',
+    select: (models) => models.filter((m) => m.structuredOutput).map((m) => m.model),
+  });
+}
+
+/**
+ * The workspace's run key (REQ-416). A workspace that never minted one answers 404, which reads as
+ * "none yet", not as an error. Minting replaces the key the next routed step reads.
+ */
+export function useRunKey() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const key = useQuery({
+    queryKey: queryKeys.aiRunKey(),
+    queryFn: async ({ signal }) => {
+      try {
+        return await getRunKey(client, signal);
+      } catch (error) {
+        // The only 404 a mounted card can get: RunRouting renders it only with RELAY_SECRETS on.
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
+  });
+  const mint = useMutation({
+    mutationFn: () => mintRunKey(client),
+    onSuccess: async (minted) => {
+      cache.setQueryData(queryKeys.aiRunKey(), minted);
+      await cache.invalidateQueries({ queryKey: queryKeys.audit() });
+    },
+    // A 409 means another admin is minting or just minted: reload, so the next click is a
+    // replace that asks first rather than a silent second mint.
+    onError: async () => {
+      await cache.invalidateQueries({ queryKey: queryKeys.aiRunKey() });
+    },
+  });
+  return { key, mint };
+}
+
+/** The workspace default route (REQ-416 part four, D-1642). A stale version reloads it. */
+export function useDefaultRoute() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const current = useQuery({
+    queryKey: queryKeys.aiDefaultRoute(),
+    queryFn: ({ signal }) => getDefaultRoute(client, signal),
+  });
+  const save = useMutation({
+    mutationFn: (write: AiDefaultRouteWrite) => putDefaultRoute(client, write),
+    onSuccess: async (saved) => {
+      cache.setQueryData(queryKeys.aiDefaultRoute(), saved);
+      await cache.invalidateQueries({ queryKey: queryKeys.audit() });
+    },
+    onError: async (error) => {
+      if (error instanceof ApiError && error.code === 'revision_conflict') {
+        await cache.invalidateQueries({ queryKey: queryKeys.aiDefaultRoute() });
+      }
+    },
+  });
+  return { current, save };
+}
+
+/**
+ * The builder's route choices for AI steps (REQ-416 part four): the workspace's routes and its
+ * default. Read only when the api serves routes, so other profiles call nothing.
+ */
+export function useRouteChoices(enabled: boolean) {
+  const { client } = useApi();
+  const routes = useQuery({
+    queryKey: queryKeys.aiRoutes(),
+    queryFn: ({ signal }) => listRoutes(client, signal),
+    enabled,
+  });
+  const fallback = useQuery({
+    queryKey: queryKeys.aiDefaultRoute(),
+    queryFn: ({ signal }) => getDefaultRoute(client, signal),
+    enabled,
+  });
+  return { routes, fallback };
+}
+
+/** The route gates (REQ-501), read only where eval suites are on: elsewhere the route is 404. */
+export function useRouteGates(enabled: boolean) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.aiRouteGates(),
+    queryFn: ({ signal }) => getRouteGates(client, signal),
+    enabled,
+  });
 }

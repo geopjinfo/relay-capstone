@@ -33,13 +33,19 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_input_schema: 422,
   invalid_on_failure: 422,
   invalid_guards: 422,
+  invalid_ai_routes: 422,
   invalid_redaction: 422,
   invalid_connection_ref: 422,
   invalid_operation: 422,
+  invalid_prompt_ref: 422,
+  invalid_knowledge_base: 422,
   workflow_already_exists: 409,
   workflow_changed: 409,
   workflow_not_published: 409,
   workflow_managed_in_git: 409,
+  review_required: 409,
+  review_not_open: 409,
+  review_stale: 409,
   idempotency_key_reused: 422,
   input_invalid: 422,
   approval_already_decided: 409,
@@ -48,6 +54,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   run_not_finished: 409,
   revision_conflict: 409,
   sample_limit_reached: 409,
+  comment_limit_reached: 409,
+  test_case_limit_reached: 409,
   bulk_action_active: 409,
   retention_unavailable: 409,
   bulk_count_changed: 409,
@@ -75,6 +83,23 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   teams_link_invalid: 422,
   spec_refused: 422,
   budget_not_nested: 422,
+  eval_suite_version_conflict: 409,
+  eval_suite_limit_reached: 409,
+  eval_suite_version_limit_reached: 409,
+  invalid_eval_case: 422,
+  eval_run_limit_reached: 409,
+  eval_run_finished: 409,
+  invalid_eval_schedule: 422,
+  eval_runs_not_comparable: 422,
+  route_eval_required: 409,
+  invalid_route_evidence: 422,
+  route_eval_below_threshold: 409,
+  knowledge_base_exists: 409,
+  knowledge_base_limit_reached: 409,
+  embedding_model_mismatch: 409,
+  embedding_upstream_failed: 502,
+  environment_not_set: 409,
+  promotion_refused: 422,
   key_rotation_in_progress: 409,
   key_limit_reached: 409,
   invalid_route_step: 400,
@@ -127,6 +152,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   invalid_on_failure:
     'Publish: on_failure with RELAY_FAILURE_ROUTING off, naming the workflow itself, or on an on_failure workflow (REQ-238)',
   invalid_guards: 'Publish: a guards block with RELAY_AI_INPUT_GUARD off (REQ-499)',
+  invalid_ai_routes:
+    'Publish: an ai_routes block with RELAY_PROVIDER_CONNECTIONS off, an entry for a node that is not an ai node, a route name the gateway would refuse, or more than 100 entries (REQ-416, production profile)',
   invalid_redaction:
     'Publish: a redaction path that is not under trigger.body or a node output of this workflow, or an unknown pattern (REQ-571)',
   workflow_already_exists: 'Create with an id that is taken',
@@ -134,6 +161,12 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',
   workflow_managed_in_git:
     'Workflow update, publish, rollback or builder commit: the workflow is managed in Git and the request sent no Relay-Git-Commit header; change the file and deploy it, or detach it at DELETE /workflows/{id}/git-source (REQ-504, production profile)',
+  review_required:
+    'Publish: publish_requires_review is on and no approved review covers this exact draft; request a review and have another member approve it (REQ-591, production profile)',
+  review_not_open:
+    'Review decision or withdraw: the review was already decided, withdrawn or superseded (REQ-591)',
+  review_stale:
+    'Review approve: the draft changed after the review was requested, so the reviewer would approve something they did not see; request a new review (REQ-591)',
   input_invalid:
     "Trigger: the body does not match the serving version's usage.input_schema; details name the first field that fails (production profile, REQ-622)",
   idempotency_key_reused:
@@ -141,9 +174,13 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   run_not_finished:
     'Re-run or erase of a run that is still queued, running or waiting; only a finished run is re-run or erased (production profile)',
   revision_conflict:
-    'Saving the builder layout, or saving, committing or discarding a builder draft, with an If-Match revision that is no longer current; read it again and retry (production profile)',
+    'Saving the builder layout, saving, committing or discarding a builder draft, or saving a test case, with a revision that is no longer current; read it again and retry (production profile)',
   sample_limit_reached:
     'Adding a sample to a workflow that already has 50 live samples and pins; delete one first (production profile)',
+  comment_limit_reached:
+    'Adding a review comment to a workflow that already has 1,000 comments (production profile)',
+  test_case_limit_reached:
+    'Saving a new test case on a workflow that already keeps 20; delete one first (production profile)',
   bulk_action_active:
     'Bulk cancel or re-run while another bulk action of the workspace is still queued or running (production profile)',
   bulk_count_changed:
@@ -184,6 +221,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Publish: a {"$connection": "NAME"} reference is malformed, outside an http_request header value or a call_operation auth value, or on an http_request whose url has a templated origin; or a call_operation auth value is not a reference (REQ-460, REQ-494, production profile)',
   invalid_operation:
     "Publish: a call_operation pins an operation the workspace hasn't imported, names another method than the operation's, or has literal values that fail the operation's params check (REQ-494, production profile)",
+  invalid_prompt_ref:
+    'Publish: an ai or agent prompt is a malformed {"$prompt": "<sha256>"} reference, or names a hash no prompt in the workspace has (REQ-282, production profile); eval suite save: the prompt names a hash no prompt in the workspace has, or the prompt registry is off (REQ-500)',
+  invalid_knowledge_base:
+    'Publish: a retrieve step names a knowledge base the workspace does not have (REQ-475, production profile)',
   connection_check_refused:
     'Connection check: the connection is disabled, its type has no header to send, or the url is not on an allowed origin (REQ-460, production profile)',
   connection_consent_refused:
@@ -202,6 +243,39 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Integration import: the OpenAPI spec is refused as a whole (too large, a remote $ref, an unsupported version and the like); the message names the importer code (REQ-493, production profile)',
   budget_not_nested:
     'AI budget: the change would leave a budget larger than one it spends inside (a workflow budget or run cap above the workspace budget, or a run cap above the budget of a workflow it applies to), raising the inner one or lowering the outer one alike; details name each pair (REQ-417, production profile)',
+  eval_suite_version_conflict:
+    'Eval suite: another save landed since the version this one names; details carry the latest version (REQ-283, production profile)',
+  eval_suite_limit_reached:
+    'Eval suite: the workspace already keeps 100 suites (REQ-283, production profile)',
+  eval_suite_version_limit_reached:
+    'Eval suite: the suite already has 1000 versions; save it under a new name (REQ-283, production profile)',
+  invalid_eval_case:
+    'Eval suite: a case expects a field the output_schema does not declare, or a value outside its enum; details name each (REQ-283, production profile)',
+  eval_run_limit_reached:
+    'Eval run: the workspace already has 3 eval runs queued or running (REQ-283, production profile)',
+  eval_run_finished: 'Eval run: the run has already finished (REQ-283, production profile)',
+  invalid_eval_schedule:
+    'Eval schedule: the cron is not five valid fields, or the timezone is not an IANA zone; details name which (REQ-500, production profile)',
+  eval_runs_not_comparable:
+    'Eval run compare: the two runs are of different suites (REQ-501, production profile)',
+  route_eval_required:
+    'Route change: the route has an eval gate, so the change needs evidence (two eval runs) or an override with a reason (REQ-501, production profile)',
+  invalid_route_evidence:
+    'Route change: an evidence run is unknown, unfinished, of another suite, or not on the route version it must be; details name which (REQ-501, production profile)',
+  route_eval_below_threshold:
+    "Route change: the new steps' pass rate dropped more than the gate allows; details give the drop (REQ-501, production profile)",
+  knowledge_base_exists:
+    'Knowledge base: the workspace already has a base with this name (REQ-475, production profile)',
+  knowledge_base_limit_reached:
+    'Knowledge base: the workspace already keeps 50 bases (REQ-475, production profile)',
+  embedding_model_mismatch:
+    "Knowledge base: the base was made with another embedding model than the api's EMBEDDINGS_MODEL, and vectors from two models don't compare; make a new base (REQ-475, production profile)",
+  embedding_upstream_failed:
+    'Knowledge base: the embeddings provider failed or timed out; nothing was stored (REQ-475, production profile)',
+  environment_not_set:
+    'Promotion: this deployment has no RELAY_ENVIRONMENT, so there is no release path to place a promotion on (REQ-590, production profile)',
+  promotion_refused:
+    'Promotion export: the version holds a credential that must not leave its deployment (a credential header holding a value at any depth, a credential query key, or userinfo in a url); details name each place (REQ-590, production profile)',
   key_rotation_in_progress:
     'Provider key rotation: the connection already has two active keys; revoke one before adding another (REQ-412, production profile)',
   key_limit_reached:

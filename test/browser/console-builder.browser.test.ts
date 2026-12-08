@@ -3,13 +3,13 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SESSION_COOKIE, Workflow } from '@relay/contract';
+import { SESSION_COOKIE, TemplateDetail, Workflow } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../apps/api/test/support/api-harness.js';
 import { adminSession } from './support/console-session.js';
 
-// The builder in a real browser (REQ-332): keyboard-only flows, axe in both themes, the console
-// CSP with motion on, and a 200-step workflow. Flows that start from a template or from plain
-// English wait for the gallery (REQ-342) and the describe flow (REQ-328), D-1160.
+// The builder in a real browser (REQ-332): keyboard-only flows from blank and from a template,
+// axe in both themes, the console CSP with motion on, and a 200-step workflow. The flow from plain
+// English waits for the describe flow (REQ-328), D-1160 and D-1632.
 const CONSOLE_DIR = fileURLToPath(new URL('../../apps/console/dist/', import.meta.url));
 const consoleRequire = createRequire(new URL('../../apps/console/package.json', import.meta.url));
 const axeSource = readFileSync(consoleRequire.resolve('axe-core/axe.min.js'), 'utf8');
@@ -63,7 +63,7 @@ const notify = (id: string, next: string | null): Record<string, unknown> => ({
 beforeAll(async () => {
   harness = await startApi({
     consoleDir: CONSOLE_DIR,
-    env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' },
+    env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true', RELAY_TEMPLATES: 'true' },
   });
   // "From blank": one step, so the flow builds the rest by keyboard.
   await create({
@@ -124,10 +124,17 @@ interface Opened {
   problems: string[];
 }
 
-async function openBuilder(
-  id: string,
-  options: { theme?: Theme; motion?: 'reduce' | 'no-preference' } = {},
-): Promise<Opened> {
+type OpenOptions = { theme?: Theme; motion?: 'reduce' | 'no-preference' };
+
+async function openBuilder(id: string, options: OpenOptions = {}): Promise<Opened> {
+  const opened = await openConsole(`#/workflows/${id}/builder`, options);
+  await opened.page.getByRole('heading', { level: 1, name: /^Builder:/ }).waitFor();
+  await opened.page.locator('[data-step-row]').first().waitFor();
+  return opened;
+}
+
+/** A console page signed in, watching for trusted pointers, CSP violations and errors. */
+async function openConsole(hash: string, options: OpenOptions = {}): Promise<Opened> {
   if (browser === undefined) throw new Error('browser not started');
   const page = await browser.newPage({ viewport: desktop });
   const problems: string[] = [];
@@ -163,9 +170,8 @@ async function openBuilder(
       httpOnly: true,
     },
   ]);
-  await page.goto(`${origin}/console/#/workflows/${id}/builder`);
-  await page.getByRole('heading', { level: 1, name: /^Builder:/ }).waitFor();
-  await page.locator('[data-step-row]').first().waitFor();
+  await page.goto(`${origin}/console/${hash}`);
+  await page.locator('h1').first().waitFor();
   // Motion is on unless asked otherwise: neither the system nor the in-app setting cuts it.
   expect(
     await page.evaluate(
@@ -373,6 +379,86 @@ describe('builder keyboard flows (REQ-332)', () => {
       await page.close();
     }
   }, 90_000);
+
+  it('REQ-332: starts from a template and publishes it with the keyboard alone, motion on, under the CSP', async () => {
+    const opened = await openConsole('#/templates');
+    const { page } = opened;
+    try {
+      await page.getByRole('heading', { level: 1, name: 'Templates' }).waitFor();
+      await tabTo(page, /^searchbox "Search"/);
+      await typeText(page, 'expense');
+      await expect.poll(() => page.getByText('1 template', { exact: true }).count()).toBe(1);
+
+      // The preview keeps Tab inside, and Escape gives focus back to its button.
+      await tabTo(page, /^button "Preview Expense approval"/);
+      await press(page, 'Enter');
+      const preview = page.getByRole('dialog', { name: 'Expense approval' });
+      await preview.waitFor();
+      for (let i = 0; i < 30; i++) {
+        await press(page, 'Tab');
+        expect(
+          await page.evaluate(
+            (el) => el.contains(document.activeElement),
+            await preview.elementHandle(),
+          ),
+        ).toBe(true);
+      }
+      await press(page, 'Escape');
+      await preview.waitFor({ state: 'hidden' });
+      await expect.poll(() => focused(page)).toMatch(/^button "Preview Expense approval"/);
+
+      await tabTo(page, /^link "Use this template Expense approval"/);
+      await press(page, 'Enter');
+      await page.getByRole('heading', { level: 1, name: 'Use Expense approval' }).waitFor();
+      await tabTo(page, /^textbox "Workflow name"/);
+      await typeText(page, 'Team expenses');
+      await tabTo(page, /^textbox "Workflow id/);
+      await typeText(page, 'wf_builder_template');
+      await tabTo(page, /^textbox "Approval threshold"/);
+      await page.keyboard.press('ControlOrMeta+A');
+      await typeText(page, '250');
+      await tabTo(page, /^button "Create draft"/);
+      await press(page, 'Enter');
+      // The confirmation takes focus, so a screen reader hears the draft was made.
+      await page.getByRole('heading', { level: 1, name: 'Draft created' }).waitFor();
+      await expect.poll(() => focused(page)).toMatch(/^heading "Draft created"/);
+
+      await tabTo(page, /^link "Open the draft in the builder"/);
+      await press(page, 'Enter');
+      await page.getByRole('heading', { level: 1, name: /^Builder:/ }).waitFor();
+      await page.locator('[data-step-row]').first().waitFor();
+      await tabTo(page, /^button "Publish…"/, 200);
+      await press(page, 'Enter');
+      const dialog = page.getByRole('alertdialog', { name: 'Publish workflow' });
+      await dialog.waitFor();
+      const publish = dialog.getByRole('button', { name: 'Publish', exact: true });
+      await expect.poll(() => publish.isEnabled(), { timeout: 10_000 }).toBe(true);
+      await tabTo(page, /^button "Publish"/);
+      await press(page, 'Enter');
+      await dialog.waitFor({ state: 'hidden' });
+
+      const saved = await read('wf_builder_template');
+      expect(saved.status).toBe('published');
+      expect(saved.name).toBe('Team expenses');
+      const template = await h().app.inject({
+        method: 'GET',
+        url: '/templates/wf_expense_approval',
+        headers: AUTH,
+      });
+      expect(template.statusCode, template.body).toBe(200);
+      const nodes = TemplateDetail.parse(template.json()).definition.nodes;
+      // The template as it was, with only the threshold changed.
+      expect(saved.definition.nodes).toEqual(
+        nodes.map((n) =>
+          n.id === 'is_large' ? { ...n, params: { ...n.params, right: '250' } } : n,
+        ),
+      );
+      await expectKeyboardOnly(page);
+      await expectClean(opened);
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
 });
 
 async function axeViolations(page: Page): Promise<string[]> {
@@ -441,6 +527,47 @@ describe('builder accessibility (REQ-332)', () => {
           .toBe(true);
         await check('publish dialog');
         await press(page, 'Escape');
+
+        expect(found).toEqual(Object.fromEntries(Object.keys(found).map((k) => [k, []])));
+        await expectClean(opened);
+      } finally {
+        await page.close();
+      }
+    },
+    90_000,
+  );
+
+  it.each(themes)(
+    'REQ-332: axe reports zero WCAG 2.2 AA violations on the way in from a template in %s',
+    async (theme) => {
+      const opened = await openConsole('#/templates', { theme, motion: 'reduce' });
+      const { page } = opened;
+      const found: Record<string, string[]> = {};
+      const check = async (state: string): Promise<void> => {
+        await page.evaluate(() => document.fonts.ready);
+        found[state] = await axeViolations(page);
+      };
+      try {
+        await page.getByRole('heading', { level: 1, name: 'Templates' }).waitFor();
+        await page.locator('article').first().waitFor();
+        await check('gallery');
+        await tabTo(page, /^button "Preview Expense approval"/, 300);
+        await press(page, 'Enter');
+        await page.getByRole('dialog', { name: 'Expense approval' }).waitFor();
+        await check('preview');
+        await press(page, 'Escape');
+        await tabTo(page, /^link "Use this template Expense approval"/);
+        await press(page, 'Enter');
+        await page.getByRole('heading', { level: 1, name: 'Use Expense approval' }).waitFor();
+        await check('use form');
+        // Submitting blank shows every problem at once, the state most likely to break contrast.
+        await tabTo(page, /^textbox "Workflow name"/);
+        await page.keyboard.press('ControlOrMeta+A');
+        await press(page, 'Delete');
+        await tabTo(page, /^button "Create draft"/);
+        await press(page, 'Enter');
+        await page.getByRole('alert').first().waitFor();
+        await check('use form with problems');
 
         expect(found).toEqual(Object.fromEntries(Object.keys(found).map((k) => [k, []])));
         await expectClean(opened);

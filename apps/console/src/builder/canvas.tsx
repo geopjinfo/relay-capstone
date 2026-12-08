@@ -2,6 +2,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -23,6 +24,8 @@ import {
 import '@xyflow/react/dist/base.css';
 import './canvas.css';
 import { BackEdge } from './back-edge.js';
+import { settleAfter, STILL, linkKey } from './canvas-motion.js';
+import { MOTION } from '../motion/tokens.js';
 import { CategoryContext, categoryLabel, type CategoryLookup } from './categories.js';
 import { IdempotencyContext, idempotencyLabel, type StepBadges } from './idempotency-badge.js';
 import { TEST_STATE_LABELS, type TestRun } from '../simulator/test-run.js';
@@ -100,12 +103,13 @@ function ariaLabelOf(
   testRun: TestRun | null,
 ): string {
   const { data } = node;
-  if (node.id === TRIGGER_ID) return `${data.label}, starts at ${data.goesTo}`;
-  if (data.kind === 'missing') return `Missing node ${data.label}`;
-  if (data.kind === 'end') return `End, after ${data.after ?? ''}`;
-  if (data.kind === 'stop') return `Run stops, if ${data.after ?? ''} is rejected`;
+  const diff = data.diff === undefined ? '' : `, ${data.diff}`;
+  if (node.id === TRIGGER_ID) return `${data.label}, starts at ${data.goesTo}${diff}`;
+  if (data.kind === 'missing') return `Missing node ${data.label}${diff}`;
+  if (data.kind === 'end') return `End, after ${data.after ?? ''}${diff}`;
+  if (data.kind === 'stop') return `Run stops, if ${data.after ?? ''} is rejected${diff}`;
   if (data.kind === 'collapsed' && data.group !== undefined)
-    return `Group ${data.group}, folded: ${data.label}`;
+    return `Group ${data.group}, folded: ${data.label}${diff}`;
   if (data.kind === 'collapsed')
     return `${data.branch ?? ''} branch of ${data.after ?? ''}, collapsed: ${data.label}`;
   // A plain name leads, so the words on the card are in its accessible name (WCAG 2.5.3).
@@ -120,7 +124,7 @@ function ariaLabelOf(
   const test =
     data.kind === 'step' && data.duplicate !== true ? testRun?.steps.get(node.id) : undefined;
   const tested = test === undefined ? '' : `, test run: ${TEST_STATE_LABELS[test.state]}`;
-  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${repeat}${issues}${onPath}${tested}`;
+  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${repeat}${issues}${onPath}${tested}${diff}`;
 }
 
 export interface CardPosition {
@@ -369,6 +373,8 @@ function withSelection(nodes: StepNode[], selected: ReadonlySet<string> | undefi
 export function Canvas(props: CanvasProps): JSX.Element {
   const { graph, label, stepHref, mode = 'view', developer = false, onSelectionChange } = props;
   const editing = mode === 'edit';
+  // React Flow names its aria descriptions by instance id; two canvases on a page need two.
+  const flowId = useId();
   const pressedPointers = useRef(new Set<number>());
   const viewKeys = useRef<ViewKeyHandler | null>(null);
   useEffect(() => {
@@ -494,7 +500,13 @@ export function Canvas(props: CanvasProps): JSX.Element {
   }, [laidOut, pinned, noteNodes]);
   const selectedIds = editing ? props.selected : undefined;
   // Reset to the layout when the graph changes; React's documented way to derive state.
-  const [state, setState] = useState({ from: initial, nodes: initial, sel: selectedIds });
+  const [state, setState] = useState({
+    from: initial,
+    nodes: initial,
+    sel: selectedIds,
+    links: laid.edges,
+    settle: STILL,
+  });
   // After an edit the new graph keeps the editor's selection, so the step actions stay put; a
   // selection made outside the canvas (the Steps list, REQ-317) is shown on the cards too.
   const nodes =
@@ -508,8 +520,31 @@ export function Canvas(props: CanvasProps): JSX.Element {
           : dropNoteSelection(syncSelection(state.nodes, selectedIds))
         : state.nodes;
   if (state.from !== initial || state.sel !== selectedIds) {
-    setState({ from: initial, nodes, sel: selectedIds });
+    // An edit moved the cards (REQ-355); a drag moves them through onNodesChange instead.
+    const settle =
+      editing && state.from !== initial
+        ? settleAfter(
+            state.settle,
+            { nodes: state.nodes, edges: state.links },
+            { nodes, edges: laid.edges },
+          )
+        : state.settle;
+    setState({ from: initial, nodes, sel: selectedIds, links: laid.edges, settle });
   }
+  // The glide runs while the latest settle is newer than the last one the timer closed.
+  const [settled, setSettled] = useState(0);
+  const settleN = state.settle.n;
+  useEffect(() => {
+    if (settleN === settled) return;
+    const done = setTimeout(() => {
+      setSettled(settleN);
+    }, MOTION.base + MOTION.watch);
+    return () => {
+      clearTimeout(done);
+    };
+  }, [settleN, settled]);
+  const settling = settleN !== settled;
+  const { cards: newCards, links: newLinks, glide } = state.settle;
 
   // One card holds the canvas's tab stop (roving tabindex, REQ-326): the last one focused while
   // it's still drawn, else the first selected step, else the trigger.
@@ -579,7 +614,16 @@ export function Canvas(props: CanvasProps): JSX.Element {
   );
   const { arriving } = props;
   const shownNodes = useMemo(() => {
-    const shown = editing ? withTabStop(marked, stop) : marked;
+    const tabbed = editing ? withTabStop(marked, stop) : marked;
+    // A drafted card keeps the description's own stepped arrival below.
+    const shown =
+      !settling || newCards.size === 0
+        ? tabbed
+        : tabbed.map((node) =>
+            newCards.has(node.id) && arriving?.has(node.id) !== true
+              ? { ...node, className: `${node.className ?? ''} canvas-arrive` }
+              : node,
+          );
     if (arriving === undefined || arriving.size === 0) return shown;
     // Order of arrival is the drawn order, so the fade reads top to bottom.
     let n = 0;
@@ -591,7 +635,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
           }
         : node,
     );
-  }, [marked, stop, editing, arriving]);
+  }, [marked, stop, editing, arriving, settling, newCards]);
   // From the cards as drawn, so a frame follows a card while it's dragged.
   // Apart from the tab stop's memo, so moving the stop doesn't redraw every frame.
   const frames = useMemo(
@@ -616,6 +660,15 @@ export function Canvas(props: CanvasProps): JSX.Element {
     );
     return editing ? insertable(nodes, laned) : laned;
   }, [nodes, laid, editing]);
+  // Its own memo, so the settle starting and ending doesn't rebuild every edge of a large flow.
+  const drawnEdges = useMemo(() => {
+    if (!settling || newLinks.size === 0) return edges;
+    return edges.map((e) =>
+      e.type === 'insert' && e.data !== undefined && newLinks.has(linkKey(e))
+        ? { ...e, data: { ...e.data, arrive: true } }
+        : e,
+    );
+  }, [edges, settling, newLinks]);
 
   // What the editor chose and which cards are drawn, for the handler below. A layout effect, so
   // it's current before React Flow's passive effect reports a selection.
@@ -753,6 +806,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const { onMove } = props;
   const land = (changes: NodeChange<StepNode>[], keys?: CardMove['keys']): void => {
     setState((s) => ({ ...s, nodes: applyNodeChanges(changes, s.nodes) }));
+    // A card moved by hand ends the glide, so an arrow-key move right after Tidy doesn't slide.
+    if (settling && changes.some((c) => c.type === 'position')) setSettled(settleN);
     const landed: Record<string, CardPosition> = {};
     const notesLanded = new Map<string, CardPosition>();
     for (const c of changes) {
@@ -817,7 +872,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
       <FoldContext.Provider value={editing ? fold : null}>
         <div
           ref={box}
-          className={`graph-canvas rounded-control border ${props.heightClass ?? 'h-96'}`}
+          className={`graph-canvas rounded-control border ${props.heightClass ?? 'h-96'}${
+            settling
+              ? ` canvas-settle${glide ? ` canvas-settle-${settleN % 2 === 0 ? 'a' : 'b'}` : ''}`
+              : ''
+          }`}
           role="group"
           aria-label={label}
           onFocusCapture={
@@ -860,8 +919,9 @@ export function Canvas(props: CanvasProps): JSX.Element {
           }
         >
           <ReactFlow
+            id={flowId}
             nodes={flowNodes}
-            edges={edges}
+            edges={drawnEdges}
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
             onNodesChange={onNodesChange}
@@ -900,7 +960,17 @@ export function Canvas(props: CanvasProps): JSX.Element {
                     onTidy: () => {
                       // Notes aren't steps, so the layout has no place for them: they stay put.
                       const tidied = noteNodes === null ? laidOut : [...laidOut, ...noteNodes];
-                      setState({ from: tidied, nodes: tidied, sel: selectedIds });
+                      setState((s) => ({
+                        from: tidied,
+                        nodes: tidied,
+                        sel: selectedIds,
+                        links: laid.edges,
+                        settle: settleAfter(
+                          s.settle,
+                          { nodes: s.nodes, edges: laid.edges },
+                          { nodes: tidied, edges: laid.edges },
+                        ),
+                      }));
                       if (pinned !== undefined && Object.keys(pinned).length > 0) {
                         onMove?.({ pinned: {} });
                       }

@@ -11,7 +11,13 @@ export interface GateOptions {
   readonly token: string;
   /** One kill per this many ms, across every caller. */
   readonly minGapMs: number;
+  /**
+   * Starts a killed container again after this many ms, 0 for never. Docker counts a kill as a
+   * manual stop, so no restart policy brings a worker back, and the demo would run out of them.
+   */
+  readonly restartAfterMs?: number;
   readonly now?: () => number;
+  readonly later?: (fn: () => void, ms: number) => void;
   readonly log: Logger;
 }
 
@@ -19,10 +25,15 @@ export interface GateOptions {
  * The only process with the Docker socket. It answers two calls: list the labelled containers,
  * and SIGKILL one of them, at most once per `minGapMs` across all callers. Anything else is 404,
  * so a compromised controller still can't stop, start, exec into or create a container, or touch
- * one without the label.
+ * one without the label. The one start it makes is its own, on the container it just killed.
  */
 export function createGate(opts: GateOptions) {
   const now = opts.now ?? Date.now;
+  const later =
+    opts.later ??
+    ((fn: () => void, ms: number) => {
+      setTimeout(fn, ms).unref();
+    });
   let lastKill = Number.NEGATIVE_INFINITY;
 
   async function kill(res: ServerResponse, target: string): Promise<void> {
@@ -58,12 +69,29 @@ export function createGate(opts: GateOptions) {
       await opts.docker.kill(only.id);
     } catch (err) {
       // A timeout or 5xx may come after the signal landed, so only a container that was gone
-      // gives the slot back.
+      // gives the slot back, and anything else still gets its restart (a running one is a 304).
       if (err instanceof DockerError && err.status === 404) lastKill = previous;
+      else restartLater(only);
       throw err;
     }
     opts.log.warn({ container: only.name }, 'chaos gate killed a container');
+    restartLater(only);
     send(res, 200, { killed: only.name });
+  }
+
+  function restartLater(only: { id: string; name: string }): void {
+    const restartAfterMs = opts.restartAfterMs ?? 0;
+    if (restartAfterMs > 0)
+      later(() => {
+        opts.docker.start(only.id).then(
+          () => {
+            opts.log.info({ container: only.name }, 'chaos gate started a killed container');
+          },
+          (err: unknown) => {
+            opts.log.error({ err, container: only.name }, 'chaos gate could not restart');
+          },
+        );
+      }, restartAfterMs);
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {

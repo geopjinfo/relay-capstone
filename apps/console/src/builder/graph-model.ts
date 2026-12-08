@@ -13,6 +13,8 @@ export interface Visit {
   readonly seq: number;
   readonly status: string;
   readonly count: number;
+  /** Which attempt the latest step is on; above 1 the card shows a retry badge (REQ-354). */
+  readonly attempt: number;
 }
 
 export interface StepCardData extends Record<string, unknown> {
@@ -52,6 +54,8 @@ export interface StepCardData extends Record<string, unknown> {
   readonly answers?: readonly string[];
   /** In the builder: false on every card but the one holding the canvas's tab stop (REQ-326). */
   readonly inTabOrder?: boolean;
+  /** Comparing two versions (REQ-325): new here, only in the older one (a ghost), or edited. */
+  readonly diff?: 'added' | 'removed' | 'changed';
   /** A note's plain text (REQ-326 part four); `label` holds its short name. */
   readonly text?: string;
 }
@@ -68,6 +72,10 @@ export interface GraphEdgeData extends Record<string, unknown> {
   readonly name?: string;
   /** An approval's Rejected link to its Run stops pill: drawn, never a way out a step can go on. */
   readonly stub?: boolean;
+  /** Comparing two versions (REQ-325): only in the newer one, or only in the older one. */
+  readonly diff?: 'added' | 'removed';
+  /** New with the builder's latest edit: the link draws itself in once (REQ-355). */
+  readonly arrive?: boolean;
 }
 
 /** A card's check counts in words: "1 to fix, 2 to check" (REQ-323). */
@@ -88,7 +96,10 @@ export interface Graph {
   readonly edges: GraphEdge[];
 }
 
-type OverlayStep = Pick<Step, 'step_seq' | 'node_id' | 'status' | 'type' | 'output'>;
+// The simulator's overlay has no attempts, so a step without one counts as its first.
+type OverlayStep = Pick<Step, 'step_seq' | 'node_id' | 'status' | 'type' | 'output'> & {
+  readonly attempt?: number;
+};
 
 export interface RunOverlay {
   readonly steps: readonly OverlayStep[];
@@ -101,12 +112,13 @@ const TRIGGER_NAMES: Readonly<Record<string, string>> = {
   schedule: 'Schedule trigger',
 };
 
-interface Link {
+export interface Link {
   readonly target: string;
   readonly label?: 'Yes' | 'No';
 }
 
-function linksOf(node: WorkflowDefinition['nodes'][number]): Link[] {
+/** Every way out a node names, whatever its type, as the graph draws them. */
+export function linksOf(node: WorkflowDefinition['nodes'][number]): Link[] {
   const links: Link[] = [];
   if (node.next != null) links.push({ target: node.next });
   if (node.on_true != null) links.push({ target: node.on_true, label: 'Yes' });
@@ -192,7 +204,12 @@ function visitsOf(run: RunOverlay): Map<string, Visit> {
   const visits = new Map<string, Visit>();
   for (const step of [...run.steps].sort((a, b) => a.step_seq - b.step_seq)) {
     const count = (visits.get(step.node_id)?.count ?? 0) + 1;
-    visits.set(step.node_id, { seq: step.step_seq, status: step.status, count });
+    visits.set(step.node_id, {
+      seq: step.step_seq,
+      status: step.status,
+      count,
+      attempt: step.attempt ?? 1,
+    });
   }
   return visits;
 }
@@ -208,15 +225,21 @@ function branchOf(step: OverlayStep): 'Yes' | 'No' | null {
 
 /**
  * The edges a run took, by edge id: each step to the next, through the branch the condition
- * chose when two links of one node reach the same target.
+ * chose when two links of one node reach the same target. `latest` holds the edges into the
+ * last step, which the playback traces in (REQ-354).
  */
-function takenOf(run: RunOverlay, links: ReadonlyMap<string, readonly Link[]>): Set<string> {
+function takenOf(
+  run: RunOverlay,
+  links: ReadonlyMap<string, readonly Link[]>,
+): { taken: Set<string>; latest: Set<string>; lastSeq: number } {
   const steps = [...run.steps].sort((a, b) => a.step_seq - b.step_seq);
   const taken = new Set<string>();
+  let latest = new Set<string>();
   steps.forEach((step, i) => {
     const prev = i === 0 ? undefined : steps[i - 1];
     if (prev === undefined) {
       taken.add(edgeId(TRIGGER_ID, undefined));
+      latest = new Set([edgeId(TRIGGER_ID, undefined)]);
       return;
     }
     const candidates = (links.get(prev.node_id) ?? []).filter((l) => l.target === step.node_id);
@@ -225,9 +248,10 @@ function takenOf(run: RunOverlay, links: ReadonlyMap<string, readonly Link[]>): 
       candidates.length > 1 && branch !== null
         ? candidates.filter((l) => l.label === branch)
         : candidates;
-    for (const l of chosen) taken.add(edgeId(prev.node_id, l.label));
+    latest = new Set(chosen.map((l) => edgeId(prev.node_id, l.label)));
+    for (const id of latest) taken.add(id);
   });
-  return taken;
+  return { taken, latest, lastSeq: steps.at(-1)?.step_seq ?? 0 };
 }
 
 function edgeId(source: string, label: Link['label']): string {
@@ -281,7 +305,13 @@ export function buildGraph(
   }
   const back = backEdges(TRIGGER_ID, out);
   const visits = run === undefined ? undefined : visitsOf(run);
-  const taken = run === undefined ? new Set<string>() : takenOf(run, links);
+  const { taken, latest, lastSeq } =
+    run === undefined
+      ? { taken: new Set<string>(), latest: new Set<string>(), lastSeq: 0 }
+      : takenOf(run, links);
+  // Two names for one trace, swapped each step, so a loop that comes back along the same edge
+  // restarts the animation: a class that merely stays on doesn't replay it.
+  const trace = lastSeq % 2 === 0 ? 'graph-edge-trace-a' : 'graph-edge-trace-b';
   const selectedNode =
     run?.selectedStep == null
       ? undefined
@@ -383,7 +413,12 @@ export function buildGraph(
       ...(label === undefined ? {} : { label }),
       // React Flow's default name would read the internal ids; say it as a person would.
       ariaLabel: `${nameOf(source)} to ${targetName}${link.label === undefined ? '' : `, ${link.label}`}${named === undefined ? '' : ` (${named})`}${approved ? ', approved' : ''}${isBack ? ', loops back' : ''}`,
-      className: ['graph-edge', isBack ? 'graph-edge-back' : '', isTaken ? 'graph-edge-taken' : '']
+      className: [
+        'graph-edge',
+        isBack ? 'graph-edge-back' : '',
+        isTaken ? 'graph-edge-taken' : '',
+        latest.has(id) ? `graph-edge-latest ${trace}` : '',
+      ]
         .filter((c) => c !== '')
         .join(' '),
       data: {

@@ -31,7 +31,7 @@ const PRODUCTION_ONLY: ReadonlySet<string> = new Set(PRODUCTION_ONLY_ERROR_CODES
 const gradedCode = (code: string): boolean => !PRODUCTION_ONLY.has(code);
 
 /** Definition fields only production accepts; the graded document leaves them out (REQ-085). */
-const PRODUCTION_ONLY_DEFINITION_FIELDS = ['guards', 'redaction'] as const;
+const PRODUCTION_ONLY_DEFINITION_FIELDS = ['guards', 'redaction', 'ai_routes'] as const;
 /** Trigger fields only production accepts (REQ-469); a trigger schema has both secret and cron. */
 const PRODUCTION_ONLY_TRIGGER_FIELDS = ['signature_scheme'] as const;
 
@@ -167,6 +167,8 @@ function securityFor(url: string): Record<string, string[]>[] {
   // The hosted trial (REQ-486): a visitor's own token, which no other route takes.
   if (url === '/demo/visitors') return [];
   if (url.startsWith('/demo/')) return [{ demoVisitor: [] }];
+  // The path's single-use token is the credential, checked by the route itself (REQ-336).
+  if (url.startsWith('/capture/')) return [];
   if (
     url === '/settings/runtime' ||
     url.startsWith('/settings/runtime/') ||

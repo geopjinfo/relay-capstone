@@ -152,6 +152,7 @@ export {
   VersionListQuery,
   VersionParams,
   VersionRef,
+  VersionGit,
   VersionSummary,
   WorkflowDiff,
 } from './versions.js';
@@ -166,10 +167,13 @@ export {
   RunError,
   RunList,
   RunListQuery,
+  ProductionRunListQuery,
+  RunAcknowledgement,
   RunOverview,
   RunParams,
   RunQuery,
   RunResponse,
+  RunVersion,
   RerunPreview,
   RerunRequest,
   RerunResponse,
@@ -274,9 +278,15 @@ export {
   ApprovalPolicy,
   ApprovalPolicyList,
   ApprovalPolicyParams,
+  ApprovalPreview,
+  ApprovalPreviewPerson,
+  ApprovalPreviewRequest,
+  APPROVAL_PREVIEW_EXCLUSIONS,
+  APPROVAL_PREVIEW_SOURCES,
   ApprovalVote,
   ApprovalVotes,
   MAX_APPROVAL_EXPIRY_SECONDS,
+  MAX_PREVIEW_PEOPLE,
   MAX_APPROVAL_REMINDERS,
   MAX_POLICY_APPROVERS,
   MIN_APPROVAL_EXPIRY_SECONDS,
@@ -304,15 +314,41 @@ export {
   RetryPolicyParams,
 } from './retry-policies.js';
 export {
+  Prompt,
+  PROMPT_MAX_BYTES,
+  PROMPT_NAME_PATTERN,
+  PromptHistory,
+  PromptList,
+  PromptParams,
+  SavePromptRequest,
+} from './prompts.js';
+export {
   GIT_COMMIT_HEADER,
   GIT_COMMIT_PATTERN,
+  GIT_PULL_REQUEST_HEADER,
+  GIT_PULL_REQUEST_MAX,
+  GIT_PULL_REQUEST_PATTERN,
   GitSource,
   GitSourceResponse,
   PutGitSourceRequest,
 } from './git-sources.js';
 export {
+  REVIEW_COMMENTS_MAX,
+  REVIEW_LIST_MAX,
+  REVIEW_NOTE_MAX,
+  ReviewComment,
+  ReviewCommentList,
+  ReviewCommentRequest,
+  ReviewDecisionRequest,
+  ReviewParams,
+  WORKFLOW_REVIEW_STATUSES,
+  WorkflowReview,
+  WorkflowReviewList,
+} from './workflow-reviews.js';
+export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
+  CompileQuestions,
   CompileRefusalResponse,
   CompileRequest,
 } from './compile.js';
@@ -363,7 +399,51 @@ export {
   AiBudgetScope,
   AiBudgetUpdate,
 } from './ai-budgets.js';
-export { AiRunKey, RUN_KEY_SEAL_NAME } from './ai-run-keys.js';
+export {
+  EVAL_SUITE_LIMITS,
+  EvalCase,
+  EvalCaseResult,
+  EvalRun,
+  EvalRunDetail,
+  EvalRunList,
+  EvalRunListQuery,
+  EvalRunParams,
+  EvalRunCompareQuery,
+  EvalCaseChange,
+  EvalRunComparison,
+  EvalRunStart,
+  EvalRunState,
+  EvalRunSummary,
+  EvalSuite,
+  EvalSuiteList,
+  EvalSuiteName,
+  EvalSuiteParams,
+  EvalSuiteSave,
+  EvalSuiteSummary,
+  EvalSuiteVersionParams,
+  EvalSuiteVersions,
+  EvalSchedule,
+  EvalScheduleSave,
+} from './eval-suites.js';
+export { AiDefaultRoute, AiDefaultRouteWrite, AiRunKey, RUN_KEY_SEAL_NAME } from './ai-run-keys.js';
+export {
+  AiRouteGate,
+  AiRouteGates,
+  AiRouteGatesWrite,
+  ROUTE_GATE_LIMIT,
+  RouteChangeEvidence,
+  RouteChangeOverride,
+} from './ai-route-gates.js';
+export {
+  AiSpendAnomalies,
+  AiSpendAnomaliesQuery,
+  AiSpendAnomaly,
+  AiSpendAnomalyAcknowledged,
+  AiSpendAnomalyParams,
+  SPEND_ANOMALY_ID_PATTERN,
+  SpendAnomalyDriver,
+  SpendAnomalyWebhookPayload,
+} from './ai-spend-anomalies.js';
 export {
   AiSpend,
   AiSpendBreakdown,
@@ -384,7 +464,12 @@ export {
   WorkflowStatsRow,
 } from './stats.js';
 export { Schedule } from './schedules.js';
-export { SimulateRequest, SimulationEvent } from './sandbox.js';
+export {
+  SIMULATION_END_STATUSES,
+  SimulateRequest,
+  SimulationEvent,
+  TestCaseExpect,
+} from './sandbox.js';
 export {
   BuilderDraft,
   BuilderDraftRequest,
@@ -399,9 +484,22 @@ export {
   WorkflowUiResponse,
 } from './builder.js';
 export {
+  BuilderLock,
+  BuilderLockRequest,
+  BuilderPresence,
+  BuilderViewer,
+} from './builder-presence.js';
+export {
+  CaptureBody,
+  CaptureParams,
+  CaptureReceipt,
   PinParams,
   PinRequest,
   Sample,
+  SampleCapture,
+  SampleCaptureCreateRequest,
+  SampleCaptureOpened,
+  SampleCaptureParams,
   SampleCreateRequest,
   SampleList,
   SampleParams,
@@ -420,6 +518,9 @@ export {
   WEBHOOK_DELIVERY_ID_PATTERN,
   WEBHOOK_DELIVERY_STATES,
   WEBHOOK_EVENT_TYPES,
+  RUN_EVENT_TYPES,
+  RunEventType,
+  SPEND_ANOMALY_EVENT_TYPE,
   WEBHOOK_ID_PATTERN,
   WEBHOOK_KINDS,
   WebhookDeliveriesQuery,
@@ -492,6 +593,7 @@ export {
   RecoveryConflict,
   RecoveryImpact,
   RecoveryPreview,
+  type RunLinks,
 } from './recovery.js';
 export {
   HierarchyNameWrite,
@@ -593,11 +695,15 @@ export {
 } from './check-before-send.js';
 export {
   compileUndoHandler,
+  fromHandlerTemplate,
+  readUndoHandler,
   toHandlerTemplate,
   undoNodeIds,
   type UndoAction,
   type UndoHandlerDefinition,
+  type UndoHandlerInput,
   type UndoHandlerOptions,
+  type UndoHandlerRead,
   type UndoHandlerResult,
   type UndoSource,
 } from './undo-handler.js';
@@ -634,8 +740,81 @@ export {
   POSTURE_TARGET_TYPES,
   POSTURE_WARNING_CODES,
   POSTURE_WORKFLOW_MAX,
+  AcceptRiskRequest,
   PostureWarning,
+  SecurityAcceptance,
+  SecurityAcceptanceList,
   SecurityPostureResponse,
   type PostureSeverity,
   type PostureWarningCode,
 } from './security-posture.js';
+export {
+  RISK_BOUNDS,
+  RISK_GUARD_CODES,
+  RISK_GUARDS,
+  RISK_LEVELS,
+  RISK_TOUCH_CODES,
+  RISK_TOUCHES,
+  RiskReason,
+  WorkflowRisk,
+  WorkflowRiskQuery,
+  type RiskGuard,
+  type RiskLevel,
+  type RiskTouch,
+} from './workflow-risk.js';
+export {
+  COMMENT_BODY_MAX,
+  COMMENT_ID,
+  StepComment,
+  StepCommentCreateRequest,
+  StepCommentListQuery,
+  StepThread,
+  StepThreadList,
+  StepThreadParams,
+} from './comments.js';
+export {
+  narrate,
+  narrationText,
+  plainText,
+  stepSentence,
+  type NarratedBranch,
+  type NarratedStep,
+  type Narration,
+  type StepNames,
+} from './narrate.js';
+export {
+  KbDocument,
+  KbDocumentList,
+  KbDocumentParams,
+  KbDocumentUpload,
+  KNOWLEDGE_BASE_LIMITS,
+  KnowledgeBase,
+  KnowledgeBaseCreate,
+  KnowledgeBaseList,
+  KnowledgeBaseName,
+  KnowledgeBaseParams,
+} from './knowledge-bases.js';
+export {
+  ENVIRONMENTS,
+  Environment,
+  EnvironmentResponse,
+  isLaterEnvironment,
+  PROMOTION_FORMAT,
+  PromotedDefinition,
+  PromotionBundle,
+  PromotionPreview,
+  PromotionPreviewRequest,
+  PromotionPublishRequest,
+} from './promotions.js';
+export {
+  MAX_TEST_CASE_BYTES,
+  MAX_TEST_CASES,
+  TestCase,
+  TestCaseFile,
+  TestCaseList,
+  TestCaseName,
+  TestCaseParams,
+  TestCaseResult,
+  TestCaseRunResponse,
+  TestCaseWrite,
+} from './test-cases.js';

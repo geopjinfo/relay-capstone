@@ -35,7 +35,10 @@ describe('template drafts (REQ-341)', () => {
       'invoice_approval',
       'lead_qualification',
       'new_hire_onboarding',
+      'onboarding_with_subworkflows',
+      'order_equipment',
       'order_fraud_hold',
+      'provision_accounts',
       'refund_risk_check',
       'research_agent',
       'scheduled_health_check',
@@ -44,9 +47,12 @@ describe('template drafts (REQ-341)', () => {
       'support_agent_guardrails',
       'wait_for_photo',
       'wf_expense_approval',
+      'wf_incident_rollback',
+      'wf_refund_once',
       'wf_runaway',
       'wf_slow_fulfillment',
       'wf_support_triage',
+      'wf_triage_guarded',
       'zendesk_ticket_triage',
     ]);
   });

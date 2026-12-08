@@ -4,6 +4,7 @@ import {
   budgetName,
   budgetUpdateOf,
   checkConnectionDraft,
+  connectionHealthText,
   dollarsToMicros,
   sortBudgets,
   validApiKey,
@@ -115,5 +116,63 @@ describe('REQ-438: AI settings helpers', () => {
     expect(validApiKey('sk-12345678')).toBe(true);
     expect(validApiKey('short')).toBe(false);
     expect(validApiKey('has a space in it')).toBe(false);
+  });
+});
+
+describe('connection health text (REQ-421)', () => {
+  const closed = {
+    state: 'closed' as const,
+    consecutiveFailures: 0,
+    retryInMs: null,
+    window: { calls: 1, failures: 0, errorRate: 0, p95Ms: null },
+  };
+  it('REQ-421: names the breaker state first, then the last 5 minutes, in the singular where it fits', () => {
+    expect(connectionHealthText(undefined, true)).toBe('No calls since the gateway started');
+    expect(
+      connectionHealthText(
+        { ...closed, state: 'open', consecutiveFailures: 1, retryInMs: 200 },
+        true,
+      ),
+    ).toBe('Skipped for 1 second after 1 failure in a row');
+    expect(connectionHealthText({ ...closed, state: 'half_open' }, true)).toBe(
+      "Trying one call to see if it's back",
+    );
+    expect(connectionHealthText(closed, true)).toBe('1 call, 0 failed (0%)');
+    expect(
+      connectionHealthText(
+        { ...closed, window: { ...closed.window, calls: 0, errorRate: null } },
+        true,
+      ),
+    ).toBe('No calls in the last 5 minutes');
+  });
+
+  it('REQ-421: with the breaker off, failures in a row still show and say nothing is skipped', () => {
+    const failing = {
+      ...closed,
+      consecutiveFailures: 7,
+      window: { calls: 7, failures: 7, errorRate: 1, p95Ms: 30_000 },
+    };
+    expect(connectionHealthText(failing, false)).toBe(
+      '7 calls, 7 failed (100%), p95 30000 ms. 7 failures in a row; the breaker is off',
+    );
+    expect(connectionHealthText(failing, true)).toBe('7 calls, 7 failed (100%), p95 30000 ms');
+  });
+
+  it('REQ-421: an open breaker whose cool-down already ended says the next call tries again', () => {
+    const open = { ...closed, state: 'open' as const, consecutiveFailures: 5 };
+    for (const retryInMs of [0, null]) {
+      expect(connectionHealthText({ ...open, retryInMs }, true)).toBe(
+        'Skipped after 5 failures in a row; the next call will try it again',
+      );
+    }
+  });
+
+  it('REQ-421: a small error rate reads <1% rather than 0%', () => {
+    expect(
+      connectionHealthText(
+        { ...closed, window: { calls: 400, failures: 1, errorRate: 0.0025, p95Ms: 120 } },
+        true,
+      ),
+    ).toBe('400 calls, 1 failed (<1%), p95 120 ms');
   });
 });

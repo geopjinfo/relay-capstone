@@ -17,6 +17,8 @@ export const BUILDER_DRAFT_BODY_BYTES = 1_536 * 1_024;
 export const DESCRIBE_BODY_BYTES = 25 * 1_024;
 /** A builder sample or pin (REQ-334): the contract caps the data at 256 KiB. */
 export const SAMPLE_BODY_BYTES = 320 * 1_024;
+/** A saved test case (REQ-337): the service caps the case at 64 KiB; this leaves room for the wrapper. */
+export const TEST_CASE_BODY_BYTES = 80 * 1_024;
 /** A wait_event delivery (REQ-284): the contract caps the payload at 64 KiB, plus name and key. */
 export const WAIT_EVENT_BODY_BYTES = 80 * 1_024;
 /**

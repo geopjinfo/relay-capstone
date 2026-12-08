@@ -1,6 +1,7 @@
 import type {
   ErrorBody,
   VersionDetail,
+  VersionGit,
   VersionList,
   Workflow,
   WorkflowDiff,
@@ -15,6 +16,12 @@ import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js
 import { toWorkflow } from './workflow-mappers.js';
 
 type Res<T> = Promise<HttpResult<T | ErrorBody>>;
+
+/** The Git deploy that published a version, as the api shows it (REQ-506). */
+const gitView = (
+  git: { readonly commit: string; readonly pullRequest: string | null } | null,
+): VersionGit | null =>
+  git === null ? null : { commit: git.commit, pull_request: git.pullRequest };
 
 /** Version history, diff and rollback (REQ-221). */
 export interface VersionController {
@@ -47,6 +54,7 @@ export function createVersionController(service: WorkflowService): VersionContro
             version: v.version,
             created_at: v.createdAt.toISOString(),
             serving: v.version === workflow.publishedVersion,
+            git: gitView(v.git),
           })),
           next_before: nextBefore,
         },
@@ -63,6 +71,7 @@ export function createVersionController(service: WorkflowService): VersionContro
           version: v.version,
           created_at: v.createdAt.toISOString(),
           serving,
+          git: gitView(v.git),
           definition: redactDefinition(v.definition),
         },
       };

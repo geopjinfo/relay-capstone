@@ -44,6 +44,9 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `mcp_tools` is needed by a run whose snapshot has an `agent` tool on an MCP server and guards
  * RELAY_MCP_CLIENT (REQ-470): an older worker would refuse the call. The insert derives them
  * from the pinned versions' types, since the pin map alone doesn't carry them.
+ * `ai_routes` is needed by a run whose snapshot declares `ai_routes` and guards
+ * RELAY_PROVIDER_CONNECTIONS: an older worker would call the model it was configured with
+ * instead of the node's route (REQ-416, D-1640).
  * `retry_policies` is never required by a run; like `enforced_limits` it guards the api's start
  * with RELAY_RETRY_POLICIES on, so every live worker reads a run's pinned node retry policy and no
  * run retries by whichever worker happened to claim it (REQ-584).
@@ -54,7 +57,15 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * connection, so its `connection_refs` keeps it from a worker without connections.
  * `sheets_append_row_step` is the same for a `sheets_append_row` node (REQ-487 part two), and
  * `airtable_record_step` for an `airtable_create_record` node and `notion_page_step` for a
- * `notion_create_page` node (REQ-473).
+ * `notion_create_page` node (REQ-473); `airtable_find_update_steps` covers both
+ * `airtable_find_records` and `airtable_update_record` (REQ-473 part three), and
+ * `notion_query_update_steps` both `notion_query_pages` and `notion_update_page` (part four), and
+ * `sheets_find_update_steps` both `sheets_find_rows` and `sheets_update_row` (part five).
+ * `call_workflow_step` is needed by a run with a `call_workflow` node and guards
+ * RELAY_SUBWORKFLOWS (REQ-285).
+ * `retrieve_step` is needed by a run with a `retrieve` node (REQ-475) and guards
+ * RELAY_KNOWLEDGE_BASE. A worker declares it only when it can embed a query and read the
+ * knowledge base tables, which that flag turns on.
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -73,6 +84,7 @@ export const ENGINE_FEATURES = [
   'send_email_rich',
   'oauth2_connections',
   'oauth2_consent',
+  'ai_routes',
   'agent_step',
   'retry_policies',
   'call_operation_step',
@@ -81,6 +93,11 @@ export const ENGINE_FEATURES = [
   'sheets_append_row_step',
   'airtable_record_step',
   'notion_page_step',
+  'airtable_find_update_steps',
+  'notion_query_update_steps',
+  'call_workflow_step',
+  'sheets_find_update_steps',
+  'retrieve_step',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -115,6 +132,14 @@ export const EXTENSION_STEP_FEATURES: Readonly<Record<ExtensionNodeType, EngineF
     sheets_append_row: 'sheets_append_row_step',
     airtable_create_record: 'airtable_record_step',
     notion_create_page: 'notion_page_step',
+    airtable_find_records: 'airtable_find_update_steps',
+    airtable_update_record: 'airtable_find_update_steps',
+    notion_query_pages: 'notion_query_update_steps',
+    notion_update_page: 'notion_query_update_steps',
+    call_workflow: 'call_workflow_step',
+    sheets_find_rows: 'sheets_find_update_steps',
+    sheets_update_row: 'sheets_find_update_steps',
+    retrieve: 'retrieve_step',
   });
 
 /** The step features for these node types, ignoring pack types; a worker declares these. */
@@ -131,7 +156,10 @@ export function requiredFeatures(run: {
   readonly secretPins?: Readonly<Record<string, number>>;
   readonly connectionPins?: Readonly<Record<string, number>>;
   readonly priorityCredit?: boolean;
-  readonly snapshot?: Pick<WorkflowDefinition, 'on_failure' | 'trigger' | 'guards'> & {
+  readonly snapshot?: Pick<
+    WorkflowDefinition,
+    'on_failure' | 'trigger' | 'guards' | 'ai_routes'
+  > & {
     readonly nodes?: readonly {
       readonly type: string;
       readonly params?: Readonly<Record<string, unknown>> | undefined;
@@ -145,6 +173,9 @@ export function requiredFeatures(run: {
   needs.push(...extensionStepFeatures(run.snapshot?.nodes?.map((node) => node.type) ?? []));
   if (run.snapshot?.guards?.ai_input !== undefined) needs.push('ai_input_guard');
   if (run.snapshot?.guards?.ai_input === 'require_approval') needs.push('ai_input_guard_approval');
+  if (run.snapshot?.ai_routes !== undefined && Object.keys(run.snapshot.ai_routes).length > 0) {
+    needs.push('ai_routes');
+  }
   if (
     run.snapshot?.on_failure !== undefined ||
     run.snapshot?.trigger.type === FAILURE_TRIGGER ||

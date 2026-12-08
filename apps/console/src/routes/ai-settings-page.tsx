@@ -1,6 +1,5 @@
 import type { AiBudget, AiBudgetScope, FlagName, FlagsResponse } from '@relay/contract';
 import { useId, useState, type JSX, type SubmitEvent } from 'react';
-import { ApiError } from '../api/api-fetch.js';
 import {
   BUDGET_SCOPES,
   budgetDollars,
@@ -8,6 +7,7 @@ import {
   budgetName,
   budgetUpdateOf,
   checkConnectionDraft,
+  connectionHealthText,
   sortBudgets,
   validApiKey,
 } from '../app/ai-settings.js';
@@ -17,6 +17,7 @@ import { Time } from '../components/time.js';
 import {
   useAiBudgets,
   useConnectionActions,
+  useConnectionHealth,
   useProviderConnections,
   type ProviderConnection,
 } from '../hooks/use-ai-settings.js';
@@ -27,15 +28,13 @@ import {
   SETTINGS_INPUT,
   SETTINGS_LABEL,
   SettingsReadState,
+  refusal,
 } from './settings-controls.js';
+import { AiRoutes } from './ai-routes.js';
+import { RunRouting } from './ai-run-routing.js';
 
 function flagOn(boot: FlagsResponse, flag: FlagName): boolean {
   return boot.flags.some(({ name, value }) => name === flag && value);
-}
-
-/** The api's own words for a refusal; anything else gets a plain line. */
-function refusal(error: unknown, fallback: string): string {
-  return error instanceof ApiError && error.code !== null ? error.message : fallback;
 }
 
 const HINT = 'm-0 text-sm text-fg-muted';
@@ -204,7 +203,13 @@ function AddConnection(props: {
   );
 }
 
-function ConnectionCard({ connection }: { connection: ProviderConnection }): JSX.Element {
+function ConnectionCard({
+  connection,
+  health,
+}: {
+  connection: ProviderConnection;
+  health: string;
+}): JSX.Element {
   const id = useId();
   const { test, setEnabled } = useConnectionActions(connection.id);
   const tested =
@@ -237,6 +242,10 @@ function ConnectionCard({ connection }: { connection: ProviderConnection }): JSX
           <div>
             <dt className="text-fg-muted">Status</dt>
             <dd className="m-0">{connection.enabled ? 'On' : 'Off'}</dd>
+          </div>
+          <div>
+            <dt className="text-fg-muted">Health</dt>
+            <dd className="m-0">{health}</dd>
           </div>
         </dl>
         <div className="flex flex-wrap gap-2">
@@ -275,6 +284,17 @@ function ConnectionCard({ connection }: { connection: ProviderConnection }): JSX
 
 function Connections(): JSX.Element {
   const { connections, register } = useProviderConnections();
+  // One polled read for every card, so a long list still costs one call per refresh.
+  const health = useConnectionHealth((connections.data?.length ?? 0) > 0);
+  const healthOf = (connectionId: string): string =>
+    health.isError
+      ? 'Health unavailable'
+      : health.data === undefined
+        ? 'Loading…'
+        : connectionHealthText(
+            health.data.connections.find((c) => c.connectionId === connectionId),
+            health.data.breaker,
+          );
   if (isForbidden(connections.error) || connections.data === undefined)
     return (
       <SettingsReadState
@@ -294,7 +314,11 @@ function Connections(): JSX.Element {
       ) : (
         <ul className="m-0 grid gap-2 p-0" role="list">
           {connections.data.map((connection) => (
-            <ConnectionCard key={connection.id} connection={connection} />
+            <ConnectionCard
+              key={connection.id}
+              connection={connection}
+              health={healthOf(connection.id)}
+            />
           ))}
         </ul>
       )}
@@ -559,7 +583,7 @@ function Budgets({ writable }: { writable: boolean }): JSX.Element {
 }
 
 /**
- * Admin > AI providers and budgets (REQ-438 part one). Admin shows it only in production with
+ * Admin > AI providers, routes and budgets (REQ-438 part one, REQ-415). Admin shows it only in production with
  * `RELAY_AI_GATEWAY` on; each half also needs its own api flag, and calls nothing without it.
  */
 export function AiSettingsPage(props: { boot: FlagsResponse; writable: boolean }): JSX.Element {
@@ -584,6 +608,27 @@ export function AiSettingsPage(props: { boot: FlagsResponse; writable: boolean }
           <p className="m-0">Only admins and owners manage provider connections.</p>
         )}
       </section>
+      <section aria-labelledby="ai-routes-title" className="grid min-w-0 gap-2">
+        <h2 id="ai-routes-title" className="m-0">
+          Routes
+        </h2>
+        {flagOn(boot, 'RELAY_PROVIDER_CONNECTIONS') ? (
+          <AiRoutes writable={writable} />
+        ) : (
+          <p className="m-0">
+            Routes use provider connections, which are off. Enable{' '}
+            <code>RELAY_PROVIDER_CONNECTIONS</code> on the api, then restart it.
+          </p>
+        )}
+      </section>
+      {flagOn(boot, 'RELAY_PROVIDER_CONNECTIONS') && (
+        <section aria-labelledby="ai-run-routing-title" className="grid min-w-0 gap-2">
+          <h2 id="ai-run-routing-title" className="m-0">
+            Routes for runs
+          </h2>
+          <RunRouting writable={writable} secretsOn={flagOn(boot, 'RELAY_SECRETS')} />
+        </section>
+      )}
       <section aria-labelledby="ai-budgets-title" className="grid min-w-0 gap-2">
         <h2 id="ai-budgets-title" className="m-0">
           Budgets

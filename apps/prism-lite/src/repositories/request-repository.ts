@@ -9,22 +9,22 @@ import type {
   StoredRequest,
   UsageGroupBy,
   UsageSums,
-} from '../services/ports.js';
+} from '../domain/ports.js';
 
 const INSERT = `
 INSERT INTO prism.requests (
   id, key_id, alias, provider, model, status, error_code, prompt_tokens, completion_tokens,
   cost_micros, fallback, latency_ms, idempotency_key, trace_id, otel_trace_id, cache_hit,
-  cache, route_reason, attempts, charged_micros, charge_status, workspace_id
+  cache, route_reason, attempts, charged_micros, charge_status, workspace_id, replayed
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-  $17, $18, $19, $20, $21, $22)`;
+  $17, $18, $19, $20, $21, $22, $23)`;
 
 // Content columns don't exist yet; this list is what search may ever return without capture.
 const SELECT = `
 SELECT id, key_id, alias, provider, model, status, error_code, prompt_tokens, completion_tokens,
   cost_micros::text AS cost_micros, fallback, latency_ms, idempotency_key, trace_id, otel_trace_id,
   cache_hit, cache, route_reason, attempts, charged_micros::text AS charged_micros, charge_status,
-  to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+  replayed, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
 FROM prism.requests`;
 
 /** The most groups one usage report lists; keys, models and providers are few in practice. */
@@ -114,6 +114,7 @@ interface Row {
   attempts: number | null;
   charged_micros: string | null;
   charge_status: ChargeStatus | null;
+  replayed: boolean;
   created_at: string;
 }
 
@@ -180,6 +181,7 @@ const toStored = (r: Row): StoredRequest => ({
   attempts: r.attempts,
   chargedMicros: r.charged_micros,
   chargeStatus: r.charge_status,
+  replayed: r.replayed,
 });
 
 export function createRequestRepository(pool: pg.Pool): RequestLog & RequestFinder {
@@ -208,6 +210,7 @@ export function createRequestRepository(pool: pg.Pool): RequestLog & RequestFind
         r.chargedMicros.toString(),
         r.chargeStatus,
         r.workspaceId,
+        r.replayed,
       ]);
     },
     async search(q) {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Timestamp } from './common.js';
 import { AuditEvent } from './audit.js';
+import { RISK_LEVELS } from './workflow-risk.js';
 
 /** Every warning the security page can raise (REQ-600), in the order the page lists kinds. */
 export const POSTURE_WARNING_CODES = [
@@ -31,6 +32,39 @@ export const POSTURE_EVENT_MAX = 20;
 /** Published workflows checked per read; past this the response says `truncated`. */
 export const POSTURE_WORKFLOW_MAX = 1_000;
 
+/** An owner's or admin's acceptance of one warning (REQ-602). */
+export const SecurityAcceptance = z.object({
+  id: z.string(),
+  code: z.enum(POSTURE_WARNING_CODES),
+  subject: z
+    .string()
+    .describe('The target, version and path accepted; a change to any is a new warning'),
+  reason: z.string(),
+  review_at: Timestamp.nullable().describe('When the warning is raised again; null for never'),
+  accepted_by: z.string().describe('The user or API key id that accepted it'),
+  accepted_at: Timestamp,
+});
+export type SecurityAcceptance = z.infer<typeof SecurityAcceptance>;
+
+export const SecurityAcceptanceList = z.object({ acceptances: z.array(SecurityAcceptance) });
+export type SecurityAcceptanceList = z.infer<typeof SecurityAcceptanceList>;
+
+export const AcceptRiskRequest = z.strictObject({
+  code: z.enum(POSTURE_WARNING_CODES),
+  target_type: z.enum(POSTURE_TARGET_TYPES),
+  target_id: z.string().min(1).max(255).nullable(),
+  version: z.int().min(1).nullable(),
+  path: z.string().min(1).max(200).nullable(),
+  reason: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .describe('Why the risk is accepted; shown with the warning'),
+  review_at: Timestamp.optional().describe('Raise the warning again at this time; in the future'),
+});
+export type AcceptRiskRequest = z.infer<typeof AcceptRiskRequest>;
+
 export const PostureWarning = z.object({
   code: z.enum(POSTURE_WARNING_CODES),
   severity: z.enum(POSTURE_SEVERITIES),
@@ -48,12 +82,25 @@ export const PostureWarning = z.object({
     .string()
     .regex(/^#\//, 'must be a console link')
     .describe('The console page that fixes it'),
+  acceptance: SecurityAcceptance.nullable().describe(
+    'A live acceptance whose review date has not passed; the warning stays listed with it',
+  ),
 });
 export type PostureWarning = z.infer<typeof PostureWarning>;
 
 export const SecurityPostureResponse = z.object({
   at: Timestamp.describe('When the warnings were read'),
   warnings: z.array(PostureWarning).describe('Most severe first'),
+  workflow_risks: z
+    .array(
+      z.object({
+        workflow_id: z.string(),
+        version: z.int().min(1),
+        level: z.enum(RISK_LEVELS),
+        score: z.int().min(0),
+      }),
+    )
+    .describe('Each published workflow checked, highest score first (REQ-601)'),
   truncated: z
     .boolean()
     .describe(

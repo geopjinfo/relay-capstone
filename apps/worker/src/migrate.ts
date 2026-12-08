@@ -4,6 +4,7 @@ import { migrateAndSeed } from './setup/migrate-and-seed.js';
 
 // Same depth from src/ and dist/, like the catalog path in main.ts.
 const PACK_DATA = new URL('../../../pack/data/', import.meta.url);
+const TEMPLATES = new URL('../../../templates/', import.meta.url);
 
 const line = (record: Record<string, unknown>): void => {
   process.stdout.write(`${JSON.stringify({ service: 'relay-migrate', ...record })}\n`);
@@ -11,8 +12,9 @@ const line = (record: Record<string, unknown>): void => {
 
 let databaseUrl: string;
 let seed: boolean;
+let showcase: boolean;
 try {
-  ({ databaseUrl, seed } = loadMigrateConfigFromProcess());
+  ({ databaseUrl, seed, showcase } = loadMigrateConfigFromProcess());
 } catch (err) {
   if (!(err instanceof ConfigError)) throw err;
   process.stderr.write(`${err.message}\n`);
@@ -22,6 +24,8 @@ try {
   const result = await migrateAndSeed({
     databaseUrl,
     seed,
+    showcase,
+    templatesDir: TEMPLATES,
     packDataDir: PACK_DATA,
     log: (msg) => {
       line({ msg });

@@ -1,7 +1,13 @@
 import { readFile } from 'node:fs/promises';
-import { SimulateRequest } from '@relay/contract';
+import { SimulateRequest, TestCaseExpect } from '@relay/contract';
 import { loadCatalog, type Catalog, type ValidateOptions } from '@relay/engine';
-import { DEFAULT_STEP_CEILING, simulateRequest, type SimulationEvent } from '@relay/sandbox';
+import {
+  DEFAULT_STEP_CEILING,
+  expectationMismatches,
+  sendingNodeIds,
+  simulateRequest,
+  type SimulationEvent,
+} from '@relay/sandbox';
 import { packCatalogJson } from './embedded.js';
 import { EXIT, isDefinition, jsonObject, printShapeIssues, type ExitCode } from './common.js';
 
@@ -12,20 +18,20 @@ export function packCatalog(): Catalog {
 /**
  * Every optional v2 check on, as a production api with all features enabled would run them: a
  * definition that passes here may still be refused by a server with a feature off, which
- * `relay validate` and `relay deploy` ask the server about. The AI input guard stays off: the
- * simulator doesn't play a guard, so a guarded definition is refused rather than run unguarded.
+ * `relay validate` and `relay deploy` ask the server about.
  */
-const ALL_FEATURES: ValidateOptions = {
+export const ALL_FEATURES: ValidateOptions = {
   secrets: true,
   webhookDedupe: true,
   workflowUsage: true,
   schedules: true,
   failureRouting: true,
+  aiInputGuard: true,
   priority: true,
   enforcedLimits: ['timeout_seconds', 'max_ai_tokens'],
 };
 
-function describeEvent(event: SimulationEvent): string {
+export function describeEvent(event: SimulationEvent): string {
   switch (event.type) {
     case 'step': {
       const why = event.error === undefined ? '' : ` ${event.error.code}`;
@@ -44,12 +50,16 @@ function describeEvent(event: SimulationEvent): string {
   }
 }
 
-/** A fixtures file's problems, worded like the schema's, so a bad file is `invalid`, not usage. */
-function fixtureProblems(
+/**
+ * A fixtures file's problems, worded like the schema's, so a bad file is `invalid`, not usage.
+ * A test case's `expect` (REQ-337) comes back on its own; the rest is the simulate request.
+ */
+export function fixtureProblems(
   text: string,
   opts: { readonly stopAfter: string | undefined },
 ): {
   readonly fixtures: Record<string, unknown>;
+  readonly expect?: TestCaseExpect | undefined;
   readonly problems: readonly string[];
 } {
   let value: unknown;
@@ -61,8 +71,18 @@ function fixtureProblems(
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return { fixtures: {}, problems: ['(root): the fixtures file must be a JSON object'] };
   }
-  const fixtures: Record<string, unknown> = Object.fromEntries(Object.entries(value));
+  const { expect: rawExpect, ...fixtures }: Record<string, unknown> = Object.fromEntries(
+    Object.entries(value),
+  );
   const problems: string[] = [];
+  let expect: TestCaseExpect | undefined;
+  if (rawExpect !== undefined) {
+    const parsed = TestCaseExpect.safeParse(rawExpect);
+    if (parsed.success) expect = parsed.data;
+    for (const issue of parsed.error?.issues ?? []) {
+      problems.push(`${['expect', ...issue.path].join('.')}: ${issue.message}`);
+    }
+  }
   if ('definition' in fixtures) {
     problems.push('definition: comes from the definition file, not the fixtures');
   }
@@ -70,7 +90,7 @@ function fixtureProblems(
   if (opts.stopAfter !== undefined && fileStop !== undefined && fileStop !== opts.stopAfter) {
     problems.push('stop_after: the fixtures and --stop-after name different nodes');
   }
-  return { fixtures, problems };
+  return { fixtures, ...(expect === undefined ? {} : { expect }), problems };
 }
 
 /** `relay test <file>` (REQ-502): the simulator (REQ-333) in this process, with no server. */
@@ -85,9 +105,9 @@ export async function testCommand(
     printShapeIssues(definition, io.out);
     return EXIT.failed;
   }
-  const { fixtures, problems } =
+  const { fixtures, expect, problems } =
     opts.fixtures === undefined
-      ? { fixtures: {}, problems: [] }
+      ? { fixtures: {}, expect: undefined, problems: [] }
       : fixtureProblems(await readFile(opts.fixtures, 'utf8'), opts);
   if (problems.length > 0) {
     for (const p of problems) io.out(`error invalid_request: ${p}`);
@@ -127,7 +147,15 @@ export async function testCommand(
     io.out('invalid');
     return EXIT.failed;
   }
-  const end = result.events.at(-1);
-  const passed = end?.type === 'end' && (end.status === 'succeeded' || end.status === 'stopped');
-  return passed ? EXIT.ok : EXIT.failed;
+  const mismatches = expectationMismatches(
+    result.events,
+    expect,
+    sendingNodeIds(parsed.data.definition, catalog),
+  );
+  // Only a file that says what to expect gets the verdict lines; the end line says the rest.
+  if (expect !== undefined) {
+    for (const m of mismatches) io.out(`expected ${m}`);
+    io.out(mismatches.length === 0 ? 'passed' : 'failed');
+  }
+  return mismatches.length === 0 ? EXIT.ok : EXIT.failed;
 }

@@ -5,7 +5,7 @@ import {
   createGatewayService,
   type ChatRequest,
 } from '../../src/services/gateway-service.js';
-import type { CapturedBody, CaptureStore } from '../../src/services/ports.js';
+import type { CapturedBody, CaptureStore } from '../../src/domain/ports.js';
 import {
   failed,
   fakeKeys,

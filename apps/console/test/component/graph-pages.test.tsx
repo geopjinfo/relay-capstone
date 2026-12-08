@@ -61,6 +61,29 @@ describe('graph view on pages', () => {
     expect(document.querySelector('.react-flow')).toBeNull();
   });
 
+  it('REQ-354: a signed-in run page puts the playback toolbar above the graph', async () => {
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: { 'GET /runs/run_1': () => json(200, run) },
+    });
+    const toolbar = await screen.findByRole('toolbar', { name: 'Playback' });
+    expect(within(toolbar).getByRole('button', { name: 'Live' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const graph = screen.getByRole('group', { name: 'Run graph' });
+    expect(toolbar.compareDocumentPosition(graph) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("REQ-354: a token tab's run page has no playback toolbar", async () => {
+    renderConsole({
+      hash: '#/runs/run_1',
+      routes: { 'GET /runs/run_1': () => json(200, run) },
+    });
+    await screen.findByRole('table', { name: 'Step trace' });
+    expect(screen.queryByRole('toolbar', { name: 'Playback' })).toBeNull();
+  });
+
   it('REQ-249: a graph that fails to draw leaves one line and the rest of the page', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     function Broken(): never {

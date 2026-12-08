@@ -8,7 +8,7 @@ import {
   type GatewayConfig,
   type GatewayDeps,
 } from '../../src/services/gateway-service.js';
-import type { Upstream } from '../../src/services/ports.js';
+import type { Upstream } from '../../src/domain/ports.js';
 import {
   fakeCache,
   fakeKeys,
@@ -102,10 +102,18 @@ describe('gateway: answer replay (REQ-570)', () => {
     expect(meter.admits).toHaveLength(1);
     expect(infos).toContain('answer replayed');
     expect(
-      log.rows.map((r) => [r.status, r.costMicros, r.attempts, r.cacheHit, r.cache, r.provider]),
+      log.rows.map((r) => [
+        r.status,
+        r.costMicros,
+        r.attempts,
+        r.cacheHit,
+        r.cache,
+        r.provider,
+        r.replayed,
+      ]),
     ).toEqual([
-      [200, costMicros('alpha-small', 10, 5), 1, false, 'bypass', 'alpha'],
-      [200, 0n, 0, false, 'bypass', 'alpha'],
+      [200, costMicros('alpha-small', 10, 5), 1, false, 'bypass', 'alpha', false],
+      [200, 0n, 0, false, 'bypass', 'alpha', true],
     ]);
     expect(log.rows[1]).toMatchObject({
       model: 'alpha-small',

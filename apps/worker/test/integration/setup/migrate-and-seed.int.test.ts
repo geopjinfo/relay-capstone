@@ -7,6 +7,7 @@ import { migrateAndSeed } from '../../../src/setup/migrate-and-seed.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 const PACK_DATA = new URL('../../../../../pack/data/', import.meta.url);
+const TEMPLATES = new URL('../../../../../templates/', import.meta.url);
 const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
   .filter((f) => f.endsWith('.sql'))
   .map((f) => f.replace(/\.sql$/, ''))
@@ -76,6 +77,42 @@ describe('migrate and seed', () => {
       expect(lines).toContain('demo seeds skipped (production without RELAY_SEED_DEMO=true)');
       const n = await fresh.pool.query<{ n: string }>('SELECT count(*) AS n FROM workflows');
       expect(Number(n.rows[0]?.n)).toBe(0);
+    } finally {
+      await fresh.drop();
+    }
+  });
+
+  it('REQ-509: with the showcase on, the showcase templates are published next to the pack seeds', async () => {
+    const fresh = await createTestDatabase({ empty: true });
+    try {
+      const seedOnce = () =>
+        migrateAndSeed({
+          databaseUrl: fresh.url,
+          packDataDir: PACK_DATA,
+          log: () => undefined,
+          showcase: true,
+          templatesDir: TEMPLATES,
+        });
+      const first = await seedOnce();
+      expect([...first.inserted].sort()).toEqual(
+        [...SEEDS, 'wf_incident_rollback', 'wf_refund_once', 'wf_triage_guarded'].sort(),
+      );
+      const rows = await fresh.pool.query<{ id: string; status: string; secret: string }>(
+        `SELECT id, status, definition->'trigger'->>'secret' AS secret FROM workflows
+          WHERE id IN ('wf_incident_rollback', 'wf_refund_once', 'wf_triage_guarded') ORDER BY id`,
+      );
+      expect(rows.rows.map((r) => [r.id, r.status])).toEqual([
+        ['wf_incident_rollback', 'published'],
+        ['wf_refund_once', 'published'],
+        ['wf_triage_guarded', 'published'],
+      ]);
+      // A fresh random secret, never the template's redacted placeholder.
+      for (const r of rows.rows) expect(r.secret).toMatch(/^whsec_/);
+      const again = await seedOnce();
+      expect(again.inserted).toEqual([]);
+      expect(again.existing).toEqual(
+        expect.arrayContaining(['wf_incident_rollback', 'wf_refund_once', 'wf_triage_guarded']),
+      );
     } finally {
       await fresh.drop();
     }

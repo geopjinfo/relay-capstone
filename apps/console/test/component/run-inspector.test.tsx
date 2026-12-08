@@ -183,6 +183,43 @@ describe('run detail v2', () => {
     expect(screen.getAllByRole('note', { name: 'Run error' })).toHaveLength(1);
   });
 
+  it('REQ-285: a run links the step that called it and the runs it called', async () => {
+    const linked = {
+      ...failed,
+      parent_run: { run_id: 'run_parent', step_seq: 2 },
+      child_runs: [
+        { run_id: 'run_kid', step_seq: 1, workflow_id: 'provision_accounts', status: 'succeeded' },
+      ],
+    };
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: { 'GET /runs/run_1': () => json(200, linked) },
+    });
+    await screen.findByRole('table', { name: 'Step timeline' });
+    expect(screen.getByRole('link', { name: 'run_parent' })).toHaveAttribute(
+      'href',
+      '#/runs/run_parent?step=2',
+    );
+    expect(screen.getByText(/Called by step 2 of/)).toBeInTheDocument();
+    const called = screen.getByRole('list', { name: 'Called runs' });
+    expect(within(called).getByRole('link', { name: 'provision_accounts' })).toHaveAttribute(
+      'href',
+      '#/runs/run_kid',
+    );
+    expect(within(called).getByText('Step 1')).toBeInTheDocument();
+    expect(await axeViolations(called)).toEqual([]);
+  });
+
+  it('REQ-285: a run with no links shows no call section', async () => {
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: { 'GET /runs/run_1': () => json(200, failed) },
+    });
+    await screen.findByRole('table', { name: 'Step timeline' });
+    expect(screen.queryByRole('list', { name: 'Called runs' })).toBeNull();
+    expect(screen.queryByText(/Called by step/)).toBeNull();
+  });
+
   it('REQ-245: a step link opens the inspector from the URL, with tabs and focus', async () => {
     const user = userEvent.setup();
     const { calls } = renderSignedIn({
@@ -218,8 +255,13 @@ describe('run detail v2', () => {
     expect(within(input).getByText('o_1', { selector: 'dd *' })).toBeVisible();
     await user.click(within(tabs).getByRole('tab', { name: 'JSON' }));
     expect(screen.getByLabelText('Input of step 3 as JSON')).toHaveTextContent('"order_id": "o_1"');
-    // Opening a step reads nothing new: the run already holds it.
-    expect(runCalls(calls).every((c) => c === 'GET /runs/run_1')).toBe(true);
+    // Opening a step reads nothing new: the run already holds it. The page's own version note
+    // (REQ-374) reads once, whatever step is open.
+    const reads = runCalls(calls);
+    expect(reads.filter((c) => c === 'GET /runs/run_1/version').length).toBeLessThanOrEqual(1);
+    expect(
+      reads.filter((c) => c !== 'GET /runs/run_1/version').every((c) => c === 'GET /runs/run_1'),
+    ).toBe(true);
   });
 
   it('REQ-245: an AI step shows its model calls and tokens on the AI tab', async () => {

@@ -10,6 +10,7 @@ import {
   type ProviderModelList,
   ProviderKeyParams,
 } from '../provider-connection-dependencies.js';
+import { type ConnectionHealth, HEALTH_WINDOW_MS } from '../domain/connection-health.js';
 import type { PrismFastify } from './chat-routes.js';
 
 interface ConnectionAdmin {
@@ -45,6 +46,7 @@ export function providerConnectionRoutes(
   app: PrismFastify,
   token: string,
   service: ConnectionAdmin,
+  health?: Pick<ConnectionHealth, 'snapshot'>,
 ): void {
   const expected = digest(`Bearer ${token}`);
   const base = '/admin/workspaces/:workspaceId/connections';
@@ -73,6 +75,21 @@ export function providerConnectionRoutes(
       if (!scope.success)
         return reply.code(400).send(error('invalid_request', 'invalid workspace'));
       return reply.send(await service.list(scope.data));
+    });
+
+    // Static, so it never reads as a connection id.
+    routes.get<{ Params: { workspaceId: string } }>(`${base}/health`, async (req, reply) => {
+      const scope = Workspace.safeParse(req.params.workspaceId);
+      if (!scope.success)
+        return reply.code(400).send(error('invalid_request', 'invalid workspace'));
+      // Without the gateway's counters (connections off in this process) nothing has been seen.
+      return reply.send(
+        health?.snapshot(scope.data) ?? {
+          breaker: false,
+          windowMs: HEALTH_WINDOW_MS,
+          connections: [],
+        },
+      );
     });
 
     routes.post<{ Params: { workspaceId: string } }>(

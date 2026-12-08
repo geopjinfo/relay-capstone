@@ -9,7 +9,11 @@ import {
   type KeyboardEvent,
 } from 'react';
 import type { WorkflowDefinition, WorkflowUi } from '@relay/contract';
+import type { UndoAction } from '@relay/contract/undo-handler';
 import { Button } from '../components/button.js';
+import { PresenceBar } from './presence-bar.js';
+import { useBuilderPresence } from './use-presence.js';
+import { StepComments } from './step-comments.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
 import { nlCompilerEnabled, useBootFlags } from '../hooks/use-profile.js';
@@ -23,6 +27,7 @@ import { useView } from '../app/view.js';
 import { DefinitionJsonPanel, useJsonViewPreference } from './definition-json-panel.js';
 import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas, type CardMove } from './canvas.js';
+import { ComparePanel } from './compare-panel.js';
 import { newNotePlace, seedFromUi, uiFor, type LayoutSeed } from './layout-sidecar.js';
 import { NotesPanel } from './notes-panel.js';
 import { GroupsPanel } from './groups-panel.js';
@@ -37,7 +42,10 @@ import {
 } from './groups.js';
 import { NOTE_SIZE, newNoteId, noteCardId, type Note } from './notes.js';
 import { layoutGraph } from './layout.js';
+import { UndoSection } from './undo-section.js';
+import { handlerIdFor, undoModeOf, undoSaveOf, withUndoRouting } from './undo-model.js';
 import { useLayoutSave } from './use-layout-save.js';
+import { useUndoHandler } from './use-undo-handler.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
 import { unshownAt } from './approval-context.js';
@@ -81,6 +89,7 @@ import { TriggerPanel } from './trigger-panel.js';
 import { sampleFor } from './trigger-setup.js';
 import { said as selectionSaid, StepsList } from './steps-list.js';
 import { keepUnchanged } from './stable-graph.js';
+import { restoreStep } from './restore-step.js';
 import { useStepIdempotency } from './use-idempotency.js';
 import { useSampleData } from './use-sample-data.js';
 import { useValidation } from './use-validation.js';
@@ -90,9 +99,15 @@ import {
   draftedSteps,
   dropHandoff,
   heldHandoff,
+  markedSteps,
+  printOf,
+  stepPrint,
   stepsOf,
 } from './drafted-steps.js';
 import { addedSteps, useDescribeReview } from './use-describe.js';
+import { StepRoutePicker } from './step-route-picker.js';
+import { pruneRoutes, routeOf, setRoute } from './step-routes.js';
+import { useRouteChoices } from '../hooks/use-ai-settings.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
   next: 'Then',
@@ -202,6 +217,7 @@ export function BuilderEditor(props: {
           groups: [],
           groupOf: {},
           knownGroups: new Set(),
+          drafted: {},
         }
       : seedFromUi(props.layout.ui, layoutGraph(buildGraph(props.definition))),
   );
@@ -210,7 +226,47 @@ export function BuilderEditor(props: {
   const [history, setHistory] = useState<History<Draft>>(() =>
     startHistory({ definition: props.definition, pinned: seed.pinned, notes: seed.notes }),
   );
-  const { definition, pinned, notes } = history.present;
+  // Undos (REQ-583) are kept apart from the edit history and saved into their own handler; the
+  // definition carries the matching on_failure, so the checks, canvas and publish all see it.
+  const boot = useBootFlags();
+  const failureRouting =
+    boot?.flags.some((f) => f.name === 'RELAY_FAILURE_ROUTING' && f.value) ?? false;
+  const undoHandlerId = handlerIdFor(props.workflowId);
+  const handlerRead = useUndoHandler(failureRouting ? undoHandlerId : null);
+  // The definition as the server holds it, for the publish dialog's diff (REQ-323) and
+  // the undo handler check (REQ-583).
+  const [saved, setSaved] = useState(props.definition);
+  const { definition: present, pinned, notes } = history.present;
+  const catalog = useCatalog();
+  const catalogNodes = catalog.data?.nodes;
+  const requiresApproval = useMemo(
+    () =>
+      catalogNodes === undefined
+        ? null
+        : (type: string) => catalogNodes.find((n) => n.type === type)?.requires_approval ?? true,
+    [catalogNodes],
+  );
+  const undoMode = useMemo(
+    () => undoModeOf(saved, present, failureRouting, handlerRead, requiresApproval),
+    [saved, present, failureRouting, handlerRead, requiresApproval],
+  );
+  const [undoEdits, setUndoEdits] = useState<Readonly<Record<string, UndoAction>> | null>(null);
+  const undos = useMemo(() => {
+    const all = undoEdits ?? (undoMode.kind === 'ours' ? undoMode.saved : {});
+    // A deleted step, or one whose type no longer sends anything, takes its undo with it.
+    const outbound = new Set(
+      present.nodes
+        .filter((n) => catalogNodes?.find((c) => c.type === n.type)?.side_effect === true)
+        .map((n) => n.id),
+    );
+    return Object.fromEntries(Object.entries(all).filter(([id]) => outbound.has(id)));
+  }, [undoEdits, undoMode, present, catalogNodes]);
+  const hasUndos = Object.keys(undos).length > 0;
+  const routedHandler = undoMode.kind === 'ours' ? undoMode.handlerId : null;
+  const definition = useMemo(
+    () => (routedHandler === null ? present : withUndoRouting(present, routedHandler, hasUndos)),
+    [present, routedHandler, hasUndos],
+  );
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   // A counter, so the same words twice still change the live region and are read again.
   const [said, setSaid] = useState({ text: '', n: 0 });
@@ -234,7 +290,6 @@ export function BuilderEditor(props: {
   const [palette, setPalette] = useState<EdgeRef | null>(null);
   const [builderDialog, setBuilderDialog] = useState<BuilderDialog>(null);
   const [deleting, setDeleting] = useState<Readonly<Record<string, BranchChoice>> | null>(null);
-  const catalog = useCatalog();
   const badges = useStepIdempotency(definition);
   const paletteNotice = catalog.isPending
     ? 'Loading the steps…'
@@ -328,8 +383,6 @@ export function BuilderEditor(props: {
         : null,
     [simulation, definition],
   );
-  // The definition as the server holds it, for the publish dialog's diff (REQ-323).
-  const [saved, setSaved] = useState(props.definition);
   const [publishing, setPublishing] = useState(false);
   const checks = useValidation(definition);
   // REQ-562: a description drafted on the server, shown here until it is kept or discarded.
@@ -343,6 +396,14 @@ export function BuilderEditor(props: {
   // REQ-328: a workflow the describe page just drafted carries the compiler's words and marks.
   const [fromDescription] = useState(() => heldHandoff(props.workflowId));
   const [noteOpen, setNoteOpen] = useState(fromDescription !== null);
+  // Fingerprints of the marked steps: the stored ones, plus the compiler's on a handoff. They
+  // are saved in the layout sidecar, so the marks outlast this visit (REQ-328 part three).
+  const [prints, setPrints] = useState<Readonly<Record<string, string>>>(() => {
+    if (fromDescription === null) return seed.drafted;
+    const handed: Record<string, string> = { ...seed.drafted };
+    for (const [id, json] of fromDescription.steps) handed[id] = printOf(json);
+    return handed;
+  });
   // Read once into state, then dropped, so a later visit in this page load shows no note or marks.
   useEffect(() => {
     dropHandoff(props.workflowId);
@@ -351,10 +412,7 @@ export function BuilderEditor(props: {
   // Joined to a string first, so an edit that leaves the marks alone keeps the same set and the
   // canvas doesn't lay itself out again (a card moved by hand stays put).
   const draftedKey = useMemo(() => {
-    const marks =
-      fromDescription === null
-        ? new Set<string>()
-        : draftedSteps(fromDescription.steps, definition);
+    const marks = markedSteps(prints, definition);
     if (described !== null) {
       // In a describe review, the steps the description wrote or changed.
       const before = stepsOf(described.previous.nodes);
@@ -364,11 +422,12 @@ export function BuilderEditor(props: {
       }
     }
     return [...marks].sort().join('\n');
-  }, [fromDescription, described, definition]);
+  }, [prints, described, definition]);
   const drafted = useMemo(
     () => new Set(draftedKey === '' ? [] : draftedKey.split('\n')),
     [draftedKey],
   );
+  const presence = useBuilderPresence(props.workflowId, definition);
   const [shownPath, setShownPath] = useState<string | null>(null);
   const pathIds = checks.issues.find((i) => i.key === shownPath)?.path_node_ids;
   const graph = useMemo(
@@ -398,11 +457,13 @@ export function BuilderEditor(props: {
         notes,
         groups,
         groupOf,
+        prints,
       ]),
-    [graph, names, branchNames, pinned, notes, groups, groupOf],
+    [graph, names, branchNames, pinned, notes, groups, groupOf, prints],
   );
-  // Compared, not counted, so opening (and StrictMode's second run) saves nothing.
-  const lastLayout = useRef(layoutKey);
+  // Compared, not counted, so opening (and StrictMode's second run) saves nothing, except a
+  // handoff from the describe page, whose marks are saved at once (REQ-328 part three).
+  const lastLayout = useRef(fromDescription === null ? layoutKey : '');
   useEffect(() => {
     if (lastLayout.current === layoutKey) return;
     lastLayout.current = layoutKey;
@@ -415,13 +476,14 @@ export function BuilderEditor(props: {
       groups,
       groupOf,
       knownGroups: knownGroups.current,
+      drafted: prints,
     };
     // Built when the save runs, from the definition as it is then.
     saveLayout((stored) => {
       const at = shownNow.current;
       return uiFor(stored, at, seed, layoutGraph(buildGraph(at)));
     });
-  }, [layoutKey, names, branchNames, pinned, notes, groups, groupOf, saveLayout]);
+  }, [layoutKey, names, branchNames, pinned, notes, groups, groupOf, prints, saveLayout]);
   // Under 768 px the Steps list is the editor and the canvas waits behind a button (REQ-317).
   const [showCanvas, setShowCanvas] = useState(false);
   const canvasId = useId();
@@ -436,7 +498,9 @@ export function BuilderEditor(props: {
       setStatus(result.message);
       return;
     }
-    setHistory((h) => withDefinition(h, result.definition));
+    // Every command's result drops routes of steps it removed, fixes and pastes included, so
+    // publish never sees an `ai_routes` entry for a missing step (D-1645).
+    setHistory((h) => withDefinition(h, pruneRoutes(result.definition)));
     if (select !== undefined) setSelected(new Set(select));
     setStatus(said);
   };
@@ -497,7 +561,13 @@ export function BuilderEditor(props: {
   const example = definition.usage?.examples?.[0];
   const stored = useSampleData(props.workflowId, ids, wantSamples);
   const exampleInput = example?.input;
-  const boot = useBootFlags();
+  // Routes are served only in production with the gateway and provider connections on.
+  const routesOn =
+    boot?.profile === 'production' &&
+    ['RELAY_AI_GATEWAY', 'RELAY_PROVIDER_CONNECTIONS'].every((flag) =>
+      boot.flags.some(({ name, value }) => name === flag && value),
+    );
+  const routeChoices = useRouteChoices(routesOn);
   const schedulesOn =
     boot === undefined
       ? undefined
@@ -563,6 +633,25 @@ export function BuilderEditor(props: {
       nextExists: next !== null && definition.nodes.some((n) => n.id === next),
     };
   }, [definition, only, catalog.data]);
+  const undoSave = useMemo(
+    () =>
+      undoMode.kind !== 'ours'
+        ? null
+        : {
+            handlerId: undoMode.handlerId,
+            save:
+              requiresApproval === null
+                ? { kind: 'refused' as const, message: 'Loading the step types…' }
+                : undoSaveOf(
+                    definition,
+                    undos,
+                    undoMode.handlerId,
+                    requiresApproval,
+                    undoMode.handler,
+                  ),
+          },
+    [undoMode, definition, undos, requiresApproval],
+  );
   const formCatalog: CatalogEntry = catalog.isPending
     ? { state: 'loading' }
     : catalog.isError
@@ -604,7 +693,16 @@ export function BuilderEditor(props: {
     apply(setParam(moved, id, 'output_schema', schema), `Renamed ${rename.from} to ${rename.to}.`);
   };
   const insert = (edge: EdgeRef, type: string): void => {
-    const result = insertStep(definition, edge, { type });
+    const added = insertStep(definition, edge, { type });
+    // A new AI step starts on the live default route (D-1642), and never on a route left behind
+    // under a reused id; one undo takes the step and its route back.
+    const fallback = routeChoices.fallback.data?.route ?? null;
+    const live = routeChoices.routes.data?.some((r) => r.alias === fallback && !r.retired);
+    const start = routesOn && live === true ? fallback : null;
+    const result =
+      added.ok && added.id !== undefined && type === 'ai'
+        ? { ...setRoute(added.definition, added.id, start), id: added.id }
+        : added;
     if (result.id !== undefined) forget([result.id]);
     apply(
       result,
@@ -715,6 +813,12 @@ export function BuilderEditor(props: {
 
   return (
     <div className="grid gap-3" onKeyDown={onBuilderKey}>
+      <PresenceBar
+        enabled={presence.enabled}
+        presence={presence.presence}
+        mayEdit={presence.mayEdit}
+        onTakeOver={presence.takeOver}
+      />
       <div role="toolbar" aria-label="Edit" className="flex flex-wrap gap-1">
         {/* Never disabled: a button disabled under focus drops focus to the page. */}
         <Button
@@ -795,6 +899,13 @@ export function BuilderEditor(props: {
           onKeep={() => {
             void review.keep(definition).then((kept) => {
               if (kept === null) return;
+              // The kept review's marks are stored like a handoff's (REQ-328 part three).
+              // From the committed definition, so a step the server normalised isn't left unmarked.
+              const keptMarks = kept.definition.nodes.filter((n) => drafted.has(n.id));
+              setPrints((p) => ({
+                ...p,
+                ...Object.fromEntries(keptMarks.map((n) => [n.id, stepPrint(n)])),
+              }));
               setSaved(kept.definition);
               setStatus('Kept. The workflow now has what the editor shows.');
               toHeading();
@@ -979,10 +1090,42 @@ export function BuilderEditor(props: {
                 renameAnswer(only.id, rename, schema);
               }}
             />
+            {routesOn && only.type === 'ai' && (
+              <StepRoutePicker
+                key={`${only.id}:route`}
+                value={routeOf(definition, only.id)}
+                routes={routeChoices.routes.data}
+                failed={routeChoices.routes.isError}
+                onChange={(route) => {
+                  apply(
+                    setRoute(definition, only.id, route),
+                    route === null
+                      ? `${only.id} now uses the worker's model.`
+                      : `${only.id} now calls ${route}.`,
+                  );
+                }}
+              />
+            )}
             {onlyTest !== undefined && (
               <TestRunCard visit={onlyTest} end={testRun?.end ?? null} badge={onlyBadge} />
             )}
             {onlyBadge !== undefined && <IdempotencyNote badge={onlyBadge} />}
+            {catalog.data?.nodes.find((n) => n.type === only.type)?.side_effect === true && (
+              <UndoSection
+                key={`undo:${only.id}`}
+                nodeId={only.id}
+                mode={undoMode}
+                undo={undos[only.id]}
+                types={catalog.data.nodes}
+                onLeave={endTyping}
+                onChange={(next) => {
+                  const rest = Object.fromEntries(
+                    Object.entries(undos).filter(([id]) => id !== only.id),
+                  );
+                  setUndoEdits(next === undefined ? rest : { ...rest, [only.id]: next });
+                }}
+              />
+            )}
             <StepIssues
               nodeId={only.id}
               issues={checks.issues}
@@ -991,6 +1134,11 @@ export function BuilderEditor(props: {
               onFix={(fix) => {
                 applyFix(fix, 'step');
               }}
+            />
+            <StepComments
+              key={`comments:${only.id}`}
+              workflowId={props.workflowId}
+              nodeId={only.id}
             />
             {portsOf(only).map((port) => (
               <WayOut
@@ -1188,6 +1336,17 @@ export function BuilderEditor(props: {
           toHeading();
         }}
       />
+      <ComparePanel
+        workflowId={props.workflowId}
+        draft={definition}
+        onRestore={(old, id) => {
+          const result = restoreStep(definition, old, id);
+          if (result.ok) forget([id]);
+          apply(result, result.said ?? `Restored ${id}.`, [id]);
+          // The Restore button goes with its ghost; focus moves to the restored step's actions.
+          if (result.ok) toHeading();
+        }}
+      />
       <TestPanel
         definition={definition}
         workflowId={props.workflowId}
@@ -1210,6 +1369,7 @@ export function BuilderEditor(props: {
         workflowId={props.workflowId}
         saved={saved}
         definition={definition}
+        undoSave={undoSave}
         checks={checks}
         names={typeNames}
         badges={badges}
@@ -1220,6 +1380,8 @@ export function BuilderEditor(props: {
         onSaved={setSaved}
         onPublished={() => {
           setPublishing(false);
+          // The handler as saved is now the starting point; the query reads it back.
+          setUndoEdits(null);
           setStatus('Published. Triggers and hooks now run this definition.');
         }}
       />

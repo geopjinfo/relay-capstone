@@ -450,3 +450,45 @@ describe.each(screens)('console accessibility at $path ($heading)', (screen) => 
     45_000,
   );
 });
+
+describe('console runs table at desktop width', () => {
+  it.each(themes)(
+    'REQ-256: runs table cells break only between words at 1280 CSS px in %s',
+    async (theme) => {
+      if (browser === undefined) throw new Error('browser not started');
+      const page = await browser.newPage({ viewport: desktop });
+      try {
+        await open(page, { path: '/runs', heading: 'Runs', ready: 'tbody a' }, theme);
+        // Each word must sit on one line: "Queue/d" or "webhoo/k" means the facet column
+        // squeezed the table past its words (issue #642).
+        const broken = await page.evaluate(() => {
+          const found: string[] = [];
+          for (const cell of document.querySelectorAll('main tbody td')) {
+            const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+              if (node.parentElement?.closest('.visually-hidden') != null) continue;
+              const text = node.textContent ?? '';
+              for (const match of text.matchAll(/\S+/g)) {
+                const range = document.createRange();
+                range.setStart(node, match.index);
+                range.setEnd(node, match.index + match[0].length);
+                // A glyph from a fallback font ("…") sits a pixel off, so a new line is a box
+                // that starts below another one ends, not just a different top.
+                const boxes = [...range.getClientRects()].filter((r) => r.width > 0);
+                const top = Math.max(...boxes.map((r) => r.top));
+                const bottom = Math.min(...boxes.map((r) => r.bottom));
+                if (boxes.length > 1 && top >= bottom - 1) found.push(match[0]);
+              }
+            }
+          }
+          return found;
+        });
+        expect(broken).toEqual([]);
+        expect(await reflowProblems(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    30_000,
+  );
+});

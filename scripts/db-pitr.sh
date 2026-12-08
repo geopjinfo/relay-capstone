@@ -214,7 +214,14 @@ base_backup() {
   # damaged file, or one renamed to look newer, before decrypting it.
   printf '%s %s\n' "$(sha < "$tmp")" "$name" | enc > "$dir/$name.sha256.enc"
   mv "$tmp" "$file"
-  echo "$PROG: wrote $file ($(wc -c < "$file" | tr -d ' ') bytes)"
+  local bytes
+  bytes=$(wc -c < "$file" | tr -d ' ')
+  echo "$PROG: wrote $file ($bytes bytes)"
+  # System health shows the newest recorded backup (REQ-433); the base is good either way.
+  if ! docker compose exec -T postgres psql -U relay -d relay -v ON_ERROR_STOP=1 -qc \
+    "INSERT INTO backup_records (kind, bytes) VALUES ('pitr_base', $bytes)" > /dev/null; then
+    echo "$PROG: warning: couldn't record the base for System health" >&2
+  fi
 }
 
 # Decrypts the newest base taken before --to, every timeline history file, and the WAL from that
@@ -287,6 +294,8 @@ prepare() {
 read -r -d '' RECOVER << 'SH' || true
 set -eu
 D=/var/lib/postgresql/data
+# gosu on the Debian images (the stack's pgvector one), su-exec on Alpine.
+if command -v gosu > /dev/null; then asp() { gosu postgres "$@"; }; else asp() { su-exec postgres "$@"; }; fi
 mkdir -p /r && tar xf - -C /r
 tar xf /r/base.tar -C "$D"
 touch "$D/recovery.signal"
@@ -305,22 +314,22 @@ cp "$D/postgresql.auto.conf" /r/auto.conf
   [ -z "$TL" ] || echo "recovery_target_timeline = '$TL'"
 } >> "$D/postgresql.auto.conf"
 chown -R postgres:postgres "$D" /r && chmod 700 "$D"
-su-exec postgres pg_ctl -D "$D" -w -t 3600 -l /r/recovery.log start > /dev/null || {
+asp pg_ctl -D "$D" -w -t 3600 -l /r/recovery.log start > /dev/null || {
   grep -E 'FATAL|PANIC' /r/recovery.log | tail -3 >&2
   exit 1
 }
 i=0
-until [ "$(su-exec postgres psql -U relay -d relay -Atc 'SELECT pg_is_in_recovery()')" = f ]; do
+until [ "$(asp psql -U relay -d relay -Atc 'SELECT pg_is_in_recovery()')" = f ]; do
   i=$((i + 1))
   # A target past the last WAL, or a broken segment, stops the server: say why, don't wait.
-  if ! su-exec postgres pg_ctl -D "$D" status > /dev/null || [ "$i" -ge 3600 ]; then
+  if ! asp pg_ctl -D "$D" status > /dev/null || [ "$i" -ge 3600 ]; then
     grep -E 'FATAL|PANIC' /r/recovery.log | tail -3 >&2
     exit 1
   fi
   sleep 1
 done
-su-exec postgres psql -U relay -d relay -Atc "SELECT 'recovered to ' || coalesce(pg_last_xact_replay_timestamp()::text, 'the end of the base backup') || CASE WHEN to_regclass('runs') IS NULL THEN '' ELSE ', runs: ' || (SELECT count(*) FROM runs) END || CASE WHEN to_regclass('pgmigrations') IS NULL THEN '' ELSE ', migrations: ' || (SELECT count(*) FROM pgmigrations) END" >&2
-su-exec postgres pg_ctl -D "$D" -w -m fast stop > /dev/null
+asp psql -U relay -d relay -Atc "SELECT 'recovered to ' || coalesce(pg_last_xact_replay_timestamp()::text, 'the end of the base backup') || CASE WHEN to_regclass('runs') IS NULL THEN '' ELSE ', runs: ' || (SELECT count(*) FROM runs) END || CASE WHEN to_regclass('pgmigrations') IS NULL THEN '' ELSE ', migrations: ' || (SELECT count(*) FROM pgmigrations) END" >&2
+asp pg_ctl -D "$D" -w -m fast stop > /dev/null
 cp /r/auto.conf "$D/postgresql.auto.conf" && chown postgres:postgres "$D/postgresql.auto.conf"
 SH
 
@@ -328,7 +337,8 @@ SH
 # is touched; a failure leaves only the throwaway volume, which cleanup removes.
 recover_into_new_volume() {
   local image vol
-  image=$(docker compose config --images | grep -m1 '^postgres') || die "no postgres image in compose"
+  image=$(docker compose config --images postgres | head -n1) || die "no postgres image in compose"
+  [[ -n "$image" ]] || die "no postgres image in compose"
   vol="relay-pitr-$1-$(stamp | tr 'A-Z' 'a-z')-$$"
   vols+=("$vol")
   tar cf - -C "$work" base.tar wal |

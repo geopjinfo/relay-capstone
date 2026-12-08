@@ -1,0 +1,164 @@
+{
+  "id": "refund",
+  "template": "wf_refund_once",
+  "title": "Refund with no double charge",
+  "moment": "restart",
+  "graph": {
+    "entry": "check_policy",
+    "nodes": [
+      {
+        "id": "check_policy",
+        "label": "AI",
+        "x": 170,
+        "y": 0
+      },
+      {
+        "id": "in_policy",
+        "label": "Condition",
+        "x": 340,
+        "y": 0
+      },
+      {
+        "id": "over_limit",
+        "label": "Condition",
+        "x": 510,
+        "y": 0
+      },
+      {
+        "id": "explain_decline",
+        "label": "Notify: email",
+        "x": 510,
+        "y": 70
+      },
+      {
+        "id": "manager_gate",
+        "label": "Approval",
+        "x": 680,
+        "y": 0
+      },
+      {
+        "id": "agent_gate",
+        "label": "Approval",
+        "x": 680,
+        "y": 70
+      },
+      {
+        "id": "issue_refund",
+        "label": "Refund",
+        "x": 850,
+        "y": 0
+      },
+      {
+        "id": "email_customer",
+        "label": "Notify: email",
+        "x": 1020,
+        "y": 0
+      }
+    ],
+    "edges": [
+      {
+        "from": "check_policy",
+        "to": "in_policy"
+      },
+      {
+        "from": "in_policy",
+        "to": "over_limit"
+      },
+      {
+        "from": "in_policy",
+        "to": "explain_decline"
+      },
+      {
+        "from": "over_limit",
+        "to": "manager_gate"
+      },
+      {
+        "from": "over_limit",
+        "to": "agent_gate"
+      },
+      {
+        "from": "manager_gate",
+        "to": "issue_refund"
+      },
+      {
+        "from": "agent_gate",
+        "to": "issue_refund"
+      },
+      {
+        "from": "issue_refund",
+        "to": "email_customer"
+      }
+    ]
+  },
+  "run": {
+    "trigger": "A refund request for order ord_2001 ($89) arrives on the webhook.",
+    "events": [
+      {
+        "kind": "step",
+        "seq": 1,
+        "node": "check_policy",
+        "type": "ai",
+        "status": "succeeded",
+        "next": "in_policy",
+        "keys": [],
+        "note": "in_policy: yes"
+      },
+      {
+        "kind": "step",
+        "seq": 2,
+        "node": "in_policy",
+        "type": "condition",
+        "status": "succeeded",
+        "next": "over_limit",
+        "keys": []
+      },
+      {
+        "kind": "step",
+        "seq": 3,
+        "node": "over_limit",
+        "type": "condition",
+        "status": "succeeded",
+        "next": "agent_gate",
+        "keys": []
+      },
+      {
+        "kind": "approval",
+        "node": "agent_gate",
+        "decision": "approve",
+        "guard": false
+      },
+      {
+        "kind": "step",
+        "seq": 4,
+        "node": "agent_gate",
+        "type": "approval",
+        "status": "succeeded",
+        "next": "issue_refund",
+        "keys": []
+      },
+      {
+        "kind": "step",
+        "seq": 5,
+        "node": "issue_refund",
+        "type": "order_action",
+        "status": "succeeded",
+        "next": "email_customer",
+        "keys": ["sim:5"]
+      },
+      {
+        "kind": "step",
+        "seq": 6,
+        "node": "email_customer",
+        "type": "notify",
+        "status": "succeeded",
+        "next": null,
+        "keys": ["sim:6"]
+      },
+      {
+        "kind": "end",
+        "status": "succeeded",
+        "steps": 6
+      }
+    ]
+  }
+}
