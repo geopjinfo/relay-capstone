@@ -323,7 +323,9 @@ describe('the reasoning effort the TrustDesk stack ran with (D-1920)', () => {
       'examples/evals/run-file.ts',
     ]) {
       const text = readFileSync(join(REPO, file), 'utf8');
-      expect(text, file).toContain('REASONING_EFFORTS');
+      expect(text, file).toMatch(
+        /import \{[^}]*\bREASONING_EFFORTS\b[^}]*\} from '@relay\/clients'/,
+      );
       expect(text, file).not.toMatch(/'xhigh'/);
     }
   });
@@ -346,7 +348,13 @@ describe('pnpm eval:real, the TrustDesk eval (REQ-549, REQ-563 part three)', () 
     expect(result.code).toBe(0);
     const [up] = byPhase(h.ran, 'setup');
     expect(up?.args).toEqual(
-      expect.arrayContaining(['examples/evals/trustdesk-stack.ts', 'up', OUT, '--no-build']),
+      expect.arrayContaining([
+        '--conditions=@relay/source',
+        'examples/evals/trustdesk-stack.ts',
+        'up',
+        OUT,
+        '--no-build',
+      ]),
     );
     expect(up?.env).toMatchObject({
       RELAY_API_URL: 'http://127.0.0.1:8080',

@@ -217,6 +217,8 @@ export function stepCommands(
     phase,
     repeat: 1,
     args: [
+      // It imports @relay/clients, which must resolve to source on a clone with no build.
+      '--conditions=@relay/source',
       '--import',
       'tsx',
       'examples/evals/trustdesk-stack.ts',

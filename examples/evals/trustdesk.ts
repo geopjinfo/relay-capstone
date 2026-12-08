@@ -180,6 +180,7 @@ export function foldTrustdeskReports(
   reports: readonly unknown[],
 ): TrustdeskRepeats & { readonly reasoning_effort: ReasoningEffort | null } {
   const first = reports[0];
+  if (first === undefined) throw new ReportError('no reports to fold');
   const effort = reportedEffort(first, 'report 1');
   const dataset = at(first, 'eval_cases_sha256');
   const heldOut = at(first, 'held_out_sha256');

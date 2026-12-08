@@ -223,9 +223,13 @@ if (isMain) {
       .filter((id) => id.trim() !== '');
     return oneWorkerSettings(
       ids.map((id) => {
-        const env: unknown = JSON.parse(
-          dockerRead(['inspect', '--format', '{{json .Config.Env}}', id.trim()]),
-        );
+        let env: unknown;
+        try {
+          env = JSON.parse(dockerRead(['inspect', '--format', '{{json .Config.Env}}', id.trim()]));
+        } catch {
+          // A parse error quotes its input, which holds the model key: say only what failed.
+          throw new Error('docker inspect gave no readable env for the worker');
+        }
         if (!Array.isArray(env) || !env.every((e): e is string => typeof e === 'string'))
           throw new Error('docker inspect gave no env list for the worker');
         return workerSettingsFrom(env);
