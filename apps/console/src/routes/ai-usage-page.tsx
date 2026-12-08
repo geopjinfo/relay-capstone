@@ -20,6 +20,7 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { Time } from '../components/time.js';
 import { useAiSpend, useAiSpendBreakdown } from '../hooks/use-ai-spend.js';
+import { SpendForecast } from './ai-forecast-panel.js';
 import { costLedgerEnabled, useBootFlagsQuery } from '../hooks/use-profile.js';
 
 /** `#/ai/usage?range=`: the window, kept as text so an unknown value falls back, not 404s. */
@@ -372,13 +373,16 @@ export function AiUsagePage(props: {
       ) : flags.isError ? (
         <ErrorBanner error={flags.error} onRetry={() => void flags.refetch()} />
       ) : costLedgerEnabled(flags.data) ? (
-        <AiUsage
-          key={range}
-          range={range}
-          onRange={(next) => {
-            props.onChange({ range: next });
-          }}
-        />
+        <>
+          <SpendForecast />
+          <AiUsage
+            key={range}
+            range={range}
+            onRange={(next) => {
+              props.onChange({ range: next });
+            }}
+          />
+        </>
       ) : (
         <p className="m-0">
           The AI usage page is off. It needs the production profile with RELAY_COST_LEDGER on.

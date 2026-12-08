@@ -3,7 +3,7 @@ import type { BudgetShortfall, HoldRequest } from '@relay/db';
 
 /** The worker's AI settings a hold is priced from (REQ-417). */
 export interface AiBudgetHolds {
-  /** AI_MODEL: the model every call asks for, priced from ai_prices. */
+  /** The model the attempt's calls ask for, priced from ai_prices: AI_MODEL or the node's choice. */
   readonly model: string;
   /** AI_MAX_TOKENS: the most a call can answer with. */
   readonly maxTokens: number;

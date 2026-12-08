@@ -1,0 +1,76 @@
+import { z } from 'zod';
+import { Timestamp } from './common.js';
+import { AuditEvent } from './audit.js';
+
+/** Every warning the security page can raise (REQ-600), in the order the page lists kinds. */
+export const POSTURE_WARNING_CODES = [
+  'demo_token_accepted',
+  'approval_path_missing',
+  'approval_already_used',
+  'ai_input_unguarded',
+  'admin_without_mfa',
+  'webhook_unsigned',
+  'api_key_unused',
+  'api_key_old',
+  'secret_never_rotated',
+] as const;
+export type PostureWarningCode = (typeof POSTURE_WARNING_CODES)[number];
+
+export const POSTURE_SEVERITIES = ['high', 'medium', 'low'] as const;
+export type PostureSeverity = (typeof POSTURE_SEVERITIES)[number];
+
+export const POSTURE_TARGET_TYPES = ['platform', 'workflow', 'user', 'api_key', 'secret'] as const;
+
+/** Fixed thresholds, so the same data always gives the same warnings (D-1575). */
+export const POSTURE_KEY_UNUSED_DAYS = 90;
+export const POSTURE_KEY_ROTATION_DAYS = 365;
+export const POSTURE_SECRET_ROTATION_DAYS = 180;
+export const POSTURE_EVENT_DAYS = 7;
+export const POSTURE_HIGHLIGHT_DAYS = 30;
+export const POSTURE_EVENT_MAX = 20;
+/** Published workflows checked per read; past this the response says `truncated`. */
+export const POSTURE_WORKFLOW_MAX = 1_000;
+
+export const PostureWarning = z.object({
+  code: z.enum(POSTURE_WARNING_CODES),
+  severity: z.enum(POSTURE_SEVERITIES),
+  target_type: z.enum(POSTURE_TARGET_TYPES),
+  target_id: z
+    .string()
+    .nullable()
+    .describe('The workflow, user, key or secret; null for the platform'),
+  /** The workflow version the warning was read from; null for anything else. */
+  version: z.int().min(1).nullable(),
+  /** Where in the definition, such as `nodes.3`; null outside a definition. */
+  path: z.string().nullable(),
+  message: z.string(),
+  fix: z
+    .string()
+    .regex(/^#\//, 'must be a console link')
+    .describe('The console page that fixes it'),
+});
+export type PostureWarning = z.infer<typeof PostureWarning>;
+
+export const SecurityPostureResponse = z.object({
+  at: Timestamp.describe('When the warnings were read'),
+  warnings: z.array(PostureWarning).describe('Most severe first'),
+  truncated: z
+    .boolean()
+    .describe(
+      `More than ${String(POSTURE_WORKFLOW_MAX)} published workflows; the rest were not checked`,
+    ),
+  security_events: z
+    .array(AuditEvent)
+    .max(POSTURE_EVENT_MAX)
+    .describe(
+      `Refused or failed sign-ins in the last ${String(POSTURE_EVENT_DAYS)} days, newest first`,
+    ),
+  audit_highlights: z
+    .array(AuditEvent)
+    .max(POSTURE_EVENT_MAX)
+    .describe(
+      `Member, key, secret, webhook and platform changes and any denied action in the last ` +
+        `${String(POSTURE_HIGHLIGHT_DAYS)} days, newest first`,
+    ),
+});
+export type SecurityPostureResponse = z.infer<typeof SecurityPostureResponse>;

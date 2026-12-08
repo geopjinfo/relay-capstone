@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -59,9 +59,11 @@ describe('site app (REQ-390)', () => {
     // Links to the docs may leave the site; resources (stylesheets, images, fonts) never do.
     // A canonical link names the page's own address; it fetches nothing.
     for (const m of html.matchAll(
-      /<(?:link|img|script|source|iframe)\b(?![^>]*rel="canonical")[^>]*\s(?:src|href)="([^"]+)"/g,
+      /<(?:link|img|script|source|iframe)\b(?![^>]*rel="canonical")[^>]*\s(?:src|href|srcset)="([^"]+)"/g,
     )) {
-      expect(m[1]).toMatch(/^\/assets\//);
+      // Hashed build output, or a console screenshot copied from public/ (REQ-398).
+      expect(m[1]).toMatch(/^\/(assets|shots)\/[^/\s,]+$/);
+      expect(existsSync(join(outDir, m[1] ?? '')), m[1]).toBe(true);
     }
     const css = assets
       .filter((f) => f.endsWith('.css'))

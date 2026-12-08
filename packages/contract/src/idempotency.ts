@@ -27,8 +27,33 @@ const NODE_TYPE_SUPPORT: Readonly<Record<string, IdempotencySupport>> = {
   order_action: 'honoured',
 };
 
-/** The node types with a side effect, from the pack catalog; only these get a badge. */
-export const SIDE_EFFECT_NODE_TYPES: readonly string[] = ['http_request', 'notify', 'order_action'];
+/**
+ * The node types with a side effect, from the pack catalog, and the extension's call_operation
+ * (REQ-494) and first-party steps (REQ-487); only these get a badge.
+ */
+export const SIDE_EFFECT_NODE_TYPES: readonly string[] = [
+  'http_request',
+  'notify',
+  'order_action',
+  'call_operation',
+  'slack_message',
+  'sheets_append_row',
+  'airtable_create_record',
+  'notion_create_page',
+];
+
+// First-party steps always reach one vendor, whatever their connection declares: none of Slack's
+// chat.postMessage, Sheets' values.append, Airtable's create records or Notion's create a page
+// keeps a key, so a resend posts, appends or creates again.
+const FIRST_PARTY_VENDOR: Readonly<Record<string, VendorPreset>> = {
+  slack_message: { vendor: 'Slack', support: 'not_honoured' },
+  sheets_append_row: { vendor: 'Google Sheets', support: 'not_honoured' },
+  airtable_create_record: { vendor: 'Airtable', support: 'not_honoured' },
+  notion_create_page: { vendor: 'Notion', support: 'not_honoured' },
+};
+
+// A call_operation with one of these methods sends no step key, so a badge would mean nothing.
+const READ_METHODS: readonly unknown[] = ['GET', 'HEAD', 'OPTIONS'];
 
 interface VendorPreset {
   readonly vendor: string;
@@ -88,18 +113,34 @@ export function connectionsIn(headers: unknown): string[] {
  * support its current version declares; a connection missing from it counts as undeclared.
  */
 export function stepIdempotency(
-  step: { readonly type: string; readonly params?: unknown },
+  step: {
+    readonly type: string;
+    readonly params?: unknown;
+    /**
+     * A call_operation's target: the pinned operation's server, as the worker picks it (REQ-494,
+     * D-1519). Left out where the caller hasn't read it, so no vendor preset applies.
+     */
+    readonly server?: string | null;
+  },
   declared: ReadonlyMap<string, IdempotencySupport>,
 ): StepIdempotency | null {
   if (!SIDE_EFFECT_NODE_TYPES.includes(step.type)) return null;
   const byType = NODE_TYPE_SUPPORT[step.type];
   if (byType !== undefined) return { support: byType, source: 'node_type', by: step.type };
+  const firstParty = Object.hasOwn(FIRST_PARTY_VENDOR, step.type)
+    ? FIRST_PARTY_VENDOR[step.type]
+    : undefined;
+  if (firstParty !== undefined)
+    return { support: firstParty.support, source: 'vendor', by: firstParty.vendor };
   const params = isRecord(step.params) ? step.params : {};
-  const preset = presetFor(params['url']);
+  const imported = step.type === 'call_operation';
+  if (imported && READ_METHODS.includes(params['method'])) return null;
+  // The spec's own Idempotency-Key never counts: the worker reserves that header (D-1514).
+  const preset = presetFor(imported ? step.server : params['url']);
   if (preset !== undefined) return { support: preset.support, source: 'vendor', by: preset.vendor };
   // With two connections that disagree, the weaker claim stands: a badge must never overstate.
   let found: StepIdempotency | null = null;
-  for (const name of connectionsIn(params['headers'])) {
+  for (const name of connectionsIn(imported ? params['auth'] : params['headers'])) {
     const support = declared.get(name) ?? 'unknown';
     const next: StepIdempotency = { support, source: 'connection', by: name };
     if (found === null || RANK[support] < RANK[found.support]) found = next;

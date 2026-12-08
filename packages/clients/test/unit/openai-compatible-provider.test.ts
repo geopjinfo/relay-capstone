@@ -499,6 +499,39 @@ describe('OpenAiCompatibleProvider step link (REQ-419)', () => {
     }
   });
 
+  it('REQ-570: the call phase goes out as X-Relay-Call-Phase beside the key, and never without one', async () => {
+    const { pool, ai } = provider(undefined, { stepHeaders: true });
+    const seen: Record<string, string>[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply((opts) => {
+        seen.push(
+          Object.fromEntries(
+            Object.entries(opts.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]),
+          ),
+        );
+        return { statusCode: 200, data: completion, responseOptions: json };
+      });
+    }
+    await ai.complete({ ...linked, callPhase: 'first' }, signal);
+    await ai.complete({ ...linked, callPhase: 'repair' }, signal);
+    await ai.complete({ ...request, callPhase: 'repair' }, signal);
+    expect(seen.map((h) => h['x-relay-call-phase'])).toEqual(['first', 'repair', undefined]);
+    expect(seen.map((h) => h['idempotency-key'])).toEqual(['run_7:3', 'run_7:3', undefined]);
+  });
+
+  it('REQ-570: with step headers off the phase is never sent', async () => {
+    const { pool, ai } = provider(undefined, {});
+    let seen: Record<string, string> = {};
+    pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply((opts) => {
+      seen = Object.fromEntries(
+        Object.entries(opts.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]),
+      );
+      return { statusCode: 200, data: completion, responseOptions: json };
+    });
+    await ai.complete({ ...linked, callPhase: 'first' }, signal);
+    expect(seen['x-relay-call-phase']).toBeUndefined();
+  });
+
   it('REQ-419: a request without a trace id sends the key alone', async () => {
     const { pool, ai } = provider(undefined, { stepHeaders: true });
     let seen: Record<string, string> = {};

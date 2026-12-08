@@ -321,26 +321,13 @@ main {
   color: var(--fg-muted);
 }
 
-/* A drawn stand-in for the console screen until the captured screenshots replace it (REQ-398). */
-.specimen {
-  display: grid;
-  gap: 0.5rem;
-  padding: 1rem;
+/* Screenshots of the console (REQ-398): width and height come from the page, so nothing shifts. */
+.proof-item img {
+  display: block;
+  max-width: 100%;
+  height: auto;
   border: 1px solid var(--border);
   border-radius: 2px;
-  background: var(--surface);
-  font-size: 0.875rem;
-}
-
-.specimen .row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.specimen .note {
-  color: var(--accent);
 }
 
 .mono,
@@ -356,11 +343,6 @@ code {
 .chip {
   padding: 0 0.375rem;
   border-radius: 2px;
-}
-
-.chip.ok {
-  color: var(--status-succeeded-fg);
-  background: var(--status-succeeded-bg);
 }
 
 .chip.wait {
@@ -660,6 +642,97 @@ code {
     opacity: 1;
     transform: none;
   }
+}
+
+/* Measured results (REQ-484): each figure sits with the date, commit and command behind it. */
+.measured {
+  padding: 2rem 0;
+}
+
+.measured h2 {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.measured-list {
+  display: grid;
+  gap: 1.5rem;
+  margin: 1.5rem 0 2rem;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 48rem) {
+  .measured-list {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.measured-item {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.measured-item h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.measured-item p {
+  margin: 0;
+}
+
+.measured-figure {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.measured-meta {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.measured-meta dt {
+  color: var(--fg-muted);
+}
+
+.measured-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.measured > h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.limits {
+  width: 100%;
+  max-width: 64rem;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.limits th,
+.limits td {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.limits tbody th {
+  font-weight: 400;
 }
 
 .trust {

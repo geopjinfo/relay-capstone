@@ -47,6 +47,7 @@
       }
     ]
   },
+  "why": "The approval wait survives worker restarts and deploys until the run's time limit, and the audit trail records who decided and when.",
   "fields": [
     { "label": "Webhook secret", "pointer": "/trigger/secret" },
     { "label": "Approval threshold", "pointer": "/nodes/0/params/right" }
@@ -63,7 +64,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["approved_notice"]
     },
     {
       "name": "Small expense",
@@ -76,7 +78,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["auto_ok"]
     }
   ]
 }

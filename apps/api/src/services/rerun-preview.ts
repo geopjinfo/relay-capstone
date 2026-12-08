@@ -1,6 +1,6 @@
 import { stepIdempotency, type IdempotencySupport, type RerunPreview } from '@relay/contract';
 import type { ConnectionRepository, StepRecord, UnitOfWork } from '@relay/db';
-import { isNodeType, type Catalog, type NodeDef } from '@relay/engine';
+import { isNodeType, READ_METHODS, type Catalog, type NodeDef } from '@relay/engine';
 import { fail, ok, type Result } from './result.js';
 import type { RunRepositories } from './run-service.js';
 
@@ -8,6 +8,16 @@ type PreviewStep = Pick<
   StepRecord,
   'nodeId' | 'stepSeq' | 'status' | 'idempotencyKey' | 'carriedSend'
 >;
+
+/**
+ * As in the planner: HTTP GET is a read, and so is a call_operation naming a read method
+ * (REQ-494). Neither method can be templated. Other extension types aren't listed here.
+ */
+function sendsSideEffect(type: string, params: NodeDef['params'], catalog: Pick<Catalog, 'node'>) {
+  if (type === 'call_operation') return !READ_METHODS.has(String(params?.['method']));
+  if (!isNodeType(type)) return false;
+  return type === 'http_request' ? params?.['method'] !== 'GET' : catalog.node(type).sideEffect;
+}
 
 /** Uses only the source snapshot and trace. A keyed send can have landed without a success row. */
 export function deriveRerunPreview(
@@ -31,11 +41,8 @@ export function deriveRerunPreview(
   const gates: RerunPreview['gates'] = [];
   for (const { id, type, params } of nodes) {
     if (type === 'approval') gates.push({ node_id: id, action: 'ask_again' });
-    if (reached.has(id) || !isNodeType(type)) continue;
-    // As in the planner, HTTP GET is a read. The catalog disallows templating the method.
-    const sideEffect =
-      type === 'http_request' ? params?.['method'] !== 'GET' : catalog.node(type).sideEffect;
-    if (sideEffect) couldHappen.push({ node_id: id });
+    if (reached.has(id)) continue;
+    if (sendsSideEffect(type, params, catalog)) couldHappen.push({ node_id: id });
   }
   // REQ-482: the badge says how a target treats a repeat within one run; the lists say what a
   // re-run, under new keys, may send again.

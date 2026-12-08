@@ -1,5 +1,8 @@
 import {
   aiExecutor,
+  agentExecutor,
+  agentToolExecutor,
+  AGENT_TOOL_STEP,
   approvalExecutor,
   conditionExecutor,
   decideRetry,
@@ -14,6 +17,8 @@ import {
   planNextStep,
   resumeApproval,
   resumeDelay,
+  resumeWaitEvent,
+  runWaitEvent,
   UpstreamError,
   classifyHttpStatus,
   codeExecutor,
@@ -32,6 +37,7 @@ import {
   type OutboundResponse,
   type PlannedStep,
   type RetryPolicy,
+  type StepHistoryEntry,
   type SideEffectClient,
   type StepResult,
   type WorkflowDefinition,
@@ -48,6 +54,8 @@ const SEED_ORDER_TOTALS = new Map([
   ['ord_2003', 210],
 ]);
 const RUN_ID = 'sim';
+// A received event's timestamp: a fixed start plus simulated time, so an answer repeats exactly.
+const SIMULATED_EPOCH_MS = Date.UTC(2026, 0, 1);
 
 /** The worker's default retry policy (HTTP_MAX_RETRIES 5, RETRY_BASE_MS, RETRY_CAP_MS). */
 export const SIMULATED_RETRY: RetryPolicy = { maxAttempts: 6, baseMs: 2_000, capMs: 30_000 };
@@ -70,12 +78,29 @@ export interface SimulationInput {
   readonly stepCeiling?: number;
   /** Per AI node: the answer to return, or `malformed_once` to drive the repair path. */
   readonly ai?: Readonly<
-    Record<string, { readonly answer?: unknown; readonly malformed_once?: boolean | undefined }>
+    Record<
+      string,
+      {
+        readonly answer?: unknown;
+        readonly malformed_once?: boolean | undefined;
+        /** An agent node's answers, one per model turn (REQ-286). */
+        readonly turns?: readonly unknown[] | undefined;
+      }
+    >
+  >;
+  /** Per agent node, per tool: the simulated tool's status and body; 200 `{}` when not given. */
+  readonly tools?: Readonly<
+    Record<string, Readonly<Record<string, { readonly status: number; readonly body?: unknown }>>>
   >;
   /** Per http_request node: the status and body the fake upstream answers with. */
   readonly http?: Readonly<Record<string, { readonly status: number; readonly body?: unknown }>>;
   /** Per approval node; approve when not given. */
   readonly approvals?: Readonly<Record<string, 'approve' | 'reject'>>;
+  /**
+   * Per wait_event node: the event's payload (null when the entry has none, as a delivery without
+   * one), or a timeout; a node with no entry receives `{}`.
+   */
+  readonly events?: Readonly<Record<string, { readonly payload?: unknown } | 'timeout'>>;
   /** Per node: an output used in place of running it (REQ-334 pins). Ignored on branching nodes. */
   readonly pins?: Readonly<Record<string, unknown>>;
   /** End after this node's step succeeds ("test up to here"). */
@@ -314,6 +339,46 @@ function simulatedAiExecutor(fixtures: SimulationInput['ai']): NodeExecutor {
   };
 }
 
+/** The agent's model turns, each answered from its fixture's `turns`, else by finishing. */
+function simulatedAgentExecutor(fixtures: SimulationInput['ai']): NodeExecutor {
+  let model: AiProvider;
+  const executor = agentExecutor({
+    provider: { complete: (request, signal) => model.complete(request, signal) },
+    model: 'simulated',
+    maxTokens: 1_024,
+    timeoutMs: 5_000,
+  });
+  return {
+    type: 'agent',
+    execute(step, context) {
+      const turns = own(fixtures, step.node.id)?.turns;
+      const turn = step.agentTurn?.turn ?? 1;
+      // Past its fixtures, an agent finishes with a result made from its output schema.
+      const schema = step.input['output_schema'];
+      const answer =
+        turns !== undefined && turn <= turns.length
+          ? turns[turn - 1]
+          : { action: 'finish', result: synthesize(schema) };
+      model = simulatedModel({ answer });
+      return executor.execute(step, context);
+    },
+  };
+}
+
+/** An agent's tool call, sent through the http executor to its fixture (REQ-286). */
+function simulatedToolExecutor(
+  step: PlannedStep,
+  input: SimulationInput,
+  sent: OutboundRequest[],
+  world: { sends: number; refundedOrders: Set<string> },
+): NodeExecutor {
+  const tool = step.input['tool'];
+  const byTool = own(input.tools, step.node.id);
+  const fixture = typeof tool === 'string' ? own(byTool, tool) : undefined;
+  const client = honouringStatuses(recordingClient(sent, fixture, world, 'http_request'));
+  return agentToolExecutor(httpRequestExecutor({ client }));
+}
+
 function executorFor(
   type: Exclude<NodeType, 'ai'>,
   step: PlannedStep,
@@ -490,6 +555,11 @@ export async function simulate(
   let currentNodeId: string | null = input.definition.entry;
   let lastSensitive: number | null = null;
   let latestGate: GateRow | null = null;
+  // An agent's loop is planned from its succeeded rows, and a tool call from its own approval.
+  const history: StepHistoryEntry[] = [];
+  let toolApproval: GateRow | null = null;
+  // A guarded ai step's approval, bound to its step like the worker's guard read (REQ-499).
+  let guardApproval: GateRow | null = null;
   const outputs: Record<string, { readonly output: unknown }> = {};
   const world = { sends: 0, refundedOrders: new Set<string>() };
   const ai = simulatedAiExecutor(input.ai);
@@ -497,6 +567,10 @@ export async function simulate(
   // Pure and side-effect free, so the simulator runs routing for real, as the worker does (REQ-623).
   const matchInput =
     code?.extension.nodeTypes.includes('match_input') === true ? createMatchInputExecutor() : null;
+  const agentTurns =
+    code?.extension.nodeTypes.includes('agent') === true ? simulatedAgentExecutor(input.ai) : null;
+  // The simulator plays the event's sender from the request's fixtures (REQ-284).
+  const waitEvents = code?.extension.nodeTypes.includes('wait_event') === true;
   // An email is a side effect, so the simulator records the would-send and sends nothing (REQ-626).
   const emailSent: { current: OutboundRequest[] } = { current: [] };
   const sendEmail =
@@ -546,6 +620,9 @@ export async function simulate(
         latestGate,
         stepCeiling: input.stepCeiling ?? DEFAULT_STEP_CEILING,
         lastSensitiveStepSeq: lastSensitive,
+        history,
+        toolApproval,
+        guardApproval,
       });
       if (outcome.kind === 'finished') return end('succeeded');
       if (outcome.kind === 'cap_exceeded') {
@@ -577,7 +654,17 @@ export async function simulate(
         sent = [];
         if (pinned) result = { kind: 'succeeded', output: pin, next: nextOf(planned) };
         else if (refused !== undefined) result = refused;
-        else if (isNodeType(node.type)) {
+        else if (planned.nodeType === 'agent' && agentTurns !== null) {
+          result = await agentTurns.execute(planned, {
+            attempt,
+            signal: AbortSignal.timeout(budget.maxMs),
+          });
+        } else if (planned.nodeType === AGENT_TOOL_STEP && agentTurns !== null) {
+          result = await simulatedToolExecutor(planned, input, sent, world).execute(
+            withSecretMarks(planned),
+            { attempt, signal: AbortSignal.timeout(budget.maxMs) },
+          );
+        } else if (isNodeType(node.type)) {
           const executor =
             node.type === 'ai' ? ai : executorFor(node.type, planned, input, sent, world);
           result = await executor.execute(withSecretMarks(planned), {
@@ -596,6 +683,8 @@ export async function simulate(
             attempt,
             signal: AbortSignal.timeout(budget.maxMs),
           });
+        } else if (node.type === 'wait_event' && waitEvents) {
+          result = runWaitEvent(planned);
         } else if (node.type === 'send_email' && sendEmail !== null) {
           emailSent.current = sent;
           result = await sendEmail.execute(withSecretMarks(planned), {
@@ -619,7 +708,7 @@ export async function simulate(
           type: 'step',
           seq: planned.stepSeq,
           node_id: node.id,
-          node_type: node.type,
+          node_type: planned.nodeType,
           attempt,
           status: decision.kind === 'give_up' ? 'failed' : 'retry',
           input: planned.input,
@@ -639,7 +728,7 @@ export async function simulate(
           type: 'step',
           seq: planned.stepSeq,
           node_id: node.id,
-          node_type: node.type,
+          node_type: planned.nodeType,
           attempt,
           status: 'waiting',
           input: planned.input,
@@ -649,6 +738,105 @@ export async function simulate(
         if (!push(waiting)) return overBudget();
         clock += result.delayMs;
         result = resumeDelay(planned);
+      } else if (result.kind === 'wait_event') {
+        const waiting: SimulationEvent = {
+          type: 'step',
+          seq: planned.stepSeq,
+          node_id: node.id,
+          node_type: planned.nodeType,
+          attempt,
+          status: 'waiting',
+          input: planned.input,
+          sent,
+          at_ms: clock,
+        };
+        if (!push(waiting)) return overBudget();
+        const fixture = own(input.events, node.id);
+        const { event, key } = result;
+        if (fixture === 'timeout') {
+          clock += result.timeoutMs;
+          result = resumeWaitEvent(planned, { status: 'timed_out', event, key });
+        } else {
+          // The simulated sender answers at once, so a received event costs no simulated time.
+          const payload = fixture === undefined ? {} : (fixture.payload ?? null);
+          result = resumeWaitEvent(planned, {
+            status: 'received',
+            event,
+            key,
+            payload,
+            receivedAt: new Date(SIMULATED_EPOCH_MS + clock),
+          });
+        }
+        if (result.kind === 'failed') {
+          const error = { code: result.error.code, message: result.error.message };
+          const failed: SimulationEvent = {
+            type: 'step',
+            seq: planned.stepSeq,
+            node_id: node.id,
+            node_type: planned.nodeType,
+            attempt,
+            status: 'failed',
+            input: planned.input,
+            error,
+            sent,
+            at_ms: clock,
+          };
+          if (!push(failed)) return overBudget();
+          return end('failed', { node_id: node.id, error });
+        }
+      } else if (result.kind === 'wait_approval' && planned.nodeType === 'ai') {
+        // The input guard parked it before the model saw anything; approved, the step is planned
+        // again with the approval and goes on to call the model under the same step.
+        const decision = own(input.approvals, node.id) ?? 'approve';
+        const asked: SimulationEvent = {
+          type: 'approval',
+          node_id: node.id,
+          message: result.message,
+          decision,
+          at_ms: clock,
+        };
+        if (!push(asked)) return overBudget();
+        if (decision === 'reject') {
+          return end('cancelled', {
+            node_id: node.id,
+            error: { code: 'approval_rejected', message: `Approval "${node.id}" was rejected` },
+          });
+        }
+        guardApproval = {
+          approvalId: `sim_guard_${String(planned.stepSeq)}`,
+          runId: RUN_ID,
+          nodeId: node.id,
+          stepSeq: planned.stepSeq,
+          status: 'approved',
+        };
+        stepsExecuted = planned.stepSeq - 1;
+        continue;
+      } else if (result.kind === 'wait_approval' && planned.nodeType === AGENT_TOOL_STEP) {
+        // A tool call's approval binds to its own row; approved, the same call is planned again.
+        const decision = own(input.approvals, node.id) ?? 'approve';
+        const asked: SimulationEvent = {
+          type: 'approval',
+          node_id: node.id,
+          message: result.message,
+          decision,
+          at_ms: clock,
+        };
+        if (!push(asked)) return overBudget();
+        if (decision === 'reject') {
+          return end('cancelled', {
+            node_id: node.id,
+            error: { code: 'approval_rejected', message: `Approval "${node.id}" was rejected` },
+          });
+        }
+        toolApproval = {
+          approvalId: `sim_gate_${String(planned.stepSeq)}`,
+          runId: RUN_ID,
+          nodeId: node.id,
+          stepSeq: planned.stepSeq,
+          status: 'approved',
+        };
+        stepsExecuted = planned.stepSeq - 1;
+        continue;
       } else if (result.kind === 'wait_approval') {
         const decision = own(input.approvals, node.id) ?? 'approve';
         const asked: SimulationEvent = {
@@ -681,7 +869,7 @@ export async function simulate(
         type: 'step',
         seq: planned.stepSeq,
         node_id: node.id,
-        node_type: node.type,
+        node_type: planned.nodeType,
         attempt,
         status: 'succeeded',
         input: planned.input,
@@ -693,8 +881,19 @@ export async function simulate(
       };
       if (!push(done)) return overBudget();
       outputs[node.id] = { output: result.output };
+      history.push({
+        stepSeq: planned.stepSeq,
+        nodeId: node.id,
+        nodeType: planned.nodeType,
+        output: result.output,
+      });
+      toolApproval = null;
+      guardApproval = null;
       currentNodeId = result.next;
-      if (input.stopAfter === node.id) return end('stopped', { node_id: node.id });
+      // An agent stays on its node until its last turn, so "up to here" means the whole loop.
+      if (input.stopAfter === node.id && result.next !== node.id) {
+        return end('stopped', { node_id: node.id });
+      }
     }
   } catch (err) {
     // A thrown error still ends the answer with its end line, naming only the error's kind; the

@@ -161,11 +161,27 @@ export type WebhookDeliveriesQuery = z.infer<typeof WebhookDeliveriesQuery>;
 export const WebhookDeliveryList = z.strictObject({ deliveries: z.array(WebhookDelivery) });
 export type WebhookDeliveryList = z.infer<typeof WebhookDeliveryList>;
 
+/**
+ * Why a run.waiting_approval delivery was sent again for a gate still waiting (REQ-488): a
+ * reminder, numbered from 1, or the gate's escalation to its backup approvers.
+ */
+export const ApprovalNotice = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('reminder'), number: z.int().min(1) }),
+  z.strictObject({ kind: z.literal('escalated') }),
+]);
+export type ApprovalNotice = z.infer<typeof ApprovalNotice>;
+
 /** The body a run event delivery sends (Standard Webhooks shape: type, timestamp, data). */
 export const WebhookPayload = z.strictObject({
   type: WebhookEventType,
   timestamp: Timestamp,
-  data: RunEventMessage.extend({ workspace_id: z.string(), event_id: z.string() }),
+  data: RunEventMessage.extend({
+    workspace_id: z.string(),
+    event_id: z.string(),
+    notice: ApprovalNotice.optional().describe(
+      'Only on a repeat of run.waiting_approval for a gate that is still waiting',
+    ),
+  }),
 });
 export type WebhookPayload = z.infer<typeof WebhookPayload>;
 

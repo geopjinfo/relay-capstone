@@ -45,9 +45,12 @@ function Badge({ badge }: { badge: ImpactStep['badge'] }): JSX.Element | null {
   return <span data-idempotency={badge.support}>{` (${WITHIN_RUN[badge.support]})`}</span>;
 }
 
+// REQ-481: a send that may have landed runs again only past its lookup and check.
+const CHECKED_FIRST = ': may have sent; sends only if its lookup finds it did not';
+
 function StepList(props: {
   label: string;
-  entries: readonly (ImpactStep & { action?: string })[];
+  entries: readonly (ImpactStep & { action?: string; checked_first?: true | undefined })[];
   suffix?: string;
 }): JSX.Element {
   return (
@@ -57,7 +60,13 @@ function StepList(props: {
         {props.entries.length === 0 && <li>None</li>}
         {props.entries.map((e) => (
           <li key={e.step_seq}>
-            {e.node_id} (step {String(e.step_seq)}){props.suffix ?? ''}
+            {e.node_id} (step {String(e.step_seq)})
+            {/* A step with no badge sent nothing, so a key is no part of its story. */}
+            {e.checked_first === true
+              ? CHECKED_FIRST
+              : e.badge === null
+                ? ''
+                : (props.suffix ?? '')}
             <Badge badge={e.badge} />
           </li>
         ))}

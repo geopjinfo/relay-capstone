@@ -809,6 +809,11 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
       escalation_user_ids: [],
     });
   });
+
+  it('REQ-488: without RELAY_WEBHOOKS no reminder sweep runs, since notices go out as deliveries', () => {
+    expect(h.approvalExpiry).toBeDefined();
+    expect(h.approvalReminders).toBeUndefined();
+  });
 });
 
 describe('approval policies off (production without RELAY_APPROVAL_POLICIES)', () => {

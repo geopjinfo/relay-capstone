@@ -83,7 +83,8 @@ const post = (message: SimulationMessage) => {
   port.postMessage(message);
 };
 const result = await simulateRequest(catalog, input, {
-  validation,
+  // Publish allows http_request's extra params exactly when connections are on.
+  validation: { ...validation, httpRequestParams: validation.connections },
   stepCeiling,
   budget,
   now: () => performance.now(),

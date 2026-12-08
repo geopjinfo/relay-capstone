@@ -36,6 +36,7 @@ function toSummary({ manifest }: StoredTemplate): TemplateSummary {
     id: manifest.id,
     name: definition.name,
     description: definition.description ?? null,
+    why: manifest.why ?? null,
     trigger_type: definition.trigger.type,
     step_count: definition.nodes.length,
     step_types: [...new Set(definition.nodes.map((n) => n.type))].sort(),

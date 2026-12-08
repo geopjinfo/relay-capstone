@@ -26,10 +26,14 @@ export type Route =
   | { name: 'ai_usage' }
   /** The integrations catalog (REQ-476); a signed-in session only, so not v1's. */
   | { name: 'integrations' }
+  /** Changes between two versions of an imported integration (REQ-495); a signed-in session only. */
+  | { name: 'integration_changes'; integration: string; from: number | null; to: number | null }
   /** The template gallery (REQ-342); a signed-in session only, so not v1's. */
   | { name: 'templates' }
   /** The use-template wizard (REQ-343); a signed-in session only. */
   | { name: 'template_use'; templateId: string }
+  /** Start a workflow from plain English (REQ-328); a signed-in session only. */
+  | { name: 'describe' }
   | { name: 'support_desk' }
   | { name: 'settings'; page: SettingsPageId }
   | { name: 'not_found'; hash: string };
@@ -133,8 +137,17 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return '#/ai/usage';
     case 'integrations':
       return '#/integrations';
+    case 'integration_changes': {
+      const query = new URLSearchParams();
+      if (route.from !== null) query.set('from', String(route.from));
+      if (route.to !== null) query.set('to', String(route.to));
+      const tail = query.size === 0 ? '' : `?${query.toString()}`;
+      return `#/integrations/${encodeURIComponent(route.integration)}/changes${tail}`;
+    }
     case 'templates':
       return '#/templates';
+    case 'describe':
+      return '#/describe';
     case 'template_use':
       return `#/templates/${encodeURIComponent(route.templateId)}/use`;
     case 'support_desk':

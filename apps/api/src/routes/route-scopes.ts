@@ -85,6 +85,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'PUT /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
   // Commit replaces the definition, so it takes the same action as PUT /workflows/{id}.
   'POST /workflows/:workflowId/builder/draft/commit': on('workflows:write', 'workflow'),
+  'POST /workflows/:workflowId/builder/draft/compile': on('workflows:write', 'workflow'),
   'DELETE /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
   'GET /workflows/:workflowId/versions': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/versions/:version': on('workflows:read', 'workflow'),
@@ -102,6 +103,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // AI spend (REQ-281): viewers see usage, as they see runs.
   'GET /stats/ai-spend': on('runs:read'),
   'GET /stats/ai-spend/breakdown': on('runs:read'),
+  'GET /stats/ai-spend/forecast': on('runs:read'),
   // AI budgets (REQ-417): viewers see them beside the spend; owners and admins change them.
   'GET /ai/budgets': on('runs:read'),
   'PUT /ai/budgets': on('ai:manage'),
@@ -152,6 +154,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // The decisions log reads what the list already shows, so it takes the same scope (REQ-371).
   'GET /approvals/decisions': on('approvals:read'),
   'GET /approvals/decisions/export': on('approvals:read'),
+  // Timing over gates the list already shows (REQ-489).
+  'GET /approvals/sla': on('approvals:read'),
+  'GET /approvals/stats': on('approvals:read'),
   'GET /approvals/:approvalId': on('approvals:read', 'approval'),
   // Session only; the service checks approvals:decide on the link's own workflow (REQ-464).
   'POST /approvals/email-links/preview': on('approvals:read'),
@@ -206,6 +211,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /audit-events': on('audit:read'),
   'GET /audit-events/verify': on('audit:read'),
   'GET /audit-events/export': on('audit:read'),
+  'GET /security/posture': on('audit:read'),
   'GET /ai/requests': on('ai:read'),
   'GET /ai/connections': on('provider_connections:manage'),
   'GET /ai/connections/:connectionId/models': on('provider_connections:manage'),
@@ -220,6 +226,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ai/routes/:alias': on('ai:read'),
   'POST /ai/routes/:alias': on('provider_connections:manage'),
   'POST /ai/routes/:alias/retire': on('provider_connections:manage'),
+  'GET /ai/run-key': on('ai:read'),
+  'POST /ai/run-key': on('provider_connections:manage'),
   'GET /ai/capture': on('ai:manage'),
   'PUT /ai/capture': on('ai:manage'),
   'GET /ai/requests/:requestId/content': on('ai:manage'),

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { REDACTED } from '@relay/contract';
-import { loadTemplates } from '../../../src/lib/template-store.js';
+import { loadTemplates, type StoredTemplate } from '../../../src/lib/template-store.js';
 import { buildDraft } from '../../../src/services/template-service.js';
 
 const dir = new URL('../../../../../templates/', import.meta.url);
@@ -26,8 +26,23 @@ function template(id: string) {
 describe('template drafts (REQ-341)', () => {
   it('REQ-341: loads the checked-in templates in id order', () => {
     expect(store.list().map((t) => t.manifest.id)).toEqual([
+      'content_moderation',
+      'damaged_item_replacement',
+      'deploy_approval',
+      'discount_approval',
       'github_issue_triage',
+      'incident_alert_triage',
+      'invoice_approval',
+      'lead_qualification',
+      'new_hire_onboarding',
+      'order_fraud_hold',
+      'refund_risk_check',
+      'research_agent',
+      'scheduled_health_check',
+      'signup_enrichment',
       'stripe_dispute_review',
+      'support_agent_guardrails',
+      'wait_for_photo',
       'wf_expense_approval',
       'wf_incident_rollback',
       'wf_refund_once',
@@ -123,15 +138,35 @@ describe('template drafts (REQ-341)', () => {
     expect(set.ok && set.value.definition.trigger).toMatchObject({ secret: 'x'.repeat(20) });
   });
 
+  it('REQ-344: a credential header field takes a secret-store reference in place of the token', () => {
+    const t = template('deploy_approval');
+    const reference = { $secret: 'DEPLOY_TOKEN' };
+    const built = buildDraft(
+      t,
+      { values: { '/nodes/2/params/headers/Authorization': reference } },
+      pinned,
+    );
+    expect(built.ok, JSON.stringify(built)).toBe(true);
+    if (!built.ok) return;
+    expect(built.value.definition.nodes[2]?.params?.['headers']).toMatchObject({
+      Authorization: reference,
+    });
+    const left = buildDraft(t, {}, pinned);
+    expect(!left.ok && left.error.details?.map((d) => d.path)).toEqual([
+      'body.values./nodes/2/params/headers/Authorization',
+    ]);
+  });
+
   it('REQ-341: every field a template lists is accepted with a value of its current type', () => {
+    // A credential header ships as the placeholder, so it gets a header-shaped string.
+    const valueFor = (t: StoredTemplate, pointer: string): unknown => {
+      if (pointer === '/trigger/secret') return 'z'.repeat(24);
+      const current = currentAt(t.manifest.definition, pointer);
+      return current === REDACTED ? 'Bearer placeholder-value' : current;
+    };
     for (const t of store.list()) {
       const values = Object.fromEntries(
-        t.manifest.fields.map((f) => [
-          f.pointer,
-          f.pointer === '/trigger/secret'
-            ? 'z'.repeat(24)
-            : currentAt(t.manifest.definition, f.pointer),
-        ]),
+        t.manifest.fields.map((f) => [f.pointer, valueFor(t, f.pointer)]),
       );
       const built = buildDraft(t, { values }, pinned);
       expect(built.ok, `${t.manifest.id}: ${JSON.stringify(built)}`).toBe(true);

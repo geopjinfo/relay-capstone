@@ -9,6 +9,9 @@ export function hashKey(key: string): string {
  * What a key may use beyond one plain pass (REQ-520). The database holds `relay` keys to
  * RELAY_KEY_POLICY, so Relay's calls stay one pass with no semantic cache and no streaming.
  */
+/** In a key's allowed models: any route of the key's own workspace, by name (REQ-416). */
+export const ANY_ROUTE = '@routes';
+
 export interface KeyPolicy {
   readonly origin: 'relay' | 'showcase';
   readonly maxRetries: number;

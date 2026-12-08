@@ -6,12 +6,14 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "shots:record": "pnpm --filter @relay/console build && cd ../.. && RELAY_RECORD_SHOTS=1 vitest run --mode browser --project root:browser test/browser/console-shots.browser.test.ts && prettier --write apps/site/index.html",
     "demo:record": "cd ../.. && RELAY_RECORD_DEMO=1 vitest run apps/site/test/unit/demo-run.test.ts && prettier --write apps/site/public/demo"
   },
   "devDependencies": {
     "@relay/contract": "workspace:*",
     "@relay/engine": "workspace:*",
     "@relay/sandbox": "workspace:*",
+    "sharp": "0.35.6",
     "vite": "8.3.8"
   },
   "dependencies": {

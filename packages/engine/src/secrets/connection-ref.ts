@@ -1,6 +1,7 @@
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import type { SecretRef } from '../ports/secret-cipher.js';
 import { agentMcpConnections } from '../executors/agent-params.js';
+import { isFirstPartyNodeType } from '../executors/first-party.js';
 import { SECRET_NAME_PATTERN } from './secret-ref.js';
 
 /** The key a definition uses to point at a connection: `{"$connection": "CRM"}` (REQ-460). */
@@ -54,13 +55,13 @@ export function connectionKeySites(
 
 /**
  * A connection is a credential for a request, so it may only be a header value (D-1272): an
- * `http_request` header, or a `call_operation` auth header (D-1516). The worker renders it for
+ * `http_request` header, or a `call_operation` or first-party step auth header (D-1516, D-1535, D-1536, D-1537). The worker renders it for
  * that header, checks the request's origin against the connection's allowed origins, and never
  * puts it anywhere a body, URL or log would show it.
  */
 export function connectionRefGroup(nodeType: string): ConnectionRefGroup | null {
   if (nodeType === 'http_request') return 'headers';
-  if (nodeType === 'call_operation') return 'auth';
+  if (nodeType === 'call_operation' || isFirstPartyNodeType(nodeType)) return 'auth';
   return null;
 }
 

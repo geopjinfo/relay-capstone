@@ -48,6 +48,7 @@
       }
     ]
   },
+  "why": "Stop the worker during the wait and the run picks up where it left off. Each send carries its step's idempotency key, so a resume doesn't email or ship twice when the receiving service honours the key.",
   "fields": [{ "label": "Packing delay", "pointer": "/nodes/1/params/seconds" }],
   "samples": [
     {
@@ -55,7 +56,17 @@
       "fixtures": {
         "trigger": { "body": { "order_id": "ord_2001", "customer_email": "buyer@example.test" } }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["confirm", "create_shipment", "shipped_notice"]
+    },
+    {
+      "name": "Shipping service refuses the shipment",
+      "fixtures": {
+        "trigger": { "body": { "order_id": "ord_2001", "customer_email": "buyer@example.test" } },
+        "http": { "create_shipment": { "status": 422, "body": { "error": "address_unverified" } } }
+      },
+      "expected_status": "failed",
+      "sends": ["confirm", "create_shipment"]
     }
   ]
 }
