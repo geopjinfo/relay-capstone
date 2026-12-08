@@ -294,6 +294,9 @@ import { createBuilderController } from './controllers/builder-controller.js';
 import { createScheduleController } from './controllers/schedule-controller.js';
 import { builderRoutes } from './routes/builder-routes.js';
 import { builderPresenceRoutes } from './routes/builder-presence-routes.js';
+import { intakeHoldRoutes } from './routes/intake-hold-routes.js';
+import { createIntakeHoldController } from './controllers/intake-hold-controller.js';
+import { createIntakeHoldService } from './services/intake-hold-service.js';
 import { createBuilderPresenceController } from './controllers/builder-presence-controller.js';
 import { createBuilderPresenceService } from './services/builder-presence-service.js';
 import { stepCommentRoutes } from './routes/step-comment-routes.js';
@@ -503,6 +506,11 @@ export interface Wiring {
    */
   readonly maxReadyJobs?: number | null;
   /**
+   * The intake hold's cap (REQ-385), used only with RELAY_INTAKE_HOLD on; main.ts passes the
+   * config's, and the default (10,000) applies when absent.
+   */
+  readonly maxHeldRuns?: number | null;
+  /**
    * A high-priority run's queue credit in ms (REQ-265), used only with RELAY_PRIORITY on; main.ts
    * passes the config's, and the default (60 s) applies when absent.
    */
@@ -565,6 +573,10 @@ export function bundledMigrations(): string[] {
 
 /** Queue admission's default cap (REQ-261, D-400), as RELAY_MAX_READY_JOBS defaults. */
 export const DEFAULT_MAX_READY_JOBS = 10_000;
+/** RELAY_MAX_HELD_RUNS's default (REQ-385). */
+export const DEFAULT_MAX_HELD_RUNS = 10_000;
+/** A held workflow's refusal asks for longer than queue_full's: a hold lasts minutes, not polls. */
+export const HELD_FULL_RETRY_AFTER_SECONDS = 300;
 /** RELAY_PRIORITY_OFFSET_SECONDS's default, in ms (REQ-265, D-404). */
 export const DEFAULT_PRIORITY_OFFSET_MS = 60_000;
 /** What a queue_full refusal asks the caller to wait: about one worker poll cycle under load. */
@@ -632,6 +644,8 @@ export function wireLimitsSweeper(w: {
   readonly logger: Logger;
   readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
   readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number };
+  /** RELAY_INTAKE_HOLD on (REQ-385): the queue TTL skips held runs. */
+  readonly intakeHold?: boolean;
 }): LimitsSweeper {
   const uow = createUnitOfWork(
     w.db,
@@ -642,6 +656,7 @@ export function wireLimitsSweeper(w: {
     uow,
     cancel: createCancelService({ uow, ...metricsDep(w.metrics) }),
     queueTtlSeconds: w.limits.queueTtlSeconds,
+    ...(w.intakeHold === true ? { intakeHold: true } : {}),
     everyMs: w.limits.sweepMs,
     batch: 100,
     log: w.logger,
@@ -1022,6 +1037,8 @@ export function wireApi(w: Wiring): WiredApi {
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
+  // Production only: the graded profile forces it off, and its routes are production routes.
+  const intakeHoldOn = flags.profile === 'production' && flagOn(flags.flags, 'RELAY_INTAKE_HOLD');
   const mcpOn = connectionsOn && flagOn(flags.flags, 'RELAY_MCP_CLIENT');
   const publishFlags = {
     secrets: secretsOn,
@@ -1207,6 +1224,7 @@ export function wireApi(w: Wiring): WiredApi {
         )
       : uow;
   const admissionOn = flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION');
+  const maxHeldRuns = w.maxHeldRuns ?? DEFAULT_MAX_HELD_RUNS;
   const triggerService = createTriggerService({
     uow: triggerUow,
     secrets: secretsOn,
@@ -1233,6 +1251,9 @@ export function wireApi(w: Wiring): WiredApi {
                 }),
           },
         }
+      : {}),
+    ...(intakeHoldOn
+      ? { intakeHold: { maxHeldRuns, retryAfterSeconds: HELD_FULL_RETRY_AFTER_SECONDS } }
       : {}),
   });
   const triggers = createTriggerController(triggerService, { idempotencyKeys });
@@ -1958,6 +1979,13 @@ export function wireApi(w: Wiring): WiredApi {
             ),
           ),
           ...(schedules === undefined ? [] : [scheduleRoutes(createScheduleController(schedules))]),
+          ...(intakeHoldOn
+            ? [
+                intakeHoldRoutes(
+                  createIntakeHoldController(createIntakeHoldService({ uow, maxHeldRuns })),
+                ),
+              ]
+            : []),
           // Run retention (REQ-267, D-328): production with RELAY_RETENTION on.
           ...(flagOn(flags.flags, 'RELAY_RETENTION')
             ? [
@@ -2069,6 +2097,7 @@ export function wireApi(w: Wiring): WiredApi {
                 },
               }
             : {}),
+          ...(intakeHoldOn ? { intakeHold: { maxHeldRuns } } : {}),
         })
       : null;
   const demoOn = flagOn(flags.flags, 'RELAY_HOSTED_DEMO');

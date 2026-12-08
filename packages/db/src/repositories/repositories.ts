@@ -21,6 +21,7 @@ import {
   type AiBudgetHoldRepository,
 } from './ai-budget-hold-repository.js';
 import { createJobRepository, type JobRepository } from './job-repository.js';
+import { createIntakeHoldRepository, type IntakeHoldRepository } from './intake-hold-repository.js';
 import { createRetentionRepository, type RetentionRepository } from './retention-repository.js';
 import { createRunEventRepository, type RunEventRepository } from './run-event-repository.js';
 import { createRunRepository, type RunRepository } from './run-repository.js';
@@ -83,6 +84,8 @@ export interface Repositories {
   readonly costLedger: CostLedgerRepository;
   readonly aiBudgetHolds: AiBudgetHoldRepository;
   readonly jobs: JobRepository;
+  /** The api's intake holds (REQ-385); the worker never calls it. */
+  readonly intakeHolds: IntakeHoldRepository;
   /** The api's run retention setting (REQ-267); the worker never calls it. */
   readonly retention: RetentionRepository;
   readonly runs: RunRepository;
@@ -139,6 +142,7 @@ export function createRepositories(
     costLedger: createCostLedgerRepository(executor),
     aiBudgetHolds: createAiBudgetHoldRepository(executor),
     jobs: createJobRepository(executor, scope),
+    intakeHolds: createIntakeHoldRepository(executor, scope),
     retention: createRetentionRepository(executor, scope),
     runs: createRunRepository(executor, scope),
     retryPolicies: createRetryPolicyRepository(executor, scope),

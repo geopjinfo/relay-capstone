@@ -489,6 +489,7 @@ export {
   BuilderPresence,
   BuilderViewer,
 } from './builder-presence.js';
+export { IntakeHoldReleased, IntakeHoldRequest, IntakeHoldState } from './intake-hold.js';
 export {
   CaptureBody,
   CaptureParams,

@@ -198,6 +198,7 @@ export async function startApi(
     ...(opts.fanOutEvents === undefined ? {} : { fanOutEvents: opts.fanOutEvents }),
     settingsEnv: config.settingsEnv,
     maxReadyJobs: config.maxReadyJobs,
+    maxHeldRuns: config.maxHeldRuns,
     priorityOffsetMs: config.priorityOffsetMs,
     bulk: config.bulk,
     ...(purgeDb === undefined ? {} : { purgeDb }),

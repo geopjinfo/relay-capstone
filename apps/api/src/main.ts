@@ -11,6 +11,7 @@ import {
 } from '@relay/adapters-redis';
 import {
   createDb,
+  createIntakeHoldRepository,
   createPool,
   createRunEventRepository,
   createUnitOfWork,
@@ -23,6 +24,7 @@ import {
 } from '@relay/db';
 import type { EventBus } from '@relay/platform';
 import { flagOn } from '@relay/contract';
+import { intakeHoldRefusal } from './lib/intake-hold-check.js';
 import { loadCatalogs } from '@relay/engine';
 import { buildApi } from './app.js';
 import { runEventCodec } from './adapters/run-event-codec.js';
@@ -174,6 +176,20 @@ if (
   await pool.end();
   process.exit(1);
 }
+const holdRefusal = await intakeHoldRefusal(
+  config.profile,
+  config.flags,
+  createIntakeHoldRepository(db),
+).catch(async (err: unknown) => {
+  logger.error({ err }, 'intake hold check could not reach the database');
+  await pool.end();
+  process.exit(1);
+});
+if (holdRefusal !== null) {
+  logger.error(holdRefusal);
+  await pool.end();
+  process.exit(1);
+}
 const state: DrainState = { draining: false };
 const metrics = createApiMetrics({
   pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
@@ -257,6 +273,7 @@ const wired = wireApi({
       }),
   settingsEnv: config.settingsEnv,
   maxReadyJobs: config.maxReadyJobs,
+  maxHeldRuns: config.maxHeldRuns,
   priorityOffsetMs: config.priorityOffsetMs,
   bulk: config.bulk,
   ...(purgeDb === null ? {} : { purgeDb }),
@@ -351,7 +368,15 @@ if (wired.failureRouter !== undefined) {
 // The limits sweeper (REQ-234, D-381): production with RELAY_ENFORCE_LIMITS on only, so graded
 // never runs it. It cancels through the same service as POST /runs/{id}/cancel.
 const limitsSweeper =
-  config.limits === null ? null : wireLimitsSweeper({ db, logger, metrics, limits: config.limits });
+  config.limits === null
+    ? null
+    : wireLimitsSweeper({
+        db,
+        logger,
+        metrics,
+        limits: config.limits,
+        intakeHold: config.maxHeldRuns !== null,
+      });
 // Run retention (REQ-267, D-328): production with RELAY_RETENTION on only. It deletes through its
 // own small pool as the purge role (REQ-218); the api's pool never holds that privilege.
 const retentionJob =
