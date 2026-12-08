@@ -38,6 +38,8 @@ const TABLE: readonly (readonly [method: string, url: string, least: 'viewer' | 
   ['GET', '/ai/connections/:connectionId/models', 'admin'],
   ['POST', '/ai/connections/:connectionId/test', 'admin'],
   ['GET', '/ai/connections/:connectionId/keys', 'admin'],
+  ['GET', '/ai/connections/health', 'admin'],
+  ['POST', '/ai/routes/:alias/test', 'admin'],
 ];
 
 // Routes outside REQ-424's list: eval suites and prompts follow workflow scopes (REQ-501, REQ-
