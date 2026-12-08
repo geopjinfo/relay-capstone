@@ -366,6 +366,8 @@ export {
 export {
   AiSpend,
   AiSpendBreakdown,
+  AiSpendForecast,
+  AiSpendForecastQuery,
   AiSpendQuery,
   FailureGroup,
   FailureStats,

@@ -57393,6 +57393,707 @@
         }
       }
     },
+    "/stats/ai-spend/forecast": {
+      "get": {
+        "tags": ["runs"],
+        "description": "This UTC month's AI spend to date and a month-end projection, for the workspace, each workflow and each answering model: a weekday-aware trailing average over 28 days with a one standard deviation band, none under 7 days of history; and the day each monthly budget was or is projected to be reached; read-only SQL.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                { "pattern": "^(?!0000)\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$" }
+              ]
+            },
+            "in": "query",
+            "name": "asOf",
+            "required": false,
+            "description": "Forecast as of this instant, not after now; default now"
+          }
+        ],
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "as_of": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "month_start": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "month_end": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                      "description": "The month's last day"
+                    },
+                    "history_days": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 28,
+                      "description": "Whole UTC days of history the forecast learned from, at most 28"
+                    },
+                    "total": {
+                      "type": "object",
+                      "properties": {
+                        "month_to_date_micros": {
+                          "type": "string",
+                          "pattern": "^\\d{1,30}$",
+                          "description": "Booked from the month start through as_of"
+                        },
+                        "projected_micros": {
+                          "anyOf": [
+                            { "type": "string", "pattern": "^\\d{1,30}$" },
+                            { "type": "null" }
+                          ],
+                          "description": "Month-end total at the weekday-aware trailing rate; null with under 7 days of history"
+                        },
+                        "low_micros": {
+                          "anyOf": [
+                            { "type": "string", "pattern": "^\\d{1,30}$" },
+                            { "type": "null" }
+                          ],
+                          "description": "One standard deviation below, never under month to date"
+                        },
+                        "high_micros": {
+                          "anyOf": [
+                            { "type": "string", "pattern": "^\\d{1,30}$" },
+                            { "type": "null" }
+                          ],
+                          "description": "One standard deviation above"
+                        }
+                      },
+                      "required": [
+                        "month_to_date_micros",
+                        "projected_micros",
+                        "low_micros",
+                        "high_micros"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "workflows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "workflow_id": { "type": "string" },
+                          "month_to_date_micros": {
+                            "type": "string",
+                            "pattern": "^\\d{1,30}$",
+                            "description": "Booked from the month start through as_of"
+                          },
+                          "projected_micros": {
+                            "anyOf": [
+                              { "type": "string", "pattern": "^\\d{1,30}$" },
+                              { "type": "null" }
+                            ],
+                            "description": "Month-end total at the weekday-aware trailing rate; null with under 7 days of history"
+                          },
+                          "low_micros": {
+                            "anyOf": [
+                              { "type": "string", "pattern": "^\\d{1,30}$" },
+                              { "type": "null" }
+                            ],
+                            "description": "One standard deviation below, never under month to date"
+                          },
+                          "high_micros": {
+                            "anyOf": [
+                              { "type": "string", "pattern": "^\\d{1,30}$" },
+                              { "type": "null" }
+                            ],
+                            "description": "One standard deviation above"
+                          }
+                        },
+                        "required": [
+                          "workflow_id",
+                          "month_to_date_micros",
+                          "projected_micros",
+                          "low_micros",
+                          "high_micros"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "The dearest 100 in the read plus any other workflow with a budget, all ordered by projected spend (month to date without a projection), then month to date, then id"
+                    },
+                    "models": {
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "model": { "type": "string", "description": "The model that answered" },
+                          "month_to_date_micros": {
+                            "type": "string",
+                            "pattern": "^\\d{1,30}$",
+                            "description": "Booked from the month start through as_of"
+                          },
+                          "projected_micros": {
+                            "anyOf": [
+                              { "type": "string", "pattern": "^\\d{1,30}$" },
+                              { "type": "null" }
+                            ],
+                            "description": "Month-end total at the weekday-aware trailing rate; null with under 7 days of history"
+                          },
+                          "low_micros": {
+                            "anyOf": [
+                              { "type": "string", "pattern": "^\\d{1,30}$" },
+                              { "type": "null" }
+                            ],
+                            "description": "One standard deviation below, never under month to date"
+                          },
+                          "high_micros": {
+                            "anyOf": [
+                              { "type": "string", "pattern": "^\\d{1,30}$" },
+                              { "type": "null" }
+                            ],
+                            "description": "One standard deviation above"
+                          }
+                        },
+                        "required": [
+                          "model",
+                          "month_to_date_micros",
+                          "projected_micros",
+                          "low_micros",
+                          "high_micros"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "budgets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "scope": { "type": "string", "enum": ["workspace", "workflow"] },
+                          "workflow_id": {
+                            "type": "string",
+                            "description": "'' for the workspace budget"
+                          },
+                          "limit_micros": { "type": "string", "pattern": "^\\d{1,30}$" },
+                          "spent_micros": {
+                            "type": "string",
+                            "pattern": "^\\d{1,30}$",
+                            "description": "Booked this month through as_of"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": ["hit", "will_hit", "within", "not_enough_history"],
+                            "description": "hit: reached this month; will_hit: projected to be; within: projected not to be"
+                          },
+                          "hit_on": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              { "type": "null" }
+                            ],
+                            "description": "The UTC day it was or is projected to be reached"
+                          }
+                        },
+                        "required": [
+                          "scope",
+                          "workflow_id",
+                          "limit_micros",
+                          "spent_micros",
+                          "status",
+                          "hit_on"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "as_of",
+                    "month_start",
+                    "month_end",
+                    "history_days",
+                    "total",
+                    "workflows",
+                    "models",
+                    "budgets"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "invalid_guards",
+                            "invalid_redaction",
+                            "invalid_connection_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "waitpoint_not_pending",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "project_grant_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "connection_secrets_required",
+                            "input_invalid",
+                            "connection_missing",
+                            "connection_check_refused",
+                            "connection_consent_refused",
+                            "consent_unavailable",
+                            "slack_link_invalid",
+                            "teams_link_invalid",
+                            "teams_unavailable",
+                            "spec_refused",
+                            "budget_not_nested",
+                            "key_rotation_in_progress",
+                            "key_limit_reached",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/ai/budgets": {
       "get": {
         "tags": ["ai"],

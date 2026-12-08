@@ -3420,6 +3420,19 @@ Part one, connections and budgets (D-1426):
 - Budgets, with `RELAY_AI_BUDGETS` on: anyone who reads runs sees the workspace budget, each workflow budget and the run caps, with this month's spend for the workspace and workflow budgets as exact dollars. Owners and admins set one (scope, workflow for a workflow budget or an optional one for a run cap, a dollar amount up to six decimal places) and remove one after confirming. A dollar amount is turned into micro-dollars without floating point. The api's 422 `budget_not_nested` message shows in the form as it came.
 - Either half with its flag off says which flag it needs and calls nothing for that half.
 
+### REQ-429 Spend forecast (v2 Should, G8, size S)
+
+Dependencies REQ-281, REQ-417 and REQ-418. Decisions D-1500 onward. Month-to-date AI spend and a projection to month end, with the day each budget is hit. Built in parts: the api forecast, then its panels on the usage page and the overview.
+
+Part one, the forecast in the api (D-1500, D-1501):
+
+- With `RELAY_COST_LEDGER` on, `GET /stats/ai-spend/forecast` (`runs:read`) answers, for the UTC calendar month holding `as_of` (default now; a later `asOf`, one before 1970 or a malformed one is 400 `invalid_request`): month to date, and a projected month-end total with a low and high band, for the workspace, each workflow and each model that answered. Amounts are digits in micro-dollars. Workflows and models are the dearest 100 by spend in the read, plus every other workflow with a budget, ordered by projection.
+- The projection learns from up to 28 whole UTC days before today, from the workspace's first ledger day if that is later; a day with no call in that span counts as zero. Each remaining day of the month, today included, is expected to cost the trailing average of its weekday; today counts only what it has left of that, never below zero. The band is one standard deviation of daily spend over those days, times the square root of the days left, and its low end is never under month to date.
+- Under 7 days of history there is no projection: month to date is still given, the projection and band are null, and `history_days` says how many days there were.
+- Each workspace and workflow budget (REQ-417) comes back with its limit, what is spent this month, and a status: `hit` with the UTC day it was reached, `will_hit` with the day the forecast reaches it, `within` when the forecast stays under it this month, or `not_enough_history`. Run caps have no month and are left out.
+- The numbers are plain statistics over one read-only snapshot of the ledger, so the same ledger and `as_of` always give the same answer. The ledger has no route column, so a per-route forecast waits on REQ-415's routes.
+- With the flag off, and always under graded, the route is 404 and the graded OpenAPI document is unchanged.
+
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 
 Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change with an `ai_` action and checking `ai:manage`. Decisions D-1261 onward.

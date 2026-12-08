@@ -991,6 +991,7 @@ describe('route scopes', () => {
       'GET /stats/failures': 'runs:read',
       'GET /stats/ai-spend': 'runs:read',
       'GET /stats/ai-spend/breakdown': 'runs:read',
+      'GET /stats/ai-spend/forecast': 'runs:read',
       'GET /ai/budgets': 'runs:read',
       'PUT /ai/budgets': 'no_key',
       'DELETE /ai/budgets': 'no_key',
