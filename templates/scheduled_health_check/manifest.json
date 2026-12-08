@@ -1,0 +1,63 @@
+{
+  "id": "scheduled_health_check",
+  "definition": {
+    "id": "scheduled_health_check",
+    "name": "Scheduled health check",
+    "description": "Every five minutes: call a service's health endpoint and post to the ops channel when it reports anything but ok. If the endpoint doesn't answer, the run fails and shows in the failed runs list.",
+    "trigger": { "type": "schedule", "cron": "*/5 * * * *" },
+    "entry": "check",
+    "limits": { "max_steps": 5, "timeout_seconds": 120, "max_ai_tokens": 0 },
+    "nodes": [
+      {
+        "id": "check",
+        "type": "http_request",
+        "params": { "method": "GET", "url": "https://status.example.test/health" },
+        "next": "is_ok"
+      },
+      {
+        "id": "is_ok",
+        "type": "condition",
+        "params": { "left": "{{nodes.check.output.body.status}}", "op": "equals", "right": "ok" },
+        "on_true": null,
+        "on_false": "post_ops"
+      },
+      {
+        "id": "post_ops",
+        "type": "notify",
+        "params": {
+          "channel": "chat",
+          "to": "#ops",
+          "message": "Health check: status.example.test reports {{nodes.check.output.body.status}}."
+        },
+        "next": null
+      }
+    ]
+  },
+  "why": "Each five-minute slot fires once across all workers, and each check is its own run with its own history. A down endpoint fails the run instead of passing quietly.",
+  "fields": [
+    { "label": "Schedule (cron)", "pointer": "/trigger/cron" },
+    { "label": "Health URL", "pointer": "/nodes/0/params/url" },
+    { "label": "Ops channel", "pointer": "/nodes/2/params/to" }
+  ],
+  "samples": [
+    {
+      "name": "Healthy service stays quiet",
+      "fixtures": { "http": { "check": { "status": 200, "body": { "status": "ok" } } } },
+      "expected_status": "succeeded",
+      "sends": []
+    },
+    {
+      "name": "Degraded service posts to ops",
+      "fixtures": { "http": { "check": { "status": 200, "body": { "status": "degraded" } } } },
+      "expected_status": "succeeded",
+      "sends": ["post_ops"]
+    },
+    {
+      "name": "Endpoint that doesn't answer fails the run",
+      "fixtures": { "http": { "check": { "status": 503, "body": {} } } },
+      "expected_status": "failed",
+      "sends": []
+    }
+  ],
+  "requires": ["RELAY_SCHEDULES"]
+}

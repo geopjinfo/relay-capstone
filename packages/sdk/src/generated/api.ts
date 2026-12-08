@@ -60045,6 +60045,13 @@ export interface paths {
                 when_to_use: string;
               };
             };
+            events?: {
+              [key: string]:
+                | {
+                    payload?: unknown;
+                  }
+                | 'timeout';
+            };
             http?: {
               [key: string]: {
                 body?: unknown;

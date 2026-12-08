@@ -27,6 +27,13 @@ export const SimulateRequest = z.strictObject({
   ),
   /** Per approval node; approve when left out. */
   approvals: fixtures(z.enum(['approve', 'reject'])),
+  /**
+   * Per wait_event node (REQ-284): the event arrives with this payload, or the wait times out.
+   * Received with an empty payload when left out.
+   */
+  events: fixtures(
+    z.union([z.strictObject({ payload: z.unknown().optional() }), z.literal('timeout')]),
+  ),
   /** Per node: an output used instead of running it (a pin). Ignored on condition, delay and approval. */
   pins: fixtures(JsonObject),
   /** Stop after this node succeeds ("test up to here"). */

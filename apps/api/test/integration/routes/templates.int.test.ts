@@ -67,9 +67,11 @@ describe('template APIs (REQ-341)', () => {
       'new_hire_onboarding',
       'order_fraud_hold',
       'refund_risk_check',
+      'scheduled_health_check',
       'signup_enrichment',
       'stripe_dispute_review',
       'support_agent_guardrails',
+      'wait_for_photo',
       'wf_expense_approval',
       'wf_runaway',
       'wf_slow_fulfillment',
@@ -96,6 +98,7 @@ describe('template APIs (REQ-341)', () => {
       'signup_enrichment',
       'stripe_dispute_review',
       'support_agent_guardrails',
+      'wait_for_photo',
       'wf_expense_approval',
       'wf_support_triage',
       'zendesk_ticket_triage',
@@ -280,5 +283,38 @@ describe('template APIs (REQ-341)', () => {
       expect((await call(h, 'GET', '/templates')).statusCode).toBe(404);
       expect((await call(h, 'POST', '/templates/wf_runaway/instantiate', {})).statusCode).toBe(404);
     }
+  });
+});
+
+// REQ-344: the templates that need a v2 capability simulate through the api once it is on.
+describe('templates that need v2 capabilities', () => {
+  let full: ApiHarness;
+  beforeAll(async () => {
+    full = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_TEMPLATES: 'true',
+        RELAY_EXT_CATALOG: 'true',
+        RELAY_SCHEDULES: 'true',
+      },
+    });
+  });
+  afterAll(async () => {
+    await full.close();
+  });
+
+  it.each([
+    ['wait_for_photo', 'No reply in three days goes to support', 'succeeded'],
+    ['wait_for_photo', 'Photo shows damage and a replacement ships', 'succeeded'],
+    ['scheduled_health_check', 'Degraded service posts to ops', 'succeeded'],
+    ['scheduled_health_check', "Endpoint that doesn't answer fails the run", 'failed'],
+  ] as const)('REQ-344: %s simulates "%s" to %s', async (id, sample, status) => {
+    const res = await call(full, 'POST', `/templates/${id}/simulate`, { sample });
+    expect(res.statusCode, res.body).toBe(200);
+    const events = res.body
+      .trim()
+      .split('\n')
+      .map((line) => SimulationEvent.parse(JSON.parse(line)));
+    expect(events.at(-1)).toMatchObject({ type: 'end', status });
   });
 });

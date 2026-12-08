@@ -14,6 +14,8 @@ import {
   planNextStep,
   resumeApproval,
   resumeDelay,
+  resumeWaitEvent,
+  runWaitEvent,
   UpstreamError,
   classifyHttpStatus,
   codeExecutor,
@@ -48,6 +50,8 @@ const SEED_ORDER_TOTALS = new Map([
   ['ord_2003', 210],
 ]);
 const RUN_ID = 'sim';
+// A received event's timestamp: a fixed start plus simulated time, so an answer repeats exactly.
+const SIMULATED_EPOCH_MS = Date.UTC(2026, 0, 1);
 
 /** The worker's default retry policy (HTTP_MAX_RETRIES 5, RETRY_BASE_MS, RETRY_CAP_MS). */
 export const SIMULATED_RETRY: RetryPolicy = { maxAttempts: 6, baseMs: 2_000, capMs: 30_000 };
@@ -76,6 +80,8 @@ export interface SimulationInput {
   readonly http?: Readonly<Record<string, { readonly status: number; readonly body?: unknown }>>;
   /** Per approval node; approve when not given. */
   readonly approvals?: Readonly<Record<string, 'approve' | 'reject'>>;
+  /** Per wait_event node: the event's payload, or a timeout; received with `{}` when not given. */
+  readonly events?: Readonly<Record<string, { readonly payload?: unknown } | 'timeout'>>;
   /** Per node: an output used in place of running it (REQ-334 pins). Ignored on branching nodes. */
   readonly pins?: Readonly<Record<string, unknown>>;
   /** End after this node's step succeeds ("test up to here"). */
@@ -497,6 +503,8 @@ export async function simulate(
   // Pure and side-effect free, so the simulator runs routing for real, as the worker does (REQ-623).
   const matchInput =
     code?.extension.nodeTypes.includes('match_input') === true ? createMatchInputExecutor() : null;
+  // The simulator plays the event's sender from the request's fixtures (REQ-284).
+  const waitEvents = code?.extension.nodeTypes.includes('wait_event') === true;
   // An email is a side effect, so the simulator records the would-send and sends nothing (REQ-626).
   const emailSent: { current: OutboundRequest[] } = { current: [] };
   const sendEmail =
@@ -596,6 +604,8 @@ export async function simulate(
             attempt,
             signal: AbortSignal.timeout(budget.maxMs),
           });
+        } else if (node.type === 'wait_event' && waitEvents) {
+          result = runWaitEvent(planned);
         } else if (node.type === 'send_email' && sendEmail !== null) {
           emailSent.current = sent;
           result = await sendEmail.execute(withSecretMarks(planned), {
@@ -649,6 +659,52 @@ export async function simulate(
         if (!push(waiting)) return overBudget();
         clock += result.delayMs;
         result = resumeDelay(planned);
+      } else if (result.kind === 'wait_event') {
+        const waiting: SimulationEvent = {
+          type: 'step',
+          seq: planned.stepSeq,
+          node_id: node.id,
+          node_type: node.type,
+          attempt,
+          status: 'waiting',
+          input: planned.input,
+          sent,
+          at_ms: clock,
+        };
+        if (!push(waiting)) return overBudget();
+        const fixture = own(input.events, node.id);
+        const { event, key } = result;
+        if (fixture === 'timeout') {
+          clock += result.timeoutMs;
+          result = resumeWaitEvent(planned, { status: 'timed_out', event, key });
+        } else {
+          // The simulated sender answers at once, so a received event costs no simulated time.
+          const payload = fixture?.payload ?? {};
+          result = resumeWaitEvent(planned, {
+            status: 'received',
+            event,
+            key,
+            payload,
+            receivedAt: new Date(SIMULATED_EPOCH_MS + clock),
+          });
+        }
+        if (result.kind === 'failed') {
+          const error = { code: result.error.code, message: result.error.message };
+          const failed: SimulationEvent = {
+            type: 'step',
+            seq: planned.stepSeq,
+            node_id: node.id,
+            node_type: node.type,
+            attempt,
+            status: 'failed',
+            input: planned.input,
+            error,
+            sent,
+            at_ms: clock,
+          };
+          if (!push(failed)) return overBudget();
+          return end('failed', { node_id: node.id, error });
+        }
       } else if (result.kind === 'wait_approval') {
         const decision = own(input.approvals, node.id) ?? 'approve';
         const asked: SimulationEvent = {
