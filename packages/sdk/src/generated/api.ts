@@ -266159,7 +266159,7 @@ export interface paths {
       parameters: {
         query?: never;
         header?: {
-          /** @description 1 to 255 visible ASCII characters (0x21-0x7E); anything else is a 400. The same key and body within 24 hours return the first run with `Idempotent-Replayed: true` and start nothing; the same key with another body is a 422 `idempotency_key_reused`. */
+          /** @description 1 to 255 visible ASCII characters (0x21-0x7E), not starting with github:, stripe:, zendesk:, intercom:, webhook-id: or email: (those name verified deliveries); anything else is a 400. The same key and body within 24 hours return the first run with `Idempotent-Replayed: true` and start nothing; the same key with another body is a 422 `idempotency_key_reused`. */
           'idempotency-key'?: string | string[];
         };
         path: {
