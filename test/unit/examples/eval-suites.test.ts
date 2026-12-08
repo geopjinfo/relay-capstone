@@ -175,7 +175,7 @@ describe('eval:suites command', () => {
 
   it('REQ-500: --print writes the suites and calls nothing', async () => {
     const t = io();
-    expect(await main(['--print'], {}, t.io, () => [SUITE])).toBe(0);
+    expect(await main(['--', '--print'], {}, t.io, () => [SUITE])).toBe(0);
     expect(JSON.parse(t.out.join('\n'))).toEqual([SUITE]);
     expect(t.calls).toHaveLength(0);
   });

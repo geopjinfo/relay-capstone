@@ -112,7 +112,7 @@ export async function importAll(
  * couldn't be reached. The key is never printed, even when it's malformed.
  */
 export async function main(
-  args: readonly string[],
+  argv: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
   io: {
     readonly fetch: typeof fetch;
@@ -121,6 +121,8 @@ export async function main(
   },
   suites: () => readonly ExampleSuite[] = exampleSuites,
 ): Promise<number> {
+  // pnpm passes the `--` that separates its own options through to the script.
+  const args = argv[0] === '--' ? argv.slice(1) : argv;
   if (args.length === 1 && args[0] === '--print') {
     io.out(JSON.stringify(suites(), null, 2));
     return 0;
