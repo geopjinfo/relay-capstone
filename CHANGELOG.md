@@ -637,6 +637,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Traceability: REQ-416, REQ-524, REQ-526, REQ-532 and REQ-533 now read `done`. Their code and the tests that name them are on main, and the rows still said `not built`. Runs that wait on the MiniLM model stay noted in each row's verification cell.
 - Run errors and re-runs in plain words (D-1815): a run stopped by its step cap now says how many steps ran and that it may be stuck in a loop; the Re-run dialog's lead no longer says "up to 0" beside a side effect that may happen again, a disabled Re-run says to tick the acknowledgement first, and the Simple view leaves out the idempotency key format.
 - The RUNBOOK's knowledge base recovery step pointed `psql -f` at `0096_knowledge_bases.sql`, a pre-renumber name; it is `0105_knowledge_bases.sql`.
 - The site analytics test that checks Caddy's log holds no client address now looks for whole IPv4 addresses, so an epoch timestamp such as 1796733172.38 no longer fails it (REQ-403).
