@@ -1,4 +1,10 @@
-import type { RouteChange, RouteInput, RouteStep, RouteVersion } from '../api/ai-settings.js';
+import type {
+  RouteChange,
+  RouteInput,
+  RouteRequires,
+  RouteStep,
+  RouteVersion,
+} from '../api/ai-settings.js';
 
 /** The gateway's rules for a route (REQ-415), checked here so a bad draft never leaves the page. */
 export const ROUTE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
@@ -19,6 +25,8 @@ export interface StepDraft {
 export interface RouteDraft {
   name: string;
   steps: StepDraft[];
+  /** Carried through an edit unchanged, so saving a new version keeps the route's rule. */
+  requires?: RouteRequires;
 }
 
 /** Which control of a step a problem is about, when it is about one. */
@@ -59,7 +67,11 @@ export function draftOf(route: RouteVersion | null): RouteDraft {
     fallback: step.fallback,
   }));
   // A retired route has no steps; bringing it back starts from one empty step.
-  return { name: route.alias, steps: steps.length === 0 ? [emptyStep()] : steps };
+  return {
+    name: route.alias,
+    steps: steps.length === 0 ? [emptyStep()] : steps,
+    ...(route.requires === undefined ? {} : { requires: route.requires }),
+  };
 }
 
 /** Moves the step at `from` one place up (-1) or down (+1); out of range leaves it. */
@@ -142,7 +154,11 @@ export function checkDraft(
   return {
     ok: true,
     alias: draft.name,
-    input: { steps, expectedVersion: expectedVersion ?? 0 },
+    input: {
+      steps,
+      ...(draft.requires === undefined ? {} : { requires: draft.requires }),
+      expectedVersion: expectedVersion ?? 0,
+    },
   };
 }
 

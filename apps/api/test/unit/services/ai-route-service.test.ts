@@ -82,6 +82,7 @@ describe('ai route service (REQ-415 part three)', () => {
           previous_version: 1,
           retired: false,
           steps: 1,
+          requires: null,
           changes: { changed: 1 },
         },
       }),
@@ -138,6 +139,14 @@ describe('ai route service (REQ-415 part three)', () => {
     expect(conflict.ok ? undefined : conflict.error.details).toEqual([
       { code: 'latest_version', path: 'expectedVersion', message: '4' },
     ]);
+  });
+
+  it("REQ-420: the audit row names the saved version's data requirements", async () => {
+    const requires = { region: 'eu', zeroRetention: true } as const;
+    const h = harness({ kind: 'ok', body: { ...SAVED, route: { ...version(2), requires } } });
+    const res = await h.service.save(WS, 'smart', { steps: [step], requires }, SOURCE);
+    expect(res.ok).toBe(true);
+    expect(h.rows[0]?.summary).toMatchObject({ version: 2, requires });
   });
 
   it("REQ-420: a step refused for the route's data requirements is an invalid_route_step that says so", async () => {

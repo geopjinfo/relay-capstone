@@ -141,6 +141,8 @@ export function createAiRouteService(deps: {
       previous_version: change.previousVersion,
       retired: change.route.retired,
       steps: change.route.steps.length,
+      // Each version's row carries its own rule, so the one before shows what a save changed.
+      requires: change.route.requires ?? null,
       changes: counts,
     };
     try {

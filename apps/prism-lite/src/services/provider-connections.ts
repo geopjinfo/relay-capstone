@@ -74,7 +74,7 @@ export function createProviderConnections({
     allowlist.find((entry) => entry.provider === row.provider && entry.baseUrl === row.baseUrl);
   const apiOf = (row: Pick<ProviderConnection, 'provider' | 'baseUrl'>): ProviderApi =>
     allowed(row)?.api ?? 'openai';
-  // Read from the allowlist on every call, so an operator's change applies without a restart.
+  // Read from the boot-time allowlist on every call; an operator's edit applies after a restart.
   const controlsOf = (row: Pick<ProviderConnection, 'provider' | 'baseUrl'>) =>
     dataControlsOf(allowed(row));
   const summary = (row: Omit<ProviderConnection, 'dataControls'>) =>

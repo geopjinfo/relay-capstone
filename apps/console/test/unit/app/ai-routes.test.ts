@@ -208,6 +208,16 @@ describe('REQ-415: route editor helpers', () => {
     expect(stepDetail(step({ timeoutMs: 120_000 }))).toBe('120 s, then the next step');
   });
 
+  it("REQ-420: an edit keeps the route's data requirements in the body it saves", () => {
+    const requires = { region: 'eu', zeroRetention: true } as const;
+    const d = draftOf(version({ requires }));
+    expect(d.requires).toEqual(requires);
+    const checked = checkDraft(d, 1);
+    expect(checked.ok && checked.input.requires).toEqual(requires);
+    const plain = checkDraft(draftOf(version({})), 1);
+    expect(plain.ok && 'requires' in plain.input).toBe(false);
+  });
+
   it('REQ-415: lists live routes by name before retired ones', () => {
     const sorted = sortRoutes([
       version({ alias: 'zeta' }),
