@@ -223,6 +223,21 @@ describe('console router', () => {
     expect(version(undefined)).toBeNull();
   });
 
+  it('REQ-475: #/knowledge/{name} is a knowledge base page for a session only', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    const route = { name: 'knowledge_base', base: 'handbook' } as const;
+    expect(hrefFor(route)).toBe('#/knowledge/handbook');
+    expect(at('/knowledge/handbook', true)).toEqual(route);
+    expect(at('/knowledge/handbook', false).name).toBe('not_found');
+    expect(at('/knowledge/handbook/x', true).name).toBe('not_found');
+    expect(at('/knowledge', true).name).toBe('not_found');
+    expect(titleFor(route)).toBe('handbook knowledge base · Relay');
+    expect(sectionOf(route)).toBe('integrations');
+  });
+
   it('REQ-342: #/templates is the gallery for a session and not found for a token tab', () => {
     const at = (path: string, signedIn: boolean) => {
       const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));

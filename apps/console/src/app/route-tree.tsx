@@ -497,6 +497,34 @@ const integrationChangesRoute = createRoute({
   },
 });
 
+const KnowledgeBasePage = lazy(async () => {
+  const module = await import('../routes/knowledge-base-page.js');
+  return { default: module.KnowledgeBasePage };
+});
+
+/** `#/knowledge/{name}`: one knowledge base's documents (REQ-475), a signed-in session only. */
+const knowledgeBaseRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'knowledge/$base',
+  component: function KnowledgeBaseRoute(): JSX.Element {
+    const { base } = knowledgeBaseRoute.useParams();
+    const navigate = knowledgeBaseRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <KnowledgeBasePage
+          key={base}
+          base={base}
+          onRemoved={() => {
+            void navigate({ to: '/integrations' });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
 const TemplatesPage = lazy(async () => {
   const module = await import('../routes/templates-page.js');
   return { default: module.TemplatesPage };
@@ -882,6 +910,7 @@ export const routeTree = rootRoute.addChildren([
   aiEvalsRoute,
   integrationsRoute,
   integrationChangesRoute,
+  knowledgeBaseRoute,
   templatesRoute,
   templateUseRoute,
   describeRoute,

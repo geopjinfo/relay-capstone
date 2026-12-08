@@ -87,6 +87,9 @@ export function routeOf(
           to: version(search['to']),
         };
       break;
+    case '/knowledge/$base':
+      if (signedIn) return { name: 'knowledge_base', base: params['base'] ?? '' };
+      break;
     case '/templates':
       if (signedIn) return { name: 'templates' };
       break;
