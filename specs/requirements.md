@@ -2267,6 +2267,14 @@ Depends on REQ-520 to REQ-531. Decision D-1726.
 - Evals: `pnpm prism:eval:routing` (REQ-528) always; `pnpm prism:eval:cache` (REQ-526) when the model flags are given (`--vocab-sha256` and optionally `--model`, `--model-sha256`, `--vocab`). Without them the cache check is pending, not failed.
 - It writes `docs/showcases/prism-verification.md` (or `--out`): the commit, whether the checkout had uncommitted changes, the time, every check with its detail, the latency table and both eval reports. Verdict `failed` if any check failed, `incomplete` if one is pending, else `passed`. Exit 1 on `failed`, 0 otherwise, 2 on a usage or config error.
 
+### REQ-533 Prism README and demo segment (v2 Must, G13)
+Depends on REQ-532. Decision D-1728.
+
+- `apps/prism-lite/README.md` is the entry point for the Prism brief: setup on the showcase stack, the pack's keys and what each shows, the API (routes, request and response headers), an error table with every code the gateway answers with, its status, its OpenAI-style type and whether Relay retries it, the architecture and the order of one call, routing and failover, the three caches and their scope, the design decisions with their D-numbers, and the known limits.
+- It carries a 60 to 90 s demo segment: streaming, `auto` routing with the route reason, a budget rejection, a rate limit, a paraphrase cache hit and live failover shown in the ops console, each beat one command with its expected output.
+- The beat that needs the embedding model says so and how to run it; until the model is published the segment is recorded without it.
+- Tests: the README's error table matches `PRISM_ERRORS` plus the app shell's codes, the key table matches the bundled pack, every relative link and named `pnpm prism:*` script exists, the beats add up to 60 to 90 s, and the segment's two `auto` prompts route to `fast` and `smart`.
+
 ### REQ-522 Retries with backoff for showcase keys (v2 Must, G13)
 - A `showcase` key with `max_retries` N tries each target in the alias chain up to 1 + N times before failing over. Only a retryable failure is retried: a 429, a 5xx or another unusable answer (`unavailable`), and a 408 or attempt timeout (`timeout`). A rejected request (any other 4xx) is neither retried nor failed over, as before.
 - Before retry n (from 0), the gateway waits a full-jitter backoff: a uniform random whole number of milliseconds from 0 up to, but not including, `min(PRISM_RETRY_CAP_MS, PRISM_RETRY_BASE_MS * 2^n)` (defaults 200 and 2,000). A wait that would leave less than `PRISM_MIN_ATTEMPT_MS` of the caller's budget isn't taken; the gateway fails over instead.
