@@ -112,10 +112,21 @@ export async function runSimulationWorker(
   const channel = live === null ? null : new MessageChannel();
   if (channel !== null && live !== null) {
     let calls = 0;
+    let malformedLogged = false;
     channel.port1.on('message', (raw: unknown) => {
       const parsed = LiveCall.safeParse(raw);
       if (!parsed.success) {
-        onError(new Error('the simulation thread sent a malformed live call'));
+        // Answered all the same, so the step fails now instead of waiting out its deadline.
+        const id = z.object({ id: z.int() }).safeParse(raw);
+        if (id.success) {
+          channel.port1.postMessage({
+            id: id.data.id,
+            answer: { kind: 'refused', code: 'invalid_request', message: 'malformed live call' },
+          });
+        }
+        if (!malformedLogged)
+          onError(new Error('the simulation thread sent a malformed live call'));
+        malformedLogged = true;
         return;
       }
       const call = parsed.data;

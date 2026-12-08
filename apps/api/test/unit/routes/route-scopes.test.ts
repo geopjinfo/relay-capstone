@@ -1481,6 +1481,8 @@ describe('route scopes', () => {
       const key = { authorization: `Bearer ${mintApiKey('test').key}` };
       expect((await editor.inject({ ...request, headers: key })).statusCode).toBe(403);
       expect((await viewer.inject({ ...request, headers: session })).statusCode).toBe(403);
+      const demo = { authorization: `Bearer ${ENV.RELAY_DEMO_TOKEN}` };
+      expect((await editor.inject({ ...request, headers: demo })).statusCode).toBe(403);
       expect(route).not.toHaveBeenCalled();
     } finally {
       await Promise.all([editor.close(), viewer.close()]);

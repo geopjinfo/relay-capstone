@@ -205,6 +205,7 @@ const GATEWAY_SCHEMAS = [
   'RouteTestResult',
   'RouteCompleteResult',
   'RouteCompleteRequest',
+  'ROUTE_COMPLETE_MAX_CHARS',
 ];
 const LIB_CLIENTS = {
   group: ['@relay/clients'],

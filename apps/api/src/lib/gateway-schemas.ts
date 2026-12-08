@@ -11,6 +11,7 @@ export {
   ProviderKeyList,
   ProviderKeyParams,
   ProviderModelList,
+  ROUTE_COMPLETE_MAX_CHARS,
   RouteChange,
   RouteCompleteRequest,
   RouteCompleteResult,

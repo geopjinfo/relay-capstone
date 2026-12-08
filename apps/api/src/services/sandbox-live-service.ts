@@ -6,6 +6,7 @@ import type { Logger } from '../observability/logger.js';
 import type { LiveAnswer, LiveBridge, LiveCall } from '../sandbox-worker.js';
 import type { AiDefaultRouteService } from './ai-default-route-service.js';
 import type { AiRouteService } from './ai-route-service.js';
+import { ROUTE_COMPLETE_MAX_CHARS, RouteCompleteRequest } from '../lib/gateway-schemas.js';
 import { recordAudit } from './audit.js';
 import { ok, type Result } from './result.js';
 import type { SandboxService, SimulationEvent } from './sandbox-service.js';
@@ -62,7 +63,7 @@ export function createSandboxLiveService(deps: {
             kind: 'failed',
             code: 'upstream_network',
             transient: true,
-            message: "the workspace's default route could not be read",
+            message: "the workspace's default route could not be read; try again",
           };
         }
         const route = stored.value;
@@ -74,12 +75,25 @@ export function createSandboxLiveService(deps: {
               'this AI step has no route and the workspace has no default route; pick one to use the real model',
           };
         }
-        const res = await deps.routes.complete(workspaceId, route, {
+        const input = RouteCompleteRequest.safeParse({
           messages: call.messages,
           maxTokens: call.maxTokens,
           temperature: call.temperature,
         });
-        calls.push({ route, ok: res.ok && res.value.ok });
+        const chars = call.messages.reduce((n, m) => n + m.content.length, 0);
+        // Checked here, so a prompt the gateway would refuse never retries as an outage.
+        if (!input.success || chars > ROUTE_COMPLETE_MAX_CHARS) {
+          return {
+            kind: 'refused',
+            code: 'invalid_request',
+            message: `the prompt is over the live model's limits (${String(ROUTE_COMPLETE_MAX_CHARS)} characters in all)`,
+          };
+        }
+        // Counted when sent: a call still out when the simulation ends is billed, so it is audited.
+        const sent = { route, ok: false };
+        calls.push(sent);
+        const res = await deps.routes.complete(workspaceId, route, input.data);
+        sent.ok = res.ok && res.value.ok;
         if (!res.ok && res.error.code === 'not_found') {
           return {
             kind: 'refused',
@@ -92,6 +106,13 @@ export function createSandboxLiveService(deps: {
             kind: 'refused',
             code: 'ai_run_key_missing',
             message: 'the workspace has no AI run key yet; an admin mints one first',
+          };
+        }
+        if (!res.ok && res.error.code === 'invalid_request') {
+          return {
+            kind: 'refused',
+            code: 'invalid_request',
+            message: `the gateway refused the call to route ${route}`,
           };
         }
         if (!res.ok) {
@@ -107,7 +128,8 @@ export function createSandboxLiveService(deps: {
           return {
             kind: 'failed',
             code: 'upstream_http',
-            transient: transient(answer.status),
+            // The same prompt gets the same oversized answer, so that one never retries.
+            transient: answer.error.code !== 'answer_too_large' && transient(answer.status),
             status: answer.status,
             message: `route ${route} answered ${answer.error.code}`,
           };

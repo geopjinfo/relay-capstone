@@ -81,10 +81,12 @@ const answered = (alias: string, text: string): RouteCompleteResult => ({
 function harness(opts: {
   readonly defaultRoute?: string | null;
   readonly complete?: (alias: string) => Result<RouteCompleteResult>;
+  readonly auditFails?: boolean;
 }) {
   const rows: NewAuditEvent[] = [];
   const audit: AuditRepository = {
     append(e) {
+      if (opts.auditFails === true) return Promise.reject(new Error('audit insert refused'));
       rows.push(e);
       return Promise.resolve();
     },
@@ -228,5 +230,89 @@ describe('live simulations (REQ-338)', () => {
       },
     });
     expect(h.rows).toMatchObject([{ summary: { calls: 9, end_status: 'failed' } }]);
+  });
+
+  it('REQ-338: an unreachable gateway retries within the cap; an oversized answer and an oversized prompt never retry', async () => {
+    const down = harness({
+      defaultRoute: 'house',
+      complete: () => fail('internal_error', 'Internal error'),
+    });
+    const tried = stepsOf(await events(down.service.simulate(WS, request(), SOURCE, log)));
+    expect(tried[0]).toMatchObject({ status: 'retry', error: { code: 'upstream_network' } });
+    expect(down.complete.mock.calls.length).toBeGreaterThan(1);
+    expect(down.complete.mock.calls.length).toBeLessThanOrEqual(LIVE_MAX_CALLS);
+
+    const huge = harness({
+      defaultRoute: 'house',
+      complete: (alias) =>
+        ok({
+          alias,
+          ok: false,
+          status: 502,
+          latencyMs: 5,
+          error: { code: 'answer_too_large', message: 'too long' },
+        }),
+    });
+    expect(stepsOf(await events(huge.service.simulate(WS, request(), SOURCE, log)))).toMatchObject([
+      { status: 'failed', error: { code: 'upstream_http' } },
+    ]);
+    expect(huge.complete).toHaveBeenCalledTimes(1);
+
+    const long = harness({ defaultRoute: 'house' });
+    const big = request();
+    const list = await events(
+      long.service.simulate(
+        WS,
+        { ...big, trigger: { body: { text: 'x'.repeat(70_000) } } },
+        SOURCE,
+        log,
+      ),
+    );
+    expect(stepsOf(list)).toMatchObject([{ status: 'failed', error: { code: 'invalid_request' } }]);
+    expect(long.complete).not.toHaveBeenCalled();
+  });
+
+  it('REQ-338: a lost audit row still answers the simulation', async () => {
+    const h = harness({ defaultRoute: 'house', auditFails: true });
+    const list = await events(h.service.simulate(WS, request(), SOURCE, log));
+    expect(list.at(-1)).toMatchObject({ type: 'end', status: 'succeeded' });
+    expect(h.complete).toHaveBeenCalledTimes(2);
+  });
+
+  it('REQ-338: at most 2 live simulations run at once; a plain one still gets a slot', async () => {
+    const sandbox = createSandboxService({ catalog, validation: { aiRoutes: true } });
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow = {
+      maxCalls: LIVE_MAX_CALLS,
+      complete: async () => {
+        await held;
+        return {
+          kind: 'answer' as const,
+          text: JSON.stringify({ label: 'spam' }),
+          model: 'm',
+          finishReason: 'stop',
+          usage: { prompt: 1, completion: 1 },
+        };
+      },
+    };
+    const first = sandbox.simulate(request(), log, slow);
+    const second = sandbox.simulate(request(), log, slow);
+    await vi.waitFor(() => undefined);
+    const third = await sandbox.simulate(request(), log, slow);
+    expect(third).toMatchObject({ ok: false, error: { code: 'rate_limited' } });
+    const plain = await sandbox.simulate(request(), log);
+    expect(plain.ok).toBe(true);
+    release();
+    expect((await first).ok).toBe(true);
+    expect((await second).ok).toBe(true);
+  });
+
+  it('REQ-338: a routed definition simulates on the plain route as it publishes', async () => {
+    const sandbox = createSandboxService({ catalog, validation: { aiRoutes: true } });
+    const res = await sandbox.simulate(request({ ai_routes: { first: 'triage' } }), log);
+    expect(res.ok).toBe(true);
   });
 });

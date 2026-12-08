@@ -156,7 +156,7 @@ export function createRouteTester(deps: {
       if (sent.kind !== 'sent') return sent;
       const data = sent.answer?.success === true ? sent.answer.data : undefined;
       const text = data?.choices[0]?.message.content ?? '';
-      if (data !== undefined && Array.from(text).length <= ROUTE_COMPLETE_MAX_CHARS) {
+      if (data !== undefined && text.length <= ROUTE_COMPLETE_MAX_CHARS) {
         const provider = sent.reply.headers['x-prism-provider'];
         return {
           alias,
@@ -176,7 +176,20 @@ export function createRouteTester(deps: {
       }
       // An answer longer than the cap is refused rather than cut: a cut JSON answer would read as
       // the model's own malformed reply and send the simulator into a repair it didn't earn.
-      return failed(alias, { ...sent, answer: data === undefined ? sent.answer : {} });
+      // UTF-16 units, as the api's schema counts them. Its own code, so no caller retries it.
+      if (data !== undefined) {
+        return {
+          alias,
+          ok: false,
+          status: 502,
+          latencyMs: sent.latencyMs,
+          error: {
+            code: 'answer_too_large',
+            message: `the answer is over ${String(ROUTE_COMPLETE_MAX_CHARS)} characters`,
+          },
+        };
+      }
+      return failed(alias, sent);
     },
   };
 }

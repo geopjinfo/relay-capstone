@@ -2,11 +2,12 @@ import type { ErrorBody, SimulateRequest } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { SandboxLiveService } from '../services/sandbox-live-service.js';
-
-export { LIVE_MAX_CALLS } from '../services/sandbox-live-service.js';
 import type { SandboxService, SimulationEvent } from '../services/sandbox-service.js';
 import type { Result } from '../services/result.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
+
+// The routes describe the cap; they may import controllers only.
+export { LIVE_MAX_CALLS } from '../services/sandbox-live-service.js';
 
 export interface SandboxController {
   simulate(req: SimulateRequest, log: Logger): Promise<HttpResult<string | ErrorBody>>;

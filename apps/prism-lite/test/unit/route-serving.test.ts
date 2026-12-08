@@ -561,7 +561,8 @@ describe('testing a route from Admin (REQ-426 part one)', () => {
   });
 
   it('REQ-338: a simulator call needs the run key and a live route, and an answer past the cap is refused, not cut', async () => {
-    const long = 'x'.repeat(ROUTE_COMPLETE_MAX_CHARS + 1);
+    // Counted in UTF-16 units, as the api's schema reads it: half as many emoji are already too long.
+    const long = '\u{1F600}'.repeat(ROUTE_COMPLETE_MAX_CHARS / 2 + 1);
     const s = await setup({ answers: { a: ok(long) } });
     s.save([{ connection: 'a', model: 'vendor/smart' }]);
     const req = {
@@ -579,7 +580,7 @@ describe('testing a route from Admin (REQ-426 part one)', () => {
     expect(await tester(s.gateway, runKey()).complete(workspace, 'smart', req)).toMatchObject({
       ok: false,
       status: 502,
-      error: { code: 'internal' },
+      error: { code: 'answer_too_large' },
     });
   });
 });

@@ -117,14 +117,19 @@ function liveModel(port: MessagePort, maxCalls: number): LiveModel {
         maxTokens: request.maxTokens,
         temperature: request.temperature,
       };
+      const stopped = () =>
+        new UpstreamError('upstream_timeout', 'transient', 'the live model call was stopped');
+      if (signal.aborted) throw stopped();
       const answer = await new Promise<LiveAnswer>((resolve, reject) => {
-        waiting.set(call.id, resolve);
-        signal.addEventListener('abort', () => {
+        const onAbort = () => {
           waiting.delete(call.id);
-          reject(
-            new UpstreamError('upstream_timeout', 'transient', 'the live model call was stopped'),
-          );
+          reject(stopped());
+        };
+        waiting.set(call.id, (a) => {
+          signal.removeEventListener('abort', onAbort);
+          resolve(a);
         });
+        signal.addEventListener('abort', onAbort, { once: true });
         port.postMessage(call);
       });
       return answerOf(answer);
