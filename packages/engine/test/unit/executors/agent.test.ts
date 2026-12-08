@@ -581,6 +581,14 @@ describe('agent node', () => {
     expect(provider.requests[1]?.messages.at(-1)?.content).toContain('did not validate');
   });
 
+  it('REQ-570: an agent turn sends first, then repair for its one repair, under the step key', async () => {
+    const bad = JSON.stringify({ action: 'call_tool', tool: 'delete_everything', arguments: {} });
+    const provider = new ScriptedProvider([bad, finish]);
+    await agentExecutor(deps(provider)).execute(step(), ctx);
+    expect(provider.requests.map((r) => r.callPhase)).toEqual(['first', 'repair']);
+    expect(new Set(provider.requests.map((r) => r.stepKey)).size).toBe(1);
+  });
+
   it('REQ-286: a long tool result is cut in the prompt, never in the row', async () => {
     const body = { text: 'x'.repeat(AGENT_RESULT_PROMPT_CHARS * 2) };
     const history: StepHistoryEntry[] = [

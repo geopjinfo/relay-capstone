@@ -3473,6 +3473,21 @@ Part one, capture and call content (D-1261):
 - The gateway's answers pass through only when they match the contract's shapes; a gateway 400 is the caller's 400, the gateway's own `not_found` on a content lookup the caller's 404, and anything else (a bare 404 from a gateway without the route included) 500 `internal_error` with the api's generic message, as in REQ-419 part four.
 - No migration: the rows use the existing `platform` area, so the audit log's area filter needs no change and `action` tells them apart.
 
+### REQ-570 Replay a finished AI answer after a crash (v2 Should, G8, size M)
+
+A worker that dies after the gateway answered but before the step's checkpoint runs the `ai` step again and pays for the same answer twice. The gateway keeps each finished answer under the step's key for 24 hours and hands it back to the retry instead of calling the provider again. This reduces double spend; it doesn't close it, since a call the gateway itself loses mid-flight is still paid for twice. Dependencies REQ-416 (run keys) and REQ-419 (step headers). Decisions D-1545 onward.
+
+Part one, the replay (D-1545):
+
+- `AiRequest` carries `callPhase` (`first` or `repair`). The `ai` and `agent` executors send `first` for the first call and `repair` for the one repair; the stepKey stays `{run_id}:{step_seq}` for both.
+- With step headers on (`RELAY_AI_GATEWAY`), the OpenAI-compatible provider sends `x-relay-call-phase` beside `idempotency-key`. With them off, or without a step key, it sends neither, as before.
+- `PRISM_ANSWER_REPLAY` (`true` or `false`, default `false`) turns the gateway side on. A call takes part only when it is not a stream, carries `idempotency-key`, and its `x-relay-call-phase` is exactly `first` or `repair`; any other call is never read from or written to the replay store.
+- The replay key is SHA-256 over the virtual key id, the key's workspace, the step key, the phase, the alias, `max_tokens` and the request body with object keys sorted. So the repair call never gets the first call's answer, a changed request misses, and one key or workspace never sees another's answer.
+- A replay hit answers 200 with the stored body, `x-prism-replay: true`, `x-prism-cost-usd: 0.000000`, the stored provider and `x-prism-fallback: false`. It makes no upstream call, takes no budget hold and no rate slot, and logs a request row with cost 0, no attempts and the stored tokens. Relay copies `x-prism-replay` into the step's attempt, and the stored answer still goes through Ajv and the one repair.
+- A successful upstream answer is stored for 24 hours, whatever its temperature: the replay hands one step back its own answer, which isn't sampling it again. A store that fails is logged and the paid answer still goes back. A replay lookup that fails is a miss.
+- Replay applies to workspace keys (provider connections, run keys) as well as built-in ones, unlike the exact-match cache. Answers live in `prism.cache` beside cache entries and are purged by the same sweeper.
+- Part two: the drills (kill -9 of the worker after the answer gives one provider call; a kill during the repair replays only the first call; a reclaim by a second worker; a gateway kill mid-call is counted, not claimed as zero) and a `replayed` column in the request log.
+
 ### REQ-497 Sandboxed code step (v2 Must, G12, size M)
 
 Extends REQ-207 with its first extension node. Decisions D-950 onward. Built in parts (D-950, D-954): the sandbox runtime in `packages/code-sandbox`, then the `code` node in the engine (catalog entry, publish and planner, executor and output schema), then its wiring in the api and worker (the sandbox as the runner, the compile check at publish, the run's clock), then the simulator. Each part's criteria are below; the REQ is done when all four have landed. With `RELAY_EXT_CATALOG` on, a `code` node is publishable, runnable and testable in the simulator.
