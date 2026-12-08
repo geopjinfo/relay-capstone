@@ -98,7 +98,7 @@ export function loadCliConfig(
       ...(token === undefined ? {} : { token }),
       loginFile,
       ...(typeof read === 'string' ? { loginProblem: read } : {}),
-      github,
+      ...(Object.keys(github).length === 0 ? {} : { github }),
     },
   };
 }

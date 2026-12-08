@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { EXIT } from '../../src/cli.js';
+import { loadCliConfig } from '../../src/config.js';
 import { PREVIEW_MARKER } from '../../src/preview-markdown.js';
 import { fakeApi, run, testConfig, type Call } from '../support/fake-api.js';
 
@@ -182,5 +183,24 @@ describe('relay preview-comment', () => {
     );
     expect(noToken.code).toBe(EXIT.usage);
     expect(noToken.err.join('\n')).toContain('GITHUB_TOKEN');
+  });
+
+  it('REQ-505: the GitHub Actions environment reaches preview-comment through the config schema', () => {
+    const loaded = loadCliConfig({
+      GITHUB_TOKEN: 'ghs_x',
+      GITHUB_REPOSITORY: 'acme/flows',
+      GITHUB_API_URL: 'https://github.test',
+      GITHUB_STEP_SUMMARY: '/tmp/summary.md',
+      XDG_CONFIG_HOME: '/nonexistent',
+    });
+    expect(loaded.ok && loaded.config.github).toEqual({
+      token: 'ghs_x',
+      repository: 'acme/flows',
+      apiUrl: 'https://github.test',
+      summaryFile: '/tmp/summary.md',
+    });
+    expect(loadCliConfig({ GITHUB_API_URL: 'not a url', XDG_CONFIG_HOME: '/nonexistent' }).ok).toBe(
+      false,
+    );
   });
 });
