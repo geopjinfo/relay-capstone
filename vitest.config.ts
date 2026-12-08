@@ -108,6 +108,21 @@ const BROWSER_PROJECT: TestProjectInlineConfiguration = {
   },
 };
 
+// The real-API duplicate drill (REQ-483) calls Stripe test mode with a sandbox key, so it runs
+// only by hand with `--mode drills` (`pnpm drill:real-api`), never in `pnpm test`, CI or graded.
+export const DRILL_TESTS = 'test/drills/**/*.drill.ts';
+const DRILL_PROJECT: TestProjectInlineConfiguration = {
+  extends: true,
+  test: {
+    name: 'root:drills',
+    root: '.',
+    include: [DRILL_TESTS],
+    globalSetup: [POSTGRES_SETUP],
+    fileParallelism: false,
+    exclude: ['**/node_modules/**', '**/dist/**'],
+  },
+};
+
 export default defineConfig(({ mode }) => ({
   // Workspace imports read src, so tests never need a build (ADR-0001). Node tests resolve
   // through ssr, DOM tests through resolve; listing conditions replaces Vite's defaults.
@@ -134,6 +149,7 @@ export default defineConfig(({ mode }) => ({
     },
     projects: [
       ...(mode === 'browser' ? [BROWSER_PROJECT] : []),
+      ...(mode === 'drills' ? [DRILL_PROJECT] : []),
       ...projectsFor('.', 'root', mode === 'graded'),
       ...workspaces.flatMap((dir) => projectsFor(dir, dir.split('/')[1] ?? dir, mode === 'graded')),
     ],

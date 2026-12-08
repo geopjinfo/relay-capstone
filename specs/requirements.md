@@ -2911,6 +2911,18 @@ Depends on REQ-224 and REQ-229. Decision D-1498. Production profile only, behind
 - Part two: `templates/` gains `github_issue_triage`, `stripe_dispute_review` and `zendesk_ticket_triage`, each with a webhook trigger signed by its vendor, the signing secret's name as an editable field, and simulator samples for every route (D-1541). GitHub and Zendesk triage sort with an `ai` step. GitHub and Stripe end quietly, with no model call, on events they don't handle (GitHub's setup ping or an edited issue, a Stripe event that isn't a new dispute), decided by a condition rather than the model. A Stripe dispute above the editable threshold waits for an approval to contest it, which posts to the evidence channel; a smaller one goes to finance. Every field a template reads is one its vendor's event carries.
 - A template manifest may list `requires`, the flags its definition needs to publish. A signed trigger must list `RELAY_SECRETS`, and `dedupe` must list `RELAY_TRIGGER_IDEMPOTENCY`; the template check simulates each manifest with those flags on.
 
+### REQ-483 Real-API duplicate drills (v2 Must, G10, size M)
+
+Depends on REQ-477, whose kill -9 harness it reuses. Decision D-1590. Experiment E-025. REQ-484 publishes the numbers.
+
+- `pnpm drill:real-api` runs the kill -9 drill against real targets on the production profile: the api in process, workers as real processes, and a worker that kills itself with SIGKILL right after its first side-effect call returned, before the checkpoint. Another worker reclaims the run and finishes it with the same step key `{run_id}:1`.
+- Target one is Stripe test mode, which honours `Idempotency-Key`: each round makes one customer through a bearer connection, so the duplicate count must be 0 and the run must keep the customer Stripe made. The drill lists the sandbox's customers before and after each round to count them, and deletes what the round made.
+- Target two is a receiver that ignores the key, as most webhooks and chat APIs do: each kill gives exactly one repeat with the same key, and the run keeps the second answer. The same check runs in the e2e suite on every PR, with no key.
+- The drill needs `STRIPE_TEST_SECRET_KEY` and refuses anything but a test-mode key (`sk_test_` or `rk_test_`). It fails, never skips, when the key is missing. It runs only under `vitest --mode drills`; `pnpm test`, the graded suite, `ci.yml`, `ci:local` and the nightly drills never load it or read the key.
+- It writes the date, commit, a dirty-tree flag, rounds (`RELAY_DRILL_ROUNDS`, 3 by default, 1 to 20), a `complete` flag that is false when any round failed, and the duplicate count per target as JSON to `RELAY_DRILL_OUT`, never the key. Each release records a complete run from a clean tree in EXPERIMENTS.md.
+- A failed Stripe round still deletes the customers it made, and a last sweep after the workers stop deletes any customer the drill made that a round missed. A round whose crashed worker sent another run's key fails, so a run an earlier failure left open can't blur the counts.
+- `STRIPE_DRILL_TARGET=stand-in` points the Stripe half at a committed loopback stand-in that keeps answers per key as Stripe documents, to check the drill without a sandbox; any value but `stripe` or `stand-in` is refused, so a typo can't send the key elsewhere.
+
 ## v2 G12 developer experience
 
 ### REQ-498 Code step editor (v2 Should, G12, size M)

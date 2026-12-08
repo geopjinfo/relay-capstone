@@ -372,6 +372,13 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
   - `duplication_check.py` passed in every arm, about 45,000 sends in total, with no side effect sent twice. In the postgres 10-worker arm with streams that covers only what the mock world received, since its runs never read back as finished.
 - **Decision:** keep `RELAY_ADAPTERS=postgres` as the default; REQ-587's adapters stay available for multi-host deployments but bought nothing here. Replace ADR-0008's estimated triggers with these: look at NOTIFY wake-ups once lock waiters show in more than 10% of samples at a steady load on a host that isn't CPU-bound, and plan api capacity for live streams by frames per second (streams times run events): two apis on this 4 vCPU host kept up with about 225,000 frames/s (15 runs/s, 3 events per run, 5,000 streams), already with trigger p99 near 1 s. Follow-ups: serialise each event once for all streams, find why the apis stopped answering at 10 workers with 5,000 streams, and have `pnpm load` record 503 error codes. The JSON outputs are kept with the project files, outside the repo.
 
+## E-025 Duplicates after kill -9 against real targets (REQ-483)
+- **Question:** how many duplicate effects does a worker crash right after a side-effect call cause, against a target that honours `Idempotency-Key` and one that ignores it?
+- **Setup:** branch `feature/real-api-drills`, production profile, api in process, workers as real processes, 4-vCPU cloud VM, Node 22. Each round kills the worker with SIGKILL after its first call returned and before the checkpoint, then another worker reclaims the run.
+- **Command:** `RELAY_DRILL_ROUNDS=10 RELAY_DRILL_OUT=/tmp/drill.json pnpm drill:real-api`, with `STRIPE_TEST_SECRET_KEY` from a Stripe sandbox; `STRIPE_DRILL_TARGET=stand-in` for the stand-in run.
+- **Result:** the receiver that ignores the key: 10 kills, 10 duplicates, exactly one repeat per kill, every send carrying `{run_id}:1`. Stripe test mode: not run yet, because no sandbox key is set up for this repository. The same 10 rounds against the committed loopback stand-in (`test/drills/support/stripe-stand-in.ts`), which dedupes the way Stripe documents, gave 0 duplicates; that checks the drill, not Stripe.
+- **Decision:** the badge copy stands: "not honoured" means one repeat per crash in that window, "honoured" means none (D-1590). The Stripe row gets filled from the first run with a sandbox key, and REQ-484 publishes it with its date and commit.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.
