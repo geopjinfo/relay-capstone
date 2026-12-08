@@ -12,7 +12,7 @@ import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
-import { useBootFlags } from '../hooks/use-profile.js';
+import { nlCompilerEnabled, useBootFlags } from '../hooks/use-profile.js';
 import { Narration } from '../narrator/narration.js';
 import { overlayOf } from '../simulator/simulation.js';
 import { testRunOf } from '../simulator/test-run.js';
@@ -69,7 +69,6 @@ import { useSampleData } from './use-sample-data.js';
 import { useValidation } from './use-validation.js';
 import { DescribePanel, DescribeReview } from './describe-panel.js';
 import { addedSteps, useDescribeReview } from './use-describe.js';
-import { nlCompilerEnabled, useBootFlags } from '../hooks/use-profile.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
   next: 'Then',
