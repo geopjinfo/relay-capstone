@@ -30,7 +30,7 @@ export type Shortcut =
   | { kind: 'row'; step: 1 | -1 };
 
 /** Ctrl+K or Cmd+K, wherever focus is: it types nothing, so a text field can't lose a key. */
-function isPaletteKey(event: KeyboardEvent): boolean {
+export function isPaletteKey(event: KeyboardEvent): boolean {
   return (
     (event.ctrlKey || event.metaKey) &&
     !event.altKey &&

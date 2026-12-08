@@ -143,10 +143,15 @@ function parseDraftDefinition(id: string, raw: unknown): Result<WorkflowDefiniti
 
 export function createBuilderService(deps: {
   readonly uow: UnitOfWork<
-    Pick<Repositories, 'workflows' | 'workflowUi' | 'builderDrafts' | 'audit'>
+    Pick<
+      Repositories,
+      'workflows' | 'workflowUi' | 'builderDrafts' | 'audit' | 'workflowGitSources'
+    >
   >;
   /** RELAY_LIVE_EDIT (REQ-220): a commit keeps a published workflow serving. */
   readonly liveEdit: boolean;
+  /** RELAY_GIT_WORKFLOWS (REQ-504): a commit refuses a workflow managed in Git. */
+  readonly gitWorkflows?: boolean;
 }): BuilderService {
   const { uow } = deps;
   const draftView = (row: BuilderDraftRow | null, wf: WorkflowRecord): BuilderDraftView => ({
@@ -250,6 +255,7 @@ export function createBuilderService(deps: {
           liveEdit: deps.liveEdit,
           log,
           source,
+          gitWorkflows: deps.gitWorkflows === true,
         });
         if (!updated.ok) return updated;
         const ids = new Set(updated.value.definition.nodes.map((n) => n.id));

@@ -153,6 +153,7 @@ pnpm relay publish wf_order_fulfillment
 pnpm relay trigger wf_order_fulfillment --input '{"order_id":"ord_1"}' --tail
 pnpm relay tail run_01J...                  # follow a run until it ends
 pnpm relay pull wf_order_fulfillment        # serving version to relay/workflows/<id>.json
+pnpm relay pull --all                       # every workflow, one file each
 pnpm relay diff relay/workflows/wf_order_fulfillment.json --exit-code
 pnpm relay test relay/workflows/wf_order_fulfillment.json --fixtures fixtures.json   # simulate, no server
 pnpm relay deploy relay/workflows/wf_order_fulfillment.json   # validate, update, publish
@@ -162,7 +163,7 @@ pnpm relay settings export --out settings.yaml   # the workspace's own runtime s
 pnpm relay settings import settings.yaml --apply # show the diff, then write it in one transaction
 ```
 
-Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` timed out, 4 `diff --exit-code` or `settings import --exit-code` found changes. Secrets stay `[Redacted]` in pulled files and diffs; a secret-only change needs `deploy --force`. Versioning: the pack routes stay unprefixed and frozen, and v2 only adds routes and optional fields ([D-320](DECISIONS.md)).
+Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` timed out, 4 `diff --exit-code` or `settings import --exit-code` found changes. Secrets stay `[Redacted]` in pulled files and diffs; a secret-only change needs `deploy --force`. To keep workflows in Git, commit `relay/relay.config.json` (`{"repository": "https://github.com/you/flows"}`) at the repository root: `deploy` of a committed file then sends its commit and links the workflow to the file, so the console shows it as managed in Git and refuses edits ([Workflows kept in Git](docs/RUNBOOK.md#workflows-kept-in-git)). Versioning: the pack routes stay unprefixed and frozen, and v2 only adds routes and optional fields ([D-320](DECISIONS.md)).
 
 To use the CLI without the repo, build the single-file bundle and run it through `pnpm dlx`:
 

@@ -166,6 +166,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // A retry policy changes what a published step does to the outside world, like publishing.
   'GET /workflows/:workflowId/retry-policies': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/retry-policies/:nodeId': on('workflows:publish', 'workflow'),
+  // Linking or detaching decides who may change what serves, like publishing (REQ-504).
+  'GET /workflows/:workflowId/git-source': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/git-source': on('workflows:publish', 'workflow'),
+  'DELETE /workflows/:workflowId/git-source': on('workflows:publish', 'workflow'),
   'POST /api-keys': on('keys:manage'),
   'GET /api-keys': on('keys:manage'),
   'GET /api-keys/:keyId': on('keys:manage'),

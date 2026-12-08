@@ -1,4 +1,5 @@
 import { compileOutputSchema } from '../schema/json-schema.js';
+import { SECRET_NAME_PATTERN } from '../secrets/secret-ref.js';
 
 /** The most tools one agent node may list (REQ-286). Each is a branch of every turn's schema. */
 export const AGENT_MAX_TOOLS = 10;
@@ -16,7 +17,8 @@ type Method = (typeof METHODS)[number];
 export type ToolApproval = 'each_call' | 'none';
 
 /** One tool the model may call: a fixed HTTP request whose arguments the model fills (D-1473). */
-export interface AgentTool {
+export interface HttpAgentTool {
+  readonly kind: 'http';
   readonly name: string;
   readonly description: string;
   readonly inputSchema: Readonly<Record<string, unknown>>;
@@ -27,6 +29,28 @@ export interface AgentTool {
   /** `each_call`: every call waits for its own approval at its own step_seq (D-1474). */
   readonly approval: ToolApproval;
 }
+
+// MCP's tool name rule, as the connection's allowlist holds it (REQ-470).
+const MCP_TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
+
+/**
+ * A tool on an MCP server, through an `mcp` connection (REQ-470). Whether a call needs its own
+ * approval is decided at run time from the pinned connection version's `read_only_tools`, never
+ * from the definition or the server: `approval: each_call` can only add one.
+ */
+export interface McpAgentTool {
+  readonly kind: 'mcp';
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: Readonly<Record<string, unknown>>;
+  readonly connection: string;
+  /** The server's own name for the tool, which the connection's allowlist must hold. */
+  readonly tool: string;
+  /** The definition asked for an approval on every call, even of a read-only tool. */
+  readonly alwaysApprove: boolean;
+}
+
+export type AgentTool = HttpAgentTool | McpAgentTool;
 
 export interface AgentParams {
   readonly tools: readonly AgentTool[];
@@ -75,7 +99,7 @@ function readTool(
     return null;
   }
   for (const key of Object.keys(raw)) {
-    if (!['description', 'input_schema', 'request', 'approval'].includes(key))
+    if (!['description', 'input_schema', 'request', 'mcp', 'approval'].includes(key))
       bad(`${at}.${key}`, `a tool has no "${key}"`);
   }
   const description = raw['description'];
@@ -96,9 +120,26 @@ function readTool(
     if (!compiled.ok)
       bad(`${at}.input_schema`, `input_schema does not compile: ${compiled.reason}`);
   }
+  const approval = raw['approval'];
+  if (approval !== undefined && approval !== 'each_call' && approval !== 'none')
+    bad(`${at}.approval`, 'approval is each_call or none');
+  if (raw['mcp'] !== undefined) {
+    if (raw['request'] !== undefined)
+      bad(at, 'a tool is either an HTTP request or an MCP tool, not both');
+    const mcp = readMcp(raw['mcp'], `${at}.mcp`, bad);
+    if (mcp === null || !isObject(schema)) return null;
+    return {
+      kind: 'mcp',
+      name,
+      description: typeof description === 'string' ? description : '',
+      inputSchema: schema,
+      ...mcp,
+      alwaysApprove: approval === 'each_call',
+    };
+  }
   const request = raw['request'];
   if (!isObject(request)) {
-    bad(`${at}.request`, 'request is an object with method and url');
+    bad(`${at}.request`, 'request is an object with method and url, or the tool names an mcp tool');
     return null;
   }
   for (const key of Object.keys(request)) {
@@ -132,11 +173,9 @@ function readTool(
         else headers[header] = value;
       }
   }
-  const approval = raw['approval'];
-  if (approval !== undefined && approval !== 'each_call' && approval !== 'none')
-    bad(`${at}.approval`, 'approval is each_call or none');
   if (!isMethod(method) || typeof url !== 'string' || !isObject(schema)) return null;
   return {
+    kind: 'http',
     name,
     description: typeof description === 'string' ? description : '',
     inputSchema: schema,
@@ -151,6 +190,47 @@ function readTool(
           ? 'none'
           : 'each_call',
   };
+}
+
+function readMcp(
+  raw: unknown,
+  at: string,
+  bad: (path: string, message: string) => void,
+): { readonly connection: string; readonly tool: string } | null {
+  if (!isObject(raw)) {
+    bad(at, 'mcp is an object with connection and tool');
+    return null;
+  }
+  for (const key of Object.keys(raw)) {
+    if (key !== 'connection' && key !== 'tool') bad(`${at}.${key}`, `mcp has no "${key}"`);
+  }
+  const connection = raw['connection'];
+  const tool = raw['tool'];
+  // Literal, never templated: the model picks arguments, never which server or tool.
+  if (typeof connection !== 'string' || !SECRET_NAME_PATTERN.test(connection))
+    bad(`${at}.connection`, 'connection names an mcp connection');
+  if (typeof tool !== 'string' || !MCP_TOOL_NAME.test(tool))
+    bad(`${at}.tool`, "tool is the server's tool name: 1 to 128 letters, digits, _ - or .");
+  return typeof connection === 'string' &&
+    SECRET_NAME_PATTERN.test(connection) &&
+    typeof tool === 'string' &&
+    MCP_TOOL_NAME.test(tool)
+    ? { connection, tool }
+    : null;
+}
+
+/** The mcp connections an agent node's tools name, sorted and once each (REQ-470). */
+export function agentMcpConnections(params: Readonly<Record<string, unknown>>): string[] {
+  const tools = params['tools'];
+  if (!isObject(tools)) return [];
+  const names = new Set<string>();
+  for (const raw of Object.values(tools)) {
+    if (!isObject(raw) || !isObject(raw['mcp'])) continue;
+    const connection = raw['mcp']['connection'];
+    if (typeof connection === 'string' && SECRET_NAME_PATTERN.test(connection))
+      names.add(connection);
+  }
+  return [...names].sort();
 }
 
 /**
