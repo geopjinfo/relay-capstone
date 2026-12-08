@@ -154,7 +154,7 @@ function buildStep(
     };
   }
   const params = node.params ?? {};
-  const typed = Object.hasOwn(TYPED_PARAMS, nodeType) ? (TYPED_PARAMS[nodeType] ?? []) : [];
+  const typed = TYPED_PARAMS.get(nodeType) ?? [];
   // Only a prompt leaves Relay for a model, so only it is masked (REQ-571); an agent's too.
   const rules = input.definition.redaction;
   const redactors =
@@ -278,17 +278,17 @@ function refused(
 // operation call's values, which its typed params check reads (D-1514), and the first-party
 // steps' cells, fields, matches and properties, so a number lands as a number (D-1536 to D-1660).
 // Every pack node renders text as in v1.
-const TYPED_PARAMS: Readonly<Partial<Record<string, readonly string[]>>> = {
-  code: ['input'],
-  call_operation: ['path', 'query', 'header', 'body'],
-  sheets_append_row: ['columns'],
-  airtable_create_record: ['fields'],
-  notion_create_page: ['properties'],
-  airtable_update_record: ['fields'],
-  airtable_find_records: ['match'],
-  notion_query_pages: ['match'],
-  notion_update_page: ['properties'],
-};
+const TYPED_PARAMS: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([
+  ['code', ['input']],
+  ['call_operation', ['path', 'query', 'header', 'body']],
+  ['sheets_append_row', ['columns']],
+  ['airtable_create_record', ['fields']],
+  ['notion_create_page', ['properties']],
+  ['airtable_update_record', ['fields']],
+  ['airtable_find_records', ['match']],
+  ['notion_query_pages', ['match']],
+  ['notion_update_page', ['properties']],
+]);
 
 /**
  * Plans the run's next step without any I/O (SAD section 6, planner). An open row is resumed with

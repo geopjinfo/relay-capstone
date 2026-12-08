@@ -46,59 +46,65 @@ interface Condition {
   readonly value: string | number | boolean;
 }
 
-/**
- * The match's shape, which publish also checks: 1 to 10 property names, each holding one type
- * this step can match. A string, or null when the shape holds.
- */
-export function notionMatchShapeProblem(match: unknown): string | null {
-  if (!isRecord(match)) return 'match is not an object';
-  const entries = Object.entries(match);
-  if (entries.length === 0) return 'match is empty';
-  if (entries.length > NOTION_MATCH_MAX)
-    return `match has more than ${String(NOTION_MATCH_MAX)} properties`;
-  for (const [name, value] of entries) {
+type Fail = { ok: false; message: string };
+const fail = (message: string): Fail => ({ ok: false, message });
+
+/** Each name with its one type and raw value: the match's shape, which publish also checks. */
+function matchEntries(
+  match: unknown,
+): { ok: true; entries: { name: string; type: MatchType; raw: unknown }[] } | Fail {
+  if (!isRecord(match)) return fail('match is not an object');
+  const pairs = Object.entries(match);
+  if (pairs.length === 0) return fail('match is empty');
+  if (pairs.length > NOTION_MATCH_MAX)
+    return fail(`match has more than ${String(NOTION_MATCH_MAX)} properties`);
+  const entries: { name: string; type: MatchType; raw: unknown }[] = [];
+  for (const [name, holder] of pairs) {
     const at = `match.${name.slice(0, 40)}`;
-    if (badName(name, NOTION_NAME_MAX)) return `${at} is not a property name`;
-    if (!isRecord(value) || Object.keys(value).length !== 1)
-      return `${at} is not one type and its value, such as {"title": "..."}`;
-    const [type] = Object.keys(value);
-    if (type === undefined || !isMatchType(type))
-      return `${at} has a type this step can't match; use one of ${NOTION_MATCH_TYPES.join(', ')}`;
+    if (badName(name, NOTION_NAME_MAX)) return fail(`${at} is not a property name`);
+    const inner = isRecord(holder) ? Object.entries(holder) : [];
+    const [only] = inner;
+    if (only === undefined || inner.length !== 1)
+      return fail(`${at} is not one type and its value, such as {"title": "..."}`);
+    const [type, raw] = only;
+    if (!isMatchType(type))
+      return fail(
+        `${at} has a type this step can't match; use one of ${NOTION_MATCH_TYPES.join(', ')}`,
+      );
+    entries.push({ name, type, raw });
   }
-  return null;
+  return { ok: true, entries };
+}
+
+/** The match's shape problem, or null; values may still be templates at publish. */
+export function notionMatchShapeProblem(match: unknown): string | null {
+  const shape = matchEntries(match);
+  return shape.ok ? null : shape.message;
 }
 
 /** The match as conditions, values checked, or what's wrong with it. */
-export function notionMatch(
-  match: unknown,
-): { ok: true; conditions: Condition[] } | { ok: false; message: string } {
-  const shape = notionMatchShapeProblem(match);
-  if (shape !== null || !isRecord(match))
-    return { ok: false, message: shape ?? 'match is not an object' };
+export function notionMatch(match: unknown): { ok: true; conditions: Condition[] } | Fail {
+  const shape = matchEntries(match);
+  if (!shape.ok) return shape;
   const conditions: Condition[] = [];
-  for (const [name, holder] of Object.entries(match)) {
-    if (!isRecord(holder)) continue;
-    for (const [type, raw] of Object.entries(holder)) {
-      if (!isMatchType(type)) continue;
-      const at = `match.${name.slice(0, 40)}.${type}`;
-      if (type === 'number') {
-        if (typeof raw !== 'number' || !Number.isFinite(raw))
-          return { ok: false, message: `${at} is not a number` };
-        conditions.push({ name, type, value: raw });
-      } else if (type === 'checkbox') {
-        if (typeof raw !== 'boolean') return { ok: false, message: `${at} is not true or false` };
-        conditions.push({ name, type, value: raw });
-      } else {
-        // Only a literal "" asks for an empty property: a template that rendered nothing must
-        // not widen the match to every page where the property is blank.
-        if (raw === null || raw === undefined)
-          return { ok: false, message: `${at} is empty; use "" to match an empty property` };
-        const text = scalarText(raw);
-        if (text === null) return { ok: false, message: `${at} is not text` };
-        if (text.length > MATCH_TEXT_MAX)
-          return { ok: false, message: `${at} is over ${String(MATCH_TEXT_MAX)} characters` };
-        conditions.push({ name, type, value: text });
-      }
+  for (const { name, type, raw } of shape.entries) {
+    const at = `match.${name.slice(0, 40)}.${type}`;
+    if (type === 'number') {
+      if (typeof raw !== 'number' || !Number.isFinite(raw)) return fail(`${at} is not a number`);
+      conditions.push({ name, type, value: raw });
+    } else if (type === 'checkbox') {
+      if (typeof raw !== 'boolean') return fail(`${at} is not true or false`);
+      conditions.push({ name, type, value: raw });
+    } else {
+      // Only a literal "" asks for an empty property: a template that rendered nothing must
+      // not widen the match to every page where the property is blank.
+      if (raw === null || raw === undefined)
+        return fail(`${at} is empty; use "" to match an empty property`);
+      const text = scalarText(raw);
+      if (text === null) return fail(`${at} is not text`);
+      if (text.length > MATCH_TEXT_MAX)
+        return fail(`${at} is over ${String(MATCH_TEXT_MAX)} characters`);
+      conditions.push({ name, type, value: text });
     }
   }
   return { ok: true, conditions };
@@ -112,8 +118,8 @@ function filterOf(c: Condition): Record<string, unknown> {
 
 /** Notion's filter: every property equal to its value. */
 export function notionFilter(conditions: readonly Condition[]): Record<string, unknown> {
-  const terms = conditions.map(filterOf);
-  return terms.length === 1 ? (terms[0] ?? {}) : { and: terms };
+  // An and of one is still a valid filter, and keeps the request one shape.
+  return { and: conditions.map(filterOf) };
 }
 
 const plainText = (items: unknown): string | null => {

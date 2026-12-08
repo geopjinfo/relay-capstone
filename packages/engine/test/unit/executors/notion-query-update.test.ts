@@ -222,6 +222,18 @@ describe('notion_query_pages step', () => {
         'not a Notion id',
       ],
       [query({}), 'match is empty'],
+      [query('Name'), 'match is not an object'],
+      [
+        query(
+          Object.fromEntries(
+            Array.from({ length: 11 }, (_, i) => [`P${String(i)}`, { title: 'a' }]),
+          ),
+        ),
+        'more than 10',
+      ],
+      [query({ ' ': { title: 'a' } }), 'not a property name'],
+      [query({ A: { title: 'x'.repeat(2001) } }), 'over 2000'],
+      [query({ A: { title: 'a' } }, { data_source_id: '{{trigger.body.obj}}' }), 'not a Notion id'],
       [query({ A: { email: '{{trigger.body.none}}' } }), 'use "" to match an empty property'],
     ] as const) {
       const client = new FakeSideEffectClient();
@@ -308,6 +320,94 @@ describe('notion_query_pages step', () => {
   });
 });
 
+describe('notion_query_pages answers', () => {
+  const run = (answer: unknown, match: unknown = { Name: { title: 'A' } }) =>
+    notionQueryPagesExecutor({
+      client: new FakeSideEffectClient().answer({ status: 200, body: answer, replayed: false }),
+    }).execute(opened(planned(query(match))), ctx);
+
+  it('REQ-473: a step without an opened credential or with a non-object answer sends or reads nothing', async () => {
+    const client = new FakeSideEffectClient();
+    expect(
+      await notionQueryPagesExecutor({ client }).execute(
+        planned(query({ A: { title: 'a' } })),
+        ctx,
+      ),
+    ).toMatchObject({ kind: 'failed', error: { code: 'connection_unusable' } });
+    expect(client.requests).toEqual([]);
+    expect(await run('oops')).toMatchObject({
+      kind: 'failed',
+      error: { code: 'upstream_invalid_response' },
+    });
+  });
+
+  it('REQ-473: malformed pages are skipped, and odd property values read as empty, never as a match', async () => {
+    const result = await run(
+      {
+        results: [
+          'not a page',
+          { object: 'page', properties: { Name: text('title', 'A') } },
+          { object: 'page', id: ID('a'), properties: 'none' },
+          pageOf(ID('b'), {}),
+          pageOf(ID('c'), {
+            Name: { type: 'title', title: 'A' },
+            Site: { type: 'url', url: null },
+          }),
+          pageOf(ID('d'), {
+            Name: { type: 'title', title: [{ text: 'A' }] },
+            Site: { type: 'url', url: null },
+          }),
+          {
+            object: 'page',
+            id: ID('e'),
+            properties: {
+              Name: text('title', 'A'),
+              Site: { type: 'url', url: null },
+              Odd: 'x',
+              Untyped: { title: [] },
+              Score: { type: 'number', number: null },
+              Done: { type: 'checkbox' },
+              Stage: { type: 'select', select: null },
+              Tags: { type: 'multi_select', multi_select: [{ name: 'a' }, { id: 'x' }] },
+              Bad: { type: 'multi_select', multi_select: 'a' },
+              Due: { type: 'date', date: null },
+              Made: { type: 'created_time', created_time: '2026-12-01T00:00:00.000Z' },
+              Owner: { type: 'people', people: [] },
+            },
+          },
+        ],
+        has_more: false,
+      },
+      { Name: { title: 'A' }, Site: { url: '' } },
+    );
+    expect(result).toMatchObject({
+      kind: 'succeeded',
+      output: {
+        count: 1,
+        pages: [
+          {
+            id: ID('e'),
+            url: '',
+            created_time: '',
+            properties: {
+              Name: 'A',
+              Site: null,
+              Score: null,
+              Stage: null,
+              Tags: ['a'],
+              Due: null,
+              Made: '2026-12-01T00:00:00.000Z',
+            },
+          },
+        ],
+      },
+    });
+    const props = result.kind === 'succeeded' ? JSON.stringify(result.output) : '';
+    for (const left of ['Odd', 'Untyped', 'Done', 'Bad', 'Owner'])
+      expect(props).not.toContain(left);
+  });
+});
+
 describe('notion_update_page step', () => {
   it('REQ-473: sets properties on one page with PATCH, as a side effect with the step key', async () => {
     const step = planned(
@@ -363,15 +463,43 @@ describe('notion_update_page step', () => {
     expect(bare).toMatchObject({ kind: 'failed', error: { code: 'upstream_invalid_response' } });
   });
 
+  it('REQ-473: no credential, a non-object answer or a step without its key are handled', async () => {
+    const client = new FakeSideEffectClient();
+    expect(
+      await notionUpdatePageExecutor({ client }).execute(
+        planned(update({ A: { number: 1 } }), {}, 'notion_update_page'),
+        ctx,
+      ),
+    ).toMatchObject({ kind: 'failed', error: { code: 'connection_unusable' } });
+    expect(client.requests).toEqual([]);
+    const odd = await notionUpdatePageExecutor({
+      client: new FakeSideEffectClient().answer({ status: 200, body: 'x', replayed: false }),
+    }).execute(opened(planned(update({ A: { number: 1 } }), {}, 'notion_update_page')), ctx);
+    expect(odd).toMatchObject({ kind: 'failed', error: { code: 'upstream_invalid_response' } });
+    // A step planned without a key (never for a side effect today) sends none rather than "null".
+    const keyless = new FakeSideEffectClient().answer({
+      status: 200,
+      body: { id: PAGE, url: 'u' },
+      replayed: false,
+    });
+    const step = opened(planned(update({ A: { number: 1 } }), {}, 'notion_update_page'));
+    await notionUpdatePageExecutor({ client: keyless }).execute(
+      { ...step, idempotencyKey: null },
+      ctx,
+    );
+    expect(keyless.requests[0]?.idempotencyKey).toBeUndefined();
+  });
+
   it('REQ-473: a bad page id or property sends nothing', async () => {
     for (const p of [
       update({ A: { number: 1 } }, { page_id: '{{trigger.body.id}}' }),
+      update({ A: { number: 1 } }, { page_id: '{{trigger.body.obj}}' }),
       update({ A: { number: 'x' } }),
       update({ A: { relation: [] } }),
     ]) {
       const client = new FakeSideEffectClient();
       const result = await notionUpdatePageExecutor({ client }).execute(
-        opened(planned(p, { id: '../x' }, 'notion_update_page')),
+        opened(planned(p, { id: '../x', obj: { a: 1 } }, 'notion_update_page')),
         ctx,
       );
       expect(result).toMatchObject({ kind: 'failed', error: { code: 'invalid_params' } });

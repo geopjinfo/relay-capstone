@@ -40,26 +40,34 @@ export function badMatchName(name: string): boolean {
 const plainNumber = (n: number): boolean =>
   Number.isFinite(n) && (n === 0 || (Math.abs(n) < 1e21 && Math.abs(n) >= 1e-6));
 
+type Wanted = readonly (readonly [string, MatchValue])[];
+
 /** The match, checked: 1 to 10 field names, each with text, a number or true/false. */
-export function matchProblem(match: unknown): string | null {
-  if (!isRecord(match)) return 'match is not an object';
+export function airtableMatch(
+  match: unknown,
+): { ok: true; wanted: Wanted } | { ok: false; message: string } {
+  const fail = (message: string) => ({ ok: false as const, message });
+  if (!isRecord(match)) return fail('match is not an object');
   const entries = Object.entries(match);
-  if (entries.length === 0) return 'match is empty';
+  if (entries.length === 0) return fail('match is empty');
   if (entries.length > AIRTABLE_MATCH_MAX)
-    return `match has more than ${String(AIRTABLE_MATCH_MAX)} fields`;
+    return fail(`match has more than ${String(AIRTABLE_MATCH_MAX)} fields`);
+  const wanted: (readonly [string, MatchValue])[] = [];
   for (const [name, value] of entries) {
     const at = `match.${name.slice(0, 40)}`;
-    if (badMatchName(name)) return `${at} is not a field name a formula can hold`;
+    if (badMatchName(name)) return fail(`${at} is not a field name a formula can hold`);
     if (typeof value === 'string') {
       if (value.length > MATCH_TEXT_MAX)
-        return `${at} is over ${String(MATCH_TEXT_MAX)} characters`;
+        return fail(`${at} is over ${String(MATCH_TEXT_MAX)} characters`);
       // Airtable can't match a carriage return in a formula string at all.
-      if (value.includes('\r')) return `${at} holds a carriage return, which Airtable can't match`;
+      if (value.includes('\r'))
+        return fail(`${at} holds a carriage return, which Airtable can't match`);
     } else if (typeof value === 'number') {
-      if (!plainNumber(value)) return `${at} is a number a formula can't hold as written`;
-    } else if (typeof value !== 'boolean') return `${at} is not text, a number or true/false`;
+      if (!plainNumber(value)) return fail(`${at} is a number a formula can't hold as written`);
+    } else if (typeof value !== 'boolean') return fail(`${at} is not text, a number or true/false`);
+    wanted.push([name, value]);
   }
-  return null;
+  return { ok: true, wanted };
 }
 
 // Airtable documents no escape rules; backslash before backslash and double quote is what its
@@ -74,9 +82,9 @@ function formulaValue(value: MatchValue): string {
 }
 
 /** The formula that narrows the list: every field equal to its value. */
-export function matchFormula(match: Readonly<Record<string, MatchValue>>): string {
-  const terms = Object.entries(match).map(([name, value]) => `{${name}}=${formulaValue(value)}`);
-  return terms.length === 1 ? (terms[0] ?? '') : `AND(${terms.join(',')})`;
+export function matchFormula(wanted: Wanted): string {
+  const terms = wanted.map(([name, value]) => `{${name}}=${formulaValue(value)}`);
+  return terms.length === 1 ? terms.join('') : `AND(${terms.join(',')})`;
 }
 
 // Airtable leaves empty fields out of a record, so an absent field reads as empty text or false.
@@ -126,14 +134,9 @@ export function airtableFindRecordsExecutor(deps: { client: SideEffectClient }):
         return refused('connection_unusable', 'auth.authorization has no opened credential');
       const parts = tableParts(step);
       if (!parts.ok) return parts.result;
-      const match = step.input['match'];
-      const problem = matchProblem(match);
-      if (problem !== null || !isRecord(match))
-        return refused('invalid_params', problem ?? 'match is not an object');
-      const wanted: Record<string, MatchValue> = {};
-      for (const [name, value] of Object.entries(match))
-        if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
-          Object.defineProperty(wanted, name, { value, enumerable: true });
+      const match = airtableMatch(step.input['match']);
+      if (!match.ok) return refused('invalid_params', match.message);
+      const wanted = match.wanted;
       const limit = findLimit(step.input['limit'], AIRTABLE_FIND_MAX);
       if (limit === null)
         return refused(
@@ -169,8 +172,7 @@ export function airtableFindRecordsExecutor(deps: { client: SideEffectClient }):
           if (!isRecord(item) || typeof item['id'] !== 'string' || !isRecord(item['fields']))
             continue;
           const fields = item['fields'];
-          if (!Object.entries(wanted).every(([name, value]) => fieldEquals(fields, name, value)))
-            continue;
+          if (!wanted.every(([name, value]) => fieldEquals(fields, name, value))) continue;
           records.push({
             id: item['id'],
             created_time: typeof item['createdTime'] === 'string' ? item['createdTime'] : '',
