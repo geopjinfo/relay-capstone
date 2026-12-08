@@ -1,4 +1,10 @@
-import type { AiBudgetKeyQuery, AiBudgetUpdate, AiDefaultRouteWrite } from '@relay/contract';
+import type {
+  AiBudgetKeyQuery,
+  AiBudgetUpdate,
+  AiDefaultRouteWrite,
+  GatewayKeyInput,
+  MintedGatewayKey,
+} from '@relay/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
@@ -11,6 +17,8 @@ import {
   getRouteHistory,
   getRunKey,
   listConnectionModels,
+  listGatewayKeys,
+  mintGatewayKey,
   listProviderConnections,
   listRoutes,
   mintRunKey,
@@ -18,6 +26,7 @@ import {
   putDefaultRoute,
   registerProviderConnection,
   retireRoute,
+  revokeGatewayKey,
   saveRoute,
   setProviderConnectionEnabled,
   testProviderConnection,
@@ -262,4 +271,36 @@ export function useRouteGates(enabled: boolean) {
     queryFn: ({ signal }) => getRouteGates(client, signal),
     enabled,
   });
+}
+
+/**
+ * Gateway keys for apps outside Relay (REQ-423). `mint` is a plain call, not a mutation, so the
+ * one-time key never sits in mutation variables, results or devtools; the caller holds it in
+ * component state until the person is done with it. Each change writes an audit row.
+ */
+export function useGatewayKeys() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const keys = useQuery({
+    queryKey: queryKeys.aiGatewayKeys(),
+    queryFn: ({ signal }) => listGatewayKeys(client, signal),
+  });
+  const changed = async (): Promise<void> => {
+    await Promise.all([
+      cache.invalidateQueries({ queryKey: queryKeys.aiGatewayKeys() }),
+      cache.invalidateQueries({ queryKey: queryKeys.audit() }),
+    ]);
+  };
+  const mint = async (input: GatewayKeyInput): Promise<MintedGatewayKey> => {
+    const made = await mintGatewayKey(client, input);
+    void changed();
+    return made;
+  };
+  const revoke = useMutation({
+    mutationFn: (keyId: string) => revokeGatewayKey(client, keyId),
+    onSuccess: changed,
+  });
+  // A revoke that answers 404 means the list on screen is stale.
+  const refresh = (): Promise<void> => changed();
+  return { keys, mint, revoke, refresh };
 }

@@ -9,6 +9,10 @@ import type {
   AiRouteGates,
   RouteChangeEvidence,
   RouteChangeOverride,
+  GatewayKey,
+  GatewayKeyInput,
+  GatewayKeyList,
+  MintedGatewayKey,
 } from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
 
@@ -323,5 +327,36 @@ export async function getConnectionHealth(
 ): Promise<ConnectionHealthList> {
   return (
     await client.request<ConnectionHealthList>('/ai/connections/health', { ...SESSION, signal })
+  ).body;
+}
+
+/** Keys for apps outside Relay (REQ-423). The mint answer holds the key once. */
+export async function listGatewayKeys(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<GatewayKey[]> {
+  return (await client.request<GatewayKeyList>('/ai/gateway-keys', { ...SESSION, signal })).body
+    .keys;
+}
+
+export async function mintGatewayKey(
+  client: ApiClient,
+  body: GatewayKeyInput,
+): Promise<MintedGatewayKey> {
+  return (
+    await client.request<MintedGatewayKey>('/ai/gateway-keys', {
+      ...SESSION,
+      method: 'POST',
+      body,
+    })
+  ).body;
+}
+
+export async function revokeGatewayKey(client: ApiClient, keyId: string): Promise<GatewayKey> {
+  return (
+    await client.request<GatewayKey>(`/ai/gateway-keys/${encodeURIComponent(keyId)}/revoke`, {
+      ...SESSION,
+      method: 'POST',
+    })
   ).body;
 }

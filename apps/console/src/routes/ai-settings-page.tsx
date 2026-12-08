@@ -34,6 +34,7 @@ import {
 } from './settings-controls.js';
 import { AiRoutes } from './ai-routes.js';
 import { RunRouting } from './ai-run-routing.js';
+import { GatewayKeys } from './gateway-keys.js';
 
 function flagOn(boot: FlagsResponse, flag: FlagName): boolean {
   return boot.flags.some(({ name, value }) => name === flag && value);
@@ -589,7 +590,7 @@ function Budgets({ writable }: { writable: boolean }): JSX.Element {
 }
 
 /**
- * Admin > AI providers, routes and budgets (REQ-438 part one, REQ-415). Admin shows it only in production with
+ * Admin > AI providers, routes, gateway keys and budgets (REQ-438 part one, REQ-415, REQ-423). Admin shows it only in production with
  * `RELAY_AI_GATEWAY` on; each half also needs its own api flag, and calls nothing without it.
  */
 export function AiSettingsPage(props: { boot: FlagsResponse; writable: boolean }): JSX.Element {
@@ -643,6 +644,21 @@ export function AiSettingsPage(props: { boot: FlagsResponse; writable: boolean }
           <RunRouting writable={writable} secretsOn={flagOn(boot, 'RELAY_SECRETS')} />
         </section>
       )}
+      <section aria-labelledby="ai-gateway-keys-title" className="grid min-w-0 gap-2">
+        <h2 id="ai-gateway-keys-title" className="m-0">
+          Gateway keys
+        </h2>
+        {!flagOn(boot, 'RELAY_PROVIDER_CONNECTIONS') || !flagOn(boot, 'RELAY_GATEWAY_KEYS') ? (
+          <p className="m-0">
+            Gateway keys are off. Enable <code>RELAY_GATEWAY_KEYS</code> with provider connections
+            on the api, then restart it.
+          </p>
+        ) : writable ? (
+          <GatewayKeys />
+        ) : (
+          <p className="m-0">Only admins and owners manage gateway keys.</p>
+        )}
+      </section>
       <section aria-labelledby="ai-budgets-title" className="grid min-w-0 gap-2">
         <h2 id="ai-budgets-title" className="m-0">
           Budgets
