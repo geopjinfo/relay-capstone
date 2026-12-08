@@ -361,6 +361,23 @@ function dropNoteSelection(nodes: StepNode[]): StepNode[] {
   );
 }
 
+/**
+ * Cards rebuilt from a new layout keep the size React Flow measured before (D-1738). Without one,
+ * visible-only drawing counts every card as unmeasured and draws all of them for a frame, which at
+ * 200 steps made a drop or an edit cost 70 to 170 ms. A card whose size did change is measured
+ * again as soon as it is drawn.
+ */
+function keepMeasured(nodes: StepNode[], before: readonly StepNode[]): StepNode[] {
+  const sizes = new Map(
+    before.flatMap((n) => (n.measured === undefined ? [] : [[n.id, n.measured] as const])),
+  );
+  if (sizes.size === 0) return nodes;
+  return nodes.map((n) => {
+    const measured = sizes.get(n.id);
+    return measured === undefined || n.measured !== undefined ? n : { ...n, measured };
+  });
+}
+
 function withSelection(nodes: StepNode[], selected: ReadonlySet<string> | undefined): StepNode[] {
   if (selected === undefined || selected.size === 0) return nodes;
   return nodes.map((n) => (selected.has(n.id) ? { ...n, selected: true } : n));
@@ -513,8 +530,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const nodes =
     state.from !== initial
       ? state.sel === selectedIds || selectedIds === undefined || selectedIds.size === 0
-        ? keepNoteSelection(withSelection(initial, selectedIds), state.nodes)
-        : withSelection(initial, selectedIds)
+        ? keepNoteSelection(
+            withSelection(keepMeasured(initial, state.nodes), selectedIds),
+            state.nodes,
+          )
+        : withSelection(keepMeasured(initial, state.nodes), selectedIds)
       : state.sel !== selectedIds && selectedIds !== undefined
         ? selectedIds.size === 0
           ? syncSelection(state.nodes, selectedIds)
