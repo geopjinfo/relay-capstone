@@ -139947,7 +139947,7 @@
                           },
                           "breaking": {
                             "type": "boolean",
-                            "description": "True when any of its steps uses a breaking operation"
+                            "description": "True when any of its pinned steps, listed or not, uses a breaking operation"
                           },
                           "steps": {
                             "type": "array",

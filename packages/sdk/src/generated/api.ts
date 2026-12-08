@@ -42455,7 +42455,7 @@ export interface paths {
               to_version: number;
               /** @description Published workflows whose steps pin from_version on a removed or changed operation, by id */
               workflows: {
-                /** @description True when any of its steps uses a breaking operation */
+                /** @description True when any of its pinned steps, listed or not, uses a breaking operation */
                 breaking: boolean;
                 id: string;
                 name: string;

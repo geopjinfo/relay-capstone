@@ -1,4 +1,4 @@
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type { Database } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 
@@ -113,6 +113,8 @@ export interface IntegrationPinnedStepRecord {
   readonly workflowId: string;
   readonly workflowName: string;
   readonly workflowVersion: number;
+  /** True when any of the workflow's pinned steps, listed or not, is on a breaking operation. */
+  readonly workflowBreaking: boolean;
   readonly nodeId: string;
   readonly operation: string;
 }
@@ -171,17 +173,25 @@ export interface IntegrationRepository {
   /**
    * The `call_operation` steps of published workflows' serving versions that pin `version` of
    * the integration on one of `operationIds` (REQ-495), by workflow id then node order, at most
-   * `limit` rows.
+   * `limit` rows; `breakingIds` (a subset) marks the operations that break a step.
    */
   pinnedSteps(
     name: string,
     version: number,
     operationIds: readonly string[],
+    breakingIds: readonly string[],
     limit: number,
   ): Promise<readonly IntegrationPinnedStepRecord[]>;
 }
 
 const json = (value: unknown): string => JSON.stringify(value);
+
+/** How many characters of a workflow name or node id a diff lists before cutting it with `…`. */
+export const PINNED_NAME_MAX = 200;
+
+const clipped = (text: RawBuilder<string>): RawBuilder<string> =>
+  sql<string>`CASE WHEN length(${text}) > ${PINNED_NAME_MAX}
+                   THEN left(${text}, ${PINNED_NAME_MAX - 1}) || '…' ELSE ${text} END`;
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
@@ -588,42 +598,54 @@ export function createIntegrationRepository(
       return { before: await side(from, fromRows), after: await side(to, toRows) };
     },
 
-    async pinnedSteps(name, version, operationIds, limit) {
+    async pinnedSteps(name, version, operationIds, breakingIds, limit) {
       if (operationIds.length === 0) return [];
       // Only what publish accepts pins a step: a literal integration, version and operation. A
-      // published workflow always has its serving version row (REQ-220).
+      // published workflow always has its serving version row (REQ-220). The workflow's flag is
+      // taken over all its pinned steps before the limit, so a cut list never under-reports it,
+      // and long names are cut so the row limit also bounds the bytes.
       const rows = await sql<{
         workflow_id: string;
         workflow_name: string;
         workflow_version: number;
+        workflow_breaking: boolean;
         node_id: string;
         operation: string;
       }>`
-        SELECT w.id AS workflow_id, w.name AS workflow_name,
-               w.published_version AS workflow_version,
-               n.node ->> 'id' AS node_id, n.node #>> '{params,operation}' AS operation
-          FROM workflows w
-          JOIN workflow_versions v
-            ON v.workspace_id = w.workspace_id AND v.workflow_id = w.id
-           AND v.version = w.published_version
-         CROSS JOIN LATERAL jsonb_array_elements(
-                 CASE WHEN jsonb_typeof(v.definition -> 'nodes') = 'array'
-                      THEN v.definition -> 'nodes' ELSE '[]'::jsonb END)
-               WITH ORDINALITY AS n(node, ord)
-         WHERE w.workspace_id = ${ws}
-           AND w.status = 'published'
-           AND jsonb_typeof(n.node) = 'object'
-           AND n.node ->> 'type' = 'call_operation'
-           AND jsonb_typeof(n.node -> 'id') = 'string'
-           AND n.node #>> '{params,integration}' = ${name}
-           AND n.node #> '{params,version}' = to_jsonb(${version}::int)
-           AND n.node #>> '{params,operation}' = ANY(${[...operationIds]}::text[])
-         ORDER BY w.id, n.ord
+        SELECT workflow_id, workflow_name, workflow_version, workflow_breaking, node_id, operation
+          FROM (
+            SELECT w.id AS workflow_id,
+                   ${clipped(sql`w.name`)} AS workflow_name,
+                   w.published_version AS workflow_version,
+                   bool_or(n.node #>> '{params,operation}' = ANY(${[...breakingIds]}::text[]))
+                     OVER (PARTITION BY w.id) AS workflow_breaking,
+                   ${clipped(sql`n.node ->> 'id'`)} AS node_id,
+                   n.node #>> '{params,operation}' AS operation,
+                   n.ord
+              FROM workflows w
+              JOIN workflow_versions v
+                ON v.workspace_id = w.workspace_id AND v.workflow_id = w.id
+               AND v.version = w.published_version
+             CROSS JOIN LATERAL jsonb_array_elements(
+                     CASE WHEN jsonb_typeof(v.definition -> 'nodes') = 'array'
+                          THEN v.definition -> 'nodes' ELSE '[]'::jsonb END)
+                   WITH ORDINALITY AS n(node, ord)
+             WHERE w.workspace_id = ${ws}
+               AND w.status = 'published'
+               AND jsonb_typeof(n.node) = 'object'
+               AND n.node ->> 'type' = 'call_operation'
+               AND jsonb_typeof(n.node -> 'id') = 'string'
+               AND n.node #>> '{params,integration}' = ${name}
+               AND n.node #> '{params,version}' = to_jsonb(${version}::int)
+               AND n.node #>> '{params,operation}' = ANY(${[...operationIds]}::text[])
+          ) AS steps
+         ORDER BY workflow_id, ord
          LIMIT ${limit}`.execute(db);
       return rows.rows.map((r) => ({
         workflowId: r.workflow_id,
         workflowName: r.workflow_name,
         workflowVersion: r.workflow_version,
+        workflowBreaking: r.workflow_breaking,
         nodeId: r.node_id,
         operation: r.operation,
       }));

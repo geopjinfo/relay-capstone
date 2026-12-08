@@ -5,6 +5,7 @@ import {
   createUnitOfWork,
   type IntegrationRepository,
   type NewIntegrationOperation,
+  PINNED_NAME_MAX,
   type UnitOfWork,
 } from '@relay/db';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
@@ -186,12 +187,15 @@ describe('IntegrationRepository.pinnedSteps', () => {
     );
     await publish('wf_pin_e', [call('e1', 'getOrder')], 'published', 'ws_pins');
 
-    const steps = await read((r) => r.pinnedSteps('Pins', 1, ['getOrder', 'refund'], 10));
+    const steps = await read((r) =>
+      r.pinnedSteps('Pins', 1, ['getOrder', 'refund'], ['refund'], 10),
+    );
     expect(steps).toEqual([
       {
         workflowId: 'wf_pin_a',
         workflowName: 'wf_pin_a',
         workflowVersion: 1,
+        workflowBreaking: true,
         nodeId: 'a1',
         operation: 'refund',
       },
@@ -199,6 +203,7 @@ describe('IntegrationRepository.pinnedSteps', () => {
         workflowId: 'wf_pin_b',
         workflowName: 'wf_pin_b',
         workflowVersion: 1,
+        workflowBreaking: true,
         nodeId: 'b1',
         operation: 'getOrder',
       },
@@ -206,13 +211,31 @@ describe('IntegrationRepository.pinnedSteps', () => {
         workflowId: 'wf_pin_b',
         workflowName: 'wf_pin_b',
         workflowVersion: 1,
+        workflowBreaking: true,
         nodeId: 'b2',
         operation: 'refund',
       },
     ]);
     // The same operation pinned to the other version.
-    expect(await read((r) => r.pinnedSteps('Pins', 2, ['getOrder'], 10))).toHaveLength(1);
-    expect(await read((r) => r.pinnedSteps('Pins', 1, ['getOrder', 'refund'], 2))).toHaveLength(2);
-    expect(await read((r) => r.pinnedSteps('Pins', 1, [], 10))).toEqual([]);
+    expect(await read((r) => r.pinnedSteps('Pins', 2, ['getOrder'], [], 10))).toHaveLength(1);
+    // Cut after b1, wf_pin_b still breaks through b2, which isn't listed.
+    const cut = await read((r) => r.pinnedSteps('Pins', 1, ['getOrder', 'refund'], ['refund'], 2));
+    expect(cut.map((s) => [s.nodeId, s.workflowBreaking])).toEqual([
+      ['a1', true],
+      ['b1', true],
+    ]);
+    expect(await read((r) => r.pinnedSteps('Pins', 1, [], [], 10))).toEqual([]);
+  });
+
+  it('REQ-495: cuts long workflow names and node ids, so the step limit also bounds the bytes', async () => {
+    const long = 'x'.repeat(5000);
+    await publish('wf_pin_long', [call(long, 'getOrder', 1, 'Long')]);
+    await db.pool.query(`UPDATE workflows SET name = $1 WHERE id = 'wf_pin_long'`, [
+      'n'.repeat(5000),
+    ]);
+    const [step] = await read((r) => r.pinnedSteps('Long', 1, ['getOrder'], [], 10));
+    expect(step?.nodeId).toBe(`${'x'.repeat(PINNED_NAME_MAX - 1)}…`);
+    expect(step?.workflowName).toBe(`${'n'.repeat(PINNED_NAME_MAX - 1)}…`);
+    expect(step?.workflowBreaking).toBe(false);
   });
 });

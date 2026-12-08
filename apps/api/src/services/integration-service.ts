@@ -183,23 +183,22 @@ function affectedWorkflows(
 ): IntegrationDiff['workflows'] {
   const byId = new Map<string, IntegrationDiff['workflows'][number]>();
   for (const s of steps) {
-    const breaking = breakingOf.get(s.operation) ?? false;
-    const step = { node_id: s.nodeId, operation: s.operation, breaking };
+    const step = {
+      node_id: s.nodeId,
+      operation: s.operation,
+      breaking: breakingOf.get(s.operation) ?? false,
+    };
     const seen = byId.get(s.workflowId);
     if (seen === undefined)
       byId.set(s.workflowId, {
         id: s.workflowId,
         name: s.workflowName,
         version: s.workflowVersion,
-        breaking,
+        // Read over every pinned step, so a workflow cut short still says whether it breaks.
+        breaking: s.workflowBreaking,
         steps: [step],
       });
-    else
-      byId.set(s.workflowId, {
-        ...seen,
-        breaking: seen.breaking || breaking,
-        steps: [...seen.steps, step],
-      });
+    else seen.steps.push(step);
   }
   return [...byId.values()];
 }
@@ -487,6 +486,7 @@ export function createIntegrationService(deps: {
               name,
               from,
               [...breakingOf.keys()],
+              [...breakingOf].filter(([, breaking]) => breaking).map(([id]) => id),
               INTEGRATION_DIFF_STEPS_LISTED + 1,
             ),
           ),

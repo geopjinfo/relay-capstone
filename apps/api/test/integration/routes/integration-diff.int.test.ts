@@ -179,6 +179,57 @@ describe('GET /integrations/{name}/diff (production profile, RELAY_OPENAPI_IMPOR
     ]);
   });
 
+  it('REQ-495: lists at most 1,000 steps, marks the cut, and a workflow cut short still says it breaks', async () => {
+    const wide = {
+      ...Order,
+      properties: {
+        ...Order.properties,
+        status: { type: 'string', enum: ['open', 'paid', 'void'] },
+      },
+    };
+    await put(h, 'Bulk', shop(wide, refunds));
+    // v2 narrows getOrder's output (not breaking) and removes refund (breaking).
+    await put(h, 'Bulk', shop(Order));
+    const nodes = [
+      ...Array.from({ length: 1000 }, (_, i) => ({
+        id: `s${String(i).padStart(4, '0')}`,
+        type: 'call_operation',
+        params: { integration: 'Bulk', version: 1, operation: 'getOrder', method: 'GET' },
+      })),
+      {
+        id: 'last',
+        type: 'call_operation',
+        params: { integration: 'Bulk', version: 1, operation: 'refund', method: 'POST' },
+      },
+    ];
+    const definition = {
+      id: 'wf_bulk',
+      name: 'Bulk',
+      trigger: { type: 'manual' },
+      entry: 's0000',
+      nodes,
+    };
+    await h.tdb.pool.query(
+      `WITH w AS (
+         INSERT INTO workflows (id, name, status, definition, published_at, published_version,
+                                workspace_id)
+         VALUES ('wf_bulk', 'Bulk', 'published', $1, now(), 1, 'ws_default')
+         RETURNING id, workspace_id, definition)
+       INSERT INTO workflow_versions (workspace_id, workflow_id, version, definition)
+       SELECT workspace_id, id, 1, definition FROM w`,
+      [definition],
+    );
+
+    const diff = IntegrationDiff.parse(JSON.parse((await get(h, '/integrations/Bulk/diff')).body));
+    expect(diff.workflows_truncated).toBe(true);
+    expect(diff.workflows).toHaveLength(1);
+    const [bulk] = diff.workflows;
+    expect(bulk?.steps).toHaveLength(1000);
+    expect(bulk?.steps.every((s) => s.operation === 'getOrder' && !s.breaking)).toBe(true);
+    // The breaking step past the cut still marks the workflow.
+    expect(bulk?.breaking).toBe(true);
+  });
+
   it('REQ-495: compares any two stored versions either way, and a version with itself is empty', async () => {
     const back = IntegrationDiff.parse(
       JSON.parse((await get(h, '/integrations/Shop/diff?from=2&to=1')).body),

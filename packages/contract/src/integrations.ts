@@ -267,7 +267,9 @@ export const IntegrationDiffWorkflow = z.strictObject({
   id: z.string(),
   name: z.string(),
   version: z.number().int().min(1).describe('The workflow version that is serving'),
-  breaking: z.boolean().describe('True when any of its steps uses a breaking operation'),
+  breaking: z
+    .boolean()
+    .describe('True when any of its pinned steps, listed or not, uses a breaking operation'),
   steps: z.array(
     z.strictObject({
       node_id: z.string(),

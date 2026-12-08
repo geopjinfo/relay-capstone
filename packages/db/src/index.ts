@@ -389,6 +389,7 @@ export {
 } from './repositories/connection-repository.js';
 export {
   createIntegrationRepository,
+  PINNED_NAME_MAX,
   INTEGRATION_VERSIONS_LISTED,
   type IntegrationDetailRecord,
   type IntegrationDiffOperationRecord,
