@@ -158,7 +158,10 @@ describe('trigger setup (REQ-329)', () => {
     });
     expect(sampleFor(undefined, { b: 2 })).toEqual({ from: 'stored', input: { b: 2 } });
     expect(sampleFor(undefined, [1])).toEqual({ from: 'none', input: {} });
-    expect(vendorScheme({ type: 'webhook', signature_scheme: 'stripe' })).toBe('stripe');
+    expect(
+      vendorScheme({ type: 'webhook', signature_scheme: 'stripe', signing_secret: 'st' }),
+    ).toBe('stripe');
+    expect(vendorScheme({ type: 'webhook', signature_scheme: 'stripe' })).toBeNull();
     expect(vendorScheme({ type: 'webhook', signature_scheme: 'standard_webhooks' })).toBeNull();
     expect(vendorScheme({ type: 'webhook' })).toBeNull();
     expect(asInput({ a: 1 })).toEqual({ a: 1 });

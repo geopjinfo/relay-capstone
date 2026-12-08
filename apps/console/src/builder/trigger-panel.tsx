@@ -161,7 +161,7 @@ export function TriggerPanel(props: {
             : props.sample.from === 'stored'
               ? 'The example sends the first stored trigger sample.'
               : askedSample
-                ? 'No stored trigger sample came back, so the example sends an empty input.'
+                ? 'The example sends an empty input until a stored trigger sample arrives, if there is one.'
                 : 'The example sends an empty input.'}{' '}
           {props.sample.from === 'none' && !askedSample && (
             <Button
@@ -212,23 +212,6 @@ function WebhookSetup(props: {
   onNewSecret: () => void;
 }): JSX.Element {
   const secretId = useId();
-  if (props.vendor !== null) {
-    return (
-      <>
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="font-medium">URL</span>
-          <code className="break-all">{props.url}</code>
-          <CopyButton value={props.url} label="Copy the webhook URL" />
-        </div>
-        <p className="m-0 text-sm">
-          Signed by {props.vendor}: Relay checks {props.vendor}’s own signature header with the
-          secret named “{props.signingSecret ?? ''}”, so callers send no X-Relay-Secret. Paste the
-          URL into {props.vendor}’s webhook settings; a hand-made request can’t carry that
-          signature, so there is no example to copy.
-        </p>
-      </>
-    );
-  }
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -238,7 +221,9 @@ function WebhookSetup(props: {
       </div>
       <div className="grid gap-1 text-sm">
         <span className="font-medium" id={`${secretId}-label`}>
-          Secret (sent as the X-Relay-Secret header)
+          {props.vendor === null
+            ? 'Secret (sent as the X-Relay-Secret header)'
+            : 'Secret (Relay still needs one to publish; the vendor never sends it)'}
         </span>
         {props.shownSecret !== null ? (
           <>
@@ -272,14 +257,23 @@ function WebhookSetup(props: {
           </Button>
         </div>
       </div>
-      <Example label="Example request" text={props.curl} />
-      {props.signingSecret !== null && (
+      {props.vendor !== null ? (
+        <p className="m-0 text-sm">
+          Signed by {props.vendor}: Relay checks {props.vendor}’s own signature header with the
+          secret named “{props.signingSecret ?? ''}”, so callers send no X-Relay-Secret. Paste the
+          URL into {props.vendor}’s webhook settings; a hand-made request can’t carry that
+          signature, so there is no example to copy.
+        </p>
+      ) : (
+        <Example label="Example request" text={props.curl} />
+      )}
+      {props.vendor === null && props.signingSecret !== null && (
         <p className="m-0 text-xs text-fg-muted">
           Callers must also sign each request with Standard Webhooks headers using the secret named
           “{props.signingSecret}”; the example leaves them out.
         </p>
       )}
-      {props.shownSecret === null && props.hasSecret && (
+      {props.vendor === null && props.shownSecret === null && props.hasSecret && (
         <p className="m-0 text-xs text-fg-muted">
           The example reads the secret from <code>$RELAY_SECRET</code>.
         </p>
@@ -300,7 +294,7 @@ function ScheduleSetup(props: {
   // A zone needs schedules on: with them off publish refuses the key, so it's offered only then,
   // but one the draft already names is still shown and used, with a way to drop it.
   const zone = trigger.timezone ?? 'UTC';
-  const showZone = props.schedulesOn === true || trigger.timezone !== undefined;
+  const showZone = props.schedulesOn === true;
   const dropZone = (): void => {
     const rest = { ...trigger };
     delete rest.timezone;
@@ -335,7 +329,9 @@ function ScheduleSetup(props: {
       {props.schedulesOn !== true && trigger.timezone !== undefined && (
         <div className="grid gap-1 text-sm">
           <p className="m-0">
-            This schedule names a time zone, which publish refuses while schedules are off.
+            {props.schedulesOn === false
+              ? `This schedule names the time zone ${zone}, which publish refuses while schedules are off.`
+              : `This schedule names the time zone ${zone}, which publish refuses unless schedules are on.`}
           </p>
           <div>
             <Button variant="secondary" className={SMALL} onClick={dropZone}>

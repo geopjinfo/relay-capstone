@@ -238,7 +238,7 @@ describe('trigger setup in the builder (REQ-329)', () => {
     });
   });
 
-  it('REQ-329: a vendor-signed webhook offers no X-Relay-Secret and no hand-made request', async () => {
+  it('REQ-329: a vendor-signed webhook sends no X-Relay-Secret and has no hand-made request, but still needs a secret', async () => {
     const { panel } = await openTrigger({
       workflow: withTrigger({
         type: 'webhook',
@@ -250,7 +250,11 @@ describe('trigger setup in the builder (REQ-329)', () => {
       /secret named “github_hook”, so callers send no X-Relay-Secret/,
     );
     expect(within(panel).queryByRole('group', { name: 'Example request' })).toBeNull();
-    expect(within(panel).queryByRole('button', { name: /secret/ })).toBeNull();
+    // Publish still needs trigger.secret, so the panel still asks for one.
+    expect(
+      within(panel).getByText('A webhook needs a secret before it can be published.'),
+    ).toBeVisible();
+    expect(within(panel).getByRole('button', { name: 'Generate a secret' })).toBeVisible();
   });
 
   it('REQ-329: a Standard Webhooks signed trigger says callers must also sign', async () => {
@@ -267,8 +271,12 @@ describe('trigger setup in the builder (REQ-329)', () => {
       workflow: withTrigger({ type: 'schedule', cron: '0 9 * * *', timezone: 'Asia/Dubai' }),
     });
     expect(within(panel).getByText('Every day at 09:00, Asia/Dubai time.')).toBeVisible();
+    // With schedules off the zone can't be edited, only dropped.
+    expect(within(panel).queryByRole('textbox', { name: /^Time zone/ })).toBeNull();
     expect(
-      within(panel).getByText(/names a time zone, which publish refuses while schedules are off/),
+      within(panel).getByText(
+        /names the time zone Asia\/Dubai, which publish refuses while schedules are off/,
+      ),
     ).toBeVisible();
     await user.click(within(panel).getByRole('button', { name: 'Use UTC instead' }));
     await waitFor(() => {

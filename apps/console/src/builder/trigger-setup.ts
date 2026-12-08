@@ -212,5 +212,7 @@ export function sampleFor(
 /** A vendor's own signature is the credential, so such a webhook takes no X-Relay-Secret. */
 export function vendorScheme(trigger: Trigger): string | null {
   const scheme = trigger.signature_scheme;
+  // The api checks a vendor's signature only when a signing secret is named.
+  if (trigger.signing_secret === undefined) return null;
   return scheme === undefined || scheme === 'standard_webhooks' ? null : scheme;
 }
