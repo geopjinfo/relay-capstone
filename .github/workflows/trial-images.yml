@@ -17,6 +17,11 @@ on:
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "tsconfig*.json"
+      - "LICENSE"
+      - "NOTICE"
+      - "THIRD_PARTY_NOTICES.md"
+      - ".npmrc"
+      - ".dockerignore"
       - "compose.yaml"
       - "compose.demo.yaml"
       - "deploy/hosted-trial/**"
@@ -26,13 +31,12 @@ on:
 permissions:
   contents: read
 
-# The newest main wins; an older run still building has nothing left to add.
-concurrency:
-  group: trial-images
-  cancel-in-progress: true
-
 jobs:
   images:
+    # The newest push wins; an older build still running has nothing left to add.
+    concurrency:
+      group: trial-images-build-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -47,11 +51,12 @@ jobs:
       # The landing page bakes its own and the trial's addresses in at build time.
       SITE_URL: ${{ vars.RELAY_TRIAL_SITE_URL }}
       TRY_URL: ${{ vars.RELAY_TRIAL_TRY_URL }}
+      APP: ${{ matrix.app }}
     steps:
       - name: Skip the site without its addresses
         id: want
         run: |
-          if [ "${{ matrix.app }}" = site ] && { [ -z "${SITE_URL}" ] || [ -z "${TRY_URL}" ]; }; then
+          if [ "${APP}" = site ] && { [ -z "${SITE_URL}" ] || [ -z "${TRY_URL}" ]; }; then
             echo "::notice::no RELAY_TRIAL_SITE_URL and RELAY_TRIAL_TRY_URL variables; site not built"
             echo "build=false" >> "$GITHUB_OUTPUT"
           else
@@ -89,6 +94,13 @@ jobs:
   # Moves `trial` only after every image of this commit is in the registry.
   trial-tag:
     needs: images
+    # Only main's builds move `trial`; a manual run from a branch leaves its sha- tags alone.
+    if: github.ref == 'refs/heads/main'
+    # Never cancelled halfway, so a newer push can't leave some images on one commit and some on
+    # another; a newer push's tagging waits for this one.
+    concurrency:
+      group: trial-images-tag
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

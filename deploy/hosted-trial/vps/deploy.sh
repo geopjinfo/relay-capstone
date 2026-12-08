@@ -16,7 +16,8 @@ PROJECT=relay-trial
 # What the images hold, as the trial-images workflow's paths list; a change here since the
 # images' commit means they are stale for this checkout.
 IMAGE_PATHS=(apps packages templates pack package.json pnpm-lock.yaml pnpm-workspace.yaml
-  'tsconfig*.json' compose.yaml compose.demo.yaml deploy/hosted-trial .github/workflows/trial-images.yml)
+  'tsconfig*.json' LICENSE NOTICE THIRD_PARTY_NOTICES.md .npmrc .dockerignore compose.yaml
+  compose.demo.yaml deploy/hosted-trial .github/workflows/trial-images.yml)
 ENV_FILE=${RELAY_VPS_ENV:-${HOME:?set HOME or RELAY_VPS_ENV}/.config/relay-trial/env}
 
 die() {
@@ -136,9 +137,12 @@ check_fresh() {
     return 0
   }
   git cat-file -e "$rev^{commit}" 2>/dev/null && git merge-base --is-ancestor "$rev" HEAD ||
-    die "the images are from $rev, which this checkout doesn't have; git pull first"
+    die "the images are from $rev, which this checkout doesn't have; git pull first (a shallow clone needs git fetch --unshallow)"
   git diff --quiet "$rev" HEAD -- "${IMAGE_PATHS[@]}" ||
     die "this checkout changed the images since $rev; wait for the trial-images run on GitHub, pass --tag, or deploy with --build"
+  if [ -n "$(git status --porcelain -- "${IMAGE_PATHS[@]}")" ]; then
+    echo "deploy.sh: uncommitted changes under the image paths aren't in the pulled images" >&2
+  fi
 }
 
 case "${1:-}" in
@@ -161,6 +165,7 @@ case "${1:-}" in
       shift
     done
     [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || die "--tag $tag is not a Docker tag"
+    [ "$build" = true ] && [ "$pinned" = true ] && die "--tag and --build don't go together"
     if [ "$build" = true ]; then
       # One image at a time: builds run outside the services' caps, on a host other services share.
       COMPOSE_PARALLEL_LIMIT=1 compose build

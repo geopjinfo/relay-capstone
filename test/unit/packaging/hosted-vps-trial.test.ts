@@ -286,7 +286,7 @@ describe('REQ-486: deploy.sh', () => {
       execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' }).trim();
     const head = git('rev-parse', 'HEAD');
     // A docker that answers `image inspect` with the revision the test picks.
-    const pullingDocker = () =>
+    const pullingDocker = () => {
       fake(
         'docker',
         [
@@ -295,6 +295,7 @@ describe('REQ-486: deploy.sh', () => {
           `echo "$RELAY_TRIAL_IMAGES:$RELAY_TRIAL_TAG $*" >> "${dir}/docker.log"`,
         ].join('\n'),
       );
+    };
     const calls = () => readFileSync(join(dir, 'docker.log'), 'utf8').trim().split('\n');
 
     it('REQ-486: up pulls the trial images from GHCR, checks they match the checkout, and never builds', () => {
@@ -340,6 +341,27 @@ describe('REQ-486: deploy.sh', () => {
         /is not a Docker tag/,
       );
       expect(() => run(['up', '--fast'], { RELAY_VPS_ENV: envFile })).toThrow(/unknown option/);
+      expect(() =>
+        run(['up', '--tag', 'sha-abc123', '--build'], { RELAY_VPS_ENV: envFile }),
+      ).toThrow(/don't go together/);
+    });
+
+    it('REQ-486: pulls the site image too once the env file asks for the landing page', () => {
+      pullingDocker();
+      const envFile = join(dir, 'pull-site.env');
+      run(['status'], { RELAY_VPS_ENV: envFile });
+      writeFileSync(
+        envFile,
+        readFileSync(envFile, 'utf8').replace(
+          'RELAY_VPS_SITE_URL=',
+          'RELAY_VPS_SITE_URL=https://relay.example.com',
+        ),
+      );
+      rmSync(join(dir, 'docker.log'), { force: true });
+      run(['up'], { RELAY_VPS_ENV: envFile, FAKE_REV: head });
+      expect(calls().filter((c) => c.includes(' pull '))).toHaveLength(4);
+      expect(calls()[3]).toMatch(/ pull ghcr\.io\/geopjinfo\/relay-trial-site:trial$/);
+      expect(calls().at(-1)).toContain('--profile demo --profile site up -d');
     });
 
     it('REQ-486: the image names follow RELAY_TRIAL_IMAGES and RELAY_TRIAL_TAG, and stay local without them', () => {
@@ -388,6 +410,10 @@ describe('REQ-486: the trial-images workflow (D-1845)', () => {
     expect(workflow).toContain('tags: ${{ env.IMAGE }}:sha-${{ github.sha }}');
     expect(workflow).toMatch(/app: \[api, worker, chaos, site\]/);
     expect(workflow).toMatch(/trial-tag:\n {4}needs: images/);
+    // Only main moves trial, and its tagging is never cancelled halfway by a newer push.
+    expect(workflow).toMatch(
+      /trial-tag:[\s\S]*if: github\.ref == 'refs\/heads\/main'[\s\S]*group: trial-images-tag\n {6}cancel-in-progress: false/,
+    );
     expect(workflow).toMatch(/^permissions:\n {2}contents: read$/m);
     // Only the GITHUB_TOKEN: no stored secret reaches this workflow.
     expect([...workflow.matchAll(/secrets\.(\w+)/g)].map((m) => m[1])).toEqual([
