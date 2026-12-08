@@ -25,6 +25,8 @@ export interface FieldDraft {
   readonly integer?: boolean;
   /** A credential's source; `text` is then the token or the secret's name. */
   readonly source?: CredentialSource;
+  /** A credential that is an `http_request` header value, so a stored secret may fill it. */
+  readonly header?: boolean;
 }
 
 export interface UseDraft {
@@ -46,9 +48,23 @@ export function valueAt(root: unknown, pointer: string): unknown {
   return at;
 }
 
-function draftOf(label: string, pointer: string, value: unknown): FieldDraft {
+const HEADER = /^\/nodes\/(\d+)\/params\/headers\/[^/]+$/;
+
+/**
+ * An `http_request` header value: the only credential the form may fill with a stored secret,
+ * as the engine's `refAllowedAt` allows a reference there. A saved template can strip other
+ * values too (REQ-345), which are asked for as plain hidden values.
+ */
+export function isHeaderField(t: TemplateDetail, pointer: string): boolean {
+  const index = HEADER.exec(pointer)?.[1];
+  return index !== undefined && t.definition.nodes[Number(index)]?.type === 'http_request';
+}
+
+function draftOf(label: string, pointer: string, value: unknown, header: boolean): FieldDraft {
   // Never prefilled: the marker isn't a token, and sending it back would be refused anyway.
-  if (value === REDACTED) return { label, pointer, kind: 'credential', text: '', source: 'token' };
+  if (value === REDACTED) {
+    return { label, pointer, kind: 'credential', text: '', source: 'token', header };
+  }
   if (typeof value === 'string') return { label, pointer, kind: 'text', text: value };
   if (typeof value === 'number') {
     return {
@@ -70,7 +86,9 @@ export function initialDraft(t: TemplateDetail): UseDraft {
     id: '',
     fields: t.fields
       .filter((f) => f.pointer !== SECRET_POINTER)
-      .map((f) => draftOf(f.label, f.pointer, valueAt(t.definition, f.pointer))),
+      .map((f) =>
+        draftOf(f.label, f.pointer, valueAt(t.definition, f.pointer), isHeaderField(t, f.pointer)),
+      ),
     secret: { mode: 'generate' },
   };
 }
@@ -97,8 +115,12 @@ export function requestOf(
   }
   const values: Record<string, unknown> = {};
   for (const f of d.fields) {
-    if (f.kind === 'text') values[f.pointer] = f.text;
-    else if (f.kind === 'credential') {
+    if (f.kind === 'text') {
+      // A saved template can mask part of a string, such as a URL's api key (REQ-345).
+      if (f.text.includes(REDACTED))
+        problems[f.pointer] = `Replace ${REDACTED} with the real value.`;
+      else values[f.pointer] = f.text;
+    } else if (f.kind === 'credential') {
       const problem = credentialProblem(f);
       if (problem !== null) problems[f.pointer] = problem;
       // A paste often carries a trailing newline, which would end up inside the header.
@@ -146,7 +168,8 @@ function credentialProblem(f: FieldDraft): string | null {
       ? null
       : "Enter the stored secret's name: a letter, then letters, digits or _ (at most 64).";
   }
-  return f.text.trim() === '' ? 'Enter the token, or use a stored secret.' : null;
+  if (f.text.trim() !== '') return null;
+  return f.header === false ? 'Enter the value.' : 'Enter the token, or use a stored secret.';
 }
 
 /** How Review shows a credential: never its token. */
@@ -169,7 +192,10 @@ export function beforePublish(t: TemplateDetail, secretShown: boolean): string[]
       ? ['Check every setting against your own systems; the template ships example values.']
       : []),
     ...(t.fields.some(
-      (f) => f.pointer !== SECRET_POINTER && valueAt(t.definition, f.pointer) === REDACTED,
+      (f) =>
+        f.pointer !== SECRET_POINTER &&
+        valueAt(t.definition, f.pointer) === REDACTED &&
+        isHeaderField(t, f.pointer),
     )
       ? [
           'A stored secret is checked when you publish, and needs RELAY_SECRETS on. A pasted token is kept in the workflow and shown as [Redacted].',

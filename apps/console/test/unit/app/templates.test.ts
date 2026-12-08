@@ -52,6 +52,20 @@ describe('template gallery model (REQ-342)', () => {
     ]);
   });
 
+  it('REQ-345: saved workspace templates group after the showcases and before the categories, even when one is a showcase copy', () => {
+    const groups = groupTemplates([
+      t({ id: 'a', trigger_type: 'manual' }),
+      t({ id: 'mine', trigger_type: 'webhook', source: 'workspace' }),
+      t({ id: 's', showcase: { rank: 1, story: 'x' } }),
+      t({ id: 'copy', source: 'workspace', showcase: { rank: 2, story: 'y' } }),
+    ]);
+    expect(groups.map((g) => [g.title, g.templates.map((x) => x.id), g.showcase])).toEqual([
+      ['Showcases', ['s'], true],
+      ['Saved in this workspace', ['mine', 'copy'], false],
+      ['Start by hand', ['a'], false],
+    ]);
+  });
+
   it('REQ-342: offers only the triggers in use, known categories first and others sorted', () => {
     const list = [
       t({ trigger_type: 'on_failure' }),
