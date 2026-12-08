@@ -13,8 +13,14 @@ export const GIT_COMMIT_HEADER = 'relay-git-commit';
  */
 export const GIT_PULL_REQUEST_HEADER = 'relay-git-pull-request';
 
-/** An https link with no credentials, query or fragment, as the repository field takes. */
-export const GIT_PULL_REQUEST_PATTERN = /^https:\/\/[^\s?#@]+$/;
+/**
+ * An https link of plain ASCII URL characters: a host, an optional port and a path, with no
+ * credentials, query or fragment, and nothing (quotes, brackets, `<`) that could break out of
+ * Markdown or HTML wherever it is shown later. Versions are immutable, so the bar is set here.
+ * The migration's CHECK repeats it (0099_version_git).
+ */
+export const GIT_PULL_REQUEST_PATTERN =
+  /^https:\/\/[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*(:[0-9]{1,5})?(\/[A-Za-z0-9._~%/+-]*)?$/;
 export const GIT_PULL_REQUEST_MAX = 500;
 
 /** SHA-1 or SHA-256 object names, lower case, as `git rev-parse HEAD` prints them. */

@@ -3244,11 +3244,11 @@ Depends on REQ-502, REQ-504 and REQ-327. Decision D-1596. Part two is the `relay
 
 Depends on REQ-504 and REQ-505. Decision D-1598. Part two is the Action's `deploy` mode on a push to the default branch.
 
-- A Git deploy may send `Relay-Git-Pull-Request` (an https link with no credentials, query or fragment, at most 500 characters) beside `Relay-Git-Commit`. With `RELAY_GIT_WORKFLOWS` on, the api keeps it only together with a valid commit header; a malformed link, or a link with no commit, is dropped and the write goes ahead.
+- A Git deploy may send `Relay-Git-Pull-Request` (an https link of plain ASCII URL characters: a host, an optional port and a path, with no credentials, query or fragment, at most 500 characters) beside `Relay-Git-Commit`. With `RELAY_GIT_WORKFLOWS` on, the api keeps it only together with a valid commit header; a malformed link, or a link with no commit, is dropped and the write goes ahead.
 - A publish that freezes a new version from a Git deploy records the commit and the pull request on that version. A publish whose definition equals the latest version serves it again and keeps what it recorded first; a rollback records nothing; a version published any other way records nothing.
 - `GET /workflows/{id}/versions` and `GET /workflows/{id}/versions/{n}` show `git: {commit, pull_request}` or `null` (production routes; the graded OpenAPI is unchanged).
-- The `updated` and `published` audit rows of a Git deploy carry `git_pull_request` beside `git_commit`.
-- The database refuses a version with a pull request and no commit, and a commit that is not a full lower-case object id.
+- The `updated`, `published` and `rolled_back` audit rows of a Git deploy carry `git_pull_request` beside `git_commit`, as they already carry the commit.
+- The database refuses a version with a pull request and no commit, a commit that is not a full lower-case object id, and a link the api's pattern refuses.
 - `relay deploy --pull-request <url>` sends the header on every write of a Git deploy; with `--no-git`, or with a link that isn't plain https, it is a usage error before anything is sent.
 
 ### REQ-505 PR previews, part two: the `relay-preview` Action (v2 Should, G12, size M)

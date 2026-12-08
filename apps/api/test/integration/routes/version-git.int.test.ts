@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { VersionDetail, VersionList } from '@relay/contract';
+import { GIT_PULL_REQUEST_PATTERN, VersionDetail, VersionList } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_TYPE = { 'content-type': 'application/json' };
@@ -148,6 +148,56 @@ describe('deploy on merge records the commit and pull request (RELAY_GIT_WORKFLO
     const after = (await versions(h)).versions[0];
     expect(after?.version).toBe(before?.version);
     expect(after?.git).toEqual({ commit: COMMIT, pull_request: PR });
+  });
+
+  it('REQ-506: a rollback records no deploy, even when it sends both headers', async () => {
+    await deploy(h, gitHeaders(COMMIT, PR), 'before rollback');
+    const first = (await versions(h)).versions.at(-1)?.version ?? 1;
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `/workflows/${WF}/versions/${String(first)}/rollback`,
+      headers: { ...AUTH, ...gitHeaders('e'.repeat(40), PR) },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const newest = (await versions(h)).versions[0];
+    expect(newest?.serving).toBe(true);
+    expect(newest?.git).toBeNull();
+  });
+
+  it('REQ-506: the api and the database agree on which pull request links are plain https', async () => {
+    const links = [
+      PR,
+      'https://gitlab.example.com:8443/group/sub/proj/-/merge_requests/7',
+      'https://dev.azure.com/org/proj/_git/repo/pullrequest/12',
+      'https://github.com/acme/flows/pull/1)![a](https://evil.test/i',
+      'https://x.test/"><img src=x onerror=alert(1)>',
+      'https://x.test/pull/1 2',
+      'https://x.test/pull/\u00e9',
+      'https:///pull/1',
+      'https://./pull/1',
+      'https://x.test/pull/1#c',
+    ];
+    let n = 9000;
+    for (const link of links) {
+      n += 1;
+      const stored = await h.db
+        .insertInto('workflow_versions')
+        .values({
+          workspace_id: 'ws_default',
+          workflow_id: WF,
+          version: n,
+          definition: JSON.stringify({}),
+          git_commit: COMMIT,
+          git_pull_request: link,
+        })
+        .execute()
+        .then(
+          () => true,
+          () => false,
+        );
+      expect(stored, link).toBe(GIT_PULL_REQUEST_PATTERN.test(link));
+    }
+    expect(links.filter((l) => GIT_PULL_REQUEST_PATTERN.test(l))).toHaveLength(3);
   });
 
   it('REQ-506: the database refuses a pull request link with no commit, and a commit that is not an object id', async () => {
