@@ -173,7 +173,9 @@ export function createAiRouteService(deps: {
       return ask(workspaceId, { operation: 'list' }, RouteList, () => undefined);
     },
     history(workspaceId, alias) {
-      return ask(workspaceId, { operation: 'history', alias }, RouteHistory, (h) => h.alias);
+      return ask(workspaceId, { operation: 'history', alias }, RouteHistory, (h) =>
+        h.versions.every((v) => v.alias === h.alias) ? h.alias : undefined,
+      );
     },
     async save(workspaceId, alias, input, source) {
       const res = await ask(
