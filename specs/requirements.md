@@ -2411,6 +2411,10 @@ Depends on the NL compiler (REQ-101), the builder canvas (REQ-315) and REQ-562. 
 - Each arm reports sustained and peak completed runs per second, schedule-to-start p95 at the sustained rate, the NOTIFY lock wait share and peak, streams opened and still held, Redis fallbacks and the duplication check. It passes only if every admitted run succeeded, `duplication_check.py` exits 0 and every stream it asked for was opened and still open at the end.
 - The command prints one table line per arm, exits 1 on any failure and writes the commit, date, hardware, command and each arm's load summary to `--out` as JSON. The results are recorded in EXPERIMENTS.md and replace the estimated triggers in ADR-0008.
 
+### REQ-589 Partition run history (v2 Could, G14)
+- Not built (D-1702): monthly partitions on `steps` would put the month into the idempotency-key and step-sequence constraints (D-004) and the approval gate foreign key (D-021), engine semantics after `v1.0-graded`, and retention would need `runs` partitioned with them.
+- `pnpm bench:retention` seeds finished runs in a fresh Postgres and times the REQ-267 purge batches, first alone, then while other connections write steps for live runs. It reports delete throughput, batch time, WAL and full-page images written by the purge alone, dead tuples, `VACUUM` time and step write latency idle and during the purge. `--steps` takes a list of sizes (default 1,000,000 and 5,000,000). Results go in EXPERIMENTS.md (E-027).
+
 ### REQ-593 Fault-injection suite (v2 Must, G14)
 - `pnpm chaos:faults` runs locally and nightly-local, never in Actions. It starts its own Compose project, `relay-faults`, from `compose.yaml` plus `compose.faults.yaml` on other host ports, so it never touches the dev stack, and removes it at the end unless `--keep` is given.
 - Two workers reach Postgres through Toxiproxy and PgBouncer in transaction mode, with both PgBouncer legs and the direct `LISTEN` connection behind their own proxies, and reach the mock world through Toxiproxy. Images are pinned by tag and digest (D-PROOF, D-1000).
