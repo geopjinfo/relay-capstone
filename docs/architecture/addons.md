@@ -309,7 +309,7 @@ The semantic cache, multi-tenancy beyond virtual keys, and the Prism pack's smok
 ```mermaid
 flowchart LR
   client[MCP client] -->|stdio, JSON-RPC| mcp[apps/mcp-server]
-  mcp -->|Bearer RELAY_RUN_TOKEN, 4 allowed routes| api[apps/api]
+  mcp -->|Bearer scoped API key, 4 allowed routes| api[apps/api]
   api --> db[(Postgres)]
   worker[apps/worker] --> db
   human[Human in the console] -->|approve or reject| api
@@ -334,7 +334,7 @@ An API error comes back as a tool result with `isError: true` and the API's `err
 
 No tool approves or rejects, and the Tasks extension's `input_required` is not used for gates. A model that could answer its own gate would defeat D-006. Three layers keep it that way:
 
-1. **A credential that can't approve (D-046, D-1591).** Since REQ-471 this is a REQ-212 API key without `approvals:decide`, which the api answers 403 on approve and reject; the run token below was the original design and is not built. The server holds `RELAY_RUN_TOKEN`, never `RELAY_DEMO_TOKEN`. The api accepts the run token on the four routes above only and answers 403 `forbidden_route` on every other platform route (REQ-136). An IDE client whose model can read the server's env or config still can't approve with what it finds. The token limits routes, not content: used directly, `GET /runs/{id}` returns the full run, and the workflow allowlist isn't applied by the api. The content and allowlist rules below hold for calls through the server.
+1. **A credential that can't approve (D-046, D-1591).** Since REQ-471 this is a REQ-212 API key without `approvals:decide`, which the api answers 403 on approve and reject; the original design, a run-scoped `RELAY_RUN_TOKEN` (REQ-136), is not built. The server never holds `RELAY_DEMO_TOKEN`, and refuses a credential that isn't shaped like a key. An IDE client whose model can read the server's env or config still can't approve with what it finds. The key limits routes, not content: used directly, `GET /runs/{id}` returns the full run, and the workflow allowlist isn't applied by the api. The content and allowlist rules below hold for calls through the server.
 2. **No path walking.** Ids must match `^[A-Za-z0-9_-]{1,64}$` (Zod), are passed through `encodeURIComponent`, and the HTTP client checks the method and the resolved `URL.pathname` against the four route templates before sending. An id like `../approvals/apr_1/approve?` fails the schema, and would fail the path check anyway.
 3. **No approval tool.** A test lists the tools and asserts none of them reaches the approval routes.
 
@@ -358,12 +358,12 @@ Trigger payloads and `ai` outputs are attacker-controlled (the triage corpus sho
 | `MCP_WORKFLOW_ALLOWLIST` | comma-separated ids | empty (all published) | Narrows every tool (see Tools) |
 | `MCP_HTTP_TIMEOUT_MS` | integer | `5000` | `AbortSignal.timeout` on every API call |
 
-Parsed with Zod at start; a bad value exits non-zero with the variable's name. Logs go to stderr as pino JSON, because stdout carries the protocol. These join the env schema in SAD section 13 when the add-on is built, together with the api's own optional `RELAY_RUN_TOKEN` (unset means the api accepts only the demo token, as today).
+Parsed with Zod at start; a bad value exits non-zero with the variable's name. Logs go to stderr as pino JSON, because stdout carries the protocol. The api needs no setting of its own beyond `RELAY_API_KEYS`, which is on by default under `production`.
 
 ### Tests (all offline)
 
 - Unit: argument schemas, response mapping, the route allowlist on the resolved path (including `../`, `%2e%2e`, `?` and `#` ids), the workflow allowlist, `isError` mapping of API errors.
-- Integration: an SDK in-memory transport pair, with the client end from `@modelcontextprotocol/client` 2.4.0, against the in-process api and worker harness (D-018) on Testcontainers Postgres, with a fixed `FakeAiProvider` answer that routes `wf_support_triage` to the refund branch. Asserts: `start_run` parks the run in `waiting_approval` and it stays there after `list_workflows`, `get_run` and `start_run` calls; `cancel_run` on a second run ends it `cancelled`; no listed tool can approve; the run token gets 403 on the approval routes; `get_run` output never contains a marker string planted in the trigger payload; two `start_run` calls with the same input make two runs (D-044).
+- Integration: an SDK in-memory transport pair, with the client end from `@modelcontextprotocol/client` 2.4.0, against the in-process api and worker harness (D-018) on Testcontainers Postgres, with a published approval-then-notify workflow (D-1591 replaced the planned `wf_support_triage` refund branch: the gate, not the AI branch, is what the tools must not move). Asserts: `start_run` parks the run in `waiting_approval` and it stays there after `list_workflows`, `get_run` and `start_run` calls; `cancel_run` on a second run ends it `cancelled`; no listed tool can approve; the server's key gets 403 on the approval routes; `get_run` output never contains a marker string planted in the trigger payload; two `start_run` calls with the same input make two runs (D-044).
 - No network and no real model. The graded suite gives the same results with the add-on present or absent.
 
 ### Cut
@@ -374,7 +374,7 @@ Streamable HTTP transport and OAuth 2.1 resource-server support, resources and p
 
 | Risk | Mitigation |
 |---|---|
-| A model approves its own gate | Run-scoped token the api refuses on approval routes (REQ-136); no approval tool; path checked after resolving |
+| A model approves its own gate | A scoped API key the api refuses on approval routes (D-1591); no approval tool; path checked after resolving |
 | Run content injects instructions into the client's model | `get_run` returns ids and statuses only |
 | Client retries duplicate notifications | Documented at-least-once (D-044); revisit with a request key |
 | SDK churn: the spec changed shape in 2026-07-28 | Exact pins (D-045); the server is thin, so an upgrade touches one file |

@@ -1,5 +1,5 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
-import { ApprovalList, Run } from '@relay/contract';
+import { ApprovalList, Run, RunList } from '@relay/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   LOCK_WAIT_MS,
@@ -174,6 +174,8 @@ describe(
       });
       await waitFor(runIdOf(again.data), 'waiting_approval');
       expect(await statusOf(runId)).toBe('waiting_approval');
+      // REQ-133: no tool result carries the planted input.
+      for (const r of [started, listed, read, again]) expect(r.text).not.toContain(MARKER);
 
       // Used directly, the key the server holds still can't decide the gate.
       const approvals = ApprovalList.parse(
@@ -213,16 +215,22 @@ describe(
       expect(cancelled.isError).toBe(false);
       await waitFor(runId, 'cancelled');
       const again = await tool('cancel_run', { run_id: runId });
-      expect(again.isError).toBe(true);
+      expect(again).toMatchObject({
+        isError: true,
+        data: { error: { code: 'run_already_terminal' } },
+      });
 
-      const before = (await (await demo('GET', '/runs?workflow_id=wf_mcp_hidden')).text()).length;
+      const hiddenRuns = async (): Promise<string[]> => {
+        const res = await demo('GET', '/runs?workflowId=wf_mcp_hidden');
+        expect(res.status).toBe(200);
+        return RunList.parse(await res.json()).runs.map((r) => r.run_id);
+      };
+      const before = await hiddenRuns();
       expect(await tool('start_run', { workflow_id: 'wf_mcp_hidden' })).toMatchObject({
         isError: true,
         data: { error: { code: 'not_allowed' } },
       });
-      expect((await (await demo('GET', '/runs?workflow_id=wf_mcp_hidden')).text()).length).toBe(
-        before,
-      );
+      expect(await hiddenRuns()).toEqual(before);
     });
   },
 );

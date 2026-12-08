@@ -56,7 +56,9 @@ export function createRelayToolsService(deps: RelayToolsDeps) {
   // doesn't confirm which run ids are real.
   async function readAllowedRun(runId: string): Promise<ToolOutcome<Run>> {
     const run = await deps.api.getRun(runId);
-    if (run.ok && !allowed(run.value.workflow_id)) return notListed(`run ${runId}'s workflow`);
+    // Worded as the api words a missing run.
+    if (run.ok && !allowed(run.value.workflow_id))
+      return refused('not_found', `Run ${runId} not found`);
     return run;
   }
 

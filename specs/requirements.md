@@ -403,7 +403,7 @@ Fourth add-on, built last and cut first (D-043). Design: [addons.md §4](../docs
 - With `MCP_WORKFLOW_ALLOWLIST` set, `start_run` refuses an id not on it without calling the api, and `get_run` and `cancel_run` refuse a run whose `workflow_id` isn't on it.
 
 ### REQ-132 No approval decisions over MCP (A, D-006, D-043, addons.md §4)
-- No tool approves or rejects. The server holds `RELAY_RUN_TOKEN` only (REQ-136), never the demo token.
+- No tool approves or rejects. The server holds a scoped API key (REQ-471, D-1591; REQ-136's run token is not built), never the demo token.
 - The HTTP client checks the method and the resolved `URL.pathname` against the four routes in REQ-131 and throws on anything else. Ids such as `../approvals/apr_1/approve?`, `%2e%2e/approvals/apr_1/approve` and ones containing `#` never produce a request to `/approvals/{id}/approve` or `/reject`.
 - A `wf_support_triage` run started with `start_run` on the refund branch parks in `waiting_approval` and is still there after `list_workflows`, `get_run` and a second `start_run` have been called.
 
@@ -2826,6 +2826,7 @@ Depends on REQ-130..135 (the add-on design, addons.md §4) and REQ-212 (API keys
 - It authenticates with `RELAY_API_KEY`, a REQ-212 key, and refuses to start on anything else, so the demo token can't be handed to it. The key it should hold has `workflows:read`, `runs:read` and `runs:write` only; the api answers 403 `forbidden` to that key on approve and reject, so a client that reads the key out of the server's config still can't decide a gate.
 - Every request's method and resolved path must be one of the four routes, on the configured origin, with no query or fragment, or it isn't sent. `RELAY_API_URL` must be an origin with no path.
 - On the production profile, with the api and worker running: a run started with `start_run` parks at its gate and stays there through `list_workflows`, `get_run` and another `start_run`; the planted input never appears in a tool result; two `start_run` calls start two runs; `cancel_run` ends a waiting run and a second cancel comes back as a tool error; a workflow off `MCP_WORKFLOW_ALLOWLIST` is refused without starting a run.
+- The e2e check uses a published approval-then-notify workflow in place of REQ-132's `wf_support_triage` refund branch: what the tools must not move is the gate, whichever step routed the run to it (D-1591).
 - The workspace stays out of the graded suite and core compose.
 
 ## v2 G12 developer experience

@@ -52,9 +52,15 @@ describe('MCP server config (REQ-134, REQ-471)', () => {
     );
   });
 
+  it('REQ-471: sends the key over http only to loopback', () => {
+    for (const url of ['http://localhost:8080', 'http://127.0.0.1:8080', 'http://[::1]:8080'])
+      expect(loadConfig({ RELAY_API_KEY: KEY, RELAY_API_URL: url }).apiUrl).toBe(url);
+  });
+
   it('REQ-134: a bad value stops it with the variable name', () => {
     const cases: [string, string][] = [
       ['RELAY_API_URL', 'ftp://relay.example.com'],
+      ['RELAY_API_URL', 'http://relay.example.com'],
       ['RELAY_API_URL', 'https://relay.example.com/api'],
       ['RELAY_API_URL', 'https://relay.example.com/?x=1'],
       ['RELAY_CONSOLE_URL', 'https://relay.example.com/#/runs'],

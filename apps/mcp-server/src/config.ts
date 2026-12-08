@@ -14,6 +14,11 @@ const origin = (name: string) =>
       const u = new URL(v);
       return (u.pathname === '/' || u.pathname === '') && u.search === '' && u.hash === '';
     }, `${name} must be an origin with no path, query or fragment`)
+    // The key goes in every request, so it crosses a network only over TLS.
+    .refine((v) => {
+      const u = new URL(v);
+      return u.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+    }, `${name} must use https unless it is loopback`)
     .transform((v) => new URL(v).origin);
 
 const Env = z.object({

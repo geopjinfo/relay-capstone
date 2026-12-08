@@ -264,12 +264,13 @@ describe('Relay MCP tools (REQ-131..135)', () => {
       isError: true,
       data: { error: { code: 'not_allowed' } },
     });
+    // Answered like a missing run, so the server doesn't confirm ids from other workflows.
     expect(await call(c, 'get_run', { run_id: 'run_1' })).toMatchObject({
       isError: true,
-      data: { error: { code: 'not_allowed' } },
+      data: { error: { code: 'not_found', message: 'Run run_1 not found' } },
     });
     const cancel = await call(c, 'cancel_run', { run_id: 'run_1' });
-    expect(cancel).toMatchObject({ isError: true, data: { error: { code: 'not_allowed' } } });
+    expect(cancel).toMatchObject({ isError: true, data: { error: { code: 'not_found' } } });
     expect(cancel.text).not.toContain(MARKER);
     expect(api.calls).toEqual(['get run_1', 'get run_1']);
   });

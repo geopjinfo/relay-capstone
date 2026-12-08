@@ -26,7 +26,7 @@ function answer<T>(outcome: ToolOutcome<T>): ToolAnswer {
   }
   const value = { result: outcome.value };
   return {
-    content: [{ type: 'text', text: JSON.stringify(outcome.value) }],
+    content: [{ type: 'text', text: JSON.stringify(value) }],
     structuredContent: value,
   };
 }
