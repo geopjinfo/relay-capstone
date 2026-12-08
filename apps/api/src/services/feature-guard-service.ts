@@ -36,6 +36,8 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   airtable_find_update_steps: 'RELAY_EXT_CATALOG',
   notion_query_update_steps: 'RELAY_EXT_CATALOG',
   call_workflow_step: 'RELAY_SUBWORKFLOWS',
+  concurrency_keys: 'RELAY_CONCURRENCY_KEYS',
+  throttle_keys: 'RELAY_THROTTLE_KEYS',
   sheets_find_update_steps: 'RELAY_EXT_CATALOG',
   retrieve_step: 'RELAY_KNOWLEDGE_BASE',
   ai_cache: 'RELAY_AI_CACHE',

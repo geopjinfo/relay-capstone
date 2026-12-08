@@ -157,6 +157,11 @@ describe('initial migration', () => {
       '0116_secret_bindings',
       '0117_workspace_templates',
       '0118_ai_ledger_cache_hits',
+      '0119_concurrency_keys',
+      '0120_concurrency_keys_index',
+      '0121_throttle_keys',
+      '0122_validate_throttle_keys',
+      '0123_builder_presence_grants',
     ]);
   });
 

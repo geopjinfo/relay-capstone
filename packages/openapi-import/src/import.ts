@@ -159,9 +159,11 @@ function buildDefs(
 function importDocument(doc: JsonObject): ImportedSpec {
   const { version, label: openapi } = specVersion(doc['openapi']);
   const warnings = new Set<string>();
+  // One slot stays free for the spec-wide auth summary below, so schema warnings never hide it.
   const warn = (message: string): void => {
-    if (warnings.size < LIMITS.maxWarnings) warnings.add(message);
+    if (warnings.size < LIMITS.maxWarnings - 1) warnings.add(message);
   };
+  const unmetAuth: string[] = [];
   const components = isObject(doc['components']) ? doc['components'] : {};
   const schemas = isObject(components['schemas']) ? components['schemas'] : {};
   const names = defNames(Object.keys(schemas));
@@ -258,7 +260,7 @@ function importDocument(doc: JsonObject): ImportedSpec {
       const tags = operationTags(c.operation['tags']);
       const own = c.operation['security'];
       const security = Array.isArray(own) ? securityAlternatives(own, schemes) : specSecurity;
-      if (security === null) warn(`${label} needs auth no supported scheme can carry`);
+      if (security === null) unmetAuth.push(label);
       spend(tags);
       spend(security);
       operations.push({
@@ -284,6 +286,16 @@ function importDocument(doc: JsonObject): ImportedSpec {
     }
   }
   for (const n of new Set(operations.flatMap((o) => o.defs))) spend(defs.get(n)?.schema ?? false);
+  // Once per spec: a spec whose only scheme is unsupported would otherwise fill every slot.
+  const [firstUnmet] = unmetAuth;
+  if (firstUnmet !== undefined) {
+    const others = unmetAuth.length - 1;
+    warnings.add(
+      others === 0
+        ? `${firstUnmet} needs auth no supported scheme can carry`
+        : `${firstUnmet} and ${String(others)} other operation${others === 1 ? '' : 's'} need auth no supported scheme can carry`,
+    );
+  }
 
   // Only defs some operation reaches are returned: a broken, unused one costs nothing.
   const used = new Set(operations.flatMap((o) => o.defs));

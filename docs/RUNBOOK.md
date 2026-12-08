@@ -269,6 +269,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_run_at_idx ON jobs (run_at) 
   ALTER INDEX audit_events_run_acknowledged ATTACH PARTITION <partition>_run_acknowledged;
   ```
   Skip a partition that already has the index, which happens when the sealer creates a partition after the parent index exists; the sealer's copy gets an automatic name, so look it up rather than by name: `SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = 'audit_events_run_acknowledged'::regclass;` lists the partitions' indexes already attached. The parent index turns valid once every partition's index is attached. Check `SELECT indisvalid FROM pg_index WHERE indexrelid = 'audit_events_run_acknowledged'::regclass;` before the deploy: the migration skips an existing parent index even when it is still invalid.
+- Migration 0120 (REQ-264) builds `jobs_concurrency_leased_idx`; prebuild it after 0119, which adds its columns (see Concurrency keys).
 - The migration uses `CREATE INDEX IF NOT EXISTS`, so it then finds them and finishes at once.
 - A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.
 - Apply 0037 in a quiet window even after the prebuild. It takes an exclusive lock on `jobs` for the whole migration, so claims and heartbeats wait until it commits (seconds after a prebuild, the full build time without one).
@@ -1594,6 +1595,30 @@ Off by default (REQ-265, D-404). Upgrade every worker before turning it on: the 
 
 Priority is a head start, not more capacity. If high runs still wait, the backlog is longer than the offset: add workers (see Queue backlog sizing) rather than raising the offset, because a larger offset lets more high work pass each normal run. To turn it off, unset the flag. Published versions that say `priority` keep running, without credit, but saving or publishing a definition that still has it fails validation until you remove the field. Jobs already queued keep their credit until their run ends.
 
+## Concurrency keys
+
+Off by default (REQ-264, D-1694). Turn it on for the workers first: set `RELAY_CONCURRENCY_KEYS=true` (refused under `graded`) on every worker and restart them, then on the api. The api refuses to start with the flag while a live worker lacks the `concurrency_keys` feature, and a keyed run requires that feature, so a worker without the keyed claim never takes one. Then add `"concurrency": {"key": "{{trigger.body.tenant_id}}", "limit": 3}` to a workflow's `trigger` and publish it; runs started after that carry the key. The key is any text plus `{{trigger.body...}}` paths; runs whose input lacks the path share the empty key.
+
+A limit caps leases, not runs: a run in a delay or waiting for an approval holds no slot. To see a key's load: `SELECT concurrency_key, count(*) FILTER (WHERE state = 'leased') AS leased, count(*) FILTER (WHERE state = 'ready' AND run_at <= now()) AS waiting FROM jobs WHERE concurrency_key IS NOT NULL GROUP BY 1 ORDER BY 3 DESC;`. A key whose runs wait while workers idle is at its limit; raise the limit in the definition (new runs only) rather than adding workers. To check the limits held after an incident, run `pnpm drill:keys` against a scratch stack built from the release.
+
+To turn it off, unset the flag on the api first, so new runs carry no key, and wait until that query returns no `ready` or `leased` rows; then unset it on the workers. A worker without the flag can't take a keyed run, so turning the workers off first leaves keyed runs waiting. Published versions that set `concurrency` keep running, unkeyed, but saving or publishing a definition that still has it fails validation until you remove the field.
+
+Migration 0119 only adds two nullable columns and a `NOT VALID` check. On a large `jobs` table, apply it, then prebuild the index before 0120, as in Indexes on a large table: `CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_concurrency_leased_idx ON jobs (workspace_id, concurrency_key) INCLUDE (run_id, concurrency_limit) WHERE state = 'leased' AND concurrency_key IS NOT NULL;`. Without the prebuild, 0120's build blocks claims until it finishes.
+
+With `RELAY_INTAKE_HOLD` on as well, a held run's job is parked with its key and limit, and a release hands it back as an ordinary keyed job (D-1764). A released job of a full key stays `ready` with `intake_released_at` set until its key has room, so `relay_intake_holds_exist()` keeps refusing an api start with the hold flag off until those jobs run, and their queue TTL counts from the release. Drain the key, or wait, before turning the hold flag off.
+
+## Throttle keys
+
+Off by default (REQ-266, D-1697), and it needs concurrency keys on. Turn it on for the workers first: set `RELAY_THROTTLE_KEYS=true` next to `RELAY_CONCURRENCY_KEYS=true` (both refused under `graded`) on every worker and restart them, then on the api. Either process refuses to start with the throttle flag alone. A throttled run requires the `throttle_keys` feature, so a worker without both flags never takes one. Then add `"throttle": {"key": "{{trigger.body.customer_id}}", "limit": 10, "period_seconds": 60}` to a workflow's `trigger` and publish it; runs started after that carry it.
+
+A throttle counts starts, not runs in flight: a run that started keeps going through delays, approvals and retries without being counted again. Runs over the limit stay queued and due until a window has room. To see a key's backlog and its current window: `SELECT throttle_key, count(*) AS waiting FROM jobs WHERE throttle_key IS NOT NULL AND state = 'ready' AND run_at <= now() GROUP BY 1 ORDER BY 2 DESC;` and `SELECT throttle_key, period_ms, window_start, starts FROM throttle_buckets WHERE window_end > now() ORDER BY starts DESC LIMIT 20;`.
+
+Held jobs count as due work: they can trip `queue_full` admission (REQ-261) for the workspace and make the due-work gauge ask for workers that can't help. If a backlog sits behind a throttle, raise the limit or period in the definition (new runs only), not the worker count. Windows are fixed, so a key can start up to twice its limit across one window edge; pick a limit below the vendor's with that in mind.
+
+To turn it off, unset the flag on the api first, so new runs carry no throttle, and wait until the first query returns nothing; then unset it on the workers. Only a throttled admission sweeps ended windows, so after turning it off the last windows stay in `throttle_buckets`; they are a few small rows and can be deleted by hand (`DELETE FROM throttle_buckets WHERE window_end < now();`). Migration 0121 adds three nullable columns, a `NOT VALID` check and the small `throttle_buckets` table, and 0122 validates the check without blocking claims; no prebuild is needed.
+
+With `RELAY_INTAKE_HOLD` on as well, a held run's job is parked with its throttle and is admitted through its window once released (D-1766). A held run cancelled before release ends with its throttle columns still set and counts no start; nothing needs cleaning up.
+
 ## Tracing
 
 Tracing is off by default and nothing graded needs it. `OTEL_ENABLED=true` on the api and every worker sends spans over OTLP/HTTP to `${OTEL_EXPORTER_OTLP_ENDPOINT}/v1/traces` (Jaeger under the compose `addons` profile). To send them to a hosted backend instead (REQ-274, D-330):
@@ -1978,10 +2003,10 @@ Drill on 2026-12-01 (E-014): a 5 MB base (51 MB before compression) restored to 
 The demo's Kill worker button (REQ-490, REQ-491) runs from `compose.demo.yaml` only. Never load that file on a production or graded host.
 
 1. Set `RELAY_CHAOS_TOKEN` and `CHAOS_GATE_TOKEN` to two different random values of 32 characters or more (`openssl rand -base64 32`), `RELAY_DEMO_SECRETS_KEK` to `openssl rand -base64 32`, and `RELAY_DEMO_GITHUB_TOKEN` to another value of 32 characters or more, then `docker compose -f compose.yaml -f compose.demo.yaml --profile demo up -d`. Compose refuses to start the demo without each one.
-2. Check what the gate may kill: `docker compose -f compose.yaml -f compose.demo.yaml exec chaos node -e "fetch('http://chaos-gate:8097/targets',{headers:{authorization:'Bearer '+process.env.CHAOS_GATE_TOKEN}}).then(r=>r.text()).then(console.log)"`. Only `worker` containers should be listed.
-3. Kill the worker holding a run: `POST http://chaos:8096/runs/{runId}/kill-worker` with `Authorization: Bearer $RELAY_CHAOS_TOKEN`, from a container on the compose network. 202 means the gate sent SIGKILL; 409 means the run holds no lease or its worker isn't a labelled container; 429 means another kill happened in the last 30 s.
+2. Check what the gate may kill: `docker compose -f compose.yaml -f compose.demo.yaml exec chaos node -e "fetch('http://chaos-gate:8097/targets',{headers:{authorization:'Bearer '+process.env.CHAOS_GATE_TOKEN}}).then(r=>r.text()).then(console.log)"`. Only this stack's `worker` containers should be listed: the gate takes the compose project name as `CHAOS_GATE_PROJECT` and ignores labelled containers of any other project on the same daemon.
+3. Kill the worker holding a run: `POST http://chaos:8096/runs/{runId}/kill-worker` with `Authorization: Bearer $RELAY_CHAOS_TOKEN`, from a container on the compose network. 202 means the gate sent SIGKILL; 409 means the run holds no lease or its worker isn't a labelled container of this compose project; 429 means another kill happened in the last 30 s.
 
-If the gate answers 502, Docker refused or timed out: `docker compose logs chaos-gate`. If it can't open the socket, the host's socket isn't at `/var/run/docker.sock`; change the mount in the overlay, not `DOCKER_SOCKET` alone.
+If the controller answers 502 `gate_failed`, read `docker compose logs chaos chaos-gate`: a gate status of 404 `not_found` means `CHAOS_GATE_URL` points at the wrong path or host, a 503 `gate_state_unavailable` means the gate can't write its `chaos-gate-state` volume, and anything else means Docker refused or timed out. The last kill's time lives on that volume, so a restarted gate still waits out the 30 s; `docker compose down -v` clears it. If it can't open the socket, the host's socket isn't at `/var/run/docker.sock`; change the mount in the overlay, not `DOCKER_SOCKET` alone.
 
 ### The demo as a hosted trial (REQ-490)
 

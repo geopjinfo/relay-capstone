@@ -88,4 +88,36 @@ describe('REQ-491: Docker over its socket', () => {
       'docker list answered 500',
     );
   });
+
+  it('REQ-491: lists by every label asked for and checks each again, so another project is left out', async () => {
+    const project = 'com.docker.compose.project=relay-demo';
+    const { docker, seen } = await fakeDocker(() => [
+      200,
+      [
+        {
+          Id: ID,
+          Names: ['/relay-demo-worker-1'],
+          Labels: { 'relay.chaos': 'allowed', 'com.docker.compose.project': 'relay-demo' },
+        },
+        // A second stack's worker that a Docker ignoring the filter would hand back.
+        {
+          Id: 'b'.repeat(64),
+          Names: ['/other-worker-1'],
+          Labels: { 'relay.chaos': 'allowed', 'com.docker.compose.project': 'other' },
+        },
+      ],
+    ]);
+    expect(await docker.listLabelled(['relay.chaos=allowed', project])).toEqual([
+      { id: ID, name: 'relay-demo-worker-1' },
+    ]);
+    const url = new URL(seen[0]?.split(' ')[1] ?? '', 'http://docker');
+    expect(JSON.parse(url.searchParams.get('filters') ?? '')).toEqual({
+      label: ['relay.chaos=allowed', project],
+      status: ['running'],
+    });
+    // A bare key or no label at all would widen the list, so neither reaches Docker.
+    await expect(docker.listLabelled(['relay.chaos'])).rejects.toMatchObject({ status: 400 });
+    await expect(docker.listLabelled([])).rejects.toMatchObject({ status: 400 });
+    expect(seen).toHaveLength(1);
+  });
 });

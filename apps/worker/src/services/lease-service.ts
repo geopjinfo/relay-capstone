@@ -1,4 +1,11 @@
-import type { ClaimOutcome, Repositories, UnitOfWork } from '@relay/db';
+import type {
+  ClaimOutcome,
+  JobRepository,
+  RunRepository,
+  StepRepository,
+  UnitOfWork,
+  WaitpointRepository,
+} from '@relay/db';
 import {
   DomainError,
   LeaseLostError,
@@ -25,12 +32,19 @@ export interface LeaseSettings {
    * it lacks; absent means none, so only runs that need nothing are claimed.
    */
   readonly features?: readonly string[];
+  /**
+   * RELAY_CONCURRENCY_KEYS (REQ-264): claim with the keyed claim, one job per transaction, so no
+   * concurrency key goes over its limit. Off, the claim statements are the graded ones.
+   */
+  readonly concurrencyKeys?: boolean;
 }
 
 export interface LeaseServiceDeps {
   readonly log: Logger;
   /** Claim wait, reclaims and cap endings; absent in tests that don't read them. */
   readonly metrics?: Pick<WorkerMetrics, 'claimed' | 'runEnded'>;
+  /** The short wait before polling again after a contended keyed claim; tests pass a no-op. */
+  readonly contendedPause?: () => Promise<void>;
 }
 
 /** What a poison release did, for the one error log line (REQ-072). */
@@ -41,6 +55,24 @@ export interface PoisonRelease {
   /** After this release's bump. */
   readonly reclaimCount: number;
   readonly delayMs: number;
+}
+
+/** What the lease service touches; the worker passes its full repositories. */
+export interface LeaseRepositories {
+  readonly jobs: Pick<
+    JobRepository,
+    | 'claimNext'
+    | 'claimKeyed'
+    | 'claimBatch'
+    | 'heartbeat'
+    | 'release'
+    | 'fence'
+    | 'finish'
+    | 'releaseAfterError'
+  >;
+  readonly runs: Pick<RunRepository, 'advance' | 'load'>;
+  readonly steps: Pick<StepRepository, 'closeOpen' | 'findOpen'>;
+  readonly waitpoints: Pick<WaitpointRepository, 'closeOpen'>;
 }
 
 /** Claim, renew and release a lease; each call is its own short transaction. */
@@ -86,12 +118,22 @@ export interface LeaseService {
 /** Bounds one claim() call, so a backlog of capped runs can't hold the loop. */
 const MAX_CAPPED_PER_CLAIM = 10;
 
+/**
+ * Keyed claims that lost a key's lock, or found it full, before claim() reports nothing to do
+ * (REQ-264). A loss means another worker is taking that key's job right now, so polling again at
+ * once finds the next job instead of idling a poll interval behind a hot key.
+ */
+const MAX_CONTENDED_REPOLLS = 3;
+
+const contendedPauseDefault = (): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, Math.floor(Math.random() * 20)));
+
 export function createLeaseService(
-  uow: UnitOfWork<Repositories>,
+  uow: UnitOfWork<LeaseRepositories>,
   settings: LeaseSettings,
   deps: LeaseServiceDeps,
 ): LeaseService {
-  async function endIfCapped(repos: Repositories, claim: ClaimOutcome): Promise<boolean> {
+  async function endIfCapped(repos: LeaseRepositories, claim: ClaimOutcome): Promise<boolean> {
     const { lease, reclaimCount, lastError } = claim;
     if (!reclaimCapExceeded(reclaimCount, settings.maxReclaims)) return false;
     const error = maxReclaimsError(settings.maxReclaims, lastError);
@@ -137,29 +179,64 @@ export function createLeaseService(
     return batch.length > 0 && leases.length === 0 ? null : leases;
   }
 
+  /** One claim transaction; the keyed claim re-polls a few times while contended. */
+  async function claimOnce(): Promise<{ claimed: ClaimOutcome | null; capped: boolean }> {
+    if (settings.concurrencyKeys !== true) {
+      return uow.transaction(async (repos) => {
+        const claimed = await repos.jobs.claimNext(
+          settings.owner,
+          settings.leaseMs,
+          settings.features ?? [],
+        );
+        return {
+          ok: true,
+          claimed,
+          capped: claimed !== null && (await endIfCapped(repos, claimed)),
+        };
+      });
+    }
+    for (let attempt = 0; ; attempt += 1) {
+      const res = await uow.transaction(async (repos) => {
+        const claimed = await repos.jobs.claimKeyed(
+          settings.owner,
+          settings.leaseMs,
+          settings.features ?? [],
+        );
+        if (claimed === null || claimed.kind === 'contended') {
+          return { ok: true, claimed, capped: false };
+        }
+        return { ok: true, claimed, capped: await endIfCapped(repos, claimed) };
+      });
+      if (res.claimed?.kind !== 'contended') return { claimed: res.claimed, capped: res.capped };
+      if (attempt >= MAX_CONTENDED_REPOLLS) return { claimed: null, capped: false };
+      await (deps.contendedPause ?? contendedPauseDefault)();
+    }
+  }
+
+  async function claim(): Promise<Lease | null> {
+    for (let i = 0; i < MAX_CAPPED_PER_CLAIM; i += 1) {
+      const { claimed, capped } = await claimOnce();
+      if (claimed === null) return null;
+      recordClaim(claimed, capped);
+      if (!capped) return claimed.lease;
+    }
+    return null;
+  }
+
   return {
     settings,
-    async claim() {
-      for (let i = 0; i < MAX_CAPPED_PER_CLAIM; i += 1) {
-        const { claimed, capped } = await uow.transaction(async (repos) => {
-          const claimed = await repos.jobs.claimNext(
-            settings.owner,
-            settings.leaseMs,
-            settings.features ?? [],
-          );
-          return {
-            ok: true,
-            claimed,
-            capped: claimed !== null && (await endIfCapped(repos, claimed)),
-          };
-        });
-        if (claimed === null) return null;
-        recordClaim(claimed, capped);
-        if (!capped) return claimed.lease;
-      }
-      return null;
-    },
+    claim,
     async claimMany(limit) {
+      // The keyed claim takes one job per transaction (D-1695), each committed before the next.
+      if (settings.concurrencyKeys === true) {
+        const leases: Lease[] = [];
+        while (leases.length < limit) {
+          const lease = await claim();
+          if (lease === null) break;
+          leases.push(lease);
+        }
+        return leases;
+      }
       // Like claim(): a batch of only capped jobs made progress, so try again rather than idle
       // a poll interval while runnable jobs wait behind them.
       for (let i = 0; i < MAX_CAPPED_PER_CLAIM; i += 1) {

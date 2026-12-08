@@ -125,9 +125,18 @@ const ProductionRun = Run.extend({
       }),
     )
     .optional(),
+  /**
+   * The tenant whose API key started this run and the secret names its bindings swapped in
+   * (REQ-384); present only on such a run. Names only, never a value.
+   */
+  secret_binding: z
+    .strictObject({ tenant: z.string(), aliases: z.record(z.string(), z.string()) })
+    .optional(),
   steps: z.array(ProductionStep),
 });
 const ProductionRunOverview = ProductionRun.extend({ steps: z.array(ProductionStepSummary) });
 export const ProductionRunResponse = z.union([ProductionRun, ProductionRunOverview]);
 /** A production run's links to the run that called it and the runs it called (REQ-285). */
 export type RunLinks = Pick<z.infer<typeof ProductionRun>, 'parent_run' | 'child_runs'>;
+/** A tenant run's binding (REQ-384); only a production api with the flag sends it, to members. */
+export type RunSecretBinding = Pick<z.infer<typeof ProductionRun>, 'secret_binding'>;

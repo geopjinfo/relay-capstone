@@ -265,7 +265,12 @@ describe('operation tags and auth', () => {
             '/many': {
               get: {
                 operationId: 'many',
-                security: Array.from({ length: 30 }, () => ({ k0: [] })),
+                // 30 distinct alternatives: repeats would collapse to one.
+                security: [
+                  ...names.map((n) => ({ [n]: [] })),
+                  ...names.flatMap((a, i) => names.slice(i + 1).map((b) => ({ [a]: [], [b]: [] }))),
+                  ...names.slice(1).map((n) => ({ k0: [], [n]: [], k5: [] })),
+                ].slice(0, 30),
                 responses: ok,
               },
             },
@@ -288,11 +293,16 @@ describe('operation tags and auth', () => {
   });
 
   it('REQ-494: counts security toward the output cap and stays fast on a long spec-wide list', () => {
-    const schemeNames = Array.from({ length: 5 }, (_, i) => `${'s'.repeat(95)}${String(i)}`);
+    const schemeNames = Array.from({ length: 9 }, (_, i) => `${'s'.repeat(95)}${String(i)}`);
     const securitySchemes = Object.fromEntries(
       schemeNames.map((n) => [n, { type: 'http', scheme: 'bearer' }]),
     );
-    const all = Object.fromEntries(schemeNames.map((n) => [n, []]));
+    // 20 distinct alternatives of 5 names each, since repeats would collapse to one.
+    const fives: Record<string, never[]>[] = [];
+    for (let mask = 0; mask < 1 << schemeNames.length && fives.length < 20; mask += 1) {
+      const chosen = schemeNames.filter((_, i) => (mask & (1 << i)) !== 0);
+      if (chosen.length === 5) fives.push(Object.fromEntries(chosen.map((n) => [n, []])));
+    }
     const paths = Object.fromEntries(
       Array.from({ length: OPENAPI_IMPORT_LIMITS.maxOperations }, (_, i) => [
         `/p${String(i)}`,
@@ -336,18 +346,242 @@ describe('operation tags and auth', () => {
     expect(alone.ok ? 'ok' : alone.code).toBe('ok');
     const wide = importOpenApi(
       spec({
-        security: Array.from({ length: 20 }, () => all),
+        security: fives,
         paths: padded,
         components: { securitySchemes },
       }),
     );
     expect(wide.ok ? 'ok' : wide.code).toBe('output_too_large');
 
-    const started = performance.now();
-    const long = importOpenApi(
-      spec({ security: Array.from({ length: 300_000 }, () => ({ ghost: [] })), paths }),
-    );
-    expect(performance.now() - started).toBeLessThan(2000);
+    // Against the same bytes in an extension the importer never reads, so a slow machine slows
+    // both. This guards against cost that grows with operations times list length, not a few ms.
+    const list = Array.from({ length: 300_000 }, () => ({ ghost: [] }));
+    const time = (text: string) => {
+      const started = performance.now();
+      const result = importOpenApi(text);
+      return { ms: performance.now() - started, ok: result.ok };
+    };
+    const baseline = time(spec({ 'x-pad': list, paths }));
+    const long = time(spec({ security: list, paths }));
     expect(long.ok).toBe(true);
+    expect(long.ms).toBeLessThan(baseline.ms * 3 + 250);
+  });
+
+  it('REQ-494: reads tags from the first 100 entries only', () => {
+    const tags = [...Array.from({ length: 100 }, () => 7), 'late'];
+    const s = imported(
+      importOpenApi(spec({ paths: { '/a': { get: { operationId: 'a', tags, responses: ok } } } })),
+    );
+    expect(s.operations[0]?.tags).toEqual([]);
+  });
+
+  it('REQ-494: counts the auth schemes toward the output cap', () => {
+    // Fifty schemes of 100-character names and 100 long scopes each come to about 1 MB.
+    const scopes = Object.fromEntries(
+      Array.from({ length: 100 }, (_, i): [string, string] => [`${'p'.repeat(5)}${String(i)}`, '']),
+    );
+    const securitySchemes = Object.fromEntries(
+      Array.from({ length: 50 }, (_, i) => [
+        `${'n'.repeat(97)}${String(i).padStart(3, '0')}`,
+        { type: 'oauth2', flows: { clientCredentials: { scopes } } },
+      ]),
+    );
+    const schemesBytes = imported(
+      importOpenApi(
+        spec({ paths: { '/a': { get: { responses: ok } } }, components: { securitySchemes } }),
+      ),
+    ).auth_schemes;
+    const bytes = Buffer.byteLength(JSON.stringify(schemesBytes));
+    expect(bytes).toBeGreaterThan(40_000);
+    // A step whose output alone sits just under the cap: with the schemes, it's over.
+    const enumBytes = OPENAPI_IMPORT_LIMITS.maxOutputBytes - Math.floor(bytes / 2);
+    const output = {
+      '200': {
+        description: 'ok',
+        content: {
+          'application/json': {
+            schema: { type: 'string', enum: ['e'.repeat(Math.floor(enumBytes / 2) - 200)] },
+          },
+        },
+      },
+    };
+    const alone = importOpenApi(spec({ paths: { '/a': { get: { responses: output } } } }));
+    expect(alone.ok ? 'ok' : alone.code).toBe('ok');
+    const both = importOpenApi(
+      spec({ paths: { '/a': { get: { responses: output } } }, components: { securitySchemes } }),
+    );
+    expect(both.ok ? 'ok' : both.code).toBe('output_too_large');
+  });
+
+  it('REQ-494: leaves out a scheme name with a NUL and refuses every header Relay sets itself', () => {
+    const text = spec({
+      paths: { '/a': { get: { responses: ok } } },
+      components: { securitySchemes: { NUL: { type: 'http', scheme: 'bearer' } } },
+    }).replace('"NUL"', '"a\\u0000b"');
+    expect(Object.keys(imported(importOpenApi(text)).auth_schemes)).toEqual([]);
+    const reserved = schemesOf(
+      Object.fromEntries(
+        ['Host', 'Content-Length', 'Content-Type', 'Transfer-Encoding'].map((h) => [
+          h,
+          { type: 'apiKey', in: 'header', name: h },
+        ]),
+      ),
+    );
+    for (const s of Object.values(reserved)) {
+      expect(s).toEqual({
+        kind: 'unsupported',
+        connection_types: [],
+        reason: 'an API key in a header Relay sets itself',
+      });
+    }
+    expect(Object.keys(reserved)).toHaveLength(4);
+  });
+
+  it('REQ-494: leaves out an OAuth2 URL with a control character or a lone surrogate instead of rewriting it', () => {
+    const text = spec({
+      paths: { '/a': { get: { responses: ok } } },
+      components: {
+        securitySchemes: {
+          o: {
+            type: 'oauth2',
+            flows: {
+              clientCredentials: { tokenUrl: 'https://a.example.com/NUL', scopes: {} },
+              authorizationCode: {
+                tokenUrl: 'https://a.example.com/LONE',
+                authorizationUrl: 'https://a.example.com/ok',
+                scopes: {},
+              },
+            },
+          },
+          n: {
+            type: 'oauth2',
+            flows: {
+              // The parser drops the newline and would suggest https://a.example.com/token.
+              clientCredentials: { tokenUrl: 'https://a.example.com/to\nken', scopes: {} },
+            },
+          },
+        },
+      },
+    })
+      .replace('/NUL', '/t\\u0000x')
+      .replace('/LONE', '/t\\udc00x');
+    const o = imported(importOpenApi(text)).auth_schemes['o'];
+    expect(o).toMatchObject({
+      client_credentials: {},
+      authorization_code: { authorization_url: 'https://a.example.com/ok' },
+    });
+    if (o?.kind !== 'oauth2') throw new Error('not oauth2');
+    expect(o.client_credentials).toEqual({});
+    expect(o.authorization_code).toEqual({ authorization_url: 'https://a.example.com/ok' });
+    const n = imported(importOpenApi(text)).auth_schemes['n'];
+    expect(n?.kind === 'oauth2' ? n.client_credentials : null).toEqual({});
+  });
+
+  it('REQ-494: suggests only as many scopes as fit one 1,000-character connection scope', () => {
+    const scopes = Object.fromEntries(
+      Array.from({ length: 100 }, (_, i): [string, string] => [
+        `${String(i).padStart(2, '0')}${'s'.repeat(98)}`,
+        '',
+      ]),
+    );
+    const more = Object.fromEntries(
+      Object.keys(scopes).map((k): [string, string] => [`b${k}`, '']),
+    );
+    // Two flows share one budget: the second flow's scopes are all new, yet only some fit.
+    const s = schemesOf({
+      o: {
+        type: 'oauth2',
+        flows: {
+          clientCredentials: { scopes: Object.fromEntries(Object.entries(scopes).slice(0, 5)) },
+          authorizationCode: { scopes: more },
+        },
+      },
+    })['o'];
+    const kept = s?.kind === 'oauth2' ? s.scopes : [];
+    // Five of 100 characters from the first flow, then four of 101 from the second: 913 with
+    // spaces; a tenth would pass 1,000.
+    expect(kept).toHaveLength(9);
+    expect(kept.slice(5).every((k) => k.startsWith('b'))).toBe(true);
+    expect(kept.join(' ').length).toBeLessThanOrEqual(1000);
+    expect(new Set(kept).size).toBe(kept.length);
+  });
+
+  it('REQ-494: drops repeated alternatives and counts an unsupported scheme as unmet', () => {
+    const s = imported(
+      importOpenApi(
+        spec({
+          paths: {
+            '/twice': {
+              get: {
+                operationId: 'twice',
+                security: [{ a: [], b: [] }, { b: [], a: [] }, { a: [] }, { a: [] }],
+                responses: ok,
+              },
+            },
+            '/digest': { get: { operationId: 'digest', security: [{ d: [] }], responses: ok } },
+            '/either': {
+              get: { operationId: 'either', security: [{ d: [] }, { a: [] }], responses: ok },
+            },
+          },
+          components: {
+            securitySchemes: {
+              a: { type: 'http', scheme: 'bearer' },
+              b: { type: 'apiKey', in: 'header', name: 'X-Key' },
+              d: { type: 'http', scheme: 'digest' },
+            },
+          },
+        }),
+      ),
+    );
+    const auth = Object.fromEntries(s.operations.map((o) => [o.id, o.security]));
+    expect(auth).toEqual({ twice: [['a', 'b'], ['a']], digest: null, either: [['a']] });
+  });
+
+  it('REQ-494: warns once per spec about operations no scheme can carry, leaving room for others', () => {
+    const paths = Object.fromEntries(
+      Array.from({ length: 150 }, (_, i) => [
+        `/p${String(i)}`,
+        { get: { operationId: `p${String(i)}`, security: [{ d: [] }], responses: ok } },
+      ]),
+    );
+    const s = imported(
+      importOpenApi(
+        spec({ paths, components: { securitySchemes: { d: { type: 'http', scheme: 'digest' } } } }),
+      ),
+    );
+    expect(s.operations.every((o) => o.security === null)).toBe(true);
+    expect(s.warnings).toEqual([
+      'GET /p0 and 149 other operations need auth no supported scheme can carry',
+    ]);
+    expect(OPENAPI_IMPORT_LIMITS.maxWarnings).toBe(100);
+  });
+
+  it('REQ-494: keeps the auth summary even when schema warnings fill every other slot', () => {
+    const paths: Record<string, unknown> = Object.fromEntries(
+      Array.from({ length: 120 }, (_, i) => [
+        `/f${String(i)}`,
+        {
+          get: {
+            operationId: `f${String(i)}`,
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': { schema: { type: 'string', format: `fmt${String(i)}` } },
+                },
+              },
+            },
+          },
+        },
+      ]),
+    );
+    paths['/locked'] = { get: { operationId: 'locked', security: [{ d: [] }], responses: ok } };
+    const s = imported(
+      importOpenApi(
+        spec({ paths, components: { securitySchemes: { d: { type: 'http', scheme: 'digest' } } } }),
+      ),
+    );
+    expect(s.warnings).toHaveLength(OPENAPI_IMPORT_LIMITS.maxWarnings);
+    expect(s.warnings.at(-1)).toBe('GET /locked needs auth no supported scheme can carry');
   });
 });

@@ -15847,7 +15847,26 @@
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
-                                "priority": { "type": "string" }
+                                "priority": { "type": "string" },
+                                "concurrency": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
+                                }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -16254,6 +16273,19 @@
                             "required": ["run_id", "step_seq", "workflow_id", "status"],
                             "additionalProperties": false
                           }
+                        },
+                        "secret_binding": {
+                          "type": "object",
+                          "properties": {
+                            "tenant": { "type": "string" },
+                            "aliases": {
+                              "type": "object",
+                              "propertyNames": { "type": "string" },
+                              "additionalProperties": { "type": "string" }
+                            }
+                          },
+                          "required": ["tenant", "aliases"],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -16450,7 +16482,26 @@
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
-                                "priority": { "type": "string" }
+                                "priority": { "type": "string" },
+                                "concurrency": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
+                                }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -16727,6 +16778,19 @@
                             "required": ["run_id", "step_seq", "workflow_id", "status"],
                             "additionalProperties": false
                           }
+                        },
+                        "secret_binding": {
+                          "type": "object",
+                          "properties": {
+                            "tenant": { "type": "string" },
+                            "aliases": {
+                              "type": "object",
+                              "propertyNames": { "type": "string" },
+                              "additionalProperties": { "type": "string" }
+                            }
+                          },
+                          "required": ["tenant", "aliases"],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -44955,7 +45019,26 @@
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
-                                "priority": { "type": "string" }
+                                "priority": { "type": "string" },
+                                "concurrency": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
+                                }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -46740,7 +46823,26 @@
                       "timezone": { "type": "string" },
                       "overlap": { "type": "string" },
                       "catch_up": { "type": "string" },
-                      "priority": { "type": "string" }
+                      "priority": { "type": "string" },
+                      "concurrency": {
+                        "type": "object",
+                        "properties": {
+                          "key": { "type": "string" },
+                          "limit": { "type": "number" }
+                        },
+                        "required": ["key", "limit"],
+                        "additionalProperties": false
+                      },
+                      "throttle": {
+                        "type": "object",
+                        "properties": {
+                          "key": { "type": "string" },
+                          "limit": { "type": "number" },
+                          "period_seconds": { "type": "number" }
+                        },
+                        "required": ["key", "limit", "period_seconds"],
+                        "additionalProperties": false
+                      }
                     },
                     "required": ["type"],
                     "additionalProperties": false
@@ -49091,7 +49193,26 @@
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
-                                "priority": { "type": "string" }
+                                "priority": { "type": "string" },
+                                "concurrency": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
+                                }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -56110,7 +56231,26 @@
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
-                                "priority": { "type": "string" }
+                                "priority": { "type": "string" },
+                                "concurrency": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
+                                }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -85422,7 +85562,26 @@
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
-                            "priority": { "type": "string" }
+                            "priority": { "type": "string" },
+                            "concurrency": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" }
+                              },
+                              "required": ["key", "limit"],
+                              "additionalProperties": false
+                            },
+                            "throttle": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" },
+                                "period_seconds": { "type": "number" }
+                              },
+                              "required": ["key", "limit", "period_seconds"],
+                              "additionalProperties": false
+                            }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -87618,7 +87777,26 @@
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
-                            "priority": { "type": "string" }
+                            "priority": { "type": "string" },
+                            "concurrency": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" }
+                              },
+                              "required": ["key", "limit"],
+                              "additionalProperties": false
+                            },
+                            "throttle": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" },
+                                "period_seconds": { "type": "number" }
+                              },
+                              "required": ["key", "limit", "period_seconds"],
+                              "additionalProperties": false
+                            }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -164561,7 +164739,26 @@
                           "timezone": { "type": "string" },
                           "overlap": { "type": "string" },
                           "catch_up": { "type": "string" },
-                          "priority": { "type": "string" }
+                          "priority": { "type": "string" },
+                          "concurrency": {
+                            "type": "object",
+                            "properties": {
+                              "key": { "type": "string" },
+                              "limit": { "type": "number" }
+                            },
+                            "required": ["key", "limit"],
+                            "additionalProperties": false
+                          },
+                          "throttle": {
+                            "type": "object",
+                            "properties": {
+                              "key": { "type": "string" },
+                              "limit": { "type": "number" },
+                              "period_seconds": { "type": "number" }
+                            },
+                            "required": ["key", "limit", "period_seconds"],
+                            "additionalProperties": false
+                          }
                         },
                         "required": ["type"],
                         "additionalProperties": false
@@ -166275,7 +166472,26 @@
                           "timezone": { "type": "string" },
                           "overlap": { "type": "string" },
                           "catch_up": { "type": "string" },
-                          "priority": { "type": "string" }
+                          "priority": { "type": "string" },
+                          "concurrency": {
+                            "type": "object",
+                            "properties": {
+                              "key": { "type": "string" },
+                              "limit": { "type": "number" }
+                            },
+                            "required": ["key", "limit"],
+                            "additionalProperties": false
+                          },
+                          "throttle": {
+                            "type": "object",
+                            "properties": {
+                              "key": { "type": "string" },
+                              "limit": { "type": "number" },
+                              "period_seconds": { "type": "number" }
+                            },
+                            "required": ["key", "limit", "period_seconds"],
+                            "additionalProperties": false
+                          }
                         },
                         "required": ["type"],
                         "additionalProperties": false
@@ -169152,7 +169368,26 @@
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
-                            "priority": { "type": "string" }
+                            "priority": { "type": "string" },
+                            "concurrency": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" }
+                              },
+                              "required": ["key", "limit"],
+                              "additionalProperties": false
+                            },
+                            "throttle": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" },
+                                "period_seconds": { "type": "number" }
+                              },
+                              "required": ["key", "limit", "period_seconds"],
+                              "additionalProperties": false
+                            }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -173095,7 +173330,26 @@
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
-                                "priority": { "type": "string" }
+                                "priority": { "type": "string" },
+                                "concurrency": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
+                                }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -177080,7 +177334,26 @@
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
-                                "priority": { "type": "string" }
+                                "priority": { "type": "string" },
+                                "concurrency": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
+                                }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -177457,7 +177730,9 @@
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
                               "RELAY_WORKSPACE_TEMPLATES",
-                              "RELAY_AI_INSIGHTS_WORDING"
+                              "RELAY_AI_INSIGHTS_WORDING",
+                              "RELAY_CONCURRENCY_KEYS",
+                              "RELAY_THROTTLE_KEYS"
                             ]
                           }
                         }
@@ -180029,7 +180304,26 @@
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
-                                "priority": { "type": "string" }
+                                "priority": { "type": "string" },
+                                "concurrency": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
+                                }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -180406,7 +180700,9 @@
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
                               "RELAY_WORKSPACE_TEMPLATES",
-                              "RELAY_AI_INSIGHTS_WORDING"
+                              "RELAY_AI_INSIGHTS_WORDING",
+                              "RELAY_CONCURRENCY_KEYS",
+                              "RELAY_THROTTLE_KEYS"
                             ]
                           }
                         }
@@ -181958,7 +182254,26 @@
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
-                                "priority": { "type": "string" }
+                                "priority": { "type": "string" },
+                                "concurrency": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
+                                }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -182335,7 +182650,9 @@
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
                               "RELAY_WORKSPACE_TEMPLATES",
-                              "RELAY_AI_INSIGHTS_WORDING"
+                              "RELAY_AI_INSIGHTS_WORDING",
+                              "RELAY_CONCURRENCY_KEYS",
+                              "RELAY_THROTTLE_KEYS"
                             ]
                           }
                         }
@@ -199644,7 +199961,26 @@
                       "timezone": { "type": "string" },
                       "overlap": { "type": "string" },
                       "catch_up": { "type": "string" },
-                      "priority": { "type": "string" }
+                      "priority": { "type": "string" },
+                      "concurrency": {
+                        "type": "object",
+                        "properties": {
+                          "key": { "type": "string" },
+                          "limit": { "type": "number" }
+                        },
+                        "required": ["key", "limit"],
+                        "additionalProperties": false
+                      },
+                      "throttle": {
+                        "type": "object",
+                        "properties": {
+                          "key": { "type": "string" },
+                          "limit": { "type": "number" },
+                          "period_seconds": { "type": "number" }
+                        },
+                        "required": ["key", "limit", "period_seconds"],
+                        "additionalProperties": false
+                      }
                     },
                     "required": ["type"],
                     "additionalProperties": false
@@ -199838,7 +200174,26 @@
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
-                            "priority": { "type": "string" }
+                            "priority": { "type": "string" },
+                            "concurrency": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" }
+                              },
+                              "required": ["key", "limit"],
+                              "additionalProperties": false
+                            },
+                            "throttle": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" },
+                                "period_seconds": { "type": "number" }
+                              },
+                              "required": ["key", "limit", "period_seconds"],
+                              "additionalProperties": false
+                            }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -201486,7 +201841,26 @@
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
-                            "priority": { "type": "string" }
+                            "priority": { "type": "string" },
+                            "concurrency": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" }
+                              },
+                              "required": ["key", "limit"],
+                              "additionalProperties": false
+                            },
+                            "throttle": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" },
+                                "period_seconds": { "type": "number" }
+                              },
+                              "required": ["key", "limit", "period_seconds"],
+                              "additionalProperties": false
+                            }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -202466,7 +202840,26 @@
                       "timezone": { "type": "string" },
                       "overlap": { "type": "string" },
                       "catch_up": { "type": "string" },
-                      "priority": { "type": "string" }
+                      "priority": { "type": "string" },
+                      "concurrency": {
+                        "type": "object",
+                        "properties": {
+                          "key": { "type": "string" },
+                          "limit": { "type": "number" }
+                        },
+                        "required": ["key", "limit"],
+                        "additionalProperties": false
+                      },
+                      "throttle": {
+                        "type": "object",
+                        "properties": {
+                          "key": { "type": "string" },
+                          "limit": { "type": "number" },
+                          "period_seconds": { "type": "number" }
+                        },
+                        "required": ["key", "limit", "period_seconds"],
+                        "additionalProperties": false
+                      }
                     },
                     "required": ["type"],
                     "additionalProperties": false
@@ -202668,7 +203061,26 @@
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
-                            "priority": { "type": "string" }
+                            "priority": { "type": "string" },
+                            "concurrency": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" }
+                              },
+                              "required": ["key", "limit"],
+                              "additionalProperties": false
+                            },
+                            "throttle": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" },
+                                "period_seconds": { "type": "number" }
+                              },
+                              "required": ["key", "limit", "period_seconds"],
+                              "additionalProperties": false
+                            }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -204329,7 +204741,26 @@
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
-                            "priority": { "type": "string" }
+                            "priority": { "type": "string" },
+                            "concurrency": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" }
+                              },
+                              "required": ["key", "limit"],
+                              "additionalProperties": false
+                            },
+                            "throttle": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" },
+                                "period_seconds": { "type": "number" }
+                              },
+                              "required": ["key", "limit", "period_seconds"],
+                              "additionalProperties": false
+                            }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -234291,7 +234722,26 @@
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
-                            "priority": { "type": "string" }
+                            "priority": { "type": "string" },
+                            "concurrency": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" }
+                              },
+                              "required": ["key", "limit"],
+                              "additionalProperties": false
+                            },
+                            "throttle": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" },
+                                "period_seconds": { "type": "number" }
+                              },
+                              "required": ["key", "limit", "period_seconds"],
+                              "additionalProperties": false
+                            }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -236087,7 +236537,26 @@
                               "timezone": { "type": "string" },
                               "overlap": { "type": "string" },
                               "catch_up": { "type": "string" },
-                              "priority": { "type": "string" }
+                              "priority": { "type": "string" },
+                              "concurrency": {
+                                "type": "object",
+                                "properties": {
+                                  "key": { "type": "string" },
+                                  "limit": { "type": "number" }
+                                },
+                                "required": ["key", "limit"],
+                                "additionalProperties": false
+                              },
+                              "throttle": {
+                                "type": "object",
+                                "properties": {
+                                  "key": { "type": "string" },
+                                  "limit": { "type": "number" },
+                                  "period_seconds": { "type": "number" }
+                                },
+                                "required": ["key", "limit", "period_seconds"],
+                                "additionalProperties": false
+                              }
                             },
                             "required": ["type"],
                             "additionalProperties": false
@@ -237989,7 +238458,26 @@
                               "timezone": { "type": "string" },
                               "overlap": { "type": "string" },
                               "catch_up": { "type": "string" },
-                              "priority": { "type": "string" }
+                              "priority": { "type": "string" },
+                              "concurrency": {
+                                "type": "object",
+                                "properties": {
+                                  "key": { "type": "string" },
+                                  "limit": { "type": "number" }
+                                },
+                                "required": ["key", "limit"],
+                                "additionalProperties": false
+                              },
+                              "throttle": {
+                                "type": "object",
+                                "properties": {
+                                  "key": { "type": "string" },
+                                  "limit": { "type": "number" },
+                                  "period_seconds": { "type": "number" }
+                                },
+                                "required": ["key", "limit", "period_seconds"],
+                                "additionalProperties": false
+                              }
                             },
                             "required": ["type"],
                             "additionalProperties": false
@@ -238227,7 +238715,26 @@
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
                             "catch_up": { "type": "string" },
-                            "priority": { "type": "string" }
+                            "priority": { "type": "string" },
+                            "concurrency": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" }
+                              },
+                              "required": ["key", "limit"],
+                              "additionalProperties": false
+                            },
+                            "throttle": {
+                              "type": "object",
+                              "properties": {
+                                "key": { "type": "string" },
+                                "limit": { "type": "number" },
+                                "period_seconds": { "type": "number" }
+                              },
+                              "required": ["key", "limit", "period_seconds"],
+                              "additionalProperties": false
+                            }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -247850,7 +248357,26 @@
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
-                                "priority": { "type": "string" }
+                                "priority": { "type": "string" },
+                                "concurrency": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
+                                }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -248257,6 +248783,19 @@
                             "required": ["run_id", "step_seq", "workflow_id", "status"],
                             "additionalProperties": false
                           }
+                        },
+                        "secret_binding": {
+                          "type": "object",
+                          "properties": {
+                            "tenant": { "type": "string" },
+                            "aliases": {
+                              "type": "object",
+                              "propertyNames": { "type": "string" },
+                              "additionalProperties": { "type": "string" }
+                            }
+                          },
+                          "required": ["tenant", "aliases"],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -248453,7 +248992,26 @@
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
-                                "priority": { "type": "string" }
+                                "priority": { "type": "string" },
+                                "concurrency": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                },
+                                "throttle": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" },
+                                    "period_seconds": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit", "period_seconds"],
+                                  "additionalProperties": false
+                                }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -248730,6 +249288,19 @@
                             "required": ["run_id", "step_seq", "workflow_id", "status"],
                             "additionalProperties": false
                           }
+                        },
+                        "secret_binding": {
+                          "type": "object",
+                          "properties": {
+                            "tenant": { "type": "string" },
+                            "aliases": {
+                              "type": "object",
+                              "propertyNames": { "type": "string" },
+                              "additionalProperties": { "type": "string" }
+                            }
+                          },
+                          "required": ["tenant", "aliases"],
+                          "additionalProperties": false
                         }
                       },
                       "required": [

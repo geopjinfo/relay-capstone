@@ -174,7 +174,10 @@ export {
 } from './repositories/child-run-repository.js';
 export {
   createJobRepository,
+  type ClaimContended,
   type ClaimOutcome,
+  type JobConcurrency,
+  type JobThrottle,
   type JobRepository,
   type LockedJob,
   type QueueDepth,

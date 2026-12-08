@@ -1399,6 +1399,22 @@ describe('REQ-433: what System health says about the instance', () => {
     const c = loadApiConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_BUDGETS: 'true' });
     expect(c.flags.find((f) => f.name === 'RELAY_AI_BUDGETS')).toMatchObject({ value: true });
   });
+  it('REQ-266: throttle keys need concurrency keys and are refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_THROTTLE_KEYS: 'true' }).variables).toEqual([
+      'RELAY_THROTTLE_KEYS',
+    ]);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_THROTTLE_KEYS: 'true' }).variables,
+    ).toContain('RELAY_THROTTLE_KEYS');
+    const c = loadApiConfig({
+      ...PROD,
+      RELAY_CONCURRENCY_KEYS: 'true',
+      RELAY_THROTTLE_KEYS: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_THROTTLE_KEYS')).toMatchObject({ value: true });
+  });
+
   it('REQ-598: spend anomaly flags need the cost ledger and are refused under graded', () => {
     const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
     expect(errorFor({ ...PROD, RELAY_SPEND_ANOMALIES: 'true' }).variables).toEqual([

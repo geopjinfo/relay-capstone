@@ -13,6 +13,7 @@ import { startRunTrace } from '../observability/tracing.js';
 import { recordAudit } from './audit.js';
 import { deriveRecoveryImpact } from './recovery-impact.js';
 import { planRecovery, recoveryRefusal } from './recovery-plan.js';
+import { jobQueueRules } from './concurrency-key.js';
 type RecoveryRepositories = Pick<
   Repositories,
   'runs' | 'steps' | 'jobs' | 'approvals' | 'audit' | 'intakeHolds'
@@ -41,6 +42,10 @@ interface RecoveryDeps {
   readonly extension?: ExtensionCatalog | null;
   readonly stepCeiling: number;
   readonly priorityOffsetMs?: number;
+  /** RELAY_CONCURRENCY_KEYS (REQ-264): the child's job carries the source run's key. */
+  readonly concurrencyKeys?: boolean;
+  /** RELAY_THROTTLE_KEYS (REQ-266): the child is a new start, throttled as its source was. */
+  readonly throttleKeys?: boolean;
   readonly admission?: { readonly maxReadyJobs: number; readonly onRefused: () => void };
   /**
    * RELAY_INTAKE_HOLD (REQ-385): a held workflow's recovery waits parked, and is refused as
@@ -139,6 +144,7 @@ export function createRecoveryService(deps: RecoveryDeps) {
       }
       const priorityMs =
         run.snapshot.trigger.priority === 'high' ? (deps.priorityOffsetMs ?? 0) : 0;
+      const rules = jobQueueRules(run.snapshot.trigger, run.input, deps);
       const ceilingFeature = recoveryCeilingFeature(deps.stepCeiling);
       // The pins carry over, so a pinned oauth2 version's need does too (REQ-466), and so do a
       // tenant's secret bindings (REQ-384).
@@ -147,7 +153,13 @@ export function createRecoveryService(deps: RecoveryDeps) {
       );
       const features = [
         ...new Set([
-          ...requiredFeatures({ ...run, recovery: true, priorityCredit: priorityMs > 0 }),
+          ...requiredFeatures({
+            ...run,
+            recovery: true,
+            priorityCredit: priorityMs > 0,
+            concurrencyKey: rules.concurrency !== undefined,
+            throttleKey: rules.throttle !== undefined,
+          }),
           ...carried,
           ceilingFeature,
         ]),
@@ -193,8 +205,16 @@ export function createRecoveryService(deps: RecoveryDeps) {
         if (!inserted) return ok({ plan: recoveryRefusal('workflow_not_published') });
         await repos.recovery.link(run.id, childId, plan.restart.step_seq);
         await repos.recovery.copyPrefix(run.id, childId);
-        if (deps.intakeHold === undefined) await repos.jobs.enqueue(childId, priorityMs);
-        else await repos.jobs.enqueueAtIntake(childId, priorityMs, intake.held);
+        if (deps.intakeHold === undefined)
+          await repos.jobs.enqueue(childId, priorityMs, rules.concurrency, rules.throttle);
+        else
+          await repos.jobs.enqueueAtIntake(
+            childId,
+            priorityMs,
+            intake.held,
+            rules.concurrency,
+            rules.throttle,
+          );
         await recordAudit(repos.audit, operation.actor, {
           area: 'runs',
           action: 'recovered',

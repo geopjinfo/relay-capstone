@@ -106,8 +106,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Bulk cancel and re-run (REQ-232): an action and its frozen runs are created, worked and
     // stopped; never deleted.
     // Builder presence and its soft lock (REQ-330): heartbeats upsert, leaving deletes.
-    builder_locks: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
-    builder_presence: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    builder_locks: ['DELETE', 'INSERT', 'SELECT'],
+    builder_presence: ['DELETE', 'INSERT', 'SELECT'],
     bulk_action_runs: ['INSERT', 'SELECT', 'UPDATE'],
     bulk_actions: ['INSERT', 'SELECT', 'UPDATE'],
     // Connections (REQ-460): versions are added, never rewritten; the connection row moves only
@@ -254,6 +254,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Read only, to resolve a pinned secret version at step time (REQ-223).
     secrets: ['SELECT'],
     steps: ['INSERT', 'SELECT', 'UPDATE'],
+    // The keyed claim counts and sweeps throttle windows (REQ-266); UPDATE is on starts only.
+    throttle_buckets: ['DELETE', 'INSERT', 'SELECT'],
     // Opens a wait_event's waitpoint (REQ-284); settling it is a column grant (checked below).
     waitpoints: ['INSERT', 'SELECT'],
     // The sender reads both and deletes finished deliveries past retention; its outcome and
@@ -363,7 +365,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'builder_locks', 'builder_presence', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -388,6 +390,14 @@ describe('database roles', () => {
       },
       { table_name: 'ai_spend_anomaly_days', column_name: 'flags', privilege_type: 'UPDATE' },
       { table_name: 'ai_spend_anomaly_days', column_name: 'judged_at', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'expires_at', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'holder', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'holder_label', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'taken_from', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'updated_at', privilege_type: 'UPDATE' },
+      { table_name: 'builder_presence', column_name: 'editing', privilege_type: 'UPDATE' },
+      { table_name: 'builder_presence', column_name: 'label', privilege_type: 'UPDATE' },
+      { table_name: 'builder_presence', column_name: 'seen_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_checked_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_error', privilege_type: 'UPDATE' },
@@ -500,6 +510,14 @@ describe('database roles', () => {
       'relay_worker UPDATE last_run_id',
       'relay_worker UPDATE next_fire_at',
     ]);
+    // The worker can only count a throttle window up, never move it (REQ-266).
+    const throttleCols = await db.pool.query<{ grantee: string; column_name: string }>(
+      `SELECT grantee, column_name FROM information_schema.role_column_grants
+       WHERE table_schema = current_schema() AND table_name = 'throttle_buckets'
+         AND privilege_type = 'UPDATE' AND grantee LIKE 'relay_%'
+       ORDER BY 1, 2`,
+    );
+    expect(throttleCols.rows).toEqual([{ grantee: 'relay_worker', column_name: 'starts' }]);
     // The api names every audit column but id, occurred_at and tx_id, which keep their defaults.
     const audit = await db.pool.query<{ column_name: string }>(
       `SELECT column_name FROM information_schema.role_column_grants
