@@ -37,10 +37,11 @@ function readNews(value: string): [string, string] {
   return [typeof status === 'string' ? status : '', typeof line === 'string' ? line : ''];
 }
 
-// The graph view (REQ-249) is the builder canvas, so it loads with the lazy builder chunk.
-const RunGraph = lazy(async () => {
-  const m = await import('../graph/graph-view.js');
-  return { default: m.RunGraph };
+// The graph view (REQ-249) is the builder canvas, so it loads with the lazy builder chunk; its
+// playback (REQ-354) comes with it.
+const RunPlayback = lazy(async () => {
+  const m = await import('../graph/run-playback.js');
+  return { default: m.RunPlayback };
 });
 
 const TERM = 'text-fg-muted';
@@ -291,7 +292,7 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                 </h2>
                 <SectionBoundary fallback="The graph couldn't be drawn. The timeline above has every step.">
                   <Suspense fallback={<Loading />}>
-                    <RunGraph run={run.data} selectedStep={props.step} stepHref={stepHref} />
+                    <RunPlayback run={run.data} selectedStep={props.step} stepHref={stepHref} />
                   </Suspense>
                 </SectionBoundary>
               </section>
