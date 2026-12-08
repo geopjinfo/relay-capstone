@@ -5548,3 +5548,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `IdCell` takes an optional copy label. The context hash's button is "Copy context hash" and each receipt's is "Copy receipt hash, link N". The receipt chain shows the decider as the member's email when the workspace roster has it, with the user id as its hover. Only an admin or owner asks for the roster (it is theirs alone, REQ-435); anyone else sees the user id as before.
 - **Why:** follow-ups from the review of D-1813 (#784). A copy button named after a 64-character hash reads every digit aloud. A user id tells a reader nothing about who decided.
 - **Trade-off:** editors, approvers and viewers still see a user id. A member who left the workspace is not on the roster, so their id shows too.
+
+## D-1795 Publish hands validation its own compiled operation checks
+- **Date:** 2026-12-08
+- **Decision:** issue #538. `CheckCache.pin(checks)` compiles a set of checks through the shared cache and returns a lookup that holds those compiled results for one caller, falling back to the cache for anything else. Publish's `optionsFor` pins the params and output checks of every operation it read and passes that lookup to validation; `ValidateOptions.operationChecks` takes the `CheckLookup` interface instead of the cache class.
+- **Why:** the shared cache (64 entries) is filled before publish's transaction, but other publishes and the validate route can evict this publish's entries during the awaits in between. Validation would then recompile inside the transaction, up to 60 large checks at about a second each, holding the transaction open. Verdicts were already correct, since the cache is keyed by content.
+- **Trade-off:** one publish keeps up to 60 compiled checks alive until it finishes, beyond the shared cache's bound. That's the same set the cache was sized to hold for one publish, and it's freed when the publish returns.
