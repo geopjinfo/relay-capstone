@@ -1930,6 +1930,13 @@ Part three, the reset:
 - With the trial on and no purge login, the api starts and logs an error naming `DATABASE_PURGE_URL`; nothing is swept.
 - With the trial on, `POST /hooks/{workflowId}` answers 404 `not_found` before any lookup, whatever the secret; the route stays documented, so the production OpenAPI document doesn't change. With it off, webhooks are unchanged.
 
+Part four, the deploy templates:
+- `deploy/hosted-trial/render.yaml` is a Render Blueprint for a trial: the api as a web service with `/ready` as its health check, the worker as a background worker that runs `node dist/migrate.js` with `RELAY_SEED_DEMO=true` before each deploy, the pack's mock world and mock model as one private service, and Postgres 16 reachable only on the private network. Both app services run the production profile; the api has the trial on.
+- The file holds no secret: the database URLs come from the database, `RELAY_DEMO_TOKEN` is generated, and `RELAY_TRUSTED_PROXIES` is asked for at creation. Every variable it sets is one the api or worker reads.
+- The trial offers `wf_expense_approval` and `wf_slow_fulfillment`; `wf_support_triage` needs recorded model answers.
+- `deploy/hosted-trial/railway/{api,worker,mocks}.json` build the same three services on Railway, the worker migrating before it starts and the api checked on `/ready`; the RUNBOOK lists each service's variables.
+- The mocks image uses the compose mocks' pinned base, carries only the two pack servers and runs as `nobody`.
+
 ### REQ-480 Idempotency support badge (v2 Must, G11)
 Decisions D-1264 onward. REQ-482, REQ-494, REQ-507, REQ-517, REQ-582 and REQ-601 read this badge.
 
