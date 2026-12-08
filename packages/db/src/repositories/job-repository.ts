@@ -157,17 +157,30 @@ const claimableRun = (features: readonly string[]) => sql<boolean>`(
     FROM runs r WHERE r.id = j.run_id)`;
 
 /**
- * The keyed claim's prefilter (REQ-264): an unkeyed job, or one whose key has room besides the
- * job itself. A slot is any leased job of the key, expired or not: renew fences on version and
- * owner, not on expiry, so an expired lease can still come back until someone reclaims it.
- * Leaving the job itself out lets a full key's expired job be reclaimed, handing its slot over.
- * Racy on its own; the recount under the key lock decides.
+ * The keyed claim's prefilter (REQ-264): each key's leased jobs, counted once per claim from
+ * the partial index, so walking past thousands of a full key's due jobs costs one hashed lookup
+ * each instead of a count each (E-027). A slot is any leased job of the key, expired or not:
+ * renew fences on version and owner, not on expiry, so an expired lease can still come back
+ * until someone reclaims it. Compared with the highest limit among the key's leased jobs, so the
+ * filter never skips a job the recount would let through; the recount under the key lock, with
+ * the candidate's own limit, decides.
  */
-const keyHasRoom = sql<boolean>`(j.concurrency_key IS NULL OR (
-  SELECT count(*) FROM jobs k
-   WHERE k.workspace_id = j.workspace_id AND k.concurrency_key = j.concurrency_key
-     AND k.state = 'leased' AND k.concurrency_key IS NOT NULL AND k.run_id <> j.run_id
-) < j.concurrency_limit)`;
+const keyLoad = sql`key_load AS MATERIALIZED (
+  SELECT workspace_id, concurrency_key, count(*) AS leased, max(concurrency_limit) AS top_limit
+    FROM jobs
+   WHERE state = 'leased' AND concurrency_key IS NOT NULL
+   GROUP BY workspace_id, concurrency_key
+)`;
+
+/**
+ * A ready job's key has room when its leased jobs are under the limit. An expired job is itself
+ * one of the key's leased jobs, so its key has room for it unless the others alone fill it: that
+ * lets a full key's expired job be reclaimed, handing its slot over.
+ */
+const keyHasRoom = (self: 'ready' | 'leased') => sql<boolean>`(j.concurrency_key IS NULL
+  OR (j.workspace_id, j.concurrency_key) NOT IN (
+    SELECT workspace_id, concurrency_key FROM key_load
+     WHERE ${self === 'ready' ? sql`leased >= top_limit` : sql`leased > top_limit`}))`;
 
 export function createJobRepository(
   db: Kysely<Database>,
@@ -342,7 +355,7 @@ export function createJobRepository(
         concurrency_key: string | null;
         concurrency_limit: number | null;
       }>`
-        WITH expired AS (
+        WITH ${keyLoad}, expired AS (
           SELECT j.run_id, true AS reclaimed,
                  greatest(0, extract(epoch FROM now() - j.lease_expires_at) * 1000)::float8
                    AS waited_ms,
@@ -351,7 +364,7 @@ export function createJobRepository(
            WHERE j.state = 'leased' AND j.lease_expires_at < now()
              AND j.run_at <= now()
              AND ${claimableRun(feats)}
-             AND ${keyHasRoom}
+             AND ${keyHasRoom('leased')}
            ORDER BY j.lease_expires_at
            LIMIT 1
              FOR UPDATE OF j SKIP LOCKED
@@ -365,7 +378,7 @@ export function createJobRepository(
              AND j.state = 'ready' AND j.run_at <= now()
              AND ${dueWithCredit}
              AND ${claimableRun(feats)}
-             AND ${keyHasRoom}
+             AND ${keyHasRoom('ready')}
            ORDER BY j.run_at
            LIMIT 1
              FOR UPDATE OF j SKIP LOCKED
