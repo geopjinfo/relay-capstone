@@ -608,6 +608,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- A manual trigger's `Idempotency-Key` may no longer start with a prefix Relay uses for verified deliveries (`github:`, `stripe:`, `zendesk:`, `intercom:`, `webhook-id:`, `email:`); such a key is a 400, so a caller can't pre-claim a vendor event's key (REQ-469 follow-up, D-1794). A vendor-signed hook behind the rate limit is now verified once instead of twice.
 - The RUNBOOK's knowledge base recovery step pointed `psql -f` at `0096_knowledge_bases.sql`, a pre-renumber name; it is `0105_knowledge_bases.sql`.
 - The site analytics test that checks Caddy's log holds no client address now looks for whole IPv4 addresses, so an epoch timestamp such as 1796733172.38 no longer fails it (REQ-403).
 - The runs table no longer breaks short cells mid-word at 1280 px (#642, D-1682). Beside the facet column the table could shrink a column below its words ("Queue/d", "webhoo/k"); from 768 px up its cells now wrap only between words, and a long workflow id scrolls the table inside a labelled "Run list" region instead.

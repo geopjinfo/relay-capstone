@@ -1,4 +1,6 @@
 import { fakeAudit, TEST_SOURCE } from '../../support/audit-fakes.js';
+import { createHmac } from 'node:crypto';
+import { createLocalSecretCipher } from '@relay/clients';
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type { CreateRunOutcome, NewRun, RunState, TriggerTarget } from '@relay/db';
@@ -842,5 +844,111 @@ describe('intake hold gate (REQ-385)', () => {
     expect((await svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
     expect(reads).toBe(0);
     expect(f.committed).toHaveLength(1);
+  });
+});
+
+describe('vendor-signed hooks behind the rate limit (REQ-469)', () => {
+  const WS = 'ws_default';
+  const cipher = createLocalSecretCipher(Buffer.alloc(32, 3));
+  async function signedUow(scheme: 'github' | 'stripe') {
+    const { dataKey, wrapped } = await cipher.newKey(WS);
+    const sealed = cipher.seal(dataKey, { workspaceId: WS, name: 'GH', version: 1 }, 'gh-secret');
+    let target: TriggerTarget = {
+      ...workflow,
+      definition: {
+        ...workflow.definition,
+        trigger: {
+          type: 'webhook',
+          secret: 'whsec_unused',
+          signing_secret: 'GH',
+          signature_scheme: scheme,
+        },
+      },
+    };
+    let opened = 0;
+    const created: NewRun[] = [];
+    const repos: TriggerRepositories = {
+      workflows: { getTriggerTarget: () => Promise.resolve(target) },
+      runs: {
+        createQueued: (run) => {
+          created.push(run);
+          return Promise.resolve({ kind: 'created', run: { ...stub, id: run.runId } });
+        },
+      },
+      jobs: { enqueue: () => Promise.resolve() },
+      secrets: {
+        currentVersions: () => Promise.resolve(new Map()),
+        readKey: () => Promise.resolve(wrapped),
+        activeVersions: () => {
+          opened += 1;
+          return Promise.resolve([{ version: 1, ciphertext: sealed }]);
+        },
+      },
+      audit: fakeAudit(),
+    };
+    return {
+      uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
+      created,
+      opened: () => opened,
+      setTarget: (t: TriggerTarget) => {
+        target = t;
+      },
+      target: () => target,
+    };
+  }
+  const body = '{"action":"opened"}';
+  const signed = {
+    id: undefined,
+    timestamp: undefined,
+    signature: undefined,
+    rawBody: body,
+    vendor: {
+      'x-hub-signature-256': `sha256=${createHmac('sha256', 'gh-secret').update(body).digest('hex')}`,
+    },
+  };
+
+  it('REQ-469: a signed delivery is verified once; the run transaction reuses the pre-read verdict', async () => {
+    const f = await signedUow('github');
+    const svc = createTriggerService({
+      uow: f.uow,
+      secrets: true,
+      cipher,
+      workspaceId: WS,
+      admitWebhook: () => Promise.resolve({ allowed: true }),
+    });
+    const res = await svc.webhook('wf_a', undefined, { action: 'opened' }, log, signed);
+    expect(res.ok).toBe(true);
+    expect(f.created).toHaveLength(1);
+    expect(f.opened()).toBe(1);
+  });
+
+  it('REQ-469: a trigger that changed its scheme between the pre-read and the run is verified again', async () => {
+    const f = await signedUow('github');
+    const t = f.target();
+    const svc = createTriggerService({
+      uow: f.uow,
+      secrets: true,
+      cipher,
+      workspaceId: WS,
+      // A publish lands while the limiter is asked: the run reads a stripe trigger.
+      admitWebhook: () => {
+        f.setTarget({
+          ...t,
+          definition: {
+            ...t.definition,
+            trigger: {
+              type: 'webhook',
+              secret: 'whsec_unused',
+              signing_secret: 'GH',
+              signature_scheme: 'stripe',
+            },
+          },
+        });
+        return Promise.resolve({ allowed: true });
+      },
+    });
+    const res = await svc.webhook('wf_a', undefined, { action: 'opened' }, log, signed);
+    expect(res.ok ? null : res.error.code).toBe('webhook_signature_missing');
+    expect(f.created).toHaveLength(0);
   });
 });

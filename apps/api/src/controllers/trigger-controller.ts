@@ -6,6 +6,7 @@ import type { SignedRequest } from '../lib/standard-webhooks.js';
 import type { QueuedRun, TriggerService } from '../services/trigger-service.js';
 import type { Result } from '../services/result.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
+import { derivedKeyPrefix } from '../lib/trigger-keys.js';
 
 type Res = Promise<HttpResult<TriggerResponse | ErrorBody>>;
 
@@ -71,6 +72,15 @@ export function createTriggerController(
               message: 'must be 1 to 255 visible ASCII characters',
             },
           ],
+        });
+      }
+      const reserved = derivedKeyPrefix(idempotencyKey);
+      if (reserved !== null) {
+        const message = `Idempotency-Key may not start with ${reserved}, which names verified webhook deliveries`;
+        return toErrorResult({
+          code: 'invalid_request',
+          message,
+          details: [{ code: 'invalid_request', path: 'headers.idempotency-key', message }],
         });
       }
       return toResponse(await service.manual(workflowId, input, log, source, idempotencyKey));
