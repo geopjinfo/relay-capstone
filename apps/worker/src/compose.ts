@@ -164,6 +164,8 @@ export function aiProviderFor(config: WorkerConfig, logger: Logger): AiProvider 
 export interface ComposeOptions {
   /** Test drills wrap the side-effect client; the product passes nothing (SAD 13). */
   readonly wrapClient?: (client: SideEffectClient) => SideEffectClient;
+  /** Test drills wrap the AI provider the same way, to crash around a model call (REQ-570). */
+  readonly wrapAi?: (provider: AiProvider) => AiProvider;
 }
 
 export interface ComposedWorker {
@@ -517,7 +519,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const attachmentHttp = attachmentHttpClient(config, guard);
   const attachmentClient = opts.wrapClient ? opts.wrapClient(attachmentHttp) : attachmentHttp;
   // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
-  const provider = tracedAiProvider(aiProviderFor(config, logger));
+  const traced = tracedAiProvider(aiProviderFor(config, logger));
+  const provider = opts.wrapAi ? opts.wrapAi(traced) : traced;
   // REQ-470: the config refuses RELAY_MCP_CLIENT without RELAY_CONNECTIONS, and the resolver
   // below is what fills each call's url and token, so both gate the caller.
   const mcpOn =

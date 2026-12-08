@@ -3767,7 +3767,11 @@ Part two, the request log (D-1548):
 - Each request log row has `replayed`: true only for a call answered from the replay store. Rows logged before it read false. The admin search returns it, and Relay's `GET /ai/requests` passes it on as `replayed`, null when the gateway is older than the column. The console's AI request log shows such a call as `replay` in its Cache column.
 - A replay entry keeps the route version that answered it. A replayed answer to a workspace route carries that `x-prism-route-version`, even after a newer version went live, so the step's log still names the route that produced its answer.
 
-Part three, the drills: a kill -9 of the worker after the answer gives one provider call; a kill before the repair replays only the first call; a reclaim by a second worker finds the stored answer; a gateway kill mid-call is counted, not claimed as zero.
+Part three, the drills (D-1549). Real worker processes and a real gateway process over one database, with an upstream that counts every paid call:
+
+- A worker killed with SIGKILL right after the answer came back, then reclaimed by one of two fresh workers: the run succeeds, the provider was called once, and the step's log rows read paid then replayed.
+- A worker killed just before its repair call: the retry replays the first answer and pays only for the repair, so the provider saw `first`, `repair`, and the log reads paid, replayed, paid.
+- The gateway killed while the provider holds the call: the gateway stored nothing, the worker's retry goes to a restarted gateway and pays again. The drill asserts two provider calls for the one step: the gap is counted, not claimed as zero.
 
 ### REQ-497 Sandboxed code step (v2 Must, G12, size M)
 
