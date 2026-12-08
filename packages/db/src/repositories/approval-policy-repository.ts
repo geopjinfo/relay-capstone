@@ -16,6 +16,10 @@ export interface ApprovalPolicy {
   readonly formSchema: Readonly<Record<string, unknown>> | null;
   /** How long the gate waits before the sweep rejects it; null waits for good. */
   readonly expiresAfterSeconds: number | null;
+  /** How long the gate waits before the backup approvers may decide too; null never (REQ-488). */
+  readonly escalateAfterSeconds: number | null;
+  /** The backup approvers; empty exactly when nothing escalates. */
+  readonly escalationUserIds: readonly string[];
 }
 
 export interface NewApprovalPolicy {
@@ -23,6 +27,8 @@ export interface NewApprovalPolicy {
   readonly approverUserIds: readonly string[];
   readonly formSchema: Readonly<Record<string, unknown>> | null;
   readonly expiresAfterSeconds: number | null;
+  readonly escalateAfterSeconds: number | null;
+  readonly escalationUserIds: readonly string[];
 }
 
 /** A pending gate past its policy's wait, in the sweep's keyset order (REQ-287 part three). */
@@ -73,6 +79,8 @@ export interface ApprovalPolicyRepository {
   dueExpiries(limit: number, after?: DueExpiry): Promise<DueExpiry[]>;
   /** Whether this gate is still pending and past its pinned policy's wait, read now. */
   isExpired(approvalId: string): Promise<boolean>;
+  /** Whether this gate is still pending and past its pinned policy's escalation, read now. */
+  isEscalated(approvalId: string): Promise<boolean>;
 }
 
 const COLUMNS = [
@@ -85,6 +93,8 @@ const COLUMNS = [
   'created_at',
   'form_schema',
   'expires_after_seconds',
+  'escalate_after_seconds',
+  'escalation_user_ids',
 ] as const;
 
 interface PolicyRow {
@@ -97,6 +107,8 @@ interface PolicyRow {
   created_at: Date;
   form_schema: unknown;
   expires_after_seconds: number | null;
+  escalate_after_seconds: number | null;
+  escalation_user_ids: string[];
 }
 
 // jsonb comes back parsed; the CHECK keeps it an object, so anything else is a broken row.
@@ -117,6 +129,8 @@ const toPolicy = (row: PolicyRow): ApprovalPolicy => ({
   createdAt: row.created_at,
   formSchema: row.form_schema === null ? null : asObject(row.form_schema, 'form_schema'),
   expiresAfterSeconds: row.expires_after_seconds,
+  escalateAfterSeconds: row.escalate_after_seconds,
+  escalationUserIds: row.escalation_user_ids,
 });
 
 /**
@@ -124,6 +138,15 @@ const toPolicy = (row: PolicyRow): ApprovalPolicy => ({
  * created no later than the run as `pinnedFor`, compared in SQL so microseconds aren't lost.
  */
 function expiredGates(db: Kysely<Database>, ws: string) {
+  return pastWait(db, ws, 'expires_after_seconds');
+}
+
+/** Pending gates past one of their pinned policy's waits: expiry, or escalation (REQ-488). */
+function pastWait(
+  db: Kysely<Database>,
+  ws: string,
+  wait: 'expires_after_seconds' | 'escalate_after_seconds',
+) {
   return (
     db
       .selectFrom('approvals as a')
@@ -132,7 +155,7 @@ function expiredGates(db: Kysely<Database>, ws: string) {
         (eb) =>
           eb
             .selectFrom('approval_policies as p')
-            .select('p.expires_after_seconds')
+            .select(`p.${wait} as wait`)
             .where('p.workspace_id', '=', ws)
             .whereRef('p.workflow_id', '=', 'r.workflow_id')
             .whereRef('p.node_id', '=', 'a.node_id')
@@ -146,8 +169,8 @@ function expiredGates(db: Kysely<Database>, ws: string) {
       .where('a.status', '=', 'pending')
       // The shortest wait, so the pending index skips gates too young to have run out.
       .where(sql<boolean>`a.created_at <= now() - interval '60 seconds'`)
-      .where('pin.expires_after_seconds', 'is not', null)
-      .where(sql<boolean>`a.created_at + make_interval(secs => pin.expires_after_seconds) <= now()`)
+      .where('pin.wait', 'is not', null)
+      .where(sql<boolean>`a.created_at + make_interval(secs => pin.wait) <= now()`)
   );
 }
 
@@ -185,6 +208,8 @@ export function createApprovalPolicyRepository(
           'created_by',
           'form_schema',
           'expires_after_seconds',
+          'escalate_after_seconds',
+          'escalation_user_ids',
         ])
         .expression(
           db
@@ -202,6 +227,10 @@ export function createApprovalPolicyRepository(
               sql<number | null>`${policy.expiresAfterSeconds}::integer`.as(
                 'expires_after_seconds',
               ),
+              sql<number | null>`${policy.escalateAfterSeconds}::integer`.as(
+                'escalate_after_seconds',
+              ),
+              sql<string[]>`${[...policy.escalationUserIds]}::text[]`.as('escalation_user_ids'),
             ])
             .where(
               sql<number>`coalesce((${policies()
@@ -319,6 +348,14 @@ export function createApprovalPolicyRepository(
 
     async isExpired(approvalId) {
       const row = await expiredGates(db, ws)
+        .where('a.id', '=', approvalId)
+        .select('a.id')
+        .executeTakeFirst();
+      return row !== undefined;
+    },
+
+    async isEscalated(approvalId) {
+      const row = await pastWait(db, ws, 'escalate_after_seconds')
         .where('a.id', '=', approvalId)
         .select('a.id')
         .executeTakeFirst();

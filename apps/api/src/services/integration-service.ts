@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto';
 import {
   integrationSourceUrl,
   IntegrationAuthScheme,
+  INTEGRATION_DIFF_STEPS_LISTED,
   INTEGRATION_METHODS,
   JsonObject,
   SkippedOperation,
   type Integration,
+  type IntegrationDiff,
   type IntegrationOperation,
   type IntegrationSummary,
   type PutIntegrationRequest,
@@ -13,15 +15,22 @@ import {
 import type {
   AuditRepository,
   IntegrationDetailRecord,
+  IntegrationDiffSideRecord,
   IntegrationOperationRecord,
   IntegrationOperationSummaryRecord,
+  IntegrationPinnedStepRecord,
   IntegrationRepository,
   IntegrationSummaryRecord,
   NewIntegrationOperation,
   UnitOfWork,
 } from '@relay/db';
 import { z } from 'zod';
-import type { ImportedSpec, Json } from '@relay/openapi-import';
+import {
+  createOperationDiffer,
+  type DiffOperation,
+  type ImportedSpec,
+  type Json,
+} from '@relay/openapi-import';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { SpecImporter } from '../openapi-import-worker.js';
 import { recordAudit } from './audit.js';
@@ -72,6 +81,8 @@ export interface IntegrationService {
     operationId: string,
     version?: number,
   ): Promise<Result<IntegrationOperation>>;
+  /** What changed between two stored versions; by default the current one and the one before. */
+  diff(name: string, from?: number, to?: number): Promise<Result<IntegrationDiff>>;
 }
 
 // Stored JSON comes back as `unknown`: these read it into the wire shapes, and a row that doesn't
@@ -162,6 +173,59 @@ const toOperation = (name: string, o: IntegrationOperationRecord): IntegrationOp
   defs: Object.fromEntries([...o.defs].map(([n, s]) => [n, SchemaJson.parse(s)])),
 });
 
+/** Diffs running at once in this process; each holds two versions' changed schemas in memory. */
+export const MAX_CONCURRENT_DIFFS = 1;
+
+/** Groups pinned steps by workflow, in the order read, marking those on a breaking operation. */
+function affectedWorkflows(
+  steps: readonly IntegrationPinnedStepRecord[],
+  breakingOf: ReadonlyMap<string, boolean>,
+): IntegrationDiff['workflows'] {
+  const byId = new Map<string, IntegrationDiff['workflows'][number]>();
+  for (const s of steps) {
+    const step = {
+      node_id: s.nodeId,
+      operation: s.operation,
+      breaking: breakingOf.get(s.operation) ?? false,
+    };
+    const seen = byId.get(s.workflowId);
+    if (seen === undefined)
+      byId.set(s.workflowId, {
+        id: s.workflowId,
+        name: s.workflowName,
+        version: s.workflowVersion,
+        // Read over every pinned step, so a workflow cut short still says whether it breaks.
+        breaking: s.workflowBreaking,
+        steps: [step],
+      });
+    else seen.steps.push(step);
+  }
+  return [...byId.values()];
+}
+
+function diffOperations(
+  side: IntegrationDiffSideRecord,
+  withAuth: boolean,
+): Map<string, DiffOperation> {
+  const out = new Map<string, DiffOperation>();
+  for (const o of side.operations) {
+    if (o.schemas === null) continue;
+    out.set(o.id, {
+      id: o.id,
+      name: o.name,
+      method: Method.parse(o.method),
+      path: o.path,
+      params_schema: JsonObject.parse(o.schemas.params),
+      output_schema: SchemaJson.parse(o.schemas.output),
+      ...(withAuth ? { security: o.security } : {}),
+    });
+  }
+  return out;
+}
+
+const defsOf = (side: IntegrationDiffSideRecord): Record<string, unknown> =>
+  Object.fromEntries([...side.defs].map(([n, s]): [string, unknown] => [n, SchemaJson.parse(s)]));
+
 /** The longest `openapi` label stored; the importer accepts any 3.0.x or 3.1.x. */
 const MAX_OPENAPI_LABEL = 32;
 /** Seconds a caller waits before retrying when every import slot is taken. */
@@ -235,6 +299,7 @@ export function createIntegrationService(deps: {
 }): IntegrationService {
   const notFound = (what: string) => fail('not_found', `${what} not found`);
   let fetching = 0;
+  let diffing = 0;
 
   /** The spec text and where it came from, or why there is none. */
   async function specText(
@@ -358,5 +423,92 @@ export function createIntegrationService(deps: {
           ? notFound(`operation ${operationId} of integration ${name}`)
           : ok(toOperation(name, found));
       }),
+
+    async diff(name, fromAsked, toAsked) {
+      if (diffing >= MAX_CONCURRENT_DIFFS)
+        return busy('a version diff is already running; try again shortly');
+      diffing += 1;
+      try {
+        // Read inside the transaction, compare after it: the walk is CPU work and shouldn't hold a
+        // pooled connection open. Versions are append-only, so nothing read can change after.
+        const read = await deps.uow.transaction(async ({ integrations }) => {
+          const current = await integrations.currentVersion(name);
+          if (current === null) return notFound(`integration ${name}`);
+          const to = toAsked ?? current;
+          const from = fromAsked ?? to - 1;
+          if (from < 1)
+            return fail(
+              'invalid_request',
+              `version ${String(to)} has no earlier version to compare`,
+            );
+          const sides = await integrations.diffSides(name, from, to);
+          if (sides === null)
+            return notFound(`version ${String(from)} or ${String(to)} of integration ${name}`);
+          return ok({ from, to, ...sides });
+        });
+        if (!read.ok) return read;
+        const { from, to, before, after } = read.value;
+        // Yield between pieces of work so a large diff doesn't hold other requests.
+        const differ = createOperationDiffer(
+          { before: defsOf(before), after: defsOf(after) },
+          { pause: () => new Promise((resolve) => setImmediate(resolve)) },
+        );
+        // Security is compared only when both versions recorded it.
+        const withAuth = before.authKnown && after.authKnown;
+        const oldOps = diffOperations(before, withAuth);
+        const newOps = diffOperations(after, withAuth);
+        const oldIds = new Set(before.operations.map((o) => o.id));
+        const newIds = new Set(after.operations.map((o) => o.id));
+        const changed: IntegrationDiff['changed'] = [];
+        for (const o of after.operations) {
+          const was = oldOps.get(o.id);
+          const now = newOps.get(o.id);
+          if (was === undefined || now === undefined) continue;
+          const d = await differ.diff(was, now);
+          if (d !== null)
+            changed.push({
+              ...toOperationSummary(o),
+              breaking: d.breaking,
+              changes: d.changes.map((c) => ({ ...c })),
+              truncated: d.truncated,
+            });
+        }
+        const added = after.operations.filter((o) => !oldIds.has(o.id)).map(toOperationSummary);
+        const removed = before.operations.filter((o) => !newIds.has(o.id)).map(toOperationSummary);
+        // Steps pinned to the older version on what moving to the newer one would change.
+        const breakingOf = new Map<string, boolean>([
+          ...removed.map((o): [string, boolean] => [o.id, true]),
+          ...changed.map((o): [string, boolean] => [o.id, o.breaking]),
+        ]);
+        const pinned = await deps.uow.transaction(async ({ integrations }) =>
+          ok(
+            await integrations.pinnedSteps(
+              name,
+              from,
+              [...breakingOf.keys()],
+              [...breakingOf].filter(([, breaking]) => breaking).map(([id]) => id),
+              INTEGRATION_DIFF_STEPS_LISTED + 1,
+            ),
+          ),
+        );
+        if (!pinned.ok) return pinned;
+        return ok({
+          integration: name,
+          from_version: from,
+          to_version: to,
+          breaking: removed.length > 0 || changed.some((c) => c.breaking),
+          added,
+          removed,
+          changed,
+          workflows: affectedWorkflows(
+            pinned.value.slice(0, INTEGRATION_DIFF_STEPS_LISTED),
+            breakingOf,
+          ),
+          workflows_truncated: pinned.value.length > INTEGRATION_DIFF_STEPS_LISTED,
+        });
+      } finally {
+        diffing -= 1;
+      }
+    },
   };
 }

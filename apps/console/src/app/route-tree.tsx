@@ -356,6 +356,30 @@ const slackLinkRoute = createRoute({
   },
 });
 
+const TeamsLinkPage = lazy(async () => {
+  const module = await import('../routes/teams-link-page.js');
+  return { default: module.TeamsLinkPage };
+});
+
+/**
+ * `#/link/teams/{code}`: where Relay's Teams link lands (REQ-462 part three), a signed-in session
+ * only, since a link joins a Teams account to a person.
+ */
+const teamsLinkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'link/teams/$code',
+  component: function TeamsLinkRoute(): JSX.Element {
+    const { code } = teamsLinkRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <TeamsLinkPage key={code} code={code} />
+      </Suspense>
+    );
+  },
+});
+
 const IntegrationsPage = lazy(async () => {
   const module = await import('../routes/integrations-page.js');
   return { default: module.IntegrationsPage };
@@ -653,6 +677,7 @@ export const routeTree = rootRoute.addChildren([
   approvalsRoute,
   approvalCardRoute,
   slackLinkRoute,
+  teamsLinkRoute,
   auditRoute,
   aiRequestsRoute,
   aiUsageRoute,

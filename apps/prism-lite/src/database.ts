@@ -89,6 +89,8 @@ export async function createPrismPool(
         AND pg_catalog.has_column_privilege(pg_catalog.to_regclass('prism.provider_connections'), 'enabled', 'UPDATE')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'SELECT')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'INSERT')
+        AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.workspace_routes'), 'SELECT')
+        AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.workspace_routes'), 'INSERT')
         AND (
           SELECT bool_and(pg_catalog.has_column_privilege(pg_catalog.to_regclass(t), c, 'UPDATE'))
           FROM (VALUES
@@ -118,7 +120,7 @@ export async function createPrismPool(
     }
     if (!check.provider_grants_ready) {
       throw new Error(
-        'prism_gateway needs the provider connection and credential table grants (RUNBOOK)',
+        'With provider connections on, Prism needs migration 0018_workspace_routes and prism_gateway needs the provider connection, credential and route table grants (RUNBOOK)',
       );
     }
     return pool;

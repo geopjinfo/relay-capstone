@@ -109,6 +109,12 @@ export type DecideOutcome =
   /** Nothing pending under that id: 409 when it exists, 404 when it doesn't. */
   | { readonly kind: 'not_pending'; readonly exists: boolean };
 
+/** A pending gate as an emailed approval link names it (REQ-464). */
+export interface PendingGate {
+  readonly stepSeq: number;
+  readonly openedAt: Date;
+}
+
 /** What the gate needs from the latest approval before a sensitive step. */
 export interface GateApproval {
   readonly id: string;
@@ -154,6 +160,11 @@ export interface ApprovalRepository {
    * `findRunId`: the decision that follows rechecks it is still pending under the job lock.
    */
   pendingAt(runId: string, nodeId: string): Promise<string | null>;
+  /**
+   * That pending approval's gate step_seq and when it opened, for a link that must name the gate
+   * and expire at the same moment however often the email is retried (REQ-464).
+   */
+  pendingGateAt(runId: string, nodeId: string): Promise<PendingGate | null>;
   /** The conditional decision: one row means this call decided it (SAD 9d). */
   decidePending(id: string, decision: Decision, decider: string | Decider): Promise<DecideOutcome>;
   /** Cancel of a `waiting_approval` run; returns how many rows it closed. */
@@ -453,6 +464,17 @@ export function createApprovalRepository(
       return row?.run_id ?? null;
     },
 
+    async pendingGateAt(runId, nodeId) {
+      const row = await db
+        .selectFrom('approvals')
+        .select(['step_seq', 'created_at'])
+        .where('run_id', '=', runId)
+        .where('node_id', '=', nodeId)
+        .where('status', '=', 'pending')
+        .where(inWorkspace)
+        .executeTakeFirst();
+      return row === undefined ? null : { stepSeq: row.step_seq, openedAt: row.created_at };
+    },
     async pendingAt(runId, nodeId) {
       // At most one gate of a run is pending (its job is parked on it), so one row or none.
       const row = await db

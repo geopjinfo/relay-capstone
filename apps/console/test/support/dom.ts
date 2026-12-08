@@ -1,6 +1,12 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
-import { afterEach } from 'vitest';
+import { cleanup, configure } from '@testing-library/react';
+import { afterEach, vi } from 'vitest';
+
+// Each file's first render of a lazy page suspends once, and React holds that reveal ~300 ms;
+// with cold code on top it took 0.8 s idle and 1.1 to 1.5 s with every core busy, past the 1 s
+// default wait. The same slowdown pushed the longest keyboard-and-axe tests past 5 s (D-1552).
+configure({ asyncUtilTimeout: 3_000 });
+vi.setConfig({ testTimeout: 10_000 });
 
 // jsdom has no scrolling; the router scrolls a new page to the top or its anchor (REQ-243).
 window.scrollTo = () => undefined;

@@ -189,11 +189,25 @@ export const TeamsLinkPreview = z.strictObject({
 
 export const TeamsLinkList = z.strictObject({ links: z.array(TeamsLink) });
 
+/** A conversation the Teams bot is installed in, as an admin picks one for a `teams_bot` endpoint. */
+export const TeamsConversation = z.strictObject({
+  conversation_id: z.string(),
+  conversation_type: z.enum(['channel', 'groupChat', 'personal']),
+  name: z.string().describe('Team / channel, the person, or the group chat; display only'),
+  bot_url: z.string().describe('The URL a `teams_bot` endpoint for this conversation uses'),
+  installed_at: Timestamp,
+});
+export const TeamsConversationList = z.strictObject({
+  conversations: z.array(TeamsConversation),
+});
+
 export const TeamsLinkParams = z.strictObject({ tenantId: EntraId, aadObjectId: EntraId });
 
 export type TeamsLinkRequest = z.infer<typeof TeamsLinkRequest>;
 export type TeamsLinkConfirm = z.infer<typeof TeamsLinkConfirm>;
 export type TeamsLink = z.infer<typeof TeamsLink>;
 export type TeamsLinkList = z.infer<typeof TeamsLinkList>;
+export type TeamsConversation = z.infer<typeof TeamsConversation>;
+export type TeamsConversationList = z.infer<typeof TeamsConversationList>;
 export type TeamsLinkPreview = z.infer<typeof TeamsLinkPreview>;
 export type TeamsLinkParams = z.infer<typeof TeamsLinkParams>;

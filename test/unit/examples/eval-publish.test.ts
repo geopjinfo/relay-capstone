@@ -429,7 +429,7 @@ describe('pnpm eval:publish (REQ-550)', () => {
     ['a pin that is not JSON', { env: BAD_PIN_ENV }, 'JSON'],
     ['an empty cost', { args: [...MAIN_ARGS, '', 'r.json'] }, '--cost-usd must be a dollar'],
     ['the mock model', { env: MOCK_ENV }, 'model.slug'],
-    ['an unknown suite', { args: ['--suite', 'nl'] }, 'no publisher for suite nl'],
+    ['an unknown suite', { args: ['--suite', 'prism'] }, 'no publisher for suite prism'],
   ])('REQ-550: refuses with exit 2 and writes nothing for %s', (_name, over, reason) => {
     const { root, input } = setup();
     const result = publishRun(input(over));

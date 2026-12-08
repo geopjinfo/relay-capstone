@@ -146,6 +146,27 @@ describe('console router', () => {
     expect(sectionOf(route)).toBeNull();
   });
 
+  it('REQ-462: #/link/teams/{code} is the Teams link page for a session and not found for a token tab', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    const code = 'Ab-_'.repeat(10) + 'xyz';
+    const route = { name: 'teams_link', code } as const;
+    expect(hrefFor(route)).toBe(`#/link/teams/${code}`);
+    expect(at(`/link/teams/${code}`, true)).toEqual(route);
+    expect(at(`/link/teams/${code}`, false)).toEqual({
+      name: 'not_found',
+      hash: `#/link/teams/${code}`,
+    });
+    expect(parseHash(`#/link/teams/${code}`).name).toBe('not_found');
+    expect(at('/link/teams', true).name).toBe('not_found');
+    expect(at(`/link/teams/${code}/x`, true).name).toBe('not_found');
+    // The code is a credential for a minute or ten: it stays out of the tab title.
+    expect(titleFor(route)).toBe('Link Teams · Relay');
+    expect(sectionOf(route)).toBeNull();
+  });
+
   it('REQ-476: #/integrations is the catalog for a session and not found for a token tab', () => {
     const at = (path: string, signedIn: boolean) => {
       const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
