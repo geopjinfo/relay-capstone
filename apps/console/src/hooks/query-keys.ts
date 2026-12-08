@@ -35,6 +35,7 @@ export const queryKeys = {
   projectGrants: (projectId: string) => ['projects', 'grants', projectId] as const,
   allWorkflowStats: () => ['workflow-stats'] as const,
   workflowStats: (workflowId: string | null) => ['workflow-stats', workflowId] as const,
+  aiHealth: (workflowId: string) => ['ai-health', workflowId] as const,
   versions: (workflowId: string) => ['workflow-versions', workflowId] as const,
   workflowDiffs: (workflowId: string) => ['workflow-diff', workflowId] as const,
   // Its own root: a version never changes, so the history's refreshes must not read it again.

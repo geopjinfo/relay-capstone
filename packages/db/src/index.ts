@@ -599,6 +599,12 @@ export {
   type WorkflowStatsQuery,
   type StatsRepository,
 } from './repositories/stats-repository.js';
+export {
+  createAiHealthRepository,
+  type AiHealthRead,
+  type AiHealthRepository,
+  type AiHealthStep,
+} from './repositories/ai-health-repository.js';
 export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
 export { needsReindex, reindexAfterLibcChange, type DatabaseCollation } from './collation.js';
 export type { Database } from './schema/tables.js';
