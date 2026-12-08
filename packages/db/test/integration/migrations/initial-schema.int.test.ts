@@ -135,6 +135,7 @@ describe('initial migration', () => {
       '0094_eval_runs',
       '0095_backup_records',
       '0096_security_acceptances',
+      '0097_subworkflows',
     ]);
   });
 

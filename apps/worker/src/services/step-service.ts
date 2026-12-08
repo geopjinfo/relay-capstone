@@ -46,6 +46,7 @@ import {
   type TemplateScope,
   type TokenUsage,
   type WaitpointOutcome,
+  resumeCallWorkflow,
 } from '@relay/engine';
 import { withLogFields } from '../observability/log-context.js';
 import type { WorkerMetrics } from '../observability/metrics.js';
@@ -274,6 +275,8 @@ async function parkWaitEvent(
     event: wait.event,
     key: wait.key,
     timeoutMs: wait.timeoutMs,
+    // A call_workflow step's request; the api's router starts the child from it (REQ-285).
+    ...(wait.child === undefined ? {} : { child: wait.child }),
   });
   await repos.runs.advance(lease, { countStep: true });
   await repos.jobs.release(lease, wait.timeoutMs);
@@ -1110,18 +1113,17 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     open: OpenStep | null,
     attempt: number,
   ): Promise<Checkpointed> {
-    if (open?.status === 'waiting' && planned.nodeType === 'wait_event') {
+    if (
+      open?.status === 'waiting' &&
+      (planned.nodeType === 'wait_event' || planned.nodeType === 'call_workflow')
+    ) {
       const settled = await settleWaitpoint(lease, ctx, planned);
       if (settled.kind !== 'settled') return { done: true };
-      return commitResult(
-        lease,
-        ctx,
-        p,
-        planned,
-        resumeWaitEvent(planned, settled.outcome),
-        attempt,
-        null,
-      );
+      const resumed =
+        planned.nodeType === 'call_workflow'
+          ? resumeCallWorkflow(planned, settled.outcome)
+          : resumeWaitEvent(planned, settled.outcome);
+      return commitResult(lease, ctx, p, planned, resumed, attempt, null);
     }
     // An approved guarded ai step goes on to call the model under the same row (REQ-499), and an
     // approved agent tool call goes on to dispatch under its row (REQ-286).

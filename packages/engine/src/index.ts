@@ -344,6 +344,15 @@ export {
   waitEventExecutor,
   type WaitpointOutcome,
 } from './executors/wait-event.js';
+export {
+  CALLED_WORKFLOW_ID,
+  CHILD_RUN_EVENT,
+  MAX_CALL_DEPTH,
+  callWorkflowExecutor,
+  resumeCallWorkflow,
+  runCallWorkflow,
+  type ChildRunResult,
+} from './executors/call-workflow.js';
 export { orderActionExecutor } from './executors/order-action.js';
 export {
   gateAllows,

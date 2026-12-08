@@ -60,6 +60,8 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `notion_create_page` node (REQ-473); `airtable_find_update_steps` covers both
  * `airtable_find_records` and `airtable_update_record` (REQ-473 part three), and
  * `notion_query_update_steps` both `notion_query_pages` and `notion_update_page` (part four).
+ * `call_workflow_step` is needed by a run with a `call_workflow` node and guards
+ * RELAY_SUBWORKFLOWS (REQ-285).
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -89,6 +91,7 @@ export const ENGINE_FEATURES = [
   'notion_page_step',
   'airtable_find_update_steps',
   'notion_query_update_steps',
+  'call_workflow_step',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -127,6 +130,7 @@ export const EXTENSION_STEP_FEATURES: Readonly<Record<ExtensionNodeType, EngineF
     airtable_update_record: 'airtable_find_update_steps',
     notion_query_pages: 'notion_query_update_steps',
     notion_update_page: 'notion_query_update_steps',
+    call_workflow: 'call_workflow_step',
   });
 
 /** The step features for these node types, ignoring pack types; a worker declares these. */
