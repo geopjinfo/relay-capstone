@@ -53,11 +53,11 @@ describe('REQ-426: AI setup step helpers', () => {
       answer: ' ready \n',
     };
     expect(routeTestText(ok, name)).toBe(
-      'openai · gpt-a answered in 12 ms, after an earlier step failed: “ready”.',
+      'fast: openai · gpt-a answered in 12 ms, after an earlier step failed: “ready”.',
     );
     expect(
       routeTestText({ ...ok, connectionId: null, model: null, fallback: false, answer: '' }, name),
-    ).toBe('The route answered in 12 ms: an empty answer.');
+    ).toBe('fast: The route answered in 12 ms: an empty answer.');
     expect(
       routeTestText(
         {
@@ -70,6 +70,19 @@ describe('REQ-426: AI setup step helpers', () => {
         name,
       ),
     ).toBe('fast failed after 1 ms: rate limit exceeded (rate_limited).');
+  });
+
+  it('REQ-426: a stored but retired default says so instead of asking for a first route', () => {
+    const [, picked] = setupSteps({
+      liveConnections: 1,
+      defaultRoute: null,
+      testedRoute: null,
+      retiredDefault: 'old',
+    });
+    expect(picked).toMatchObject({
+      state: 'next',
+      detail: 'The default, old, is retired. Pick a live route under Routes for runs.',
+    });
   });
 
   it('REQ-426: the tested route is remembered for this browser and can be cleared', () => {

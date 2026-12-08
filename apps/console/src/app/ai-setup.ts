@@ -19,6 +19,8 @@ export interface SetupFacts {
   readonly defaultRoute: string | null;
   /** The route whose last test from this browser answered. */
   readonly testedRoute: string | null;
+  /** A default that is stored but retired, so the step can say so. */
+  readonly retiredDefault?: string | null;
 }
 
 /** Each step is done on its own facts; the first one not done is next, the rest wait. */
@@ -40,9 +42,11 @@ export function setupSteps(facts: SetupFacts): SetupStep[] {
       key: 'default_route',
       title: 'Pick a default route',
       detail:
-        facts.defaultRoute === null
-          ? 'Make a route under Routes, then pick it under Routes for runs.'
-          : `New AI steps start on ${facts.defaultRoute}.`,
+        facts.defaultRoute !== null
+          ? `New AI steps start on ${facts.defaultRoute}.`
+          : facts.retiredDefault != null
+            ? `The default, ${facts.retiredDefault}, is retired. Pick a live route under Routes for runs.`
+            : 'Make a route under Routes, then pick it under Routes for runs.',
     },
     {
       key: 'test',
@@ -71,7 +75,7 @@ export function routeTestText(result: RouteTestResult, name: ConnectionName): st
   const model = result.model === null ? '' : ` · ${result.model}`;
   const fallback = result.fallback ? ', after an earlier step failed' : '';
   const answer = result.answer.trim() === '' ? 'an empty answer' : `“${result.answer.trim()}”`;
-  return `${who}${model} answered in ${took}${fallback}: ${answer}.`;
+  return `${result.alias}: ${who}${model} answered in ${took}${fallback}: ${answer}.`;
 }
 
 const TESTED = 'relay.aiSetup.testedRoute';

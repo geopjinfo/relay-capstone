@@ -4,7 +4,7 @@ import type { FlagName } from '@relay/contract';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { writeTestedRoute } from '../../src/app/ai-setup.js';
+import { readTestedRoute, writeTestedRoute } from '../../src/app/ai-setup.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { renderSignedIn } from '../support/render.js';
@@ -94,7 +94,7 @@ describe('REQ-426: AI setup steps in Admin', () => {
     const card = within(screen.getByRole('article', { name: 'Set up AI' }));
     await user.click(card.getByRole('button', { name: 'Send a test prompt' }));
     expect(
-      await card.findByText('openai · gpt-a answered in 840 ms: “ready”.'),
+      await card.findByText('fast: openai · gpt-a answered in 840 ms: “ready”.'),
     ).toBeInTheDocument();
     expect(await steps()).toEqual([
       'Done: 1. Add a provider key',
@@ -151,5 +151,31 @@ describe('REQ-426: AI setup steps in Admin', () => {
     open({ 'GET /audit-events?limit=1': () => apiError(403, 'forbidden', 'Viewer role') });
     await screen.findByRole('heading', { name: 'Routes', level: 2 });
     expect(screen.queryByRole('article', { name: 'Set up AI' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-426: waits for the route list before judging the default, so a failed read offers no test', async () => {
+    open({ 'GET /ai/routes': () => apiError(500, 'internal_error', 'Internal error') });
+    await screen.findByRole('heading', { name: 'Getting started', level: 2 });
+    expect(screen.queryByRole('article', { name: 'Set up AI' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send a test prompt' })).not.toBeInTheDocument();
+  });
+
+  it("REQ-426: a failed test keeps another route's earlier pass", async () => {
+    const user = userEvent.setup();
+    writeTestedRoute('other');
+    open({
+      'POST /ai/routes/fast/test': () =>
+        json(200, {
+          alias: 'fast',
+          ok: false,
+          status: 502,
+          latencyMs: 1,
+          error: { code: 'upstream_unavailable', message: 'down' },
+        }),
+    });
+    const card = within(await screen.findByRole('article', { name: 'Set up AI' }));
+    await user.click(card.getByRole('button', { name: 'Send a test prompt' }));
+    await card.findByText(/^fast failed after 1 ms/);
+    expect(readTestedRoute()).toBe('other');
   });
 });

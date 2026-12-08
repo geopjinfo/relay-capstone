@@ -52,10 +52,6 @@ import {
 const HINT = 'm-0 text-sm text-fg-muted';
 const PROBLEM = 'm-0 text-sm text-danger-text';
 
-/**
- * Names a connection by provider when this page can list them, adding the key's last four when
- * two share a provider, else by the id's start.
- */
 const fieldId = (base: string, part: StepPart) => `${base}-${part}`;
 
 function Steps(props: { route: RouteVersion; name: ConnectionName }): JSX.Element {

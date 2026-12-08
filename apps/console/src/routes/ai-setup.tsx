@@ -38,16 +38,17 @@ export function AiSetup(): JSX.Element {
 
   if (connections.data === undefined) return <SettingsReadState query={connections} />;
   if (current.data === undefined) return <SettingsReadState query={current} />;
+  // Without the list, whether the default is live is unknown, so wait rather than guess.
+  if (routes.data === undefined) return <SettingsReadState query={routes} />;
   const saved = current.data.route;
   // A retired default can't answer, so it doesn't count as picked.
   const defaultRoute =
-    saved !== null && routes.data?.some((r) => r.alias === saved && !r.retired) !== false
-      ? saved
-      : null;
+    saved !== null && routes.data.some((r) => r.alias === saved && !r.retired) ? saved : null;
   const steps = setupSteps({
     liveConnections: connections.data.filter((c) => c.enabled).length,
     defaultRoute,
     testedRoute: tested,
+    retiredDefault: saved !== null && defaultRoute === null ? saved : null,
   });
   const name = connectionNamer(connections.data);
 
@@ -57,7 +58,9 @@ export function AiSetup(): JSX.Element {
     test.mutate(route, {
       onSuccess: (result) => {
         setStatus(routeTestText(result, name));
-        const next = result.ok ? route : null;
+        // A failure only reopens the step for the route it tested, not one another test passed.
+        const before = readTestedRoute();
+        const next = result.ok ? route : before === route ? null : before;
         writeTestedRoute(next);
         setTested(next);
       },
