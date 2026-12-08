@@ -455,7 +455,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
     };
   }, [settleN, settled]);
   const settling = settleN !== settled;
-  const { cards: newCards, links: newLinks } = state.settle;
+  const { cards: newCards, links: newLinks, glide } = state.settle;
 
   // One card holds the canvas's tab stop (roving tabindex, REQ-326): the last one focused while
   // it's still drawn, else the first selected step, else the trigger.
@@ -570,15 +570,17 @@ export function Canvas(props: CanvasProps): JSX.Element {
       nodes.filter((n) => n.type !== 'note'),
       laid.edges,
     );
-    if (!editing) return laned;
-    const withPlus = insertable(nodes, laned);
-    if (!settling || newLinks.size === 0) return withPlus;
-    return withPlus.map((e) =>
+    return editing ? insertable(nodes, laned) : laned;
+  }, [nodes, laid, editing]);
+  // Its own memo, so the settle starting and ending doesn't rebuild every edge of a large flow.
+  const drawnEdges = useMemo(() => {
+    if (!settling || newLinks.size === 0) return edges;
+    return edges.map((e) =>
       e.type === 'insert' && e.data !== undefined && newLinks.has(linkKey(e))
         ? { ...e, data: { ...e.data, arrive: true } }
         : e,
     );
-  }, [nodes, laid, editing, settling, newLinks]);
+  }, [edges, settling, newLinks]);
 
   // What the editor chose and which cards are drawn, for the handler below. A layout effect, so
   // it's current before React Flow's passive effect reports a selection.
@@ -700,6 +702,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const { onPinnedChange, onNotesChange } = props;
   const onNodesChange = (changes: NodeChange<StepNode>[]): void => {
     setState((s) => ({ ...s, nodes: applyNodeChanges(changes, s.nodes) }));
+    // A card moved by hand ends the glide, so an arrow-key move right after Tidy doesn't slide.
+    if (settling && changes.some((c) => c.type === 'position')) setSettled(settleN);
     const landed: Record<string, CardPosition> = {};
     const notesLanded = new Map<string, CardPosition>();
     for (const c of changes) {
@@ -726,7 +730,9 @@ export function Canvas(props: CanvasProps): JSX.Element {
         <div
           ref={box}
           className={`graph-canvas rounded-control border ${props.heightClass ?? 'h-96'}${
-            settling ? ` canvas-settle canvas-settle-${settleN % 2 === 0 ? 'a' : 'b'}` : ''
+            settling
+              ? ` canvas-settle${glide ? ` canvas-settle-${settleN % 2 === 0 ? 'a' : 'b'}` : ''}`
+              : ''
           }`}
           role="group"
           aria-label={label}
@@ -771,7 +777,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
           <ReactFlow
             id={flowId}
             nodes={flowNodes}
-            edges={edges}
+            edges={drawnEdges}
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
             onNodesChange={onNodesChange}

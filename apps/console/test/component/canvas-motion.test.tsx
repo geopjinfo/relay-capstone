@@ -3,12 +3,14 @@ import '../support/dom.js';
 import '../support/react-flow.js';
 import '../support/builder-chunk.js';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
-import { Canvas } from '../../src/builder/canvas.js';
+import { Canvas, type CardPosition } from '../../src/builder/canvas.js';
 import { insertStep } from '../../src/builder/edits.js';
 import { InsertContext } from '../../src/builder/insert-edge.js';
 import { buildGraph } from '../../src/builder/graph-model.js';
+import { MOTION } from '../../src/motion/tokens.js';
 import { workflowFor } from '../support/fixtures.js';
 
 const triage = workflowFor('wf_support_triage').definition;
@@ -36,6 +38,25 @@ const editor = (definition: WorkflowDefinition, mode: 'edit' | 'view' = 'edit') 
     <Canvas graph={buildGraph(definition)} label="Builder canvas" mode={mode} />
   </InsertContext.Provider>
 );
+
+// Keeps hand placements the way the builder does, so a drag goes round through a new layout.
+function Pinning({ definition }: { definition: WorkflowDefinition }) {
+  const [pinned, setPinned] = useState<Readonly<Record<string, CardPosition>>>({});
+  return (
+    <InsertContext.Provider value={() => undefined}>
+      <Canvas
+        graph={buildGraph(definition)}
+        label="Builder canvas"
+        mode="edit"
+        pinned={pinned}
+        onPinnedChange={setPinned}
+      />
+    </InsertContext.Provider>
+  );
+}
+
+const names = (container: HTMLElement): string[] =>
+  [...container.querySelectorAll('[aria-label]')].map((el) => el.getAttribute('aria-label') ?? '');
 
 describe('builder canvas motion (REQ-355)', () => {
   it('REQ-355: an inserted step glides the cards, fades the new card in and draws its links in, then settles', async () => {
@@ -75,7 +96,7 @@ describe('builder canvas motion (REQ-355)', () => {
   });
 
   it('REQ-355: moving a card by hand never glides, and Tidy putting it back does', async () => {
-    const { container } = render(editor(triage));
+    const { container } = render(<Pinning definition={triage} />);
     await screen.findByText('classify');
     const moved = card(container, 'classify');
     await waitFor(() => {
@@ -103,5 +124,71 @@ describe('builder canvas motion (REQ-355)', () => {
     await waitFor(() => card(container, id));
     expect(box(container).className).not.toContain('canvas-settle');
     expect(container.querySelector('.canvas-arrive')).toBeNull();
+  });
+
+  it('REQ-355: an arrow-key move right after Tidy ends the glide, so the card steps, not slides', async () => {
+    const { container } = render(<Pinning definition={triage} />);
+    await screen.findByText('classify');
+    const moved = card(container, 'classify');
+    await waitFor(() => {
+      expect(moved.style.transform).not.toBe('');
+    });
+    const home = moved.style.transform;
+    moved.focus();
+    fireEvent.keyDown(moved, { key: 'Enter' });
+    fireEvent.keyDown(moved, { key: 'ArrowRight' });
+    await waitFor(() => {
+      expect(card(container, 'classify').style.transform).not.toBe(home);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Tidy' }));
+    await waitFor(() => {
+      expect(box(container).className).toContain('canvas-settle');
+    });
+    const again = card(container, 'classify');
+    again.focus();
+    fireEvent.keyDown(again, { key: 'Enter' });
+    fireEvent.keyDown(again, { key: 'ArrowRight' });
+    // Well before the settle's own timer would end it.
+    await waitFor(
+      () => {
+        expect(box(container).className).not.toContain('canvas-settle');
+      },
+      { timeout: MOTION.base },
+    );
+  });
+
+  it('REQ-355: a drafted card keeps its own stepped arrival instead of the edit fade-in', async () => {
+    const { container, rerender } = render(editor(triage));
+    await screen.findByText('classify');
+    const { definition, id } = grown();
+    rerender(
+      <InsertContext.Provider value={() => undefined}>
+        <Canvas
+          graph={buildGraph(definition)}
+          label="Builder canvas"
+          mode="edit"
+          arriving={new Set([id])}
+        />
+      </InsertContext.Provider>,
+    );
+    await waitFor(() => card(container, id));
+    expect(card(container, id).className).toContain('describe-arrive');
+    expect(card(container, id).className).not.toContain('canvas-arrive');
+  });
+
+  it('REQ-355: the cards, links and their names are the same while gliding and after it', async () => {
+    const { container, rerender } = render(editor(triage));
+    await screen.findByText('classify');
+    const { definition, id } = grown();
+    rerender(editor(definition));
+    await waitFor(() => card(container, id));
+    expect(box(container).className).toContain('canvas-settle');
+    const during = names(container);
+    const links = container.querySelectorAll('.react-flow__edge').length;
+    await waitFor(() => {
+      expect(box(container).className).not.toContain('canvas-settle');
+    });
+    expect(names(container)).toEqual(during);
+    expect(container.querySelectorAll('.react-flow__edge')).toHaveLength(links);
   });
 });

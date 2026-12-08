@@ -275,26 +275,24 @@
   transition: transform var(--dur-base) var(--ease);
 }
 .graph-canvas.canvas-settle-a .react-flow__edges {
-  animation: links-return-a calc(var(--dur-base) + var(--dur-fast)) linear 1 both;
+  animation: links-return-a var(--dur-fast) var(--ease) var(--dur-base) 1 both;
 }
 .graph-canvas.canvas-settle-b .react-flow__edges {
-  animation: links-return-b calc(var(--dur-base) + var(--dur-fast)) linear 1 both;
+  animation: links-return-b var(--dur-fast) var(--ease) var(--dur-base) 1 both;
 }
 @keyframes links-return-a {
-  0%,
-  57% {
+  from {
     opacity: 0;
   }
-  100% {
+  to {
     opacity: 1;
   }
 }
 @keyframes links-return-b {
-  0%,
-  57% {
+  from {
     opacity: 0;
   }
-  100% {
+  to {
     opacity: 1;
   }
 }
@@ -306,15 +304,17 @@
 @keyframes canvas-arrive {
   from {
     opacity: 0;
-    scale: 0.96;
   }
   to {
     opacity: 1;
-    scale: 1;
   }
 }
 
-/* A link the edit added draws itself from its source once the glide is over, in four steps. */
+/*
+ * A link the edit added draws itself from its source once the glide is over, in four steps. Only
+ * forward links with a "+" do: back links and stubs keep their dashes, and links into or out of a
+ * folded branch only fade back.
+ */
 .graph-edge-arrive {
   stroke-dasharray: 1;
   animation: edge-arrive var(--dur-watch) steps(4, end) var(--dur-base) 1 both;

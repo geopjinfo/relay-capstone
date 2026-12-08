@@ -8,9 +8,11 @@ export interface Settle {
   readonly cards: ReadonlySet<string>;
   /** Links that weren't there before, by `linkKey`: they draw themselves in. */
   readonly links: ReadonlySet<string>;
+  /** A card already on the canvas moved, so the links hide for the glide. */
+  readonly glide: boolean;
 }
 
-export const STILL: Settle = { n: 0, cards: new Set(), links: new Set() };
+export const STILL: Settle = { n: 0, cards: new Set(), links: new Set(), glide: false };
 
 /**
  * An edge keeps its id when its source and branch stay, even if its target changes, so a link
@@ -43,5 +45,6 @@ export function settleAfter(
     n: prev.n + 1,
     cards,
     links: new Set(after.edges.map(linkKey).filter((k) => !had.has(k))),
+    glide: moved,
   };
 }

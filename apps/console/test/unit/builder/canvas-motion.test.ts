@@ -33,7 +33,7 @@ describe('canvas motion (REQ-355)', () => {
   it('REQ-355: a deleted step moves the cards that close the gap, with no new card', () => {
     const { definition } = inserted();
     const s = settleAfter(STILL, laid(definition), laid(triage));
-    expect(s.n).toBe(1);
+    expect(s).toMatchObject({ n: 1, glide: true });
     expect(s.cards.size).toBe(0);
   });
 
@@ -55,5 +55,15 @@ describe('canvas motion (REQ-355)', () => {
     const again = laid(triage);
     const prev = settleAfter(STILL, laid(inserted().definition), graph);
     expect(settleAfter(prev, graph, again)).toBe(prev);
+  });
+
+  it('REQ-355: a card added where nothing else moves fades in without hiding the links', () => {
+    const before = laid(triage);
+    const first = before.nodes[0];
+    if (first === undefined) throw new Error('no cards');
+    const note = { ...first, id: 'note:1', type: 'note' as const, position: { x: 900, y: 0 } };
+    const s = settleAfter(STILL, before, { ...before, nodes: [...before.nodes, note] });
+    expect(s).toMatchObject({ n: 1, glide: false });
+    expect([...s.cards]).toEqual(['note:1']);
   });
 });

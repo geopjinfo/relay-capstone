@@ -21,7 +21,7 @@ describe('builder canvas motion styles (REQ-355)', () => {
     );
     for (const p of ['a', 'b']) {
       expect(flat).toContain(
-        `.graph-canvas.canvas-settle-${p} .react-flow__edges { animation: links-return-${p} calc(var(--dur-base) + var(--dur-fast)) linear 1 both; }`,
+        `.graph-canvas.canvas-settle-${p} .react-flow__edges { animation: links-return-${p} var(--dur-fast) var(--ease) var(--dur-base) 1 both; }`,
       );
     }
   });
