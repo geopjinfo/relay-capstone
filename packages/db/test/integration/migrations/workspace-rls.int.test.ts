@@ -86,6 +86,11 @@ const TENANT_TABLES = [
   'retry_policies',
   'teams_user_links',
   'teams_link_codes',
+  // Which workflows a Git repository manages (REQ-504).
+  'workflow_git_sources',
+  // Hosted-trial visitors and the runs they started (REQ-486).
+  'demo_visitors',
+  'demo_runs',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -404,6 +409,19 @@ beforeAll(async () => {
              '00000000-0000-4000-8000-000000000002', 'u', now() + interval '10 minutes')`,
     [Buffer.alloc(32, 9), Buffer.alloc(32, 10)],
   );
+  // A hosted-trial visitor and a run they started, in each workspace (REQ-486).
+  await db.pool.query(
+    `INSERT INTO demo_visitors (id, workspace_id, token_hash, address_hash, expires_at)
+     VALUES ('dv_00000000-0000-4000-8000-000000000001', 'ws_default', $1, $1, now() + interval '1 day'),
+            ('dv_00000000-0000-4000-8000-000000000002', 'ws_other', $2, $2, now() + interval '1 day')`,
+    [Buffer.alloc(32, 11), Buffer.alloc(32, 12)],
+  );
+  await db.pool.query(
+    `INSERT INTO demo_runs (run_id, workspace_id, visitor_id)
+     VALUES ($1, 'ws_default', 'dv_00000000-0000-4000-8000-000000000001'),
+            ($2, 'ws_other', 'dv_00000000-0000-4000-8000-000000000002')`,
+    [homeRun, otherRun],
+  );
   // A booked model call in each workspace (REQ-281); the ledger has no key to runs.
   await db.pool.query(
     `INSERT INTO ai_cost_ledger (workspace_id, workflow_id, run_id, step_seq, attempt, call_no,
@@ -423,6 +441,13 @@ beforeAll(async () => {
      VALUES ('ws_default', $1, 'call', 1, 2, 100, 100, '{}', 'usr_x'),
             ('ws_other', $2, 'call', 1, 2, 100, 100, '{}', 'usr_x')`,
     [homeWf, otherWf],
+  );
+  // A Git link in each workspace (REQ-504).
+  await db.pool.query(
+    `INSERT INTO workflow_git_sources (workspace_id, workflow_id, repository, path, ref, commit_sha, updated_by)
+     VALUES ('ws_default', $1, 'https://example.com/r', 'relay/workflows/a.json', 'main', $3, 'usr_x'),
+            ('ws_other', $2, 'https://example.com/r', 'relay/workflows/b.json', 'main', $3, 'usr_x')`,
+    [homeWf, otherWf, 'a'.repeat(40)],
   );
   // A live hold in each workspace (REQ-417 part two).
   await db.pool.query(

@@ -9,6 +9,7 @@ import type {
 } from '@relay/db';
 import {
   AGENT_TOOL_STEP,
+  agentMcpConnections,
   agentMessages,
   readAgentParams,
   decideRetry,
@@ -441,6 +442,21 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     };
   }
 
+  /**
+   * The pinned `read_only_tools` of an agent's MCP connections (REQ-470), read only while the run
+   * sits on an agent that lists MCP tools. Without a resolver nothing is read, so every MCP call
+   * waits for approval (and the materialize step later refuses to send it).
+   */
+  async function mcpReadOnlyRead(p: Progress): Promise<{ mcpReadOnly?: Record<string, string[]> }> {
+    const nodeId = p.currentNodeId;
+    if (nodeId === null || deps.connections === undefined) return {};
+    const node = p.run.snapshot.nodes.find((n) => n.id === nodeId);
+    if (node?.type !== 'agent') return {};
+    const names = agentMcpConnections(node.params ?? {});
+    if (names.length === 0) return {};
+    return { mcpReadOnly: await deps.connections.mcpReadOnly(p.run, names) };
+  }
+
   /** The two gate reads, only when the next node needs them (D-081). */
   async function gateReads(
     p: Progress,
@@ -840,6 +856,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       ...trace,
       // A seeded code step's clock: fixed per run, so every attempt and reclaim reads the same.
       runCreatedAtMs: p.run.createdAt.getTime(),
+      workspaceId: p.run.workspaceId,
     };
     const first = await executor.execute(toRun, {
       ...options,
@@ -919,6 +936,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       ...(await gateReads(p)),
       ...(await guardApprovalRead(p)),
       ...(await toolApprovalRead(p)),
+      ...(await mcpReadOnlyRead(p)),
       history: p.history,
       ...(p.run.recoveryContinuation == null
         ? {}
@@ -1360,5 +1378,9 @@ function sameHeaders(
   before: Readonly<Record<string, unknown>>,
   after: Readonly<Record<string, unknown>>,
 ): boolean {
-  return JSON.stringify(before['headers']) === JSON.stringify(after['headers']);
+  // call_operation's credentials sit in auth (D-1516).
+  return (
+    JSON.stringify(before['headers']) === JSON.stringify(after['headers']) &&
+    JSON.stringify(before['auth']) === JSON.stringify(after['auth'])
+  );
 }

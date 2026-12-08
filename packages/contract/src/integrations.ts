@@ -199,3 +199,103 @@ export const IntegrationOperation = IntegrationOperationSummary.extend({
   defs: z.record(z.string(), Schema),
 });
 export type IntegrationOperation = z.infer<typeof IntegrationOperation>;
+
+/** `GET /integrations/{name}/diff` query (REQ-495): the two versions to compare. */
+export const IntegrationDiffQuery = z.strictObject({
+  from: QueryInt.pipe(z.int().min(1))
+    .optional()
+    .describe('The older version; default the version before `to`'),
+  to: QueryInt.pipe(z.int().min(1))
+    .optional()
+    .describe('The newer version; default the current one'),
+});
+export type IntegrationDiffQuery = z.infer<typeof IntegrationDiffQuery>;
+
+export const INTEGRATION_CHANGE_KINDS = [
+  'endpoint_changed',
+  'auth_changed',
+  'type_changed',
+  'values_changed',
+  'property_added',
+  'property_removed',
+  'required_changed',
+  'closed_changed',
+  'bound_changed',
+  'format_changed',
+  'deprecated',
+  'composition_changed',
+  'not_compared',
+] as const;
+
+export const IntegrationSchemaChange = z.strictObject({
+  where: z
+    .enum(['endpoint', 'params', 'output'])
+    .describe('params is what a step sends, output what it reads back'),
+  def: z
+    .string()
+    .nullable()
+    .describe(
+      "The shared def the change is in, by its new name; null for the operation's own schema",
+    ),
+  pointer: z
+    .string()
+    .describe(
+      'A JSON pointer into that def or schema; a property name over 120 characters is cut and ends in …',
+    ),
+  kind: z.enum(INTEGRATION_CHANGE_KINDS),
+  breaking: z
+    .boolean()
+    .describe('True when a step that worked against the older version can fail or misread now'),
+  message: z.string(),
+});
+
+export const IntegrationOperationChange = IntegrationOperationSummary.extend({
+  breaking: z.boolean(),
+  changes: z.array(IntegrationSchemaChange),
+  /** True when more changes were found than `changes` lists. */
+  truncated: z.boolean(),
+});
+
+/** How many workflow steps one diff lists (REQ-495); `workflows_truncated` marks more. */
+export const INTEGRATION_DIFF_STEPS_LISTED = 1000;
+
+/**
+ * A published workflow with `call_operation` steps pinned to the diff's older version on an
+ * operation the newer one removes or changes (REQ-495): what would change if it moved over.
+ */
+export const IntegrationDiffWorkflow = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  version: z.number().int().min(1).describe('The workflow version that is serving'),
+  breaking: z
+    .boolean()
+    .describe('True when any of its pinned steps, listed or not, uses a breaking operation'),
+  steps: z.array(
+    z.strictObject({
+      node_id: z.string(),
+      operation: z.string().describe('The operation id the step pins'),
+      breaking: z
+        .boolean()
+        .describe('True when the operation is removed or changed in a breaking way'),
+    }),
+  ),
+});
+
+export const IntegrationDiff = z.strictObject({
+  integration: IntegrationName,
+  from_version: z.number().int().min(1),
+  to_version: z.number().int().min(1),
+  /** True when an operation was removed or changed in a breaking way. */
+  breaking: z.boolean(),
+  added: z.array(IntegrationOperationSummary),
+  removed: z.array(IntegrationOperationSummary),
+  changed: z.array(IntegrationOperationChange),
+  workflows: z
+    .array(IntegrationDiffWorkflow)
+    .describe(
+      'Published workflows whose steps pin from_version on a removed or changed operation, by id',
+    ),
+  workflows_truncated: z.boolean().describe('True when more steps use them than the 1,000 listed'),
+});
+export type IntegrationDiffWorkflow = z.infer<typeof IntegrationDiffWorkflow>;
+export type IntegrationDiff = z.infer<typeof IntegrationDiff>;

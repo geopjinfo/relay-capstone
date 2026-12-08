@@ -1,4 +1,12 @@
-import type { ErrorDetail } from '@relay/contract';
+import {
+  connectionsIn,
+  idempotencyLabel,
+  isCheckedFirst,
+  isSendNode,
+  stepIdempotency,
+  type ErrorDetail,
+  type IdempotencySupport,
+} from '@relay/contract';
 import type {
   PageKey,
   Repositories,
@@ -9,6 +17,7 @@ import type {
   WorkflowVersionSummary,
 } from '@relay/db';
 import {
+  agentMcpConnections,
   approvalWitness,
   nextFireAfter,
   lintDefinition,
@@ -20,6 +29,7 @@ import {
   type LintFinding,
   type PublishError,
   type PublishWarning,
+  type McpConnectionView,
   type ValidateOptions,
   type WorkflowDefinition,
 } from '@relay/engine';
@@ -185,20 +195,55 @@ const placeholder = (path: string, reason: string) =>
   ]);
 
 /**
+ * A workflow managed in Git takes definition writes only from a Git deploy, one that names its
+ * commit (REQ-504, D-GIT). The header is a guard against drift, not a credential: whoever holds
+ * the scope can still send it, as they could still detach the link.
+ */
+async function managedInGit(
+  repos: Pick<Repositories, 'workflowGitSources'>,
+  id: string,
+  source: AuditSource,
+): Promise<Result<never> | undefined> {
+  if (source.gitCommit !== undefined) return undefined;
+  const link = await repos.workflowGitSources.get(id);
+  if (link === null) return undefined;
+  return fail(
+    'workflow_managed_in_git',
+    `Workflow ${id} is managed in Git at ${link.repository} (${link.path}); change the file ` +
+      'and deploy it, or detach it from Git first',
+  );
+}
+
+/** The commit a Git deploy named, for the audit summary (REQ-504). */
+const commitOf = (gitWorkflows: boolean, source: AuditSource) =>
+  gitWorkflows && source.gitCommit !== undefined ? { git_commit: source.gitCommit } : {};
+
+/**
  * PUT /workflows/{id}'s write inside the caller's transaction, so a builder draft commit
  * (REQ-314) goes through the same D-024 rule, secret restore and audit. Locks the workflow row.
  */
 export async function updateDefinitionIn(
-  repos: Pick<Repositories, 'workflows' | 'audit'>,
+  repos: Pick<Repositories, 'workflows' | 'audit' | 'workflowGitSources'>,
   id: string,
   definition: WorkflowDefinition,
-  opts: { readonly liveEdit: boolean; readonly log: Logger; readonly source: AuditSource },
+  opts: {
+    readonly liveEdit: boolean;
+    readonly log: Logger;
+    readonly source: AuditSource;
+    /** RELAY_GIT_WORKFLOWS (REQ-504): a workflow managed in Git refuses edits from elsewhere. */
+    readonly gitWorkflows?: boolean;
+  },
 ): Promise<Result<WorkflowRecord>> {
   // A definition read back from a GET keeps its stored secrets where it says [Redacted].
   // Locked, so a concurrent rotation can't land between this read and the write and then
   // be overwritten with the old secret this request kept.
   const stored = await repos.workflows.getForUpdate(id);
   if (stored === null) return notFound(id);
+  const gitWorkflows = opts.gitWorkflows === true;
+  if (gitWorkflows) {
+    const refused = await managedInGit(repos, id, opts.source);
+    if (refused !== undefined) return refused;
+  }
   const restored = restoreRedacted(definition, stored.definition);
   if (!restored.ok) return placeholder(restored.path, restored.reason);
   // An edit that leaves the block out keeps the stored masking, so a client that doesn't know the
@@ -218,6 +263,7 @@ export async function updateDefinitionIn(
     summary: {
       before: { name: stored.name, status: stored.status },
       after: { name: res.workflow.name, status: res.workflow.status },
+      ...commitOf(gitWorkflows, opts.source),
     },
   });
   opts.log.info({ workflow_id: id }, 'workflow updated');
@@ -226,6 +272,30 @@ export async function updateDefinitionIn(
 
 // Its own list name, so a GET /workflows cursor (which can point at a draft) isn't accepted here.
 const DISCOVERY_LIST = 'workflow-discovery';
+
+/**
+ * REQ-481: a send whose target may act twice, with no check-first lookup in front of it. Lint, so
+ * it never blocks a publish; after the engine's own findings, since it reads connections.
+ */
+export function unprotectedSends(
+  definition: WorkflowDefinition,
+  declared: ReadonlyMap<string, IdempotencySupport>,
+): LintFinding[] {
+  return definition.nodes.flatMap((node, index) => {
+    if (!isSendNode(node)) return [];
+    const badge = stepIdempotency(node, declared);
+    if (badge === null || badge.support === 'honoured') return [];
+    if (isCheckedFirst(definition, node.id)) return [];
+    return [
+      {
+        code: 'unprotected_send' as const,
+        path: `nodes.${String(index)}`,
+        nodeId: node.id,
+        message: `${idempotencyLabel(badge.support)}: the target may act twice if this step is sent again, and no lookup checks first; add a GET lookup and a condition in front of it (check-before-send)`,
+      },
+    ];
+  });
+}
 
 export function createWorkflowService(deps: {
   readonly uow: UnitOfWork<Repositories>;
@@ -242,6 +312,8 @@ export function createWorkflowService(deps: {
   readonly webhookDedupe?: boolean;
   /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
   readonly liveEdit?: boolean;
+  /** RELAY_GIT_WORKFLOWS (REQ-504): workflows managed in Git refuse edits that name no commit. */
+  readonly gitWorkflows?: boolean;
   /** RELAY_WORKFLOW_USAGE: publish accepts a usage block (REQ-620). */
   readonly workflowUsage?: boolean;
   /** RELAY_SCHEDULES: publish checks schedule settings and keeps the schedule row in step (REQ-233). */
@@ -256,6 +328,13 @@ export function createWorkflowService(deps: {
   readonly aiInputGuard?: boolean;
   /** RELAY_AGENT_NODE: the extension's `agent` node may be published (REQ-286). */
   readonly agentNode?: boolean;
+  /**
+   * RELAY_MCP_CLIENT: an agent's tool may call an MCP tool, and publish reads each connection those
+   * tools name, before its transaction, to refuse one that can't serve them (REQ-470).
+   */
+  readonly mcpConnections?: (
+    names: readonly string[],
+  ) => Promise<Readonly<Record<string, McpConnectionView | null>>>;
   /**
    * False under the graded profile: a `guards` block is refused as the unknown key v1 saw it, so
    * the graded contract, codes included, stays v1's (REQ-085, REQ-499).
@@ -273,6 +352,11 @@ export function createWorkflowService(deps: {
   readonly redaction?: boolean;
   /** Output field names per node type from the catalog (REQ-311), for lint's field check (REQ-312). */
   readonly outputFields?: ReadonlyMap<string, readonly string[]>;
+  /**
+   * Connections' declared idempotency support (REQ-480), for the send lint (REQ-481); left out
+   * where connections are off, so a step's badge comes from its type or vendor alone.
+   */
+  readonly declarations?: () => Promise<ReadonlyMap<string, IdempotencySupport>>;
   /** RELAY_EXT_CATALOG: publish accepts the extension's node types, such as `code` (REQ-497). */
   readonly extension?: ExtensionCatalog | null;
   /**
@@ -323,6 +407,7 @@ export function createWorkflowService(deps: {
     failureRouting: deps.failureRouting === true,
     aiInputGuard: deps.aiInputGuard === true,
     agentNode: deps.agentNode === true,
+    mcpTools: deps.mcpConnections !== undefined,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
     enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens', 'timeout_seconds'] : [],
     extension: deps.extension ?? null,
@@ -334,6 +419,20 @@ export function createWorkflowService(deps: {
    * results up (D-957).
    */
   const optionsFor = async (def: StoredDefinition): Promise<ValidateOptions> => {
+    const base = await codeOptionsFor(def);
+    const read = deps.mcpConnections;
+    // Not stored: publish answers not found. Unread: publish can't know the names, so it refuses.
+    if (read === undefined || def === null) return base;
+    if (def === UNREAD) return { ...base, mcpConnections: 'unread' };
+    const names = [
+      ...new Set(
+        def.nodes.flatMap((n) => (n.type === 'agent' ? agentMcpConnections(n.params ?? {}) : [])),
+      ),
+    ];
+    return names.length === 0 ? base : { ...base, mcpConnections: await read(names) };
+  };
+
+  const codeOptionsFor = async (def: StoredDefinition): Promise<ValidateOptions> => {
     const check = deps.codeCheck;
     if (check === undefined || deps.extension === null || deps.extension === undefined) {
       return options;
@@ -389,13 +488,13 @@ export function createWorkflowService(deps: {
     read: (repos: Repositories) => Promise<WorkflowDefinition | null>,
     log: Logger,
   ): Promise<StoredDefinition> => {
-    if (deps.codeCheck === undefined) return null;
+    if (deps.codeCheck === undefined && deps.mcpConnections === undefined) return null;
     try {
       const res = await uow.transaction(async (repos) => ok(await read(repos)));
       return res.ok ? res.value : UNREAD;
     } catch (err) {
       // Publish's own transaction then runs, and fails loudly if the database is really down.
-      log.warn({ err }, 'code check could not read the workflow');
+      log.warn({ err }, 'publish checks could not read the workflow');
       return UNREAD;
     }
   };
@@ -477,6 +576,12 @@ export function createWorkflowService(deps: {
     if (res.kind === 'changed') {
       return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
     }
+    // After publish took the workflow row's lock, so a link set meanwhile is seen; a refusal
+    // rolls the publish back with the transaction.
+    if (deps.gitWorkflows === true) {
+      const refused = await managedInGit(repos, id, source);
+      if (refused !== undefined) return refused;
+    }
     if (options.schedules) {
       await syncSchedule(repos, id, wf.definition, wf.status !== 'published');
     }
@@ -490,6 +595,7 @@ export function createWorkflowService(deps: {
         new_version: res.newVersion,
         warnings: checked.warnings.length,
         ...(fromVersion === undefined ? {} : { from_version: fromVersion }),
+        ...commitOf(deps.gitWorkflows === true, source),
       },
     });
     log.info(
@@ -604,6 +710,7 @@ export function createWorkflowService(deps: {
           liveEdit: deps.liveEdit === true,
           log,
           source,
+          gitWorkflows: deps.gitWorkflows === true,
         }),
       );
     },
@@ -613,11 +720,23 @@ export function createWorkflowService(deps: {
       return {
         errors: checked.ok ? [] : checked.errors.map((e) => ({ ...e })),
         warnings: checked.warnings.map((w) => withWitness(definition, w)),
-        lint: lintDefinition(definition, {
-          catalog,
-          extension: deps.extension ?? null,
-          ...(deps.outputFields === undefined ? {} : { outputFields: deps.outputFields }),
-        }),
+        lint: [
+          ...lintDefinition(definition, {
+            catalog,
+            extension: deps.extension ?? null,
+            ...(deps.outputFields === undefined ? {} : { outputFields: deps.outputFields }),
+          }),
+          ...unprotectedSends(
+            definition,
+            // Only a send through a connection needs its declaration, so most validates read nothing.
+            deps.declarations !== undefined &&
+              definition.nodes.some(
+                (n) => isSendNode(n) && connectionsIn(n.params?.['headers']).length > 0,
+              )
+              ? await deps.declarations()
+              : new Map(),
+          ),
+        ],
       };
     },
 

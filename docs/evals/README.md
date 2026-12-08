@@ -13,4 +13,14 @@ A run file records what a reader needs to trust or repeat the numbers: the pinne
 4. With the worker's `AI_MODEL`, `AI_BASE_URL` and `AI_PROVIDER_ROUTING` exported, run `pnpm eval:publish --suite trustdesk --release <tag> --cost-usd <spend> <dir>/r1.json <dir>/r2.json <dir>/r3.json`.
 5. Commit the new run file and page.
 
+## Publishing an NL compiler run
+
+1. From a clean checkout of the commit you mean to publish, export `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` and, on OpenRouter, `AI_PROVIDER_ROUTING`.
+2. Run `pnpm eval:nl --out <dir>/r1.json` three times, to `r1.json`, `r2.json` and `r3.json`, outside the repo. Each run needs every suite, which is the default.
+3. Read the spend from the provider's dashboard.
+4. In the same shell, run `pnpm eval:publish --suite nl --release <tag> --cost-usd <spend> <dir>/r1.json <dir>/r2.json <dir>/r3.json`.
+5. Commit the new run file and page.
+
+On top of the checks below, it refuses reports that skipped a suite, ran on a held-out set other than the sealed one, on a compiler prompt or case files other than this checkout's, or on a model, endpoint or provider pin other than the shell exports. The dataset hash is `sha256sum pack/data/nl_eval.jsonl examples/nl-eval/adversarial.jsonl | sha256sum`.
+
 It refuses uncommitted changes, reports from different data or prompts or whose case scores don't add up to their totals, a mock, local or swapped model, a floating alias, a missing pin on OpenRouter, a release that isn't a tag such as `v2.0.0`, and spend past the cap. Any refusal exits 2 and writes nothing; 0 means both files were written.

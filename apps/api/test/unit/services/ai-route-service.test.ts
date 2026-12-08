@@ -161,6 +161,12 @@ describe('ai route service (REQ-415 part three)', () => {
     const elsewhere = harness({ kind: 'ok', body: { alias: 'other', versions: [] } });
     const read = await elsewhere.service.history(WS, 'smart');
     expect(read.ok ? undefined : read.error.code).toBe('internal_error');
+    const mixed = harness({
+      kind: 'ok',
+      body: { alias: 'smart', versions: [{ ...version(1), alias: 'other' }] },
+    });
+    const mixedRead = await mixed.service.history(WS, 'smart');
+    expect(mixedRead.ok ? undefined : mixedRead.error.code).toBe('internal_error');
 
     const unaudited = harness({ kind: 'ok', body: SAVED }, true);
     const res = await unaudited.service.save(WS, 'smart', { steps: [step] }, SOURCE);

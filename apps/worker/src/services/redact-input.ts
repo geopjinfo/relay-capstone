@@ -1,4 +1,5 @@
 import { CREDENTIAL_HEADER } from '@relay/contract';
+import { isConnectionRef } from '@relay/engine';
 import { REDACTED } from '../observability/logger.js';
 
 export { REDACTED };
@@ -10,11 +11,22 @@ export { REDACTED };
  */
 export function redactInput(input: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const headers = redactHeaders(input['headers']);
+  // A call_operation's spec `header` params (REQ-494).
+  const header = redactHeaders(input['header']);
   const tools = redactTools(input['tools']);
+  // A call_operation's `auth`: a connection reference names no secret and stays, so the trace
+  // shows which connection was used; any other value is masked, whatever its header is called.
+  const auth = isObject(input['auth'])
+    ? Object.fromEntries(
+        Object.entries(input['auth']).map(([name, v]) => [name, isConnectionRef(v) ? v : REDACTED]),
+      )
+    : undefined;
   return {
     ...input,
     ...(headers === undefined ? {} : { headers }),
+    ...(header === undefined ? {} : { header }),
     ...(tools === undefined ? {} : { tools }),
+    ...(auth === undefined ? {} : { auth }),
   };
 }
 

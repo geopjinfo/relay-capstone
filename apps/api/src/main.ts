@@ -69,8 +69,11 @@ const logger = createLogger(config.log);
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
 // The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
 const packCatalog: unknown = JSON.parse(readFileSync(CATALOG_URL, 'utf8'));
+// REQ-494: without the import flag no worker runs call_operation, so publish must not accept it.
+const omitNodeTypes = flagOn(config.flags, 'RELAY_OPENAPI_IMPORT') ? [] : ['call_operation'];
 const catalogs = loadCatalogs(packCatalog, {
   extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+  omitNodeTypes,
 });
 const catalog = catalogs.pack;
 logger.info({ extension_catalog: catalogs.extension?.nodeTypes ?? null }, 'node catalogs loaded');
@@ -247,9 +250,17 @@ const wired = wireApi({
       }),
   ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
   ...(config.slack === null ? {} : { slack: config.slack }),
+  ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
+  demo: config.demo,
   ...(config.teams === null
     ? {}
-    : { teams: { appId: config.teams.appId, tenantId: config.teams.tenantId } }),
+    : {
+        teams: {
+          appId: config.teams.appId,
+          tenantId: config.teams.tenantId,
+          publicUrl: config.teams.publicUrl,
+        },
+      }),
   publicUrl: config.publicUrl,
   ...(config.secrets === null
     ? {}
@@ -257,7 +268,7 @@ const wired = wireApi({
         secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
         totpSealer: createLocalKekSealer(config.secrets.current, config.secrets.previous),
       }),
-  catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
+  catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null, omitNodeTypes),
   // Read once at startup: a broken manifest stops the api instead of serving a bad template.
   ...(config.profile === 'production' && flagOn(config.flags, 'RELAY_TEMPLATES')
     ? { templates: loadTemplates(TEMPLATES_URL) }

@@ -18,6 +18,7 @@ import { useHeldRows } from '../app/held-rows.js';
 import { Button, buttonClass } from '../components/button.js';
 import { Duration } from '../components/duration.js';
 import { EmptyState } from '../components/empty-state.js';
+import { ConceptHelp } from '../components/concept-help.js';
 import { TeachingEmptyState } from '../components/teaching-empty-state.js';
 import { EMPTY_STATES } from '../copy/copy.js';
 import { ErrorBanner } from '../components/error-banner.js';
@@ -134,9 +135,12 @@ export function RunsExplorer(props: {
 
   return (
     <section aria-labelledby="runs-title">
-      <h1 id="runs-title">
-        {filter.workflowId === null ? 'Runs' : `Runs of ${filter.workflowId}`}
-      </h1>
+      <div className="flex items-center gap-2">
+        <h1 id="runs-title" className="min-w-0">
+          {filter.workflowId === null ? 'Runs' : `Runs of ${filter.workflowId}`}
+        </h1>
+        <ConceptHelp term="Run" />
+      </div>
       {filter.workflowId !== null && (
         <p>
           <a href={hrefFor({ name: 'runs', workflowId: null })}>Show runs of every workflow</a>

@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { declaredFeatures } from '../../src/compose.js';
+import { declaredFeatures, runnableExtensionTypes } from '../../src/compose.js';
 
 describe('declared engine features', () => {
+  it('REQ-494: call_operation_step is declared only by a worker that can read imported operations', () => {
+    const listed = ['code', 'send_email', 'call_operation'];
+    const features = (operations: boolean) =>
+      declaredFeatures({
+        secrets: false,
+        enforceLimits: false,
+        extensionNodeTypes: runnableExtensionTypes(listed, { operations }),
+      });
+    expect(features(true)).toContain('call_operation_step');
+    expect(features(false)).not.toContain('call_operation_step');
+    expect(features(false)).toContain('send_email_step');
+  });
+
   it('REQ-581: production workers declare recovery independently of API admission', () => {
     expect(
       declaredFeatures({ secrets: false, enforceLimits: false, recoveryStepCeiling: 1_000 }),
@@ -43,6 +56,13 @@ describe('declared engine features', () => {
   it('REQ-223b: secret_refs is declared only with the secret resolver built', () => {
     expect(declaredFeatures({ secrets: true, enforceLimits: false })).toContain('secret_refs');
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain('secret_refs');
+  });
+
+  it('REQ-470: mcp_tools is declared only with the MCP caller and the connection resolver built', () => {
+    const base = { secrets: true, enforceLimits: false };
+    expect(declaredFeatures({ ...base, connections: true, mcp: true })).toContain('mcp_tools');
+    expect(declaredFeatures({ ...base, connections: true })).not.toContain('mcp_tools');
+    expect(declaredFeatures({ ...base, mcp: true })).not.toContain('mcp_tools');
   });
 
   it('REQ-460: connection_refs is declared only with the connection resolver built', () => {

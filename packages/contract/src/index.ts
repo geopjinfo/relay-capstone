@@ -227,6 +227,11 @@ export {
   ProductionDecisionResponse,
 } from './approvals.js';
 export {
+  EmailApprovalLinkConfirm,
+  EmailApprovalLinkPreview,
+  EmailApprovalLinkRequest,
+} from './email-approval-links.js';
+export {
   SLACK_APPROVE_ACTION,
   SLACK_REASON_ACTION,
   SLACK_REJECT_ACTION,
@@ -245,14 +250,21 @@ export {
   TeamsLink,
   TeamsLinkCode,
   TeamsLinkConfirm,
+  TeamsConversation,
+  TeamsConversationList,
   TeamsLinkList,
   TeamsLinkParams,
   TeamsLinkPreview,
   TeamsLinkRequest,
   parseTeamsBotUrl,
-  TEAMS_APPROVE,
+  TEAMS_CARD_TEXT_MAX,
   TEAMS_REASON_INPUT,
-  TEAMS_REJECT,
+  TEAMS_VERB_APPROVE,
+  TEAMS_VERB_REFRESH,
+  TEAMS_VERB_REJECT,
+  TeamsCardData,
+  teamsLineCard,
+  teamsPendingCard,
   TEAMS_SERVICE_HOSTS,
   teamsBotUrl,
   teamsServiceUrl,
@@ -271,6 +283,14 @@ export {
   PutApprovalPolicyRequest,
 } from './approval-policies.js';
 export {
+  INBOUND_EMAIL_BODY_BYTES,
+  INBOUND_EMAIL_FIELD_CHARS,
+  INBOUND_EMAIL_LIST_MAX,
+  INBOUND_EMAIL_PART_CHARS,
+  InboundEmail,
+  PostmarkInbound,
+} from './inbound-email.js';
+export {
   PutRetryPolicyRequest,
   RETRY_POLICY_MAX_ATTEMPTS,
   RETRY_POLICY_MAX_BASE_MS,
@@ -282,6 +302,13 @@ export {
   RetryPolicyParams,
 } from './retry-policies.js';
 export {
+  GIT_COMMIT_HEADER,
+  GIT_COMMIT_PATTERN,
+  GitSource,
+  GitSourceResponse,
+  PutGitSourceRequest,
+} from './git-sources.js';
+export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
   CompileRefusalResponse,
@@ -291,6 +318,7 @@ export { FeatureFlagsResponse } from './feature-flags.js';
 export {
   IDEMPOTENCY_SOURCES,
   IDEMPOTENCY_SUPPORT,
+  connectionsIn,
   idempotencyLabel,
   isIdempotencySupport,
   SIDE_EFFECT_NODE_TYPES,
@@ -522,6 +550,13 @@ export {
   integrationSourceUrl,
   INTEGRATION_URL_MAX_CHARS,
   IntegrationSpecUrl,
+  IntegrationDiff,
+  IntegrationDiffWorkflow,
+  INTEGRATION_DIFF_STEPS_LISTED,
+  IntegrationDiffQuery,
+  IntegrationOperationChange,
+  IntegrationSchemaChange,
+  INTEGRATION_CHANGE_KINDS,
 } from './integrations.js';
 export {
   CompleteWaitpointRequest,
@@ -537,3 +572,27 @@ export {
   WaitpointParams,
   WaitpointStatus,
 } from './waitpoints.js';
+export {
+  addCheckFirst,
+  isCheckedFirst,
+  isSendNode,
+  CHECK_FIRST_OPS,
+  type CheckFirstLookup,
+  type CheckFirstOp,
+  type CheckFirstResult,
+  type PatternDefinition,
+  type PatternNode,
+  type WithNodes,
+} from './check-before-send.js';
+export {
+  DEMO_RUN_LIST_MAX,
+  DEMO_TOKEN_PATTERN,
+  DEMO_TOKEN_PREFIX,
+  DemoRunList,
+  DemoRunParams,
+  DemoRunRequest,
+  DemoRunSummary,
+  DemoVisitor,
+  DemoWorkflow,
+  DemoWorkflowList,
+} from './demo.js';
