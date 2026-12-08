@@ -471,7 +471,9 @@ describe('v2 workflow detail (signed in)', () => {
         versions: () =>
           history(false, {
             published_version: 3,
-            versions: [{ version: 3, created_at: '2026-11-30T12:00:00.000Z', serving: true, git: null }],
+            versions: [
+              { version: 3, created_at: '2026-11-30T12:00:00.000Z', serving: true, git: null },
+            ],
             next_before: 3,
           }),
         extra: {
