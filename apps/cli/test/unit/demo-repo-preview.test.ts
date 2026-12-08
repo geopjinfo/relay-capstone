@@ -1,15 +1,16 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { EXIT } from '../../src/cli.js';
 import { run } from '../support/fake-api.js';
 
-// REQ-505: the demo repository's pull request (examples/demo-repo, scripts/demo-repo.mjs change)
-// previews clean: the edit is valid and every test case, old and new, passes.
+// REQ-505: the demo repository's pull request, made by scripts/demo-repo.mjs, previews clean:
+// the edit is valid and every test case, old and new, passes.
 
 const TEMPLATE = new URL('../../../../examples/demo-repo/relay', import.meta.url).pathname;
+const SCRIPT = new URL('../../../../scripts/demo-repo.mjs', import.meta.url).pathname;
 const W = 'relay/workflows/wf_demo_expense.json';
 const noServer = (): Promise<Response> => Promise.reject(new Error('relay preview called the api'));
 const git = (cwd: string, ...args: string[]) =>
@@ -26,31 +27,25 @@ afterEach(() => {
 
 describe('demo repository preview', () => {
   it('REQ-505: the demo pull request previews valid, with its three test cases passing', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'relay-demo-repo-'));
-    roots.push(root);
-    git(root, 'init', '-q', '-b', 'main');
-    cpSync(TEMPLATE, join(root, 'relay'), { recursive: true });
-    git(root, 'add', 'relay');
-    git(root, 'commit', '-q', '-m', 'Base');
-    const base = git(root, 'rev-parse', 'HEAD');
-
-    // The same edit as scripts/demo-repo.mjs change; tooling/demo-repo.test.ts pins that one.
-    const text = readFileSync(join(root, W), 'utf8');
-    writeFileSync(
-      join(root, W),
-      text.replace('"right": "100"', '"right": "250"').replace('over $100', 'over $250'),
-    );
-    writeFileSync(
-      join(root, 'relay/tests/wf_demo_expense/medium.json'),
-      JSON.stringify({
-        trigger: {
-          body: { amount_usd: 200, employee_email: 'sam@example.com', description: 'ticket' },
-        },
-        expect: { status: 'succeeded', path: ['is_large', 'auto_ok'], sends: ['auto_ok'] },
-      }),
-    );
-    const out = join(root, 'preview.md');
-    const res = await run(['preview', '--base', base, '--out', out], noServer, { cwd: root });
+    const root = join(mkdtempSync(join(tmpdir(), 'relay-demo-repo-')), 'flows');
+    roots.push(join(root, '..'));
+    const sha = execFileSync('git', ['merge-base', 'HEAD', 'origin/main'], {
+      encoding: 'utf8',
+    }).trim();
+    const env = {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'Test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    };
+    // The repository and its pull request commit exactly as scripts/demo-repo.mjs makes them.
+    const script = (...args: string[]) =>
+      execFileSync('node', [SCRIPT, ...args], { env, encoding: 'utf8', stdio: 'pipe' });
+    script('init', '--out', root, '--sha', sha, '--repository', 'https://github.com/acme/flows');
+    script('change', '--dir', root);
+    const out = join(root, '..', 'preview.md');
+    const res = await run(['preview', '--base', 'main', '--out', out], noServer, { cwd: root });
     expect(res.out).toEqual([
       `"${W}" changed valid: "large.json" passed, "medium.json" passed, "small.json" passed`,
     ]);

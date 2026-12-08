@@ -9,13 +9,24 @@ import {
   pinActions,
   raiseLimit,
   relayConfig,
-  type DemoDefinition,
 } from '../../../scripts/demo-repo-plan.mjs';
+
+interface DemoNode {
+  readonly id: string;
+  readonly params?: Readonly<Record<string, unknown>>;
+}
+interface DemoDefinition {
+  readonly description: string;
+  readonly nodes: readonly DemoNode[];
+}
 
 // REQ-505, REQ-506: the demo repository's layout, built from examples/ with no network.
 
 const SCRIPT = new URL('../../../scripts/demo-repo.mjs', import.meta.url).pathname;
-const SHA = 'a'.repeat(40);
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+// A commit on origin/main, as init requires: the demo repository's Actions resolve it on GitHub.
+const SHA = git('.', 'merge-base', 'HEAD', 'origin/main');
 const ENV = {
   ...process.env,
   GIT_AUTHOR_NAME: 'Test',
@@ -31,8 +42,6 @@ const scratch = () => {
 };
 const script = (...args: string[]) =>
   execFileSync('node', [SCRIPT, ...args], { env: ENV, encoding: 'utf8', stdio: 'pipe' });
-const git = (cwd: string, ...args: string[]) =>
-  execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
 const isDefinition = (v: unknown): v is DemoDefinition =>
   typeof v === 'object' &&
   v !== null &&
@@ -40,12 +49,11 @@ const isDefinition = (v: unknown): v is DemoDefinition =>
   typeof v.description === 'string' &&
   'nodes' in v &&
   Array.isArray(v.nodes);
-const parsed: unknown = JSON.parse(
-  readFileSync(
-    new URL('../../../examples/demo-repo/relay/workflows/wf_demo_expense.json', import.meta.url),
-    'utf8',
-  ),
+const templateText = readFileSync(
+  new URL('../../../examples/demo-repo/relay/workflows/wf_demo_expense.json', import.meta.url),
+  'utf8',
 );
+const parsed: unknown = JSON.parse(templateText);
 if (!isDefinition(parsed)) throw new Error('examples/demo-repo workflow is not a definition');
 const template = parsed;
 
@@ -55,9 +63,8 @@ afterEach(() => {
 
 describe('demo repository', () => {
   it('REQ-505: pins every example Action to one full commit and refuses anything shorter', () => {
-    expect(pinActions('uses: o/r/.github/actions/x@<sha>\n', SHA)).toBe(
-      `uses: o/r/.github/actions/x@${SHA}\n`,
-    );
+    const pinned = pinActions('# Replace <sha> with a commit.\nname: x\nuses: o/r/a@<sha>\n', SHA);
+    expect(pinned).toBe(`# Pinned to Relay commit ${SHA}.\nname: x\nuses: o/r/a@${SHA}\n`);
     expect(() => pinActions('uses: x@<sha>', 'v2.0.0')).toThrow(/full 40-character commit/);
     expect(() => pinActions('uses: x@<sha>', 'abc1234')).toThrow(/full 40-character commit/);
     expect(() => pinActions('uses: x@main', SHA)).toThrow(/no @<sha>/);
@@ -66,18 +73,22 @@ describe('demo repository', () => {
     );
     expect(() => relayConfig('http://github.com/acme/flows')).toThrow(/--repository/);
     expect(() => relayConfig('https://github.com/acme/flows/../x')).toThrow(/--repository/);
+    expect(() => relayConfig('https://github.com/acme/..')).toThrow(/--repository/);
+    expect(() => relayConfig('https://github.com/-acme/flows')).toThrow(/--repository/);
   });
 
   it('REQ-505: the pull request raises only the approval limit, in the condition and the words', () => {
-    const before = template;
-    const after = raiseLimit(before);
+    const after = raiseLimit(templateText);
     const node = (d: DemoDefinition, id: string) => d.nodes.find((n) => n.id === id);
-    expect(node(after, 'is_large')?.params?.right).toBe('250');
-    expect(node(before, 'is_large')?.params?.right).toBe('100');
-    expect(after.description).toContain('over $250');
-    expect(after.nodes.filter((n) => n.id !== 'is_large')).toEqual(
-      before.nodes.filter((n) => n.id !== 'is_large'),
-    );
+    const parsedAfter: unknown = JSON.parse(after);
+    if (!isDefinition(parsedAfter)) throw new Error('raiseLimit broke the definition');
+    expect(node(parsedAfter, 'is_large')?.params?.right).toBe('250');
+    expect(node(template, 'is_large')?.params?.right).toBe('100');
+    expect(parsedAfter.description).toContain('over $250');
+    // Two lines change, so the pull request's diff is the edit and nothing else.
+    const changed = after.split('\n').filter((l, i) => l !== templateText.split('\n')[i]);
+    expect(changed).toHaveLength(2);
+    expect(() => raiseLimit(after)).toThrow(/expected "right": "100" once/);
     expect(MEDIUM_CASE.trigger.body.amount_usd).toBeGreaterThan(100);
     expect(MEDIUM_CASE.trigger.body.amount_usd).toBeLessThanOrEqual(250);
   });
@@ -99,6 +110,7 @@ describe('demo repository', () => {
     for (const f of readdirSync(join(out, '.github/workflows'))) {
       const yaml = readFileSync(join(out, '.github/workflows', f), 'utf8');
       expect(yaml).not.toContain('<sha>');
+      expect(yaml.startsWith(`# Pinned to Relay commit ${SHA}.\n`)).toBe(true);
       expect(yaml).toContain(`/.github/actions/relay-preview@${SHA}`);
     }
     expect(JSON.parse(readFileSync(join(out, 'relay/relay.config.json'), 'utf8'))).toEqual({
@@ -113,7 +125,7 @@ describe('demo repository', () => {
     ]);
   });
 
-  it('REQ-506: init refuses a folder that already holds files', () => {
+  it('REQ-506: init refuses a folder that already holds files, and a commit not on main', () => {
     const out = scratch();
     script('init', '--out', join(out, 'a'), '--sha', SHA, '--repository', 'https://github.com/a/b');
     expect(() =>
@@ -127,5 +139,16 @@ describe('demo repository', () => {
         'https://github.com/a/b',
       ),
     ).toThrow(/is not empty/);
+    expect(() =>
+      script(
+        'init',
+        '--out',
+        join(out, 'b'),
+        '--sha',
+        'f'.repeat(40),
+        '--repository',
+        'https://github.com/a/b',
+      ),
+    ).toThrow(/not a commit on origin\/main/);
   });
 });

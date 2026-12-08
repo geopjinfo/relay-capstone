@@ -50,6 +50,12 @@ function init() {
   const out = resolve(opt.out);
   if (existsSync(out) && readdirSync(out).length > 0) throw new Error(`${out} is not empty`);
   const config = relayConfig(opt.repository);
+  // Another repository can only use the Action at a commit GitHub has: one on main here.
+  try {
+    git(ROOT, 'merge-base', '--is-ancestor', opt.sha, 'origin/main');
+  } catch {
+    throw new Error(`${opt.sha} is not a commit on origin/main; fetch, or pick one that is`);
+  }
   const pinned = readdirSync(ACTIONS)
     .filter((f) => f.endsWith('.yml'))
     .map((f) => [f, pinActions(readFileSync(join(ACTIONS, f), 'utf8'), opt.sha)]);
@@ -70,7 +76,7 @@ function change() {
   const dir = resolve(opt.dir);
   git(dir, 'switch', '-q', '-c', CHANGE_BRANCH, 'main');
   const path = join(dir, WORKFLOW);
-  writeJson(path, raiseLimit(JSON.parse(readFileSync(path, 'utf8'))));
+  writeFileSync(path, raiseLimit(readFileSync(path, 'utf8')));
   writeJson(join(dir, 'relay/tests/wf_demo_expense/medium.json'), MEDIUM_CASE);
   git(dir, 'add', WORKFLOW, 'relay/tests/wf_demo_expense/medium.json');
   git(dir, 'commit', '-q', '-m', 'Approve expenses up to $250 without a review');
