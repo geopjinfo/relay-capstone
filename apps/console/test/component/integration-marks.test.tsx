@@ -6,12 +6,7 @@ import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { IntegrationList } from '@relay/contract';
 import { StepPalette } from '../../src/builder/step-palette.js';
-import {
-  IntegrationMark,
-  monogram,
-  stepVendor,
-  vendorOf,
-} from '../../src/components/integration-mark.js';
+import { IntegrationMark } from '../../src/components/integration-mark.js';
 import { axeViolations } from '../support/axe.js';
 import { json } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
@@ -54,30 +49,6 @@ function card(canvas: HTMLElement, id: string): HTMLElement {
 }
 
 describe('integration marks (REQ-511)', () => {
-  it('REQ-511: a monogram is the first letters of two words, else two letters of one', () => {
-    expect(monogram('Slack')).toBe('Sl');
-    expect(monogram('Google Sheets')).toBe('GS');
-    expect(monogram('shopApi')).toBe('SA');
-    expect(monogram('acme-billing_v2')).toBe('AB');
-    expect(monogram('x')).toBe('X');
-    expect(monogram('ölwerk')).toBe('Öl');
-    expect(monogram('--')).toBe('?');
-  });
-
-  it('REQ-511: first-party step types name their vendor; call_operation names its integration', () => {
-    expect(vendorOf('slack_message')).toBe('Slack');
-    expect(vendorOf('sheets_append_row')).toBe('Google Sheets');
-    expect(vendorOf('airtable_find_records')).toBe('Airtable');
-    expect(vendorOf('notion_update_page')).toBe('Notion');
-    expect(vendorOf('send_email')).toBe('Email');
-    for (const type of ['http_request', 'ai', 'approval', 'call_operation', 'retrieve'])
-      expect(vendorOf(type)).toBeNull();
-    expect(stepVendor('call_operation', { integration: 'shopApi' })).toBe('shopApi');
-    for (const params of [undefined, null, {}, { integration: '' }, { integration: 7 }])
-      expect(stepVendor('call_operation', params)).toBeNull();
-    expect(stepVendor('slack_message', undefined)).toBe('Slack');
-  });
-
   it('REQ-511: a mark sits on a neutral badge, hidden beside its name or named when alone', async () => {
     const { container } = render(
       <p>
@@ -126,8 +97,15 @@ describe('integration marks (REQ-511)', () => {
     expect(mark(card(canvas, 'notify_support'))).toHaveTextContent('Sl');
     expect(mark(card(canvas, 'issue_refund'))).toHaveTextContent('SA');
     expect(mark(card(canvas, 'classify'))).toBeNull();
-    // The mark repeats words already on the card, so its accessible name doesn't change.
-    expect(card(canvas, 'notify_support')).not.toHaveAccessibleName(/Sl/);
+    // The mark repeats the type beside it, so it's hidden; a call_operation card names its
+    // integration in words, since the mark is the only place it shows.
+    expect(mark(card(canvas, 'notify_support'))).toHaveAttribute('aria-hidden', 'true');
+    expect(card(canvas, 'notify_support')).toHaveAccessibleName(
+      /^notify_support, slack_message step, goes to /,
+    );
+    expect(card(canvas, 'issue_refund')).toHaveAccessibleName(
+      /^issue_refund, call_operation step, calls shopApi, goes to /,
+    );
 
     const pane = screen.getByRole('region', { name: 'Steps' });
     const row = (id: string) =>
@@ -136,6 +114,7 @@ describe('integration marks (REQ-511)', () => {
       ) ?? null;
     const slackRow = row('notify_support');
     expect(slackRow?.querySelector('[data-mark="monogram"]')).toHaveTextContent('Sl');
+    expect(row('issue_refund')?.querySelector('[data-mark="monogram"]')).toHaveTextContent('SA');
     const aiRow = row('classify');
     expect(aiRow).not.toBeNull();
     expect(aiRow?.querySelector('[data-mark]')).toBeNull();
@@ -205,6 +184,9 @@ describe('integration marks (REQ-511)', () => {
     });
     const section = within(await screen.findByRole('region', { name: 'Imported APIs' }));
     const name = await section.findByText('shopApi');
-    expect(name.parentElement?.querySelector('[data-mark="monogram"]')).toHaveTextContent('SA');
+    const mark = name.parentElement?.querySelector('[data-mark="monogram"]');
+    expect(mark).toHaveTextContent('SA');
+    expect(mark).toHaveAttribute('aria-hidden', 'true');
+    expect(await axeViolations(document.body)).toEqual([]);
   });
 });

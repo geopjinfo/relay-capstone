@@ -1,7 +1,8 @@
 import { useId, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import type { CatalogNode, StepCategory } from '@relay/contract';
 import { FormDialog } from '../components/form-dialog.js';
-import { IntegrationMark, vendorOf } from '../components/integration-mark.js';
+import { IntegrationMark } from '../components/integration-mark.js';
+import { vendorOf } from '../components/integration-vendor.js';
 import { CATEGORIES, CategoryMark } from './categories.js';
 import { readRecent, rememberStep } from './recent-steps.js';
 

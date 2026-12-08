@@ -2493,15 +2493,6 @@ Decision D-1485.
 - It also runs builder actions: Undo and Redo (only when there is something to undo or redo), Delete the selected step or steps (only with a selection, through the same delete flow), Publish… and Show builder shortcuts. Typed words filter by label in any order; Up, Down and Enter choose. Escape, or an action, returns focus to where the palette was opened, unless the action moves it.
 - `?` with focus on a canvas card or a Steps row opens "Builder shortcuts", the builder's keys. Typed into a field, `?` is just a character; elsewhere on the page it opens the console's own shortcut list (REQ-254). Single-key shortcuts never act while typing (WCAG 2.1.4).
 
-### REQ-511 Integration marks, part one: the monogram (v2 Should, G10, size S)
-
-Depends on REQ-460 and REQ-493. Decision D-1790. Part two lets an editor give an imported integration its own SVG mark.
-
-- An integration's mark sits on a neutral badge: the surface colour, a border and a fixed square, so no vendor colour is changed or reused. A mark with its own files shows them as `<img>` from the same origin, the light file by default and the dark one wherever the dark theme is on; a mark with one file shows it in both themes.
-- Without files the badge shows a Plex Mono monogram: the first letters of the name's first two words (`Google Sheets` is GS, `shopApi` is SA), else the first two letters of its one word (`Slack` is Sl).
-- Relay ships no vendor logo files, so first-party steps always show the monogram of their vendor: Slack, Google Sheets, Airtable, Notion, Email. A `call_operation` step shows the mark of the imported integration it names.
-- Marks show beside the step type on builder cards, on Steps list rows, on step picker rows and on each Imported APIs row. A mark beside its name is hidden from assistive technology, so names don't change; a mark standing alone is named.
-
 ### REQ-510 Step categories, icons and legend (v2 Must, G7b)
 - Eight categories in the contract's order, each with a Lucide icon from `components/icons.ts` and a text label: Trigger `zap`, AI `sparkles`, Condition `git-branch`, Approval `user-check`, App or API `plug`, Code `braces`, Wait `hourglass`, End `flag`.
 - Each category has a muted hue token pair, `--cat-<category>-fg` and `--cat-<category>-bg`, in the light theme and both dark blocks. The fg on its bg reaches 4.5:1 (the label is set on the tile), and the fg against the card surface and the trigger card's subtle fill reaches 3:1 (the icon stays visible where the tile fades). A unit test checks both in each theme.
@@ -3325,6 +3316,15 @@ Depends on nothing new. Parts two (embeddings and document upload, D-1664) and t
 - The repository stores a document with its chunks in the caller's transaction, refuses a vector of the wrong size or with a non-finite value, and returns a base's k nearest chunks by cosine distance, nearest first, with iterative index scans so other bases' chunks crowding the index don't shrink the result (up to pgvector's `hnsw.max_scan_tuples`, 20,000 by default). It refuses a k outside 1 to 100, an empty document and an all-zero vector.
 - On a database made under a libc that reported no collation version (a volume from the old Alpine image) and now served by one that reports a version, `migrate` rebuilds the database's indexes once before migrating and records the version (refusing up front, with the commands to run, when its login isn't a superuser), so text indexes built under the old sort order can't miss rows.
 - `pnpm db:pitr` takes the Postgres image from the compose `postgres` service and runs recovery with `gosu` on the Debian image (still `su-exec` on Alpine).
+
+### REQ-511 Integration marks, part one: the monogram (v2 Should, G10, size S)
+
+Depends on REQ-460 and REQ-493. Decision D-1790. Part two lets an editor give an imported integration its own SVG mark.
+
+- An integration's mark sits on a neutral badge: the surface colour, a border and a fixed square, so no vendor colour is changed or reused. The badge can show an integration's own files as `<img>` from the same origin, the light file by default and the dark one by the same rules as the dark tokens (forced dark, or a dark system unless forced light); a mark with one file shows it in both themes. Nothing has files until part two.
+- Without files the badge shows a Plex Mono monogram: the first letters of the name's first two words (`Google Sheets` is GS, `shopApi` is SA), else the first two letters of its one word (`Slack` is Sl).
+- Relay ships no vendor logo files, so first-party steps always show the monogram of their vendor: Slack, Google Sheets, Airtable, Notion, Email. A `call_operation` step shows the mark of the imported integration it names.
+- Marks show beside the step type on builder and read-only graph cards, before the name on Steps list rows and step picker rows, and on each Imported APIs row. A mark beside its name is hidden from assistive technology; a `call_operation` card, whose integration shows only as its mark, says `calls <integration>` in its accessible name. A mark standing alone is named.
 
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 

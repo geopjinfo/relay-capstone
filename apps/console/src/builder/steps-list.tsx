@@ -1,7 +1,8 @@
 import { useContext, useId, useMemo, type JSX, type KeyboardEvent, type MouseEvent } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
 import { plainText, stepSentence, type StepNames } from '@relay/contract/narrate';
-import { IntegrationMark, stepVendor } from '../components/integration-mark.js';
+import { IntegrationMark } from '../components/integration-mark.js';
+import { stepVendor } from '../components/integration-vendor.js';
 import { CategoryContext, CategoryLegend, CategoryMark } from './categories.js';
 import type { EdgeRef } from './edits.js';
 import { stepRows, type StepRow, type WayOutRow } from './steps-order.js';

@@ -111,7 +111,10 @@ function ariaLabelOf(
   const named = data.name === undefined ? '' : `${data.name}, `;
   const category = data.type === null ? null : (categoryOf?.(data.type) ?? null);
   const kind = category === null ? '' : `, ${categoryLabel(category)}`;
-  const name = `${named}${data.label}${data.type === null ? '' : `, ${data.type} step`}${kind}, goes to ${data.goesTo}`;
+  // A call_operation card shows its integration only as a mark, so the name says it (REQ-511).
+  const calls =
+    data.type === 'call_operation' && data.vendor !== undefined ? `, calls ${data.vendor}` : '';
+  const name = `${named}${data.label}${data.type === null ? '' : `, ${data.type} step`}${calls}${kind}, goes to ${data.goesTo}`;
   const issues = data.issues === undefined ? '' : `, ${countLabel(data.issues)}`;
   const badge = data.kind === 'step' ? badges?.get(node.id) : undefined;
   const repeat = badge === undefined ? '' : `, ${idempotencyLabel(badge.support)}`;

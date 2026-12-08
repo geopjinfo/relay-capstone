@@ -1,6 +1,6 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import type { Step, WorkflowDefinition } from '@relay/contract';
-import { stepVendor } from '../components/integration-mark.js';
+import { stepVendor } from '../components/integration-vendor.js';
 
 /** Handles on a card's right side that loops leave and return by, clear of the forward edges. */
 export const BACK_OUT = 'back-out';
