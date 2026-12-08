@@ -4402,17 +4402,6 @@ Part two (D-1783), the api and the console:
 - `GET /ai/connections/health` (admin session, `provider_connections:manage`, as the other connection routes) proxies the gateway's health read for the session's workspace and answers the same shape, checked against `ProviderConnectionHealthList`. A gateway that is down, answers 404 or sends anything else answers 500 `internal_error`, never the gateway's own body.
 - Admin > AI > Connections shows each connection's health on its card, refreshed every 15 seconds: "Skipped for N seconds after F failures in a row" while the breaker is open (or "Skipped after F failures in a row; the next call will try it again" once the cool-down has run out), "Trying one call to see if it's back" while half open, and otherwise the last 5 minutes as "No calls in the last 5 minutes" or "C calls, E failed (R%), p95 L ms", with a rate under half a percent shown as "<1%". With the breaker off, F failures in a row (F > 0) still show, as "F failures in a row; the breaker is off". A connection the gateway hasn't called shows "No calls since the gateway started". When the health read fails the card says "Health unavailable" and everything else on it still works.
 
-### REQ-422 Exact-match cache (v2 Could, G8, size S)
-Dependency REQ-415. Decision D-1618. A workspace route can answer an identical, deterministic `ai` step call from the gateway's exact-match cache (REQ-280), opted in both on the route and on the workflow. Built in two parts: the gateway, contract and worker (part one, below), then the route editor toggle and the hit rate on the AI usage page (part two).
-
-Part one (D-1618):
-- A route save may carry `cache: true`. The version stores it (Prism migration `0025_route_cache`, `workspace_routes.cache boolean NOT NULL DEFAULT false`); route reads show `cache: true` only on a version saved with it. A retirement and a save without it store false, so each version decides for itself.
-- Under production, the worker's `RELAY_AI_EXACT_CACHE` (off by default, refused under graded, needs `RELAY_AI_GATEWAY`) with `AI_CACHE_WORKFLOWS` (comma-separated workflow ids, required with the flag and refused without it) makes the first call of every `ai` step in those workflows send `x-prism-cache: allow`. A repair call never sends it; agent turns never do.
-- Through a workspace route, the gateway reads or writes the cache only when the call allows it, `PRISM_CACHE_TTL_SECONDS` is above 0, the route version was saved with `cache: true`, the temperature is 0, the call isn't streamed, isn't a repair (`x-relay-call-phase: repair`) and isn't made with an external key (D-1610). Any other call neither reads nor writes it.
-- The entry key is a SHA-256 over the workspace, key, route alias and version, `max_tokens` and the canonical request body (model, messages, response format with its schema), so a different prompt, schema, cap or version is a different entry, and a new version starts cold.
-- A hit answers 200 with the kept body, `x-prism-cache: hit`, `x-prism-cost-usd: 0.000000` and `x-prism-route-version` of the version that answered, takes no budget hold or rate slot, calls no provider, and is logged with `cache_hit`. A miss stores the answer with its route version for the TTL.
-- With the flag off the worker's request is unchanged, and graded never sends the header.
-
 ### REQ-425 Gateway observability (v2 Should, G8, size S)
 Dependencies REQ-274 and REQ-377. Decision D-1784. Prism-lite traces its own work, so a run's trace in Jaeger goes on past the worker's model call into the gateway and each provider attempt.
 
@@ -4553,7 +4542,7 @@ Part four, the splits on the page (D-1383):
 
 ### REQ-422 Exact-match cache for Relay's AI calls (v2 Could, G8, size S)
 
-Depends on REQ-280 (the gateway's exact-match cache) and REQ-410. Decision D-1774. Built in three parts: the opt-in per workflow (part one), the hit rate on the AI usage page (part two), then the opt-in per route (part three).
+Depends on REQ-280 (the gateway's exact-match cache), REQ-410 and, for part three, REQ-415. Decisions D-1774 and D-1618. Built in three parts: the opt-in per workflow (part one), the hit rate on the AI usage page (part two), then the opt-in per route (part three).
 
 Part one, per workflow:
 
@@ -4561,7 +4550,16 @@ Part one, per workflow:
 - A run whose snapshot sets `ai_cache` needs the `ai_cache` engine feature, which only a worker with `RELAY_AI_GATEWAY` on declares, so an older worker never claims a run it can't read and the api's start guard checks the workers before the flag goes on.
 - In such a run, each `ai` step's first call goes out with `x-prism-cache: allow`. The repair call never does, and the provider never sends the header on a repair even if asked. `agent` steps never ask. Every Relay call is at temperature 0, which the gateway's cache already requires.
 - The gateway never reads or writes the exact cache for a call marked `x-relay-call-phase: repair`, whatever the caller asks: the repair is about an answer that failed its schema, so it must get a new one.
-- Entries are kept per workspace: with the opt-in the worker also sends `x-prism-cache-scope: <workspace id>`, and the gateway adds the scope to its key (REQ-280's key, the alias, `max_tokens` and the whole request body, whose system message holds the output schema). Without the scope Relay never asks, since its one gateway key serves every workspace and a hit would show one workspace another's answer. A malformed scope turns the cache off for that call. A workspace route call never asks until part three.
+- Entries are kept per workspace: with the opt-in the worker also sends `x-prism-cache-scope: <workspace id>`, and the gateway adds the scope to its key (REQ-280's key, the alias, `max_tokens` and the whole request body, whose system message holds the output schema). Without the scope Relay never asks, since its one gateway key serves every workspace and a hit would show one workspace another's answer. A malformed scope turns the cache off for that call.
+
+Part three, per route (D-1618):
+
+- A route save may carry `cache: true`. The version stores it (Prism migration `0025_route_cache`, `workspace_routes.cache boolean NOT NULL DEFAULT false`); route reads show `cache: true` only on a version saved with it. A retirement and a save without it store false, so each version decides for itself. A save with `cache: true` on a route whose `requires.zeroRetention` is set is refused with 400 `route_cache_zero_retention` and stores nothing.
+- A routed `ai` step in an `ai_cache` workflow asks like any other step: its first call sends `x-prism-cache: allow` and the workspace scope, its repair never does.
+- Through a workspace route, the gateway reads or writes the cache only when the call allows it, `PRISM_CACHE_TTL_SECONDS` is above 0, the route version was saved with `cache: true`, the temperature is 0, the call isn't streamed, isn't a repair and isn't made with an external key (D-1610). Any other call neither reads nor writes it.
+- The entry key is a SHA-256 over a route tag, the key, the workspace, the route alias and version, `max_tokens` and the canonical request body (model, messages, `response_format` with its schema), so another key, workspace, prompt, schema, cap or version is a different entry, and a new version starts cold.
+- A miss keeps the answer with its route version for the TTL only when the provider finished it with `finish_reason: "stop"` and, when the call set a `response_format`, its content parses as JSON. A cut-off, filtered or unparseable answer is not kept.
+- A hit answers 200 with the kept body, `x-prism-cache: hit`, `x-prism-cost-usd: 0.000000` and `x-prism-route-version` of the version that answered, takes no budget hold or rate slot, calls no provider, writes no answer-replay entry, and is logged with `cache_hit` and the kept body's token counts. The worker books it in its cost ledger at cost 0 with those tokens.
 
 ### REQ-423 External virtual keys (v2 Could, G8, size S)
 

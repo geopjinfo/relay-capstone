@@ -1638,7 +1638,6 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `AI_BASE_URL` | url | `http://localhost:9001/v1` | no | worker; api with the compiler | `http://mock-llm:9001/v1`; `http://prism-lite:8090/v1` with `prism` |
 | `AI_MODEL` | string, min 1. With `direct`, must not end in `-latest` (REQ-079), and must not be `openrouter/auto`, a `~` alias or a `:free`, `:nitro` or `:floor` variant (REQ-288) | none | yes, where `AI_*` is read | worker; api with the compiler | `alpha-small` ([D-017](../../DECISIONS.md)) |
 | `AI_MODEL_ALLOWLIST`, `AI_NODE_MODELS` | comma-separated models; JSON object `{"workflow_id/node_id": "model"}`. Only with `RELAY_AI_NODE_MODELS` (refused under graded); every mapped model must be `AI_MODEL` or on the list, and under `direct` each listed model meets `AI_MODEL`'s rules (REQ-289, D-1505) | unset | no | worker | unset |
-| `AI_CACHE_WORKFLOWS` | comma-separated workflow ids. Only with `RELAY_AI_EXACT_CACHE` (refused under graded, needs `RELAY_AI_GATEWAY`), and required with it: the first call of each `ai` step in these workflows asks the gateway for an exact-match cache answer (REQ-422, D-1618) | unset | no | worker | unset |
 | `AI_API_KEY` | string, min 1. Secret, redacted as `aiApiKey` | none | yes, where `AI_*` is read | worker; api with the compiler | `mock-key` (D-017) |
 | `AI_TIMEOUT_MS` | int, positive | 15000 | no | worker; api with the compiler | default |
 | `AI_MAX_TOKENS` | int, positive | 1024 | no | worker; api with the compiler | default |
