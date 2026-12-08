@@ -58,6 +58,8 @@ export function PlaybackBar(props: PlaybackBarProps): JSX.Element {
   const atFirst = off || at <= 1;
   const atLast = off || at >= total;
   return (
+    // Every control is its own Tab stop: the step field uses the arrow keys itself, so a
+    // roving arrow-key toolbar would fight it.
     <div role="toolbar" aria-label="Playback" className="flex flex-wrap items-center gap-1">
       {props.live !== undefined && (
         <Button

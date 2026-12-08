@@ -42,15 +42,18 @@ export function PublishEstimate(props: { definition: WorkflowDefinition }): JSX.
           .filter((p) => p !== null)
           .join(', plus ')
           .replace(/^./, (c) => c.toUpperCase()) + '.';
-  const caps = [
-    count(limits.max_steps, 'step', 'steps'),
+  // The engine records these two but doesn't stop a run at them yet (publish warns the same).
+  const recorded = [
     ...(limits.timeout_seconds === undefined
       ? []
       : [`${formatSpan(limits.timeout_seconds)} to finish`]),
     ...(limits.max_ai_tokens === undefined
       ? []
       : [count(limits.max_ai_tokens, 'AI token', 'AI tokens')]),
-  ].join(', ');
+  ];
+  const caps =
+    count(limits.max_steps, 'step', 'steps') +
+    (recorded.length === 0 ? '' : `. Recorded, not enforced yet: ${recorded.join(', ')}`);
   return (
     <section aria-labelledby={headingId} className="grid gap-1 text-sm">
       <h3 id={headingId} className="m-0 text-sm">

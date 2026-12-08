@@ -6,9 +6,6 @@ import { useTryTemplate } from '../hooks/use-templates.js';
 import { describeEvent } from '../narrator/describe-event.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
-// Button styles only the native disabled state; these controls stay focusable, so say it visibly.
-const INERT =
-  'aria-disabled:cursor-not-allowed aria-disabled:border-border aria-disabled:bg-subtle aria-disabled:text-fg-subtle';
 
 type Trial =
   | { state: 'idle' }
@@ -78,7 +75,7 @@ export function TryIt(props: {
           <li key={s.name} className="flex flex-wrap items-center gap-2 text-sm">
             <Button
               variant="secondary"
-              className={`${SMALL} ${INERT}`}
+              className={SMALL}
               aria-disabled={trial.state === 'running'}
               onClick={() => {
                 if (trial.state !== 'running') run(s.name);

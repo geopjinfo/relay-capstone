@@ -64,7 +64,9 @@ describe('publish estimate panel (REQ-373)', () => {
     );
     expect(rows['AI calls']).toBe('None.');
     expect(rows['Approvals']).toBe('None.');
-    expect(rows['Caps']).toBe('2 steps, 1 d 1 h to finish, 2,500 AI tokens.');
+    expect(rows['Caps']).toBe(
+      '2 steps. Recorded, not enforced yet: 1 d 1 h to finish, 2,500 AI tokens.',
+    );
   });
 
   it('REQ-373: a templated delay reads as set when the run starts, alone or after fixed delays', () => {

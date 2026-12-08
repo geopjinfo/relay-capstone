@@ -94,6 +94,31 @@ describe('publish estimate (REQ-373)', () => {
     expect(estimatePublish(flow([]))).toMatchObject({ steps: 0, aiSteps: 0, approvals: 0 });
   });
 
+  it('REQ-373: a missing target mid-path ends that branch, and the other branch still counts', () => {
+    const mid = estimatePublish(
+      flow([
+        { id: 'pick', type: 'condition', params: {}, on_true: 'ask', on_false: 'wait' },
+        { id: 'ask', type: 'ai', params: {}, next: 'ghost' },
+        { id: 'wait', type: 'delay', params: { seconds: 60 }, next: 'gate' },
+        { id: 'gate', type: 'approval', params: {}, next: null },
+      ]),
+    );
+    // pick -> ask stops at the missing target; pick -> wait -> gate is the longest path.
+    expect(mid).toMatchObject({ steps: 3, approvals: 1, aiSteps: 1, delaySeconds: 60 });
+  });
+
+  it('REQ-373: a very long chain is walked without overflowing the stack', () => {
+    const n = 50_000;
+    const nodes: WorkflowDefinition['nodes'] = Array.from({ length: n }, (_, i) => ({
+      id: `s${String(i)}`,
+      type: 'approval',
+      params: {},
+      next: i + 1 < n ? `s${String(i + 1)}` : null,
+    }));
+    const e = estimatePublish(flow(nodes, { max_steps: 1000 }));
+    expect(e).toMatchObject({ steps: 1000, overCap: true, loops: false });
+  });
+
   it('REQ-373: the seeds estimate as their paths read', () => {
     expect(estimatePublish(seed('wf_expense_approval'))).toMatchObject({
       steps: 3,
@@ -109,5 +134,7 @@ describe('publish estimate (REQ-373)', () => {
     expect(formatSpan(3900)).toBe('1 h 5 min');
     expect(formatSpan(93_784)).toBe('1 d 2 h');
     expect(formatSpan(2_592_000)).toBe('30 d');
+    expect(formatSpan(0.2)).toBe('under 1 s');
+    expect(formatSpan(Number.POSITIVE_INFINITY)).toBe('too long to show');
   });
 });

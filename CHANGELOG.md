@@ -650,6 +650,12 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Console follow-ups (D-1872):
+  - Buttons marked `aria-disabled` now look disabled, like natively disabled ones.
+  - The publish dialog lists the timeout and AI token caps as recorded but not enforced yet.
+  - A delay under half a second reads "under 1 s" instead of "0 s".
+  - The publish estimate walks a long chained draft without recursion.
+  - New tests: retrying Start blank, the start screen's flag load and failure, and all six overview tiles with motion cut.
 - Run errors and re-runs in plain words (D-1815): a run stopped by its step cap now says how many steps ran and that it may be stuck in a loop; the Re-run dialog's lead no longer says "up to 0" beside a side effect that may happen again, a disabled Re-run says to tick the acknowledgement first, and the Simple view leaves out the idempotency key format.
 - `pnpm lint` no longer runs out of memory on the hosted runner (D-1708): ESLint runs once per workspace, two at a time, instead of one process over the whole repo. The nightly gate clones full history, which the published-proof test (REQ-484) needs.
 - Live run event streams no longer stop two apis at 10 workers with 5,000 streams open (REQ-235, D-1840, E-029, issue #512): each run event's SSE frame is built once for every stream that gets it, and a poll's batch reaches each stream in one write instead of one write per event. The same benchmark arm went from no completions and every stream dropped to 50 runs/s sustained, 62 peak, with all 5,000 streams held.

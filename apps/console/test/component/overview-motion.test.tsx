@@ -262,9 +262,20 @@ describe('overview motion (REQ-357)', () => {
         routes: routes({ [`GET ${STATS_24H}`]: () => json(200, stats(5)) }),
       });
       const list = await screen.findByRole('list', { name: CHART_24H });
+      // The approvals count is its own read, so wait for it before comparing.
+      await waitFor(() => {
+        expect(tile('Approvals waiting')).toHaveTextContent(/\d/);
+      });
       const words = [
         ...[...list.querySelectorAll('li')].map((li) => li.textContent),
-        ...['Runs', 'Success rate', 'Failed', 'AI tokens'].map((t) => tile(t).textContent),
+        ...[
+          'Runs',
+          'Success rate',
+          'Failed',
+          'Duration, p50 / p95',
+          'Approvals waiting',
+          'AI tokens',
+        ].map((t) => tile(t).textContent),
       ];
       view.unmount();
       return words;
