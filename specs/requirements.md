@@ -3813,6 +3813,19 @@ Part three (D-1756), the console's Tests page, production profile only:
 - Under another profile the page asks for no test cases and points to `relay test`; a token tab gets a note instead of the page.
 - The builder's Simulation panel saves the result on screen as a test case (D-1757): a name (1 to 100 letters, digits, `_` or `-`, checked before any call) and "Save as a test case" store the fixtures that run used (no definition) with an `expect` of its end status, the steps that succeeded in order, and the sends it tried by the api's rule (left out when the catalog hasn't loaded). Saves create only: a name already taken says so and changes nothing. The form shows only under the production profile and only for a whole or up-to-a-step run whose draft hasn't changed since. Saved cases run against the definition the server holds, so when the draft differs from it the panel says to publish first and offers no form. A saved case links to the Tests page.
 
+### REQ-378 Git sync via the CLI (v2 Should, G12, size M)
+
+Covered by REQ-502 and REQ-504, closed with D-1658.
+
+- `relay pull` writes stable sorted JSON; `relay diff --exit-code` is the dry run of a push (exit 4 on changes, nothing written); `relay deploy` publishes through the API; a Git deploy's commit is kept on the workflow's Git link and in its audit row.
+
+### REQ-380 Bundle export and import (v2 Could, G12, size S)
+
+Depends on REQ-502 and REQ-223. Decision D-1658.
+
+- `relay export [workflowId ...] --out <bundle.json>` writes `{relay_bundle: 1, workflows, secrets}`: the serving definition of each named workflow, or of every workflow, as the api reads it, and the sorted names of every `{"$secret": NAME}` they reference. No secret value is in a bundle. `--draft` takes stored drafts. A missing workflow, or one with nothing serving without `--draft`, is named and skipped with exit 1. A workflow whose webhook secret or a literal credential reads back as `[Redacted]` is named: a new target needs the value in the bundle, an existing one keeps its own.
+- `relay import <bundle.json>` renames references by `--map-secrets OLD=NEW,...`, then checks every referenced name against the target's secrets (one with every version revoked counts as missing) where the target lists secrets. Only node params are read for references, and params nested deeper than 64 levels are refused. A missing name, a mapping no workflow uses, a bundle entry that isn't a definition, or an id that appears twice is named and nothing is written (exit 1). The secrets list is read only when the bundle references a secret; a key that may not list secrets (403) imports anyway and publish checks the names. Otherwise each workflow deploys as `relay deploy` does; one refused workflow is named and the rest still import (exit 1). `--dry-run` prints `would create`, `would update` or `unchanged` per workflow and writes nothing. A file that isn't a bundle, or a malformed map, is a usage error (exit 2).
+
 ### REQ-505 PR previews, part one: `relay preview` (v2 Should, G12, size M)
 
 Depends on REQ-502, REQ-504 and REQ-327. Decision D-1596. Part two is the `relay-preview` GitHub Action that posts the result as one pull request comment and edits it on each push.

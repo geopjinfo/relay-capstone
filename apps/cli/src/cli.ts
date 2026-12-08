@@ -29,6 +29,7 @@ import { previewCommand } from './preview-command.js';
 import { testCommand } from './test-command.js';
 import { gitDeployOf } from './git-repo.js';
 import { deploy, diff, login, logout, pull, pullAll } from './workflow-commands.js';
+import { exportBundle, importBundle, parseSecretMap } from './bundle-commands.js';
 import { deployChanged } from './deploy-changed.js';
 
 function usage(message: string): never {
@@ -132,6 +133,14 @@ Commands:
       --ref <branch>              The branch deployed, for a detached checkout
       --pull-request <url>        The pull request that merged it, or
       --find-pull-request         ask GitHub which one did (GITHUB_TOKEN, GITHUB_REPOSITORY)
+  export [workflowId ...]         Serving versions of these workflows, or all, into one bundle
+      --out <bundle.json>         with the names (never values) of the secrets they use
+      --draft                     Stored drafts instead
+  import <bundle.json>            Deploy each workflow in a bundle, as deploy does; refuses
+                                  before any write when a secret it needs is missing here
+      --map-secrets OLD=NEW,...   Rename secret references on the way in
+      --dry-run                   Print what would be created or updated, write nothing
+      --force                     Even when a workflow is unchanged
   settings export                 Print the workspace's own runtime settings as YAML
       --out <file>                Write them to a file instead
   settings import <file>          Show what a settings file would change (YAML or JSON)
@@ -479,6 +488,8 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         head: { type: 'string' },
         pr: { type: 'string' },
         author: { type: 'string' },
+        'map-secrets': { type: 'string' },
+        'dry-run': { type: 'boolean' },
       },
     });
     if (command !== 'doctor' && (values.strict === true || values.json === true)) {
@@ -611,6 +622,19 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
           fetch: io.fetch ?? globalThis.fetch,
         });
       }
+      case 'export': {
+        if (values.out === undefined) throw new UsageError('export needs --out <bundle.json>');
+        return await exportBundle(client, io, positionals, {
+          out: values.out,
+          draft: values.draft === true,
+        });
+      }
+      case 'import':
+        return await importBundle(client, io, one(positionals, 'bundle file'), {
+          map: parseSecretMap(values['map-secrets']),
+          dryRun: values['dry-run'] === true,
+          force: values.force === true,
+        });
       case 'discover': {
         if (positionals.length > 1) throw new UsageError('expected at most one workflow id');
         return await discover(client, io, positionals[0]);

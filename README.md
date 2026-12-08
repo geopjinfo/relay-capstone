@@ -181,6 +181,8 @@ pnpm relay preview --base origin/main --out preview.md   # a PR's changed workfl
 pnpm relay deploy-changed                                # deploy workflows changed since Relay last deployed them
 pnpm relay deploy relay/workflows/wf_order_fulfillment.json   # validate, update, publish, save changed test cases
 pnpm relay run wf_order_fulfillment --input '{"order_id":"ord_1"}'
+pnpm relay export --out bundle.json          # every serving workflow and the secret names they use, no values
+pnpm relay import bundle.json --map-secrets STRIPE_KEY=PAY_TOKEN --dry-run   # then without --dry-run
 pnpm relay discover wf_chat_intake          # when to use a workflow, its input and examples
 pnpm relay settings export --out settings.yaml   # the workspace's own runtime settings
 pnpm relay settings import settings.yaml --apply # show the diff, then write it in one transaction
