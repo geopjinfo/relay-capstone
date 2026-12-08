@@ -2447,6 +2447,16 @@ Decision D-1482.
 - At 200 steps, key presses in a settings field and keyboard selection stay under 200 ms, and the Steps list is reachable within 40 Tab presses (REQ-332's size test).
 - Not in part one: search, groups, notes and drawing only the visible cards (`onlyRenderVisibleElements`).
 
+### REQ-331 Review comments on steps, api part (v2 Could, G7b, size M)
+Decision D-1624. Behind `RELAY_STEP_COMMENTS` (production off, refused under graded).
+- Migration `0100_step_comments` (placeholder number, renumbered at queue time) adds `workflow_comments`: a root comment per thread on one step (`node_id`), replies pointing at their root (`thread_id`), `body` (1 to 4,000 characters), the author and their label, mentioned user ids, and `resolved_at`/`resolved_by_label` on roots only. FK to the workflow and to the root, both cascading, RLS on `workspace_id`. The api role may select and insert, and update only the two resolve columns; no comment is edited or deleted.
+- `POST /workflows/{id}/comments` with `{node_id, body}` starts a thread on a step the saved workflow has (400 on `node_id` otherwise); with `thread_id` it replies, one level deep: a reply's id is not a thread (404), and `node_id` must be the thread's step (400). A blank body is 400. It answers 201 with the whole thread.
+- `GET /workflows/{id}/comments` lists every thread oldest first, each with its replies oldest first, resolved ones included; `?node_id=` narrows to one step. Each comment carries `author` (an email, `API key <name>` or `Demo token`), `yours`, `mentions` (emails) and `mentions_you`. Principal ids are never sent.
+- `@email` in a body mentions a workspace member, case-insensitively, up to 20; an address that matches no member stays plain text and is not recorded.
+- `POST …/comments/{threadId}/resolve` and `…/reopen` set or clear `resolved_at` and `resolved_by`; doing it again changes nothing. A reply id is 404.
+- All four routes take workflows:read, so a reviewer who may not edit can still comment and resolve.
+- A workflow holds at most 1,000 comments; the next is 409 `comment_limit_reached`. An unknown workflow is 404 and writes nothing; without the flag, or under graded, none of the routes exist.
+
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
 - Under `RELAY_PROFILE=production`, `PUT /workflows/{id}/builder/draft` with `{definition, ui}` and `If-Match: <revision>` (0 to start) autosaves; the definition only has to be a JSON object of at most 1 MiB, as `PUT /workflows/{id}` takes (413 `payload_too_large` otherwise). It never changes `workflows.definition`, the status or a version, so a published workflow's hooks keep answering 202.

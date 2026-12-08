@@ -81,6 +81,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'DELETE /workflows/:workflowId/samples/:sampleId': on('workflows:write', 'workflow'),
   'PUT /workflows/:workflowId/pins/:nodeId': on('workflows:write', 'workflow'),
   'DELETE /workflows/:workflowId/pins/:nodeId': on('workflows:write', 'workflow'),
+  // Review comments (REQ-331): a reviewer who may only read can still comment and resolve.
+  'GET /workflows/:workflowId/comments': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/comments': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/comments/:threadId/resolve': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/comments/:threadId/reopen': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/builder/draft': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
   // Commit replaces the definition, so it takes the same action as PUT /workflows/{id}.

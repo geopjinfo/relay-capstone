@@ -122,6 +122,7 @@ describe('initial migration', () => {
       '0081_workflow_git_sources',
       '0082_demo_visitors',
       '0083_approval_escalation',
+      '0100_step_comments',
     ]);
   });
 

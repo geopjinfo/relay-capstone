@@ -48,6 +48,7 @@ export const API_ERROR_CODES = [
   'run_not_finished',
   'revision_conflict',
   'sample_limit_reached',
+  'comment_limit_reached',
   'bulk_action_active',
   'bulk_count_changed',
   'retention_unavailable',
@@ -123,6 +124,7 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'route_version_conflict',
   'route_limit_reached',
   'route_version_limit_reached',
+  'comment_limit_reached',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

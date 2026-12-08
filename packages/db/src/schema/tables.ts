@@ -658,6 +658,22 @@ export interface WorkflowSamplesTable {
   expires_at: ColumnType<Date, Date | string, Date | string>;
 }
 
+/** Review comments on steps (REQ-331): a root per thread and its replies. */
+export interface WorkflowCommentsTable {
+  workspace_id: string;
+  workflow_id: string;
+  id: string;
+  node_id: string;
+  thread_id: string | null;
+  body: string;
+  author: string;
+  author_label: string;
+  mention_user_ids: Defaulted<string[]>;
+  created_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  resolved_at: Timestamp | null;
+  resolved_by_label: string | null;
+}
+
 /** One row per live worker process and what it declares (REQ-223b, D-313). */
 export interface WorkerPresenceTable {
   owner: string;
@@ -956,6 +972,7 @@ export interface Database {
   workflow_ui: WorkflowUiTable;
   workflow_builder_drafts: WorkflowBuilderDraftsTable;
   workflow_samples: WorkflowSamplesTable;
+  workflow_comments: WorkflowCommentsTable;
   rate_limit_buckets: RateLimitBucketsTable;
   bulk_actions: BulkActionsTable;
   bulk_action_runs: BulkActionRunsTable;

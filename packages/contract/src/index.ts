@@ -596,3 +596,13 @@ export {
   DemoWorkflow,
   DemoWorkflowList,
 } from './demo.js';
+export {
+  COMMENT_BODY_MAX,
+  COMMENT_ID,
+  StepComment,
+  StepCommentCreateRequest,
+  StepCommentListQuery,
+  StepThread,
+  StepThreadList,
+  StepThreadParams,
+} from './comments.js';

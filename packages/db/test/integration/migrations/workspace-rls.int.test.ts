@@ -88,6 +88,8 @@ const TENANT_TABLES = [
   'teams_link_codes',
   // Which workflows a Git repository manages (REQ-504).
   'workflow_git_sources',
+  // Review comments on steps (REQ-331).
+  'workflow_comments',
   // Hosted-trial visitors and the runs they started (REQ-486).
   'demo_visitors',
   'demo_runs',
@@ -262,6 +264,13 @@ beforeAll(async () => {
     `INSERT INTO workflow_samples (workspace_id, workflow_id, id, kind, name, data, expires_at)
      VALUES ('ws_default', $1, 'smp_home', 'trigger', 'home', '{}', now() + interval '1 day'),
             ('ws_other', $2, 'smp_other', 'trigger', 'other', '{}', now() + interval '1 day')`,
+    [homeWf, otherWf],
+  );
+  // And a comment in each (REQ-331).
+  await db.pool.query(
+    `INSERT INTO workflow_comments (workspace_id, workflow_id, id, node_id, body, author, author_label)
+     VALUES ('ws_default', $1, 'cmt_' || repeat('a', 24), 'n', 'home', 'demo_token', 'Demo token'),
+            ('ws_other', $2, 'cmt_' || repeat('b', 24), 'n', 'other', 'demo_token', 'Demo token')`,
     [homeWf, otherWf],
   );
   // And a builder draft in each (REQ-314).

@@ -29,6 +29,10 @@ import {
   type WorkflowGitSourceRepository,
 } from './workflow-git-source-repository.js';
 import {
+  createWorkflowCommentRepository,
+  type WorkflowCommentRepository,
+} from './workflow-comment-repository.js';
+import {
   createBuilderDraftRepository,
   type BuilderDraftRepository,
 } from './builder-draft-repository.js';
@@ -66,6 +70,8 @@ export interface Repositories {
   readonly workflowUi: WorkflowUiRepository;
   /** The api's Git links (REQ-504); the worker never calls it. */
   readonly workflowGitSources: WorkflowGitSourceRepository;
+  /** Review comments on steps (REQ-331); the worker never calls it. */
+  readonly workflowComments: WorkflowCommentRepository;
   readonly builderDrafts: BuilderDraftRepository;
   readonly samples: SampleRepository;
   /** wait_event waitpoints (REQ-284): the worker opens and settles them, delivery receives them. */
@@ -99,6 +105,7 @@ export function createRepositories(
     workflows: createWorkflowRepository(executor, scope),
     workflowUi: createWorkflowUiRepository(executor, scope),
     workflowGitSources: createWorkflowGitSourceRepository(executor, scope),
+    workflowComments: createWorkflowCommentRepository(executor, scope),
     builderDrafts: createBuilderDraftRepository(executor, scope),
     samples: createSampleRepository(executor, scope),
     waitpoints: createWaitpointRepository(executor, scope),

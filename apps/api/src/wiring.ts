@@ -241,6 +241,9 @@ import { versionRoutes } from './routes/version-routes.js';
 import { createBuilderController } from './controllers/builder-controller.js';
 import { createScheduleController } from './controllers/schedule-controller.js';
 import { builderRoutes } from './routes/builder-routes.js';
+import { stepCommentRoutes } from './routes/step-comment-routes.js';
+import { createStepCommentController } from './controllers/step-comment-controller.js';
+import { createStepCommentService } from './services/step-comment-service.js';
 import { sampleRoutes } from './routes/sample-routes.js';
 import { createSampleController } from './controllers/sample-controller.js';
 import { createSampleService } from './services/sample-service.js';
@@ -1405,6 +1408,26 @@ export function wireApi(w: Wiring): WiredApi {
           ),
           sampleRoutes(createSampleController(createSampleService({ uow }))),
           workflowDiscoveryRoutes(workflowController),
+          ...(flagOn(flags.flags, 'RELAY_STEP_COMMENTS')
+            ? [
+                stepCommentRoutes(
+                  createStepCommentController(
+                    createStepCommentService({
+                      uow: createUnitOfWork(
+                        w.db,
+                        (ex) => ({
+                          ...createRepositories(ex, DEFAULT_SCOPE),
+                          users: createUserRepository(ex),
+                          apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                          members: createMembersRepository(ex, DEFAULT_SCOPE),
+                        }),
+                        hooks,
+                      ),
+                    }),
+                  ),
+                ),
+              ]
+            : []),
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),
           ...(failureRouter === undefined ? [] : [failureStatsRoutes(statsController)]),
