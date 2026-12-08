@@ -105460,6 +105460,13 @@
                             "type": "array",
                             "items": { "type": "string" },
                             "description": "Empty when the gate never escalates"
+                          },
+                          "remind_every_seconds": {
+                            "anyOf": [
+                              { "type": "integer", "minimum": 300, "maximum": 2592000 },
+                              { "type": "null" }
+                            ],
+                            "description": "Seconds between reminders while the gate waits (REQ-488): each one goes to the notification channels subscribed to run.waiting_approval, at most 20 per gate. Null sends none."
                           }
                         },
                         "required": [
@@ -105473,7 +105480,8 @@
                           "form_schema",
                           "expires_after_seconds",
                           "escalate_after_seconds",
-                          "escalation_user_ids"
+                          "escalation_user_ids",
+                          "remind_every_seconds"
                         ],
                         "additionalProperties": false
                       },
@@ -106274,6 +106282,14 @@
                     "type": "array",
                     "items": { "type": "string", "minLength": 1, "maxLength": 100 },
                     "description": "Backup approvers who join approver_user_ids once the gate escalates"
+                  },
+                  "remind_every_seconds": {
+                    "default": null,
+                    "anyOf": [
+                      { "type": "integer", "minimum": 300, "maximum": 2592000 },
+                      { "type": "null" }
+                    ],
+                    "description": "Seconds between reminders while the gate waits (REQ-488): each one goes to the notification channels subscribed to run.waiting_approval, at most 20 per gate. Null sends none."
                   }
                 },
                 "required": ["version", "required_approvals"],
@@ -106353,6 +106369,13 @@
                       "type": "array",
                       "items": { "type": "string" },
                       "description": "Empty when the gate never escalates"
+                    },
+                    "remind_every_seconds": {
+                      "anyOf": [
+                        { "type": "integer", "minimum": 300, "maximum": 2592000 },
+                        { "type": "null" }
+                      ],
+                      "description": "Seconds between reminders while the gate waits (REQ-488): each one goes to the notification channels subscribed to run.waiting_approval, at most 20 per gate. Null sends none."
                     }
                   },
                   "required": [
@@ -106366,7 +106389,8 @@
                     "form_schema",
                     "expires_after_seconds",
                     "escalate_after_seconds",
-                    "escalation_user_ids"
+                    "escalation_user_ids",
+                    "remind_every_seconds"
                   ],
                   "additionalProperties": false
                 }

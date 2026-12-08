@@ -277,8 +277,10 @@ export {
   ApprovalVote,
   ApprovalVotes,
   MAX_APPROVAL_EXPIRY_SECONDS,
+  MAX_APPROVAL_REMINDERS,
   MAX_POLICY_APPROVERS,
   MIN_APPROVAL_EXPIRY_SECONDS,
+  MIN_APPROVAL_REMINDER_SECONDS,
   MAX_REQUIRED_APPROVALS,
   PutApprovalPolicyRequest,
 } from './approval-policies.js';
@@ -404,6 +406,7 @@ export {
   SampleUpdateRequest,
 } from './samples.js';
 export {
+  ApprovalNotice,
   CreateWebhookRequest,
   eventTypeOf,
   isChatKind,

@@ -38,6 +38,7 @@ const toWire = (p: ApprovalPolicyView): ApprovalPolicy => ({
   expires_after_seconds: p.expiresAfterSeconds,
   escalate_after_seconds: p.escalateAfterSeconds,
   escalation_user_ids: [...p.escalationUserIds],
+  remind_every_seconds: p.remindEverySeconds,
 });
 
 export function createApprovalPolicyController(
@@ -62,6 +63,7 @@ export function createApprovalPolicyController(
           expiresAfterSeconds: body.expires_after_seconds,
           escalateAfterSeconds: body.escalate_after_seconds,
           escalationUserIds: body.escalation_user_ids,
+          remindEverySeconds: body.remind_every_seconds,
         },
         actor,
         source,

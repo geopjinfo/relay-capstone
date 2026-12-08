@@ -224,6 +224,10 @@ import {
   createApprovalExpirySweeper,
   type ApprovalExpirySweeper,
 } from './services/approval-expiry-service.js';
+import {
+  createApprovalReminderSweeper,
+  type ApprovalReminderSweeper,
+} from './services/approval-reminder-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
 import { createDescribeDraftService } from './services/describe-draft-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
@@ -311,6 +315,8 @@ import { createAuditReadService } from './services/audit-read-service.js';
 
 /** How often the api looks for expired gates; expiry is minutes at the least, so 15 s is close. */
 const APPROVAL_EXPIRY_SWEEP_MS = 15_000;
+/** Reminders are five minutes apart at the least, so a 30 s sweep is close enough. */
+const APPROVAL_REMINDER_SWEEP_MS = 30_000;
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -618,6 +624,8 @@ export type WiredApi = ApiDeps & {
   readonly bulkProcessor?: BulkProcessor;
   /** RELAY_APPROVAL_POLICIES (REQ-287 part three): rejects gates past their policy's wait. */
   readonly approvalExpiry?: ApprovalExpirySweeper;
+  /** RELAY_APPROVAL_POLICIES with RELAY_WEBHOOKS (REQ-488 part two): reminders and escalations. */
+  readonly approvalReminders?: ApprovalReminderSweeper;
 };
 
 /**
@@ -1525,6 +1533,23 @@ export function wireApi(w: Wiring): WiredApi {
     approvals: approvalService,
     access,
   });
+  // Notices go out as deliveries, so they need the endpoints RELAY_WEBHOOKS turns on.
+  const approvalReminders =
+    approvalUow === undefined || !flagOn(flags.flags, 'RELAY_WEBHOOKS')
+      ? undefined
+      : createApprovalReminderSweeper({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              policies: createApprovalPolicyRepository(ex, DEFAULT_SCOPE),
+              webhookDerive: createWebhookDeriveRepository(ex),
+            }),
+            hooks,
+          ),
+          everyMs: APPROVAL_REMINDER_SWEEP_MS,
+          batch: 200,
+          log: w.logger,
+        });
   const chatDeps = {
     approvals: approvalService,
     access,
@@ -1554,6 +1579,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(failureRouter === undefined ? {} : { failureRouter }),
     ...(bulkProcessor === undefined ? {} : { bulkProcessor }),
     ...(approvalExpiry === undefined ? {} : { approvalExpiry }),
+    ...(approvalReminders === undefined ? {} : { approvalReminders }),
     apiKeys,
     sessions,
     access,

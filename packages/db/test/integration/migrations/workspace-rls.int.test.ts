@@ -71,6 +71,8 @@ const TENANT_TABLES = [
   'approval_policies',
   'approval_votes',
   'approval_answers',
+  // Reminder and escalation notices (REQ-488 part two).
+  'approval_notices',
   // Slack interactive approvals (REQ-461).
   'slack_user_links',
   'slack_link_codes',
@@ -225,6 +227,10 @@ beforeAll(async () => {
     `INSERT INTO approval_answers (approval_id, workspace_id, author, decision, policy_version, answers)
      VALUES ('apr_home', 'ws_default', 'usr_x', 'approved', 1, '{}'),
             ('apr_other', 'ws_other', 'usr_x', 'approved', 1, '{}')`,
+  );
+  await db.pool.query(
+    `INSERT INTO approval_notices (approval_id, workspace_id, kind, number)
+     VALUES ('apr_home', 'ws_default', 'reminder', 1), ('apr_other', 'ws_other', 'reminder', 1)`,
   );
   // A schedule in each workspace (REQ-233), so the scheduler's claim sees only its own.
   await db.pool.query(

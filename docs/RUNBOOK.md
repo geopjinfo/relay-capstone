@@ -143,6 +143,7 @@ First raise `keda.maxReplicas` within the REQ-642 Postgres connection budget. If
 - If they're real decisions, then decide them in the console or with `POST /approvals/<id>/approve` or `/reject`. A double click is safe: the second gets 409.
 - If one run loops through its gate, then cancel it with `POST /runs/<run_id>/cancel`. Its pending approval goes `closed`, not `rejected`.
 - If the named approvers are away, then give the gate backup approvers: `PUT /workflows/<id>/approval-policies/<node>` with `escalate_after_seconds` and `escalation_user_ids` (REQ-488). Only runs started after that version follow it; a backup approver who tries early gets 403 "until it escalates", and their decisions are audited with `escalated: true`.
+- If approvers miss the first message, then set `remind_every_seconds` (300 or more) on the policy (REQ-488 part two). With `RELAY_WEBHOOKS` on, the api repeats the gate's `run.waiting_approval` notice to the subscribed channels every interval, at most 20 times, prefixed "Reminder N:", and sends one "Escalated:" notice when the gate escalates. Nothing arrives: check that an endpoint is enabled and subscribed to `run.waiting_approval`, then look for `approval notice failed` in the api logs. `SELECT kind, number, sent_at FROM approval_notices WHERE approval_id = '<apr_…>'` shows what went out; a row with no delivery means no endpoint was subscribed at the time.
 - Never `UPDATE approvals` by hand. Only the decision API sets `approved` or `rejected` (D-006); a hand-edited row is a gate bypass.
 
 ## Prism budget exhausted (add-on)
