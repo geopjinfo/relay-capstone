@@ -54,9 +54,25 @@ describe('omittedNodeTypes for Airtable', () => {
       return r.flags;
     };
     expect(omittedNodeTypes(flags({}))).toContain('airtable_create_record');
-    expect(omittedNodeTypes(flags({}))).toContain('notion_create_page');
     expect(omittedNodeTypes(flags({ RELAY_CONNECTIONS: 'true' }))).not.toContain(
       'airtable_create_record',
+    );
+  });
+});
+
+describe('omittedNodeTypes for Notion', () => {
+  it('REQ-473: the api leaves notion_create_page out of its catalog while RELAY_CONNECTIONS is off', () => {
+    const flags = (env: Record<string, string>) => {
+      const r = resolveProfile(
+        { RELAY_PROFILE: 'production', RELAY_EXT_CATALOG: 'true', ...env },
+        'api',
+      );
+      if (!r.ok) throw new Error(JSON.stringify(r.issues));
+      return r.flags;
+    };
+    expect(omittedNodeTypes(flags({}))).toContain('notion_create_page');
+    expect(omittedNodeTypes(flags({ RELAY_CONNECTIONS: 'true' }))).not.toContain(
+      'notion_create_page',
     );
   });
 });

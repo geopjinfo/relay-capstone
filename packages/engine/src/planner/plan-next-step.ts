@@ -155,9 +155,9 @@ function buildStep(
   }
   const params = node.params ?? {};
   // A code step's input keeps its values' types (D-955), and so do an operation call's values,
-  // which its typed params check reads (D-1514), and a Sheets row's cells and an Airtable
-  // record's fields and a Notion page's properties, so a number lands as a number (D-1536 to D-1538); every pack node renders text
-  // as in v1.
+  // which its typed params check reads (D-1514), a Sheets row's cells, an Airtable record's
+  // fields and a Notion page's properties, so a number lands as a number (D-1536 to D-1538);
+  // every pack node renders text as in v1.
   const typed =
     nodeType === 'code'
       ? ['input']

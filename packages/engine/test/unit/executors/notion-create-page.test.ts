@@ -127,6 +127,67 @@ describe('notion_create_page step', () => {
     });
   });
 
+  it('REQ-473: an empty value clears its property, and a property named __proto__ stays a property', () => {
+    const r = notionProperties({
+      S: { select: '' },
+      St: { status: '' },
+      D: { date: '' },
+      E: { email: '' },
+      P: { phone_number: '' },
+      N: { number: '' },
+      M: { multi_select: [] },
+      T: { rich_text: '' },
+      ['__proto__']: { title: 'kept' },
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value).toMatchObject({
+      S: { select: null },
+      St: { status: null },
+      D: { date: null },
+      E: { email: null },
+      P: { phone_number: null },
+      N: { number: null },
+      M: { multi_select: [] },
+      T: { rich_text: [] },
+    });
+    expect(Object.hasOwn(r.value, '__proto__')).toBe(true);
+    expect(JSON.stringify(r.value)).toContain('"__proto__":{"title"');
+  });
+
+  it('REQ-473: text never splits a character in half, and each limit fails before the send', () => {
+    const text = 'x'.repeat(1_999) + '😀' + 'y';
+    const r = notionProperties({ T: { title: text } });
+    expect(r.ok && r.value['T']).toEqual({
+      title: [
+        { type: 'text', text: { content: 'x'.repeat(1_999) } },
+        { type: 'text', text: { content: '😀y' } },
+      ],
+    });
+    const many = (n: number) =>
+      Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${String(i)}`, { number: i }]));
+    expect(notionProperties(many(100)).ok).toBe(true);
+    expect(notionProperties(many(101))).toMatchObject({ ok: false });
+    expect(
+      notionProperties({
+        M: { multi_select: Array.from({ length: 101 }, (_, i) => `t${String(i)}`) },
+      }),
+    ).toMatchObject({ ok: false });
+    expect(notionProperties({ E: { email: `${'a'.repeat(200)}@x.io` } })).toMatchObject({
+      ok: false,
+    });
+    expect(notionProperties({ S: { select: 'a,b' } })).toMatchObject({ ok: false });
+    expect(notionProperties({ D: { date: 'tomorrow' } })).toMatchObject({ ok: false });
+    expect(notionProperties({ D: { date: '2026-12-09T10:30:00+04:00' } }).ok).toBe(true);
+    const big = Object.fromEntries(
+      Array.from({ length: 3 }, (_, i) => [`t${String(i)}`, { rich_text: 'é'.repeat(100_000) }]),
+    );
+    expect(notionProperties(big)).toEqual({
+      ok: false,
+      message: 'properties is over 450000 bytes',
+    });
+  });
+
   it('REQ-473: a bad data source id or property value sends nothing', async () => {
     const cases: [Record<string, unknown>, string][] = [
       [params({ N: { title: 'x' } }, { data_source_id: '{{trigger.body.bad}}' }), 'data_source_id'],

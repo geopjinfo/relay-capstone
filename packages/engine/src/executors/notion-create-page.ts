@@ -24,8 +24,13 @@ export const NOTION_NAME_MAX = 255;
 /** Notion's limits: 2,000 characters a text item and 100 items a text property or list. */
 const TEXT_ITEM_MAX = 2_000;
 const ITEMS_MAX = 100;
-/** All of a page's properties together, as JSON. */
-export const NOTION_PAGE_MAX = 1_000_000;
+/** Notion's limits on an email and a phone number. */
+const SHORT_TEXT_MAX = 200;
+/** All of a page's properties together, as UTF-8 JSON: Notion refuses a request over 500 KB. */
+export const NOTION_PAGE_MAX_BYTES = 450_000;
+/** A date or date-time as Notion reads it: ISO 8601, with an optional time and offset. */
+export const NOTION_DATE =
+  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
 
 /** The property types a step can write, each from one plain value. */
 export const NOTION_PROPERTY_TYPES = [
@@ -48,21 +53,38 @@ const isPropertyType = (t: string): t is PropertyType =>
 
 type Converted = { ok: true; value: unknown } | { ok: false; message: string };
 
+const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdbff;
+
+/** Text as Notion's text items, split so no character is cut in half. Empty text clears. */
 function richText(text: string, at: string): Converted {
-  if (text.length > TEXT_ITEM_MAX * ITEMS_MAX)
-    return { ok: false, message: `${at} is over ${String(TEXT_ITEM_MAX * ITEMS_MAX)} characters` };
   const items: unknown[] = [];
-  for (let i = 0; i < text.length; i += TEXT_ITEM_MAX)
-    items.push({ type: 'text', text: { content: text.slice(i, i + TEXT_ITEM_MAX) } });
+  let i = 0;
+  while (i < text.length) {
+    let end = Math.min(i + TEXT_ITEM_MAX, text.length);
+    if (end < text.length && isHighSurrogate(text.charCodeAt(end - 1))) end -= 1;
+    items.push({ type: 'text', text: { content: text.slice(i, end) } });
+    if (items.length > ITEMS_MAX)
+      return {
+        ok: false,
+        message: `${at} is over ${String(TEXT_ITEM_MAX * ITEMS_MAX)} characters`,
+      };
+    i = end;
+  }
   return { ok: true, value: items };
 }
 
+// Notion refuses a comma in an option name, so a name with one fails here, before the send.
 const optionName = (name: string, at: string): Converted =>
   name.length > TEXT_ITEM_MAX
     ? { ok: false, message: `${at} is over ${String(TEXT_ITEM_MAX)} characters` }
-    : { ok: true, value: { name } };
+    : name.includes(',')
+      ? { ok: false, message: `${at} holds a comma, which Notion doesn't allow in a name` }
+      : { ok: true, value: { name } };
 
-/** One shorthand value as Notion's property value; an empty value clears the property. */
+/**
+ * One shorthand value as Notion's property value. An empty value clears the property: '' for text,
+ * a name, a date, a url, an email, a phone number or a number, and [] for a multi_select.
+ */
 function convert(type: PropertyType, raw: unknown, at: string): Converted {
   if (type === 'number') {
     if (raw === null || raw === '') return { ok: true, value: { number: null } };
@@ -81,7 +103,8 @@ function convert(type: PropertyType, raw: unknown, at: string): Converted {
     const names: unknown[] = [];
     for (const item of raw) {
       const name = scalarText(item);
-      if (name === null || name === '') return { ok: false, message: `${at} holds a blank name` };
+      if (name === null) return { ok: false, message: `${at} holds a value that is not text` };
+      if (name === '') return { ok: false, message: `${at} holds a blank name` };
       const option = optionName(name, at);
       if (!option.ok) return option;
       names.push(option.value);
@@ -103,13 +126,17 @@ function convert(type: PropertyType, raw: unknown, at: string): Converted {
       return option.ok ? { ok: true, value: { [type]: option.value } } : option;
     }
     case 'date':
+      if (text !== '' && !NOTION_DATE.test(text))
+        return { ok: false, message: `${at} is not an ISO 8601 date, such as 2026-12-09` };
       return { ok: true, value: { date: text === '' ? null : { start: text } } };
     case 'url':
     case 'email':
-    case 'phone_number':
-      if (text.length > TEXT_ITEM_MAX)
-        return { ok: false, message: `${at} is over ${String(TEXT_ITEM_MAX)} characters` };
+    case 'phone_number': {
+      const max = type === 'url' ? TEXT_ITEM_MAX : SHORT_TEXT_MAX;
+      if (text.length > max)
+        return { ok: false, message: `${at} is over ${String(max)} characters` };
       return { ok: true, value: { [type]: text === '' ? null : text } };
+    }
   }
 }
 
@@ -142,18 +169,20 @@ export function notionProperties(
   const shape = propertiesShapeProblem(properties);
   if (shape !== null || !isRecord(properties))
     return { ok: false, message: shape ?? 'properties is not an object' };
-  const out: Record<string, unknown> = {};
+  // Entries, not assignment: a property named __proto__ must stay a property.
+  const entries: [string, unknown][] = [];
   for (const [name, value] of Object.entries(properties)) {
     if (!isRecord(value)) continue;
     for (const [type, raw] of Object.entries(value)) {
       if (!isPropertyType(type)) continue;
       const converted = convert(type, raw, `properties.${name.slice(0, 40)}.${type}`);
       if (!converted.ok) return converted;
-      out[name] = converted.value;
+      entries.push([name, converted.value]);
     }
   }
-  if (JSON.stringify(out).length > NOTION_PAGE_MAX)
-    return { ok: false, message: `properties is over ${String(NOTION_PAGE_MAX)} characters` };
+  const out: Record<string, unknown> = Object.fromEntries(entries);
+  if (new TextEncoder().encode(JSON.stringify(out)).length > NOTION_PAGE_MAX_BYTES)
+    return { ok: false, message: `properties is over ${String(NOTION_PAGE_MAX_BYTES)} bytes` };
   return { ok: true, value: out };
 }
 
