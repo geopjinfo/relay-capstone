@@ -167,8 +167,7 @@ export async function pull(
   writeFileSync(target, stableJson(definition));
   io.out(`pulled ${workflowId}${versionText(version)} to ${target}`);
   // A file pulled elsewhere has no tests folder beside it.
-  if (opts.out === undefined) await pullCases(client, io.out, workflowId, cwd);
-  return EXIT.ok;
+  return opts.out === undefined ? pullCases(client, io, workflowId, cwd) : EXIT.ok;
 }
 
 /** The repository's workflows folder (REQ-504), else `relay/workflows` under the cwd. */
@@ -232,7 +231,7 @@ export async function pullAll(
       join(dir, `${id}.json`),
       stableJson(opts.draft ? remote.stored : remote.definition),
     );
-    await pullCases(client, io.out, id, io.cwd ?? process.cwd());
+    if ((await pullCases(client, io, id, io.cwd ?? process.cwd())) !== EXIT.ok) skipped += 1;
     pulled += 1;
   }
   io.out(`pulled ${String(pulled)} workflow${pulled === 1 ? '' : 's'} to ${dir}`);

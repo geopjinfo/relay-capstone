@@ -149,7 +149,9 @@ async function runCase(
   return { name, status: mismatches.length === 0 ? 'passed' : 'failed', lines };
 }
 
-const ID = /^[A-Za-z0-9_-]{1,100}$/;
+/** A workflow id that can name a tests folder. */
+export const CASE_FOLDER_ID = /^[A-Za-z0-9_-]{1,100}$/;
+const ID = CASE_FOLDER_ID;
 
 /** Case files for a workflow id, sorted, from the working tree. */
 export function caseFiles(root: string, id: string): string[] {

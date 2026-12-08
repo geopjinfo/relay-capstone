@@ -1,22 +1,34 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { TestCaseFile, type TestCase } from '@relay/contract';
 import type { RelayClient, RequestBody } from '@relay/sdk';
-import { apiFailure, type ExitCode, EXIT } from './common.js';
+import { ApiFailure, apiFailure, type ExitCode, EXIT } from './common.js';
 import { stableJson } from './definition-json.js';
-import { repoSettings } from './git-repo.js';
-import { caseFiles, readInside, TESTS_DIR } from './preview-command.js';
+import { gitOutput, repoSettings } from './git-repo.js';
+import { CASE_FOLDER_ID, caseFiles, readInside, TESTS_DIR } from './preview-command.js';
+
+/** A case's name, as the api takes it: also its file name, so it can't leave the folder. */
+const CASE_NAME = /^[A-Za-z0-9_-]{1,100}$/;
+
+type CaseBody = RequestBody<'/workflows/{workflowId}/test-cases/{name}', 'put'>['case'];
+
+/** The file as read is the case: the contract's schema only checks its shape first. */
+const isCase = (value: unknown): value is CaseBody => TestCaseFile.safeParse(value).success;
 
 /**
- * The folder holding `<workflowId>/<case>.json` (REQ-337): next to the repository's workflows
- * when it has a relay config, else `relay/tests` under the cwd, as `relay/workflows` is.
+ * The folder holding `relay/tests/<workflowId>/<case>.json` (REQ-337): the repository root, as
+ * `relay preview` reads it, else the working directory outside a Git checkout.
  */
 export function testsRoot(cwd: string): string {
   const settings = repoSettings(cwd);
-  return settings === null ? cwd : settings.root;
+  if (settings !== null) return settings.root;
+  const top = gitOutput(cwd, ['rev-parse', '--show-toplevel']);
+  return top === null || top === '' ? cwd : top;
 }
 
-/** The server's saved cases, or null where it serves none (graded, or an older api). */
+const shownDir = (id: string): string => `${TESTS_DIR}${sep}${id}`;
+
+/** The server's saved cases, null where it serves none (graded, or an older api). */
 async function serverCases(
   client: RelayClient,
   workflowId: string,
@@ -27,39 +39,97 @@ async function serverCases(
   // The workflow was just read, so a 404 is the route itself missing.
   if (res.response.status === 404) return null;
   if (res.data === undefined) throw apiFailure(res.response.status, res.error);
-  return res.data.test_cases;
+  return [...res.data.test_cases].sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
+/** The cases, or the failure named on err: the workflow itself was already written or deployed. */
+async function readCases(
+  client: RelayClient,
+  err: (line: string) => void,
+  workflowId: string,
+): Promise<readonly TestCase[] | null | 'failed'> {
+  try {
+    return await serverCases(client, workflowId);
+  } catch (e) {
+    if (!(e instanceof ApiFailure)) throw e;
+    for (const line of e.lines) err(`test cases of ${workflowId}: ${line}`);
+    return 'failed';
+  }
+}
+
+/** True when `path` is missing or a regular file: a link or folder there is never written through. */
+function writable(path: string): boolean {
+  try {
+    return lstatSync(path).isFile();
+  } catch (e) {
+    if (e instanceof Error && 'code' in e && e.code === 'ENOENT') return true;
+    throw e;
+  }
 }
 
 /**
  * `relay pull` (REQ-337, D-1657): each saved case into `relay/tests/<workflowId>/<name>.json` as
- * stable JSON. A local case the server doesn't have is left alone and named.
+ * stable JSON. A local case the server doesn't have is left alone and named. The server's
+ * answer is untrusted: a name that isn't a plain file name, or a target that is a link, is
+ * named and skipped, and the folder must resolve inside the root.
  */
 export async function pullCases(
   client: RelayClient,
-  out: (line: string) => void,
+  io: { readonly out: (line: string) => void; readonly err: (line: string) => void },
   workflowId: string,
   cwd: string,
-): Promise<void> {
-  const cases = await serverCases(client, workflowId);
-  if (cases === null) return;
+): Promise<ExitCode> {
+  if (!CASE_FOLDER_ID.test(workflowId)) return EXIT.ok;
+  const cases = await readCases(client, io.err, workflowId);
+  if (cases === 'failed') return EXIT.failed;
+  if (cases === null) return EXIT.ok;
   const root = testsRoot(cwd);
   const dir = join(root, TESTS_DIR, workflowId);
-  if (cases.length > 0) mkdirSync(dir, { recursive: true });
-  for (const c of cases) writeFileSync(join(dir, `${c.name}.json`), stableJson(c.case));
-  const onServer = new Set(cases.map((c) => `${c.name}.json`));
-  const localOnly = caseFiles(root, workflowId).filter((n) => !onServer.has(n));
+  let failed = false;
+  let written = 0;
   if (cases.length > 0) {
-    out(`pulled ${String(cases.length)} test case${cases.length === 1 ? '' : 's'} to ${dir}`);
+    mkdirSync(dir, { recursive: true });
+    if (!realpathSync(dir).startsWith(`${realpathSync(root)}${sep}`)) {
+      io.err(`test cases of ${workflowId} not written: ${shownDir(workflowId)} leads outside`);
+      return EXIT.failed;
+    }
   }
-  for (const name of localOnly) out(`kept ${name}: a local test case the server doesn't have`);
+  for (const c of cases) {
+    if (!CASE_NAME.test(c.name)) {
+      io.err(`skipped a test case of ${workflowId}: ${JSON.stringify(c.name)} is not a plain name`);
+      failed = true;
+      continue;
+    }
+    const target = join(dir, `${c.name}.json`);
+    if (!writable(target)) {
+      io.err(`skipped ${join(shownDir(workflowId), `${c.name}.json`)}: not a regular file`);
+      failed = true;
+      continue;
+    }
+    writeFileSync(target, stableJson(c.case));
+    written += 1;
+  }
+  if (written > 0) {
+    io.out(`pulled ${String(written)} test case${written === 1 ? '' : 's'} to ${dir}`);
+  }
+  const onServer = new Set(cases.map((c) => `${c.name}.json`));
+  for (const name of caseFiles(root, workflowId).filter((n) => !onServer.has(n))) {
+    io.out(`kept ${name}: a local test case the server doesn't have`);
+  }
+  return failed ? EXIT.failed : EXIT.ok;
 }
 
-const CASE_NAME = /^[A-Za-z0-9_-]{1,100}$/;
-
-type CaseBody = RequestBody<'/workflows/{workflowId}/test-cases/{name}', 'put'>['case'];
-
-/** The file as read is the case: the contract's schema only checks its shape first. */
-const isCase = (value: unknown): value is CaseBody => TestCaseFile.safeParse(value).success;
+/** Case-named entries in the folder that aren't regular files: never read, but named. */
+function notFiles(root: string, workflowId: string): string[] {
+  try {
+    return readdirSync(join(root, TESTS_DIR, workflowId), { withFileTypes: true })
+      .filter((e) => !e.isFile() && e.name.endsWith('.json'))
+      .map((e) => e.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
 
 /**
  * `relay deploy` (REQ-337, D-1657): saves each local case that differs from the server's, after
@@ -74,18 +144,23 @@ export async function deployCases(
 ): Promise<ExitCode> {
   const root = testsRoot(cwd);
   const names = caseFiles(root, workflowId);
-  if (names.length === 0) return EXIT.ok;
-  const cases = await serverCases(client, workflowId);
+  const links = CASE_FOLDER_ID.test(workflowId) ? notFiles(root, workflowId) : [];
+  for (const name of links) {
+    io.err(`skipped ${join(shownDir(workflowId), name)}: not a regular file`);
+  }
+  if (names.length === 0) return links.length > 0 ? EXIT.failed : EXIT.ok;
+  const cases = await readCases(client, io.err, workflowId);
+  if (cases === 'failed') return EXIT.failed;
   if (cases === null) {
     io.err(`test cases not saved: this server keeps none (production profile only)`);
-    return EXIT.ok;
+    return links.length > 0 ? EXIT.failed : EXIT.ok;
   }
   const stored = new Map(cases.map((c) => [`${c.name}.json`, stableJson(c.case)]));
-  let failed = false;
+  let failed = links.length > 0;
   let saved = 0;
   for (const file of names) {
     const name = file.slice(0, -'.json'.length);
-    const shown = relative(cwd, resolve(root, TESTS_DIR, workflowId, file));
+    const shown = join(shownDir(workflowId), file);
     if (!CASE_NAME.test(name)) {
       io.err(`skipped ${shown}: a case name is 1 to 100 letters, digits, _ or -`);
       failed = true;
@@ -128,7 +203,9 @@ export async function deployCases(
   if (saved > 0) io.out(`saved ${String(saved)} test case${saved === 1 ? '' : 's'}`);
   const local = new Set(names);
   for (const c of cases) {
-    if (!local.has(`${c.name}.json`)) io.out(`kept ${c.name}: on the server, not in ${TESTS_DIR}`);
+    if (!local.has(`${c.name}.json`)) {
+      io.out(`kept ${c.name}: on the server, not in ${shownDir(workflowId)}`);
+    }
   }
   return failed ? EXIT.failed : EXIT.ok;
 }

@@ -8,6 +8,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EXIT } from '../../src/cli.js';
 import { fakeApi, run, type Call } from '../support/fake-api.js';
@@ -128,7 +130,7 @@ describe('relay pull and deploy carry test cases (REQ-337)', () => {
     expect(res.out).toEqual([
       'unchanged wf_cli version 1',
       'saved 2 test cases',
-      'kept old: on the server, not in relay/tests',
+      'kept old: on the server, not in relay/tests/wf_cli',
     ]);
     expect(puts(api.calls).map((c) => c.path)).toEqual([
       '/workflows/wf_cli/test-cases/held',
@@ -166,8 +168,8 @@ describe('relay pull and deploy carry test cases (REQ-337)', () => {
     expect(err).toContain('skipped relay/tests/wf_cli/shape.json:');
     expect(err).toContain('test case full:');
     expect(err).toContain('A workflow keeps at most 20');
-    // A symlink isn't a case file, so nothing outside the folder is read or uploaded.
-    expect(err).not.toContain('link');
+    // A symlink is never read, so nothing outside the folder is uploaded; it is named.
+    expect(err).toContain('skipped relay/tests/wf_cli/link.json: not a regular file');
     expect(puts(api.calls).map((c) => c.path)).toEqual([
       '/workflows/wf_cli/test-cases/fine',
       '/workflows/wf_cli/test-cases/full',
@@ -187,5 +189,76 @@ describe('relay pull and deploy carry test cases (REQ-337)', () => {
     const api = server([saved('ships', ships)]);
     expect((await run(['deploy', empty.file], api.fetch, { cwd: empty.cwd })).code).toBe(EXIT.ok);
     expect(api.calls.some((c) => c.path.endsWith('/test-cases'))).toBe(false);
+  });
+
+  it("REQ-337: pull refuses a server case name that isn't a plain file name, and never writes through a link", async () => {
+    const { cwd } = workspace({});
+    const dir = join(cwd, 'relay', 'tests', 'wf_cli');
+    const target = join(tmp(), 'bashrc');
+    writeFileSync(target, 'keep me');
+    symlinkSync(target, join(dir, 'linked.json'));
+    const api = server([
+      saved('../../../escape', ships),
+      saved('linked', ships),
+      saved('ok', held),
+    ]);
+    const res = await run(['pull', 'wf_cli'], api.fetch, { cwd });
+    expect(res.code).toBe(EXIT.failed);
+    expect(res.err).toEqual([
+      'skipped a test case of wf_cli: "../../../escape" is not a plain name',
+      'skipped relay/tests/wf_cli/linked.json: not a regular file',
+    ]);
+    expect(readFileSync(target, 'utf8')).toBe('keep me');
+    expect(existsSync(join(cwd, 'escape.json'))).toBe(false);
+    expect(readdirSync(dir).sort()).toEqual(['linked.json', 'ok.json']);
+  });
+
+  it('REQ-337: pull --all writes cases too, a failed case read is named and the rest still pull, and --out writes none', async () => {
+    const { cwd } = workspace({});
+    const api = server([saved('ships', ships)], {
+      'GET /workflows': json({
+        workflows: [workflow, { ...workflow, id: 'wf_two' }],
+        next_cursor: null,
+      }),
+      'GET /workflows/wf_two': json({ ...workflow, id: 'wf_two' }),
+      'GET /workflows/wf_two/versions': json({
+        workflow_id: 'wf_two',
+        published_version: null,
+        draft_changed: true,
+        versions: [],
+        next_before: null,
+      }),
+    });
+    const all = await run(['pull', '--all', '--draft'], api.fetch, { cwd });
+    expect(all.code).toBe(EXIT.failed);
+    expect(readFileSync(join(cwd, 'relay', 'tests', 'wf_cli', 'ships.json'), 'utf8')).toContain(
+      '"order_id": "ord_1"',
+    );
+    // wf_two's case read gets the fake's 599: named, and the summary still prints.
+    expect(all.err.join('\n')).toContain('test cases of wf_two:');
+    expect(all.out.at(-1)).toBe(`pulled 2 workflows to ${join(cwd, 'relay', 'workflows')}`);
+
+    const elsewhere = workspace({});
+    const api2 = server([saved('ships', ships)]);
+    const one = await run(['pull', 'wf_cli', '--out', join(elsewhere.cwd, 'x.json')], api2.fetch, {
+      cwd: elsewhere.cwd,
+    });
+    expect(one.code).toBe(EXIT.ok);
+    expect(api2.calls.some((c) => c.path.endsWith('/test-cases'))).toBe(false);
+  });
+
+  it('REQ-337: pull from a subfolder of a repository writes where preview and deploy read, and a graded server is silent', async () => {
+    const root = tmp();
+    execFileSync('git', ['init', '-q', root]);
+    mkdirSync(join(root, 'sub'));
+    const api = server([saved('ships', ships)]);
+    expect((await run(['pull', 'wf_cli'], api.fetch, { cwd: join(root, 'sub') })).code).toBe(
+      EXIT.ok,
+    );
+    expect(existsSync(join(root, 'relay', 'tests', 'wf_cli', 'ships.json'))).toBe(true);
+
+    const graded = await run(['pull', 'wf_cli'], server(null).fetch, { cwd: tmp() });
+    expect([graded.code, graded.err]).toEqual([EXIT.ok, []]);
+    expect(graded.out).toHaveLength(1);
   });
 });
