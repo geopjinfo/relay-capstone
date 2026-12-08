@@ -403,7 +403,7 @@ Fourth add-on, built last and cut first (D-043). Design: [addons.md §4](../docs
 - With `MCP_WORKFLOW_ALLOWLIST` set, `start_run` refuses an id not on it without calling the api, and `get_run` and `cancel_run` refuse a run whose `workflow_id` isn't on it.
 
 ### REQ-132 No approval decisions over MCP (A, D-006, D-043, addons.md §4)
-- No tool approves or rejects. The server holds `RELAY_RUN_TOKEN` only (REQ-136), never the demo token.
+- No tool approves or rejects. The server holds a scoped API key (REQ-471, D-1591; REQ-136's run token is not built), never the demo token.
 - The HTTP client checks the method and the resolved `URL.pathname` against the four routes in REQ-131 and throws on anything else. Ids such as `../approvals/apr_1/approve?`, `%2e%2e/approvals/apr_1/approve` and ones containing `#` never produce a request to `/approvals/{id}/approve` or `/reject`.
 - A `wf_support_triage` run started with `start_run` on the refund branch parks in `waiting_approval` and is still there after `list_workflows`, `get_run` and a second `start_run` have been called.
 
@@ -413,7 +413,7 @@ Fourth add-on, built last and cut first (D-043). Design: [addons.md §4](../docs
 
 ### REQ-134 MCP server isolated and off by default (A, D-001, D-043, D-045, addons.md §4)
 - `apps/mcp-server` has its own package.json, parses API responses with the `packages/contract` schemas, and imports nothing from `packages/engine`, `packages/db` or `packages/clients` (lint rule from CODING_STANDARDS section 4).
-- Core compose doesn't start it. Its env (`RELAY_API_URL`, `RELAY_RUN_TOKEN`, `RELAY_CONSOLE_URL`, `MCP_WORKFLOW_ALLOWLIST`, `MCP_HTTP_TIMEOUT_MS`) is parsed with Zod at start, and a bad value exits non-zero naming the variable. Every API call has a timeout. Logs go to stderr, never stdout.
+- Core compose doesn't start it. Its env (`RELAY_API_URL`, `RELAY_API_KEY` since REQ-471, `RELAY_CONSOLE_URL`, `MCP_WORKFLOW_ALLOWLIST`, `MCP_HTTP_TIMEOUT_MS`) is parsed with Zod at start, and a bad value exits non-zero naming the variable. Every API call has a timeout. Logs go to stderr, never stdout.
 - Its tests run offline over an in-memory transport and are outside the graded suite (PLAYBOOK testing section). `pnpm test:graded` gives the same results with `apps/mcp-server` present or absent.
 
 ### REQ-135 `start_run` is at-least-once (A, D-044, addons.md §4)
@@ -811,7 +811,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - A usable key without the route's scope gets 403 `forbidden`. Reads need the resource's `:read` scope, edits and publish `workflows:write`, trigger and cancel `runs:write`, approve and reject `approvals:decide`. A platform route with no scope row refuses every key, and a test keeps the scope table equal to the routes the api registers.
 - Until a request can name its workspace, the api serves the default one, and a key from another workspace gets 403 (D-291).
 - `last_used_at` is written at most once a minute per key, once the key is found and before the scope check, and a failed write never fails the request. The access log line for the request carries the key's id, never the key.
-- The v2 flag `RELAY_DEMO_TOKEN_DISABLED` (refused under `graded`) turns the demo token away; setting it without `RELAY_API_KEYS` stops the api at startup, and `RELAY_DEMO_TOKEN` is still required. `RELAY_RUN_TOKEN` (REQ-136) is not built yet and is unaffected.
+- The v2 flag `RELAY_DEMO_TOKEN_DISABLED` (refused under `graded`) turns the demo token away; setting it without `RELAY_API_KEYS` stops the api at startup, and `RELAY_DEMO_TOKEN` is still required. `RELAY_RUN_TOKEN` (REQ-136) was never built; REQ-471 superseded it with a scoped key.
 - Under `RELAY_PROFILE=graded` nothing changes: keys are never read and the v1 hook runs as before.
 - With `RELAY_API_KEYS` on, `POST /api-keys` (`{name, scopes, expires_at?}`) creates a key in the api's workspace and answers 201 with the key's fields and the whole key, once, under `Cache-Control: no-store`. `GET /api-keys` and `GET /api-keys/{keyId}` list and read keys without the key itself. `POST /api-keys/{keyId}/revoke` revokes at once and answers 200 with the key, also when it was already revoked; an unknown id is 404 `not_found` (D-284).
 - An unknown scope, no scopes, a blank name, an unknown body key an expiry less than a minute ahead (checked on the api's clock, enforced on the database's) or a key id over 64 characters is 400 `invalid_request`. A repeated scope is stored once.
@@ -2966,6 +2966,17 @@ Depends on REQ-477, whose kill -9 harness it reuses. Decision D-1590. Experiment
 - It writes the date, commit, a dirty-tree flag, rounds (`RELAY_DRILL_ROUNDS`, 3 by default, 1 to 20), a `complete` flag that is false when any round failed, and the duplicate count per target as JSON to `RELAY_DRILL_OUT`, never the key. Each release records a complete run from a clean tree in EXPERIMENTS.md.
 - A failed Stripe round still deletes the customers it made, and a last sweep after the workers stop deletes any customer the drill made that a round missed. A round whose crashed worker sent another run's key fails, so a run an earlier failure left open can't blur the counts.
 - `STRIPE_DRILL_TARGET=stand-in` points the Stripe half at a committed loopback stand-in that keeps answers per key as Stripe documents, to check the drill without a sandbox; any value but `stripe` or `stand-in` is refused, so a typo can't send the key elsewhere.
+
+### REQ-471 Relay as an MCP server (v2 Should, G10, size S)
+
+Depends on REQ-130..135 (the add-on design, addons.md §4) and REQ-212 (API keys). Decision D-1591. REQ-136's run-scoped token is superseded by a scoped API key and is not built.
+
+- `apps/mcp-server` serves four tools on stdio, `list_workflows`, `start_run`, `get_run` and `cancel_run`, as REQ-131..135 describe, and no tool that approves or rejects.
+- It authenticates with `RELAY_API_KEY`, a REQ-212 key, and refuses to start on anything else, so the demo token can't be handed to it. The key it should hold has `workflows:read`, `runs:read` and `runs:write` only; the api answers 403 `forbidden` to that key on approve and reject, so a client that reads the key out of the server's config still can't decide a gate.
+- Every request's method and resolved path must be one of the four routes, on the configured origin, with no query or fragment, or it isn't sent. `RELAY_API_URL` must be an origin with no path.
+- On the production profile, with the api and worker running: a run started with `start_run` parks at its gate and stays there through `list_workflows`, `get_run` and another `start_run`; the planted input never appears in a tool result; two `start_run` calls start two runs; `cancel_run` ends a waiting run and a second cancel comes back as a tool error; a workflow off `MCP_WORKFLOW_ALLOWLIST` is refused without starting a run.
+- The e2e check uses a published approval-then-notify workflow in place of REQ-132's `wf_support_triage` refund branch: what the tools must not move is the gate, whichever step routed the run to it (D-1591).
+- The workspace stays out of the graded suite and core compose.
 
 ## v2 G12 developer experience
 
