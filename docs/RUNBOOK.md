@@ -835,6 +835,14 @@ curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/audit-events/verify"
 curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/audit-events/export?format=jsonl"
 ```
 
+### Security posture
+
+`GET /security/posture` (production, owners and admins with a session) lists what to fix first. Each warning's `fix` is the console page that clears it. Thresholds are fixed (D-1575): keys unused for 90 days or over a year old with no expiry, secrets with one version over 180 days old. Clear `demo_token_accepted` by setting `RELAY_DEMO_TOKEN_DISABLED=true`; clear `admin_without_mfa` (raised only with SSO and `RELAY_OIDC_MFA=idp`) by turning on `require_totp_for_admins`, or by switching to `RELAY_OIDC_MFA=amr` once the identity provider reports the factor.
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/security/posture" | jq '.warnings[] | [.severity, .code, .target_id] | @tsv'
+```
+
 ### Projects
 
 Apply migrations 0046 to 0049 first, then set `RELAY_WORKSPACE_PROJECTS=true` on the production api. 0046 gives every workspace a default project and 0047 moves unassigned workflows into it. 0048 adds the required-project check as `NOT VALID` and 0049 validates it, so the scan that checks existing rows doesn't block writes. Keys and the demo token get 403 on these routes; use a session.

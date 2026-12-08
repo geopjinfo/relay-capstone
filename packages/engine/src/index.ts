@@ -257,6 +257,21 @@ export {
   slackMessageExecutor,
 } from './executors/slack-message.js';
 export {
+  FIRST_PARTY_ORIGINS,
+  isFirstPartyNodeType,
+  type FirstPartyNodeType,
+} from './executors/first-party.js';
+export {
+  NOTION_PROPERTY_TYPES,
+  NOTION_VERSION,
+  notionCreatePageExecutor,
+} from './executors/notion-create-page.js';
+export {
+  AIRTABLE_BASE_ID,
+  AIRTABLE_FIELDS_MAX,
+  airtableCreateRecordExecutor,
+} from './executors/airtable-create-record.js';
+export {
   SHEETS_API_ORIGIN,
   SHEETS_CELL_MAX,
   SHEETS_COLUMN,

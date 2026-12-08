@@ -1,11 +1,19 @@
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { SideEffectClient } from '../ports/side-effect-client.js';
-import type { StepErrorCode, StepResult } from '../types.js';
+import type { StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
 import { sendFailureOnce, sentRecord } from './http-call.js';
+import {
+  authorization,
+  badName,
+  FIRST_PARTY_ORIGINS,
+  isRecord,
+  refused,
+  scalarText as text,
+} from './first-party.js';
 
 /** Where every sheets_append_row goes; the connection in `auth` must allow this origin (REQ-487). */
-export const SHEETS_API_ORIGIN = 'https://sheets.googleapis.com';
+export const SHEETS_API_ORIGIN = FIRST_PARTY_ORIGINS.sheets_append_row;
 
 /** Google's own limit on one cell's text. */
 export const SHEETS_CELL_MAX = 50_000;
@@ -28,31 +36,7 @@ const SHEET_MAX = 100;
  * Anything else is a valid title, and the range is URL-encoded whole.
  */
 export function badTabName(name: string): boolean {
-  if (name.trim() === '' || name.length > SHEET_MAX) return true;
-  for (let i = 0; i < name.length; i += 1) {
-    const code = name.charCodeAt(i);
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
-
-type Failed = Extract<StepResult, { kind: 'failed' }>;
-
-function refused(code: StepErrorCode, message: string): Failed {
-  return { kind: 'failed', class: 'permanent', error: { code, message } };
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** The opened credential: the worker swaps the reference for its header value before running. */
-function authorization(auth: unknown): string | null {
-  if (!isRecord(auth)) return null;
-  for (const [name, value] of Object.entries(auth))
-    if (name.toLowerCase() === 'authorization' && typeof value === 'string' && value !== '')
-      return value;
-  return null;
+  return badName(name, SHEET_MAX);
 }
 
 /** 'A' → 1, 'Z' → 26, 'AA' → 27: the column's position. */
@@ -102,15 +86,6 @@ export function rowFrom(
   for (let i = 1; i <= last; i += 1) row.push(cells.get(i) ?? '');
   return { ok: true, row };
 }
-
-const text = (value: unknown): string | null =>
-  typeof value === 'string'
-    ? value
-    : typeof value === 'number' || typeof value === 'boolean'
-      ? String(value)
-      : value === undefined || value === null
-        ? ''
-        : null;
 
 /**
  * Appends one row with values.append (REQ-487 part two, D-1536). Values go in RAW, so a value that

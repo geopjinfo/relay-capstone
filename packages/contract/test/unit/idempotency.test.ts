@@ -210,3 +210,30 @@ describe('first-party step badges (REQ-487)', () => {
     });
   });
 });
+
+describe('Airtable badge (REQ-473)', () => {
+  it('REQ-473: an Airtable record may repeat, whatever its connection declares', () => {
+    const declared: ReadonlyMap<string, IdempotencySupport> = new Map([['pat', 'honoured']]);
+    expect(
+      stepIdempotency(
+        {
+          type: 'airtable_create_record',
+          params: { auth: { authorization: { $connection: 'pat' } } },
+        },
+        declared,
+      ),
+    ).toEqual({ support: 'not_honoured', source: 'vendor', by: 'Airtable' });
+  });
+});
+
+describe('Notion badge (REQ-473)', () => {
+  it('REQ-473: a Notion page may repeat, whatever its connection declares', () => {
+    const declared: ReadonlyMap<string, IdempotencySupport> = new Map([['n', 'honoured']]);
+    expect(
+      stepIdempotency(
+        { type: 'notion_create_page', params: { auth: { authorization: { $connection: 'n' } } } },
+        declared,
+      ),
+    ).toEqual({ support: 'not_honoured', source: 'vendor', by: 'Notion' });
+  });
+});

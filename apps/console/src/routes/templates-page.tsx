@@ -261,6 +261,7 @@ function Card(props: {
           t.description !== null && <p className="m-0 text-sm">{t.description}</p>
         )}
         <p className="m-0 text-xs text-fg-muted">{`${steps} · starts ${t.trigger_type}`}</p>
+        {t.samples.length > 0 && <TestsPass count={t.samples.length} />}
         {reason !== null && (
           <p id={`${id}-reason`} className="m-0 text-sm text-warning-text">
             {reason}
@@ -287,6 +288,19 @@ function Card(props: {
         )}
       </article>
     </li>
+  );
+}
+
+/**
+ * Every sample of every shipped template is simulated in the repo's test suite and must end as it
+ * says, so a template whose samples fail can't ship (REQ-344). The badge states that, no more.
+ */
+function TestsPass(props: { count: number }): JSX.Element {
+  const samples = `${String(props.count)} ${props.count === 1 ? 'sample' : 'samples'}`;
+  return (
+    <p className="m-0 justify-self-start rounded-control border border-border px-2 py-0.5 text-xs">
+      {`Tests pass: ${samples} end as expected in the simulator`}
+    </p>
   );
 }
 

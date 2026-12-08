@@ -9,6 +9,14 @@ import { sendEmailParamProblems } from '../executors/send-email-params.js';
 import { CheckCache, paramsProblem } from '../executors/call-operation.js';
 import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
 import {
+  AIRTABLE_BASE_ID,
+  AIRTABLE_FIELDS_MAX,
+  AIRTABLE_NAME_MAX,
+  badTableName,
+} from '../executors/airtable-create-record.js';
+import { badName, isFirstPartyNodeType } from '../executors/first-party.js';
+import { NOTION_ID, propertiesShapeProblem } from '../executors/notion-create-page.js';
+import {
   badTabName,
   SHEETS_COLUMN,
   SHEETS_COLUMNS_MAX,
@@ -747,7 +755,7 @@ function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): vo
       issues.error(
         'invalid_connection_ref',
         at,
-        'a connection reference can only be an http_request header value or a call_operation, slack_message or sheets_append_row auth value; it would be sent as written here',
+        'a connection reference can only be an http_request header value or a call_operation or first-party step auth value; it would be sent as written here',
       );
     }
   }
@@ -858,6 +866,10 @@ const FIRST_PARTY_CREDENTIAL: Readonly<Record<string, string>> = {
     'slack_message sends one credential, as auth.authorization from a bearer connection',
   sheets_append_row:
     'sheets_append_row sends one credential, as auth.authorization from an OAuth2 or bearer connection',
+  airtable_create_record:
+    'airtable_create_record sends one credential, as auth.authorization from a bearer connection holding a personal access token',
+  notion_create_page:
+    'notion_create_page sends one credential, as auth.authorization from a bearer or OAuth2 connection holding a Notion integration token',
 };
 
 // First-party steps send one credential, always as Authorization (REQ-487, D-1535, D-1536): the
@@ -883,6 +895,57 @@ function checkFirstPartyAuth(
     return;
   }
   checkOperationAuth(node, base, options, issues);
+}
+
+// An Airtable record's literal parts are checked now, so a typo fails publish, not every run
+// (REQ-473, D-1537). Field names never render; templated ids and values are checked when they do.
+function checkAirtableRecord(node: NodeDef, base: string, issues: IssueList): void {
+  const id = node.params?.['base_id'];
+  if (typeof id === 'string' && !id.includes('{{') && !AIRTABLE_BASE_ID.test(id.trim()))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.base_id`,
+      'base_id is not an Airtable base id (app and 14 letters or digits)',
+    );
+  const table = node.params?.['table'];
+  if (typeof table === 'string' && !table.includes('{{') && badTableName(table))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.table`,
+      'table is not an Airtable table id or name',
+    );
+  const fields = node.params?.['fields'];
+  if (!isJsonObject(fields)) return;
+  const names = Object.keys(fields);
+  if (names.length === 0 || names.length > AIRTABLE_FIELDS_MAX)
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.fields`,
+      `fields names 1 to ${String(AIRTABLE_FIELDS_MAX)} fields`,
+    );
+  for (const name of names)
+    if (badName(name, AIRTABLE_NAME_MAX))
+      issues.error(
+        'invalid_param_type',
+        `${base}.params.fields`,
+        `${name.slice(0, 40)} is not an Airtable field name`,
+      );
+}
+
+// A Notion page's literal id and its property shorthand are checked now (REQ-473, D-1538); values
+// inside may be templates, checked again when they render.
+function checkNotionPage(node: NodeDef, base: string, issues: IssueList): void {
+  const id = node.params?.['data_source_id'];
+  if (typeof id === 'string' && !id.includes('{{') && !NOTION_ID.test(id.trim()))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.data_source_id`,
+      'data_source_id is not a Notion id',
+    );
+  const properties = node.params?.['properties'];
+  if (!isJsonObject(properties)) return;
+  const problem = propertiesShapeProblem(properties);
+  if (problem !== null) issues.error('invalid_param_type', `${base}.params.properties`, problem);
 }
 
 // A row's cells, keyed by column letter (REQ-487 part two, D-1536). Keys never render, so they
@@ -1315,8 +1378,9 @@ export function validateDefinition(
         checkOperationAuth(node, base, options, issues);
         checkPinnedOperation(node, base, options, issues);
       }
-      if (spec.type === 'slack_message' || spec.type === 'sheets_append_row')
-        checkFirstPartyAuth(node, base, options, issues);
+      if (isFirstPartyNodeType(spec.type)) checkFirstPartyAuth(node, base, options, issues);
+      if (spec.type === 'airtable_create_record') checkAirtableRecord(node, base, issues);
+      if (spec.type === 'notion_create_page') checkNotionPage(node, base, issues);
       if (spec.type === 'sheets_append_row') checkSheetsColumns(node, base, issues);
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);

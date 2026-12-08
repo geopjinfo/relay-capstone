@@ -14,6 +14,11 @@ export interface MembersRepository {
   member(userId: string): Promise<Member | undefined>;
   memberByEmail(email: string): Promise<Member | undefined>;
   ownerCount(): Promise<number>;
+  /**
+   * Active members in `roles` with no local credentials, so no TOTP from Relay: they sign in
+   * only through an identity provider (REQ-600).
+   */
+  withoutTotp(roles: readonly Role[]): Promise<Member[]>;
   changeRole(userId: string, role: Role): Promise<void>;
   add(userId: string, role: Role): Promise<boolean>;
   inviteForEmail(email: string): Promise<(Invite & { active: boolean }) | undefined>;
@@ -43,6 +48,19 @@ export function createMembersRepository(
       roster()
         .where(sql<string>`lower(u.email)`, '=', email)
         .executeTakeFirst(),
+    withoutTotp: (roles: readonly Role[]) =>
+      roles.length === 0
+        ? Promise.resolve([])
+        : roster()
+            .where('m.role', 'in', roles)
+            .where('u.disabled_at', 'is', null)
+            // Local accounts always hold a TOTP secret (0007, 0032); only IdP-only users have no row.
+            .where(
+              sql<boolean>`NOT EXISTS (SELECT 1 FROM user_credentials c WHERE c.user_id = m.user_id)`,
+            )
+            .orderBy('u.email')
+            .orderBy('m.user_id')
+            .execute(),
     async ownerCount() {
       const count = await db
         .selectFrom('workspace_memberships')
