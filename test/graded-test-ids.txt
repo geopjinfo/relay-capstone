@@ -806,7 +806,7 @@ test/unit/packaging/compose-baseline.test.ts > compose baseline > REQ-091: every
 test/unit/packaging/compose-baseline.test.ts > compose baseline > REQ-091: every service rotates json-file logs with max-size and max-file
 test/unit/packaging/compose-baseline.test.ts > compose baseline > REQ-091: the mocks have healthchecks against their own port and /health
 test/unit/packaging/dockerfiles.test.ts > .dockerignore > REQ-091: keeps .env, installed modules, build output and tests out of the context
-test/unit/packaging/dockerfiles.test.ts > apps/%s/Dockerfile > REQ-091: is multi-stage on a Node 22 base pinned by exact version and digest
+test/unit/packaging/dockerfiles.test.ts > apps/%s/Dockerfile > REQ-091: is multi-stage on the .node-version base pinned by exact version and digest
 test/unit/packaging/dockerfiles.test.ts > apps/%s/Dockerfile > REQ-091: runs as node with NODE_ENV=production and starts node dist/main.js in exec form
 test/unit/packaging/dockerfiles.test.ts > apps/%s/Dockerfile > REQ-091: ships production dependencies only, from a frozen lockfile
 test/unit/packaging/dockerfiles.test.ts > apps/api/Dockerfile console bundle > REQ-042: builds the console and ships its dist beside the api
