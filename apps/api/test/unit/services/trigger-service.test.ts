@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CreateRunOutcome, NewRun, RunState, TriggerTarget } from '@relay/db';
 import { createTriggerController } from '../../../src/controllers/trigger-controller.js';
 import {
+  type ChildTriggerRepositories,
   createTriggerService,
   type TriggerRepositories,
 } from '../../../src/services/trigger-service.js';
@@ -985,5 +986,78 @@ describe('vendor-signed hooks behind the rate limit (REQ-469)', () => {
     const res = await svc.webhook('wf_a', undefined, { action: 'opened' }, log, signed);
     expect(res.ok).toBe(true);
     expect(f.opened()).toBe(2);
+  });
+});
+
+describe('concurrency keys under an intake hold (REQ-264, REQ-385)', () => {
+  const keyedTarget: TriggerTarget = {
+    ...workflow,
+    definition: {
+      ...workflow.definition,
+      trigger: { type: 'manual', concurrency: { key: 'tenant-{{trigger.body.tenant}}', limit: 2 } },
+    },
+  };
+
+  function keyedGate(held: boolean) {
+    const f = fakeUow([], keyedTarget);
+    const enqueued: { runId: string; held: boolean; key: string | null; limit: number | null }[] =
+      [];
+    const repos: ChildTriggerRepositories = {
+      ...f.repos,
+      runs: { ...f.repos.runs, findChildRunId: () => Promise.resolve(null) },
+      workflows: { getTriggerTarget: () => Promise.resolve(keyedTarget) },
+      jobs: {
+        ...f.repos.jobs,
+        enqueueAtIntake: (runId, _priority, isHeld, concurrency) => {
+          enqueued.push({
+            runId,
+            held: isHeld,
+            key: concurrency?.key ?? null,
+            limit: concurrency?.limit ?? null,
+          });
+          return Promise.resolve();
+        },
+      },
+      intakeHolds: {
+        admission: () => Promise.resolve({ found: true, held, heldRuns: 0 }),
+      },
+    };
+    const svc = createTriggerService({
+      uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
+      ...ids,
+      concurrencyKeys: true,
+      intakeHold: { maxHeldRuns: 10, retryAfterSeconds: 300 },
+    });
+    return { f, svc, enqueued, repos };
+  }
+
+  it('REQ-264: a held and a free keyed run both go in through the intake insert with their key, and need the keyed claim', async () => {
+    for (const held of [true, false]) {
+      const g = keyedGate(held);
+      expect((await g.svc.manual('wf_a', { tenant: 't1' }, log, TEST_SOURCE)).ok).toBe(true);
+      expect(g.enqueued).toEqual([expect.objectContaining({ held, key: 'tenant-t1', limit: 2 })]);
+      expect(g.f.committed).toHaveLength(0);
+      expect(g.f.created[0]?.concurrencyKey).toBe(true);
+    }
+  });
+
+  it('REQ-264: a call_workflow child of a held keyed workflow keeps its key and needs the keyed claim', async () => {
+    const g = keyedGate(true);
+    const res = await g.svc.childIn(
+      g.repos,
+      {
+        parentRunId: 'run_parent',
+        stepSeq: 2,
+        workflowId: 'wf_a',
+        input: { tenant: 't2' },
+        depth: 1,
+      },
+      log,
+    );
+    expect(res.ok).toBe(true);
+    expect(g.enqueued).toEqual([
+      expect.objectContaining({ held: true, key: 'tenant-t2', limit: 2 }),
+    ]);
+    expect(g.f.created[0]?.concurrencyKey).toBe(true);
   });
 });

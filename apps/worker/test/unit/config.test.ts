@@ -753,6 +753,17 @@ describe('worker AI budgets config (REQ-417)', () => {
     );
   });
 
+  it('REQ-264: the worker claims with the keyed claim only with the flag on, and never under graded', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(loadWorkerConfig(PROD).concurrencyKeys).toBe(false);
+    expect(loadWorkerConfig({ ...PROD, RELAY_CONCURRENCY_KEYS: 'true' }).concurrencyKeys).toBe(
+      true,
+    );
+    expect(errorFor({ ...BASE, RELAY_CONCURRENCY_KEYS: 'true' }).variables).toContain(
+      'RELAY_CONCURRENCY_KEYS',
+    );
+  });
+
   it('REQ-417: the worker holds against budgets only with the cost ledger on, and never under graded', () => {
     const PROD = { ...BASE, RELAY_PROFILE: 'production' };
     expect(errorFor({ ...PROD, RELAY_AI_BUDGETS: 'true' }).message).toContain(

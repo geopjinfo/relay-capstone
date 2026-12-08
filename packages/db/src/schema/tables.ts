@@ -181,6 +181,10 @@ export interface JobsTable {
   /** Priority credit in ms (REQ-265): run_at is this much earlier than when the job is due. */
   priority_ms: Defaulted<number>;
   workspace_id: Defaulted<string>;
+  /** The run's concurrency key (REQ-264); null unless RELAY_CONCURRENCY_KEYS set one. */
+  concurrency_key: ColumnType<string | null, string | null | undefined, never>;
+  /** How many of the key's jobs may hold a lease at once; null exactly when the key is. */
+  concurrency_limit: ColumnType<number | null, number | null | undefined, never>;
   /** Set while an intake hold keeps this never-started run's job parked (REQ-385). */
   intake_held_at: Timestamp | null;
   /** When a hold let the job go; the queue TTL restarts from it (REQ-385). */

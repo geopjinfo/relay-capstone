@@ -59,6 +59,7 @@
     "ci:local": "bash scripts/ci-local.sh",
     "gate:graded": "bash scripts/gate-graded.sh",
     "drill:scale": "node scripts/scale-drill.mjs",
+    "drill:keys": "node scripts/concurrency-keys-drill.mjs",
     "drill:takeover": "node scripts/takeover-drill.mjs",
     "drill:intake-hold": "node scripts/intake-hold-drill.mjs",
     "drill:real-api": "vitest run --mode drills --project root:drills test/drills/real-api.drill.ts",

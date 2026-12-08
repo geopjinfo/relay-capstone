@@ -70,6 +70,15 @@ describe('declared engine features', () => {
     ).toContain('retry_policies');
   });
 
+  it('REQ-264: a worker declares concurrency_keys only with RELAY_CONCURRENCY_KEYS on', () => {
+    expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain(
+      'concurrency_keys',
+    );
+    expect(
+      declaredFeatures({ secrets: false, enforceLimits: false, concurrencyKeys: true }),
+    ).toContain('concurrency_keys');
+  });
+
   it('REQ-223b: secret_refs is declared only with the secret resolver built', () => {
     expect(declaredFeatures({ secrets: true, enforceLimits: false })).toContain('secret_refs');
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain('secret_refs');
