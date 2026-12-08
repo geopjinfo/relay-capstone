@@ -297,6 +297,8 @@ export function declaredFeatures(on: {
   readonly retryPolicies?: boolean;
   /** RELAY_CONCURRENCY_KEYS: this worker claims with the keyed claim (REQ-264). */
   readonly concurrencyKeys?: boolean;
+  /** RELAY_THROTTLE_KEYS: this worker's keyed claim counts throttled starts (REQ-266). */
+  readonly throttleKeys?: boolean;
   readonly recoveryStepCeiling?: number;
   /** The node types this worker's extension catalog lists; each adds its step feature (D-1222, D-1193). */
   readonly extensionNodeTypes?: readonly string[];
@@ -313,6 +315,10 @@ export function declaredFeatures(on: {
     ...(on.retryPolicies === true ? (['retry_policies'] as const) : []),
     // Only the keyed claim honours a key's limit, so only a worker using it may take keyed runs.
     ...(on.concurrencyKeys === true ? (['concurrency_keys'] as const) : []),
+    // The keyed claim admits a throttled job only when counting is on, so it needs both.
+    ...(on.concurrencyKeys === true && on.throttleKeys === true
+      ? (['throttle_keys'] as const)
+      : []),
     'priority_credit',
     'failure_routing',
     'ai_input_guard',
@@ -632,6 +638,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     enforceLimits: config.enforceLimits,
     retryPolicies: config.retryPolicies,
     concurrencyKeys: config.concurrencyKeys,
+    throttleKeys: config.throttleKeys,
     extensionNodeTypes,
   });
   const leases = createLeaseService(

@@ -131,6 +131,7 @@ export {
   type ClaimContended,
   type ClaimOutcome,
   type JobConcurrency,
+  type JobThrottle,
   type JobRepository,
   type LockedJob,
   type QueueDepth,

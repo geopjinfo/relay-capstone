@@ -183,6 +183,22 @@ export interface JobsTable {
   concurrency_key: ColumnType<string | null, string | null | undefined, never>;
   /** How many of the key's jobs may hold a lease at once; null exactly when the key is. */
   concurrency_limit: ColumnType<number | null, number | null | undefined, never>;
+  /** The run's throttle key (REQ-266); null unless set, and cleared when the claim admits it. */
+  throttle_key: ColumnType<string | null, string | null | undefined, never>;
+  /** How many of the key's runs may start per window; null exactly when the key is. */
+  throttle_limit: ColumnType<number | null, number | null | undefined, never>;
+  /** The window, in ms; null exactly when the key is. */
+  throttle_period_ms: ColumnType<number | null, number | null | undefined, never>;
+}
+
+/** Runs admitted per open throttle window (REQ-266); only the keyed claim writes it. */
+export interface ThrottleBucketsTable {
+  workspace_id: string;
+  throttle_key: string;
+  period_ms: number;
+  window_start: Date;
+  window_end: Date;
+  starts: number;
 }
 
 export interface OrganizationsTable {
@@ -1090,6 +1106,7 @@ export interface Database {
   approvals: ApprovalsTable;
   waitpoints: WaitpointsTable;
   jobs: JobsTable;
+  throttle_buckets: ThrottleBucketsTable;
   organizations: OrganizationsTable;
   workspaces: WorkspacesTable;
   projects: ProjectsTable;

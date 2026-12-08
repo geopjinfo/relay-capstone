@@ -111,10 +111,16 @@ const TENANT_TABLES = [
   'security_acceptances',
   // A suite's cron schedule (REQ-500): the api keeps it, workers fire it.
   'eval_schedules',
+  // Throttle windows (REQ-266): only workers count starts in them.
+  'throttle_buckets',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
-  (t) => t !== 'run_events' && t !== 'connection_tokens' && t !== 'ai_budget_holds',
+  (t) =>
+    t !== 'run_events' &&
+    t !== 'connection_tokens' &&
+    t !== 'ai_budget_holds' &&
+    t !== 'throttle_buckets',
 );
 
 let db: TestDatabase;
@@ -537,6 +543,14 @@ beforeAll(async () => {
     `INSERT INTO ai_budget_holds (run_id, step_seq, attempt, workspace_id, workflow_id, hold_micros, expires_at)
      VALUES ('run_rls_home', 1, 1, 'ws_default', 'wf_home', 1, now() + interval '1 hour'),
             ('run_rls_other', 1, 1, 'ws_other', 'wf_other', 1, now() + interval '1 hour')`,
+  );
+  // An open throttle window in each workspace (REQ-266).
+  await db.pool.query(
+    `INSERT INTO throttle_buckets (workspace_id, throttle_key, period_ms, window_start, window_end, starts)
+     VALUES ('ws_default', 'k', 60000, date_bin('1 minute', now(), timestamptz '2000-01-01 00:00:00+00'),
+             date_bin('1 minute', now(), timestamptz '2000-01-01 00:00:00+00') + interval '1 minute', 1),
+            ('ws_other', 'k', 60000, date_bin('1 minute', now(), timestamptz '2000-01-01 00:00:00+00'),
+             date_bin('1 minute', now(), timestamptz '2000-01-01 00:00:00+00') + interval '1 minute', 1)`,
   );
   // A project grant in each workspace (REQ-451).
   await db.pool.query(

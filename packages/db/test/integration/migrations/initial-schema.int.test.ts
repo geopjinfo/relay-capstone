@@ -139,6 +139,8 @@ describe('initial migration', () => {
       '0098_eval_schedules',
       '0099_concurrency_keys',
       '0100_concurrency_keys_index',
+      '0101_throttle_keys',
+      '0102_validate_throttle_keys',
     ]);
   });
 

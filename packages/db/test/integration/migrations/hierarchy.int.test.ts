@@ -90,6 +90,8 @@ it('REQ-448: the upgrade backfills every workspace, retains assignments and vali
       '0098_eval_schedules',
       '0099_concurrency_keys',
       '0100_concurrency_keys_index',
+      '0101_throttle_keys',
+      '0102_validate_throttle_keys',
     ]);
     expect(await migrate({ databaseUrl: old.url })).toEqual([]);
     expect((await old.pool.query(constraint)).rows).toEqual([{ convalidated: true }]);

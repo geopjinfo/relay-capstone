@@ -427,6 +427,43 @@ describe('validateDefinition', () => {
     ]);
   });
 
+  it('REQ-266: throttle needs RELAY_THROTTLE_KEYS, a limit of 1 to 10000, a period of 1 s to a day and a key from trigger.body only', () => {
+    const issues = (throttle: unknown, options: ValidateOptions) => {
+      const result = validateDefinition(
+        definition({ trigger: { type: 'manual', throttle } }),
+        catalog,
+        options,
+      );
+      return result.ok ? [] : result.errors.map((e) => [e.code, e.path]);
+    };
+    const on = { throttleKeys: true };
+    expect(
+      issues({ key: '{{trigger.body.customer_id}}', limit: 10, period_seconds: 60 }, on),
+    ).toEqual([]);
+    expect(issues({ key: 'vendor', limit: 10_000, period_seconds: 86_400 }, on)).toEqual([]);
+    expect(issues({ key: 'vendor', limit: 1, period_seconds: 1 }, on)).toEqual([]);
+    for (const limit of [0, 10_001, 1.5]) {
+      expect(issues({ key: 'k', limit, period_seconds: 60 }, on)).toEqual([
+        ['invalid_param_type', 'trigger.throttle.limit'],
+      ]);
+    }
+    for (const period of [0, 86_401, 0.5]) {
+      expect(issues({ key: 'k', limit: 1, period_seconds: period }, on)).toEqual([
+        ['invalid_param_type', 'trigger.throttle.period_seconds'],
+      ]);
+    }
+    expect(issues({ key: '', limit: 1, period_seconds: 1 }, on)).toEqual([
+      ['invalid_param_type', 'trigger.throttle.key'],
+    ]);
+    expect(issues({ key: '{{nodes.n1.output.id}}', limit: 1, period_seconds: 1 }, on)).toEqual([
+      ['invalid_template', 'trigger.throttle.key'],
+    ]);
+    // Its own flag: the concurrency flag alone doesn't allow it, and graded has neither.
+    expect(issues({ key: 'k', limit: 1, period_seconds: 1 }, { concurrencyKeys: true })).toEqual([
+      ['unknown_trigger_config', 'trigger.throttle'],
+    ]);
+  });
+
   it('REQ-571: a redaction block publishes with real paths and known patterns, and is refused otherwise', () => {
     const issues = (redaction: unknown) => {
       const result = validateDefinition(definition({ redaction }), catalog, {});

@@ -36,7 +36,7 @@ import { startRunTrace, type RunTrace } from '../observability/tracing.js';
 import { recordAudit } from './audit.js';
 import { undoContext } from './undo-context.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
-import { jobConcurrency } from './concurrency-key.js';
+import { jobQueueRules } from './concurrency-key.js';
 
 export interface QueuedRun {
   readonly runId: string;
@@ -300,6 +300,8 @@ export function createTriggerService(deps: {
   readonly priorityOffsetMs?: number;
   /** RELAY_CONCURRENCY_KEYS (REQ-264): a run's job carries its trigger's concurrency key. */
   readonly concurrencyKeys?: boolean;
+  /** RELAY_THROTTLE_KEYS (REQ-266): a run's job carries its trigger's throttle. */
+  readonly throttleKeys?: boolean;
 }): TriggerService {
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 
@@ -541,8 +543,7 @@ export function createTriggerService(deps: {
     const full = await queueFull(repos, wf.id, admissionTrigger, log);
     if (full !== null) return { ok: false, error: full };
     const high = deps.priorityOffsetMs !== undefined && wf.definition.trigger.priority === 'high';
-    const keyed =
-      deps.concurrencyKeys === true ? jobConcurrency(wf.definition.trigger, input) : undefined;
+    const rules = jobQueueRules(wf.definition.trigger, input, deps);
     const created = await repos.runs.createQueued({
       runId: id,
       workflowId: wf.id,
@@ -555,7 +556,8 @@ export function createTriggerService(deps: {
       ...(pins.value === null ? {} : { secretPins: pins.value }),
       ...(connectionPins.value === null ? {} : { connectionPins: connectionPins.value }),
       ...(high ? { priorityCredit: true } : {}),
-      ...(keyed === undefined ? {} : { concurrencyKey: true }),
+      ...(rules.concurrency === undefined ? {} : { concurrencyKey: true }),
+      ...(rules.throttle === undefined ? {} : { throttleKey: true }),
       triggeredByUserId: extra.source?.actorType === 'user' ? extra.source.actorId : null,
       ...(extra.scheduledFor === undefined ? {} : { scheduledFor: extra.scheduledFor }),
       ...(extra.rerunOf === undefined ? {} : { rerunOf: extra.rerunOf }),
@@ -571,7 +573,12 @@ export function createTriggerService(deps: {
     // Only a scheduled run (REQ-233) or a handler run (REQ-238) can collide: the occurrence or
     // the failed run already has its run.
     if (created.kind === 'duplicate') return ok({ runId: created.runId, replayed: true });
-    await repos.jobs.enqueue(id, high ? deps.priorityOffsetMs : 0, keyed);
+    await repos.jobs.enqueue(
+      id,
+      high ? deps.priorityOffsetMs : 0,
+      rules.concurrency,
+      rules.throttle,
+    );
     // A replay or a duplicate occurrence started nothing, so only a new run is audited.
     if (extra.source !== null) {
       await recordAudit(repos.audit, extra.source, {

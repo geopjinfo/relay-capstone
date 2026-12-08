@@ -650,6 +650,23 @@ describe('worker AI budgets config (REQ-417)', () => {
     );
   });
 
+  it('REQ-266: the worker counts throttled starts only with both flags on, and never under graded', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_THROTTLE_KEYS: 'true' }).variables).toEqual([
+      'RELAY_THROTTLE_KEYS',
+    ]);
+    const c = loadWorkerConfig({
+      ...PROD,
+      RELAY_CONCURRENCY_KEYS: 'true',
+      RELAY_THROTTLE_KEYS: 'true',
+    });
+    expect(c.throttleKeys).toBe(true);
+    expect(loadWorkerConfig(PROD).throttleKeys).toBe(false);
+    expect(errorFor({ ...BASE, RELAY_THROTTLE_KEYS: 'true' }).variables).toContain(
+      'RELAY_THROTTLE_KEYS',
+    );
+  });
+
   it('REQ-417: the worker holds against budgets only with the cost ledger on, and never under graded', () => {
     const PROD = { ...BASE, RELAY_PROFILE: 'production' };
     expect(errorFor({ ...PROD, RELAY_AI_BUDGETS: 'true' }).message).toContain(

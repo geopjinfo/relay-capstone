@@ -1310,6 +1310,16 @@ To turn it off, unset the flag on the api first, so new runs carry no key, and w
 
 Migration 0099 only adds two nullable columns and a `NOT VALID` check. On a large `jobs` table, apply it, then prebuild the index before 0100, as in Indexes on a large table: `CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_concurrency_leased_idx ON jobs (workspace_id, concurrency_key) INCLUDE (run_id, concurrency_limit) WHERE state = 'leased' AND concurrency_key IS NOT NULL;`. Without the prebuild, 0100's build blocks claims until it finishes.
 
+## Throttle keys
+
+Off by default (REQ-266, D-1697), and it needs concurrency keys on. Turn it on for the workers first: set `RELAY_THROTTLE_KEYS=true` next to `RELAY_CONCURRENCY_KEYS=true` (both refused under `graded`) on every worker and restart them, then on the api. Either process refuses to start with the throttle flag alone. A throttled run requires the `throttle_keys` feature, so a worker without both flags never takes one. Then add `"throttle": {"key": "{{trigger.body.customer_id}}", "limit": 10, "period_seconds": 60}` to a workflow's `trigger` and publish it; runs started after that carry it.
+
+A throttle counts starts, not runs in flight: a run that started keeps going through delays, approvals and retries without being counted again. Runs over the limit stay queued and due until a window has room. To see a key's backlog and its current window: `SELECT throttle_key, count(*) AS waiting FROM jobs WHERE throttle_key IS NOT NULL AND state = 'ready' AND run_at <= now() GROUP BY 1 ORDER BY 2 DESC;` and `SELECT throttle_key, period_ms, window_start, starts FROM throttle_buckets WHERE window_end > now() ORDER BY starts DESC LIMIT 20;`.
+
+Held jobs count as due work: they can trip `queue_full` admission (REQ-261) for the workspace and make the due-work gauge ask for workers that can't help. If a backlog sits behind a throttle, raise the limit or period in the definition (new runs only), not the worker count. Windows are fixed, so a key can start up to twice its limit across one window edge; pick a limit below the vendor's with that in mind.
+
+To turn it off, unset the flag on the api first, so new runs carry no throttle, and wait until the first query returns nothing; then unset it on the workers. Migration 0101 adds three nullable columns, a `NOT VALID` check and the small `throttle_buckets` table, and 0102 validates the check without blocking claims; no prebuild is needed.
+
 ## Tracing
 
 Tracing is off by default and nothing graded needs it. `OTEL_ENABLED=true` on the api and every worker sends spans over OTLP/HTTP to `${OTEL_EXPORTER_OTLP_ENDPOINT}/v1/traces` (Jaeger under the compose `addons` profile). To send them to a hosted backend instead (REQ-274, D-330):
