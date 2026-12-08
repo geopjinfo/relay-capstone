@@ -331,10 +331,15 @@ export interface RunRepository {
    */
   listPage(query: RunPageQuery): Promise<RunPage>;
   /**
-   * When this workspace first acknowledged the run (REQ-372), null if nobody has. Two requests
-   * at once can both write a row; the earliest one is the acknowledgement.
+   * When this workspace first acknowledged the run (REQ-372), null if nobody has. Read it after
+   * `lockAcknowledgement`; a row from before that lock existed still counts, the earliest first.
    */
   acknowledgedAt(runId: string): Promise<Date | null>;
+  /**
+   * Serializes acknowledgements of one run until the transaction ends (REQ-372), so two at once
+   * write one audit row. An advisory lock: it touches no table, so the D-037 order is unchanged.
+   */
+  lockAcknowledgement(runId: string): Promise<void>;
 }
 
 const TERMINAL: readonly RunStatus[] = ['succeeded', 'failed', 'cancelled'];
@@ -885,6 +890,11 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         .where(runInWorkspace)
         .executeTakeFirst();
       return row?.at ?? null;
+    },
+
+    async lockAcknowledgement(runId) {
+      const key = `relay.run_ack:${ws ?? '*'}:${runId}`;
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`.execute(db);
     },
 
     async limitCancelError(runId) {

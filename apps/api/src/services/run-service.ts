@@ -66,7 +66,10 @@ export interface RunAcknowledged {
 }
 
 export interface RunRepositories {
-  readonly runs: Pick<RunRepository, 'load' | 'listPage' | 'acknowledgedAt'>;
+  readonly runs: Pick<
+    RunRepository,
+    'load' | 'listPage' | 'acknowledgedAt' | 'lockAcknowledgement'
+  >;
   readonly steps: Pick<StepRepository, 'listForRun' | 'listSummariesForRun' | 'getForRun'>;
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
   readonly recovery?: Pick<RecoveryRepository, 'existing'>;
@@ -160,6 +163,7 @@ export function createRunService(deps: {
             'run_not_finished',
             `Run ${runId} is ${run.status}; only a finished run is acknowledged`,
           );
+        await repos.runs.lockAcknowledgement(runId);
         const earlier = await repos.runs.acknowledgedAt(runId);
         if (earlier !== null) return ok({ runId, acknowledgedAt: earlier });
         await recordAudit(repos.audit, source, {
