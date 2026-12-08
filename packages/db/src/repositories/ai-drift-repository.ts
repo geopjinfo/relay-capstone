@@ -76,6 +76,10 @@ export interface AiDriftRepository {
    * days before it, counted per side: rolled days from the rollup, the rest from the steps.
    */
   nodeDays(day: string, baselineDays: number): Promise<readonly AiNodeDays[]>;
+  /** The days in [day - baselineDays, day] whose enum answers aren't rolled up yet. */
+  unrolledEnumDays(day: string, baselineDays: number): Promise<readonly string[]>;
+  /** Like rollUp, for the declared enum answers of one closed day, under its own mark. */
+  rollUpEnums(day: string): Promise<boolean>;
   /**
    * Every declared enum value succeeded ai steps answered, per workflow, node and field, on runs
    * created on `day` or the `baselineDays` days before it: rolled days from the rollup.
@@ -133,27 +137,40 @@ const toDrift = (r: DriftRow): AiDrift => ({
 });
 
 /**
- * Succeeded ai steps' declared enum answers, per run: a top-level output field counts only when
- * the run's own definition declares an `enum` for it and the step's scalar value is one of them
- * (D-1930). Expects `r` (runs) and `s` (steps) in scope; non-object shapes count nothing.
+ * The declared enum answers of succeeded ai steps on runs in [since, stop) (D-1930). Each run's
+ * snapshot is unpacked once into its ai nodes' enum fields; a step's top-level scalar answer
+ * counts when it equals one of its run's declared values, and is stored as that declared value's
+ * JSON text, so 1 and 1.0 count as one. Shapes that aren't arrays or objects count nothing.
+ * `extra` filters the runs (the live read leaves out rolled days).
  */
-const ENUM_ANSWERS = sql`
+const enumAnswers = (ws: string, since: unknown, stop: unknown, extra: unknown) => sql`
+  WITH day_runs AS (
+    SELECT r.id, r.workflow_id, r.created_at, r.definition_snapshot -> 'nodes' AS nodes
+    FROM runs r
+    WHERE r.workspace_id = ${ws} AND r.created_at >= ${since} AND r.created_at < ${stop} ${extra}),
+  fields AS (
+    SELECT DISTINCT ON (dr.id, n.value ->> 'id', p.key)
+           dr.id AS run_id, dr.workflow_id, dr.created_at, n.value ->> 'id' AS node_id,
+           p.key AS field, p.value -> 'enum' AS declared
+    FROM day_runs dr
+    CROSS JOIN LATERAL jsonb_array_elements(
+      CASE WHEN jsonb_typeof(dr.nodes) = 'array' THEN dr.nodes ELSE '[]'::jsonb END) n
+    CROSS JOIN LATERAL jsonb_each(
+      CASE WHEN jsonb_typeof(n.value -> 'params' -> 'output_schema' -> 'properties') = 'object'
+           THEN n.value -> 'params' -> 'output_schema' -> 'properties' ELSE '{}'::jsonb END) p
+    WHERE n.value ->> 'type' = 'ai' AND jsonb_typeof(n.value -> 'id') = 'string'
+      AND p.key <> '' AND jsonb_typeof(p.value -> 'enum') = 'array'
+    ORDER BY dr.id, n.value ->> 'id', p.key)
+  SELECT f.workflow_id, f.node_id, f.field, m.value AS value, f.created_at
+  FROM fields f
+  JOIN steps s ON s.run_id = f.run_id AND s.workspace_id = ${ws} AND s.node_id = f.node_id
   CROSS JOIN LATERAL (
-    SELECT n.value AS node
-    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.definition_snapshot -> 'nodes') = 'array'
-                                   THEN r.definition_snapshot -> 'nodes' ELSE '[]'::jsonb END) n
-    WHERE n.value ->> 'id' = s.node_id
-    LIMIT 1) nd
-  CROSS JOIN LATERAL jsonb_each(
-    CASE WHEN jsonb_typeof(nd.node -> 'params' -> 'output_schema' -> 'properties') = 'object'
-         THEN nd.node -> 'params' -> 'output_schema' -> 'properties' ELSE '{}'::jsonb END) p`;
-
-const ENUM_MATCH = sql`
-  s.node_type = 'ai' AND s.status = 'succeeded' AND jsonb_typeof(s.output) = 'object'
-  AND jsonb_typeof(p.value -> 'enum') = 'array' AND p.key <> '' AND s.output ? p.key
-  AND jsonb_typeof(s.output -> p.key) IN ('string', 'number', 'boolean', 'null')
-  AND (p.value -> 'enum') @> jsonb_build_array(s.output -> p.key)
-  AND char_length((s.output -> p.key)::text) <= 200`;
+    SELECT e::text AS value FROM jsonb_array_elements(f.declared) e
+    WHERE jsonb_typeof(e) IN ('string', 'number', 'boolean', 'null')
+      AND e = s.output -> f.field
+    LIMIT 1) m
+  WHERE s.node_type = 'ai' AND s.status = 'succeeded' AND jsonb_typeof(s.output) = 'object'
+    AND char_length(m.value) <= 200`;
 
 export function createAiDriftRepository(
   db: Kysely<Database>,
@@ -218,25 +235,10 @@ export function createAiDriftRepository(
             AND s.node_type = 'ai' AND s.status IN ('succeeded', 'failed')
           GROUP BY r.workflow_id, s.node_id
           ON CONFLICT DO NOTHING
-          RETURNING 1),
-        answers AS (
-          INSERT INTO ai_enum_daily (workspace_id, day, workflow_id, node_id, field, value, count)
-          SELECT ${ws}, ${day}::date, r.workflow_id, s.node_id, p.key, (s.output -> p.key)::text,
-                 count(*)
-          FROM d
-          JOIN runs r ON r.created_at >= d.start AND r.created_at < d.stop
-          JOIN steps s ON s.run_id = r.id AND s.workspace_id = r.workspace_id
-          ${ENUM_ANSWERS}
-          WHERE EXISTS (SELECT 1 FROM mark) AND r.workspace_id = ${ws} AND ${ENUM_MATCH}
-          GROUP BY r.workflow_id, s.node_id, p.key, (s.output -> p.key)::text
-          ON CONFLICT DO NOTHING
           RETURNING 1)
         SELECT one FROM mark`.execute(db);
       await sql`
         DELETE FROM ai_health_daily
-        WHERE workspace_id = ${ws} AND day < ${day}::date - ${KEEP_DAYS}::int`.execute(db);
-      await sql`
-        DELETE FROM ai_enum_daily
         WHERE workspace_id = ${ws} AND day < ${day}::date - ${KEEP_DAYS}::int`.execute(db);
       return rows.rows.length > 0;
     },
@@ -297,8 +299,56 @@ export function createAiDriftRepository(
       }));
     },
 
+    async unrolledEnumDays(day, baselineDays) {
+      const rows = await sql<{ day: string }>`
+        SELECT to_char(d::date::timestamp, 'YYYY-MM-DD') AS day
+        FROM generate_series(${day}::date - ${baselineDays}::int, ${day}::date, interval '1 day') d
+        WHERE NOT EXISTS (
+          SELECT 1 FROM ai_enum_daily_days m WHERE m.workspace_id = ${ws} AND m.day = d::date)
+        ORDER BY d`.execute(db);
+      return rows.rows.map((r) => r.day);
+    },
+
+    async rollUpEnums(day) {
+      // Its own statement and mark, apart from the step rollup, so a heavy enum count can only
+      // stall itself (D-1930). The same closed-day rule; the mark goes in first.
+      const start = sql`(${day}::date)::timestamp AT TIME ZONE 'UTC'`;
+      const stop = sql`(${day}::date + 1)::timestamp AT TIME ZONE 'UTC'`;
+      const rows = await sql<{ one: number }>`
+        WITH ready AS (
+          SELECT 1 WHERE now() >= ${stop} + interval '1 minute'
+            AND NOT EXISTS (
+              SELECT 1 FROM runs r
+              WHERE r.workspace_id = ${ws} AND r.created_at >= ${start} AND r.created_at < ${stop}
+                AND r.status NOT IN ('succeeded', 'failed', 'cancelled'))),
+        mark AS (
+          INSERT INTO ai_enum_daily_days (workspace_id, day)
+          SELECT ${ws}, ${day}::date FROM ready
+          ON CONFLICT DO NOTHING
+          RETURNING 1 AS one),
+        a AS (${enumAnswers(ws, start, stop, sql``)}),
+        counted AS (
+          INSERT INTO ai_enum_daily (workspace_id, day, workflow_id, node_id, field, value, count)
+          SELECT ${ws}, ${day}::date, workflow_id, node_id, field, value, count(*)
+          FROM a WHERE EXISTS (SELECT 1 FROM mark)
+          GROUP BY workflow_id, node_id, field, value
+          ON CONFLICT DO NOTHING
+          RETURNING 1)
+        SELECT one FROM mark`.execute(db);
+      await sql`
+        DELETE FROM ai_enum_daily
+        WHERE workspace_id = ${ws} AND day < ${day}::date - ${KEEP_DAYS}::int`.execute(db);
+      return rows.rows.length > 0;
+    },
+
     async enumDays(day, baselineDays) {
       await sql`SET LOCAL transaction_read_only = on`.execute(db);
+      const since = sql`(${day}::date - ${baselineDays}::int)::timestamp AT TIME ZONE 'UTC'`;
+      const start = sql`(${day}::date)::timestamp AT TIME ZONE 'UTC'`;
+      const stop = sql`(${day}::date + 1)::timestamp AT TIME ZONE 'UTC'`;
+      const unrolled = sql`AND NOT EXISTS (
+        SELECT 1 FROM ai_enum_daily_days m
+        WHERE m.workspace_id = ${ws} AND m.day = (r.created_at AT TIME ZONE 'UTC')::date)`;
       const rows = await sql<{
         workflow_id: string;
         node_id: string;
@@ -307,23 +357,11 @@ export function createAiDriftRepository(
         count: string;
         baseline_count: string;
       }>`
-        WITH d AS (
-          SELECT (${day}::date)::timestamp AT TIME ZONE 'UTC' AS start,
-                 (${day}::date + 1)::timestamp AT TIME ZONE 'UTC' AS stop,
-                 (${day}::date - ${baselineDays}::int)::timestamp AT TIME ZONE 'UTC' AS since),
+        WITH a AS (${enumAnswers(ws, since, stop, unrolled)}),
         live AS (
-          SELECT r.workflow_id, s.node_id, p.key AS field, (s.output -> p.key)::text AS value,
-                 r.created_at >= d.start AS judged_day, count(*) AS count
-          FROM d
-          JOIN runs r ON r.created_at >= d.since AND r.created_at < d.stop
-          JOIN steps s ON s.run_id = r.id AND s.workspace_id = r.workspace_id
-          ${ENUM_ANSWERS}
-          WHERE r.workspace_id = ${ws} AND ${ENUM_MATCH}
-            AND NOT EXISTS (
-              SELECT 1 FROM ai_health_daily_days m
-              WHERE m.workspace_id = ${ws}
-                AND m.day = (r.created_at AT TIME ZONE 'UTC')::date)
-          GROUP BY 1, 2, 3, 4, 5),
+          SELECT workflow_id, node_id, field, value, created_at >= ${start} AS judged_day,
+                 count(*) AS count
+          FROM a GROUP BY 1, 2, 3, 4, 5),
         rolled AS (
           SELECT workflow_id, node_id, field, value, day = ${day}::date AS judged_day,
                  count::bigint AS count

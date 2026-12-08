@@ -9,6 +9,7 @@ import type {
   AiDrift,
   AiDriftRepository,
   AiEnumDrift,
+  AiEnumValueDays,
   DerivedDelivery,
   UnitOfWork,
   WebhookDeriveRepository,
@@ -124,6 +125,33 @@ export interface AiDriftSweeper {
 const NOTHING: AiDriftSweep = { drifts: [], enumDrifts: [] };
 
 export function createAiDriftSweeper(opts: AiDriftSweeperOptions): AiDriftSweeper {
+  /**
+   * The enum answers of the judged day and the week before (D-1930), in their own transactions,
+   * so a slow or failing enum count never holds up the rate rule: on failure the pass logs it and
+   * judges rates alone, and that day gets no enum flags.
+   */
+  async function enumValues(
+    day: string,
+    unrolled: readonly string[],
+  ): Promise<readonly AiEnumValueDays[]> {
+    try {
+      for (const d of unrolled) {
+        await opts.uow.transaction(async ({ aiDrift }) => {
+          await aiDrift.rollUpEnums(d);
+          return { ok: true, value: null };
+        });
+      }
+      const read = await opts.uow.transaction(async ({ aiDrift }) => ({
+        ok: true,
+        value: await aiDrift.enumDays(day, BASELINE_DAYS),
+      }));
+      return read.value;
+    } catch (err) {
+      opts.log.warn({ err, day }, 'ai enum drift read failed');
+      return [];
+    }
+  }
+
   async function sweep(): Promise<AiDriftSweep> {
     // Runs' created_at comes from the database clock, so the day ends by that clock too.
     const pending = await opts.uow.transaction(async ({ aiDrift }) => {
@@ -133,7 +161,12 @@ export function createAiDriftSweeper(opts: AiDriftSweeperOptions): AiDriftSweepe
         ok: true,
         value: (await aiDrift.judged(day))
           ? null
-          : { at, day, unrolled: await aiDrift.unrolledDays(day, BASELINE_DAYS) },
+          : {
+              at,
+              day,
+              unrolled: await aiDrift.unrolledDays(day, BASELINE_DAYS),
+              unrolledEnums: await aiDrift.unrolledEnumDays(day, BASELINE_DAYS),
+            },
       };
     });
     if (pending.value === null) return NOTHING;
@@ -148,13 +181,10 @@ export function createAiDriftSweeper(opts: AiDriftSweeperOptions): AiDriftSweepe
     }
     const read = await opts.uow.transaction(async ({ aiDrift }) => ({
       ok: true,
-      value: {
-        nodes: await aiDrift.nodeDays(day, BASELINE_DAYS),
-        values: await aiDrift.enumDays(day, BASELINE_DAYS),
-      },
+      value: await aiDrift.nodeDays(day, BASELINE_DAYS),
     }));
-    const flags = driftingNodes(read.value.nodes);
-    const spreads = spreadingValues(read.value.values);
+    const flags = driftingNodes(read.value);
+    const spreads = spreadingValues(await enumValues(day, pending.value.unrolledEnums));
     const res = await opts.uow.transaction(async ({ aiDrift, webhookDerive }) => {
       // The mark counts the rate flags the rule raised that pass, recorded now or before.
       if (!(await aiDrift.markJudged(day, flags.length))) return { ok: true, value: NOTHING };

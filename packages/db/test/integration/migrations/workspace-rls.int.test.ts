@@ -99,6 +99,7 @@ const TENANT_TABLES = [
   'ai_health_daily',
   'ai_health_daily_days',
   'ai_enum_daily',
+  'ai_enum_daily_days',
   'ai_enum_drifts',
   // AI budget holds (REQ-417 part two): only workers hold and drop them.
   'ai_budget_holds',
@@ -646,6 +647,10 @@ beforeAll(async () => {
      VALUES ('ws_default', '2026-12-01', 1), ('ws_other', '2026-12-01', 1)`,
   );
   // An enum rollup row and an enum drift flag in each workspace (REQ-376, D-1930).
+  await db.pool.query(
+    `INSERT INTO ai_enum_daily_days (workspace_id, day)
+     VALUES ('ws_default', '2026-12-01'), ('ws_other', '2026-12-01')`,
+  );
   await db.pool.query(
     `INSERT INTO ai_enum_daily (workspace_id, day, workflow_id, node_id, field, value, count)
      VALUES ('ws_default', '2026-12-01', 'wf_home', 'pick', 'queue', '"a"', 3),

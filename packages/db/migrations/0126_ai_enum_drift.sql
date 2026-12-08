@@ -10,7 +10,7 @@ CREATE TABLE ai_enum_daily (
   workflow_id  text NOT NULL CHECK (workflow_id <> ''),
   node_id      text NOT NULL CHECK (node_id <> ''),
   field        text NOT NULL CHECK (field <> ''),
-  -- The value as JSON text, so "1" and 1 stay apart; longer values aren't counted.
+  -- The declared value as JSON text, so "1" and 1 stay apart; longer values aren't counted.
   value        text NOT NULL CHECK (char_length(value) BETWEEN 1 AND 200),
   count        integer NOT NULL CHECK (count >= 1),
   PRIMARY KEY (workspace_id, day, workflow_id, node_id, field, value)
@@ -26,6 +26,23 @@ CREATE POLICY ai_enum_daily_api_workspace ON ai_enum_daily AS RESTRICTIVE
 CREATE POLICY ai_enum_daily_api_delete_expired ON ai_enum_daily AS RESTRICTIVE
   FOR DELETE TO relay_api
   USING (day < (now() AT TIME ZONE 'UTC')::date - 14);
+
+-- One row per workspace and UTC day once its enum answers are rolled up: their own mark, apart
+-- from ai_health_daily_days, so days already rolled before this table existed still get counted.
+CREATE TABLE ai_enum_daily_days (
+  workspace_id text NOT NULL,
+  day          date NOT NULL,
+  rolled_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, day)
+);
+GRANT SELECT, INSERT ON ai_enum_daily_days TO relay_api;
+ALTER TABLE ai_enum_daily_days ENABLE ROW LEVEL SECURITY;
+CREATE POLICY ai_enum_daily_days_api ON ai_enum_daily_days FOR ALL TO relay_api
+  USING (true) WITH CHECK (true);
+CREATE POLICY ai_enum_daily_days_api_workspace ON ai_enum_daily_days AS RESTRICTIVE
+  FOR ALL TO relay_api
+  USING (workspace_id = current_setting('relay.workspace_id', true))
+  WITH CHECK (workspace_id = current_setting('relay.workspace_id', true));
 
 -- One row per enum value flag; the key makes several apis sweeping one day record it once.
 CREATE TABLE ai_enum_drifts (

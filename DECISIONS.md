@@ -6075,9 +6075,12 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
   - it is at least 3 times that earlier share;
   - the day has at least 20 declared answers and the week at least 50.
 - **What counts:** a field counts only when the run's own `definition_snapshot` declares an `enum` for it. The step must have succeeded, and its scalar value must be one of the declared values. So answers from an older version with another enum, free-text fields and values over 200 characters of JSON text are left out.
-- **Storage:** migration 0126 adds `ai_enum_daily` and `ai_enum_drifts`.
-  - `ai_enum_daily` counts answers per workflow, node, field and value. It is rolled in the same statement as `ai_health_daily` and uses the same closed-day rule (D-1886). It is read live while a day is open, and kept for 14 days under the same restrictive delete policy.
+- **Storage:** migration 0126 adds `ai_enum_daily`, `ai_enum_daily_days` and `ai_enum_drifts`.
+  - `ai_enum_daily` counts answers per workflow, node, field and value, each stored as the declared value's JSON text, so `1` and `1.0` count as one.
+  - It has its own statement and mark (`ai_enum_daily_days`) under the same closed-day rule as `ai_health_daily` (D-1886). Each run's snapshot is unpacked once per day, not once per step. Days already rolled before 0126 still get their enum counts.
+  - A day not rolled yet is read live, and rows are kept for 14 days under the same restrictive delete policy.
   - `ai_enum_drifts` holds the flags, once per workflow, node, day, field and value.
+- **Isolation:** the enum rollup and read run in their own transactions after the rate rollup. If they fail or time out, the pass logs `ai enum drift read failed` and judges rates alone. That day then gets no enum flags, but the rate rule never waits on the enum count.
 - **Recording and delivery:**
   - Flags are recorded in the drift sweep's judging transaction, after the day's mark.
   - They go out as a new `ai.enum_drift` delivery, gated by `RELAY_AI_DRIFT` like `ai.health_drift`. Its event id is `0-3` and the seq padded to 19 digits, the next kind digit after D-1888's.

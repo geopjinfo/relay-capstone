@@ -683,6 +683,13 @@ export interface AiEnumDailyTable {
   count: number;
 }
 
+/** A UTC day whose enum answers the drift sweep has rolled up (D-1930). */
+export interface AiEnumDailyDaysTable {
+  workspace_id: string;
+  day: ColumnType<string, string, never>;
+  rolled_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
 /** An enum value whose share of one day jumped well above its week (D-1930). */
 export interface AiEnumDriftsTable {
   id: string;
@@ -1432,6 +1439,7 @@ export interface Database {
   ai_health_daily: AiHealthDailyTable;
   ai_health_daily_days: AiHealthDailyDaysTable;
   ai_enum_daily: AiEnumDailyTable;
+  ai_enum_daily_days: AiEnumDailyDaysTable;
   ai_enum_drifts: AiEnumDriftsTable;
   ai_budget_holds: AiBudgetHoldsTable;
   eval_suites: EvalSuitesTable;

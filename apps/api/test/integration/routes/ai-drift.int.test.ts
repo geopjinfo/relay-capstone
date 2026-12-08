@@ -121,6 +121,30 @@ async function enumRun(
   );
 }
 
+/** One run with a raw definition snapshot and one succeeded ai step of `node` per output. */
+async function rawRun(
+  h: ApiHarness,
+  workflowId: string,
+  node: string,
+  at: Date,
+  snapshot: unknown,
+  outputs: readonly unknown[],
+): Promise<void> {
+  runs += 1;
+  const id = `run_adr_${String(runs).padStart(4, '0')}`;
+  await h.tdb.pool.query(
+    `INSERT INTO runs (id, workflow_id, definition_snapshot, trigger_type, status, created_at, finished_at)
+     VALUES ($1, $2, $3::jsonb, 'manual', 'succeeded', $4, $4)`,
+    [id, workflowId, JSON.stringify(snapshot), at],
+  );
+  await h.tdb.pool.query(
+    `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, output, attempts)
+     SELECT $1, o.n, $2, 'ai', 'succeeded', o.v, '[{"kind":"ai_call","call":1}]'::jsonb
+     FROM jsonb_array_elements($3::jsonb) WITH ORDINALITY AS o(v, n)`,
+    [id, node, JSON.stringify(outputs)],
+  );
+}
+
 async function endpoint(h: ApiHarness, body: Record<string, unknown>) {
   return h.app.inject({
     method: 'POST',
@@ -188,6 +212,33 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     await enumRun(prod, 'wf_expense_approval', 'tone', lastWeek, moods, { angry: 15, calm: 85 });
     // A value from a run whose enum doesn't declare it isn't counted for that run.
     await enumRun(prod, 'wf_expense_approval', 'tone', yesterday, ['calm'], { angry: 40 });
+    // Odd shapes never stop a day's rollup; only declared scalar answers count.
+    const node = (params: unknown) => ({ nodes: [{ id: 'odd', type: 'ai', params }] });
+    const schema = (properties: unknown) => node({ output_schema: { properties } });
+    await rawRun(prod, 'wf_runaway', 'odd', yesterday, { nodes: 'not a list' }, [{ q: 'a' }]);
+    await rawRun(prod, 'wf_runaway', 'odd', yesterday, schema(['not', 'an', 'object']), [
+      { q: 'a' },
+    ]);
+    await rawRun(prod, 'wf_runaway', 'odd', yesterday, schema({ q: { enum: 'a' } }), [{ q: 'a' }]);
+    const long = 'x'.repeat(300);
+    await rawRun(
+      prod,
+      'wf_runaway',
+      'odd',
+      yesterday,
+      schema({ q: { enum: [{ a: 1 }, ['a'], long, 1.0, null, true] } }),
+      [
+        { q: { a: 1 } },
+        { q: ['a'] },
+        { q: long },
+        { q: 1 },
+        { q: 1.0 },
+        { q: null },
+        { q: true },
+        'text',
+        [1],
+      ],
+    );
     // classify: 0.30 yesterday (4 repaired, 2 schema failures, timeouts don't count) against 0.10.
     await aiRun(prod, 'wf_support_triage', 'classify', yesterday, {
       steps: 20,
@@ -299,6 +350,23 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     ]);
   });
 
+  it('REQ-376: odd snapshot and output shapes never stop the enum rollup; only declared scalars count', async () => {
+    const rolled = await prod.tdb.pool.query<{ value: string; count: number }>(
+      `SELECT value, count FROM ai_enum_daily WHERE node_id = 'odd' ORDER BY value`,
+    );
+    // 1 and 1.0 count as the declared 1 (stored as declared); objects, arrays and the long string
+    // don't count.
+    expect(rolled.rows).toEqual([
+      { value: '1', count: 2 },
+      { value: 'null', count: 1 },
+      { value: 'true', count: 1 },
+    ]);
+    const marked = await prod.tdb.pool.query(
+      `SELECT 1 FROM ai_enum_daily_days WHERE day = (now() AT TIME ZONE 'UTC')::date - 1`,
+    );
+    expect(marked.rows).toHaveLength(1);
+  });
+
   it('REQ-376: a day runs from 00:00:00.000 UTC up to, not including, the next midnight', async () => {
     const rows = await prod.tdb.pool.query<{ node_id: string; steps: number; troubled: number }>(
       `SELECT node_id, steps, troubled FROM ai_health_drifts
@@ -358,7 +426,7 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     );
   });
 
-  it('REQ-376: with RELAY_AI_DRIFT off there is no sweep, no drift and no subscribing', async () => {
+  it('REQ-376: with RELAY_AI_DRIFT off there is no sweep, no drift and no subscribing to either drift event', async () => {
     expect(off.aiDrift).toBeUndefined();
     const res = await endpoint(off, {
       url: 'https://hooks.example.test/drift',
@@ -366,6 +434,12 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     });
     expect(res.statusCode, res.body).toBe(400);
     expect(res.body).toContain('needs RELAY_AI_DRIFT');
+    const enums = await endpoint(off, {
+      url: 'https://hooks.example.test/enum',
+      event_types: ['ai.enum_drift'],
+    });
+    expect(enums.statusCode, enums.body).toBe(400);
+    expect(enums.body).toContain('ai.enum_drift needs RELAY_AI_DRIFT');
     await off.tdb.pool.query(
       `INSERT INTO ai_health_drifts (id, workspace_id, workflow_id, node_id, day, steps, troubled,
                                      baseline_steps, baseline_troubled)
@@ -400,7 +474,6 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     await prod.tdb.pool.query(`DELETE FROM ai_health_drift_days`);
     await prod.tdb.pool.query(
       `DELETE FROM ai_health_daily WHERE day = (now() AT TIME ZONE 'UTC')::date - 1;
-       DELETE FROM ai_enum_daily WHERE day = (now() AT TIME ZONE 'UTC')::date - 1;
        DELETE FROM ai_health_daily_days WHERE day = (now() AT TIME ZONE 'UTC')::date - 1`,
     );
     await aiRun(prod, 'wf_expense_approval', 'mild', midday(1), { steps: 20, invalid: 20 });
