@@ -13,13 +13,18 @@ import { TechnicalDetails } from './technical-details.js';
 import { useView } from '../app/view.js';
 import { ConditionOutcome, HttpAttempts } from './step-detail.js';
 import { Time } from './time.js';
+import { hasRetryStory, RetryCard } from './retry-card.js';
 
 const TAB =
   'cursor-pointer border-b-2 border-transparent bg-transparent px-2 py-1 text-sm text-fg-muted data-[active]:border-accent data-[active]:text-fg';
 const TERM = 'text-fg-muted';
 const VALUE = 'm-0 min-w-0 break-words';
 
-function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.Element {
+function Overview(props: {
+  step: Step;
+  definition: RedactedDefinition;
+  runId?: string;
+}): JSX.Element {
   const { step } = props;
   const simple = useView() === 'simple';
   return (
@@ -114,6 +119,9 @@ function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.El
           {step.error.status !== undefined && <> (upstream HTTP {step.error.status})</>}
         </div>
       )}
+      {props.runId !== undefined && hasRetryStory(step) && (
+        <RetryCard runId={props.runId} step={step} />
+      )}
     </div>
   );
 }
@@ -173,6 +181,8 @@ export function StepInspector(props: {
   definition: RedactedDefinition;
   /** The run's steps, for where an AI decision led (REQ-370); just this one when left out. */
   steps?: readonly Step[];
+  /** The step's run, for its Retries card (REQ-386); left out where the api has no such route. */
+  runId?: string;
 }): JSX.Element {
   const { step } = props;
   const http = step.attempts.filter((a): a is HttpCallAttempt => a.kind === 'http_call');
@@ -225,7 +235,11 @@ export function StepInspector(props: {
           )}
         </Tabs.List>
         <Tabs.Panel value="overview">
-          <Overview step={step} definition={props.definition} />
+          <Overview
+            step={step}
+            definition={props.definition}
+            {...(props.runId === undefined ? {} : { runId: props.runId })}
+          />
         </Tabs.Panel>
         <Tabs.Panel value="io">
           <InputOutput step={step} definition={props.definition} />

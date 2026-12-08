@@ -60,6 +60,9 @@ export const queryKeys = {
   run: (runId: string) => ['runs', 'detail', runId] as const,
   // Its own root: refetching or invalidating runs must not read the version again.
   runVersion: (runId: string) => ['run-version', runId] as const,
+  // Keyed by the step's attempt and status too, so a live trace change reads it again.
+  stepRetries: (runId: string, stepSeq: number, attempt: number, status: string) =>
+    ['step-retries', runId, stepSeq, attempt, status] as const,
   rerunPreview: (runId: string) => ['runs', 'rerun-preview', runId] as const,
   overviewStats: (range: string) => ['runs', 'overview-stats', range] as const,
   overviewRuns: (filter: string) => ['runs', 'overview', filter] as const,
