@@ -2435,7 +2435,11 @@ Decision D-1485.
 - Axe reports no WCAG 2.2 A or AA violation in light or dark on the opened builder, the Issues list with the approval path shown, a selected step's settings, the step picker, the data picker and the publish dialog.
 - A 200-step workflow opens (a warm reload) with every step in the Steps list and on the canvas within 3 s. Selecting a step by keyboard and each key press in a settings field stay within 200 ms, measured as the longest input event to the next paint (Event Timing, E-022), and the first Steps list row is at most 40 Tab presses from the top of the page (REQ-326).
 
-Not in part one (D-1160): flows that start from a template and from plain English join this suite with the gallery (REQ-342) and the describe flow (REQ-328).
+Part two (D-1632):
+
+- From a template: on `#/templates`, the search narrows the gallery to the expense approval template, its preview keeps Tab inside and Escape gives focus back to its button, "Use this template" opens the form, the name, id and approval threshold are typed, "Create draft" moves focus to "Draft created", and the draft opens in the builder and publishes through the publish dialog, all by keyboard with motion on and no CSP violation, page error or console error. The stored definition is the template's with only the threshold changed.
+- Axe reports no WCAG 2.2 A or AA violation in light or dark on the gallery, the preview, the use form and the use form showing its problems.
+- The flow from plain English joins with the describe flow (REQ-328).
 
 ### REQ-515 Zoom, fit and minimap (v2 Should, G7b, size S)
 Decision D-1483.
