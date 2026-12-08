@@ -102,7 +102,7 @@ const webhookSecretOf = (definition: Record<string, unknown>): unknown => {
 /**
  * `relay export` (REQ-380): the serving version (or draft) of each named workflow, or of every
  * workflow, into one bundle file with the secret names they reference. A literal credential
- * reads back as `[Redacted]`, so such a workflow is named: the importer must send that value.
+ * reads back as `[Redacted]`, so such a workflow is named: a new target needs the value.
  */
 export async function exportBundle(
   client: RelayClient,
