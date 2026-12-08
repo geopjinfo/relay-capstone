@@ -202,3 +202,22 @@ export function useDefaultRoute() {
   });
   return { current, save };
 }
+
+/**
+ * The builder's route choices for AI steps (REQ-416 part four): the workspace's routes and its
+ * default. Read only when the api serves routes, so other profiles call nothing.
+ */
+export function useRouteChoices(enabled: boolean) {
+  const { client } = useApi();
+  const routes = useQuery({
+    queryKey: queryKeys.aiRoutes(),
+    queryFn: ({ signal }) => listRoutes(client, signal),
+    enabled,
+  });
+  const fallback = useQuery({
+    queryKey: queryKeys.aiDefaultRoute(),
+    queryFn: ({ signal }) => getDefaultRoute(client, signal),
+    enabled,
+  });
+  return { routes, fallback };
+}

@@ -32,7 +32,6 @@ import { choicesFor, isNumericOp, numericProblem, type BranchNames } from './con
 import { dataSources, refLabel, refState, type SampleData } from './data-sources.js';
 import {
   connect,
-  deleteSteps,
   insertStep,
   isCondition,
   portsOf,
@@ -77,6 +76,9 @@ import {
   stepsOf,
 } from './drafted-steps.js';
 import { addedSteps, useDescribeReview } from './use-describe.js';
+import { StepRoutePicker } from './step-route-picker.js';
+import { deleteRoutedSteps, routeOf, setRoute } from './step-routes.js';
+import { useRouteChoices } from '../hooks/use-ai-settings.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
   next: 'Then',
@@ -364,6 +366,13 @@ export function BuilderEditor(props: {
   const stored = useSampleData(props.workflowId, ids, wantSamples);
   const exampleInput = example?.input;
   const boot = useBootFlags();
+  // Routes are served only in production with the gateway and provider connections on.
+  const routesOn =
+    boot?.profile === 'production' &&
+    ['RELAY_AI_GATEWAY', 'RELAY_PROVIDER_CONNECTIONS'].every((flag) =>
+      boot.flags.some(({ name, value }) => name === flag && value),
+    );
+  const routeChoices = useRouteChoices(routesOn);
   const schedulesOn =
     boot === undefined
       ? undefined
@@ -469,7 +478,13 @@ export function BuilderEditor(props: {
     apply(setParam(moved, id, 'output_schema', schema), `Renamed ${rename.from} to ${rename.to}.`);
   };
   const insert = (edge: EdgeRef, type: string): void => {
-    const result = insertStep(definition, edge, { type });
+    const added = insertStep(definition, edge, { type });
+    // A new AI step starts on the workspace default route (D-1642); one undo takes both back.
+    const start = routesOn && type === 'ai' ? (routeChoices.fallback.data?.route ?? null) : null;
+    const result =
+      added.ok && added.id !== undefined && start !== null
+        ? { ...setRoute(added.definition, added.id, start), id: added.id }
+        : added;
     if (result.id !== undefined) forget([result.id]);
     apply(
       result,
@@ -480,7 +495,7 @@ export function BuilderEditor(props: {
   const remove = (choices: Readonly<Record<string, BranchChoice>>): void => {
     // Names stay, so undoing a delete brings the step back named; insert and paste clear a
     // reused id's name instead.
-    apply(deleteSteps(definition, picked, choices), `Deleted ${picked.join(', ')}.`, []);
+    apply(deleteRoutedSteps(definition, picked, choices), `Deleted ${picked.join(', ')}.`, []);
   };
   const startDelete = (): void => {
     const conditions = picked.filter((id) =>
@@ -833,6 +848,22 @@ export function BuilderEditor(props: {
                 renameAnswer(only.id, rename, schema);
               }}
             />
+            {routesOn && only.type === 'ai' && (
+              <StepRoutePicker
+                key={`${only.id}:route`}
+                value={routeOf(definition, only.id)}
+                routes={routeChoices.routes.data}
+                failed={routeChoices.routes.isError}
+                onChange={(route) => {
+                  apply(
+                    setRoute(definition, only.id, route),
+                    route === null
+                      ? `${only.id} now uses the worker's model.`
+                      : `${only.id} now calls ${route}.`,
+                  );
+                }}
+              />
+            )}
             {onlyTest !== undefined && (
               <TestRunCard visit={onlyTest} end={testRun?.end ?? null} badge={onlyBadge} />
             )}
