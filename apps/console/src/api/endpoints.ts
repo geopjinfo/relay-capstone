@@ -215,7 +215,7 @@ export async function validateWorkflow(
   ).body;
 }
 
-/** Creates a workflow as a draft (REQ-030); the builder makes a source's undo handler this way. */
+/** Creates a workflow as a draft; nothing is published (REQ-030, REQ-519). The builder makes a source's undo handler this way. */
 export async function createWorkflow(
   client: ApiClient,
   definition: WorkflowDefinition,

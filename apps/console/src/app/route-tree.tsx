@@ -525,6 +525,26 @@ const describeRoute = createRoute({
   },
 });
 
+const NewWorkflowPage = lazy(async () => {
+  const module = await import('../routes/new-workflow-page.js');
+  return { default: module.NewWorkflowPage };
+});
+
+/** `#/new`: the new-workflow start screen (REQ-519), a signed-in session only. */
+const newWorkflowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'new',
+  component: function NewWorkflowRoute(): JSX.Element {
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <NewWorkflowPage />
+      </Suspense>
+    );
+  },
+});
+
 export interface IntegrationsSearch {
   connection?: string | undefined;
   consent?: string | undefined;
@@ -806,6 +826,7 @@ export const routeTree = rootRoute.addChildren([
   templatesRoute,
   templateUseRoute,
   describeRoute,
+  newWorkflowRoute,
   settingsRoute,
   adminRoute,
   adminSectionRoute,
