@@ -162,6 +162,8 @@ function securityFor(url: string): Record<string, string[]>[] {
   if (url === '/integrations/slack/interactions') return [];
   // The Bot Framework token is the credential, checked by the route itself (REQ-462).
   if (url === '/integrations/teams/messages') return [];
+  // The path's single-use token is the credential, checked by the route itself (REQ-336).
+  if (url.startsWith('/capture/')) return [];
   if (
     url === '/settings/runtime' ||
     url.startsWith('/settings/runtime/') ||

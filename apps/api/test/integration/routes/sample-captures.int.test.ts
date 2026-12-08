@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   CaptureReceipt,
   ErrorBody,
@@ -76,6 +78,7 @@ async function open(
 ): Promise<SampleCaptureOpened> {
   const res = await call(api, 'POST', `/workflows/${id}/sample-captures`, { name });
   expect(res.statusCode).toBe(201);
+  expect(res.headers['cache-control']).toBe('no-store');
   return SampleCaptureOpened.parse(JSON.parse(res.body));
 }
 
@@ -191,6 +194,42 @@ describe('sample capture sessions (REQ-336)', () => {
     expect((await send(h, opened.path, { late: true })).statusCode).toBe(404);
     expect((await status(h, 'wf_cap_late', opened.id)).status).toBe('expired');
     expect(await samples(h, 'wf_cap_late')).toHaveLength(0);
+  });
+
+  it('REQ-336: a session is deleted a day after it expires, when the workflow opens its next one', async () => {
+    await workflow(h, 'wf_cap_sweep');
+    const old = await open(h, 'wf_cap_sweep');
+    const recent = await open(h, 'wf_cap_sweep');
+    const age = (id: string, hours: number) =>
+      h.tdb.pool.query(
+        `UPDATE sample_captures SET created_at = now() - make_interval(hours => $2 + 1),
+           expires_at = now() - make_interval(hours => $2) WHERE id = $1`,
+        [id, hours],
+      );
+    await age(old.id, 25);
+    await age(recent.id, 23);
+    await open(h, 'wf_cap_sweep');
+    const left = await h.tdb.pool.query<{ id: string }>(
+      'SELECT id FROM sample_captures WHERE workflow_id = $1 ORDER BY created_at',
+      ['wf_cap_sweep'],
+    );
+    expect(left.rows.map((r) => r.id)).not.toContain(old.id);
+    expect(left.rows.map((r) => r.id)).toContain(recent.id);
+    expect(left.rows).toHaveLength(2);
+    expect(
+      (await call(h, 'GET', `/workflows/wf_cap_sweep/sample-captures/${old.id}`)).statusCode,
+    ).toBe(404);
+  });
+
+  it('REQ-336: the production document names no credential for the capture address', async () => {
+    // The committed document, which openapi-production.int.test.ts keeps equal to the generated one.
+    const file = new URL('../../../openapi.production.json', import.meta.url);
+    const doc = z
+      .object({
+        paths: z.record(z.string(), z.record(z.string(), z.object({ security: z.unknown() }))),
+      })
+      .parse(JSON.parse(await readFile(file, 'utf8')));
+    expect(doc.paths['/capture/{token}']?.['post']?.security).toEqual([]);
   });
 
   it('REQ-336: a refused body spends nothing, so the address still takes a good one', async () => {

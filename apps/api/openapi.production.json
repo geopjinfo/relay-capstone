@@ -2544,7 +2544,7 @@
             "required": true
           }
         ],
-        "security": [{ "bearer": [] }],
+        "security": [],
         "responses": {
           "202": {
             "description": "Default Response",

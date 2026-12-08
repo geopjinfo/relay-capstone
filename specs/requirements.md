@@ -2464,7 +2464,7 @@ Depends on REQ-334, REQ-260 and REQ-269. Decision D-1620.
 - `POST /capture/{token}` takes no other credential. Its JSON object body (at most 256 KiB as compact JSON, 400 past it, and 413 past 320 KiB on the wire) becomes a trigger sample of that workflow named as the session was, marked as personal data and created by whoever opened it, in the same transaction that spends the token, and answers 202 `{"captured": true}` with `Cache-Control: no-store` and nothing about the workflow. It starts no run.
 - A token works once: of two requests at once exactly one is kept. A spent, expired, unknown or malformed token gets the same 404 `not_found`. A body that is refused, and a workflow already at 50 samples and pins (409 `sample_limit_reached`), spend nothing, so the address still takes a good request.
 - Requests to `/capture/` count against the per-address limit of `/hooks` (`hook_ip`, REQ-260) and are refused with 429 over it.
-- The token never reaches a log or trace: the request line shows `/capture/[Redacted]` and spans carry the route template. The body is never logged.
+- The token never reaches a log: the request line shows `/capture/[Redacted]`, and the body is never logged. Both answers carrying or taking the token are `Cache-Control: no-store`, and the production OpenAPI document lists no credential for `/capture/{token}`.
 - Sessions are deleted a day after they expire, when the workflow's next session opens; the workflow's deletion removes them.
 
 ### REQ-339 Simulator parity and isolation suite (v2 Must, G7)

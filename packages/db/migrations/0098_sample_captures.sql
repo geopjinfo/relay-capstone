@@ -23,7 +23,7 @@ CREATE TABLE sample_captures (
     REFERENCES workflows (id, workspace_id) ON DELETE CASCADE
 );
 -- For the sweep of old sessions each new one does.
-CREATE INDEX sample_captures_expires_idx ON sample_captures (workspace_id, expires_at);
+CREATE INDEX sample_captures_expires_idx ON sample_captures (workspace_id, workflow_id, expires_at);
 
 GRANT SELECT, INSERT, DELETE ON sample_captures TO relay_api;
 GRANT UPDATE (used_at, sample_id) ON sample_captures TO relay_api;

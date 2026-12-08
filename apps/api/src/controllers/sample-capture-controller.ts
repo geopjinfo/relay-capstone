@@ -42,6 +42,8 @@ export function createSampleCaptureController(
       const { token } = res.value;
       return {
         status: SUCCESS_STATUS.openSampleCapture,
+        // The answer holds a live credential: no browser or proxy may keep it.
+        headers: { 'cache-control': 'no-store' },
         body: { ...toCapture(res.value), token, path: `/capture/${token}` },
       };
     },
