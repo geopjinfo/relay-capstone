@@ -3,10 +3,11 @@ import type { Workflow, WorkflowDefinition } from '@relay/contract';
 import type { StepIdempotency } from '@relay/contract/idempotency';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FormDialog } from '../components/form-dialog.js';
-import { JsonDiff, jsonDiff } from '../components/json-diff.js';
+import { JsonDiff } from '../components/json-diff.js';
 import { useVersionAction } from '../hooks/use-workflow-console.js';
 import { Narration } from '../narrator/narration.js';
 import type { StepNames } from '@relay/contract/narrate';
+import { draftChanges } from './draft-changes.js';
 import { IdempotencySummary } from './idempotency-badge.js';
 import { PublishEstimate } from './publish-estimate-panel.js';
 import { whereOf } from './issues-panel.js';
@@ -14,12 +15,6 @@ import { useSaveDraft } from './use-save-draft.js';
 import { useUndoHandlerWrites } from './use-undo-handler.js';
 import type { UndoSave } from './undo-model.js';
 import type { Checks } from './use-validation.js';
-
-// Steps keyed by id, so a diff row names the step rather than its place in the list.
-const byStep = (d: WorkflowDefinition): Record<string, unknown> => ({
-  ...d,
-  nodes: Object.fromEntries(d.nodes.map((n) => [n.id, n])),
-});
 
 /** Whether publish may go ahead, and if not, why: only errors on this very definition block. */
 export function publishBlock(checks: Checks, definition: WorkflowDefinition): string | null {
@@ -71,7 +66,7 @@ export function PublishDialog(props: {
     | { kind: 'failed'; error: unknown; saved: boolean; offline: boolean }
   >({ kind: 'idle' });
   const changes = useMemo(
-    () => jsonDiff(byStep(props.saved), byStep(definition)).filter((r) => r.changed),
+    () => draftChanges(props.saved, definition),
     [props.saved, definition],
   );
   const block =
