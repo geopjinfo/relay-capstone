@@ -71,14 +71,23 @@ describe('workflow risk rubric (REQ-601)', () => {
 
   it('REQ-601: every template scores to its fixed level', () => {
     expect(Object.fromEntries([...templates].map(([id, def]) => [id, summary(def)]))).toEqual({
+      content_moderation: 'high 7',
       damaged_item_replacement: 'medium 5',
       deploy_approval: 'medium 4',
+      discount_approval: 'medium 4',
       github_issue_triage: 'medium 5',
       incident_alert_triage: 'high 8',
       invoice_approval: 'high 7',
       lead_qualification: 'high 8',
+      new_hire_onboarding: 'low 2',
+      order_fraud_hold: 'high 10',
       refund_risk_check: 'medium 4',
+      research_agent: 'medium 3',
+      scheduled_health_check: 'low 2',
+      signup_enrichment: 'high 8',
       stripe_dispute_review: 'low 1',
+      support_agent_guardrails: 'medium 6',
+      wait_for_photo: 'high 7',
       wf_expense_approval: 'low 1',
       wf_runaway: 'low 2',
       wf_slow_fulfillment: 'medium 5',
