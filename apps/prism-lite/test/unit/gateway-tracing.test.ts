@@ -10,7 +10,7 @@ import { startTracing, type Tracing } from '../../src/observability/tracing.js';
 import { createUpstreamClient } from '../../src/clients/upstream-client.js';
 import { createConnectionHealth } from '../../src/domain/connection-health.js';
 import { createGatewayService, type GatewayDeps } from '../../src/services/gateway-service.js';
-import type { StreamEvent, StreamingUpstream, UpstreamResult } from '../../src/services/ports.js';
+import type { StreamEvent, StreamingUpstream, UpstreamResult } from '../../src/domain/ports.js';
 import { spanCollector, type FinishedSpan } from '../support/span-collector.js';
 import type { VirtualKey } from '../../src/domain/keys.js';
 import {

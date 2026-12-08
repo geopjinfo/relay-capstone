@@ -251,7 +251,12 @@ describe('provider connection permission', () => {
       }),
       {
         logger: pino({ level: 'silent' }),
-        platformRoutes: [providerConnectionRoutes({ connection: vi.fn() })],
+        platformRoutes: [
+          providerConnectionRoutes(
+            { connection: vi.fn() },
+            { record: vi.fn(), outcomeUnknown: vi.fn() },
+          ),
+        ],
         publicRoutes: [],
       },
     );
@@ -298,7 +303,9 @@ describe('provider connection permission', () => {
       }),
       {
         logger: pino({ level: 'silent' }),
-        platformRoutes: [providerConnectionRoutes({ connection })],
+        platformRoutes: [
+          providerConnectionRoutes({ connection }, { record: vi.fn(), outcomeUnknown: vi.fn() }),
+        ],
         publicRoutes: [],
         sessions,
         access,

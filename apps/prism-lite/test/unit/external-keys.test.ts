@@ -404,6 +404,7 @@ describe('external keys at the gateway (REQ-423)', () => {
                 model: 'chat',
                 price: { inputPerMillion: 1n, outputPerMillion: 1n },
               },
+              dataControls: { region: null, zeroRetention: false, dataCollection: null },
               structuredOutput: false,
               call: () => Promise.resolve(ok()),
             });

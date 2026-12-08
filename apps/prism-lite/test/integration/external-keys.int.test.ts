@@ -175,6 +175,7 @@ describe('external keys through the real meter and request log (REQ-423)', () =>
                   model: 'chat',
                   price: { inputPerMillion: 1_000_000n, outputPerMillion: 1_000_000n },
                 },
+                dataControls: { region: null, zeroRetention: false, dataCollection: null },
                 structuredOutput: false,
                 call: () => {
                   calls += 1;
