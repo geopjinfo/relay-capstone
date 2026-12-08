@@ -26,7 +26,7 @@ export type { SpendAnomaly } from '@relay/db';
 /** The dearest subjects judged a day: a bound on the read, far past any real workspace's mix. */
 const MAX_SUBJECTS = 200;
 
-/** A flag's delivery event id: digits, apart from run events and approval notices (0094). */
+/** A flag's delivery event id: digits, apart from run events and approval notices (D-1611). */
 export const anomalyEventIdOf = (seq: string): string => `2-${seq}`;
 
 export function anomalyPayload(
