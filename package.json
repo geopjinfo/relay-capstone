@@ -76,6 +76,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@lhci/cli": "0.16.1",
     "@relay/clients": "workspace:*",
     "@relay/contract": "workspace:*",
     "@relay/db": "workspace:*",

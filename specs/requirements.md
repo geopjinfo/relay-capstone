@@ -2075,6 +2075,8 @@ Depends on REQ-340 and REQ-327. Decision D-1758.
 - The page, its stylesheet and every font face together weigh under 400 KB, and it ships no script; the demo (REQ-392) may add up to 30 KB gzip, loaded deferred.
 - The hero's Plex Sans face is preloaded, so the headline doesn't wait on the stylesheet to ask for it.
 - The build writes a title (at most 70 characters), a description (at most 200), a canonical link, Open Graph and Twitter card tags with absolute URLs, a 1200x630 `og.png` drawn at compile time with no image tool, `robots.txt` and `sitemap.xml`. The origin comes from `RELAY_SITE_URL`, which must be a bare http(s) origin (no path, query, fragment or credentials); it defaults to the compose address.
+- On Lighthouse's default mobile profile, served with the console's strict CSP, the page scores at least 95 in performance, accessibility, best practices and SEO. A browser test runs `@lhci/cli` against the built page (G7h exit, D-1833).
+- Loading, scrolling and playing the demo under that CSP raises no `securitypolicyviolation`, and every sentence a visitor reads on the built landing and proof pages, including the head tags the build writes, passes the REQ-307 claims check (G7h exit, D-1832).
 
 ## v2 G9 runtime settings
 
