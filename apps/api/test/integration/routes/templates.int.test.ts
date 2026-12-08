@@ -31,6 +31,7 @@ beforeAll(async () => {
         RELAY_AI_INPUT_GUARD: 'true',
         RELAY_SECRETS: 'true',
         RELAY_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
+        RELAY_TRIGGER_IDEMPOTENCY: 'true',
       },
     }),
   ]);
@@ -67,22 +68,18 @@ describe('template APIs (REQ-341)', () => {
   it('REQ-341: lists the checked-in templates in id order, narrowed by text, trigger and step type', async () => {
     expect(await ids('')).toEqual([
       'wf_expense_approval',
-      'wf_incident_rollback',
       'wf_refund_once',
       'wf_runaway',
       'wf_slow_fulfillment',
       'wf_support_triage',
-      'wf_triage_guarded',
     ]);
-    expect(await ids('?q=TRIAGE')).toEqual(['wf_support_triage', 'wf_triage_guarded']);
+    expect(await ids('?q=TRIAGE')).toEqual(['wf_support_triage']);
     // REQ-507: a showcase story is searched as well.
     expect(await ids('?q=only%20once')).toEqual(['wf_refund_once']);
     expect(await ids('?trigger=webhook')).toEqual([
       'wf_expense_approval',
-      'wf_incident_rollback',
       'wf_refund_once',
       'wf_support_triage',
-      'wf_triage_guarded',
     ]);
     expect(await ids('?uses=delay&trigger=manual')).toEqual(['wf_runaway', 'wf_slow_fulfillment']);
     expect(await ids('?q=nothing-like-this')).toEqual([]);
@@ -249,6 +246,29 @@ describe('template APIs (REQ-341)', () => {
       expect((await call(h, 'POST', '/templates/wf_runaway/instantiate', {})).statusCode).toBe(404);
     }
   });
+
+  it('REQ-341: a template whose required flags are off is not listed and cannot be read, tried or used', async () => {
+    const id = 'stripe_dispute_review';
+    expect(await ids('')).not.toContain(id);
+    for (const [method, url, body] of [
+      ['GET', `/templates/${id}`, undefined],
+      ['GET', `/templates/${id}/thumbnail`, undefined],
+      ['POST', `/templates/${id}/simulate`, { sample: 'x' }],
+      ['POST', `/templates/${id}/instantiate`, {}],
+    ] as const) {
+      const res = await call(prod, method, url, body);
+      expect(res.statusCode, `${method} ${url}`).toBe(404);
+      expect(errorCode(res.body), `${method} ${url}`).toBe('not_found');
+    }
+    // With its flags on, the same deployment lists it and can use it.
+    const listed = TemplateList.parse((await call(full, 'GET', '/templates')).json());
+    expect(listed.templates.map((t) => t.id)).toEqual(
+      expect.arrayContaining(['github_issue_triage', id, 'zendesk_ticket_triage']),
+    );
+    expect((await call(full, 'GET', `/templates/${id}`)).statusCode).toBe(200);
+    const made = await call(full, 'POST', `/templates/${id}/instantiate`, {});
+    expect(made.statusCode, made.body).toBe(201);
+  });
 });
 
 const endOf = (body: string): unknown => {
@@ -257,30 +277,28 @@ const endOf = (body: string): unknown => {
 };
 
 describe('showcase templates (REQ-507)', () => {
-  it('REQ-507: lists the three showcases with their rank, story and the flags they need', async () => {
-    const list = TemplateList.parse((await call(prod, 'GET', '/templates')).json()).templates;
-    const showcases = list
-      .filter((t) => t.showcase !== null)
-      .map((t) => [t.showcase?.rank, t.id, t.needs_flags]);
+  it('REQ-507: lists the three showcases with their rank and story where their flags are on', async () => {
+    const list = TemplateList.parse((await call(full, 'GET', '/templates')).json()).templates;
+    const showcases = list.filter((t) => t.showcase !== null).map((t) => [t.showcase?.rank, t.id]);
     expect(showcases.sort()).toEqual([
-      [1, 'wf_refund_once', []],
-      [2, 'wf_triage_guarded', ['RELAY_AI_INPUT_GUARD']],
-      [3, 'wf_incident_rollback', ['RELAY_SECRETS']],
+      [1, 'wf_refund_once'],
+      [2, 'wf_triage_guarded'],
+      [3, 'wf_incident_rollback'],
     ]);
     for (const t of list)
       if (t.showcase !== null) expect(t.showcase.story.length).toBeGreaterThan(80);
-    expect(list.find((t) => t.id === 'wf_support_triage')).toMatchObject({
-      showcase: null,
-      needs_flags: [],
-    });
+    expect(list.find((t) => t.id === 'wf_support_triage')).toMatchObject({ showcase: null });
   });
 
-  it('REQ-507: the guarded triage showcase simulates only with the input guard on, and holds an injection', async () => {
-    const refused = await call(prod, 'POST', '/templates/wf_triage_guarded/simulate', {
-      sample: 'Try an injection',
-    });
-    expect(refused.statusCode, refused.body).toBe(422);
-    expect(refused.body).toContain('RELAY_AI_INPUT_GUARD');
+  it('REQ-507: a showcase whose flag is off is not offered, the refund one needs none', async () => {
+    const list = TemplateList.parse((await call(prod, 'GET', '/templates')).json()).templates;
+    expect(list.filter((t) => t.showcase !== null).map((t) => t.id)).toEqual(['wf_refund_once']);
+    for (const id of ['wf_triage_guarded', 'wf_incident_rollback']) {
+      expect((await call(prod, 'GET', `/templates/${id}`)).statusCode, id).toBe(404);
+    }
+  });
+
+  it('REQ-507: the guarded triage showcase holds an injection', async () => {
     const res = await call(full, 'POST', '/templates/wf_triage_guarded/simulate', {
       sample: 'Try an injection',
     });

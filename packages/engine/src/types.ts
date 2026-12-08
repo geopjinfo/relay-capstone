@@ -38,7 +38,10 @@ export type StepErrorCode =
   | 'invalid_email'
   | 'recipient_not_allowed'
   | 'email_unavailable'
-  | 'invalid_attachment';
+  | 'invalid_attachment'
+  | 'operation_unavailable'
+  | 'invalid_params'
+  | 'output_mismatch';
 
 export interface StepError {
   readonly code: StepErrorCode;

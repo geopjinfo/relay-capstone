@@ -79,6 +79,24 @@ export interface ApprovalPage {
   readonly next: PageKey | null;
 }
 
+/** The decisions log's filters (REQ-371): every one is optional and they combine with AND. */
+export interface DecisionLogFilter {
+  /** Matches `decided_by` or `decided_by_user_id` exactly. */
+  readonly decider?: string;
+  readonly workflowId?: string;
+  readonly outcome?: Decision;
+  /** Decided at or after. */
+  readonly from?: Date;
+  /** Decided before. */
+  readonly to?: Date;
+}
+
+export interface DecisionLogPage {
+  readonly decisions: readonly ListedApproval[];
+  /** Null on the last page; `createdAt` holds the decision time. */
+  readonly next: PageKey | null;
+}
+
 export interface NewApproval {
   readonly id: string;
   readonly nodeId: string;
@@ -116,6 +134,15 @@ export interface ApprovalRepository {
   getListed(id: string): Promise<ListedApproval | null>;
   /** `list` keyset paged on (created_at, id) in the same order, with no cap past the page. */
   listPage(query: ApprovalPageQuery): Promise<ApprovalPage>;
+  /**
+   * Decided approvals, newest decision first, keyset paged on (decided_at, id) (REQ-371). At
+   * most `limit` rows; `after` is the previous page's `next`.
+   */
+  listDecisions(
+    filter: DecisionLogFilter,
+    limit: number,
+    after?: PageKey,
+  ): Promise<DecisionLogPage>;
   /** How many approvals are pending, for `relay_approvals_pending` (no lock, partial index). */
   countPending(): Promise<number>;
   /** The trace's approval ids by gate step_seq (api read, no lock). */
@@ -336,6 +363,61 @@ export function createApprovalRepository(
         next:
           rows.length > limit && last !== undefined
             ? emitKey(last.created_key, last.id, APPROVAL_ID, 'approvals')
+            : null,
+      };
+    },
+
+    async listDecisions(filter, limit, after) {
+      if (!Number.isInteger(limit) || limit < 1)
+        throw new DomainError('invalid_argument', 'limit must be a positive whole number');
+      if (after !== undefined && toApprovalPageKey(after.createdAt, after.id) === null)
+        throw new DomainError('invalid_argument', 'malformed decision page key');
+      let q = db
+        .selectFrom('approvals as a')
+        .innerJoin('runs as r', 'r.id', 'a.run_id')
+        .select([
+          'a.id',
+          'a.run_id',
+          'a.node_id',
+          'a.step_seq',
+          'a.message',
+          'a.status',
+          'a.decided_by',
+          'a.decided_at',
+          'a.created_at',
+          'a.decided_via',
+          'a.decided_by_user_id',
+          'a.decided_role',
+          'a.comment',
+          'r.workflow_id',
+          createdKey('a.decided_at').as('decided_key'),
+        ])
+        .where('a.status', 'in', ['approved', 'rejected'])
+        .orderBy('a.decided_at', 'desc')
+        .orderBy('a.id', 'desc')
+        .limit(limit + 1);
+      if (ws !== undefined) q = q.where('a.workspace_id', '=', ws);
+      const { decider, workflowId, outcome, from, to } = filter;
+      if (decider !== undefined)
+        q = q.where((eb) =>
+          eb.or([eb('a.decided_by', '=', decider), eb('a.decided_by_user_id', '=', decider)]),
+        );
+      if (workflowId !== undefined) q = q.where('r.workflow_id', '=', workflowId);
+      if (outcome !== undefined) q = q.where('a.status', '=', outcome);
+      if (from !== undefined) q = q.where('a.decided_at', '>=', from);
+      if (to !== undefined) q = q.where('a.decided_at', '<', to);
+      if (after !== undefined)
+        q = q.where(
+          sql<boolean>`(a.decided_at, a.id) < (${after.createdAt}::timestamptz, ${after.id})`,
+        );
+      const rows = await q.execute();
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        decisions: page.map((row) => ({ ...toApproval(row), workflowId: row.workflow_id })),
+        next:
+          rows.length > limit && last !== undefined
+            ? emitKey(last.decided_key, last.id, APPROVAL_ID, 'approvals')
             : null,
       };
     },

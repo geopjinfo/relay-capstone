@@ -10,11 +10,19 @@ export { REDACTED };
  */
 export function redactInput(input: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const headers = redactHeaders(input['headers']);
+  // A call_operation's spec `header` params (REQ-494).
+  const header = redactHeaders(input['header']);
   const tools = redactTools(input['tools']);
+  // A call_operation's `auth` holds only opened credentials, whatever their header is called.
+  const auth = isObject(input['auth'])
+    ? Object.fromEntries(Object.keys(input['auth']).map((name) => [name, REDACTED]))
+    : undefined;
   return {
     ...input,
     ...(headers === undefined ? {} : { headers }),
+    ...(header === undefined ? {} : { header }),
     ...(tools === undefined ? {} : { tools }),
+    ...(auth === undefined ? {} : { auth }),
   };
 }
 

@@ -25,13 +25,12 @@ const BaseUrl = z
 
 const details = { provider: Provider, baseUrl: BaseUrl, models: Models };
 
-export const ProviderConnectionInput = z.strictObject({
-  ...details,
-  apiKey: z
-    .string()
-    .regex(/^[!-~]{8,4096}$/)
-    .meta({ writeOnly: true, format: 'password' }),
-});
+const ApiKey = z
+  .string()
+  .regex(/^[!-~]{8,4096}$/)
+  .meta({ writeOnly: true, format: 'password' });
+
+export const ProviderConnectionInput = z.strictObject({ ...details, apiKey: ApiKey });
 export type ProviderConnectionInput = z.infer<typeof ProviderConnectionInput>;
 
 export const ProviderConnection = z.strictObject({
@@ -47,6 +46,29 @@ export const ProviderConnectionList = z.array(ProviderConnection);
 export const ProviderConnectionTest = z.strictObject({ ok: z.boolean() });
 export const ProviderConnectionEnabled = z.strictObject({ enabled: z.boolean() });
 export const ProviderConnectionParams = z.strictObject({ connectionId: z.uuid() });
+
+/** A replacement key for a connection (REQ-412); write-only like the first one. */
+export const ProviderKeyInput = z.strictObject({ apiKey: ApiKey });
+export type ProviderKeyInput = z.infer<typeof ProviderKeyInput>;
+export const ProviderKeyParams = z.strictObject({ connectionId: z.uuid(), keyId: z.uuid() });
+
+const Timestamp = z.iso.datetime({ offset: true });
+export const ProviderKey = z.strictObject({
+  id: z.uuid(),
+  state: z.enum(['current', 'previous', 'revoked']),
+  keyLastFour: z.string().length(4),
+  keyFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  createdAt: Timestamp,
+  revokedAt: Timestamp.nullable(),
+  lastError: z.enum(['auth_failed', 'probe_failed']).nullable(),
+  lastErrorAt: Timestamp.nullable(),
+});
+export type ProviderKey = z.infer<typeof ProviderKey>;
+export const ProviderKeyList = z.strictObject({
+  connectionId: z.uuid(),
+  keys: z.array(ProviderKey).max(50),
+});
+export type ProviderKeyList = z.infer<typeof ProviderKeyList>;
 
 const ModelPrice = z.strictObject({
   inputPerMillion: z.int().positive().max(1_000_000_000),

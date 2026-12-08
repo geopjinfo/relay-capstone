@@ -647,8 +647,16 @@ describe('webhook sender', () => {
         {
           content: {
             actions: [
-              { type: 'Action.Submit', data: { relay: 'approve', r: 'run_1', n: 'gate' } },
-              { type: 'Action.Submit', data: { relay: 'reject', r: 'run_1', n: 'gate' } },
+              {
+                type: 'Action.Execute',
+                verb: 'relay.approve',
+                data: { r: 'run_1', n: 'gate' },
+              },
+              {
+                type: 'Action.Execute',
+                verb: 'relay.reject',
+                data: { r: 'run_1', n: 'gate' },
+              },
             ],
           },
         },

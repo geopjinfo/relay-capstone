@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import {
   REDACTED,
-  templateNeedsFlags,
   TemplateWebhookSecret,
   WorkflowDefinition,
+  type FlagName,
   type TemplateInstantiateRequest,
   type TemplateListQuery,
 } from '@relay/contract';
@@ -27,8 +27,6 @@ export interface InstantiatedView {
 export interface TemplateService {
   list(query: TemplateListQuery): readonly StoredTemplate[];
   get(id: string): Result<StoredTemplate>;
-  /** The flags a deployment must turn on before this template simulates or publishes (REQ-507). */
-  needsFlags(t: StoredTemplate): string[];
   simulate(id: string, sample: string, log: Logger): ReturnType<SandboxService['simulate']>;
   instantiate(
     id: string,
@@ -173,20 +171,29 @@ export function createTemplateService(deps: {
   readonly store: TemplateStore;
   readonly sandbox: SandboxService;
   readonly workflows: Pick<WorkflowService, 'create'>;
+  /**
+   * Whether a flag is on in this deployment. A template whose `requires` names a flag that is off
+   * is neither listed nor served, so nobody picks one that publish would refuse (D-1581).
+   */
+  readonly flagOn: (name: FlagName) => boolean;
   /** Injected so tests can pin it; 32 random bytes otherwise. */
   readonly newSecret?: () => string;
 }): TemplateService {
   const newSecret = deps.newSecret ?? (() => randomBytes(32).toString('base64url'));
-  const get = (id: string): Result<StoredTemplate> => {
+  const usable = (t: StoredTemplate): boolean => (t.manifest.requires ?? []).every(deps.flagOn);
+  const find = (id: string): StoredTemplate | undefined => {
     const t = deps.store.get(id);
+    return t !== undefined && usable(t) ? t : undefined;
+  };
+  const get = (id: string): Result<StoredTemplate> => {
+    const t = find(id);
     return t === undefined ? notFound(id) : ok(t);
   };
   return {
-    list: (query) => deps.store.list().filter((t) => matches(t, query)),
+    list: (query) => deps.store.list().filter((t) => usable(t) && matches(t, query)),
     get,
-    needsFlags: (t) => templateNeedsFlags(t.manifest.definition),
     async simulate(id, sample, log) {
-      const t = deps.store.get(id);
+      const t = find(id);
       if (t === undefined) return notFound(id);
       const chosen = t.manifest.samples.find((s) => s.name === sample);
       if (chosen === undefined)
@@ -194,7 +201,7 @@ export function createTemplateService(deps: {
       return deps.sandbox.simulate({ ...chosen.fixtures, definition: t.manifest.definition }, log);
     },
     async instantiate(id, req, log, source) {
-      const t = deps.store.get(id);
+      const t = find(id);
       if (t === undefined) return notFound(id);
       const built = buildDraft(t, req, newSecret);
       if (!built.ok) return built;

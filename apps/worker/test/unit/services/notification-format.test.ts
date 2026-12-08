@@ -132,11 +132,13 @@ describe('notification text', () => {
     expect(renderBody('standard', waiting, { slackApprovals: true })).toBe(JSON.stringify(waiting));
   });
 
-  it("REQ-462: the Teams bot's pending approval is a card with a reason box and Approve and Reject submits", () => {
+  it("REQ-462: the Teams bot's pending approval is a card with a reason box, Approve and Reject executes and a refresh", () => {
     const payload = event(
       { to_status: 'waiting_approval', current_node_id: 'gate' },
       'run.waiting_approval',
     );
+    const text = 'Run run_9 of workflow wf_pay is waiting for approval at step gate.';
+    const data = { r: 'run_9', n: 'gate', t: text };
     const body: unknown = JSON.parse(renderBody('teams_bot', payload));
     expect(body).toEqual({
       type: 'message',
@@ -149,11 +151,7 @@ describe('notification text', () => {
             type: 'AdaptiveCard',
             version: '1.4',
             body: [
-              {
-                type: 'TextBlock',
-                text: 'Run run_9 of workflow wf_pay is waiting for approval at step gate.',
-                wrap: true,
-              },
+              { type: 'TextBlock', text, wrap: true },
               {
                 type: 'Input.Text',
                 id: 'reason',
@@ -162,18 +160,21 @@ describe('notification text', () => {
                 maxLength: 1000,
               },
             ],
+            refresh: { action: { type: 'Action.Execute', verb: 'relay.refresh', data } },
             actions: [
               {
-                type: 'Action.Submit',
+                type: 'Action.Execute',
                 title: 'Approve',
+                verb: 'relay.approve',
                 style: 'positive',
-                data: { relay: 'approve', r: 'run_9', n: 'gate' },
+                data,
               },
               {
-                type: 'Action.Submit',
+                type: 'Action.Execute',
                 title: 'Reject',
+                verb: 'relay.reject',
                 style: 'destructive',
-                data: { relay: 'reject', r: 'run_9', n: 'gate' },
+                data,
               },
             ],
           },

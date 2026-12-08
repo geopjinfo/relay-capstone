@@ -201,5 +201,6 @@
   "showcase": {
     "rank": 3,
     "story": "An alert fires after a deploy. AI writes a short incident summary and says whether the last change looks to blame. Nothing changes until a person approves the rollback. Then Relay opens the revert pull request on GitHub with a token from the secrets store, and the status channel hears what happened either way."
-  }
+  },
+  "requires": ["RELAY_SECRETS"]
 }

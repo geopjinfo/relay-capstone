@@ -24,12 +24,18 @@ function template(id: string) {
 }
 
 describe('template drafts (REQ-341)', () => {
-  it('REQ-341: loads the four checked-in templates in id order', () => {
+  it('REQ-341: loads the checked-in templates in id order', () => {
     expect(store.list().map((t) => t.manifest.id)).toEqual([
+      'github_issue_triage',
+      'stripe_dispute_review',
       'wf_expense_approval',
+      'wf_incident_rollback',
+      'wf_refund_once',
       'wf_runaway',
       'wf_slow_fulfillment',
       'wf_support_triage',
+      'wf_triage_guarded',
+      'zendesk_ticket_triage',
     ]);
   });
 

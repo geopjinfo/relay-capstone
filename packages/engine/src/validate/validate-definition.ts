@@ -127,6 +127,19 @@ class IssueList {
   }
 }
 
+/**
+ * Who signs a webhook (REQ-469, D-1540): Standard Webhooks, the default, or a vendor's own
+ * scheme. A vendor can't add X-Relay-Secret, so with a vendor scheme the signature alone is the
+ * credential.
+ */
+export const WEBHOOK_SIGNATURE_SCHEMES = [
+  'standard_webhooks',
+  'github',
+  'stripe',
+  'zendesk',
+  'intercom',
+] as const;
+
 // REQ-224, D-312: Standard Webhooks signing names a secret, so it needs the store; dedupe keys on
 // the signed `webhook-id`, so it needs signing and the trigger key table. Under graded both flags
 // are off, so a v1 definition can't carry either.
@@ -150,6 +163,22 @@ function checkSigning(def: WorkflowDefinition, options: ValidateOptions, issues:
         'invalid_secret_ref',
         'trigger.signing_secret',
         'signing_secret is a secret name: a letter, then letters, digits or _ (at most 64)',
+      );
+    }
+  }
+  const scheme = def.trigger.signature_scheme;
+  if (scheme !== undefined) {
+    if (name === undefined) {
+      issues.error(
+        'unknown_trigger_config',
+        'trigger.signature_scheme',
+        'signature_scheme says who signs with signing_secret, so it needs signing_secret',
+      );
+    } else if (!WEBHOOK_SIGNATURE_SCHEMES.some((s) => s === scheme)) {
+      issues.error(
+        'unknown_trigger_config',
+        'trigger.signature_scheme',
+        `signature_scheme is one of ${WEBHOOK_SIGNATURE_SCHEMES.join(', ')}`,
       );
     }
   }

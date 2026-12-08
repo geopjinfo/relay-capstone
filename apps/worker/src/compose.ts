@@ -1,7 +1,6 @@
 // The worker's object graph (CODING_STANDARDS 1.3), shared by main.ts and the test-only drill
 // entrypoints, so a drill runs the product worker and differs only in what it wraps.
-import { chmodSync, closeSync, openSync, readFileSync, truncateSync } from 'node:fs';
-import { appendFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
@@ -11,8 +10,8 @@ import {
   refreshAccessToken,
   HttpSideEffectClient,
   OpenAiCompatibleProvider,
-  parseRecordings,
-  RecordedAiProvider,
+  loadRecordedProvider,
+  openRecordingFile,
   recordingAiProvider,
   RecordingsError,
   signedHeaders,
@@ -26,6 +25,7 @@ import {
   createPool,
   createRepositories,
   createConnectionReader,
+  createOperationReader,
   createConnectionGrantRepository,
   createConnectionTokenRepository,
   createSecretReader,
@@ -51,6 +51,7 @@ import {
   agentExecutor,
   agentToolExecutor,
   aiExecutor,
+  callOperationExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -69,6 +70,7 @@ import {
   waitEventExecutor,
   type AiProvider,
   type EmailTransport,
+  type OperationSource,
   type SideEffectClient,
 } from '@relay/engine';
 import { ConfigError, type WorkerConfig } from './config.js';
@@ -114,7 +116,7 @@ export function aiProviderFor(config: WorkerConfig, logger: Logger): AiProvider 
     if (file === null)
       throw new ConfigError(['AI_RECORDINGS_FILE'], 'AI_RECORDINGS_FILE: is required');
     try {
-      return new RecordedAiProvider(parseRecordings(readFileSync(file, 'utf8')));
+      return loadRecordedProvider(file);
     } catch (err) {
       const why = err instanceof RecordingsError ? err.message : 'cannot be read';
       throw new ConfigError(['AI_RECORDINGS_FILE'], `AI_RECORDINGS_FILE: ${why}`, { cause: err });
@@ -132,28 +134,18 @@ export function aiProviderFor(config: WorkerConfig, logger: Logger): AiProvider 
   });
   const recordTo = ai.recordTo;
   if (recordTo === null) return live;
+  let append: (line: string) => Promise<void>;
   try {
-    // Model output lands here, so only the worker's user may read it, also in a file made earlier.
-    closeSync(openSync(recordTo, 'a', 0o600));
-    chmodSync(recordTo, 0o600);
-    // A line cut short by a crash would join the next answer into one bad line: drop it, as
-    // the loader would.
-    const text = readFileSync(recordTo, 'utf8');
-    if (text !== '' && !text.endsWith('\n'))
-      truncateSync(recordTo, Buffer.byteLength(text.slice(0, text.lastIndexOf('\n') + 1)));
+    append = openRecordingFile(recordTo);
   } catch (err) {
     throw new ConfigError(['AI_RECORD_TO'], 'AI_RECORD_TO: cannot be written', { cause: err });
   }
-  return recordingAiProvider(
-    live,
-    (line) => appendFile(recordTo, line),
-    (err, key) => {
-      logger.error(
-        { err, recording_key: key },
-        'recording an AI answer failed; the answer was still used, record this prompt again',
-      );
-    },
-  );
+  return recordingAiProvider(live, append, (err, key) => {
+    logger.error(
+      { err, recording_key: key },
+      'recording an AI answer failed; the answer was still used, record this prompt again',
+    );
+  });
 }
 
 export interface ComposeOptions {
@@ -250,6 +242,8 @@ export function declaredFeatures(on: {
   readonly secrets: boolean;
   readonly connections?: boolean;
   readonly enforceLimits: boolean;
+  /** RELAY_RETRY_POLICIES: the worker reads each run's pinned node retry policy (REQ-584). */
+  readonly retryPolicies?: boolean;
   readonly recoveryStepCeiling?: number;
   /** The node types this worker's extension catalog lists; each adds its step feature (D-1222, D-1193). */
   readonly extensionNodeTypes?: readonly string[];
@@ -261,6 +255,7 @@ export function declaredFeatures(on: {
       ? (['connection_refs', 'oauth2_connections', 'oauth2_consent'] as const)
       : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
+    ...(on.retryPolicies === true ? (['retry_policies'] as const) : []),
     'priority_credit',
     'failure_routing',
     'ai_input_guard',
@@ -274,6 +269,17 @@ export function declaredFeatures(on: {
     // Every worker that runs send_email from REQ-463 on sends its html and attachments.
     ...(on.extensionNodeTypes?.includes('send_email') === true ? ['send_email_rich'] : []),
   ];
+}
+
+/**
+ * The extension types this worker can run, so it registers and declares only those: call_operation
+ * needs the operation reader, which RELAY_OPENAPI_IMPORT builds (REQ-494).
+ */
+export function runnableExtensionTypes(
+  types: readonly string[],
+  can: { readonly operations: boolean },
+): string[] {
+  return types.filter((type) => type !== 'call_operation' || can.operations);
 }
 
 // Shared with the test stacks so they run this wiring; only order_action gets the token (REQ-545).
@@ -290,6 +296,8 @@ export function workerExecutors(
     readonly provider: AiProvider;
     /** The extension catalog's node types; empty under graded. */
     readonly extensionNodeTypes?: readonly string[];
+    /** Reads pinned imported operations (REQ-494); call_operation is registered only with it. */
+    readonly operations?: OperationSource;
   },
 ): ExecutorRegistry {
   const { client } = deps;
@@ -342,6 +350,10 @@ export function workerExecutors(
               : { attachmentClient: deps.attachmentClient }),
           }),
         }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('call_operation') === true &&
+    deps.operations !== undefined
+      ? { call_operation: callOperationExecutor({ client, operations: deps.operations }) }
       : {}),
   };
 }
@@ -398,6 +410,14 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   });
   const catalog = catalogs.pack;
   logger.info({ extension_catalog: catalogs.extension?.nodeTypes ?? null }, 'node catalogs loaded');
+  // REQ-494: call_operation runs only where imported operations can be read; elsewhere the worker
+  // neither registers it nor declares its feature, so it never claims such a run.
+  const operations = flagOn(config.flags, 'RELAY_OPENAPI_IMPORT')
+    ? createOperationReader(db)
+    : null;
+  const extensionNodeTypes = runnableExtensionTypes(catalogs.extension?.nodeTypes ?? [], {
+    operations: operations !== null,
+  });
   const retry = workerRetryPolicy(config);
   // REQ-268: with the guard on, every workflow-driven call goes through one checking dispatcher.
   // The AI provider keeps its own: its base URL is operator config, not something a workflow sets.
@@ -420,7 +440,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     client,
     attachmentClient,
     provider,
-    extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
+    extensionNodeTypes,
+    ...(operations === null ? {} : { operations }),
   });
 
   // REQ-460: with connections on (which the config ties to the store), `{"$connection": ...}`
@@ -471,6 +492,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ...(connections === null ? {} : { connections }),
     enforceLimits: config.enforceLimits,
     costLedger: config.costLedger,
+    retryPolicies: config.retryPolicies,
     ...(config.aiBudgets
       ? {
           aiBudgets: {
@@ -488,7 +510,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     secrets: secrets !== null,
     connections: connections !== null,
     enforceLimits: config.enforceLimits,
-    extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
+    retryPolicies: config.retryPolicies,
+    extensionNodeTypes,
   });
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its

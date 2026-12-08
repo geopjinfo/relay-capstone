@@ -99,6 +99,22 @@ export function generateSeedManifests(): TemplateManifest[] {
   });
 }
 
+/**
+ * The publish options a template's `requires` turns on, so the simulator checks it as an install
+ * with those flags would (REQ-469 part two).
+ */
+export function validationFor({ requires = [] }: TemplateManifest): {
+  aiInputGuard?: boolean;
+  secrets?: boolean;
+  webhookDedupe?: boolean;
+} {
+  return {
+    ...(requires.includes('RELAY_AI_INPUT_GUARD') ? { aiInputGuard: true } : {}),
+    ...(requires.includes('RELAY_SECRETS') ? { secrets: true } : {}),
+    ...(requires.includes('RELAY_TRIGGER_IDEMPOTENCY') ? { webhookDedupe: true } : {}),
+  };
+}
+
 export function readTemplates() {
   return readdirSync(templatesRoot, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
