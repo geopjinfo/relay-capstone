@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type {
+  EvalRunComparison,
   EvalRunDetail,
   EvalSchedule,
   EvalSuite,
@@ -9,6 +10,7 @@ import type {
 import { useApi } from '../api/api-context.js';
 import {
   cancelEvalRun,
+  compareEvalRuns,
   getEvalRun,
   getEvalSchedule,
   getEvalSuite,
@@ -36,6 +38,27 @@ export function useEvalSuite(name: string): UseQueryResult<EvalSuite> {
   return useQuery({
     queryKey: queryKeys.evalSuite(name),
     queryFn: ({ signal }) => getEvalSuite(client, name, signal),
+  });
+}
+
+/**
+ * Run `id` against `against` (REQ-501); off until one is picked. Read again while either is
+ * still going, so the diff fills in as cases land.
+ */
+export function useEvalCompare(
+  id: string,
+  against: string | null,
+): UseQueryResult<EvalRunComparison> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.evalCompare(id, against ?? ''),
+    queryFn: ({ signal }) => compareEvalRuns(client, id, against ?? '', signal),
+    enabled: against !== null,
+    refetchInterval: (query) => {
+      const c = query.state.data;
+      if (query.state.status === 'error' || c === undefined) return false;
+      return active(c.base.state) || active(c.head.state) ? EVAL_POLL_MS : false;
+    },
   });
 }
 

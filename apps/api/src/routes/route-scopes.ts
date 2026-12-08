@@ -238,6 +238,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'DELETE /ai/eval-suites/:name/schedule': on('workflows:write'),
   'GET /ai/eval-runs': on('workflows:read'),
   'GET /ai/eval-runs/:id': on('workflows:read'),
+  'GET /ai/eval-runs/:id/compare': on('workflows:read'),
   'POST /ai/eval-runs/:id/cancel': on('workflows:write'),
   'GET /ai/run-key': on('ai:read'),
   'POST /ai/run-key': on('provider_connections:manage'),

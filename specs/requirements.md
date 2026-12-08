@@ -3710,6 +3710,18 @@ Part two, schedules (D-1676):
 - An occurrence is skipped, and the schedule moves on, when a run of the suite is still queued or running (REQ-233's `overlap: skip`), when the workspace is at its 3 active runs (counted under the same lock the api's start takes), or when the suite is gone. A cron that no longer parses stops the schedule (`next_fire_at` null) and logs an error.
 - Runs carry `scheduled_for` (null for a run started by hand). The console's suite panel shows the schedule, read only, and marks a scheduled run "by schedule". Under graded, or with the flag off, the routes don't exist (404) and the graded `apps/api/openapi.json` is unchanged.
 
+### REQ-501 Model change diff (v2 Should, G12, size M)
+
+Depends on REQ-500 and REQ-415. Decisions D-1677 onward. Before a route's model or prompt changes, the eval suite runs on the old and the new, the diff shows the answers that changed per case and the pass-rate delta, and publishing the route change is blocked below a threshold unless overridden (audited). Built in parts: comparing two runs first, then the route-change gate once eval runs can be pinned to a route version.
+
+Part one, comparing runs (D-1677):
+
+- With `RELAY_EVAL_SUITES` on, `GET /ai/eval-runs/{id}/compare?against={other}` compares run `id` (the head) with run `other` (the base) of the same suite, under `workflows:read`. Runs of different suites are 422 `eval_runs_not_comparable`; an unknown run, or one in another workspace, is 404; a missing `against` is 400.
+- Cases are matched by case id, so two versions of a suite that reorder or add cases still line up. Only cases both runs have scored are compared, so either run may still be going. Cases only one run scored are listed in `only_in_base` and `only_in_head`.
+- Each compared case is `fixed` (passes now and didn't), `broke` (passed and doesn't now), `answer_changed` (same pass or not, but another answer, or fail turned error or back), or unchanged. Answers compare by value, so key order doesn't count. `changes` lists each changed case with both sides' outcome, answer, wrong fields and error code, in the head run's case order; `counts` totals them.
+- `pass_rate` gives both runs' pass rates over the compared cases and their delta (head minus base), all null when no case was compared.
+- The console's run panel has "Compare with an earlier run": picking another run of the suite shows the two pass rates, the change in points, the fixed, broke and changed counts and a table of changed cases. It reads again while either run is still going. Under graded, or with the flag off, the route doesn't exist (404) and the graded `apps/api/openapi.json` is unchanged.
+
 ### REQ-284 `wait_event` step (v2 Should, G6, GR, size M)
 
 Extends REQ-207 with another extension node, beside `code` and `match_input`. Decisions D-1190 onward. Built in two parts: the engine, database and worker first, then the api's delivery routes. The REQ is done when both have landed.

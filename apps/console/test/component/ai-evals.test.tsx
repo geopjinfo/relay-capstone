@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
-import { percent } from '../../src/routes/ai-evals-page.js';
+import { delta, percent } from '../../src/routes/ai-evals-page.js';
 
 // REQ-283 part three: #/ai/evals lists a workspace's eval suites, a suite's runs, and one run's
 // scores, starts and cancels runs, and reads an unfinished run again until it ends.
@@ -415,6 +415,84 @@ describe('REQ-283: AI evals page', () => {
     await screen.findByRole('table', { name: 'Cases' });
     await screen.findByText('Not scheduled.');
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+});
+
+describe('REQ-501: comparing runs', () => {
+  it('REQ-501: picking an earlier run shows the pass-rate change and each changed case', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () =>
+          json(200, { runs: [run(), run({ id: NEW_ID, model: 'luna-old', suite_version: 1 })] }),
+        [`GET /ai/eval-runs/${RUN_ID}/compare?against=${NEW_ID}`]: () =>
+          json(200, {
+            base: run({ id: NEW_ID, suite_version: 1 }),
+            head: run(),
+            pass_rate: { base: 0.5, head: 2 / 3, delta: 2 / 3 - 0.5 },
+            counts: { compared: 3, fixed: 1, broke: 0, answer_changed: 1, unchanged: 1 },
+            changes: [
+              {
+                case_id: 'crash',
+                change: 'fixed',
+                base: { outcome: 'error', output: null, mismatched: [], error_code: 'ai_timeout' },
+                head: {
+                  outcome: 'pass',
+                  output: { category: 'bug' },
+                  mismatched: [],
+                  error_code: null,
+                },
+              },
+              {
+                case_id: 'late',
+                change: 'answer_changed',
+                base: {
+                  outcome: 'fail',
+                  output: { category: 'bug' },
+                  mismatched: ['category'],
+                  error_code: null,
+                },
+                head: {
+                  outcome: 'fail',
+                  output: { category: 'other' },
+                  mismatched: ['category'],
+                  error_code: null,
+                },
+              },
+            ],
+            only_in_base: [],
+            only_in_head: ['new'],
+          }),
+      },
+    });
+    const picker = await screen.findByLabelText('Compare with an earlier run');
+    expect(evalCalls(calls).some((c) => c.includes('/compare'))).toBe(false);
+    await user.selectOptions(picker, NEW_ID);
+    const table = await screen.findByRole('table', { name: 'Changed cases' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('crashFixedError (ai_timeout)Pass: {"category":"bug"}');
+    expect(rows[1]).toHaveTextContent('lateAnswer changed');
+    expect(screen.getByText('+16.6 pts')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Over the 3 cases both runs scored\. Left out: new\./),
+    ).toBeInTheDocument();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-501: a suite with one run offers nothing to compare', async () => {
+    renderSignedIn({ hash: `#/ai/evals?suite=triage&run=${RUN_ID}`, routes: ON });
+    await screen.findByRole('table', { name: 'Cases' });
+    expect(screen.queryByLabelText('Compare with an earlier run')).not.toBeInTheDocument();
+  });
+
+  it('REQ-501: the change reads in signed points, rounded toward zero', () => {
+    expect(delta(null)).toBe('–');
+    expect(delta(0)).toBe('±0 pts');
+    expect(delta(0.25)).toBe('+25 pts');
+    expect(delta(-0.0004)).toBe('−<0.1 pts');
+    expect(delta(2 / 3 - 0.5)).toBe('+16.6 pts');
   });
 });
 
