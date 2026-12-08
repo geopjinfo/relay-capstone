@@ -87,6 +87,8 @@ export const EXTENSION_NODE_TYPES = Object.freeze([
   'sheets_append_row',
   'airtable_create_record',
   'notion_create_page',
+  'airtable_find_records',
+  'airtable_update_record',
 ] as const);
 export type ExtensionNodeType = (typeof EXTENSION_NODE_TYPES)[number];
 

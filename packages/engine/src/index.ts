@@ -267,6 +267,10 @@ export {
   type FirstPartyNodeType,
 } from './executors/first-party.js';
 export {
+  airtableFindRecordsExecutor,
+  airtableUpdateRecordExecutor,
+} from './executors/airtable-find-update.js';
+export {
   NOTION_PROPERTY_TYPES,
   NOTION_VERSION,
   notionCreatePageExecutor,

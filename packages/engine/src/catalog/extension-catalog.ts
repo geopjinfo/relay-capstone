@@ -342,5 +342,90 @@ export const EXTENSION_CATALOG_FILE: {
       notes:
         'Text over 2,000 characters is split into several text items, up to 200,000. An empty value clears a select, date, url, email or phone number. Requests pin Notion-Version 2026-03-11.',
     }),
+    Object.freeze({
+      type: 'airtable_find_records',
+      description:
+        'Finds the records in an Airtable table whose fields equal the given values (REQ-473). A read: it changes nothing and is retried like any read.',
+      side_effect: false,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: a bearer connection holding a personal access token with data.records:read, which allows https://api.airtable.com; needs RELAY_CONNECTIONS',
+        }),
+        base_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the base's id, app followed by 14 letters or digits",
+        }),
+        table: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the table's id (tbl…) or name; an id keeps working after a rename",
+        }),
+        match: Object.freeze({
+          type: 'object',
+          required: true,
+          templatable: true,
+          description:
+            'the fields to match, 1 to 10, each equal to text, a number or true/false: {"Email": "{{trigger.body.email}}"}. Names may not hold braces',
+        }),
+        limit: Object.freeze({
+          type: 'number',
+          required: false,
+          description: 'at most this many records, 1 to 100; 10 when left out',
+        }),
+      }),
+      output: Object.freeze({ records: 'array', count: 'number', truncated: 'boolean' }),
+      notes:
+        'Each record is {id, created_time, fields}. A match is exact: text compares case and all, and an empty field equals "" or false. Later steps read {{nodes.<id>.output.records.0.id}} and branch on {{nodes.<id>.output.count}}; when truncated is true more than 100 records matched the formula, so a count of 0 is not proof of none.',
+    }),
+    Object.freeze({
+      type: 'airtable_update_record',
+      description:
+        'Sets fields on one Airtable record (REQ-473). A side effect, but setting the same values again leaves the same record, so a timeout is retried.',
+      side_effect: true,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: a bearer connection holding a personal access token with data.records:write, which allows https://api.airtable.com; needs RELAY_CONNECTIONS',
+        }),
+        base_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the base's id, app followed by 14 letters or digits",
+        }),
+        table: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the table's id (tbl…) or name; an id keeps working after a rename",
+        }),
+        record_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description:
+            'the record to change, rec followed by 14 letters or digits, often {{nodes.<find>.output.records.0.id}}',
+        }),
+        fields: Object.freeze({
+          type: 'object',
+          required: true,
+          templatable: true,
+          description:
+            'the fields to set, keyed by name or id; fields left out keep their values. Values must fit their field types as they are',
+        }),
+      }),
+      output: Object.freeze({ record_id: 'string' }),
+      notes: 'Typecast is off: a value that does not fit its field fails the step (422).',
+    }),
   ]),
 });
