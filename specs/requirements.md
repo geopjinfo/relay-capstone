@@ -4217,7 +4217,7 @@ Dependencies REQ-274 and REQ-377. Decision D-1784. Prism-lite traces its own wor
 - Relay already sends both headers the spans join on: the worker's undici instrumentation sends `traceparent` with tracing on (REQ-126), and `X-Relay-Trace-Id` goes only with `RELAY_AI_GATEWAY` on, which graded refuses (REQ-419, D-811), so the graded profile sends nothing new.
 
 ### REQ-426 Onboarding for AI (v2 Should, G8, size S)
-Dependencies REQ-411, REQ-415 and REQ-359. Decisions D-1787 onward. Settings > AI walks a new workspace through three steps (add a provider key, pick a default route, run a test prompt), templates with AI steps say when no AI provider is set, and Simple view names routes instead of models. Built in two parts: a route test through the gateway and api (D-1787), then the console (D-1788).
+Dependencies REQ-411, REQ-415 and REQ-359. Decisions D-1787 onward. Settings > AI walks a new workspace through three steps (add a provider key, pick a default route, run a test prompt), templates with AI steps say when no AI provider is set, and Simple view names routes instead of models. Built in three parts: a route test through the gateway and api (D-1787), the console setup steps (D-1788), then the template notice and route names (D-1789).
 
 Part one (D-1787):
 - The gateway's `POST /admin/workspaces/{workspaceId}/routes/{alias}/test` (admin token) sends one fixed short prompt through the route as the workspace's run key (`run:<workspaceId>`), on the normal chat path: the run key's rate limit and budget apply, the call is billed, logged in the request log under that key and traced like a run's. Each attempt is cut to a 30-second deadline. With no enabled run key for that workspace it answers 409 `run_key_missing`, and for a route that is missing or retired 404 `not_found`; neither sends anything. A 200 body the test can't read is reported as `ok: false` with code `internal`.
@@ -4228,6 +4228,11 @@ Part two (D-1788), Admin > AI:
 - An admin with provider connections on sees "Getting started" first, with a "Set up AI" card listing three steps, each marked Done, Next or Later: 1 add a provider key (done when a connection is on), 2 pick a default route (done when the default route is set and live); a stored default that is retired says so, 3 run a test prompt (done when the default route's last test from this browser answered). Only the first open step is Next.
 - Step 3 has "Send a test prompt" once a default route is set. It calls part one's test and says in one line what came back: the connection and model, the time, whether an earlier step failed first, and the answer, or the route's error message and code. A refusal such as `run_key_missing` shows its message. A failed test leaves the step open.
 - Each step reads the same data as its own section below, so finishing a step there ticks it here. The card waits for the route list before judging the default. A failed test reopens step 3 only for the route it tested, and the result line names that route. Members who can't manage connections don't see the card. Which route last answered is kept in this browser only.
+
+Part three (D-1789), templates and runs:
+- With the gateway and provider connections on, each template card in the gallery whose steps include `ai` says "Needs an AI provider" and links to Admin > AI while the workspace has no live default route (none set, or the stored one retired or gone). Templates with no `ai` step never say it.
+- The notice shows only on a read: with either flag off the gallery reads no routes and says nothing, and while the routes or the default route are loading or failed to load it says nothing.
+- A run step's AI tab names the route the step called, from the run's own `ai_routes` snapshot. In Simple view the line adds that the models it tried are under Technical details, where the model calls already sit; a step with no route in the snapshot shows no route line.
 
 ### REQ-419 Request log (v2 Must, G8, size S)
 

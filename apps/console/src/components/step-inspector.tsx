@@ -170,6 +170,16 @@ function InputOutputJson(props: { step: Step }): JSX.Element {
 }
 
 /**
+ * The workspace route an `ai` step called (REQ-416), read from the run's own snapshot. Simple view
+ * names this rather than models (REQ-426); own keys only, as the builder reads it.
+ */
+function routeOfStep(definition: RedactedDefinition, nodeId: string): string | null {
+  const routes = definition.ai_routes;
+  if (routes === undefined || !Object.hasOwn(routes, nodeId)) return null;
+  return routes[nodeId] ?? null;
+}
+
+/**
  * One step in tabs (REQ-245): Overview (timing, keys, the gate or condition, the error), Input
  * and output as fields (REQ-360), Attempts (each send, and any two attempts compared as a JSON
  * diff), AI for a model step's calls and tokens, and the raw JSON in the Developer view. Tabs
@@ -189,6 +199,7 @@ export function StepInspector(props: {
   const ai = step.attempts.filter((a): a is AiCallAttempt => a.kind === 'ai_call');
   const hasAi = ai.length > 0 || step.tokens !== null;
   const simple = useView() === 'simple';
+  const route = routeOfStep(props.definition, step.node_id);
   const [tab, setTab] = useState('overview');
   // The JSON tab is Developer only (REQ-360); a switch to Simple while it is open lands on the fields.
   const shown = simple && tab === 'json' ? 'io' : tab;
@@ -264,6 +275,16 @@ export function StepInspector(props: {
         )}
         {hasAi && (
           <Tabs.Panel value="ai" className="grid gap-2">
+            {route !== null && (
+              <p className="m-0 text-sm">
+                Route: <span className="font-mono">{route}</span>
+                {simple && ai.length > 0 && (
+                  <span className="text-fg-muted">
+                    . The models it tried are under Technical details.
+                  </span>
+                )}
+              </p>
+            )}
             {step.type === 'ai' ? (
               <AiDecisionCard
                 step={step}
