@@ -6,9 +6,28 @@ import { DockerError, type DockerPort } from './docker.js';
 /** The label a container needs before the gate will kill it (REQ-491). */
 export const CHAOS_LABEL = 'relay.chaos=allowed';
 
+/** The labels a target must carry: the chaos label, and the project's when one is named. */
+export function targetLabels(project?: string): string[] {
+  return project === undefined
+    ? [CHAOS_LABEL]
+    : [CHAOS_LABEL, `com.docker.compose.project=${project}`];
+}
+
+/** Where the time of the last kill is kept, so a restarted gate still waits out the gap. */
+export interface KillClock {
+  /** The last kill in ms since the epoch, or null when none is known. */
+  read(): number | null;
+  /** Throws when the time can't be kept; the gate then kills nothing. */
+  write(at: number): void;
+}
+
 export interface GateOptions {
   readonly docker: DockerPort;
   readonly token: string;
+  /** Only containers of this compose project are targets; unset means any labelled one. */
+  readonly project?: string;
+  /** Keeps the last kill's time across restarts; unset keeps it in memory only. */
+  readonly killClock?: KillClock;
   /** One kill per this many ms, across every caller. */
   readonly minGapMs: number;
   /**
@@ -34,7 +53,10 @@ export function createGate(opts: GateOptions) {
     ((fn: () => void, ms: number) => {
       setTimeout(fn, ms).unref();
     });
-  let lastKill = Number.NEGATIVE_INFINITY;
+  const labels = targetLabels(opts.project);
+  // A time from the future (a clock moved back) counts as now, so it can't block for longer.
+  const kept = opts.killClock?.read() ?? null;
+  let lastKill = kept === null ? Number.NEGATIVE_INFINITY : Math.min(kept, now());
 
   async function kill(res: ServerResponse, target: string): Promise<void> {
     // A worker's lease owner starts with its hostname, which Docker sets to the short id.
@@ -52,9 +74,7 @@ export function createGate(opts: GateOptions) {
     lastKill = now();
     let matches;
     try {
-      matches = (await opts.docker.listLabelled(CHAOS_LABEL)).filter((c) =>
-        c.id.startsWith(target),
-      );
+      matches = (await opts.docker.listLabelled(labels)).filter((c) => c.id.startsWith(target));
     } catch (err) {
       lastKill = previous;
       throw err;
@@ -66,12 +86,30 @@ export function createGate(opts: GateOptions) {
       return;
     }
     try {
+      opts.killClock?.write(lastKill);
+    } catch (err) {
+      // Not kept means a restart could allow a second kill inside the gap, so none happens.
+      lastKill = previous;
+      opts.log.error({ err }, 'chaos gate could not keep the kill time');
+      send(res, 503, { error: 'gate_state_unavailable' });
+      return;
+    }
+    try {
       await opts.docker.kill(only.id);
     } catch (err) {
       // A timeout or 5xx may come after the signal landed, so only a container that was gone
       // gives the slot back, and anything else still gets its restart (a running one is a 304).
-      if (err instanceof DockerError && err.status === 404) lastKill = previous;
-      else restartLater(only);
+      if (err instanceof DockerError && err.status === 404) {
+        lastKill = previous;
+        // Best effort: if this write fails the kept time is only later than it should be.
+        if (Number.isFinite(previous)) {
+          try {
+            opts.killClock?.write(previous);
+          } catch (writeErr) {
+            opts.log.warn({ err: writeErr }, 'chaos gate could not hand back the kill time');
+          }
+        }
+      } else restartLater(only);
       throw err;
     }
     opts.log.warn({ container: only.name }, 'chaos gate killed a container');
@@ -106,7 +144,7 @@ export function createGate(opts: GateOptions) {
         return;
       }
       if (req.method === 'GET' && path === '/targets') {
-        send(res, 200, { targets: await opts.docker.listLabelled(CHAOS_LABEL) });
+        send(res, 200, { targets: await opts.docker.listLabelled(labels) });
         return;
       }
       const killPath = /^\/kill\/([^/]+)$/.exec(path);

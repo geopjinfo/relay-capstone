@@ -140,11 +140,26 @@ describe('REQ-490: the chaos demo visitor routes', () => {
     expect(d.killed).toEqual([]);
   });
 
+  it('REQ-491: a gate answer that is not its own refusal shows visitors a failed kill switch', async () => {
+    for (const answer of [
+      { status: 404, retryAfter: null, error: 'not_found' },
+      { status: 404, retryAfter: null },
+      { status: 503, retryAfter: null, error: 'gate_state_unavailable' },
+    ]) {
+      const d = await demo({ answer });
+      const res = await d.call(`/demo/runs/${RUN}/kill-worker`);
+      expect(res.status, JSON.stringify(answer)).toBe(502);
+      expect(await res.json()).toMatchObject({ error: { code: 'gate_failed' } });
+    }
+  });
+
   it('REQ-490: a run with no lease, a worker outside the demo and the 30 s gap are refused', async () => {
     expect((await (await demo({ owner: null })).call(`/demo/runs/${RUN}/kill-worker`)).status).toBe(
       409,
     );
-    const outside = await demo({ answer: { status: 404, retryAfter: null } });
+    const outside = await demo({
+      answer: { status: 404, retryAfter: null, error: 'not_a_target' },
+    });
     const refused = await outside.call(`/demo/runs/${RUN}/kill-worker`);
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({ error: { code: 'worker_not_killable' } });

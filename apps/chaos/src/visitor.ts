@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Logger } from 'pino';
-import type { GateClient, Queryable } from './controller.js';
+import { killOutcome, type GateClient, type Queryable } from './controller.js';
 import type { EmailRelay } from './email-outage.js';
 import { send } from './http.js';
 
@@ -233,24 +233,26 @@ export function createVisitorRoutes(opts: VisitorOptions) {
     }
     // WORKER_ID defaults to hostname:pid:random, and a container's hostname is its short id.
     const result = await gate.kill(owner.split(':')[0] ?? '');
-    if (result.status === 200) {
+    const outcome = killOutcome(result);
+    if (outcome === 'killed') {
       kills += 1;
       opts.log.warn({ run_id: runId }, 'a visitor killed the worker holding its run');
       send(res, 202, { run_id: runId });
-    } else if (result.status === 429) {
+    } else if (outcome === 'too_soon') {
       send(
         res,
         429,
         fail('too_soon', 'A worker was killed less than 30 s ago'),
         result.retryAfter === null ? {} : { 'retry-after': result.retryAfter },
       );
-    } else if (result.status === 400 || result.status === 404) {
+    } else if (outcome === 'not_killable') {
       send(
         res,
         409,
         fail('worker_not_killable', 'The worker holding this run cannot be killed from the demo'),
       );
     } else {
+      opts.log.error({ status: result.status, error: result.error }, 'chaos gate refused a kill');
       send(res, 502, fail('gate_failed', 'The kill switch failed'));
     }
   };
