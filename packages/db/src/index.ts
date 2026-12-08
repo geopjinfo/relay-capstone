@@ -175,6 +175,7 @@ export {
   type AuditBreak,
   type AuditEventRecord,
   type AuditFilter,
+  type AuditMatch,
   type AuditPage,
   type AuditPageKey,
   type AuditReadRepository,

@@ -302,6 +302,9 @@ import { providerConnectionRoutes } from './routes/provider-connection-routes.js
 import { decisionLogRoutes } from './routes/decision-log-routes.js';
 import { createDecisionLogController } from './controllers/decision-log-controller.js';
 import { createDecisionLogService } from './services/decision-log-service.js';
+import { securityPostureRoutes } from './routes/security-posture-routes.js';
+import { createSecurityPostureController } from './controllers/security-posture-controller.js';
+import { createSecurityPostureService } from './services/security-posture-service.js';
 import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createProviderKeyController } from './controllers/provider-key-controller.js';
@@ -1473,6 +1476,30 @@ export function wireApi(w: Wiring): WiredApi {
                 workspaceId: DEFAULT_SCOPE.workspaceId,
                 pageKey: toApprovalPageKey,
                 exportMax: DECISION_LOG_EXPORT_MAX,
+              }),
+            ),
+          ),
+          // The security page (REQ-600, D-1575): read-only, its own transaction per call.
+          securityPostureRoutes(
+            createSecurityPostureController(
+              createSecurityPostureService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                    apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                    secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                    members: createMembersRepository(ex, DEFAULT_SCOPE),
+                    auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
+                  }),
+                  hooks,
+                ),
+                catalog: w.catalog,
+                // With the off switch off, config refuses to start without the token.
+                demoTokenAccepted: !flagOn(flags.flags, 'RELAY_DEMO_TOKEN_DISABLED'),
+                apiKeys: flagOn(flags.flags, 'RELAY_API_KEYS'),
+                secrets: flagOn(flags.flags, 'RELAY_SECRETS'),
+                totpRequired: requireTotpForAdmins,
               }),
             ),
           ),
