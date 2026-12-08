@@ -3370,6 +3370,15 @@ Part three (D-1713), the incident showcase on a mock GitHub:
 - The demo api and workers turn on `RELAY_SECRETS` with one KEK, the workers' SSRF allowlist names only `mock-github:9213`, and the api lists the incident showcase third. Core compose and the hosted deploy templates never name the mock.
 - The "GitHub refuses the revert" sample gets its own input (`last_pr` 790), since a request can't tell it from "Rollback approved" otherwise.
 
+### REQ-574 Showcase mock worlds that survive a restart (v2 Should, G12)
+Extends REQ-509. Decision D-1717. The pack's mock world stays as provided, so the showcase mock in scope is the one Relay serves itself: the demo's mock GitHub. The refund and triage showcases call the pack's mock world, and the email relay only forwards to it.
+
+- With `RELAY_DEMO_GITHUB_PORT` set, the chaos controller keeps the mock GitHub's ledger in Postgres, in `demo_mock.github_calls`, which it creates at start in its own schema; no Relay migration knows it. Each answered request leaves one row: the idempotency key, method, path, a hash of the request, status, body, sample and time.
+- A request with an `Idempotency-Key` stores its answer and reserves the key in one statement. The first request is answered. A repeat with the same key and the same request (field order aside) gets the stored status and body with `Idempotent-Replayed: true`, and leaves no row. A repeat with another request gets 422 `idempotency_key_reused`. Fifty concurrent requests with one key, over two connection pools, leave one row and all get the same answer.
+- A restart keeps the ledger: an answer stored before it replays after it, and a request whose insert never committed runs once on its retry.
+- If the ledger can't be written, the mock answers 503 `ledger_unavailable` and answers nothing, so the step's retry runs the call once. A refused request (no sample, no call, bad token, bad JSON, a key over 255 characters) never reaches the ledger.
+- Rows older than 24 hours are pruned at start and every hour. A repeat after that runs again.
+
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
 
 Depends on REQ-267 and REQ-432. Decision D-682.

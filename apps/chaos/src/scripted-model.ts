@@ -188,9 +188,16 @@ export interface ScriptedModelOptions {
   readonly log: Logger;
 }
 
-export function send(res: ServerResponse, status: number, body: unknown): void {
-  const text = JSON.stringify(body);
+export function send(
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Readonly<Record<string, string>> = {},
+): void {
+  // A sample with no body answers null, the same as its replay from the ledger.
+  const text = JSON.stringify(body ?? null);
   res.writeHead(status, {
+    ...headers,
     'content-type': 'application/json',
     'content-length': Buffer.byteLength(text),
   });

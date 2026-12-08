@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Logger } from 'pino';
+import type { MockLedger } from './mock-ledger.js';
 import { isRecord, lookup, PLACEHOLDER, readBody, rendered, send } from './scripted-model.js';
 
 /**
@@ -163,7 +164,11 @@ export interface MockGithubOptions {
   readonly host: string;
   readonly port: number;
   readonly log: Logger;
+  /** Postgres ledger and key reservation (REQ-574); without it the mock keeps nothing. */
+  readonly ledger?: MockLedger;
 }
+
+const IDEMPOTENCY_KEY_MAX = 255;
 
 export function mockGithub(opts: MockGithubOptions) {
   let server: Server | undefined;
@@ -191,6 +196,43 @@ export function mockGithub(opts: MockGithubOptions) {
       opts.log.warn({ code: found.code, path }, 'mock GitHub refused a request');
       send(res, found.status, { message: found.message, code: found.code });
       return;
+    }
+    const key = req.headers['idempotency-key'];
+    if (typeof key === 'string' && key.length > IDEMPOTENCY_KEY_MAX) {
+      send(res, 400, { message: 'Idempotency-Key is too long', code: 'idempotency_key_invalid' });
+      return;
+    }
+    if (opts.ledger !== undefined) {
+      let kept;
+      try {
+        kept = await opts.ledger.record({
+          idempotencyKey: typeof key === 'string' && key !== '' ? key : undefined,
+          method: req.method ?? 'GET',
+          path,
+          request: body,
+          status: found.status,
+          body: found.body,
+          sample: found.sample,
+        });
+      } catch (err) {
+        // Usually nothing was stored and the retry runs the call once; if the commit landed
+        // unseen, the retry gets it replayed.
+        opts.log.error({ err }, 'mock GitHub could not write its ledger');
+        send(res, 503, { message: 'Service unavailable', code: 'ledger_unavailable' });
+        return;
+      }
+      if (kept.kind === 'key_reused') {
+        send(res, 422, {
+          message: 'This Idempotency-Key was already used with a different request',
+          code: 'idempotency_key_reused',
+        });
+        return;
+      }
+      if (kept.kind === 'replayed') {
+        opts.log.info({ status: kept.status }, 'mock GitHub replayed a stored answer');
+        send(res, kept.status, kept.body, { 'idempotent-replayed': 'true' });
+        return;
+      }
     }
     if (found.status >= 200 && found.status < 300) opened++;
     opts.log.info({ sample: found.sample, status: found.status }, 'mock GitHub answered');
