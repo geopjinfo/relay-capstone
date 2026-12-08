@@ -403,6 +403,8 @@ import { createProviderKeyController } from './controllers/provider-key-controll
 import { createAiRequestController } from './controllers/ai-request-controller.js';
 import { createAiRequestService } from './services/ai-request-service.js';
 import { createAiCaptureService } from './services/ai-capture-service.js';
+import type { ProviderConnectionAudit } from './lib/provider-connection-audit.js';
+import { createProviderConnectionAudit } from './services/provider-connection-audit.js';
 import { createProviderKeyService } from './services/provider-key-service.js';
 import type { GatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
@@ -511,6 +513,8 @@ export interface Wiring {
   readonly sessionLifetimes?: SessionLifetimes;
   /** The startup check of the stored session limits (REQ-436); reads them from the database when absent. */
   readonly validateSessionPolicy?: () => Promise<void>;
+  /** Tests without a database stand in for the connection audit rows (REQ-424). */
+  readonly providerConnectionAudit?: ProviderConnectionAudit;
   /** Local login's per-account lockout and rate limit (REQ-216); the config's defaults when absent. */
   readonly loginThrottle?: LoginThrottlePolicy;
   /**
@@ -1342,7 +1346,18 @@ export function wireApi(w: Wiring): WiredApi {
       ? [
           ...(flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS')
             ? [
-                providerConnectionRoutes(w.aiGateway),
+                providerConnectionRoutes(
+                  w.aiGateway,
+                  w.providerConnectionAudit ??
+                    createProviderConnectionAudit({
+                      uow: createUnitOfWork(
+                        w.db,
+                        (ex) => ({ audit: createAuditRepository(ex, DEFAULT_SCOPE) }),
+                        hooks,
+                      ),
+                      logger: w.logger,
+                    }),
+                ),
                 providerKeyRoutes(
                   createProviderKeyController(
                     createProviderKeyService({
