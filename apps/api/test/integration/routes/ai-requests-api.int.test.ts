@@ -67,6 +67,7 @@ const ROW: AiRequestEntry = {
   attempts: 1,
   charged_micros: '9007199254740993',
   charge_status: 'settled',
+  replayed: false,
 };
 
 /** A stand-in for the gateway's admin API: records each call and answers with `reply`. */
@@ -273,10 +274,27 @@ describe('AI request log API (production, RELAY_AI_GATEWAY on)', () => {
     ]);
   });
 
+  it('REQ-570: a replayed call is passed on, and a gateway from before the column gives null', async () => {
+    const older = Object.fromEntries(Object.entries(ROW).filter(([k]) => k !== 'replayed'));
+    gw.reply = (_req, res) => {
+      json(res, 200, {
+        requests: [{ ...ROW, id: 'req_2', replayed: true, attempts: 0, cost_micros: '0' }, older],
+        next_cursor: null,
+      });
+    };
+    const res = await get('/ai/requests');
+    expect(res.statusCode, res.body).toBe(200);
+    expect(AiRequestList.parse(JSON.parse(res.body)).requests).toEqual([
+      { ...ROW, id: 'req_2', replayed: true, attempts: 0, cost_micros: '0' },
+      { ...ROW, replayed: null },
+    ]);
+  });
+
   it.each([
     ['a cache outcome it does not know', { cache: 'warm' }],
     ['a negative charge', { charged_micros: '-1' }],
     ['a charge status it does not know', { charge_status: 'refunded' }],
+    ['replayed that is not a boolean', { replayed: 'yes' }],
   ])('REQ-530: a gateway row with %s is refused as an internal error', async (_name, change) => {
     gw.reply = (_req, res) => {
       json(res, 200, { requests: [{ ...ROW, ...change }], next_cursor: null });

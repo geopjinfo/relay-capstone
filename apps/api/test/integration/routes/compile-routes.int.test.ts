@@ -33,7 +33,7 @@ class ScriptedAi implements AiProvider {
 
 const catalog = loadCatalog(catalogJson);
 const bound =
-  (ai: AiProvider): CompileFn =>
+  (ai: AiProvider, questions = false): CompileFn =>
   (description, identity) =>
     compile(description, {
       ai,
@@ -42,6 +42,7 @@ const bound =
       maxTokens: 2048,
       timeoutMs: 5_000,
       identity,
+      questions,
     });
 
 const SECRET_IN_DESCRIPTION = 'whsec_from_the_description_42';
@@ -98,17 +99,19 @@ const replay: AiProvider = {
 let on: ApiHarness;
 let off: ApiHarness;
 let rec: ApiHarness;
+let asking: ApiHarness;
 beforeAll(async () => {
-  [on, off, rec] = await Promise.all([
+  [on, off, rec, asking] = await Promise.all([
     startApi({ compile: bound(ai) }),
     startApi(),
     startApi({
       compile: (d, id) => labelledCompile(replay, recordedLabelOf, (seen) => bound(seen)(d, id)),
     }),
+    startApi({ compile: bound(ai, true) }),
   ]);
 });
 afterAll(async () => {
-  await Promise.all([on.close(), off.close(), rec.close()]);
+  await Promise.all([on.close(), off.close(), rec.close(), asking.close()]);
 });
 
 const post = (h: ApiHarness, payload: unknown, headers: Record<string, string> = AUTH) =>
@@ -243,5 +246,32 @@ describe('compile route with recorded answers (REQ-551)', () => {
     answer = () => REFUSAL;
     const res = await post(on, { description: 'Sync our Postgres table to Salesforce.' });
     expect(res.json()).not.toHaveProperty('recorded');
+  });
+});
+
+describe('clarifying questions (REQ-328)', () => {
+  const draft = { ...GATED_REFUND, trigger: { type: 'webhook' } };
+  const withQuestions = (questions: unknown) =>
+    JSON.stringify({ kind: 'workflow', explanation: 'Gated refund.', questions, workflow: draft });
+
+  it('REQ-328: with questions on, a draft carries the questions the model asked', async () => {
+    answer = () => withQuestions(['Who approves refunds?', 'Over what amount?']);
+    const res = await post(asking, { description: 'Refund big orders after approval.' });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(CompileDraftResponse.parse(res.json()).questions).toEqual([
+      'Who approves refunds?',
+      'Over what amount?',
+    ]);
+  });
+
+  it('REQ-328: off, or with none asked, a draft has no questions field', async () => {
+    answer = () => withQuestions(['Who approves refunds?']);
+    const off = await post(on, { description: 'Refund big orders after approval.' });
+    expect(off.statusCode, off.body).toBe(201);
+    expect(off.json()).not.toHaveProperty('questions');
+    answer = () => withQuestions([]);
+    const none = await post(asking, { description: 'Refund big orders after approval.' });
+    expect(none.statusCode, none.body).toBe(201);
+    expect(none.json()).not.toHaveProperty('questions');
   });
 });

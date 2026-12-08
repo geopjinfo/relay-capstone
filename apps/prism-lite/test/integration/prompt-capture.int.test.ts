@@ -41,6 +41,7 @@ async function logRow(id: string): Promise<void> {
     attempts: 1,
     chargedMicros: 0n,
     chargeStatus: 'settled',
+    replayed: false,
   });
 }
 

@@ -31,6 +31,9 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   mcp_tools: 'RELAY_MCP_CLIENT',
   slack_message_step: 'RELAY_EXT_CATALOG',
   sheets_append_row_step: 'RELAY_EXT_CATALOG',
+  airtable_record_step: 'RELAY_EXT_CATALOG',
+  notion_page_step: 'RELAY_EXT_CATALOG',
+  airtable_find_update_steps: 'RELAY_EXT_CATALOG',
 };
 
 export interface FeatureRefusal {

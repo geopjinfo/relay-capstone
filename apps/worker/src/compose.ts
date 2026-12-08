@@ -59,6 +59,10 @@ import {
   callOperationExecutor,
   slackMessageExecutor,
   sheetsAppendRowExecutor,
+  airtableCreateRecordExecutor,
+  notionCreatePageExecutor,
+  airtableFindRecordsExecutor,
+  airtableUpdateRecordExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -404,6 +408,18 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('sheets_append_row') === true
       ? { sheets_append_row: sheetsAppendRowExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('airtable_create_record') === true
+      ? { airtable_create_record: airtableCreateRecordExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('notion_create_page') === true
+      ? { notion_create_page: notionCreatePageExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('airtable_find_records') === true
+      ? { airtable_find_records: airtableFindRecordsExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('airtable_update_record') === true
+      ? { airtable_update_record: airtableUpdateRecordExecutor({ client }) }
       : {}),
   };
 }

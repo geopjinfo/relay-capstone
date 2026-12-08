@@ -13,6 +13,8 @@ export interface HttpResult<T> {
 export const SUCCESS_STATUS = {
   ready: 200,
   flags: 200,
+  securityPosture: 200,
+  workflowRisk: 200,
   health: 200,
   listWorkflows: 200,
   getWorkflow: 200,
