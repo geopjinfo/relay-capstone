@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { WorkflowDefinition } from '@relay/contract';
-import { narrate, narrationText, plainText, stepSentence } from '../../../src/narrator/narrate.js';
-import { SEEDS } from '../../support/fixtures.js';
+import { readFileSync } from 'node:fs';
+import { z } from 'zod';
+import { narrate, narrationText, plainText, stepSentence } from '../../src/narrate.js';
+import { WorkflowDefinition } from '../../src/workflows.js';
+
+const SEEDS = z
+  .object({ workflows: z.array(WorkflowDefinition) })
+  .parse(
+    JSON.parse(
+      readFileSync(new URL('../../../../pack/data/seed_workflows.json', import.meta.url), 'utf8'),
+    ),
+  ).workflows;
 
 function seed(id: string): WorkflowDefinition {
   const found = SEEDS.find((s) => s.id === id);

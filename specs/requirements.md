@@ -2461,7 +2461,7 @@ Decision D-1485.
 - Should, not built: the "who approves" picker stored in a versioned approval policy. It waits on REQ-287.
 
 ### REQ-327 Narrator (v2 Must, G7b)
-- `narrate(definition, names?)` in `apps/console/src/narrator/` turns a definition into plain English with no network call, no catalog fetch and no randomness: equal definitions always read the same.
+- `narrate(definition, names?)` in `packages/contract/src/narrate.ts` (moved from `apps/console/src/narrator/` by REQ-505 so the CLI shares it) turns a definition into plain English with no network call, no catalog fetch and no randomness: equal definitions always read the same.
 - It gives a start line from the trigger, then the steps in run order from `entry`, one sentence per pack node type built from its params, with each condition's Yes and No branches nested under it. A path that stops says how: the run ends, it goes back to a step already on the path (a loop), it continues at a step told earlier (a join), or it goes to a step that doesn't exist.
 - Templates read as words (`{{trigger.body.order_id}}` is "the input's order_id", `{{nodes.classify.output.category}}` is "classify's category"). A type with no sentence of its own uses its catalog name when given, else its type.
 - Notes close it: the step cap, and the steps that never run.
@@ -3228,6 +3228,16 @@ Extends REQ-228. Decisions D-740 to D-745.
 - `relay test <file>` runs the simulator (REQ-333) in the CLI's own process with no server and no network call, and prints one line per step, approval and the end. `--fixtures <file>` takes the rest of a `POST /sandbox/simulate` body (`trigger.body`, `ai`, `http`, `approvals`, `pins`, `stop_after`), checked by the same schema (a `definition` key, or a `stop_after` that differs from `--stop-after`, is refused rather than silently replaced); `--stop-after <nodeId>` ends after that node. The definition gets publish's checks with every optional v2 feature on (D-744). A definition or fixtures publish or the schema would refuse (including a fixtures file that isn't a JSON object) print each error and `invalid` and exit 1 before any step runs. Exit 0 when the simulation ends `succeeded`, or `stopped` at the node asked for; 1 when it ends `failed`, `cancelled` or `budget_exceeded`.
 - The CLI ships as one file that `pnpm dlx` can run with no workspace install: `pnpm cli:bundle [outDir]` writes `relay.mjs` (every workspace package and dependency inlined, the CLI's package.json and the pack catalog embedded), a `package.json` with a `relay` bin and no dependencies, and `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. Run from a folder outside the repo, the bundle answers `--version` and `relay test` with no other file. `pnpm pack` in that folder makes a tarball `pnpm dlx` runs.
 - Exit codes: 0 success, 1 a refusal, an invalid definition, an unreachable api or a run that didn't succeed, 2 a usage error, 3 a tail that timed out, 4 `diff --exit-code` found changes.
+
+### REQ-505 PR previews, part one: `relay preview` (v2 Should, G12, size M)
+
+Depends on REQ-502, REQ-504 and REQ-327. Decision D-1596. Part two is the `relay-preview` GitHub Action that posts the result as one pull request comment and edits it on each push.
+
+- `relay preview --base <commit>` runs in a Git checkout with no server, no token and no network call. It takes every `*.json` under the workflows folder (`relay/workflows`, or the one `relay/relay.config.json` names) that differs between the commit and the working tree, untracked files included, as added, changed or deleted. A workflow whose test cases changed but whose definition didn't is previewed too.
+- For each workflow it reports publish's checks with every optional feature on (as `relay test`), the definition diff in REQ-221's form with secrets redacted, the narration (REQ-327) before and after as a line diff, and each test case in `relay/tests/<workflowId>/*.json` (a `relay test --fixtures` file) simulated, with one line per step and the end. A case passes when the run ends `succeeded` or `stopped`. An invalid definition's cases, and cases past 20 per workflow, are listed as not run.
+- The output is Markdown that starts with `<!-- relay-preview -->`. `--out <file>` writes it there and prints one line per workflow; otherwise it goes to standard output. Exit 1 when any definition is invalid or any case doesn't pass, else 0, including when nothing changed.
+- Pull request text is untrusted. Paths and case names are HTML-escaped inside `<code>`, every other value sits in a fenced block whose fence is longer than any backtick run in it, and control and bidi characters become spaces, so no content can close a fence, add a heading, mention someone or inject markup. The comment stays under GitHub's limit (60,000 characters); workflows that don't fit are named at the end.
+- `--base` must name a commit; a value that is empty, starts with `-` or isn't a commit in the checkout is a usage error (exit 2).
 
 ### REQ-504 Workflows kept in Git, part one: the api's Git link (v2 Should, G12, size M)
 

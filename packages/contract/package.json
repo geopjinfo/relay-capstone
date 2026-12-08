@@ -38,6 +38,11 @@
       "types": "./dist/idempotency.d.ts",
       "default": "./dist/idempotency.js"
     },
+    "./narrate": {
+      "@relay/source": "./src/narrate.ts",
+      "types": "./dist/narrate.d.ts",
+      "default": "./dist/narrate.js"
+    },
     "./relay-profiles": {
       "@relay/source": "./src/relay-profiles.ts",
       "types": "./dist/relay-profiles.d.ts",

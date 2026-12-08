@@ -6,7 +6,7 @@ import { FormDialog } from '../components/form-dialog.js';
 import { JsonDiff, jsonDiff } from '../components/json-diff.js';
 import { useVersionAction } from '../hooks/use-workflow-console.js';
 import { Narration } from '../narrator/narration.js';
-import type { StepNames } from '../narrator/narrate.js';
+import type { StepNames } from '@relay/contract/narrate';
 import { IdempotencySummary } from './idempotency-badge.js';
 import { whereOf } from './issues-panel.js';
 import { useSaveDraft } from './use-save-draft.js';

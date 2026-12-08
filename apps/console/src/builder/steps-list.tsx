@@ -1,6 +1,6 @@
 import { useContext, useId, useMemo, type JSX, type KeyboardEvent, type MouseEvent } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
-import { plainText, stepSentence, type StepNames } from '../narrator/narrate.js';
+import { plainText, stepSentence, type StepNames } from '@relay/contract/narrate';
 import { CategoryContext, CategoryLegend, CategoryMark } from './categories.js';
 import type { EdgeRef } from './edits.js';
 import { stepRows, type StepRow, type WayOutRow } from './steps-order.js';

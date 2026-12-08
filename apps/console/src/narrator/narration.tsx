@@ -1,6 +1,6 @@
 import { useId, useMemo, type JSX } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
-import { narrate, plainText, type NarratedStep, type StepNames } from './narrate.js';
+import { narrate, plainText, type NarratedStep, type StepNames } from '@relay/contract/narrate';
 
 function Steps(props: { steps: readonly NarratedStep[] }): JSX.Element {
   return (

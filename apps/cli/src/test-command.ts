@@ -15,7 +15,7 @@ export function packCatalog(): Catalog {
  * `relay validate` and `relay deploy` ask the server about. The AI input guard stays off: the
  * simulator doesn't play a guard, so a guarded definition is refused rather than run unguarded.
  */
-const ALL_FEATURES: ValidateOptions = {
+export const ALL_FEATURES: ValidateOptions = {
   secrets: true,
   webhookDedupe: true,
   workflowUsage: true,
@@ -25,7 +25,7 @@ const ALL_FEATURES: ValidateOptions = {
   enforcedLimits: ['timeout_seconds', 'max_ai_tokens'],
 };
 
-function describeEvent(event: SimulationEvent): string {
+export function describeEvent(event: SimulationEvent): string {
   switch (event.type) {
     case 'step': {
       const why = event.error === undefined ? '' : ` ${event.error.code}`;
@@ -45,7 +45,7 @@ function describeEvent(event: SimulationEvent): string {
 }
 
 /** A fixtures file's problems, worded like the schema's, so a bad file is `invalid`, not usage. */
-function fixtureProblems(
+export function fixtureProblems(
   text: string,
   opts: { readonly stopAfter: string | undefined },
 ): {

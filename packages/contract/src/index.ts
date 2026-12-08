@@ -654,3 +654,13 @@ export {
   type RiskLevel,
   type RiskTouch,
 } from './workflow-risk.js';
+export {
+  narrate,
+  narrationText,
+  plainText,
+  stepSentence,
+  type NarratedBranch,
+  type NarratedStep,
+  type Narration,
+  type StepNames,
+} from './narrate.js';

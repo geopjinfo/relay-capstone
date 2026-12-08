@@ -1,4 +1,4 @@
-import type { NodeDefinition, WorkflowDefinition } from '@relay/contract';
+import type { NodeDefinition, WorkflowDefinition } from './workflows.js';
 
 /** One line of a narration: a step (with its id), or where a path goes once it stops telling. */
 export interface NarratedStep {

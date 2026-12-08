@@ -18,6 +18,7 @@ import type { CliConfig } from './config.js';
 import { doctor } from './doctor.js';
 import { exportSettings, importSettings } from './settings-commands.js';
 import { cliPackageJson } from './embedded.js';
+import { previewCommand } from './preview-command.js';
 import { testCommand } from './test-command.js';
 import { gitDeployOf } from './git-repo.js';
 import { deploy, diff, login, logout, pull, pullAll } from './workflow-commands.js';
@@ -82,6 +83,10 @@ Commands:
   test <file.json>                Simulate the definition here, with no server (exit 0 on success)
       --fixtures <file.json>      trigger, ai, http, approvals, pins and stop_after, as /sandbox/simulate
       --stop-after <nodeId>       End after this node succeeds
+  preview --base <commit>         For a pull request: every relay/workflows file changed since
+                                  the commit, checked, diffed, narrated and its test cases in
+                                  relay/tests/<id>/ simulated, as Markdown (exit 1 if any fails)
+      --out <file>                Write the Markdown there and print one line per workflow
   deploy <file.json>              Validate, create or update, then publish
       --force                     Even when nothing changed (a secret-only change)
       --ref <branch>              The branch a detached checkout deploys (Git link)
@@ -421,6 +426,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         all: { type: 'boolean' },
         ref: { type: 'string' },
         'no-git': { type: 'boolean' },
+        base: { type: 'string' },
       },
     });
     if (command !== 'doctor' && (values.strict === true || values.json === true)) {
@@ -465,6 +471,15 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
           one(positionals, 'definition file'),
           values['exit-code'] === true,
         );
+      case 'preview': {
+        if (positionals.length > 0) throw new UsageError('preview takes --base and --out only');
+        if (values.base === undefined) throw new UsageError('preview needs --base <commit>');
+        return await previewCommand(io, {
+          base: values.base,
+          out: values.out,
+          cwd: io.cwd ?? process.cwd(),
+        });
+      }
       case 'test':
         return await testCommand(io, one(positionals, 'definition file'), {
           fixtures: values.fixtures,

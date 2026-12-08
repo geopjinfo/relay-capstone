@@ -15,7 +15,7 @@ import { RunCallouts } from '../components/run-callouts.js';
 import { SectionBoundary } from '../components/section-boundary.js';
 import { RunStory } from '../components/run-story.js';
 import { latestNews, runStory } from '../narrator/run-story.js';
-import { plainText } from '../narrator/narrate.js';
+import { plainText } from '@relay/contract/narrate';
 import { RunWaterfall } from '../components/run-waterfall.js';
 import { LiveStatusChip } from '../components/live-status-chip.js';
 import { StepInspector } from '../components/step-inspector.js';
