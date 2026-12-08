@@ -46,20 +46,24 @@ const STEP_MESSAGES = {
 
 export function createAiRouteService(deps: {
   readonly gateway: Pick<GatewayAdmin, 'route'>;
-  readonly uow: UnitOfWork<{ readonly audit: AuditRepository }>;
+  /** Audit rows land in the route's own workspace. */
+  readonly uow: (workspaceId: string) => UnitOfWork<{ readonly audit: AuditRepository }>;
   readonly logger: Logger;
 }): AiRouteService {
   const log = deps.logger;
 
-  function unavailable<T>(request: RouteRequest, reason: string): Result<T> {
+  function unavailable<T>(workspaceId: string, request: RouteRequest, reason: string): Result<T> {
     if (request.operation === 'save' || request.operation === 'retire') {
       // A lost answer may hide a version the gateway did store, with no audit row behind it.
       log.error(
-        { reason, operation: request.operation, route: request.alias },
+        { reason, operation: request.operation, workspace_id: workspaceId, route: request.alias },
         'ai route change outcome unknown',
       );
     } else {
-      log.warn({ reason }, 'ai route request unavailable');
+      log.warn(
+        { reason, operation: request.operation, workspace_id: workspaceId },
+        'ai route request unavailable',
+      );
     }
     return fail('internal_error', UNAVAILABLE);
   }
@@ -68,13 +72,20 @@ export function createAiRouteService(deps: {
     workspaceId: string,
     request: RouteRequest,
     schema: { safeParse(v: unknown): { success: true; data: T } | { success: false } },
+    aliasOf: (value: T) => string | undefined,
   ): Promise<Result<T>> {
     const answer = await deps.gateway.route(workspaceId, request);
     switch (answer.kind) {
       case 'ok': {
-        // The gateway is a separate service; an answer we can't vouch for never reaches the caller.
+        // The gateway is a separate service; an answer we can't vouch for never reaches the
+        // caller, and that includes one about a route other than the one asked for.
         const parsed = schema.safeParse(answer.body);
-        return parsed.success ? ok(parsed.data) : unavailable(request, 'unexpected_shape');
+        if (!parsed.success) return unavailable(workspaceId, request, 'unexpected_shape');
+        const asked = request.operation === 'list' ? undefined : request.alias;
+        if (aliasOf(parsed.data) !== asked) {
+          return unavailable(workspaceId, request, 'unexpected_route');
+        }
+        return ok(parsed.data);
       }
       case 'not_found':
         return fail('not_found', 'Route not found');
@@ -108,7 +119,7 @@ export function createAiRouteService(deps: {
       case 'refused':
         return fail('invalid_request', 'The gateway refused the route request');
       case 'unavailable':
-        return unavailable(request, answer.kind);
+        return unavailable(workspaceId, request, answer.reason);
     }
   }
 
@@ -116,17 +127,23 @@ export function createAiRouteService(deps: {
    * The version is already stored at the gateway and can't be taken back, so a lost row is
    * logged for an operator and the caller gets a 500 rather than a success without its record.
    */
-  async function audited(source: AuditSource, change: RouteChange): Promise<Result<RouteChange>> {
+  async function audited(
+    workspaceId: string,
+    source: AuditSource,
+    change: RouteChange,
+  ): Promise<Result<RouteChange>> {
+    const counts: Partial<Record<RouteChange['changes'][number]['kind'], number>> = {};
+    for (const c of change.changes) counts[c.kind] = (counts[c.kind] ?? 0) + 1;
     const summary = {
       route: change.route.alias,
       version: change.route.version,
       previous_version: change.previousVersion,
       retired: change.route.retired,
       steps: change.route.steps.length,
-      changes: change.changes.map((c) => c.kind),
+      changes: counts,
     };
     try {
-      await deps.uow.transaction(async ({ audit }) => {
+      await deps.uow(workspaceId).transaction(async ({ audit }) => {
         await recordAudit(audit, source, {
           area: 'platform',
           action: 'ai_route_changed',
@@ -139,7 +156,12 @@ export function createAiRouteService(deps: {
       return ok(change);
     } catch (err) {
       log.error(
-        { err, route: change.route.alias, version: change.route.version },
+        {
+          err,
+          workspace_id: workspaceId,
+          route: change.route.alias,
+          version: change.route.version,
+        },
         'ai route change unaudited',
       );
       return fail('internal_error', UNAVAILABLE);
@@ -148,18 +170,30 @@ export function createAiRouteService(deps: {
 
   return {
     list(workspaceId) {
-      return ask(workspaceId, { operation: 'list' }, RouteList);
+      return ask(workspaceId, { operation: 'list' }, RouteList, () => undefined);
     },
     history(workspaceId, alias) {
-      return ask(workspaceId, { operation: 'history', alias }, RouteHistory);
+      return ask(workspaceId, { operation: 'history', alias }, RouteHistory, (h) =>
+        h.versions.every((v) => v.alias === h.alias) ? h.alias : undefined,
+      );
     },
     async save(workspaceId, alias, input, source) {
-      const res = await ask(workspaceId, { operation: 'save', alias, input }, RouteChange);
-      return res.ok ? audited(source, res.value) : res;
+      const res = await ask(
+        workspaceId,
+        { operation: 'save', alias, input },
+        RouteChange,
+        (c) => c.route.alias,
+      );
+      return res.ok ? audited(workspaceId, source, res.value) : res;
     },
     async retire(workspaceId, alias, input, source) {
-      const res = await ask(workspaceId, { operation: 'retire', alias, input }, RouteChange);
-      return res.ok ? audited(source, res.value) : res;
+      const res = await ask(
+        workspaceId,
+        { operation: 'retire', alias, input },
+        RouteChange,
+        (c) => c.route.alias,
+      );
+      return res.ok ? audited(workspaceId, source, res.value) : res;
     },
   };
 }

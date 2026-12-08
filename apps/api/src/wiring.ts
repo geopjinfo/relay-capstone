@@ -914,11 +914,12 @@ export function wireApi(w: Wiring): WiredApi {
                   createAiRouteController(
                     createAiRouteService({
                       gateway: w.aiGateway,
-                      uow: createUnitOfWork(
-                        w.db,
-                        (ex) => ({ audit: createAuditRepository(ex, DEFAULT_SCOPE) }),
-                        hooks,
-                      ),
+                      uow: (workspaceId) =>
+                        createUnitOfWork(
+                          w.db,
+                          (ex) => ({ audit: createAuditRepository(ex, { workspaceId }) }),
+                          { ...hooks, workspaceId },
+                        ),
                       logger: w.logger,
                     }),
                   ),
