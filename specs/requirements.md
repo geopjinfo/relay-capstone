@@ -3645,13 +3645,25 @@ Depends on part one and the notification channels of REQ-440 (Slack, Teams) and 
 
 Depends on parts one and two. Decision D-1573.
 
-- A policy version may set `assignee_input_path`: dot-separated keys or array indexes into the run's trigger input, 1 to 8 segments of `[A-Za-z0-9_]`, at most 64 characters each (for example `manager.email` or `items.0.owner_email`). It is a lookup path, never an expression. Anything else is 400 and stores nothing. Migration `0083_approval_assignees.sql` adds the column with the same check.
+- A policy version may set `assignee_input_path`: dot-separated keys or array indexes into the run's trigger input, 1 to 8 segments of `[A-Za-z0-9_]`, at most 64 characters each (for example `manager.email` or `items.0.owner_email`). It is a lookup path, never an expression. Anything else is 400 and stores nothing. Migration `0088_approval_assignees.sql` adds the column with the same check.
 - The assignee is the active workspace member whose email equals the text at that path, compared without case. It is read under the job lock at each decision. The run's input never changes, so the same member is found each time unless their account changes. A missing value, a non-text value, an email nobody in the workspace has, or a disabled user finds nobody.
 - The assignee decides and votes as one more named approver. `required_approvals` may be at most the named approvers plus one. A decision or vote only the assignee rule allowed records `assigned: true` in its audit.
 - A version with a path is never open to everyone, even when the input names nobody. It therefore needs `approver_user_ids` or `escalation_user_ids` as a fallback, and an assignee counts as someone to escalate from. A `required_approvals` above the named approvers' count also needs `escalation_user_ids` or `expires_after_seconds`, so a gate the input names nobody for can still end. Only a JSON string at the path names anyone.
 - No-self-approval still applies: an assignee who started the run is refused.
 - `GET /approvals/{id}/votes` shows `assignee_user_id`, or null. `GET` and `PUT` policy answers and the `policy_changed` audit show the path.
 - Under `graded`, routes, responses and the graded OpenAPI document are unchanged.
+
+### REQ-489 Approval SLA view, api part (v2 Should, G11)
+
+Depends on REQ-247 (inbox) and REQ-488. Decision D-1574. The inbox and overview screens are the console's.
+
+- `GET /approvals/sla` (production, `approvals:read`) lists pending gates oldest first, at most `limit` (1 to 200, default 200). Each shows `approval_id`, `run_id`, `workflow_id`, `node_id`, `opened_at` and `waiting_seconds`. It also shows `escalates_at` and `expires_at` from the policy version the run follows; with `RELAY_APPROVAL_POLICIES` off, both are null, as decisions then ignore policies. `due_at` is the escalation, else the expiry. `overdue` is true once `due_at` has passed, and `escalated_to` names the backup approvers once the gate has escalated. `at` is the database time every value was measured at.
+- `GET /approvals/stats?days=N` (production, `approvals:read`, N 1 to 90, default 30) gives, per workflow with a decision in the window or a gate waiting now:
+  - `decided`: approvals and rejections by someone in the window;
+  - `median_seconds` and `p95_seconds`: from gate open to decision (continuous percentiles);
+  - `expired`: gates the expiry sweep ended, which stay out of the times;
+  - `pending`: gates waiting now.
+- Out-of-range `limit` or `days` is 400. Under `graded` neither route exists, and the graded OpenAPI document is unchanged.
 
 ### REQ-499 Injection guard on AI steps, part one: rules, record and block (v2 Should, G12, size M)
 
