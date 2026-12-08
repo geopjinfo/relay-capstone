@@ -513,6 +513,16 @@ With `RELAY_AI_BUDGETS=true` on the api (production profile only, and only with 
 - **A model with no price.** It holds nothing, so only a budget already spent stops it. Give `AI_MODEL` a price in `ai_prices` (above) so holds mean something.
 - **Turning it off.** Set `RELAY_AI_BUDGETS=false` on the workers to stop holding, and on the api to hide the routes; restart them; the rows stay in `ai_budgets` and come back when it's on again.
 
+## AI spend anomalies
+
+With `RELAY_SPEND_ANOMALIES=true` on the api (production profile only, and only with `RELAY_COST_LEDGER=true`), each api sweeps hourly, starting a minute after boot, and flags a workflow or model whose last whole UTC day of spend, or cost per run, sits far above its own 28-day median (REQ-598, D-1611). Flags live in `ai_spend_anomalies`.
+
+- **See them.** `GET /ai/spend-anomalies` lists open flags first, each with its subject, day, metric, value, median, score and driver. The api logs `spend anomaly flagged` with the id, subject, day and metric of each new one.
+- **Acknowledge one.** Signed in as an owner or admin: `POST /ai/spend-anomalies/{id}/acknowledge`. It writes an `ai_spend_anomaly_acknowledged` audit row once; a repeat answers `already: true`.
+- **Nothing flags.** A subject needs 7 days of ledger history in the 28 before the judged day and at least $1 spent on it; yesterday's spike shows up after midnight UTC. Check `RELAY_COST_LEDGER=true` on the workers and that `ai_prices` prices the model.
+- **Flags aren't sent.** Delivery needs `RELAY_WEBHOOKS=true` and an active endpoint subscribed to `ai.spend_anomaly`; one scoped to a workflow gets only that workflow's flags. A flag recorded while webhooks were off is not sent later.
+- **Turning it off.** Set `RELAY_SPEND_ANOMALIES=false` on the api and restart it; the sweep stops, the routes go 404, and the rows stay.
+
 ## Secrets store
 
 With `RELAY_SECRETS=true` (production profile only, on the api and the worker) the api keeps per-workspace secrets, sealed under a data key that the KEK wraps (REQ-223, D-310). The KEK is the one thing that must never be lost.
