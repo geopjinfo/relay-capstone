@@ -649,6 +649,15 @@ Recover disabled: the child's keys are new, so even a target that dedupes would 
 not, start a deliberate re-run. A missing boundary, exhausted step budget, missing pin, draft
 workflow or purged recovery child also blocks admission. [ADR-0009](adr/0009-failed-run-recovery.md)
 
+The exception is a send checked first (REQ-481): a GET lookup and a condition that reads it sit
+in front of the send, and the run reached the send straight through them. Then recovery restarts
+at the lookup instead of refusing. The preview lists the lookup, the check and the send under
+`runs_again` and marks the send `checked_first`, so the new run sends only if the lookup says the
+first send didn't land. If the target is slow to show a send it received, the lookup can miss it,
+so check the target first when its state lags. A checked-first restart needs room under the cap
+for the lookup and the check (`step_cap`), and a sensitive send still needs a gate to re-ask
+(`fresh_approval_required`). [ADR-0011](adr/0011-check-first-recovery.md)
+
 ## Run retention
 
 With `RELAY_RETENTION` on (production profile, on by default) a workspace keeps finished runs for the days its admins set, and every api replica purges older ones (REQ-267, D-328). Nothing is deleted until someone sets a retention.

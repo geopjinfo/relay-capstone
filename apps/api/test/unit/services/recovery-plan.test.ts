@@ -366,6 +366,96 @@ describe('REQ-481: recovery of a checked-first send', () => {
     ).toMatchObject({ reason: 'unknown_dispatch_outcome' });
   });
 
+  it('REQ-481: a run that passed the lookup and check still stays refused when another edge skips them', () => {
+    const sideDoor: WorkflowDefinition = {
+      ...checked,
+      nodes: [
+        ...checked.nodes,
+        { id: 'side', type: 'notify', params: { channel: 'chat', message: 'x' }, next: 'refund' },
+      ],
+    };
+    expect(planChecked(undefined, sideDoor)).toMatchObject({ reason: 'unknown_dispatch_outcome' });
+    const bothBranches: WorkflowDefinition = {
+      ...checked,
+      nodes: checked.nodes.map((n) => (n.id === 'refund_check' ? { ...n, on_false: 'refund' } : n)),
+    };
+    expect(planChecked(undefined, bothBranches)).toMatchObject({
+      reason: 'unknown_dispatch_outcome',
+    });
+  });
+
+  it('REQ-481: in a loop, only the occurrence that just failed restarts; earlier ones stay carried', () => {
+    const loop: WorkflowDefinition = {
+      ...snapshot,
+      entry: 'post_lookup',
+      nodes: [
+        {
+          id: 'post_lookup',
+          type: 'http_request',
+          params: { method: 'GET', url: 'https://crm.example/notes' },
+          next: 'post_check',
+        },
+        {
+          id: 'post_check',
+          type: 'condition',
+          params: { left: '{{nodes.post_lookup.output.body.count}}', op: 'less_than', right: '2' },
+          on_true: 'post',
+          on_false: null,
+        },
+        {
+          id: 'post',
+          type: 'http_request',
+          params: { method: 'POST', url: 'https://crm.example/notes' },
+          next: 'post_lookup',
+        },
+      ],
+    };
+    const at = (stepSeq: number, nodeId: string, nodeType: string): RecoveryStep => ({
+      stepSeq,
+      nodeId,
+      nodeType,
+      status: 'succeeded',
+      idempotencyKey: null,
+    });
+    const steps: RecoveryStep[] = [
+      at(1, 'post_lookup', 'http_request'),
+      at(2, 'post_check', 'condition'),
+      { ...at(3, 'post', 'http_request'), idempotencyKey: 'run_a:3' },
+      at(4, 'post_lookup', 'http_request'),
+      at(5, 'post_check', 'condition'),
+      {
+        ...at(6, 'post', 'http_request'),
+        status: 'failed',
+        idempotencyKey: 'run_a:6',
+        dispatchState: 'unknown',
+      },
+    ];
+    expect(
+      planRecovery(
+        {
+          status: 'failed',
+          snapshot: loop,
+          stepsExecuted: 6,
+          currentNodeId: 'post',
+          workflowVersion: 1,
+          secretPins: {},
+          error: null,
+        },
+        steps,
+        catalog,
+        8,
+      ),
+    ).toEqual({
+      outcome: 'eligible',
+      restart: { node_id: 'post_lookup', step_seq: 4 },
+      carried_step_count: 3,
+      gate: null,
+      skipped_effects: [],
+      remaining_steps: 2,
+      continuation: null,
+    });
+  });
+
   it('REQ-481: refuses when the cap leaves no room for the lookup, the check and the send', () => {
     expect(planChecked(undefined, checked, 4)).toEqual({
       outcome: 'ineligible',

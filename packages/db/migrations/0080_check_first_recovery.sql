@@ -18,16 +18,21 @@ BEGIN
       copied integer;
       source_cursor text;
       snapshot jsonb;
+      child_cursor text;
+      continuation jsonb;
       lookup_id text;
       check_id text;
+      lookup_ref text;
     BEGIN
-      SELECT link.boundary_seq, src.steps_executed, src.current_node_id, src.definition_snapshot
-        INTO boundary, failed_seq, source_cursor, snapshot
+      SELECT link.boundary_seq, src.steps_executed, src.current_node_id, src.definition_snapshot,
+          child.current_node_id, child.recovery_continuation
+        INTO boundary, failed_seq, source_cursor, snapshot, child_cursor, continuation
       FROM run_recoveries link
       JOIN runs src ON src.id = link.source_run_id AND src.workspace_id = ws
       JOIN runs child ON child.id = link.child_run_id AND child.workspace_id = ws
       WHERE link.workspace_id = ws AND link.source_run_id = p_source AND link.child_run_id = p_child
         AND child.workflow_id = src.workflow_id AND child.recovery_of = src.id
+        AND child.definition_snapshot = src.definition_snapshot
         AND src.status = 'failed'
         AND src.steps_executed IN (link.boundary_seq, link.boundary_seq + 2)
         AND child.status = 'queued' AND child.steps_executed = link.boundary_seq - 1
@@ -57,17 +62,31 @@ BEGIN
         WHERE lookup.run_id = p_source AND lookup.workspace_id = ws
           AND lookup.step_seq = boundary AND lookup.node_type = 'http_request';
 
-        -- In the frozen graph the lookup is a GET leading to the condition, and the condition
-        -- reads the lookup's output and leads to the failed send.
+        -- Template paths name an id with any character but space, dot, brace or bracket.
+        lookup_ref := '\{\{\s*nodes\.'
+          || regexp_replace(lookup_id, '([\^$*+?()|\\-])', '\\\1', 'g') || '\.output[.\s}]';
+
+        -- In the frozen graph the lookup is a GET leading to the condition. The condition reads
+        -- the lookup's output in a template and sends on exactly one branch. The child starts at
+        -- the lookup, directly or after the re-asked gate, so it asks before it sends.
         IF lookup_id IS NULL OR NOT EXISTS (
           SELECT FROM jsonb_array_elements(snapshot -> 'nodes') n
           WHERE n ->> 'id' = lookup_id AND n ->> 'type' = 'http_request'
             AND n -> 'params' ->> 'method' = 'GET' AND n ->> 'next' = check_id
         ) OR NOT EXISTS (
           SELECT FROM jsonb_array_elements(snapshot -> 'nodes') n
-          WHERE n ->> 'id' = check_id AND n ->> 'type' = 'condition'
-            AND (n ->> 'on_true' = source_cursor OR n ->> 'on_false' = source_cursor)
-            AND strpos((n -> 'params')::text, 'nodes.' || lookup_id || '.output') > 0
+          WHERE n ->> 'id' = check_id AND n ->> 'type' = 'condition' AND n ->> 'next' IS NULL
+            AND (coalesce(n ->> 'on_true', '') = source_cursor)
+              <> (coalesce(n ->> 'on_false', '') = source_cursor)
+            AND (coalesce(n -> 'params' ->> 'left', '') ~ lookup_ref
+              OR coalesce(n -> 'params' ->> 'right', '') ~ lookup_ref)
+        -- coalesce: a NULL here would make the whole test NULL, and IF treats that as false.
+        ) OR NOT coalesce(
+          (continuation IS NULL AND child_cursor = lookup_id)
+          OR (continuation ->> 'targetNodeId' = lookup_id
+            AND continuation ->> 'gateStepSeq' = boundary::text
+            AND continuation ->> 'gateNodeId' = child_cursor),
+          false
         ) THEN
           RAISE EXCEPTION 'invalid recovery prefix or destination';
         END IF;

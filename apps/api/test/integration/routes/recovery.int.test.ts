@@ -1130,32 +1130,53 @@ describe('REQ-481: recovery of a checked-first send', () => {
   });
 
   it('REQ-481: prefix copy refuses a restart that is not a GET lookup and its check right before the failed send', async () => {
+    // $1 is the source, $2 the emptied child. Snapshot edits apply to both, as the child copies it.
     const forged = [
       // The boundary moved to the check.
-      `UPDATE run_recoveries SET boundary_seq = 3 WHERE source_run_id = $1`,
+      `UPDATE run_recoveries SET boundary_seq = 3 WHERE source_run_id = $1 AND child_run_id = $2`,
       // The lookup is no longer a read.
-      `UPDATE runs SET definition_snapshot = jsonb_set(definition_snapshot, '{nodes,1,params,method}', '"POST"') WHERE id = $1`,
-      // The condition no longer leads to the failed send.
-      `UPDATE runs SET definition_snapshot = jsonb_set(definition_snapshot, '{nodes,2,on_true}', '"done"') WHERE id = $1`,
+      `UPDATE runs SET definition_snapshot = jsonb_set(definition_snapshot, '{nodes,1,params,method}', '"POST"') WHERE id IN ($1, $2)`,
       // The lookup no longer leads to the condition.
-      `UPDATE runs SET definition_snapshot = jsonb_set(definition_snapshot, '{nodes,1,next}', '"done"') WHERE id = $1`,
+      `UPDATE runs SET definition_snapshot = jsonb_set(definition_snapshot, '{nodes,1,next}', '"done"') WHERE id IN ($1, $2)`,
+      // The condition no longer leads to the failed send.
+      `UPDATE runs SET definition_snapshot = jsonb_set(definition_snapshot, '{nodes,2,on_true}', '"done"') WHERE id IN ($1, $2)`,
+      // The condition sends on both branches.
+      `UPDATE runs SET definition_snapshot = jsonb_set(definition_snapshot, '{nodes,2,on_false}', '"refund"') WHERE id IN ($1, $2)`,
+      // The condition names the lookup only as text, outside a template.
+      `UPDATE runs SET definition_snapshot = jsonb_set(definition_snapshot, '{nodes,2,params,left}', '"nodes.refund_lookup.output.body.status"') WHERE id IN ($1, $2)`,
+      // The condition reads another node whose id starts with the lookup's.
+      `UPDATE runs SET definition_snapshot = jsonb_set(definition_snapshot, '{nodes,2,params,left}', '"{{nodes.refund_lookup2.output.body.status}}"') WHERE id IN ($1, $2)`,
+      // The step at the boundary is not an HTTP request.
+      `UPDATE steps SET node_type = 'notify' WHERE run_id = $1 AND step_seq = 2`,
       // The check before the send did not succeed.
       `UPDATE steps SET status = 'failed' WHERE run_id = $1 AND step_seq = 3`,
       // A later step exists after the failed send.
       `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, finished_at)
         VALUES ($1, 5, 'done', 'notify', 'failed', now())`,
+      // The child's snapshot differs from the source's.
+      `UPDATE runs SET definition_snapshot = jsonb_set(definition_snapshot, '{name}', '"Other"') WHERE id = $2 AND recovery_of = $1`,
+      // The re-asked gate continues to the send, not to the lookup.
+      `UPDATE runs SET recovery_continuation = jsonb_set(recovery_continuation, '{targetNodeId}', '"refund"') WHERE id = $2 AND recovery_of = $1`,
+      // The child starts at the send.
+      `UPDATE runs SET current_node_id = 'refund', recovery_continuation = NULL WHERE id = $2 AND recovery_of = $1`,
     ];
+    const accepted: string[] = [];
     for (const statement of forged) {
       const { source } = await checkedFirstRecoverySource(api.tdb.pool);
       const child = await emptiedChild(source);
       if (statement.includes('boundary_seq = 3')) {
         await api.tdb.pool.query('UPDATE runs SET steps_executed = 2 WHERE id = $1', [child]);
       }
-      await api.tdb.pool.query(statement, [source]);
-      await expect(copy(source, child), statement).rejects.toThrow(
-        'invalid recovery prefix or destination',
+      await api.tdb.pool.query(statement, statement.includes('$2') ? [source, child] : [source]);
+      const refused = await copy(source, child).then(
+        () => null,
+        (err: unknown) => String(err),
       );
+      if (refused?.includes('invalid recovery prefix or destination') !== true) {
+        accepted.push(statement);
+      }
     }
+    expect(accepted).toEqual([]);
     // The untouched evidence copies.
     const { source } = await checkedFirstRecoverySource(api.tdb.pool);
     const child = await emptiedChild(source);
