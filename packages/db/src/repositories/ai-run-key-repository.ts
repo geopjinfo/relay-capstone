@@ -98,6 +98,7 @@ export function createAiRunKeyRepository(
         })
         .where('workspace_id', '=', ws)
         .where('lease_owner', '=', owner)
+        .where('lease_expires_at', '>', sql<Date>`now()`)
         .where('generation', '=', generation - 1)
         .returning(['key_id', 'generation', 'minted_at'])
         .executeTakeFirst();

@@ -127,11 +127,13 @@ export function createAiRunKeyService(deps: {
       let claimed: Result<boolean>;
       try {
         // Open the workspace key before the gateway call: if the store can't seal, the gateway
-        // must not have replaced the key the workers hold.
+        // must not have replaced the key the workers hold. Creating or rewrapping it is left to
+        // the store, which audits that change with the mint.
         claimed = await deps.uow(workspaceId).transaction(async ({ runKeys, secrets }) => {
           if (!(await runKeys.claim(owner, deps.leaseSeconds))) return ok(false);
-          const { key } = await workspaceDataKey(secrets, deps.cipher, workspaceId);
-          key.fill(0);
+          const existing = await secrets.lockKey();
+          if (existing !== null) (await deps.cipher.unwrap(workspaceId, existing)).fill(0);
+          else (await deps.cipher.newKey(workspaceId)).dataKey.fill(0);
           return ok(true);
         });
       } catch (err) {
@@ -155,6 +157,11 @@ export function createAiRunKeyService(deps: {
             "Another key at the gateway holds this workspace's run key id",
           );
         }
+        if (answer.reason === 'status_400') {
+          // The gateway refused the request outright, so it minted nothing.
+          log.error({ workspace_id: workspaceId }, 'ai run key mint refused');
+          return fail('internal_error', UNAVAILABLE);
+        }
         // A lost answer may hide a minted key, and then the stored one no longer works.
         log.error(
           { reason: answer.reason, workspace_id: workspaceId },
@@ -167,13 +174,11 @@ export function createAiRunKeyService(deps: {
       try {
         stored = await store(workspaceId, owner, answer.keyId, answer.key, source);
       } catch (err) {
-        stored = fail(
-          err instanceof SecretsUnavailableError ? 'secrets_unavailable' : 'internal_error',
-          err instanceof SecretsUnavailableError ? SECRETS_DOWN : UNAVAILABLE,
-        );
+        // Even a secrets outage is a 500 here: the gateway already replaced the key the workers
+        // hold, so retrying later is not enough; an admin has to mint again.
         log.error({ err, workspace_id: workspaceId }, 'ai run key minted unstored');
         await release(workspaceId, owner);
-        return stored;
+        return fail('internal_error', UNAVAILABLE);
       }
       if (!stored.ok) {
         // The lease ran out mid-call: the gateway holds this key, the store doesn't.

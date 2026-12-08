@@ -155,4 +155,85 @@ describe('ai run key repository (REQ-416 part two)', () => {
       client.release();
     }
   });
+  it('REQ-416: two claims racing on a new workspace leave exactly one holder', async () => {
+    const ws = await workspace();
+    const results = await Promise.all(
+      Array.from({ length: 6 }, (_, i) => tx(ws, (r) => r.claim(`racer-${String(i)}`, 30))),
+    );
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
+  it('REQ-416: a claim queued behind a store in flight waits for it, then takes the cleared lease', async () => {
+    const ws = await workspace();
+    expect(await tx(ws, (r) => r.claim('first', 30))).toBe(true);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const storing = tx(ws, async (r) => {
+      const g = await r.nextGeneration('first');
+      locked();
+      await held;
+      return r.store('first', `run:${ws}`, Buffer.from('k1'), g ?? 0);
+    });
+    await isLocked;
+    const claiming = tx(ws, (r) => r.claim('second', 30));
+    // The second claim's upsert blocks on the row the store locked.
+    await expect
+      .poll(
+        async () =>
+          (
+            await db.pool.query<{ n: number }>(
+              `SELECT count(*)::int AS n FROM pg_stat_activity
+               WHERE wait_event_type = 'Lock' AND query LIKE 'insert into "ai_run_keys"%'`,
+            )
+          ).rows[0]?.n,
+        { timeout: 5_000 },
+      )
+      .toBe(1);
+    release();
+    expect(await storing).toMatchObject({ generation: 1 });
+    expect(await claiming).toBe(true);
+    expect(await tx(ws, (r) => r.nextGeneration('second'))).toBe(2);
+  });
+
+  it('REQ-416: a claim queued behind a store that keeps a live lease loses', async () => {
+    const ws = await workspace();
+    expect(await tx(ws, (r) => r.claim('holder', 30))).toBe(true);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    // Holds the row lock without storing, so the lease stays live when it commits.
+    const holding = tx(ws, async (r) => {
+      await r.nextGeneration('holder');
+      locked();
+      await held;
+    });
+    await isLocked;
+    const claiming = tx(ws, (r) => r.claim('late', 30));
+    await expect
+      .poll(
+        async () =>
+          (
+            await db.pool.query<{ n: number }>(
+              `SELECT count(*)::int AS n FROM pg_stat_activity
+               WHERE wait_event_type = 'Lock' AND query LIKE 'insert into "ai_run_keys"%'`,
+            )
+          ).rows[0]?.n,
+        { timeout: 5_000 },
+      )
+      .toBe(1);
+    release();
+    await holding;
+    expect(await claiming).toBe(false);
+  });
 });

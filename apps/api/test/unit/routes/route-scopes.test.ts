@@ -870,6 +870,23 @@ describe('route scopes', () => {
     const gateway = { connection: vi.fn(), listRequests: vi.fn(), ...captureStubs(), mintRunKey };
     const on = await platformRoutesFor({ ...base, ...secrets }, session, gateway);
     const noSecrets = await platformRoutesFor(base, session, gateway);
+    const noConnections = await platformRoutesFor(
+      { ...base, ...secrets, RELAY_PROVIDER_CONNECTIONS: 'false' },
+      session,
+      gateway,
+    );
+    // Connections need the gateway flag, so gateway off means both off.
+    const noGateway = await platformRoutesFor(
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        ...secrets,
+        RELAY_AI_GATEWAY: 'false',
+        RELAY_PROVIDER_CONNECTIONS: 'false',
+      },
+      session,
+      gateway,
+    );
     const withKey = await platformRoutesFor(
       { ...base, ...secrets, RELAY_DEMO_TOKEN_DISABLED: 'false', RELAY_RATE_LIMITS: 'false' },
       {
@@ -909,11 +926,20 @@ describe('route scopes', () => {
           (await noSecrets.inject({ method, url: '/ai/run-key', headers: cookie })).statusCode,
         ).toBe(404);
       }
-      expect(noSecrets.routes.filter((r) => r.includes('/ai/run-key'))).toEqual([]);
+      for (const api of [noSecrets, noConnections, noGateway]) {
+        expect(api.routes.filter((r) => r.includes('/ai/run-key'))).toEqual([]);
+        expect((await api.inject({ url: '/ai/run-key', headers: cookie })).statusCode).toBe(404);
+      }
       // Nothing reached the gateway: a mint claims its lease in the database first.
       expect(mintRunKey).not.toHaveBeenCalled();
     } finally {
-      await Promise.all([on.close(), noSecrets.close(), withKey.close()]);
+      await Promise.all([
+        on.close(),
+        noSecrets.close(),
+        noConnections.close(),
+        noGateway.close(),
+        withKey.close(),
+      ]);
     }
   });
 

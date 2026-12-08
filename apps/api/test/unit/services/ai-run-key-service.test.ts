@@ -66,15 +66,21 @@ function memoryRunKeys() {
   return { row, repo };
 }
 
-function harness(answers: RunKeyAnswer[], opts: { secretsDown?: boolean } = {}) {
+function harness(
+  answers: RunKeyAnswer[],
+  opts: { secretsDown?: boolean; secretsDownAfterClaim?: boolean } = {},
+) {
+  let locks = 0;
   const cipher = createLocalSecretCipher(Buffer.alloc(32, 7));
   const runKeys = memoryRunKeys();
   let stored: WorkspaceKey | null = null;
   const secrets: RunKeyRepositories['secrets'] = {
-    lockKey: () =>
-      opts.secretsDown === true
+    lockKey: () => {
+      locks += 1;
+      return opts.secretsDown === true || (opts.secretsDownAfterClaim === true && locks > 1)
         ? Promise.reject(new SecretsUnavailableError('kek missing'))
-        : Promise.resolve(stored),
+        : Promise.resolve(stored);
+    },
     createKey(key) {
       stored ??= key;
       return Promise.resolve(stored);
@@ -146,7 +152,11 @@ describe('ai run key service (REQ-416 part two)', () => {
         targetId: `run:${WS}`,
       }),
     ]);
-    expect(h.rows[0]?.summary).toMatchObject({ generation: 1 });
+    // The first mint made the workspace key, and its row says so.
+    expect(h.rows[0]?.summary).toMatchObject({
+      generation: 1,
+      workspace_key: { change: 'created' },
+    });
     expect(JSON.stringify(h.rows)).not.toContain(KEY);
     expect(h.lines.join('')).not.toContain(KEY);
     expect(await h.service.get(WS)).toMatchObject({ ok: true, value: { generation: 1 } });
@@ -199,5 +209,27 @@ describe('ai run key service (REQ-416 part two)', () => {
     expect(h.runKeys.row.owner).toBe('took-over');
     expect(h.lines.join('')).toContain('ai run key minted unstored');
     expect(h.rows).toEqual([]);
+  });
+  it('REQ-416: a store that loses the workspace key after the gateway answered is a logged 500 that gives the lease back', async () => {
+    const h = harness([MINTED, MINTED], { secretsDownAfterClaim: true });
+    // The claim's lock is the first and passes; the store's, after the gateway answered, fails.
+    const res = await h.service.mint(WS, SOURCE);
+    expect(res).toMatchObject({ ok: false, error: { code: 'internal_error' } });
+    expect(h.mintRunKey).toHaveBeenCalledTimes(1);
+    expect(h.lines.join('')).toContain('ai run key minted unstored');
+    expect(h.runKeys.row.owner).toBeNull();
+    expect(h.rows).toEqual([]);
+  });
+
+  it('REQ-416: a gateway that refused the request is logged as refused, not as an unknown outcome', async () => {
+    const h = harness([{ kind: 'unavailable', reason: 'status_400' }]);
+    expect(await h.service.mint(WS, SOURCE)).toMatchObject({
+      ok: false,
+      error: { code: 'internal_error' },
+    });
+    const log = h.lines.join('');
+    expect(log).toContain('ai run key mint refused');
+    expect(log).not.toContain('outcome unknown');
+    expect(h.runKeys.row.owner).toBeNull();
   });
 });
