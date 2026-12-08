@@ -338,6 +338,12 @@ describe('template content', () => {
     'incident_alert_triage',
     'deploy_approval',
     'lead_qualification',
+    'discount_approval',
+    'content_moderation',
+    'signup_enrichment',
+    'new_hire_onboarding',
+    'order_fraud_hold',
+    'support_agent_guardrails',
   ];
   // A GET reads; every other call is a send.
   const isSend = (node: { type: string; params?: Record<string, unknown> | undefined }) =>
@@ -439,6 +445,19 @@ describe('template content', () => {
           properties: { [left[2] ?? '']: { enum: choices } },
         });
       }
+    }
+  });
+
+  it('REQ-344: a template that calls a vendor has a sample where the vendor refuses', () => {
+    for (const id of CATALOGUE.filter((t) => !t.startsWith('wf_'))) {
+      const { definition, samples } = find(id);
+      const vendorSends = definition.nodes.filter((n) => isSend(n) && n.type !== 'notify');
+      if (vendorSends.length === 0) continue;
+      const vendorIds = new Set(vendorSends.map((n) => n.id));
+      const refused = samples.filter(
+        (s) => s.expected_status === 'failed' && vendorIds.has(s.sends?.at(-1) ?? ''),
+      );
+      expect(refused.length, id).toBeGreaterThan(0);
     }
   });
 

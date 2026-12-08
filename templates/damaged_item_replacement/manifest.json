@@ -136,6 +136,25 @@
       },
       "expected_status": "succeeded",
       "sends": ["post_support"]
+    },
+    {
+      "name": "Order service refuses an unknown order",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "order_id": "ord_9999",
+            "customer_email": "maya@example.test",
+            "message": "My earbuds arrived with a cracked charging case."
+          }
+        },
+        "ai": {
+          "classify_claim": {
+            "answer": { "claim": "replacement", "summary": "Charging case arrived cracked." }
+          }
+        }
+      },
+      "expected_status": "failed",
+      "sends": ["replace"]
     }
   ]
 }
