@@ -39,13 +39,20 @@ export function createAiDefaultRouteService(deps: {
   readonly uow: (workspaceId: string) => UnitOfWork<DefaultRouteRepositories>;
   readonly routes: Pick<AiRouteService, 'list'>;
 }): AiDefaultRouteService {
-  async function read(settings: DefaultRouteRepositories['settings']): Promise<AiDefaultRoute> {
-    const stored = await settings.get(DEFAULT_ROUTE_KEY);
-    if (stored === undefined) return { route: null, version: 0 };
-    const parsed = StoredValue.safeParse(stored.value);
+  async function stored(
+    settings: DefaultRouteRepositories['settings'],
+  ): Promise<{ readonly value: AiDefaultRoute; readonly readable: boolean }> {
+    const row = await settings.get(DEFAULT_ROUTE_KEY);
+    if (row === undefined) return { value: { route: null, version: 0 }, readable: true };
+    const parsed = StoredValue.safeParse(row.value);
     // A row this version can't read counts as none, so the builder still opens.
-    return { route: parsed.success ? parsed.data.route : null, version: stored.version };
+    return {
+      value: { route: parsed.success ? parsed.data.route : null, version: row.version },
+      readable: parsed.success,
+    };
   }
+  const read = async (settings: DefaultRouteRepositories['settings']) =>
+    (await stored(settings)).value;
 
   return {
     get: (workspaceId) =>
@@ -68,15 +75,19 @@ export function createAiDefaultRouteService(deps: {
         }
       }
       return deps.uow(workspaceId).transaction(async ({ settings, audit }) => {
-        const current = await read(settings);
+        const { value: current, readable } = await stored(settings);
         if (current.version !== write.version) return conflict();
-        if (current.route === write.route) return ok(current);
+        // An unreadable row is rewritten even by a clear, so clearing repairs it.
+        if (readable && current.route === write.route) return ok(current);
+        // Routes are a session-only surface, so there is always a signed-in admin here.
+        if (source.actorId === null) {
+          throw new Error('a default route change needs a signed-in user');
+        }
         const saved = await settings.put(
           DEFAULT_ROUTE_KEY,
           write.version,
           { route: write.route },
-          // Routes are a session-only surface, so this is the signed-in admin.
-          source.actorId ?? 'system',
+          source.actorId,
         );
         if (saved === undefined) return conflict();
         await recordAudit(audit, source, {

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AiDefaultRoute, ErrorBody, type WorkspaceRole } from '@relay/contract';
+import { AiDefaultRoute, API_KEY_SCOPES, ErrorBody, type WorkspaceRole } from '@relay/contract';
 import {
   createAccessRepository,
+  createApiKeyRepository,
   createAuditRepository,
   createSessionRepository,
   createUnitOfWork,
@@ -12,6 +13,7 @@ import {
   DEFAULT_SCOPE,
   DEFAULT_WORKSPACE_ID,
 } from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { hashSessionToken, mintSessionToken } from '../../../src/lib/session-token.js';
 import { createUserAdminService } from '../../../src/services/user-admin-service.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
@@ -120,6 +122,7 @@ const ROUTES = [
 describe('workspace default route API (REQ-416 part four)', () => {
   let h: ApiHarness;
   let off: ApiHarness;
+  let noGateway: ApiHarness;
   let gw: FakeGateway;
   let admin: Record<string, string>;
   let viewer: Record<string, string>;
@@ -136,15 +139,17 @@ describe('workspace default route API (REQ-416 part four)', () => {
       AI_GATEWAY_ADMIN_TOKEN: ADMIN_TOKEN,
       AI_GATEWAY_TIMEOUT_MS: '500',
     };
-    [h, off] = await Promise.all([
+    const { RELAY_PROFILE, RELAY_LOCAL_LOGIN } = env;
+    [h, off, noGateway] = await Promise.all([
       startApi({ env: { ...env, RELAY_PROVIDER_CONNECTIONS: 'true' } }),
       startApi({ env }),
+      startApi({ env: { RELAY_PROFILE, RELAY_LOCAL_LOGIN } }),
     ]);
     admin = await member(h, 'admin');
     viewer = await member(h, 'viewer');
   });
   afterAll(async () => {
-    await Promise.all([h.close(), off.close()]);
+    await Promise.all([h.close(), off.close(), noGateway.close()]);
     await gw.close();
   });
 
@@ -195,13 +200,31 @@ describe('workspace default route API (REQ-416 part four)', () => {
   });
 
   it('REQ-416: without provider connections, or with an API key, the routes are not served', async () => {
-    expect((await off.app.inject({ url: '/ai/default-route', headers: admin })).statusCode).toBe(
-      404,
-    );
-    const bearer = await h.app.inject({
-      url: '/ai/default-route',
-      headers: { authorization: 'Bearer not-a-session' },
+    // Provider connections need the gateway, so the gateway-off harness has both flags off.
+    for (const harness of [off, noGateway]) {
+      expect(
+        (await harness.app.inject({ url: '/ai/default-route', headers: admin })).statusCode,
+      ).toBe(404);
+      const putOff = await harness.app.inject({
+        method: 'PUT',
+        url: '/ai/default-route',
+        headers: { ...admin, ...JSON_TYPE },
+        payload: JSON.stringify({ route: null, version: 0 }),
+      });
+      expect(putOff.statusCode).toBe(404);
+    }
+    const minted = mintApiKey('test');
+    await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({
+      id: 'key_route0001',
+      name: 'all scopes',
+      prefix: minted.prefix,
+      secretSha256: minted.secretSha256,
+      scopes: [...API_KEY_SCOPES],
+      createdByUserId: null,
+      expiresAt: null,
     });
-    expect([401, 403]).toContain(bearer.statusCode);
+    const key = { authorization: `Bearer ${minted.key}` };
+    expect((await h.app.inject({ url: '/ai/default-route', headers: key })).statusCode).toBe(403);
+    expect((await put(key, { route: null, version: 1 })).statusCode).toBe(403);
   });
 });

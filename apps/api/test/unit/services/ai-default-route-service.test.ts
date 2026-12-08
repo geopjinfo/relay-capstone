@@ -132,4 +132,25 @@ describe('workspace default route (REQ-416 part four)', () => {
     row.value = { route: 42 };
     expect(await broken.service.get(WS)).toEqual({ ok: true, value: { route: null, version: 1 } });
   });
+
+  it('REQ-416: clearing an unreadable stored value rewrites it, so an admin can repair it', async () => {
+    const broken = setup();
+    await broken.service.put(WS, { route: 'smart', version: 0 }, SOURCE);
+    const row = broken.stored();
+    if (row === undefined) throw new Error('nothing stored');
+    row.value = { route: 42 };
+    expect(await broken.service.put(WS, { route: null, version: 1 }, SOURCE)).toEqual({
+      ok: true,
+      value: { route: null, version: 2 },
+    });
+    expect(broken.stored()?.value).toEqual({ route: null });
+  });
+
+  it('REQ-416: a change with no signed-in user is refused loudly rather than recorded as system', async () => {
+    const { service, stored } = setup();
+    await expect(
+      service.put(WS, { route: 'smart', version: 0 }, { ...SOURCE, actorId: null }),
+    ).rejects.toThrow(/signed-in user/);
+    expect(stored()).toBeUndefined();
+  });
 });
