@@ -442,6 +442,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_HOSTED_DEMO',
+    description:
+      'Hosted trial: the open /demo api, where a passwordless visitor token starts the allowed seeded workflows under per-visitor and pool limits, and reads and decides only the runs it started (REQ-486)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -494,6 +503,7 @@ export const FLAG_NAMES = [
   'RELAY_MCP_CLIENT',
   'RELAY_INBOUND_EMAIL',
   'RELAY_GIT_WORKFLOWS',
+  'RELAY_HOSTED_DEMO',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

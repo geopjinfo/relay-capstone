@@ -120,6 +120,7 @@ describe('initial migration', () => {
       '0079_mcp_connections',
       '0080_worker_operation_reads',
       '0081_workflow_git_sources',
+      '0082_demo_visitors',
     ]);
   });
 

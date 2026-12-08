@@ -1040,6 +1040,25 @@ DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
 
 Scopes are `workflows:read`, `workflows:write`, `runs:read`, `runs:write`, `approvals:read`, `approvals:decide` and `settings:manage`. No key can manage keys. From a checkout, `NODE_ENV=production pnpm --filter @relay/api key:create` takes the same flags; without `NODE_ENV=production` it makes an `rly_test_` key, which a production api refuses. The tool says on stderr which kind it made. To keep the demo token on for a trusted lab setup, set `RELAY_DEMO_TOKEN_DISABLED=false` and a `RELAY_DEMO_TOKEN` of at least 43 characters; graded always uses it.
 
+## Hosted trial
+
+The public demo (REQ-486, D-1454) is its own deployment: production profile, Mock AI, the seeded workflows, no provider keys and no real connections. Never turn it on in a deployment that holds real data: every visitor shares the default workspace, and only the `/demo` routes keep them to their own runs.
+
+1. Close the seeded webhooks first. The pack's seeds publish their webhook secrets (`whsec_expense_774` and `whsec_triage_501` in `pack/data/seed_workflows.json`), so on a public host `POST /hooks/{id}` would start runs past every demo limit. Block `/hooks/` at the proxy. Giving each seeded workflow a new secret (`PUT /workflows/{id}` and publish, as under "Start the database over") also works, but a re-seed brings the public secrets back, so the proxy block is the one that lasts.
+2. Set `RELAY_HOSTED_DEMO=true` on the api, with `RELAY_DEMO_TOKEN_DISABLED=true` and no API keys handed out, so the platform answers no one but the operator. Behind a proxy, set `RELAY_TRUSTED_PROXIES`, or every visitor counts against the proxy's address.
+3. List what visitors may start in `RELAY_DEMO_WORKFLOWS` (default `wf_support_triage,wf_expense_approval,wf_slow_fulfillment`). An id that isn't published is left out of `GET /demo/workflows`.
+4. Size the limits: `RELAY_DEMO_STARTS_PER_HOUR` (20 per visitor), `RELAY_DEMO_ACTIVE_RUNS` (50 queued or running demo runs in all; a run parked on an approval doesn't count), `RELAY_DEMO_VISITORS_PER_HOUR` (10 new visitors per address) and `RELAY_DEMO_VISITOR_HOURS` (24). The pool cap is the one that protects the workers; keep it under what they finish in a minute or two.
+5. Check it: `curl -s -X POST https://demo.example.com/demo/visitors` answers a token; `curl -s -H "Authorization: Bearer <token>" https://demo.example.com/demo/workflows` lists the workflows; the same token on `/runs` is a 401.
+
+A visitor's starts and decisions are audited as the system with the request id, and each run is linked to its visitor in `demo_runs`. To see who is using it:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT v.id, v.created_at, count(d.run_id) AS runs FROM demo_visitors v LEFT JOIN demo_runs d ON d.visitor_id = v.id GROUP BY v.id ORDER BY v.created_at DESC LIMIT 20"
+```
+
+Expired visitors are swept as new ones arrive; their runs stay until retention purges them. The nightly reset and the Render and Railway templates come with part three.
+
 ## Limits
 
 `RELAY_ENFORCE_LIMITS` (production only, on by default since REQ-276, REQ-234) enforces a workflow's `limits.max_ai_tokens`: once a run's AI tokens reach it, its next `ai` step fails `ai_token_cap` before calling the model, and the run ends `failed`. A run can pass the cap by at most one model call. The cap counts tokens of committed steps; a call cut off by a crash or a lost lease was still paid for at the provider. **Upgrading a production deploy from before REQ-276**, where the flag was off: the new default turns it on in both, so stop every worker, wait until `SELECT count(*) FROM worker_presence WHERE seen_at > now() - interval '60 seconds'` is 0 and no lease is held, start the new workers, then the new api; or set `RELAY_ENFORCE_LIMITS=false` on both for the rollout and turn it on later. Turn it on in the worker first and restart every worker, then the api (publish's warnings follow the api's setting): the api refuses to start with the flag on while a live worker doesn't enforce it, and names the workers. To see runs it stopped:

@@ -358,6 +358,13 @@ export {
   type TeamsRedeemed,
 } from './repositories/teams-link-repository.js';
 export {
+  createDemoRepository,
+  type DemoRepository,
+  type DemoRunRecord,
+  type DemoVisitorRecord,
+  type NewDemoVisitor,
+} from './repositories/demo-repository.js';
+export {
   createTeamsConversationRepository,
   type TeamsConversation,
   type TeamsConversationRepository,

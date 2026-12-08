@@ -112,6 +112,13 @@ export const SUCCESS_STATUS = {
   listTeamsLinks: 200,
   listTeamsConversations: 200,
   unlinkTeams: 204,
+  // The hosted trial (REQ-486).
+  addDemoVisitor: 201,
+  listDemoWorkflows: 200,
+  startDemoRun: 202,
+  listDemoRuns: 200,
+  getDemoRun: 200,
+  decideDemoRun: 200,
   // Bot Framework wants a 2xx and reads no body (REQ-462).
   teamsActivity: 200,
   connectionUsage: 200,
