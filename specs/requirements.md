@@ -3552,6 +3552,19 @@ Extends REQ-207 with an `agent` extension node, behind `RELAY_AGENT_NODE`. It is
 - Agent turns are model calls for `max_ai_tokens`, the cost ledger, AI budget holds (sized from the turn's whole messages) and prompt redaction.
 - A run whose snapshot holds an `agent` node needs the engine feature `agent_step`, which a worker declares only when its extension catalog lists `agent`. With `RELAY_AGENT_NODE` on, the api refuses to start while a live worker lacks it.
 
+### REQ-282 Prompt registry, part one: store, references and publish (v2 Could, G6, GR, size M)
+
+Depends on REQ-220's versions. Decisions D-1613, D-1614. Part two (a console page and a prompt picker in the builder) is not built.
+
+- The v2 flag `RELAY_PROMPT_REGISTRY` (off by default, refused under `graded`, hidden from graded `/ops/flags`, production only) adds `GET /ai/prompts` (the newest version of each prompt, by name, at most 200), `GET /ai/prompts/{name}` (every version, newest first, at most 200; 404 for none) and `POST /ai/prompts/{name}` with `{"body": "<text>"}`. With the flag off those routes don't exist.
+- A prompt name is 1 to 64 of lowercase letters, digits, `_`, `.` and `-`, starting with a letter or digit; a body is 1 byte to 32 KiB of UTF-8. Anything else is 400 and stores nothing. Migration `0110_prompts.sql` holds the same checks.
+- A save stores the next version, addressed by the lowercase hex sha256 of its UTF-8 text, and answers 201. A save whose text equals the newest version's answers that version with 200 and stores nothing. Versions never change and are never deleted. Two saves of one name number in turn. Each stored version is audited as `prompt_saved` with its version and hash, never its text.
+- Reading takes `ai:read`; saving takes `workflows:write`, since a saved version changes nothing that runs until a workflow naming it is published.
+- With the flag on, an `ai` or `agent` node's `prompt` may be `{"$prompt": "<sha256>"}`. Publish replaces each such reference with the text of a prompt in the workspace with that hash, then validates and freezes the result as the version. The workflow's draft keeps the reference. Runs read the version, so a run never reads the registry and a newer prompt version never reaches a published workflow until it is published again. Publishing the same reference again serves the same version.
+- Publish refuses a malformed reference, or a hash no prompt in the workspace has, with 422 `invalid_prompt_ref`, naming each node's `prompt` path. `POST /workflows/validate` answers the same problems as errors.
+- With the flag off, a reference is an object where the catalog expects a string, and publish refuses it as it would any wrong-typed prompt. Inline prompts are unchanged either way.
+- Under `graded`, routes, responses, the publish path and the graded OpenAPI document are unchanged.
+
 ## v2 G6 approval extensions
 
 ### REQ-287 Approval extensions in the decision transaction (v2 Should, G6, GR)

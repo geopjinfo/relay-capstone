@@ -14,6 +14,7 @@ import { createJobRepository, type JobRepository } from './job-repository.js';
 import { createRetentionRepository, type RetentionRepository } from './retention-repository.js';
 import { createRunEventRepository, type RunEventRepository } from './run-event-repository.js';
 import { createRunRepository, type RunRepository } from './run-repository.js';
+import { createPromptRepository, type PromptRepository } from './prompt-repository.js';
 import {
   createRetryPolicyRepository,
   type RetryPolicyRepository,
@@ -55,6 +56,8 @@ export interface Repositories {
   readonly runs: RunRepository;
   /** Node retry policies (REQ-584): the api appends versions, the worker reads a run's pin. */
   readonly retryPolicies: RetryPolicyRepository;
+  /** The api's prompt registry (REQ-282): publish reads it; the worker never does. */
+  readonly prompts: PromptRepository;
   /** The api's schedules (REQ-233); the worker never calls it. */
   readonly schedules: ScheduleRepository;
   /** The change feed outbox (REQ-235): the api's relay reads it; nothing writes it directly. */
@@ -94,6 +97,7 @@ export function createRepositories(
     retention: createRetentionRepository(executor, scope),
     runs: createRunRepository(executor, scope),
     retryPolicies: createRetryPolicyRepository(executor, scope),
+    prompts: createPromptRepository(executor, scope),
     schedules: createScheduleRepository(executor, scope),
     runEvents: createRunEventRepository(executor),
     stats: createStatsRepository(executor, scope),

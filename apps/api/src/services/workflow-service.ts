@@ -20,10 +20,12 @@ import {
   agentMcpConnections,
   approvalWitness,
   CheckCache,
+  definitionPromptHashes,
   nextFireAfter,
   operationKey,
   pinnedOperationOf,
   lintDefinition,
+  resolvePromptRefs,
   MAX_CODE_SOURCE_BYTES,
   validateDefinition,
   type Catalog,
@@ -321,6 +323,11 @@ export function createWorkflowService(deps: {
   readonly webhookDedupe?: boolean;
   /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
   readonly liveEdit?: boolean;
+  /**
+   * RELAY_PROMPT_REGISTRY (REQ-282): an ai or agent prompt may be `{"$prompt": "<sha256>"}`, and
+   * publish freezes the text it names into the version, so a run never reads the registry.
+   */
+  readonly promptRegistry?: boolean;
   /** RELAY_GIT_WORKFLOWS (REQ-504): workflows managed in Git refuse edits that name no commit. */
   readonly gitWorkflows?: boolean;
   /** RELAY_WORKFLOW_USAGE: publish accepts a usage block (REQ-620). */
@@ -578,6 +585,29 @@ export function createWorkflowService(deps: {
   };
 
   /**
+   * The definition with each prompt reference replaced by its text, read in the caller's
+   * transaction (REQ-282). With the registry off it is the definition as stored, and a reference
+   * meets the catalog's check as the object it is.
+   */
+  const freezePrompts = async (
+    repos: Pick<Repositories, 'prompts'>,
+    definition: WorkflowDefinition,
+  ): Promise<Result<WorkflowDefinition>> => {
+    if (deps.promptRegistry !== true) return ok(definition);
+    const hashes = definitionPromptHashes(definition);
+    const bodies =
+      hashes.length === 0 ? new Map<string, string>() : await repos.prompts.bodiesByHash(hashes);
+    const res = resolvePromptRefs(definition, bodies);
+    if (res.ok) return ok(res.definition);
+    const [first] = res.problems;
+    return fail(
+      'invalid_prompt_ref',
+      first?.message ?? 'a prompt reference could not be resolved',
+      res.problems.map((p) => ({ code: 'invalid_prompt_ref', path: p.path, message: p.message })),
+    );
+  };
+
+  /**
    * The one publish path (REQ-220): validates the stored draft and freezes it as the next
    * version, inside the caller's transaction. Publish and rollback (REQ-221) both come here, and
    * audit (REQ-215) hooks in here.
@@ -596,7 +626,9 @@ export function createWorkflowService(deps: {
   ): Promise<Result<PublishedWorkflow>> => {
     const wf = await repos.workflows.get(id);
     if (wf === null) return notFound(id);
-    const checked = validateDefinition(wf.definition, catalog, checks);
+    const frozen = await freezePrompts(repos, wf.definition);
+    if (!frozen.ok) return frozen;
+    const checked = validateDefinition(frozen.value, catalog, checks);
     if (!checked.ok) {
       const [first] = checked.errors;
       const details: ErrorDetail[] = checked.errors.map((e) => ({ ...e }));
@@ -620,7 +652,8 @@ export function createWorkflowService(deps: {
         return fail('forbidden', denialMessage(verdict, action));
       }
     }
-    const res = await repos.workflows.publish(id, wf.definition);
+    // The draft keeps its references; the version holds the text they named (REQ-282).
+    const res = await repos.workflows.publish(id, wf.definition, frozen.value);
     if (res.kind === 'not_found') return notFound(id);
     if (res.kind === 'changed') {
       return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
@@ -764,7 +797,24 @@ export function createWorkflowService(deps: {
       );
     },
 
-    validate: async (definition) => {
+    validate: async (sent) => {
+      const frozen =
+        deps.promptRegistry === true
+          ? await uow.transaction((repos) => freezePrompts(repos, sent))
+          : ok(sent);
+      // A reference publish would refuse is the answer; checking the rest would only add a type
+      // error for the reference itself.
+      if (!frozen.ok)
+        return {
+          errors: (frozen.error.details ?? []).map((d) => ({
+            code: 'invalid_prompt_ref' as const,
+            path: d.path,
+            message: d.message,
+          })),
+          warnings: [],
+          lint: [],
+        };
+      const definition = frozen.value;
       const checked = validateDefinition(definition, catalog, await optionsFor(definition));
       return {
         errors: checked.ok ? [] : checked.errors.map((e) => ({ ...e })),

@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Prompt registry, part one (REQ-282, D-1613, D-1614): behind the new production-only `RELAY_PROMPT_REGISTRY`, off by default, `/ai/prompts` keeps a workspace's prompts as versions addressed by the sha256 of their text. An `ai` or `agent` step's `prompt` may be `{"$prompt": "<sha256>"}`; publish copies the text into the workflow version, so runs never read the registry, and refuses an unknown or malformed reference with 422 `invalid_prompt_ref`. Migration 0110 adds `prompts`.
 - Re-import diffs in the console (REQ-495 part three, D-1534): with `RELAY_OPENAPI_IMPORT` on, Integrations lists the imported APIs, and `#/integrations/{name}/changes` shows what changed between two versions, the published workflows it affects first, with version pickers kept in the address.
 
 - Admin → Organization, part one (REQ-449, D-1427): in production with `RELAY_WORKSPACE_PROJECTS` on, Admin shows the organization's name and id, and workspace owners and admins can rename it and set or clear the runtime defaults every workspace inherits (MFA policy included) at the organization level. The api still decides who is an organization admin, and its refusal shows as it came.

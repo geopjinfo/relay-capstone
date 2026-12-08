@@ -219,6 +219,9 @@ import { approvalPolicyRoutes } from './routes/approval-policy-routes.js';
 import { createRetryPolicyService } from './services/retry-policy-service.js';
 import { createRetryPolicyController } from './controllers/retry-policy-controller.js';
 import { retryPolicyRoutes } from './routes/retry-policy-routes.js';
+import { createPromptService } from './services/prompt-service.js';
+import { createPromptController } from './controllers/prompt-controller.js';
+import { promptRoutes } from './routes/prompt-routes.js';
 import { createGitSourceService } from './services/git-source-service.js';
 import { createGitSourceController } from './controllers/git-source-controller.js';
 import { gitSourceRoutes } from './routes/git-source-routes.js';
@@ -915,6 +918,8 @@ export function wireApi(w: Wiring): WiredApi {
     mcpTools: mcpOn,
   };
   const enforceLimits = flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS');
+  // The prompt registry (REQ-282): its routes and publish's reference check, production only.
+  const promptsOn = flags.profile === 'production' && flagOn(flags.flags, 'RELAY_PROMPT_REGISTRY');
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
   const securityEvents =
     flags.profile === 'production' ? createSecurityEvents(w.metrics) : undefined;
@@ -967,6 +972,7 @@ export function wireApi(w: Wiring): WiredApi {
         }
       : {}),
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+    promptRegistry: promptsOn,
     // A failed read leaves every connection's support unknown, so the send lint can only warn
     // more, and validate's errors and warnings still come back (REQ-481).
     ...(declarations === undefined
@@ -1818,6 +1824,7 @@ export function wireApi(w: Wiring): WiredApi {
               createRetryPolicyController(createRetryPolicyService({ uow: retryUow })),
             ),
           ]),
+      ...(promptsOn ? [promptRoutes(createPromptController(createPromptService({ uow })))] : []),
       ...(gitWorkflows
         ? [gitSourceRoutes(createGitSourceController(createGitSourceService({ uow })))]
         : []),

@@ -71,6 +71,12 @@ export {
   type NewApprovalPolicy,
 } from './repositories/approval-policy-repository.js';
 export {
+  createPromptRepository,
+  PROMPT_LIST_MAX,
+  type PromptRepository,
+  type PromptVersion,
+} from './repositories/prompt-repository.js';
+export {
   createRetryPolicyRepository,
   type NewRetryPolicy,
   type RetryPolicyRepository,

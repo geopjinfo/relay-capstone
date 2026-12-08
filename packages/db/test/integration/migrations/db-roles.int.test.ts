@@ -101,6 +101,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // UPDATE only on role and created_by, a column grant (checked below; REQ-451).
     project_grants: ['DELETE', 'INSERT', 'SELECT'],
     projects: ['DELETE', 'SELECT'],
+    // Append-only prompt versions (REQ-282); workers never read them.
+    prompts: ['INSERT', 'SELECT'],
     // Request limits (REQ-260); the sweep deletes buckets whose window is long over.
     rate_limit_buckets: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Append-only node retry policy versions (REQ-584), like approval policies.

@@ -86,6 +86,8 @@ const TENANT_TABLES = [
   'teams_conversations',
   // Node retry policies (REQ-584): the api writes them, workers read them.
   'retry_policies',
+  // The prompt registry (REQ-282): the api's only.
+  'prompts',
   'teams_user_links',
   'teams_link_codes',
   // Which workflows a Git repository manages (REQ-504).
@@ -455,6 +457,12 @@ beforeAll(async () => {
      VALUES ('ws_default', $1, 'call', 1, 2, 100, 100, '{}', 'usr_x'),
             ('ws_other', $2, 'call', 1, 2, 100, 100, '{}', 'usr_x')`,
     [homeWf, otherWf],
+  );
+  // A prompt in each workspace (REQ-282).
+  await db.pool.query(
+    `INSERT INTO prompts (workspace_id, name, version, hash, body, created_by)
+     VALUES ('ws_default', 'p', 1, $1, 'home', 'usr_x'), ('ws_other', 'p', 1, $1, 'other', 'usr_x')`,
+    ['c'.repeat(64)],
   );
   // A Git link in each workspace (REQ-504).
   await db.pool.query(

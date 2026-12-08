@@ -451,6 +451,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_PROMPT_REGISTRY',
+    description:
+      "Prompt registry: /ai/prompts keeps a workspace's prompts as versions addressed by their sha256, an ai or agent node's prompt may be {\"$prompt\": \"<sha256>\"}, and publish freezes the text into the version (REQ-282)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -504,6 +513,7 @@ export const FLAG_NAMES = [
   'RELAY_INBOUND_EMAIL',
   'RELAY_GIT_WORKFLOWS',
   'RELAY_HOSTED_DEMO',
+  'RELAY_PROMPT_REGISTRY',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

@@ -25,6 +25,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_redaction',
   'invalid_connection_ref',
   'invalid_operation',
+  'invalid_prompt_ref',
 ] as const;
 
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */
@@ -110,6 +111,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'invalid_connection_ref',
   // call_operation is production-only (REQ-494), so graded publish never sends this.
   'invalid_operation',
+  // Prompt references are production-only (REQ-282), so graded publish never sends this.
+  'invalid_prompt_ref',
   'connection_missing',
   'connection_check_refused',
   'connection_consent_refused',
