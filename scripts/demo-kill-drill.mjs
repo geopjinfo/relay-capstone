@@ -80,7 +80,7 @@ function call(method, path, token, body) {
         res.setEncoding('utf8');
         res.on('data', (c) => (text += c));
         res.on('end', () => {
-          let json = null;
+          let json;
           try {
             json = text === '' ? null : JSON.parse(text);
           } catch {
