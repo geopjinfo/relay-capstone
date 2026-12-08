@@ -150,7 +150,7 @@ export function useStructuredModels(connectionId: string) {
  * The workspace's run key (REQ-416). A workspace that never minted one answers 404, which reads as
  * "none yet", not as an error. Minting replaces the key the next routed step reads.
  */
-export function useRunKey(enabled: boolean) {
+export function useRunKey() {
   const { client } = useApi();
   const cache = useQueryClient();
   const key = useQuery({
@@ -159,17 +159,22 @@ export function useRunKey(enabled: boolean) {
       try {
         return await getRunKey(client, signal);
       } catch (error) {
+        // The only 404 a mounted card can get: RunRouting renders it only with RELAY_SECRETS on.
         if (error instanceof ApiError && error.status === 404) return null;
         throw error;
       }
     },
-    enabled,
   });
   const mint = useMutation({
     mutationFn: () => mintRunKey(client),
     onSuccess: async (minted) => {
       cache.setQueryData(queryKeys.aiRunKey(), minted);
       await cache.invalidateQueries({ queryKey: queryKeys.audit() });
+    },
+    // A 409 means another admin is minting or just minted: reload, so the next click is a
+    // replace that asks first rather than a silent second mint.
+    onError: async () => {
+      await cache.invalidateQueries({ queryKey: queryKeys.aiRunKey() });
     },
   });
   return { key, mint };

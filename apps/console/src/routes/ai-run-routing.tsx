@@ -15,7 +15,7 @@ const HINT = 'm-0 text-sm text-fg-muted';
 
 function RunKey(props: { writable: boolean }): JSX.Element {
   const id = useId();
-  const { key, mint } = useRunKey(true);
+  const { key, mint } = useRunKey();
   const [confirming, setConfirming] = useState(false);
   const [status, setStatus] = useState('');
 
@@ -39,6 +39,7 @@ function RunKey(props: { writable: boolean }): JSX.Element {
       <h3 id={`${id}-title`} className="m-0 text-base">
         Run key
       </h3>
+      {key.isError && <SettingsReadState query={key} />}
       {current === null ? (
         <p className="m-0">
           No run key yet. AI steps that name a route fail until an admin mints one.
@@ -150,7 +151,10 @@ function DefaultRoute(props: { writable: boolean }): JSX.Element {
       <h3 id={`${id}-title`} className="m-0 text-base">
         Default route for new AI steps
       </h3>
-      {props.writable ? (
+      {current.isError && <SettingsReadState query={current} />}
+      {/* Without the list the select would look empty, so say why instead of offering it. */}
+      {props.writable && routes.isError && <SettingsReadState query={routes} />}
+      {props.writable && !routes.isError ? (
         <label className={SETTINGS_LABEL}>
           Route
           <select
@@ -164,24 +168,28 @@ function DefaultRoute(props: { writable: boolean }): JSX.Element {
             <option value={NONE}>No default</option>
             {options.map((alias) => (
               <option key={alias} value={alias}>
-                {alias}
+                {live.includes(alias) ? alias : `${alias} (retired)`}
               </option>
             ))}
           </select>
         </label>
       ) : (
-        <p className="m-0">{saved.route ?? 'No default'}</p>
+        <dl className="m-0">
+          <dt className="text-fg-muted">Route</dt>
+          <dd className="m-0">{saved.route ?? 'No default'}</dd>
+        </dl>
       )}
       {retired && (
         <p className="m-0 text-sm text-danger-text">
-          {saved.route} is retired: AI steps that call it fail. Pick another route.
+          {saved.route} is retired: AI steps that call it fail.
+          {props.writable ? ' Pick another route.' : ' An admin can pick another route.'}
         </p>
       )}
       <p className={HINT}>
         The builder gives a new AI step this route. Steps you already added keep theirs, and
         published workflows never change.
       </p>
-      {props.writable && (
+      {props.writable && !routes.isError && (
         <Button
           type="submit"
           className="justify-self-start"
