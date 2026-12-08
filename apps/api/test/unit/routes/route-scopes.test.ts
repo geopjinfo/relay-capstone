@@ -12,7 +12,7 @@ import {
 } from '@relay/contract';
 import { createLocalSecretCipher } from '@relay/clients';
 import { createDb, createPool } from '@relay/db';
-import { loadCatalog, loadCatalogs } from '@relay/engine';
+import { createMockEmbedder, loadCatalog, loadCatalogs } from '@relay/engine';
 import { buildApi, type ApiDeps, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
@@ -78,6 +78,7 @@ async function platformRoutesFor(
     logger: pino({ level: 'silent' }),
     state: { draining: false },
     compile: () => Promise.reject(new Error('unused')),
+    embedder: createMockEmbedder(),
     // The pool never connects, so skip the startup read of the stored session limits.
     validateSessionPolicy: () => Promise.resolve(),
     // The real file: production derives the builder catalog from it (REQ-311).
@@ -370,6 +371,7 @@ describe('route scopes', () => {
       RELAY_AI_BUDGETS: 'true',
       RELAY_EVAL_SUITES: 'true',
       RELAY_SPEND_ANOMALIES: 'true',
+      RELAY_KNOWLEDGE_BASE: 'true',
       RELAY_RETRY_POLICIES: 'true',
       RELAY_PROMPT_REGISTRY: 'true',
       RELAY_GIT_WORKFLOWS: 'true',
@@ -1043,7 +1045,7 @@ describe('route scopes', () => {
     }
   });
 
-  it('REQ-212, REQ-281, REQ-283, REQ-368, REQ-417, REQ-446, REQ-461, REQ-466: every platform route has its expected key scope', () => {
+  it('REQ-212, REQ-281, REQ-283, REQ-368, REQ-417, REQ-446, REQ-461, REQ-466, REQ-475: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'GET /ops/health': 'settings:manage',
@@ -1238,6 +1240,13 @@ describe('route scopes', () => {
       'PUT /ai/eval-suites/:name/schedule': 'workflows:write',
       'DELETE /ai/eval-suites/:name/schedule': 'workflows:write',
       'GET /ai/eval-runs': 'workflows:read',
+      'GET /knowledge-bases': 'workflows:read',
+      'POST /knowledge-bases': 'workflows:write',
+      'GET /knowledge-bases/:name': 'workflows:read',
+      'DELETE /knowledge-bases/:name': 'workflows:write',
+      'GET /knowledge-bases/:name/documents': 'workflows:read',
+      'POST /knowledge-bases/:name/documents': 'workflows:write',
+      'DELETE /knowledge-bases/:name/documents/:id': 'workflows:write',
       'GET /ai/eval-runs/:id': 'workflows:read',
       // REQ-501: comparing two runs reads them.
       'GET /ai/eval-runs/:id/compare': 'workflows:read',

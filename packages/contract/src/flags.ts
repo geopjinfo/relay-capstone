@@ -532,6 +532,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_KNOWLEDGE_BASE',
+    description:
+      'Knowledge bases at /knowledge-bases: upload text documents, chunked and embedded with EMBEDDINGS_PROVIDER into pgvector, for the retrieve step; needs the pgvector tables (REQ-475)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -594,6 +603,7 @@ export const FLAG_NAMES = [
   'RELAY_SUBWORKFLOWS',
   'RELAY_SPEND_ANOMALIES',
   'RELAY_PROMPT_REGISTRY',
+  'RELAY_KNOWLEDGE_BASE',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

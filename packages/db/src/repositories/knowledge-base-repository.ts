@@ -46,6 +46,8 @@ export interface KnowledgeBaseRepository {
   /** The new base, or null when the name is taken. */
   create(name: string, embeddingModel: string, by: string | null): Promise<KnowledgeBase | null>;
   get(name: string): Promise<KnowledgeBase | null>;
+  /** The base, share-locked until the transaction ends, so it can't be removed under a write. */
+  getForWrite(name: string): Promise<KnowledgeBase | null>;
   list(limit: number): Promise<KnowledgeBase[]>;
   /** Drops the base with its documents and chunks; false when there was none. */
   remove(name: string): Promise<boolean>;
@@ -146,6 +148,17 @@ export function createKnowledgeBaseRepository(
       return row === undefined ? null : toBase(row);
     },
 
+    async getForWrite(name) {
+      const row = await db
+        .selectFrom('knowledge_bases')
+        .select(BASE)
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .forShare()
+        .executeTakeFirst();
+      return row === undefined ? null : toBase(row);
+    },
+
     async list(limit) {
       const rows = await db
         .selectFrom('knowledge_bases')
@@ -212,7 +225,7 @@ export function createKnowledgeBaseRepository(
     },
 
     async removeDocument(kbName, id) {
-      if (!/^[1-9]\d{0,18}$/.test(id)) return false;
+      if (!/^[1-9]\d{0,17}$/.test(id)) return false;
       const res = await db
         .deleteFrom('kb_documents')
         .where('workspace_id', '=', ws)

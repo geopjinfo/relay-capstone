@@ -771,3 +771,15 @@ export {
   type Narration,
   type StepNames,
 } from './narrate.js';
+export {
+  KbDocument,
+  KbDocumentList,
+  KbDocumentParams,
+  KbDocumentUpload,
+  KNOWLEDGE_BASE_LIMITS,
+  KnowledgeBase,
+  KnowledgeBaseCreate,
+  KnowledgeBaseList,
+  KnowledgeBaseName,
+  KnowledgeBaseParams,
+} from './knowledge-bases.js';

@@ -102,6 +102,10 @@ export const API_ERROR_CODES = [
   'route_eval_required',
   'invalid_route_evidence',
   'route_eval_below_threshold',
+  'knowledge_base_exists',
+  'knowledge_base_limit_reached',
+  'embedding_model_mismatch',
+  'embedding_upstream_failed',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -167,6 +171,10 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'route_eval_required',
   'invalid_route_evidence',
   'route_eval_below_threshold',
+  'knowledge_base_exists',
+  'knowledge_base_limit_reached',
+  'embedding_model_mismatch',
+  'embedding_upstream_failed',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

@@ -14,6 +14,9 @@ import type { RateLimitPolicy } from './lib/rate-limiter.js';
 import type { SettingsEnv } from './services/settings-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import {
+  EMBEDDINGS_ENV_SHAPE,
+  embeddingsSettings,
+  type EmbeddingsEnv,
   loadLocalKeks,
   type KekConfigResult,
   type LocalKeks,
@@ -275,6 +278,8 @@ export const API_ENV_SCHEMA = z
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
     // OTLP export: headers, timeout, sampler and resource attributes (REQ-274, D-330).
     ...OTLP_ENV_SHAPE,
+    // Knowledge base embeddings (REQ-475): read only while RELAY_KNOWLEDGE_BASE is on.
+    ...EMBEDDINGS_ENV_SHAPE,
   })
   .superRefine((env, ctx) => {
     if (env.API_METRICS_PORT === env.RELAY_API_PORT) {
@@ -392,6 +397,8 @@ export interface ApiConfig {
   readonly emailApprovals: { readonly linkSecret: string } | null;
   /** Set only when RELAY_TEAMS_APPROVALS is on (REQ-462). The password is never logged. */
   readonly teams: TeamsSettings | null;
+  /** Set only when RELAY_KNOWLEDGE_BASE is on: the embedding model for uploads (REQ-475). */
+  readonly embeddings: EmbeddingsEnv | null;
   readonly nlCompilerEnabled: boolean;
   /** Set only when the compiler is on: a live model, or recorded answers replayed (REQ-551). */
   readonly compilerAi:
@@ -513,6 +520,7 @@ export const API_SECRET_FILES = [
   'RELAY_DEMO_TOKEN',
   'RELAY_OIDC_CLIENT_SECRET',
   'AI_API_KEY',
+  'EMBEDDINGS_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
   'RELAY_SLACK_SIGNING_SECRET',
   'RELAY_APPROVAL_LINK_SECRET',
@@ -695,6 +703,9 @@ export function loadApiConfig(
       ? teamsIssues(parsed.data, profile.flags, flagOn(profile.flags, 'RELAY_SLACK_APPROVALS'))
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE')
+      ? embeddingIssuesOf(parsed.data)
+      : []),
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
     !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
@@ -870,6 +881,7 @@ export function loadApiConfig(
       flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS') && e.RELAY_APPROVAL_LINK_SECRET !== undefined
         ? { linkSecret: e.RELAY_APPROVAL_LINK_SECRET }
         : null,
+    embeddings: flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE') ? embeddingsOf(e) : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
     compilerAi: compilerAiOf(e),
     changeFeed: {
@@ -918,6 +930,17 @@ export function loadApiConfig(
 }
 
 type ApiEnv = z.infer<typeof API_ENV_SCHEMA>;
+
+/** Knowledge base embeddings (REQ-475): checked only with the flag on, so stray values are inert. */
+function embeddingIssuesOf(e: ApiEnv): { path: string; message: string }[] {
+  const res = embeddingsSettings(e);
+  return res.ok ? [] : res.issues;
+}
+
+function embeddingsOf(e: ApiEnv): EmbeddingsEnv | null {
+  const res = embeddingsSettings(e);
+  return res.ok ? res.env : null;
+}
 
 /** The compiler's model, or null when the compiler is off; load refused anything missing. */
 function compilerAiOf(e: ApiEnv): ApiConfig['compilerAi'] {
