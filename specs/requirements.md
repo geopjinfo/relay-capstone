@@ -3781,6 +3781,11 @@ Part one (D-1785):
 - Each version stores its requirement (Prism migration `0099_route_requirements`, a nullable `requires` column); a retired or unrestricted version stores none, and a stored value that doesn't parse is never served. Route reads show `requires` when it is set.
 - On every call the gateway checks again: a step whose connection no longer meets the version's requirement (the allowlist changed since the save) is skipped like an unavailable one, logged as `route step skipped` with reason `data_controls`, and the chain moves on.
 
+Part two (D-1786), the console:
+- Each connection card in Admin > AI shows a Data line in the operator's words: the region ("EU region", "Region not stated"), "no data retention" or "may keep data", and "no data collection" where the provider is told so on every call. A gateway that reports no controls reads "Not reported by the gateway".
+- The route editor has a Data requirements group: Region (Any region, EU only, US only) and a No data retention checkbox. A step whose connection the gateway reports as missing the rule is refused before anything is sent, on that step's connection control ("Step N: the route is EU only, and this connection isn't marked EU."); a connection with no reported controls is left to the gateway's own check, whose refusal lands on the same control.
+- Editing a route keeps its stored requirement unless the admin changes it; the save summary adds a line when it changed ("Data requirements: EU only became None."), since the gateway's diff covers steps only. Each route card shows its requirement when it has one.
+
 ### REQ-421 Connection health and circuit breaker (v2 Should, G8, size M)
 Dependencies REQ-415 and REQ-128. Decisions D-1782 onward. Per provider connection: a rolling error rate and latency, and after N failures in a row the connection's route steps are skipped for a cool-down and the chain moves on, never retrying inside one pass; the state is shown in the console. Built in two parts: the gateway (part one, below), then the api read and the console state (part two).
 

@@ -4,12 +4,15 @@ import type { RouteVersion } from '../api/ai-settings.js';
 import {
   checkDraft,
   describeChanges,
+  describeRequires,
   draftOf,
   emptyStep,
   MAX_TIMEOUT_S,
   MIN_TIMEOUT_S,
   moveStep,
   refusedStep,
+  requiresOf,
+  requiresText,
   ROUTE_MAX_STEPS,
   sortRoutes,
   stepDetail,
@@ -262,6 +265,10 @@ function problemFromError(error: unknown): DraftProblem {
   return at === null ? { field: 'steps', message } : { field: 'step', ...at, message };
 }
 
+function regionOf(value: string): '' | 'eu' | 'us' {
+  return value === 'eu' || value === 'us' ? value : '';
+}
+
 function RouteEditor(props: {
   route: RouteVersion | null;
   taken: ReadonlySet<string>;
@@ -295,7 +302,12 @@ function RouteEditor(props: {
   function submit(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();
     setConflict(null);
-    const checked = checkDraft(draft, props.route?.version ?? null, props.taken);
+    const checked = checkDraft(
+      draft,
+      props.route?.version ?? null,
+      props.taken,
+      (connectionId) => props.connections.find((c) => c.id === connectionId)?.dataControls,
+    );
     if (!checked.ok) {
       show(checked.problem);
       return;
@@ -305,9 +317,11 @@ function RouteEditor(props: {
       { alias: checked.alias, input: checked.input },
       {
         onSuccess: (change) => {
+          const requirement = describeRequires(props.route?.requires, change.route.requires);
           props.onSaved([
             `Saved ${change.route.alias} as version ${String(change.route.version)}.`,
             ...describeChanges(change, props.name),
+            ...(requirement === null ? [] : [requirement]),
           ]);
         },
         onError: (error) => {
@@ -374,6 +388,43 @@ function RouteEditor(props: {
           {problem.message}
         </p>
       )}
+      <fieldset className="m-0 grid gap-2 border-0 p-0">
+        <legend className="mb-1 text-sm font-medium">Data requirements</legend>
+        <p id={`${id}-requires-hint`} className={HINT}>
+          Every step's connection must meet these, as the gateway operator marked it.
+        </p>
+        <label className={SETTINGS_LABEL}>
+          Region
+          <select
+            className={SETTINGS_INPUT}
+            value={draft.requires?.region ?? ''}
+            aria-describedby={`${id}-requires-hint`}
+            onChange={(e) => {
+              const region = regionOf(e.target.value);
+              setDraft((d) => ({
+                ...d,
+                requires: requiresOf(region, d.requires?.zeroRetention === true),
+              }));
+            }}
+          >
+            <option value="">Any region</option>
+            <option value="eu">EU only</option>
+            <option value="us">US only</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={draft.requires?.zeroRetention === true}
+            aria-describedby={`${id}-requires-hint`}
+            onChange={(e) => {
+              const keep = e.target.checked;
+              setDraft((d) => ({ ...d, requires: requiresOf(d.requires?.region ?? '', keep) }));
+            }}
+          />
+          No data retention
+        </label>
+      </fieldset>
       <ol className="m-0 grid list-none gap-2 p-0" aria-label="Steps">
         {draft.steps.map((step, index) => (
           <StepRow
@@ -452,6 +503,9 @@ function RouteCard(props: {
           Version {route.version}
           {route.retired ? ', retired: calls naming it are refused' : ''}
         </p>
+        {route.requires !== undefined && (
+          <p className="m-0 text-sm">Data requirements: {requiresText(route.requires)}</p>
+        )}
         <Steps route={route} name={props.name} />
         <div className="flex flex-wrap gap-2">
           <Button

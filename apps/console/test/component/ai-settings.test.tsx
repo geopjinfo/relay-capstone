@@ -449,4 +449,27 @@ describe('REQ-438: AI providers and budgets in Admin', () => {
     await user.click(card.getByRole('button', { name: 'Test connection' }));
     expect(await card.findByText('The stored key worked.')).toBeInTheDocument();
   });
+
+  it('REQ-420: each connection card shows where its provider keeps data, as the operator marked it', async () => {
+    const eu = {
+      ...connection,
+      dataControls: { region: 'eu', zeroRetention: true, dataCollection: null },
+    };
+    const router = {
+      ...connection,
+      id: '8f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e',
+      provider: 'router',
+      dataControls: { region: null, zeroRetention: false, dataCollection: 'deny' },
+    };
+    const older = { ...connection, id: '9f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e', provider: 'older' };
+    open({ 'GET /ai/connections': () => json(200, [eu, router, older]) });
+    const card = (name: string) => within(screen.getByRole('article', { name }));
+    await screen.findByRole('article', { name: 'openai' });
+    expect(card('openai').getByText('EU region, no data retention')).toBeInTheDocument();
+    expect(
+      card('router').getByText('Region not stated, may keep data, no data collection'),
+    ).toBeInTheDocument();
+    expect(card('older').getByText('Not reported by the gateway')).toBeInTheDocument();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
 });
