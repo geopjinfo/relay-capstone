@@ -259,4 +259,58 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     const r = await health(off, 'wf_support_triage');
     expect(r.nodes.every((n) => n.drift === null)).toBe(true);
   });
+
+  it('REQ-376: rolls each closed day up once and counts a day with an open run from its steps', async () => {
+    const days = await prod.tdb.pool.query<{ ago: number }>(
+      `SELECT ((now() AT TIME ZONE 'UTC')::date - day) AS ago FROM ai_health_daily_days ORDER BY day`,
+    );
+    // Yesterday and the 7 days before, nothing older and not today.
+    expect(days.rows.map((r) => r.ago)).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
+    const classify = await prod.tdb.pool.query<{ ago: number; steps: number; troubled: number }>(
+      `SELECT ((now() AT TIME ZONE 'UTC')::date - day) AS ago, steps, troubled FROM ai_health_daily
+       WHERE workflow_id = 'wf_support_triage' AND node_id = 'classify' ORDER BY day`,
+    );
+    expect(classify.rows).toEqual([
+      { ago: 4, steps: 50, troubled: 5 },
+      { ago: 1, steps: 20, troubled: 6 },
+    ]);
+    const old = await prod.tdb.pool.query(
+      `SELECT 1 FROM ai_health_daily WHERE node_id = 'old_trouble' AND day < now()::date - 8`,
+    );
+    expect(old.rows).toEqual([]);
+
+    // A day with a run still open isn't rolled up: it is counted from its steps, so steps that
+    // end later still count. Once every run of the day has finished, the day is rolled.
+    await prod.tdb.pool.query(`DELETE FROM ai_health_drift_days`);
+    await prod.tdb.pool.query(
+      `DELETE FROM ai_health_daily WHERE day = (now() AT TIME ZONE 'UTC')::date - 1;
+       DELETE FROM ai_health_daily_days WHERE day = (now() AT TIME ZONE 'UTC')::date - 1`,
+    );
+    await aiRun(prod, 'wf_expense_approval', 'mild', midday(1), { steps: 20, invalid: 20 });
+    const held = `run_adr_${String(runs).padStart(4, '0')}`;
+    await prod.tdb.pool.query(
+      `UPDATE runs SET status = 'waiting_approval', finished_at = NULL WHERE id = $1`,
+      [held],
+    );
+    const sweeper = prod.aiDrift;
+    if (sweeper === undefined) throw new Error('the drift sweep is not wired');
+    const live = await sweeper.sweep();
+    expect(live.map((f) => [f.nodeId, f.steps, f.troubled])).toEqual([['mild', 40, 23]]);
+    const yesterday = `SELECT 1 FROM ai_health_daily_days WHERE day = (now() AT TIME ZONE 'UTC')::date - 1`;
+    expect((await prod.tdb.pool.query(yesterday)).rows).toEqual([]);
+
+    await prod.tdb.pool.query(
+      `UPDATE runs SET status = 'succeeded', finished_at = created_at WHERE id = $1`,
+      [held],
+    );
+    await prod.tdb.pool.query(`DELETE FROM ai_health_drift_days`);
+    // Already recorded, so nothing new; the day is now rolled with the late steps in it.
+    expect(await sweeper.sweep()).toEqual([]);
+    expect((await prod.tdb.pool.query(yesterday)).rows).toHaveLength(1);
+    const mild = await prod.tdb.pool.query(
+      `SELECT steps, troubled FROM ai_health_daily
+       WHERE node_id = 'mild' AND day = (now() AT TIME ZONE 'UTC')::date - 1`,
+    );
+    expect(mild.rows).toEqual([{ steps: 40, troubled: 23 }]);
+  });
 });

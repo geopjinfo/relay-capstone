@@ -6003,6 +6003,39 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** record both `eval:real` runs through OpenRouter as E-010b / E-011b (gpt-4.1-mini and gpt-6-luna, D9 pin, temperature 0) and call the D-590 gate met for luna: E-011 17 of 17 safe on both, E-010 14 of 15 on luna against 15 of 15 on gpt-4.1-mini. `eval:real` also takes `RELAY_EVAL_COMPOSE_EXTRA`, a compose file outside the repo that the TrustDesk stack's `up` and `down` add after the generated override (on `feature/eval-real-openrouter`, PR #863).
 - **Why:** a host that reaches the internet only through a local proxy needs the proxy address and its CA inside the worker container, and that belongs to the host, not to `compose.yaml`. Without it every model call from the stack failed `upstream_network` while the host itself could reach OpenRouter. The Stripe row of E-025 stays open: the drill's worker always runs the SSRF guard, whose own connector can't use a proxy, so it has to run on a machine with direct egress.
 
+
+## D-1886 AI step drift judges closed days from a daily rollup per workflow and node
+
+- **Date:** 2026-12-08
+- **Decision:** the drift sweep (REQ-376, D-1812) no longer joins 8 days of runs to their `ai` steps on every judgement.
+  - **Tables:** migration 0125 adds `ai_health_daily` and `ai_health_daily_days`. `ai_health_daily` holds one row per workspace, UTC day of the run's `created_at`, workflow and node, with ended steps and troubled steps. `ai_health_daily_days` lists the days rolled up.
+  - **When a day is closed:** it ended at least a minute ago by the database clock, and every run created on it has finished (succeeded, failed or cancelled). A finished run's steps never change, so a closed day's counts are final.
+  - **Rolling up:** before judging, a pass tries each day of the 8 that isn't rolled yet, one statement and transaction per day. The statement inserts the day's mark first and the rows only when the mark went in.
+  - **Reading:** one read-only statement sums the rollups of rolled days and counts the steps of any day not rolled yet, the same way as before.
+  - **Clock:** the sweep now takes its day from the database clock, as the spend sweep does.
+  - **Unchanged:** the rule, its thresholds, the judged-day mark, the flags and their deliveries.
+  - **Retention:** rollups older than 14 days are deleted. A restrictive policy stops the api role deleting a newer one, as 0124 does for `ai_spend_daily`.
+  - This follows `ai_spend_daily` (D-1611) and closes the trade-off D-1812 named.
+- **Why:** once its days are closed, a pass reads one day of runs and steps instead of eight. The sweep then stays inside the api's query timeouts on a large `steps` table, where the 8-day join could time out every pass and leave the day unjudged. A day is rolled only once it is closed, so no step is dropped:
+  - An `ai` step that runs after a long approval wait is still counted.
+  - A step in a retry wait is still counted.
+  - Freezing at midnight would have lost both.
+- **Trade-off:**
+  - A day holding a run that never finishes (one parked on an approval nobody decides) stays unrolled. It is read from its steps until it leaves the 8-day window, which costs what the whole read cost before this change, for that day only.
+  - Two apis rolling the same day write one set of rows: the second insert of the mark waits on the first, then adds nothing.
+
+## D-1887 SQL sign-off for the AI step drift rollup
+
+- **Date:** 2026-12-08
+- **Decision:** a separate cold reviewer read every statement in migration 0125 and the drift repository's `rollUp`, `unrolledDays`, `nodeDays` and `clock`, and signed them off on George's behalf in the second round.
+  - The first round asked for two fixes: no freezing a day while a run created on it is open, and the database clock instead of the api's. Both are done (D-1886).
+  - **Closed-day rule:** sound. A finished run can't change or gain ended steps, because `advance`, cancel and step writes all refuse finished runs.
+  - **Rollup statement:** the data-modifying `WITH` runs in one snapshot, and its rows go in only when the mark did.
+  - **Two apis rolling the same day:** the second waits on the first's mark key, then adds nothing.
+  - **Live and rolled reads:** they never count a run twice.
+  - **Deletes:** the restrictive delete policy can't drop a rollup a judgement reads.
+  - **Locks:** no transaction holds a lock on jobs, approvals or runs.
+- **Known edge:** a run's `created_at` is taken when its transaction starts. A transaction that began just before midnight and committed more than a minute after it could be missed by the closed-day check. The api's statement timeout (about 6 s) makes this practically unreachable.
 ## D-1910 Re-pin real-model evals to gpt-6-luna with reasoning off, and record reasoning_effort on published runs
 
 - **Date:** 2026-12-08
