@@ -4,8 +4,8 @@ import { parseDefinition, type WorkflowDefinition } from '../../../src/definitio
 import {
   airtableFindRecordsExecutor,
   airtableUpdateRecordExecutor,
+  airtableMatch,
   matchFormula,
-  matchProblem,
 } from '../../../src/executors/airtable-find-update.js';
 import { requiredFeatures } from '../../../src/features/engine-features.js';
 import { planNextStep, type PlannedStep } from '../../../src/planner/plan-next-step.js';
@@ -217,6 +217,10 @@ describe('airtable_find_records step', () => {
     expect(timeout).toMatchObject({ class: 'transient' });
   });
   it('REQ-473: a match holds 1 to 10 formula-safe names, each with text, a plain number or true/false', () => {
+    const matchProblem = (match: unknown): string | null => {
+      const checked = airtableMatch(match);
+      return checked.ok ? null : checked.message;
+    };
     expect(matchProblem(['Name'])).toBe('match is not an object');
     expect(matchProblem({})).toBe('match is empty');
     const eleven = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`F${String(i)}`, 1]));
@@ -232,7 +236,12 @@ describe('airtable_find_records step', () => {
       );
     expect(matchProblem({ Tags: ['a'] })).toBe('match.Tags is not text, a number or true/false');
     expect(matchProblem({ Name: 'Ada', Score: 0, Big: 12.5, Done: true })).toBeNull();
-    expect(matchFormula({ Score: 0, Done: true })).toBe('AND({Score}=0,{Done}=TRUE())');
+    expect(
+      matchFormula([
+        ['Score', 0],
+        ['Done', true],
+      ]),
+    ).toBe('AND({Score}=0,{Done}=TRUE())');
   });
 
   it('REQ-473: an answer without records or a record id fails, and malformed records are skipped', async () => {
