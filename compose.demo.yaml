@@ -18,10 +18,51 @@ x-chaos: &chaos
     options: { max-size: "10m", max-file: "3" }
 
 services:
-  # Only workers carry the label, so they are the only containers the gate will kill.
+  # Only workers carry the label, so they are the only containers the gate will kill. Two of
+  # them, so a killed worker's run is reclaimed by the other one while the visitor watches.
   worker:
     labels:
       relay.chaos: allowed
+    environment:
+      RELAY_PROFILE: production
+      # A shorter lease, so the other worker takes over a killed one's run in about 10 s.
+      WORKER_LEASE_MS: "10000"
+      WORKER_HEARTBEAT_MS: "2000"
+    deploy:
+      replicas: 2
+
+  # The demo is a hosted trial (REQ-486): production, the pack's workflows seeded, visitors on
+  # the open /demo api, and the edge below as the only way in from outside.
+  migrate:
+    environment:
+      RELAY_PROFILE: production
+      RELAY_SEED_DEMO: "true"
+
+  api:
+    environment:
+      RELAY_PROFILE: production
+      RELAY_HOSTED_DEMO: "true"
+      DATABASE_PURGE_URL: postgres://relay:relay@postgres:5432/relay
+      # The edge is the only proxy, on a compose network; the api's own port stays on loopback.
+      RELAY_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+
+  # One origin for the console, the trial api and the chaos visitor routes (REQ-490).
+  demo-edge:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles: ["demo"]
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    volumes: ["./apps/chaos/edge.Caddyfile:/etc/caddy/Caddyfile:ro"]
+    ports: ["${RELAY_DEMO_EDGE_PORT:-8088}:8088"]
+    read_only: true
+    tmpfs: ["/tmp", "/data", "/config"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      api: { condition: service_healthy }
+      chaos: { condition: service_started }
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
 
   # The one process with the Docker socket. It allows a SIGKILL to a labelled container and
   # nothing else, at most once per 30 s, and sits on an internal network only the controller
@@ -45,6 +86,9 @@ services:
       RELAY_CHAOS_TOKEN: ${RELAY_CHAOS_TOKEN:?set RELAY_CHAOS_TOKEN for the demo profile}
       CHAOS_GATE_TOKEN: ${CHAOS_GATE_TOKEN:?set CHAOS_GATE_TOKEN for the demo profile}
       DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      MOCK_WORLD_URL: http://mock-world:9210
+      # Every mock call takes 3 s, so a side-effect step holds its lease long enough to kill.
+      RELAY_DEMO_MOCK_LATENCY_MS: "3000"
     depends_on:
       postgres: { condition: service_healthy }
       chaos-gate: { condition: service_healthy }

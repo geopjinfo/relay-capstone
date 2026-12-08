@@ -1493,3 +1493,13 @@ The demo's Kill worker button (REQ-490, REQ-491) runs from `compose.demo.yaml` o
 3. Kill the worker holding a run: `POST http://chaos:8096/runs/{runId}/kill-worker` with `Authorization: Bearer $RELAY_CHAOS_TOKEN`, from a container on the compose network. 202 means the gate sent SIGKILL; 409 means the run holds no lease or its worker isn't a labelled container; 429 means another kill happened in the last 30 s.
 
 If the gate answers 502, Docker refused or timed out: `docker compose logs chaos-gate`. If it can't open the socket, the host's socket isn't at `/var/run/docker.sock`; change the mount in the overlay, not `DOCKER_SOCKET` alone.
+
+### The demo as a hosted trial (REQ-490)
+
+The overlay also runs the stack as a hosted trial (REQ-486): production profile, seeded workflows, two workers on a 10 s lease, and a Caddy edge on `RELAY_DEMO_EDGE_PORT` (8088) as the only way in. The edge sends `/chaos/demo/*` to the controller, answers 404 for any other `/chaos/` path, and sends the rest to the api. Put TLS in front of the edge on a public host; set `RELAY_DEMO_TOKEN` as for any production api.
+
+- A visitor gets a token from `POST /demo/visitors`, starts a run with `POST /demo/runs`, then calls `POST /chaos/demo/runs/{runId}/kill-worker` with that token. 404 means the run isn't theirs, 409 `not_leased` means no step is running right now (a run inside a `delay` holds no lease), 429 means someone killed a worker in the last 30 s.
+- The gate starts the killed worker again after `CHAOS_RESTART_AFTER_MS` (10 s). The controller sets the mock world to 3 s a call (`RELAY_DEMO_MOCK_LATENCY_MS`) and sets it again every minute, so a restarted mock world gets it back.
+- `GET /chaos/demo/stats` gives kills since the controller started, and the side effects the mock world executed, replayed and carried out twice. `duplicates` above 0 is a bug: stop the demo and keep the ledger (`GET /admin/ledger` on the mock world).
+
+Drill on 2026-12-08: a `wf_slow_fulfillment` run on `ord_2003`, the worker killed 1 s in (during the confirmation email) and again during `create_shipment`. Each time the other worker took over within 10 s and resent with the same key; the killed one came back 10 s later. The run succeeded in 50 s with 3 executed, 2 replayed and 0 duplicates. Another visitor's token got 404, no token 401, and `/chaos/runs/...` and `/chaos/targets` through the edge 404.
