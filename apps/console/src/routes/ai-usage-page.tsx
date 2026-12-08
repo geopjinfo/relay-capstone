@@ -6,6 +6,7 @@ import {
   barPercent,
   cutLists,
   fillDays,
+  hitRate,
   parseUsageRange,
   shareOf,
   SPEND_LIST_MAX,
@@ -82,13 +83,6 @@ function download(spend: AiSpend, range: TimeRange): void {
   setTimeout(() => {
     URL.revokeObjectURL(url);
   }, 0);
-}
-
-/** Whole percent, never 100 until every call hit, so a near miss doesn't read as all cached. */
-export function hitRate(hits: number, calls: number): string {
-  if (calls <= 0) return '0%';
-  const pct = Math.floor((hits * 100) / calls);
-  return `${String(pct)}%`;
 }
 
 function Usage(props: { spend: AiSpend }): JSX.Element {

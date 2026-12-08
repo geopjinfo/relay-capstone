@@ -108,6 +108,7 @@ describe('AI spend (REQ-281)', () => {
     const window = 'from=2026-08-01T00:00:00Z&to=2026-08-30T00:00:00Z';
     const body = AiSpend.parse((await get(prod, window)).json());
     expect(body.total).toMatchObject({ calls: 3, cache_hits: 2 });
+    expect(body.workflows.map((w) => [w.workflow_id, w.cache_hits])).toEqual([['wf_c', 2]]);
     expect(body.runs.map((r) => [r.run_id, r.cache_hits]).sort()).toEqual([
       ['run_c1', 1],
       ['run_c2', 1],
@@ -122,6 +123,8 @@ describe('AI spend (REQ-281)', () => {
       ).json(),
     );
     expect(split.total.cache_hits).toBe(2);
+    expect(split.models.map((m) => [m.model, m.cache_hits])).toEqual([['m', 2]]);
+    expect(split.nodes.map((n) => n.cache_hits)).toEqual([2]);
     expect(split.days.map((d) => [d.day, d.cache_hits])).toEqual([['2026-08-10', 2]]);
   });
 

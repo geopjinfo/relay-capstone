@@ -6,7 +6,6 @@ import type { AiSpend, AiSpendBreakdown } from '@relay/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
-import { hitRate } from '../../src/routes/ai-usage-page.js';
 import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
 
 const NOW = new Date('2026-12-06T12:00:00.000Z');
@@ -239,9 +238,6 @@ describe('REQ-418: AI usage page', () => {
     renderSignedIn({ hash: '#/ai/usage', routes: { ...ON, [MONTH]: () => json(200, cached) } });
     await pageHeading('AI usage');
     expect((await screen.findByText('Cache hits')).closest('div')).toHaveTextContent('2 (66%)');
-    expect(hitRate(0, 0)).toBe('0%');
-    expect(hitRate(999, 1000)).toBe('99%');
-    expect(hitRate(5, 5)).toBe('100%');
   });
 
   it('REQ-418: the window lives in the URL and a new window reads once more', async () => {

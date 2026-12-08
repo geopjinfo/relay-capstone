@@ -6,6 +6,7 @@ import {
   csvCell,
   cutLists,
   fillDays,
+  hitRate,
   microsToDollars,
   parseUsageRange,
   shareOf,
@@ -209,5 +210,12 @@ describe('REQ-418: AI usage page helpers', () => {
     expect(barPercent('1', '3')).toBe(33.3);
     expect(barPercent('0', '0')).toBe(0);
     expect(barPercent('9007199254740993', '18014398509481986')).toBe(50);
+  });
+
+  it('REQ-422: the hit rate is a whole percent rounded down, and 0% with no calls', () => {
+    expect(hitRate(0, 0)).toBe('0%');
+    expect(hitRate(2, 3)).toBe('66%');
+    expect(hitRate(999, 1000)).toBe('99%');
+    expect(hitRate(5, 5)).toBe('100%');
   });
 });
