@@ -1,6 +1,13 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { ApprovalList, Run, TriggerResponse, WaitEventResponse } from '@relay/contract';
+import {
+  ApprovalList,
+  ProductionRunResponse,
+  TriggerResponse,
+  WaitEventResponse,
+} from '@relay/contract';
+
+type Run = ReturnType<typeof ProductionRunResponse.parse>;
 import {
   MOCK_WORLD_URL,
   runDuplicationCheck,
@@ -158,7 +165,8 @@ async function start(workflowId: string, input: Record<string, unknown>): Promis
 }
 
 async function poll<T>(what: string, read: () => Promise<T | undefined>): Promise<T> {
-  const deadline = Date.now() + 60_000;
+  // Under the test's budget, so a stalled stage names itself before vitest's timeout does.
+  const deadline = Date.now() + 30_000;
   for (;;) {
     const got = await read();
     if (got !== undefined) return got;
@@ -169,7 +177,7 @@ async function poll<T>(what: string, read: () => Promise<T | undefined>): Promis
 
 async function waitForStatus(runId: string, status: Run['status']): Promise<Run> {
   return poll(`run ${runId} to be ${status}`, async () => {
-    const run = Run.parse(await (await api('GET', `/runs/${runId}`)).json());
+    const run = ProductionRunResponse.parse(await (await api('GET', `/runs/${runId}`)).json());
     return run.status === status ? run : undefined;
   });
 }
@@ -258,6 +266,14 @@ describe('wait_event under kill -9 (REQ-284)', () => {
         ).rows;
         return wp?.status === 'pending' ? wp : undefined;
       });
+      // Parked means released: the kill below must hit an idle worker, not a lease holder.
+      const [job] = (
+        await pg().query<{ state: string; lease_owner: string | null }>(
+          'SELECT state, lease_owner FROM jobs WHERE run_id = $1',
+          [runId],
+        )
+      ).rows;
+      expect(job).toEqual({ state: 'ready', lease_owner: null });
       await parker.kill();
 
       // The event lands with no worker alive; the waitpoint and the due job carry it.
@@ -273,7 +289,7 @@ describe('wait_event under kill -9 (REQ-284)', () => {
 
       // Second kill: the next worker's first send is the reply email; it dies before the result.
       const crashed = spawn(CRASH_WORKER, 'wait-crash', ['1']);
-      const line = await crashed.waitFor(isMsg('crashing after call'), 60_000);
+      const line = await crashed.waitFor(isMsg('crashing after call'), 30_000);
       expect(line['url']).toBe(`${MOCK_WORLD_URL}/email/send`);
       expect((await crashed.ended()).signal).toBe('SIGKILL');
       const [dispatching] = (
@@ -282,7 +298,8 @@ describe('wait_event under kill -9 (REQ-284)', () => {
           [runId],
         )
       ).rows;
-      expect(dispatching).toEqual({ status: 'dispatching', idempotency_key: line['key'] });
+      expect(line['key']).toBe(`${runId}:3`);
+      expect(dispatching).toEqual({ status: 'dispatching', idempotency_key: `${runId}:3` });
 
       spawn(PRODUCT_WORKER, 'wait-resume');
       const run = await waitForStatus(runId, 'succeeded');
@@ -334,7 +351,7 @@ describe('agent loop under kill -9 (REQ-286)', () => {
       const approved = await api('POST', `/approvals/${pending.id}/approve`);
       expect(approved.status, await approved.clone().text()).toBe(200);
 
-      const line = await crashed.waitFor(isMsg('crashing after call'), 60_000);
+      const line = await crashed.waitFor(isMsg('crashing after call'), 30_000);
       expect(line).toMatchObject({ url: `${MOCK_WORLD_URL}/email/send`, key: `${runId}:2` });
       expect((await crashed.ended()).signal).toBe('SIGKILL');
       const [dispatching] = (
