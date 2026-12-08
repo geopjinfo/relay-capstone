@@ -1,0 +1,28 @@
+# REQ-588: the stack `pnpm bench:scale` runs, on top of compose.yaml with `--profile scale`: two
+# api replicas under the production profile, the pack's demo workflows, quotas high enough that
+# nothing is refused, and room for the benchmark's server-sent event streams.
+x-bench-api-env: &bench-api-env
+  RELAY_PROFILE: production
+  RELAY_DEMO_TOKEN_DISABLED: "false"
+  RELAY_ADAPTERS: ${RELAY_ADAPTERS:-postgres}
+  RELAY_RATE_API_KEY: "1000000"
+  RELAY_RATE_HOOK_IP: "1000000"
+  RELAY_RATE_HOOK_WORKFLOW: "1000000"
+  RELAY_EVENTS_MAX_STREAMS: "5000"
+
+services:
+  migrate:
+    environment:
+      RELAY_PROFILE: production
+      RELAY_SEED_DEMO: "true"
+  api:
+    environment: *bench-api-env
+  api-2:
+    extends: { file: compose.yaml, service: api }
+    environment: *bench-api-env
+    ports: !override ["127.0.0.1:8081:8080"]
+  worker:
+    environment:
+      RELAY_PROFILE: production
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      DATABASE_POOL_MAX: ${WORKER_POOL_MAX:-5}

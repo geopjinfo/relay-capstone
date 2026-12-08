@@ -256,6 +256,31 @@ export const IntegrationOperationChange = IntegrationOperationSummary.extend({
   truncated: z.boolean(),
 });
 
+/** How many workflow steps one diff lists (REQ-495); `workflows_truncated` marks more. */
+export const INTEGRATION_DIFF_STEPS_LISTED = 1000;
+
+/**
+ * A published workflow with `call_operation` steps pinned to the diff's older version on an
+ * operation the newer one removes or changes (REQ-495): what would change if it moved over.
+ */
+export const IntegrationDiffWorkflow = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  version: z.number().int().min(1).describe('The workflow version that is serving'),
+  breaking: z
+    .boolean()
+    .describe('True when any of its pinned steps, listed or not, uses a breaking operation'),
+  steps: z.array(
+    z.strictObject({
+      node_id: z.string(),
+      operation: z.string().describe('The operation id the step pins'),
+      breaking: z
+        .boolean()
+        .describe('True when the operation is removed or changed in a breaking way'),
+    }),
+  ),
+});
+
 export const IntegrationDiff = z.strictObject({
   integration: IntegrationName,
   from_version: z.number().int().min(1),
@@ -265,5 +290,12 @@ export const IntegrationDiff = z.strictObject({
   added: z.array(IntegrationOperationSummary),
   removed: z.array(IntegrationOperationSummary),
   changed: z.array(IntegrationOperationChange),
+  workflows: z
+    .array(IntegrationDiffWorkflow)
+    .describe(
+      'Published workflows whose steps pin from_version on a removed or changed operation, by id',
+    ),
+  workflows_truncated: z.boolean().describe('True when more steps use them than the 1,000 listed'),
 });
+export type IntegrationDiffWorkflow = z.infer<typeof IntegrationDiffWorkflow>;
 export type IntegrationDiff = z.infer<typeof IntegrationDiff>;

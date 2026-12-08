@@ -100,6 +100,8 @@ export function createApprovalPolicyService(deps: {
             approver_user_ids: [...saved.approverUserIds],
             has_form: saved.formSchema !== null,
             expires_after_seconds: saved.expiresAfterSeconds,
+            escalate_after_seconds: saved.escalateAfterSeconds,
+            escalation_user_ids: [...saved.escalationUserIds],
           },
         });
         return ok(saved);
