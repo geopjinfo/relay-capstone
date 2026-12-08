@@ -47,11 +47,11 @@ function byDuration(rows: RunSummary[]): RunSummary[] {
 }
 
 /** One run; a poll that changes its status flashes the row once (REQ-352). */
-function RunRow(props: { run: RunSummary }): JSX.Element {
+function RunRow(props: { run: RunSummary; now: number }): JSX.Element {
   const { run } = props;
   const { ref, updated } = useChangeFlash<HTMLTableRowElement>(run.status);
   const retry = retryOf(run);
-  const label = retry === null ? null : retryLabel(retry);
+  const label = retry === null ? null : retryLabel(retry, props.now);
   return (
     <tr
       role="row"
@@ -78,9 +78,9 @@ function RunRow(props: { run: RunSummary }): JSX.Element {
           )}
           {retry !== null && label !== null && (
             <span className="text-xs text-fg-muted">
-              {`Retrying ${retry.node_id}: ${label.attempt} at `}
+              {`Retrying ${retry.node_id}: ${label.attempt} `}
               <time dateTime={retry.next_attempt_at} title={`${retry.next_attempt_at} (UTC)`}>
-                {label.at}
+                {label.when}
               </time>
             </span>
           )}
@@ -390,7 +390,7 @@ export function RunsExplorer(props: {
                 </thead>
                 <tbody role="rowgroup" className="max-md:grid max-md:gap-2">
                   {held.visible.map((run) => (
-                    <RunRow key={run.run_id} run={run} />
+                    <RunRow key={run.run_id} run={run} now={history.first.dataUpdatedAt} />
                   ))}
                 </tbody>
               </table>

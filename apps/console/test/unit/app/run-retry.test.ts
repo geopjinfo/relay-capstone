@@ -31,7 +31,18 @@ describe('a run row’s open retry (REQ-369)', () => {
   });
 
   it('REQ-369: the label names the attempt that runs next', () => {
-    expect(retryLabel(RETRY).attempt).toBe('attempt 3');
-    expect(retryLabel(RETRY).at).not.toBe('');
+    const before = Date.parse(RETRY.next_attempt_at) - 60_000;
+    expect(retryLabel(RETRY, before).attempt).toBe('attempt 3');
+    expect(retryLabel(RETRY, before).when).toMatch(/^at \S/);
+  });
+
+  it('REQ-369: a retry on another day shows its date, and one already past reads as due now', () => {
+    const at = new Date(RETRY.next_attempt_at);
+    const sameDay = retryLabel(RETRY, at.getTime() - 60_000).when;
+    const dayBefore = retryLabel(RETRY, at.getTime() - 86_400_000).when;
+    expect(dayBefore).not.toBe(sameDay);
+    expect(dayBefore.length).toBeGreaterThan(sameDay.length);
+    expect(retryLabel(RETRY, at.getTime()).when).toBe('due now');
+    expect(retryLabel(RETRY, at.getTime() + 5_000).when).toBe('due now');
   });
 });

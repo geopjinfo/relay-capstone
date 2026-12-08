@@ -60,6 +60,11 @@ export function useHintDismissed(screen: HintScreen): boolean {
   return useSyncExternalStore(subscribe, () => read(keyOf(screen)));
 }
 
+/** Whether `screen`'s tip is dismissed right now, outside render (a storage event handler). */
+export function hintDismissedNow(screen: HintScreen): boolean {
+  return read(keyOf(screen));
+}
+
 export function dismissHint(screen: HintScreen): void {
   write(keyOf(screen), true);
   notify();

@@ -28,11 +28,23 @@ export function retryOf(run: RunSummary): RunRetry | null {
 }
 
 const CLOCK = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
+const DAY_CLOCK = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-/** "attempt 3" and "14:02": the attempt that runs next and when, in local time. */
-export function retryLabel(retry: RunRetry): { attempt: string; at: string } {
-  return {
-    attempt: `attempt ${String(retry.failed_attempts + 1)}`,
-    at: CLOCK.format(new Date(retry.next_attempt_at)),
-  };
+const sameLocalDay = (a: Date, b: Date): boolean =>
+  a.getFullYear() === b.getFullYear() &&
+  a.getMonth() === b.getMonth() &&
+  a.getDate() === b.getDate();
+
+/**
+ * "attempt 3" and when it runs, against the list's read time `now`: "at 14:02" today, with the
+ * date when the backoff crosses midnight, and "due now" once the time has passed (the worker
+ * just hasn't picked it up yet).
+ */
+export function retryLabel(retry: RunRetry, now: number): { attempt: string; when: string } {
+  const at = new Date(retry.next_attempt_at);
+  let when: string;
+  if (at.getTime() <= now) when = 'due now';
+  else if (sameLocalDay(at, new Date(now))) when = `at ${CLOCK.format(at)}`;
+  else when = `at ${DAY_CLOCK.format(at)}`;
+  return { attempt: `attempt ${String(retry.failed_attempts + 1)}`, when };
 }

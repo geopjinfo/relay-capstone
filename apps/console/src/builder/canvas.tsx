@@ -1,3 +1,4 @@
+import type { CardPosition } from './card-position.js';
 import {
   useCallback,
   useContext,
@@ -130,10 +131,7 @@ function ariaLabelOf(
   return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${repeat}${issues}${onPath}${tested}${diff}`;
 }
 
-export interface CardPosition {
-  readonly x: number;
-  readonly y: number;
-}
+export type { CardPosition } from './card-position.js';
 
 /** Cards placed by hand keep their place over the layout; an unknown id is ignored. */
 function pinnedOver(
