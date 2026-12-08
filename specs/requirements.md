@@ -1769,6 +1769,12 @@ Depends on REQ-246 and REQ-347. Decision D-1753. The console's one list a person
 - Each view has Move up and Move down buttons (WCAG 2.5.7), named "Move view {name} up" and "... down". At the top or the bottom that button is aria-disabled. A keyboard move keeps focus on the button pressed, settles the view as a drop does and announces "Moved view {name} to position N of M." A drop announces the same.
 - Under reduced motion (REQ-348) the lift, settle and snap-back are cut; the line, the new order and the announcements stay (rule 5).
 
+### REQ-357 KPI and chart motion (v2 Could, G7e, size S)
+Depends on REQ-248 and REQ-352. Decision D-1754.
+- The overview's KPI tiles never tween: a new value replaces the old one in place. When a poll brings a tile a different value for the same range, the tile tints once and fades (rule 9, the change flash of REQ-352); under reduced motion it shows a static "updated" mark instead. The first values, a range's values shown again from the cache and the read that refreshes them, and values that come back after a failed read don't flash. A new range or a failed read clears an "updated" mark. After the flash the tile keeps its own background.
+- The runs chart's first reveal on the page grows each bar up from the baseline in four steps within `--dur-watch` (240 ms). Choosing another range brings the new chart in with a fade over `--dur-base` instead of growing again. A poll redraws the bars in place with no motion, and a bar a poll adds just appears. A chart back after a failed read arrives the way that range's chart first did.
+- Only transform (scale) and opacity move. Under reduced motion (REQ-348) the chart is simply there, and the numbers, the table and the words for each column are the same either way (rule 5).
+
 ## v2 G7f help and onboarding
 
 ### REQ-359 Simple and Developer view (v2 Must, G7f, size M)

@@ -34,8 +34,15 @@ export function useChangeFlash<T extends HTMLElement>(
       { backgroundColor: [tint === '' ? 'rgba(0, 0, 0, 0.08)' : tint, 'rgba(0, 0, 0, 0)'] },
       { speed: 'watch' },
     );
+    // motion/mini leaves the last frame inline, which would hide a tinted surface's own
+    // background for good; the stylesheet owns it again once the flash is over.
+    const clear = (): void => {
+      el.style.removeProperty('background-color');
+    };
+    void handle.finished.then(clear);
     return () => {
       handle.stop();
+      clear();
     };
   }, [seen]);
   return { ref, updated };
