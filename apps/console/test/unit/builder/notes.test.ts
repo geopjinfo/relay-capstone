@@ -77,3 +77,15 @@ describe('notesRoom (REQ-326 part four)', () => {
     expect(layoutTooLarge(ui)).toBeNull();
   });
 });
+
+describe('mergeNotes within the budget (REQ-326 part four)', () => {
+  it('REQ-326: notes another tab added join only while the text budget has room', () => {
+    const big = (id: string) => note(id, 'x'.repeat(30_000));
+    const merged = mergeNotes(
+      [big('t1'), big('t2'), note('t3', 'short')],
+      [big('o1'), big('o2')],
+      new Set(['o1', 'o2']),
+    );
+    expect(merged.map((n) => n.id)).toEqual(['o1', 'o2', 't3']);
+  });
+});

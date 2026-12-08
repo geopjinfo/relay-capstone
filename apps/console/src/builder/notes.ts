@@ -96,8 +96,16 @@ export function mergeNotes(
   known: ReadonlySet<string>,
 ): Note[] {
   const mine = new Set(ours.map((n) => n.id));
-  const theirs = stored.filter((n) => !mine.has(n.id) && !known.has(n.id));
-  return [...ours, ...theirs].slice(0, NOTES_MAX);
+  const merged = [...ours];
+  let room = notesRoom(ours);
+  // Theirs join only while the count and the text budget allow, so the merge still saves.
+  for (const n of stored) {
+    if (merged.length >= NOTES_MAX) break;
+    if (mine.has(n.id) || known.has(n.id) || n.text.length > room) continue;
+    merged.push(n);
+    room -= n.text.length;
+  }
+  return merged;
 }
 
 /** A fresh note id within the sidecar's 64 characters. */
