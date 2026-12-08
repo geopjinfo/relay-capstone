@@ -20,6 +20,8 @@ export interface MigrateAndSeedOptions {
   readonly showcase?: boolean;
   /** The folder holding `templates/<id>/manifest.json`; needed when `showcase` is true. */
   readonly templatesDir?: URL;
+  /** Where the incident showcase's GitHub calls go (D-1715); the demo overlay's alias if unset. */
+  readonly demoGithubUrl?: string;
 }
 
 export interface MigrateAndSeedResult {
@@ -70,7 +72,7 @@ export async function migrateAndSeed(
     // The triage showcase declares an input guard, which the demo api turns on (D-1712).
     const demo = await loadSeeds(uow, {
       catalog,
-      seeds: showcaseSeeds(options.templatesDir),
+      seeds: showcaseSeeds(options.templatesDir, undefined, options.demoGithubUrl),
       // The triage showcase's guard block and the incident showcase's GITHUB_TOKEN reference.
       validate: { aiInputGuard: true, secrets: true },
     });

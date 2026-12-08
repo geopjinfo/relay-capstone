@@ -24,7 +24,10 @@ export const DEMO_GITHUB_URL = 'http://mock-github:9213';
 const GITHUB_API = 'https://api.github.com';
 
 /** Every `url` param of an http_request node moved from api.github.com to the demo's mock. */
-function toDemoGithub(definition: Readonly<Record<string, unknown>>): Record<string, unknown> {
+function toDemoGithub(
+  definition: Readonly<Record<string, unknown>>,
+  githubUrl: string,
+): Record<string, unknown> {
   const nodes = Array.isArray(definition['nodes']) ? definition['nodes'] : [];
   return {
     ...definition,
@@ -35,7 +38,7 @@ function toDemoGithub(definition: Readonly<Record<string, unknown>>): Record<str
       if (typeof url !== 'string' || !url.startsWith(`${GITHUB_API}/`)) return node;
       return {
         ...node,
-        params: { ...node['params'], url: DEMO_GITHUB_URL + url.slice(GITHUB_API.length) },
+        params: { ...node['params'], url: githubUrl + url.slice(GITHUB_API.length) },
       };
     }),
   };
@@ -49,6 +52,7 @@ function toDemoGithub(definition: Readonly<Record<string, unknown>>): Record<str
 export function showcaseSeeds(
   templatesDir: URL,
   secret: () => string = () => `whsec_${randomBytes(24).toString('base64url')}`,
+  githubUrl: string = DEMO_GITHUB_URL,
 ): { readonly workflows: readonly unknown[] } {
   const workflows = SHOWCASE_SEED_IDS.map((id) => {
     let manifest: unknown;
@@ -60,7 +64,7 @@ export function showcaseSeeds(
     }
     if (!isRecord(manifest) || !isRecord(manifest['definition']))
       throw new Error(`template ${id} has no definition`);
-    const definition = toDemoGithub(manifest['definition']);
+    const definition = toDemoGithub(manifest['definition'], githubUrl);
     const trigger = definition['trigger'];
     return isRecord(trigger) && trigger['type'] === 'webhook'
       ? { ...definition, trigger: { ...trigger, secret: secret() } }
