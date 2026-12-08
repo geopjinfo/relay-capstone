@@ -170,6 +170,7 @@ export {
   RunParams,
   RunQuery,
   RunResponse,
+  RunVersion,
   RerunPreview,
   RerunRequest,
   RerunResponse,

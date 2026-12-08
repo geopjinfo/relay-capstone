@@ -7,6 +7,7 @@ import {
   RunParams,
   RunQuery,
   RunResponse,
+  RunVersion,
   Step,
   StepParams,
 } from '@relay/contract';
@@ -73,6 +74,23 @@ export function runRoutes(controller: RunController, production = false): RouteR
       async (req, reply) =>
         sendResult(reply, await controller.get(req.params.runId, req.query.steps === 'summary')),
     );
+    // Production only (REQ-374): its own route, so the strict v1 run shape stays as it is.
+    if (production) {
+      app.get(
+        '/runs/:runId/version',
+        {
+          schema: {
+            tags: ['runs'],
+            description:
+              'The version the run executes and the version its workflow serves now, to compare ' +
+              'them. A run from before versions answers null.',
+            params: RunParams,
+            response: { 200: RunVersion, 400: ErrorBody, 404: ErrorBody, ...always },
+          },
+        },
+        async (req, reply) => sendResult(reply, await controller.version(req.params.runId)),
+      );
+    }
     // One step with its I/O, for a detail page that loaded the summary (REQ-227).
     app.get(
       '/runs/:runId/steps/:stepSeq',
