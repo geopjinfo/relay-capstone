@@ -100,7 +100,7 @@ describe('hygiene-check.sh generic rules', () => {
     stage('CHANGELOG.md', `${HEADER}${before}\n${marker}\n- entry\n`);
     const r = hygiene();
     expect(r.status).toBe(1);
-    expect(r.out).toContain(`conflict marker in: CHANGELOG.md (line ${line + 2})`);
+    expect(r.out).toContain(`conflict marker in: CHANGELOG.md (line ${String(line + 2)})`);
   });
 
   it('passes marker-like text that is not a whole marker line', () => {

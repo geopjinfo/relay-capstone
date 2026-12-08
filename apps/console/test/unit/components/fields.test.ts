@@ -32,6 +32,14 @@ describe('Fields view model (REQ-360)', () => {
     expect(humaniseKey('')).toBe('Unnamed field');
   });
 
+  it('REQ-360: a currency code after a money word reads as a code, other suffixes as words', () => {
+    expect(humaniseKey('amount_usd')).toBe('Amount USD');
+    expect(humaniseKey('refundTotalEur')).toBe('Refund total EUR');
+    // Not after a money word, so not a code: "usd" here is just a word.
+    expect(humaniseKey('order_usd')).toBe('Order usd');
+    expect(humaniseKey('total_all')).toBe('Total all');
+  });
+
   it('REQ-360: a schema title names the field, and the key is kept', () => {
     const schema = {
       type: 'object',

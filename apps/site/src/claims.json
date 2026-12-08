@@ -175,7 +175,7 @@
       "reqs": ["REQ-007", "REQ-008"],
       "result": "147 of 147 tests passed in 8 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-step-key",
@@ -184,7 +184,7 @@
       "reqs": ["REQ-009"],
       "result": "90 of 90 tests passed in 8 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-retries",
@@ -193,7 +193,7 @@
       "reqs": ["REQ-012"],
       "result": "74 of 74 tests passed in 3 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-approvals",
@@ -202,7 +202,7 @@
       "reqs": ["REQ-016", "REQ-017", "REQ-214"],
       "result": "155 of 155 tests passed in 10 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-ai-schema",
@@ -211,7 +211,7 @@
       "reqs": ["REQ-013"],
       "result": "28 of 28 tests passed in 2 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-step-cap",
@@ -220,7 +220,7 @@
       "reqs": ["REQ-019"],
       "result": "85 of 85 tests passed in 3 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-injection",
@@ -229,7 +229,7 @@
       "reqs": ["REQ-018"],
       "result": "58 of 58 tests passed in 5 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-trace",
@@ -238,16 +238,16 @@
       "reqs": ["REQ-022", "REQ-031"],
       "result": "28 of 28 tests passed in 2 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-audit",
       "kind": "tests",
       "what": "Audit log tests",
       "reqs": ["REQ-215"],
-      "result": "115 of 115 tests passed in 11 files",
+      "result": "117 of 117 tests passed in 11 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-roles",
@@ -256,16 +256,16 @@
       "reqs": ["REQ-213", "REQ-017"],
       "result": "216 of 216 tests passed in 14 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-secrets",
       "kind": "tests",
       "what": "Secrets store and redaction tests",
       "reqs": ["REQ-223", "REQ-021"],
-      "result": "249 of 249 tests passed in 13 files",
+      "result": "252 of 252 tests passed in 13 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-ssrf",
@@ -274,7 +274,7 @@
       "reqs": ["REQ-268"],
       "result": "109 of 109 tests passed in 5 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-self-host",
@@ -283,7 +283,7 @@
       "reqs": ["REQ-200", "REQ-026"],
       "result": "15 of 15 tests passed in 2 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-one-store",
@@ -292,7 +292,7 @@
       "reqs": ["REQ-397"],
       "result": "5 of 5 tests passed in 2 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-builder",
@@ -301,7 +301,7 @@
       "reqs": ["REQ-323", "REQ-513"],
       "result": "29 of 29 tests passed in 4 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-simulator",
@@ -310,7 +310,7 @@
       "reqs": ["REQ-335"],
       "result": "59 of 59 tests passed in 4 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-mobile-approval",
@@ -319,25 +319,25 @@
       "reqs": ["REQ-363"],
       "result": "63 of 63 tests passed in 2 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-simple-view",
       "kind": "tests",
       "what": "Simple view tests",
       "reqs": ["REQ-359"],
-      "result": "91 of 91 tests passed in 8 files",
+      "result": "94 of 94 tests passed in 9 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-developer",
       "kind": "tests",
       "what": "API, client, CLI, webhook signature, tracing and metrics tests",
       "reqs": ["REQ-228", "REQ-224", "REQ-027", "REQ-061", "REQ-274"],
-      "result": "291 of 291 tests passed in 28 files",
+      "result": "292 of 292 tests passed in 28 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "tests-telemetry-off",
@@ -346,7 +346,7 @@
       "reqs": ["REQ-027"],
       "result": "39 of 39 tests passed in 7 files",
       "date": "2026-12-08",
-      "commit": "f1e21861"
+      "commit": "a9524b0b"
     },
     {
       "id": "threat-model",

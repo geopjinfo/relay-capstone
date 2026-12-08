@@ -83,6 +83,18 @@ describe('layer rows (CODING_STANDARDS §1, §4)', () => {
     ['apps/prism-lite/src/domain/x.ts', "import type { Clock } from '../services/ports.js';"],
     ['apps/trustdesk/src/domain/x.ts', "import { x } from '../controllers/reply.js';"],
     [
+      'apps/mcp-server/src/controllers/x.ts',
+      "import { createRelayApi } from '../clients/relay-api.js';",
+    ],
+    [
+      'apps/mcp-server/src/services/x.ts',
+      "import { createRelayMcpServer } from '../controllers/relay-tools.js';",
+    ],
+    [
+      'apps/mcp-server/src/clients/x.ts',
+      "import type { ToolOutcome } from '../services/relay-tools-service.js';",
+    ],
+    [
       'apps/api/src/services/x.ts',
       "import { createGatewayAdmin } from '../adapters/gateway-admin-client.js';",
     ],
@@ -128,6 +140,14 @@ describe('layer rows (CODING_STANDARDS §1, §4)', () => {
     ],
     ['apps/prism-lite/src/clients/x.ts', "import type { Pricing } from '../domain/prices.js';"],
     ['apps/trustdesk/src/services/x.ts', "import { mask } from '../domain/pii.js';"],
+    [
+      'apps/mcp-server/src/services/x.ts',
+      "import type { RelayApi } from '../clients/relay-api.js';",
+    ],
+    [
+      'apps/mcp-server/src/controllers/x.ts',
+      "import type { RelayToolsService } from '../services/relay-tools-service.js';",
+    ],
     [
       'apps/trustdesk/src/main.ts',
       "import { createDeskRepository } from './repositories/desk.js';",
