@@ -89,6 +89,15 @@ describe('REQ-377: GenAI attributes on ai.complete', () => {
     },
   );
 
+  it('REQ-377: a routed call reports the route it asked for as the model, never its key', async () => {
+    const span = await oneCall(options({ provider: 'prism' }), {
+      ...request,
+      route: { name: 'support-fast', version: 3, apiKey: 'prk_throwaway_route_key' },
+    });
+    expect(span.attributes['gen_ai.request.model']).toBe('support-fast');
+    expect(JSON.stringify(span.attributes)).not.toContain('prk_throwaway');
+  });
+
   it('REQ-377: a recorded replay names no server, since it calls none', async () => {
     const span = await oneCall(options({ provider: 'recorded' }));
     expect(span.attributes['gen_ai.provider.name']).toBe('relay.recorded');
@@ -141,6 +150,30 @@ describe('REQ-377: GenAI attributes on ai.complete', () => {
     expect(Array.from(message ?? '')).toHaveLength(CAPTURED_TEXT_CHARS + '…[cut]'.length);
     expect(message?.endsWith('😀…[cut]')).toBe(true);
     expect(span.attributes['gen_ai.system_instructions']).toBeUndefined();
+  });
+
+  it('REQ-377: system instructions and the answer are cut the same way', async () => {
+    const long = 'x'.repeat(CAPTURED_TEXT_CHARS + 1);
+    const echo: AiProvider = {
+      complete: () =>
+        Promise.resolve({
+          text: long,
+          usage: { prompt: 1, completion: 1 },
+          model: 'm',
+          finishReason: 'length',
+        }),
+    };
+    await tracedAiProvider(echo, options({ captureContent: true })).complete(
+      { ...request, messages: [{ role: 'system', content: long }] },
+      new AbortController().signal,
+    );
+    const span = collected.spans.find((s) => s.name === 'ai.complete');
+    const cut = `${'x'.repeat(CAPTURED_TEXT_CHARS)}…[cut]`;
+    expect(JSON.parse(String(span?.attributes['gen_ai.system_instructions']))).toEqual([
+      { type: 'text', content: cut },
+    ]);
+    expect(textsOf(JSON.parse(String(span?.attributes['gen_ai.output.messages'])))).toEqual([cut]);
+    expect(span?.attributes['gen_ai.response.finish_reasons']).toEqual(['length']);
   });
 
   it('REQ-377: a failed call keeps its request attributes and the error class, never the prompt', async () => {

@@ -1014,6 +1014,10 @@ describe('REQ-377: GenAI message capture on spans', () => {
       errorFor({ ...BASE, RELAY_PROFILE: 'graded', OTEL_ENABLED: 'true', [CAPTURE]: 'true' })
         .variables,
     ).toEqual([CAPTURE]);
+    // No profile set is graded.
+    expect(errorFor({ ...BASE, OTEL_ENABLED: 'true', [CAPTURE]: 'true' }).variables).toEqual([
+      CAPTURE,
+    ]);
     expect(errorFor({ ...BASE, [CAPTURE]: 'yes' }).variables).toEqual([CAPTURE]);
   });
 });

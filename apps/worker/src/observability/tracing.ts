@@ -240,16 +240,18 @@ function serverOf(baseUrl: string): Record<string, string | number> {
 function requestAttributes(
   request: AiRequest,
   options: AiSpanOptions,
+  server: Record<string, string | number>,
 ): Record<string, string | number> {
   return {
     'gen_ai.operation.name': 'chat',
     'gen_ai.provider.name': PROVIDER_NAME[options.provider],
-    'gen_ai.request.model': request.model,
+    // A routed call asks the gateway for the route by name (REQ-416), so that is the model asked for.
+    'gen_ai.request.model': request.route?.name ?? request.model,
     'gen_ai.request.temperature': request.temperature,
     'gen_ai.request.max_tokens': request.maxTokens,
     ...(request.outputSchema === undefined ? {} : { 'gen_ai.output.type': 'json' }),
     ...(request.callPhase === undefined ? {} : { 'relay.ai.call_phase': request.callPhase }),
-    ...(options.provider === 'recorded' ? {} : serverOf(options.baseUrl)),
+    ...server,
   };
 }
 
@@ -288,12 +290,13 @@ function outputContent(response: AiResponse): Record<string, string> {
  * settings, finish reason and token counts. Prompt and answer text go on only with capture on.
  */
 export function tracedAiProvider(provider: AiProvider, options: AiSpanOptions): AiProvider {
+  const server = options.provider === 'recorded' ? {} : serverOf(options.baseUrl);
   return {
     complete(request, signal) {
       const span = trace.getTracer(TRACER).startSpan('ai.complete', {
         kind: SpanKind.CLIENT,
         attributes: {
-          ...requestAttributes(request, options),
+          ...requestAttributes(request, options, server),
           ...(options.captureContent ? inputContent(request) : {}),
         },
       });
@@ -301,7 +304,9 @@ export function tracedAiProvider(provider: AiProvider, options: AiSpanOptions): 
         const response = await provider.complete(request, signal);
         span.setAttributes({
           'gen_ai.response.model': response.model,
-          'gen_ai.response.finish_reasons': [response.finishReason],
+          ...(response.finishReason === ''
+            ? {}
+            : { 'gen_ai.response.finish_reasons': [response.finishReason] }),
           'gen_ai.usage.input_tokens': response.usage.prompt,
           'gen_ai.usage.output_tokens': response.usage.completion,
           ...(options.captureContent ? outputContent(response) : {}),
