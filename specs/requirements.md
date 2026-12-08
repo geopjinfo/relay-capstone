@@ -1731,6 +1731,7 @@ Depends on REQ-301. Decision D-1508.
 - Button verbs name their outcome ("Approve and continue", "Reject and stop run"), never OK, Submit or Yes.
 - The glossary gives each plain term one sentence and, where there is one, the developer term.
 - A test reads every string a person sees or hears in the console source (JSX text and readable attributes) and the catalogue, and fails on forbidden claims (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right, hype words), on "Oops" and friends, on "!", on the product saying "I" or "we", and on "Something went wrong".
+- The landing page passes the same check: every text node, readable attribute (alt, aria-label, title, placeholder) and its title, description and Open Graph copy (D-1858).
 
 ### REQ-308 Error catalogue (v2 Must, G7a)
 - `apps/console/src/copy/errors.ts` has one entry for every code a run or step can end with: every `StepErrorCode` the engine declares, the limit cancels `run_timeout` and `queue_ttl_expired`, plus `approval_rejected` and `cancelled`, which the api writes. A test reads the engine's union and the db's `CANCEL_REASONS`, so a new code fails until it has an entry.
@@ -1973,6 +1974,7 @@ Decisions D-1266 onward. Builds on REQ-368's preview and REQ-480's badge.
 
 ### REQ-390 Site app and hosting (v2 Must, G7h)
 - `apps/site` builds the landing page with Vite into static HTML, one stylesheet and the self-hosted Plex fonts. It ships no script until the demo (REQ-392) needs one, and no inline `<style>`, `style=` or event handler, so the strict CSP holds.
+- With JavaScript off, with motion on or reduced, every section reads fully in a real browser: each heading, paragraph, list item and caption in `main` has a box and is not faded once scrolled to, the demo says it needs the script and leaves its transcript, and every template card shows. Only the controls the script drives (the demo's tabs and controls, the template filter) stay hidden (D-1858).
 - The page reads the console's `tokens.css` and `fonts.css`, so the brand is one set of values; a test checks every console colour token reaches the built CSS.
 - Everything the page loads is a same-origin file under `/assets/`: no CDN, no font service, no `data:` URL, no third-party request.
 - `apps/site/Dockerfile` builds it and serves it with Caddy from pinned images (version and digest). The Caddyfile sends the console's strict CSP (`CONSOLE_CSP_STRICT`), `nosniff`, `Referrer-Policy: no-referrer`, a closed `Permissions-Policy` and COOP, drops the `Server` header, sends the same headers on error answers, sets no cookie, has no admin endpoint, and caches hashed assets for a year.
