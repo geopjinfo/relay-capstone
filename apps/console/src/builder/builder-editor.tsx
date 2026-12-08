@@ -12,7 +12,7 @@ import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
-import { useBootFlags } from '../hooks/use-profile.js';
+import { nlCompilerEnabled, useBootFlags } from '../hooks/use-profile.js';
 import { Narration } from '../narrator/narration.js';
 import { overlayOf } from '../simulator/simulation.js';
 import { testRunOf } from '../simulator/test-run.js';
@@ -67,6 +67,8 @@ import { keepUnchanged } from './stable-graph.js';
 import { useStepIdempotency } from './use-idempotency.js';
 import { useSampleData } from './use-sample-data.js';
 import { useValidation } from './use-validation.js';
+import { DescribePanel, DescribeReview } from './describe-panel.js';
+import { addedSteps, useDescribeReview } from './use-describe.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
   next: 'Then',
@@ -243,6 +245,14 @@ export function BuilderEditor(props: {
   const [saved, setSaved] = useState(props.definition);
   const [publishing, setPublishing] = useState(false);
   const checks = useValidation(definition);
+  // REQ-562: a description drafted on the server, shown here until it is kept or discarded.
+  const canDescribe = nlCompilerEnabled(useBootFlags());
+  const review = useDescribeReview(props.workflowId);
+  // What the editor shows right now, read when a draft arrives after a long model call.
+  const shownNow = useRef(definition);
+  useEffect(() => {
+    shownNow.current = definition;
+  }, [definition]);
   const [shownPath, setShownPath] = useState<string | null>(null);
   const pathIds = checks.issues.find((i) => i.key === shownPath)?.path_node_ids;
   const graph = useMemo(
@@ -544,7 +554,13 @@ export function BuilderEditor(props: {
         </Button>
         <Button
           className={SMALL}
+          aria-disabled={review.described !== null}
           onClick={() => {
+            // Publish saves the editor's copy over the workflow, around the draft under review.
+            if (review.described !== null) {
+              setStatus('Keep or discard the drafted workflow first.');
+              return;
+            }
             setPublishing(true);
           }}
         >
@@ -574,6 +590,48 @@ export function BuilderEditor(props: {
           }}
           onLeave={endTyping}
         />
+      )}
+      {review.described !== null ? (
+        <DescribeReview
+          described={review.described}
+          shown={definition}
+          checks={checks}
+          busy={review.busy}
+          error={review.error}
+          onKeep={() => {
+            void review.keep(definition).then((kept) => {
+              if (kept === null) return;
+              setSaved(kept.definition);
+              setStatus('Kept. The workflow now has what the editor shows.');
+              toHeading();
+            });
+          }}
+          onDiscard={() => {
+            void review.discard().then((previous) => {
+              if (previous === null) return;
+              setHistory((h) => record(h, previous));
+              setStatus('Discarded. The editor shows what it had before.');
+              toHeading();
+            });
+          }}
+        />
+      ) : (
+        canDescribe && (
+          <DescribePanel
+            workflowId={props.workflowId}
+            current={definition}
+            onDrafted={(d) => {
+              const before = shownNow.current;
+              setHistory((h) => record(h, d.drafted));
+              setSelected(new Set());
+              review.start({ ...d, previous: before, added: addedSteps(before, d.drafted) });
+              const n = d.drafted.nodes.length;
+              setStatus(
+                `Drafted ${String(n)} ${n === 1 ? 'step' : 'steps'} from your description. Keep or discard it.`,
+              );
+            }}
+          />
+        )
       )}
       {overlay !== undefined && (
         <p className="m-0 rounded-control border border-primary px-2 py-1 text-sm">
@@ -621,6 +679,7 @@ export function BuilderEditor(props: {
                   {...(definition.on_failure === undefined
                     ? {}
                     : { onFailure: definition.on_failure.workflow_id })}
+                  arriving={review.arriving}
                 />
               </TestRunContext.Provider>
             </IdempotencyContext.Provider>
