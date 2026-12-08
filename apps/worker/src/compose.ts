@@ -56,6 +56,7 @@ import {
   agentToolExecutor,
   aiExecutor,
   callOperationExecutor,
+  slackMessageExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -388,6 +389,11 @@ export function workerExecutors(
     ...(deps.extensionNodeTypes?.includes('call_operation') === true &&
     deps.operations !== undefined
       ? { call_operation: callOperationExecutor({ client, operations: deps.operations }) }
+      : {}),
+    // REQ-487: the same guarded client as http_request; the resolver opens the bot token. A run
+    // with a connection pin needs connection_refs, so a worker without connections never claims one.
+    ...(deps.extensionNodeTypes?.includes('slack_message') === true
+      ? { slack_message: slackMessageExecutor({ client }) }
       : {}),
   };
 }

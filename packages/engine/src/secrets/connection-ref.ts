@@ -54,13 +54,13 @@ export function connectionKeySites(
 
 /**
  * A connection is a credential for a request, so it may only be a header value (D-1272): an
- * `http_request` header, or a `call_operation` auth header (D-1516). The worker renders it for
+ * `http_request` header, or a `call_operation` or `slack_message` auth header (D-1516, D-1535). The worker renders it for
  * that header, checks the request's origin against the connection's allowed origins, and never
  * puts it anywhere a body, URL or log would show it.
  */
 export function connectionRefGroup(nodeType: string): ConnectionRefGroup | null {
   if (nodeType === 'http_request') return 'headers';
-  if (nodeType === 'call_operation') return 'auth';
+  if (nodeType === 'call_operation' || nodeType === 'slack_message') return 'auth';
   return null;
 }
 
