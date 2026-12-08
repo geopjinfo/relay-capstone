@@ -118,6 +118,18 @@ const list = (id: string, auth: Auth = AUTH, query = '') =>
 const thread = (body: string): StepThread => StepThread.parse(JSON.parse(body));
 const errorOf = (body: string) => ErrorBody.parse(JSON.parse(body)).error;
 
+/** Resolves once `n` sessions wait on a row lock, or rejects after 5 s. */
+async function waitForLockWaiters(n: number): Promise<void> {
+  for (let i = 0; i < 100; i += 1) {
+    const row = await h.tdb.pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock'`,
+    );
+    if ((row.rows[0]?.n ?? 0) >= n) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`fewer than ${String(n)} requests waited on the held row`);
+}
+
 describe('review comments on steps (REQ-331)', () => {
   it('REQ-331: starts a thread on a step and lists it with its author, oldest first', async () => {
     await workflow('wf_cmt_start');
@@ -318,22 +330,31 @@ describe('review comments on steps (REQ-331)', () => {
   it('REQ-331: two resolves at once both answer the first one to land, never overwriting it', async () => {
     await workflow('wf_cmt_twice');
     const [ana, bo] = await Promise.all([member('editor', 'ana'), member('editor', 'bo')]);
-    for (let i = 0; i < 5; i += 1) {
-      const root = thread(
-        (await comment('wf_cmt_twice', { node_id: 'say', body: `t${String(i)}` })).body,
-      );
-      const url = `/workflows/wf_cmt_twice/comments/${root.id}/resolve`;
-      const [a, b] = await Promise.all([post(url, {}, ana.auth), post(url, {}, bo.auth)]);
+    const root = thread((await comment('wf_cmt_twice', { node_id: 'say', body: 'race' })).body);
+    const url = `/workflows/wf_cmt_twice/comments/${root.id}/resolve`;
+    // Hold the root so both requests read it open and queue on the UPDATE behind the lock.
+    const holder = await h.tdb.pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM workflow_comments WHERE id = $1 FOR UPDATE', [root.id]);
+      const first = post(url, {}, ana.auth);
+      await waitForLockWaiters(1);
+      const second = post(url, {}, bo.auth);
+      await waitForLockWaiters(2);
+      await holder.query('COMMIT');
+      const [a, b] = await Promise.all([first, second]);
       expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
       const [ta, tb] = [thread(a.body), thread(b.body)];
-      expect(ta.resolved_by).toBe(tb.resolved_by);
-      expect(ta.resolved_at).toBe(tb.resolved_at);
-      const stored = await h.tdb.pool.query<{ by: string }>(
-        `SELECT resolved_by_label AS by FROM workflow_comments WHERE id = $1`,
-        [root.id],
-      );
-      expect(stored.rows[0]?.by).toBe(ta.resolved_by);
+      expect(ta.resolved_by).toBe(ana.email);
+      expect(tb.resolved_by).toBe(ana.email);
+      expect(tb.resolved_at).toBe(ta.resolved_at);
+    } finally {
+      holder.release();
     }
+    // And a reopen racing a reopen: both answer it open.
+    const reopen = `/workflows/wf_cmt_twice/comments/${root.id}/reopen`;
+    const both = await Promise.all([post(reopen, {}, ana.auth), post(reopen, {}, bo.auth)]);
+    expect(both.map((r) => thread(r.body).resolved_at)).toEqual([null, null]);
   });
 
   it('REQ-331: one list returns at most 1,100 comments', async () => {
