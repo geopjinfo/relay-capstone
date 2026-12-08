@@ -15,6 +15,7 @@ import { fail, ok, type Result } from './result.js';
 /** Enough for a long review, small enough that one list stays one quick read. */
 export const COMMENT_CAP = 1_000;
 const MENTION_CAP = 20;
+const MENTION_LOOKUPS = 50;
 
 export interface CommentView {
   readonly id: string;
@@ -136,8 +137,15 @@ export function createStepCommentService(deps: {
       }));
   }
 
-  async function threadOf(repos: Repos, workflowId: string, rootId: string, me: string) {
-    const rows = await repos.workflowComments.list(workflowId);
+  async function threadOf(
+    repos: Repos,
+    workflowId: string,
+    root: { readonly id: string; readonly nodeId: string },
+    me: string,
+  ) {
+    // A thread lives on one step, so its rows are a step's list, not the whole workflow's.
+    const rootId = root.id;
+    const rows = await repos.workflowComments.list(workflowId, root.nodeId);
     const mine = rows.filter((r) => r.id === rootId || r.threadId === rootId);
     const [thread] = await threadsOf(repos, mine, me);
     return thread;
@@ -181,11 +189,14 @@ export function createStepCommentService(deps: {
             `Workflow ${id} already has ${String(COMMENT_CAP)} comments`,
           );
         }
+        // Members count toward the cap, not addresses that match nobody; the lookups are bounded too.
         const mentionIds: string[] = [];
-        for (const email of mentionedEmails(c.body).slice(0, MENTION_CAP)) {
+        for (const email of mentionedEmails(c.body).slice(0, MENTION_LOOKUPS)) {
+          if (mentionIds.length >= MENTION_CAP) break;
           const member = await repos.members.memberByEmail(email);
-          if (member !== undefined && !mentionIds.includes(member.user_id))
+          if (member !== undefined && !mentionIds.includes(member.user_id)) {
             mentionIds.push(member.user_id);
+          }
         }
         const me = principalOf(source);
         const row = await repos.workflowComments.add(id, {
@@ -197,7 +208,7 @@ export function createStepCommentService(deps: {
           authorLabel: await actorLabel(repos, source),
           mentionUserIds: mentionIds,
         });
-        const thread = await threadOf(repos, id, rootId ?? row.id, me);
+        const thread = await threadOf(repos, id, { id: rootId ?? row.id, nodeId: c.nodeId }, me);
         return thread === undefined ? noThread<ThreadView>(rootId ?? row.id) : ok(thread);
       }),
     setResolved: (id, threadId, resolved, source) =>
@@ -208,7 +219,7 @@ export function createStepCommentService(deps: {
         const me = principalOf(source);
         // Already so: answer it as it is, keeping who resolved it and when.
         if ((root.resolvedAt !== null) === resolved) {
-          const same = await threadOf(repos, id, threadId, me);
+          const same = await threadOf(repos, id, root, me);
           return same === undefined ? noThread<ThreadView>(threadId) : ok(same);
         }
         const row = await repos.workflowComments.setResolved(
@@ -217,7 +228,7 @@ export function createStepCommentService(deps: {
           resolved ? await actorLabel(repos, source) : null,
         );
         if (row === null) return noThread<ThreadView>(threadId);
-        const thread = await threadOf(repos, id, threadId, me);
+        const thread = await threadOf(repos, id, root, me);
         return thread === undefined ? noThread<ThreadView>(threadId) : ok(thread);
       }),
   };
