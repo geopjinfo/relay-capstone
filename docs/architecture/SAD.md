@@ -2146,7 +2146,7 @@ Who uses which: the image `HEALTHCHECK` stays on `/health`, so a database blip n
 
 **Release.** The process is in [PLAYBOOK.md section 11](../PLAYBOOK.md#11-dependencies-ci-versions-and-tags): every PR adds a `CHANGELOG.md` line under `[Unreleased]`, George moves it under the version at tag time, and only George creates SemVer tags, never on red CI. `v1.0-graded` is the grade gate, and its checklist is the PLAYBOOK's v1.0 readiness checklist.
 
-**Release automation (deferred).** A tag workflow that builds the api and worker images, attaches an SBOM and build provenance, and pushes to a registry is designed in 13.1.7 and deferred. Today a release is a tag on a green commit plus the checklist. Trigger: the demo deploy, which is the first time an image leaves the laptop.
+**Release automation (REQ-271, D-1705).** `.github/workflows/release.yml` runs on a `v*` tag, or by hand. It builds the api, worker and Prism-lite images from their Dockerfiles and pushes each to GHCR as `ghcr.io/geopjinfo/relay-<image>`, tagged with the version and `sha-<commit>`. Each image has a BuildKit SBOM and max-mode provenance attached, a keyless cosign signature on its digest, and a GitHub build attestation. Only a SemVer tag on a commit that is on main pushes; a manual run only builds. Pull requests never start it. A release is still a tag on a green commit plus the checklist, and only George tags.
 
 **Environment promotion.** A tag is the only thing promoted to the demo environment. Demo config differs from local only in env (`AI_PROVIDER`, the token, URLs), never in code. There's no staging environment. Trigger for one: anyone else depending on the demo URL.
 
@@ -2218,8 +2218,8 @@ With roles, `decided_by` becomes the approver's identity and per-object checks c
 - Dependabot for npm and GitHub Actions once the repo has a GitHub remote; it's local-only today (PLAYBOOK section 2). Renovate is the alternative. Every bump is still a PR George approves. Without it: a monthly `pnpm outdated` by hand.
 - `pnpm.onlyBuiltDependencies` in the root `package.json` lists the packages allowed to run install scripts: only `esbuild` (REQ-205). The others with one (`protobufjs`, a version notice; `ssh2` and `cpu-features`, optional native builds testcontainers never needs here) are skipped. pnpm 9 runs every package's install scripts unless told otherwise. pnpm 10 blocks them by default and adds `minimumReleaseAge`; that upgrade is a separate request, since PROJECT_PROFILE.md pins pnpm 9.
 - GitHub Actions pinned to full commit SHAs, and every image pinned (section 13).
-- **SBOM (deferred).** A CycloneDX SBOM from the lockfile at tag time, attached to the release. Deferred until tags carry artifacts. Trigger: the first tagged release with images. The generator needs George's OK.
-- **Signed images and provenance (deferred).** Target SLSA Build L2 through GitHub artifact attestations on tag builds, with cosign verification on pull. Today the build is scripted in CI, which is the SLSA Build L1 bar once a build step exists. Trigger: images pushed to a registry for the demo deploy.
+- **SBOM (REQ-271).** BuildKit's SPDX SBOM of each release image, scanned from the image's own files, so it lists what ships rather than the whole lockfile. The console's bundled JavaScript inside the api image is one file to the scanner, so its frontend packages don't appear. It is attached to the image in the registry, with no new tool in the repo.
+- **Signed images and provenance (REQ-271).** Tag builds carry max-mode BuildKit provenance and a GitHub artifact attestation, which meets SLSA Build L2. The digest is signed keyless with cosign through the workflow's OIDC identity. The RUNBOOK's "Verifying a release image" checks all three before a pull.
 - **Scorecard (deferred).** Run `ossf/scorecard-action` once the repo is public, which the deliverables require anyway. Until then, the checklist above stands in.
 
 **ASVS self-assessment (deferred to the gate).** Target OWASP ASVS 5.0 Level 1 across the board and Level 2 for the chapters Relay's risk sits in: input validation and injection, authentication of the platform token and webhook secret, secrets management, logging without sensitive data, and API and web service controls. Done once as a table at the `v1.0-graded` gate. Full Level 2 is in "Deliberately not built" (section 18).
@@ -2560,8 +2560,8 @@ Each was a **candidate, needs decision**. Rows whose lean starts with **Approved
 | vitest-axe or axe-core (or @axe-core/playwright if Playwright is chosen) | Automated accessibility check in component tests (5.6) | **Approved**: axe-core, called directly | Manual keyboard and contrast pass without it |
 | autocannon (core) | Latency histograms in the load test (section 2) | No by default | The undici script covers the five scenarios |
 | @stryker-mutator/core and its Vitest runner | One recorded mutation run (section 13) | Deferred | Never a CI gate |
-| CycloneDX generator (`@cyclonedx/cyclonedx-npm`) or syft | SBOM at tag time (13.1.7) | Deferred | Until tags carry artifacts |
-| actions/attest-build-provenance, cosign | Build provenance and image signing (13.1.7) | Deferred | Until images go to a registry |
+| CycloneDX generator (`@cyclonedx/cyclonedx-npm`) or syft | SBOM at tag time (13.1.7) | Not needed: BuildKit's own SBOM scanner runs in the release build (REQ-271) | No package in the repo |
+| actions/attest-build-provenance, cosign | Build provenance and image signing (13.1.7) | Yes, in the tag-only release workflow (REQ-271, D-1705) | Actions pinned by commit; nothing added to the repo's packages |
 | Prometheus, Alertmanager, Grafana, Loki and Grafana Alloy images | SLOs, alert routing, dashboards and log shipping under `--profile observability` (section 12) | Built (REQ-273, D-332, D-333), pinned by digest | `curl /metrics` plus the runbook SQL |
 | ossf/scorecard-action | Supply-chain score (13.1.7) | After the repo is public; needs George's approval | Manual checklist |
 | pnpm 9 to 10 upgrade | Dependency build scripts blocked by default, `minimumReleaseAge` (13.1.7) | Separate version-bump request | `onlyBuiltDependencies` on pnpm 9 |
@@ -2764,12 +2764,9 @@ Everything designed in this doc but not built for v1.0. Each one has its design 
 | Idle poll backoff | 13.1.4 | Costs schedule-to-start for little gain on a laptop | Idle cost matters, or there's room in the schedule-to-start SLO |
 | LISTEN/NOTIFY wake-up | 13.1.4 | Polling meets the targets | Schedule-to-start SLO missed because of the poll |
 | `jobs` vacuum tuning | 13.1.5 | Defaults fine at demo scale | `n_dead_tup` on `jobs` above ten times live rows |
-| Release automation (image build, SBOM, provenance) | 13.1.6, 13.1.7 | No image leaves the laptop | The demo deploy |
 | Staging environment | 13.1.6 | One demo target | Anyone else depending on the demo URL |
 | Role matrix (builder, operator, approver) | 13.1.7 | Roles are Good To Have | A second real user |
 | Webhook secret rotation | 13.1.7 | Depends on D-024; under A a published workflow can't be updated | A secret someone outside the project knows |
-| SBOM | 13.1.7 | Tags carry no artifacts | The first tagged release with images |
-| SLSA Build L2 provenance and signing | 13.1.7 | No registry, no image consumers | Images pushed for the demo deploy |
 | OpenSSF Scorecard | 13.1.7 | Needs a public repo | The repo went public on 2026-11-29, so the trigger has fired; running it is a CI change for George |
 | ASVS self-assessment | 13.1.7 | Done once, at the gate | Done at the `v1.0-graded` gate (verification report section 8); Level 2 is REQ-276 (G5) |
 | Manual-trigger `Idempotency-Key` | 13.1.3, 13.1.8 | No client retries triggers | A client that retries manual triggers |
@@ -2784,7 +2781,7 @@ Production practices we skip on purpose, with what we do instead. Revisit one on
 | Kubernetes, Helm, service mesh | Two processes and a database | Docker Compose | Several hosts or teams |
 | A paging integration | No production traffic, one owner | Alertmanager groups, inhibits and routes every alert (REQ-273), but its receivers send nowhere yet | Someone is on call for a deploy others rely on |
 | On-call rotation | One person | The runbook, and a daily readiness check if hosted | A second maintainer |
-| Signed images, cosign, SLSA L3 | No registry, no consumers of images | SLSA L1 through CI builds; the L2 design is written (13.1.7) | Images pushed for the demo deploy |
+| SLSA Build L3 | No consumers of images who need it | SLSA Build L2: tag builds with GitHub attestations and keyless cosign signatures (REQ-271) | A consumer that requires L3 |
 | Devcontainer | Testcontainers inside it needs Docker-in-Docker; one developer | `.node-version` and corepack; a `scripts/doctor.sh` is designed, not built (PLAYBOOK section 14) | A second contributor on a different OS |
 | Conventional Commits and semantic-release | A hand-kept CHANGELOG reads better | Imperative subjects, Keep a Changelog | Frequent releases |
 | API URL versioning | Conflicts with the fixed contract | Additive-only compatibility rule (13.1.8) | A second client |
