@@ -1,7 +1,7 @@
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { answeredBy } from './run-file.js';
 import { MOCK_MODEL, pinFor, routingEnv, type ModelPin } from './pinned-model.js';
-import { STACK_ENDPOINTS } from './trustdesk-stack.js';
+import { STACK_ENDPOINTS, WORKER_SETTINGS_ENV, workerSettingsPath } from './trustdesk-stack.js';
 
 // `pnpm eval:real` (REQ-563 parts two to five, D-1780, D-1781, D-1777, D-1778): every real-model
 // eval in one command, on the pinned model, through OpenRouter when OPENROUTER_API_KEY is set or
@@ -217,6 +217,8 @@ export function stepCommands(
     phase,
     repeat: 1,
     args: [
+      // It imports @relay/clients, which must resolve to source on a clone with no build.
+      '--conditions=@relay/source',
       '--import',
       'tsx',
       'examples/evals/trustdesk-stack.ts',
@@ -250,6 +252,8 @@ export function stepCommands(
         ...STACK_ENDPOINTS,
         RELAY_DEMO_TOKEN: stack.token,
         NO_PROXY: loopback,
+        // What `up` read from the worker container, so the report says what effort the model got.
+        [WORKER_SETTINGS_ENV]: workerSettingsPath(outDir),
       },
       report,
       modelCalls: true,

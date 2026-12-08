@@ -70,9 +70,13 @@ function publish(input: PublishInput): string[] {
   const reasoningEffort = reasoningText === '' ? null : reasoningText;
   let prompts: PromptHash[];
   let folded: FoldedRepeats;
+  // The TrustDesk stack's worker called the model, not this shell (D-1920).
+  let workerEffort: string | null | undefined;
   if (suite === 'trustdesk') {
     prompts = trustdeskPrompts(readJson('examples/support-triage/trustdesk-workflow.json'));
-    folded = foldTrustdeskReports(reports);
+    const { reasoning_effort, ...rest } = foldTrustdeskReports(reports);
+    workerEffort = reasoning_effort;
+    folded = rest;
   } else {
     const catalog = loadCatalog(readJson('pack/data/node_catalog.json'));
     const fileHash = (path: string) => fileSha256(readFileSync(new URL(path, root), 'utf8'));
@@ -118,6 +122,10 @@ function publish(input: PublishInput): string[] {
     cost_usd: Number(costText),
   });
   if (problems.length > 0) throw new Refused(problems.join('; '));
+  if (workerEffort !== undefined && workerEffort !== run.model.reasoning_effort)
+    throw new Refused(
+      `the reports ran with reasoning effort ${workerEffort ?? 'unset'}, but this shell exports AI_REASONING_EFFORT=${run.model.reasoning_effort ?? ''}`,
+    );
   const over = overBudget([...existing.map((e) => e.run), run]);
   if (over.length > 0)
     throw new Refused(

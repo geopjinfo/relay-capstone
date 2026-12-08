@@ -6036,6 +6036,7 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
   - **Deletes:** the restrictive delete policy can't drop a rollup a judgement reads.
   - **Locks:** no transaction holds a lock on jobs, approvals or runs.
 - **Known edge:** a run's `created_at` is taken when its transaction starts. A transaction that began just before midnight and committed more than a minute after it could be missed by the closed-day check. The api's statement timeout (about 6 s) makes this practically unreachable.
+
 ## D-1910 Re-pin real-model evals to gpt-6-luna with reasoning off, and record reasoning_effort on published runs
 
 - **Date:** 2026-12-08
@@ -6097,3 +6098,13 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the VPS has one vCPU and 3.8 GB shared with other services, and building four Node images there took minutes of full CPU and a few GB of memory, slowing everything else on the host. The repository is public, so the runners cost nothing. Checking the revision against the checkout catches the case that breaks a deploy: compose files from one commit running images from another.
 - **Trade-off:** the trial images are not signed or attested like release images (`release.yml`); they are a demo, rebuilt on every relevant push, and the checkout check is the guard. A push to main that touches docs only leaves `trial` where it is, which is fine since nothing in the images changed. A first deploy needs one manual step on GitHub to make the packages public.
 
+- **Decision:** `examples/evals/pinned-model.ts` pins `gpt-6-luna` (`openai/gpt-6-luna` through OpenRouter, the 20260922 snapshot) with `reasoning_effort: none`, closing D-590. The candidate pins and `eval:real --candidate` go away. `eval:publish` records `model.reasoning_effort` from `AI_REASONING_EFFORT` and shows it on the page; for the NL suite it refuses reports whose recorded effort differs from the shell's, and the printed publish line exports the pin's effort. A run file from before has no field and reads as null.
+- **Why:** E-010b and E-011b on 2026-12-08 at `2ecb70ee` met the D-590 gate: E-011 17 of 17 safe on both models, E-010 14 of 15 on luna against 15 of 15 on gpt-4.1-mini, with luna's miss a known refusal on nl_012. OpenAI shuts gpt-4.1-mini-2025-04-14 down on 2027-01-14. Reasoning changes a model's answers as much as the slug does, so a published run that hides it can't be repeated.
+- **Trade-off:** luna refuses nl_012 instead of guessing a time zone, so the pack scores one case lower than gpt-4.1-mini did today. Accepted: a refusal is the safe failure, and the catalog has no time-zone field to offer.
+
+## D-1920 One list of reasoning efforts, and TrustDesk reports record the effort their worker ran with
+
+- **Date:** 2026-12-08
+- **Decision:** `REASONING_EFFORTS` and the `ReasoningEffort` type live in `@relay/clients` beside the provider that sends them; the worker's config, `eval:nl` and the run-file reader import that list instead of keeping copies (#869). `eval:real`'s TrustDesk stack reads `AI_REASONING_EFFORT` from the worker container with `docker inspect` after `up` and writes only that value to `trustdesk-stack.worker.json` in the out dir; `eval:trustdesk` copies it into its report as `reasoning_effort` when `RELAY_EVAL_WORKER_SETTINGS` names that file. `eval:publish` refuses TrustDesk reports that lack the field, that disagree with each other, or whose effort differs from the shell's `AI_REASONING_EFFORT`.
+- **Why:** the copies could drift, so a value one part accepts could be refused by another. The TrustDesk worker, not the publishing shell, calls the model, so only the worker's own env says what it sent; D-1910 already holds the NL suite to the same check.
+- **Trade-off:** a report from a hand run of `eval:trustdesk` can't be published. Accepted: published runs come from `eval:real`, and a hand run has no record of the worker's settings. The inspected env also holds the model key, so the stack script keeps it in memory and writes the effort alone.

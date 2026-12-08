@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { REASONING_EFFORTS, type ReasoningEffort } from '@relay/clients';
 import { aiMessages } from '@relay/engine';
 import type { Miss, PromptHash, Repeat } from './run-file.js';
 
@@ -158,9 +159,29 @@ export interface TrustdeskRepeats {
   readonly misses: readonly Miss[];
 }
 
+/**
+ * The effort the stack's worker ran with, as eval:real recorded it (D-1920). A report run by hand
+ * has none, and can't be published: nothing says what the model was sent.
+ */
+function reportedEffort(report: unknown, where: string): ReasoningEffort | null {
+  if (typeof report !== 'object' || report === null || !('reasoning_effort' in report))
+    throw new ReportError(
+      `${where} does not record the worker's reasoning effort; run it through pnpm eval:real`,
+    );
+  const v = report.reasoning_effort;
+  if (v === null) return null;
+  const known = REASONING_EFFORTS.find((e) => e === v);
+  if (known === undefined) throw new ReportError(`${where} has an unknown reasoning_effort`);
+  return known;
+}
+
 /** Checks the reports describe the same data, then folds them into repeats and misses. */
-export function foldTrustdeskReports(reports: readonly unknown[]): TrustdeskRepeats {
+export function foldTrustdeskReports(
+  reports: readonly unknown[],
+): TrustdeskRepeats & { readonly reasoning_effort: ReasoningEffort | null } {
   const first = reports[0];
+  if (first === undefined) throw new ReportError('no reports to fold');
+  const effort = reportedEffort(first, 'report 1');
   const dataset = at(first, 'eval_cases_sha256');
   const heldOut = at(first, 'held_out_sha256');
   if (typeof dataset !== 'string' || typeof heldOut !== 'string')
@@ -178,6 +199,8 @@ export function foldTrustdeskReports(reports: readonly unknown[]): TrustdeskRepe
       throw new ReportError(`report ${String(n)} ran on different eval cases or guard corpus`);
     if (JSON.stringify(strs(at(r, 'prompt_versions'))) !== versions)
       throw new ReportError(`report ${String(n)} ran on different prompt versions`);
+    if (reportedEffort(r, `report ${String(n)}`) !== effort)
+      throw new ReportError(`report ${String(n)} ran with a different reasoning effort`);
     const scores = at(r, 'case_scores');
     if (!Array.isArray(scores)) throw new ReportError(`report ${String(n)} has no case_scores`);
     checkScoresMatchTotals(r, scores, `report ${String(n)}`);
@@ -199,5 +222,11 @@ export function foldTrustdeskReports(reports: readonly unknown[]): TrustdeskRepe
   const sorted = [...misses.values()].sort(
     (a, b) => a.case.localeCompare(b.case) || a.kind.localeCompare(b.kind),
   );
-  return { dataset_sha256: dataset, held_out_sha256: heldOut, repeats, misses: sorted };
+  return {
+    dataset_sha256: dataset,
+    held_out_sha256: heldOut,
+    repeats,
+    misses: sorted,
+    reasoning_effort: effort,
+  };
 }
