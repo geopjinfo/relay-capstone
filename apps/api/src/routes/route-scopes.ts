@@ -266,6 +266,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /ai/run-key': on('provider_connections:manage'),
   'GET /ai/default-route': on('ai:read'),
   'PUT /ai/default-route': on('provider_connections:manage'),
+  'GET /ai/route-gates': on('ai:read'),
+  'PUT /ai/route-gates': on('provider_connections:manage'),
   'GET /ai/capture': on('ai:manage'),
   'PUT /ai/capture': on('ai:manage'),
   'GET /ai/requests/:requestId/content': on('ai:manage'),

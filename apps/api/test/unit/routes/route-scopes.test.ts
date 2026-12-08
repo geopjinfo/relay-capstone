@@ -1233,6 +1233,9 @@ describe('route scopes', () => {
       'POST /ai/run-key': 'no_key',
       'GET /ai/default-route': 'no_key',
       'PUT /ai/default-route': 'no_key',
+      // REQ-501: route gates sit beside the routes they gate, sessions only.
+      'GET /ai/route-gates': 'no_key',
+      'PUT /ai/route-gates': 'no_key',
       'GET /ai/capture': 'no_key',
       'PUT /ai/capture': 'no_key',
       'GET /ai/requests/:requestId/content': 'no_key',
@@ -1409,6 +1412,8 @@ describe('route scopes', () => {
         'POST /ai/run-key',
         'GET /ai/default-route',
         'PUT /ai/default-route',
+        'GET /ai/route-gates',
+        'PUT /ai/route-gates',
         'GET /ai/capture',
         'PUT /ai/capture',
         'GET /ai/requests/:requestId/content',

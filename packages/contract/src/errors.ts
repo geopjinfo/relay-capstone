@@ -95,6 +95,9 @@ export const API_ERROR_CODES = [
   'eval_run_finished',
   'invalid_eval_schedule',
   'eval_runs_not_comparable',
+  'route_eval_required',
+  'invalid_route_evidence',
+  'route_eval_below_threshold',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -151,6 +154,9 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'eval_run_finished',
   'invalid_eval_schedule',
   'eval_runs_not_comparable',
+  'route_eval_required',
+  'invalid_route_evidence',
+  'route_eval_below_threshold',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];
