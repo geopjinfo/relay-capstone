@@ -1,4 +1,5 @@
 import type {
+  AiHealth,
   BuilderDraftResponse,
   BuilderView,
   CompileDraftResponse,
@@ -179,6 +180,20 @@ export async function getWorkflowVersion(
   return (
     await client.request<VersionDetail>(
       `/workflows/${seg(workflowId)}/versions/${String(version)}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+/** Each ai step's outcomes over the workflow's newest runs (REQ-376, production profile). */
+export async function getAiHealth(
+  client: ApiClient,
+  workflowId: string,
+  signal?: AbortSignal,
+): Promise<AiHealth> {
+  return (
+    await client.request<AiHealth>(
+      `/workflows/${seg(workflowId)}/ai-health`,
       signal ? { signal } : {},
     )
   ).body;

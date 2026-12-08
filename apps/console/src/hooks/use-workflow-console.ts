@@ -8,6 +8,7 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 import type {
+  AiHealth,
   VersionList,
   Workflow,
   WorkflowDefinition,
@@ -17,6 +18,7 @@ import type {
 } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import {
+  getAiHealth,
   getWorkflowDiff,
   getWorkflowStats,
   getWorkflowVersion,
@@ -96,6 +98,21 @@ export function useWorkflowStats(workflowId: string | null): UseQueryResult<Work
     refetchOnReconnect: focusRefetch(live),
     meta: POLLED,
     retry: false,
+  });
+}
+
+/**
+ * Each ai step's outcomes over the last 7 days (REQ-376). Read once per visit: it changes over
+ * hours, and a failure only hides the panel's numbers, so it isn't retried.
+ */
+export function useAiHealth(workflowId: string, enabled: boolean): UseQueryResult<AiHealth> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.aiHealth(workflowId),
+    queryFn: ({ signal }) => getAiHealth(client, workflowId, signal),
+    enabled,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 }
 
