@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState, type JSX } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type JSX } from 'react';
 import type { SimulateRequest, SimulationEvent, WorkflowDefinition } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import { hrefFor } from '../app/router.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { sameValue } from '../builder/stable-graph.js';
 import { useCatalog } from '../hooks/use-catalog.js';
 import { useProfile } from '../hooks/use-profile.js';
 import {
@@ -126,6 +127,8 @@ function AiChoice(props: {
  */
 export function TestPanel(props: {
   definition: WorkflowDefinition;
+  /** The definition as the server holds it: saved test cases run against that one (REQ-337). */
+  saved?: WorkflowDefinition;
   /** Saved samples and pins need it; without one they stay on this page. */
   workflowId?: string;
   /** The one selected step, if exactly one is. */
@@ -312,7 +315,8 @@ export function TestPanel(props: {
 
   const saveCase = (): void => {
     if (storeId === null || ran === null || savingCase) return;
-    const name = caseName.trim();
+    const name = caseName;
+    setSavedCase(null);
     if (!TEST_CASE_NAME.test(name)) {
       setProblem({
         message: 'Name the test case with up to 100 letters, digits, _ or -, no spaces.',
@@ -347,8 +351,16 @@ export function TestPanel(props: {
     if (result !== null) onResult({ ...result, shown: Math.max(1, Math.min(total, n)) });
   };
   const stale = result !== null && result.definition !== definition;
-  const canSaveCase =
+  // The api runs a saved case against the stored definition, so a case made from an unpublished
+  // draft would fail there; it can be saved once the draft is.
+  const { saved } = props;
+  const draftIsStored = useMemo(
+    () => saved === undefined || sameValue(definition, saved),
+    [definition, saved],
+  );
+  const saveable =
     storeId !== null && result !== null && !stale && ran !== null && ran.events === result.events;
+  const canSaveCase = saveable && draftIsStored;
   // Playback ends by itself at the last event, or when an edit makes the result stale.
   const moving = playing && result !== null && !stale && result.shown < result.events.length;
   // Once stopped by an edit or the end, it stays stopped: Undo mustn't set it moving again.
@@ -566,6 +578,12 @@ export function TestPanel(props: {
           {stale && (
             <p className="m-0 text-sm text-warning-text">
               Your draft changed after this simulation. Run it again to see the new path.
+            </p>
+          )}
+          {saveable && !draftIsStored && (
+            <p className="m-0 text-sm text-fg-muted">
+              Test cases run against the workflow as the server holds it. Publish this draft first,
+              then run it again to save it as a test case.
             </p>
           )}
           {canSaveCase && (

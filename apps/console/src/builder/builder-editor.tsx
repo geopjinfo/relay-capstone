@@ -941,6 +941,7 @@ export function BuilderEditor(props: {
       />
       <TestPanel
         definition={definition}
+        saved={saved}
         workflowId={props.workflowId}
         selected={only?.id ?? null}
         result={simulation}

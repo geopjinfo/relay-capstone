@@ -114,6 +114,57 @@ describe('save a simulation as a test case (REQ-337)', () => {
     expect(await within(panel).findByRole('alert')).toHaveTextContent(
       'A test case named taken already exists. Pick another name.',
     );
+    expect(within(panel).getByLabelText('Test case name')).toHaveValue('taken');
+    expect(within(panel).queryByRole('link', { name: 'Open the Tests page' })).toBeNull();
+  });
+
+  it('REQ-337: a run up to a step saves its stop and expects it to stop there', async () => {
+    const stopped = [PATH[0], { type: 'end', status: 'stopped', steps_executed: 1, at_ms: 2 }];
+    const { panel, canvas, calls, user } = await openBuilder({
+      routes: {
+        'POST /sandbox/simulate': () => ndjson(stopped),
+        [`PUT ${CASES}/stops`]: () =>
+          json(200, { name: 'stops', case: {}, revision: 1, updated_at: 'x' }),
+      },
+    });
+    canvas.querySelector<HTMLElement>('[data-id="classify"]')?.focus();
+    await user.keyboard('{Enter}');
+    await user.click(within(panel).getByRole('button', { name: 'Test up to here' }));
+    await within(panel).findByText('Showing 2 of 2');
+    await user.type(within(panel).getByLabelText('Test case name'), 'stops');
+    await user.click(within(panel).getByRole('button', { name: 'Save as a test case' }));
+    await within(panel).findByRole('link', { name: 'Open the Tests page' });
+    const saved: unknown = JSON.parse(puts(calls)[0]?.body ?? 'null');
+    expect(saved).toMatchObject({
+      case: { stop_after: 'classify', expect: { status: 'stopped', path: ['classify'] } },
+      revision: 0,
+    });
+  });
+
+  it('REQ-337: a one-step run replays the last result, so it can’t be saved', async () => {
+    const { panel, canvas, sent, user } = await openBuilder();
+    expect(within(panel).getByRole('button', { name: 'Save as a test case' })).toBeInTheDocument();
+    canvas.querySelector<HTMLElement>('[data-id="route"]')?.focus();
+    await user.keyboard('{Enter}');
+    await user.click(within(panel).getByRole('button', { name: 'Test this step' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    await waitFor(() => {
+      expect(within(panel).queryByRole('button', { name: 'Save as a test case' })).toBeNull();
+    });
+  });
+
+  it('REQ-337: a draft that differs from the stored workflow can’t be saved and says why', async () => {
+    const { panel, canvas, user } = await openBuilder();
+    canvas.querySelector<HTMLElement>('[data-id="notify_support"]')?.focus();
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Delete step' }));
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    expect(
+      await within(panel).findByText(/Test cases run against the workflow as the server holds it/),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Save as a test case' })).toBeNull();
   });
 
   it('REQ-337: a result the draft has moved past can’t be saved', async () => {
