@@ -71,6 +71,7 @@ import type {
   WorkflowList,
   WorkflowPage,
   WorkflowStats,
+  RunVersion,
   StepCommentCreateRequest,
   StepThread,
   StepThreadList,
@@ -496,6 +497,16 @@ export async function listRuns(
 
 export async function getRun(client: ApiClient, runId: string, signal?: AbortSignal): Promise<Run> {
   return (await client.request<Run>(`/runs/${seg(runId)}`, signal ? { signal } : {})).body;
+}
+
+/** The version a run executes and the one serving now (REQ-374, production profile). */
+export async function getRunVersion(
+  client: ApiClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<RunVersion> {
+  return (await client.request<RunVersion>(`/runs/${seg(runId)}/version`, signal ? { signal } : {}))
+    .body;
 }
 
 export async function listPendingApprovals(
