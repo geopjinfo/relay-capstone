@@ -1,6 +1,8 @@
 # The demo deployment's front door (REQ-490): one origin for the console, the trial api and the
 # chaos demo's visitor routes, so the console's connect-src 'self' covers all three. Only
 # /chaos/demo/* reaches the controller; its operator routes stay on the internal network.
+# Behind a TLS proxy, add `servers { trusted_proxies static <its range> }` to the global block, or
+# every visitor shares the proxy's address and the controller's per-address limit.
 {
 	auto_https off
 	admin off
