@@ -6,7 +6,14 @@ import {
   SecurityAcceptanceList,
   SecurityPostureResponse,
 } from '@relay/contract';
-import { createSessionRepository, DEFAULT_WORKSPACE_ID, type WorkspaceRole } from '@relay/db';
+import {
+  createApiKeyRepository,
+  createSessionRepository,
+  DEFAULT_SCOPE,
+  DEFAULT_WORKSPACE_ID,
+  type WorkspaceRole,
+} from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { mintSessionToken } from '../../../src/lib/session-token.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
@@ -45,6 +52,23 @@ async function sessionAs(h: ApiHarness, role: WorkspaceRole) {
     'x-relay-csrf': '1',
     'content-type': 'application/json',
   };
+}
+
+/** An API key that was made long ago and never used, so the page raises `api_key_unused`. */
+async function idleKey(h: ApiHarness, id: string) {
+  const k = mintApiKey('test');
+  await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({
+    id,
+    name: id,
+    prefix: k.prefix,
+    secretSha256: k.secretSha256,
+    scopes: ['runs:read'],
+    createdByUserId: null,
+    expiresAt: null,
+  });
+  await sql`UPDATE api_keys SET created_at = now() - interval '120 days' WHERE id = ${id}`.execute(
+    h.db,
+  );
 }
 
 const accept = (
@@ -149,11 +173,57 @@ describe('accepted risks (production)', () => {
       { id: made.id, live: false },
       { id: next.id, live: true },
     ]);
+    // The lapsed row's end is audited, and the new acceptance names the row it replaced.
+    const audits = await sql<{
+      action: string;
+      target_id: string;
+      summary: Record<string, unknown>;
+    }>`
+      SELECT action, target_id, summary FROM audit_events
+      WHERE target_id IN (${made.id}, ${next.id}) ORDER BY occurred_at, action`.execute(h.db);
+    expect(audits.rows.map((r) => [r.action, r.target_id])).toEqual([
+      ['security_risk_accepted', made.id],
+      ['security_risk_accepted', next.id],
+      ['security_risk_revoked', made.id],
+    ]);
+    expect(audits.rows[1]?.summary).toMatchObject({ replaced: [made.id] });
+    expect(audits.rows[2]?.summary).toMatchObject({ lapsed: true });
     await h.app.inject({
       method: 'POST',
       url: `/security/acceptances/${next.id}/revoke`,
       headers: AUTH,
     });
+  });
+
+  it('REQ-602: an acceptance covers only its own subject, so a second idle key is a new warning', async () => {
+    await idleKey(h, 'key_acc_one');
+    const one = {
+      code: 'api_key_unused',
+      target_type: 'api_key',
+      target_id: 'key_acc_one',
+      version: null,
+      path: null,
+    };
+    const res = await accept(h, { ...one, reason: 'break-glass key' });
+    expect(res.statusCode, res.body).toBe(201);
+    await idleKey(h, 'key_acc_two');
+    const post = await h.app.inject({ method: 'GET', url: '/security/posture', headers: AUTH });
+    const idle = SecurityPostureResponse.parse(JSON.parse(post.body)).warnings.filter(
+      (w) => w.code === 'api_key_unused',
+    );
+    expect(idle.map((w) => [w.target_id, w.acceptance === null])).toEqual([
+      ['key_acc_one', false],
+      ['key_acc_two', true],
+    ]);
+  });
+
+  it('REQ-602: revoking an unknown acceptance is 404', async () => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/security/acceptances/acc_missing/revoke',
+      headers: AUTH,
+    });
+    expect(res.statusCode, res.body).toBe(404);
   });
 
   it('REQ-602: a warning the page does not raise is 404; a blank reason or a past review date is 400', async () => {

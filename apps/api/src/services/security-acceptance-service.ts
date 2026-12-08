@@ -55,7 +55,8 @@ export function createSecurityAcceptanceService(deps: {
       ),
 
     async accept(req, source) {
-      if (req.review_at !== undefined && Date.parse(req.review_at) <= now().getTime())
+      const at = now();
+      if (req.review_at !== undefined && Date.parse(req.review_at) <= at.getTime())
         return fail('invalid_request', 'review_at must be in the future', [
           { code: 'invalid_request', path: 'body.review_at', message: 'must be in the future' },
         ]);
@@ -80,9 +81,19 @@ export function createSecurityAcceptanceService(deps: {
           reason: req.reason,
           reviewAt: req.review_at === undefined ? null : new Date(req.review_at),
           acceptedBy: whoOf(source),
+          at,
         });
         if (out.kind === 'already_accepted')
           return ok({ acceptance: viewOrThrow(out.acceptance), created: false });
+        // A lapsed acceptance ends here, so it gets its own revoke event.
+        for (const old of out.replaced)
+          await recordAudit(audit, source, {
+            area: 'platform',
+            action: 'security_risk_revoked',
+            targetType: 'security_acceptance',
+            targetId: old.id,
+            summary: { code: old.code, subject: old.subject, lapsed: true },
+          });
         await recordAudit(audit, source, {
           area: 'platform',
           action: 'security_risk_accepted',
@@ -93,6 +104,7 @@ export function createSecurityAcceptanceService(deps: {
             subject,
             reason: req.reason,
             review_at: req.review_at ?? null,
+            replaced: out.replaced.map((r) => r.id),
           },
         });
         return ok({ acceptance: viewOrThrow(out.acceptance), created: true });

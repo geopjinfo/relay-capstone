@@ -20,10 +20,17 @@ export interface NewSecurityAcceptance {
   readonly reason: string;
   readonly reviewAt: Date | null;
   readonly acceptedBy: string;
+  /** The caller's clock: the acceptance time, and what "the review date has passed" means. */
+  readonly at: Date;
 }
 
 export type AcceptOutcome =
-  | { readonly kind: 'accepted'; readonly acceptance: SecurityAcceptance }
+  | {
+      readonly kind: 'accepted';
+      readonly acceptance: SecurityAcceptance;
+      /** Lapsed acceptances of the same warning this one replaced, revoked in the same call. */
+      readonly replaced: readonly SecurityAcceptance[];
+    }
   /** A live acceptance whose review date is still ahead already covers this warning. */
   | { readonly kind: 'already_accepted'; readonly acceptance: SecurityAcceptance };
 
@@ -88,40 +95,49 @@ export function createSecurityAcceptanceRepository(
 
     async accept(f) {
       // A lapsed review frees the warning; the old row stays as history.
-      await db
+      const lapsed = await db
         .updateTable('security_acceptances')
-        .set({ revoked_at: sql<Date>`now()`, revoked_by: f.acceptedBy })
+        .set({ revoked_at: f.at, revoked_by: f.acceptedBy })
         .where('workspace_id', '=', ws)
         .where('code', '=', f.code)
         .where('subject', '=', f.subject)
         .where('revoked_at', 'is', null)
-        .where('review_at', '<=', sql<Date>`now()`)
-        .execute();
-      const inserted = await db
-        .insertInto('security_acceptances')
-        .values({
-          id: f.id,
-          workspace_id: ws,
-          code: f.code,
-          subject: f.subject,
-          reason: f.reason,
-          review_at: f.reviewAt,
-          accepted_by: f.acceptedBy,
-        })
-        .onConflict((oc) =>
-          oc
-            .columns(['workspace_id', 'code', 'subject'])
-            .where('revoked_at', 'is', null)
-            .doNothing(),
-        )
+        .where('review_at', '<=', f.at)
         .returning(COLUMNS)
-        .executeTakeFirst();
-      if (inserted !== undefined) return { kind: 'accepted', acceptance: toAcceptance(inserted) };
-      const existing = await live()
-        .where('code', '=', f.code)
-        .where('subject', '=', f.subject)
-        .executeTakeFirstOrThrow();
-      return { kind: 'already_accepted', acceptance: toAcceptance(existing) };
+        .execute();
+      const replaced = lapsed.map(toAcceptance);
+      // Twice at most: a revoke can commit between a conflict and the read, freeing the warning.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const inserted = await db
+          .insertInto('security_acceptances')
+          .values({
+            id: f.id,
+            workspace_id: ws,
+            code: f.code,
+            subject: f.subject,
+            reason: f.reason,
+            review_at: f.reviewAt,
+            accepted_by: f.acceptedBy,
+            accepted_at: f.at,
+          })
+          .onConflict((oc) =>
+            oc
+              .columns(['workspace_id', 'code', 'subject'])
+              .where('revoked_at', 'is', null)
+              .doNothing(),
+          )
+          .returning(COLUMNS)
+          .executeTakeFirst();
+        if (inserted !== undefined)
+          return { kind: 'accepted', acceptance: toAcceptance(inserted), replaced };
+        const existing = await live()
+          .where('code', '=', f.code)
+          .where('subject', '=', f.subject)
+          .executeTakeFirst();
+        if (existing !== undefined)
+          return { kind: 'already_accepted', acceptance: toAcceptance(existing) };
+      }
+      throw new Error(`acceptance of ${f.code} kept conflicting with a row that then disappeared`);
     },
 
     async revoke(id, by) {
