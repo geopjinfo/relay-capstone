@@ -519,7 +519,7 @@ describe('OpenAiCompatibleProvider step link (REQ-419)', () => {
     expect(seen.map((h) => h['idempotency-key'])).toEqual(['run_7:3', 'run_7:3', undefined]);
   });
 
-  it('REQ-422: x-prism-cache: allow goes out on a cacheable first call to a gateway only, never a repair', async () => {
+  it('REQ-422: x-prism-cache: allow goes out on a cacheable first call to a gateway, routed or not, never a repair', async () => {
     const sent = async (
       config: { stepHeaders?: boolean },
       phase: 'first' | 'repair',
@@ -549,11 +549,13 @@ describe('OpenAiCompatibleProvider step link (REQ-419)', () => {
     expect(await sent({ stepHeaders: true }, 'first')).toEqual(['allow', 'ws_a']);
     expect(await sent({ stepHeaders: true }, 'repair')).toEqual([undefined, undefined]);
     expect(await sent({}, 'first')).toEqual([undefined, undefined]);
-    // No scope, or a routed call (routes opt in on their own, part three): never asked.
+    // No scope: never asked.
     expect(await sent({ stepHeaders: true }, 'first', {}, false)).toEqual([undefined, undefined]);
-    expect(
-      await sent({ stepHeaders: true }, 'first', { route: { name: 'smart', apiKey: 'prk_x' } }),
-    ).toEqual([undefined, undefined]);
+    // A routed call asks too; the gateway answers from the cache only when the route version
+    // was saved with cache on (part three, D-1618), and never on its repair.
+    const route = { route: { name: 'smart', apiKey: 'prk_x' } };
+    expect(await sent({ stepHeaders: true }, 'first', route)).toEqual(['allow', 'ws_a']);
+    expect(await sent({ stepHeaders: true }, 'repair', route)).toEqual([undefined, undefined]);
   });
 
   it('REQ-570: with step headers off the phase is never sent', async () => {
