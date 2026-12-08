@@ -81216,6 +81216,10 @@
                           "id": { "type": "string", "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$" },
                           "name": { "type": "string" },
                           "description": { "type": ["string", "null"] },
+                          "why": {
+                            "description": "What Relay guarantees in this flow, in one paragraph",
+                            "type": ["string", "null"]
+                          },
                           "trigger_type": { "type": "string" },
                           "step_count": {
                             "type": "integer",
@@ -81263,6 +81267,7 @@
                           "id",
                           "name",
                           "description",
+                          "why",
                           "trigger_type",
                           "step_count",
                           "step_types",
@@ -82032,6 +82037,10 @@
                     "id": { "type": "string", "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$" },
                     "name": { "type": "string" },
                     "description": { "type": ["string", "null"] },
+                    "why": {
+                      "description": "What Relay guarantees in this flow, in one paragraph",
+                      "type": ["string", "null"]
+                    },
                     "trigger_type": { "type": "string" },
                     "step_count": {
                       "type": "integer",
@@ -82225,6 +82234,7 @@
                     "id",
                     "name",
                     "description",
+                    "why",
                     "trigger_type",
                     "step_count",
                     "step_types",

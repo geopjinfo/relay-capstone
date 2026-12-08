@@ -66,13 +66,28 @@ async function ids(query: string): Promise<string[]> {
 describe('template APIs (REQ-341)', () => {
   it('REQ-341: lists the checked-in templates in id order, narrowed by text, trigger and step type', async () => {
     expect(await ids('')).toEqual([
+      'damaged_item_replacement',
+      'deploy_approval',
+      'incident_alert_triage',
+      'invoice_approval',
+      'lead_qualification',
+      'refund_risk_check',
       'wf_expense_approval',
       'wf_runaway',
       'wf_slow_fulfillment',
       'wf_support_triage',
     ]);
-    expect(await ids('?q=TRIAGE')).toEqual(['wf_support_triage']);
-    expect(await ids('?trigger=webhook')).toEqual(['wf_expense_approval', 'wf_support_triage']);
+    expect(await ids('?q=TRIAGE')).toEqual(['incident_alert_triage', 'wf_support_triage']);
+    expect(await ids('?trigger=webhook')).toEqual([
+      'damaged_item_replacement',
+      'deploy_approval',
+      'incident_alert_triage',
+      'invoice_approval',
+      'lead_qualification',
+      'refund_risk_check',
+      'wf_expense_approval',
+      'wf_support_triage',
+    ]);
     expect(await ids('?uses=delay&trigger=manual')).toEqual(['wf_runaway', 'wf_slow_fulfillment']);
     expect(await ids('?q=nothing-like-this')).toEqual([]);
     expect(await ids('?trigger=on_failure')).toEqual([]);
@@ -88,6 +103,20 @@ describe('template APIs (REQ-341)', () => {
         { name: 'Refund declined', expected_status: 'cancelled' },
       ],
     });
+  });
+
+  it("REQ-344: answers each template's why line, null when it has none", async () => {
+    const list = TemplateList.parse((await call(prod, 'GET', '/templates')).json());
+    const why = new Map(list.templates.map((t) => [t.id, t.why]));
+    expect(why.get('wf_support_triage')).toContain('idempotency key');
+    expect(why.get('invoice_approval')).toContain("model's reading");
+    // Only the vendor templates have no why line, and they list only with their flags on (D-1581).
+    const vendorList = TemplateList.parse((await call(vendor, 'GET', '/templates')).json());
+    expect(vendorList.templates.find((t) => t.id === 'github_issue_triage')?.why).toBeNull();
+    const detail = TemplateDetail.parse(
+      (await call(prod, 'GET', '/templates/deploy_approval')).json(),
+    );
+    expect(detail.why).toBe(why.get('deploy_approval'));
   });
 
   it('REQ-341: gets one template with its definition, secrets as placeholders, and its thumbnail', async () => {
