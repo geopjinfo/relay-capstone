@@ -139,6 +139,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'DELETE /ai/budgets': on('ai:manage'),
   // AI spend anomaly flags (REQ-598): read like spend, acknowledged by those who manage AI.
   'GET /ai/spend-anomalies': on('runs:read'),
+  // Insights read the same spend as the usage page (REQ-599).
+  'GET /ai/insights': on('runs:read'),
   'POST /ai/spend-anomalies/:id/acknowledge': on('ai:manage'),
   // The change feed as SSE (REQ-235): the same reach as reading runs.
   'GET /events': on('runs:read'),

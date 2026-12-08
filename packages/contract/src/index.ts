@@ -437,6 +437,7 @@ export {
   RouteChangeEvidence,
   RouteChangeOverride,
 } from './ai-route-gates.js';
+export { AiInsights, AiInsightsQuery } from './ai-insights.js';
 export {
   AiSpendAnomalies,
   AiSpendAnomaliesQuery,

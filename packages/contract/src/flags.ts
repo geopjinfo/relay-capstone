@@ -568,6 +568,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_AI_INSIGHTS',
+    description:
+      "AI spend insights: GET /ai/insights reads the last week's ledger, forecast and open spend flags and answers the facts, candidate savings (repair calls, a cheaper model the workspace already runs, budgets, flags) and a plain summary; suggestions link to settings and are never applied; needs RELAY_COST_LEDGER (REQ-599)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -634,6 +643,7 @@ export const FLAG_NAMES = [
   'RELAY_KNOWLEDGE_BASE',
   'RELAY_PROMOTIONS',
   'RELAY_SANDBOX_LIVE_AI',
+  'RELAY_AI_INSIGHTS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 
