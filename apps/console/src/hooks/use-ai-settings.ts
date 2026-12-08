@@ -4,6 +4,7 @@ import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
 import {
   deleteAiBudget,
+  getConnectionHealth,
   getAiBudgets,
   getDefaultRoute,
   getRouteGates,
@@ -26,7 +27,11 @@ import {
 } from '../api/ai-settings.js';
 import { queryKeys } from './query-keys.js';
 
-export type { ProviderConnection } from '../api/ai-settings.js';
+export type {
+  ConnectionHealth,
+  ConnectionHealthList,
+  ProviderConnection,
+} from '../api/ai-settings.js';
 
 /**
  * Provider connections (REQ-411, REQ-438). `register` is a plain call, not a mutation, so the
@@ -46,6 +51,19 @@ export function useProviderConnections() {
   };
   return { connections, register };
 }
+
+/** The gateway's view of each connection (REQ-421), kept fresh while Admin is open. */
+export function useConnectionHealth(enabled: boolean) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.aiConnectionHealth(),
+    queryFn: ({ signal }) => getConnectionHealth(client, signal),
+    enabled,
+    refetchInterval: HEALTH_REFRESH_MS,
+  });
+}
+
+const HEALTH_REFRESH_MS = 15_000;
 
 export function useConnectionActions(id: string) {
   const { client } = useApi();

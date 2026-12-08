@@ -28,6 +28,8 @@ export type GatewayAnswer =
 
 export type ConnectionRequest =
   | { readonly operation: 'list' }
+  /** The gateway's per-connection health and breaker state (REQ-421). */
+  | { readonly operation: 'health' }
   | { readonly operation: 'register'; readonly input: ProviderConnectionInput }
   | { readonly operation: 'test'; readonly id: string }
   | { readonly operation: 'setEnabled'; readonly id: string; readonly enabled: boolean }
@@ -196,6 +198,10 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
         case 'list':
           method = 'GET';
           break;
+        case 'health':
+          method = 'GET';
+          url.pathname += '/health';
+          break;
         case 'register':
           method = 'POST';
           json = request.input;
@@ -241,7 +247,8 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
             signal: new AbortController().signal,
           },
         );
-        if (response.status === 400) {
+        // A health read takes no input, so a 400 there is the gateway's fault, not the caller's.
+        if (response.status === 400 && request.operation !== 'health') {
           if (
             request.operation === 'register' &&
             ConnectionLimitError.safeParse(response.body).success
@@ -253,6 +260,7 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
         if (
           response.status === 404 &&
           request.operation !== 'list' &&
+          request.operation !== 'health' &&
           request.operation !== 'register'
         ) {
           return { kind: 'not_found' };

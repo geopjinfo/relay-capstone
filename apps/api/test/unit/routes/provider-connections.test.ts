@@ -9,6 +9,9 @@ import { can } from '../../../src/lib/permissions.js';
 import { createGatewayAdmin } from '../../../src/adapters/gateway-admin-client.js';
 import { providerConnectionRoutes } from '../../../src/routes/provider-connection-routes.js';
 import { permissionFor } from '../../../src/routes/route-scopes.js';
+import type { ConnectionAnswer, ConnectionRequest } from '../../../src/lib/gateway-admin-client.js';
+import type { AccessResolver } from '../../../src/lib/permissions.js';
+import { hashSessionToken, type SessionVerifier } from '../../../src/lib/session-token.js';
 
 describe('provider connection permission', () => {
   it('REQ-411: documents session-only security for every provider connection operation', async () => {
@@ -165,6 +168,161 @@ describe('provider connection permission', () => {
       );
     } finally {
       exchange.mockRestore();
+    }
+  });
+
+  it('REQ-421: the health read is a session-only admin route that proxies the workspace and checks the shape', async () => {
+    expect(permissionFor('GET', '/ai/connections/health')).toEqual({
+      action: 'provider_connections:manage',
+      target: 'workspace',
+    });
+    const workspaceId = randomUUID();
+    const adminToken = randomUUID();
+    const adminUrl = 'https://gateway.example.com';
+    const gateway = createGatewayAdmin({ adminUrl, adminToken, timeoutMs: 300 });
+    const exchange = vi.spyOn(clients, 'exchange');
+    const response = { headers: {}, tooLarge: false, unparsedJson: false };
+    const body = {
+      breaker: true,
+      windowMs: 300_000,
+      connections: [
+        {
+          connectionId: randomUUID(),
+          state: 'open',
+          consecutiveFailures: 5,
+          retryInMs: 12_000,
+          window: { calls: 9, failures: 6, errorRate: 6 / 9, p50Ms: 120, p95Ms: 900 },
+        },
+      ],
+    };
+    try {
+      exchange.mockResolvedValueOnce({ ...response, status: 200, body });
+      expect(await gateway.connection(workspaceId, { operation: 'health' })).toEqual({
+        kind: 'ok',
+        body,
+      });
+      expect(exchange).toHaveBeenLastCalledWith(
+        {
+          method: 'GET',
+          url: `${adminUrl}/admin/workspaces/${workspaceId}/connections/health`,
+          headers: { authorization: `Bearer ${adminToken}` },
+        },
+        expect.objectContaining({ timeoutMs: 300 }),
+      );
+      expect(clients.ProviderConnectionHealthList.safeParse(body).success).toBe(true);
+      // A gateway without the route is a misconfiguration, not a missing connection.
+      exchange.mockResolvedValueOnce({
+        ...response,
+        status: 404,
+        body: { error: { code: 'not_found' } },
+      });
+      expect(await gateway.connection(workspaceId, { operation: 'health' })).toEqual({
+        kind: 'unavailable',
+      });
+      // The read takes no input, so a 400 is the gateway's fault too, never the caller's.
+      exchange.mockResolvedValueOnce({
+        ...response,
+        status: 400,
+        body: { error: { code: 'invalid_request' } },
+      });
+      expect(await gateway.connection(workspaceId, { operation: 'health' })).toEqual({
+        kind: 'unavailable',
+      });
+    } finally {
+      exchange.mockRestore();
+    }
+
+    const app = buildApi(
+      loadApiConfig({
+        NODE_ENV: 'test',
+        DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay',
+        RELAY_PROFILE: 'production',
+        RELAY_API_KEYS: 'false',
+        RELAY_DEMO_TOKEN_DISABLED: 'false',
+        RELAY_DEMO_TOKEN: 't'.repeat(43),
+      }),
+      {
+        logger: pino({ level: 'silent' }),
+        platformRoutes: [providerConnectionRoutes({ connection: vi.fn() })],
+        publicRoutes: [],
+      },
+    );
+    try {
+      await app.ready();
+      expect(app.swagger().paths?.['/ai/connections/health']?.get?.security).toEqual([
+        { session: [] },
+      ]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('REQ-421: the health route reads the session workspace and never passes on a bad gateway answer', async () => {
+    const token = 's'.repeat(43);
+    const demoToken = 't'.repeat(43);
+    const cookie = { cookie: `__Host-relay_session=${token}`, 'x-relay-csrf': '1' };
+    const sessions: SessionVerifier = {
+      find: (hash) =>
+        Promise.resolve(
+          hash.equals(hashSessionToken(token)) ? { sessionId: 'ses_1', userId: 'usr_1' } : null,
+        ),
+      touch: () => undefined,
+    };
+    const access: AccessResolver = {
+      workspaceId: 'ws_health',
+      accessOf: () => Promise.resolve({ role: 'admin', grants: new Map(), caps: new Map() }),
+      workflowOf: () => Promise.resolve(null),
+    };
+    const healthy = { breaker: false, windowMs: 300_000, connections: [] };
+    const answers: ConnectionAnswer[] = [];
+    const connection = vi.fn<
+      (workspaceId: string, request: ConnectionRequest) => Promise<ConnectionAnswer>
+    >(() => Promise.resolve(answers.shift() ?? { kind: 'unavailable' }));
+    const app = buildApi(
+      loadApiConfig({
+        NODE_ENV: 'test',
+        DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay',
+        RELAY_PROFILE: 'production',
+        RELAY_API_KEYS: 'false',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_DEMO_TOKEN_DISABLED: 'false',
+        RELAY_DEMO_TOKEN: demoToken,
+      }),
+      {
+        logger: pino({ level: 'silent' }),
+        platformRoutes: [providerConnectionRoutes({ connection })],
+        publicRoutes: [],
+        sessions,
+        access,
+      },
+    );
+    const read = (headers: Record<string, string>) =>
+      app.inject({ method: 'GET', url: '/ai/connections/health', headers });
+    try {
+      answers.push({ kind: 'ok', body: healthy });
+      const ok = await read(cookie);
+      expect(ok.statusCode).toBe(200);
+      expect(JSON.parse(ok.body)).toEqual(healthy);
+      expect(connection).toHaveBeenLastCalledWith('ws_health', { operation: 'health' });
+
+      const bad: ConnectionAnswer[] = [
+        { kind: 'unavailable' },
+        { kind: 'ok', body: { breaker: 'yes', leaked: 'gateway detail' } },
+      ];
+      for (const answer of bad) {
+        answers.push(answer);
+        const failed = await read(cookie);
+        expect(failed.statusCode).toBe(500);
+        expect(JSON.parse(failed.body)).toMatchObject({ error: { code: 'internal_error' } });
+        expect(failed.body).not.toContain('gateway detail');
+      }
+
+      const calls = connection.mock.calls.length;
+      const demo = await read({ authorization: `Bearer ${demoToken}` });
+      expect(demo.statusCode).toBe(403);
+      expect(connection).toHaveBeenCalledTimes(calls);
+    } finally {
+      await app.close();
     }
   });
 });
