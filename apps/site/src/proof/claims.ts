@@ -248,6 +248,14 @@ export function lintClaims(input: LintInput): string[] {
         ? page.includes(`href="${SITE_PROOF_LINK(c.id)}"`)
         : readme.includes(`](${README_PROOF_LINK(c.id)})`);
     if (!linked) problems.push(`claim ${c.id} does not link its proof entry`);
+    if (c.where === 'site') {
+      // Twenty links all read "Proof" on screen; the label says which claim each one proves.
+      const label = `aria-label="Proof: ${c.claim.replace(/\.$/, '').replace(/"/g, '&quot;')}"`;
+      const tag = new RegExp(`<a\\s[^>]*data-claim="${c.id}"[^>]*>`).exec(page)?.[0] ?? '';
+      if (tag !== '' && !tag.replace(/\s+/g, ' ').includes(label)) {
+        problems.push(`claim ${c.id}: its Proof link's label doesn't name the claim`);
+      }
+    }
   }
   for (const id of onPage)
     if (!data.claims.some((c) => c.id === id && c.where === 'site'))

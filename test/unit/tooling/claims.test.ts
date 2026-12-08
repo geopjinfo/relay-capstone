@@ -66,7 +66,10 @@ function world(over: Partial<ClaimsData> = {}, page?: string): LintInput {
       page ??
       claims
         .filter((c) => c.where === 'site')
-        .map((c) => `<li data-claim="${c.id}"><a href="/proof.html#claim-${c.id}">Proof</a></li>`)
+        .map(
+          (c) =>
+            `<li><a data-claim="${c.id}" aria-label="Proof: ${c.claim.replace(/\.$/, '')}" href="/proof.html#claim-${c.id}">Proof</a></li>`,
+        )
         .join(''),
     readme: '',
     traceability: TRACE,
@@ -203,5 +206,56 @@ describe('claims and their proof (REQ-594)', () => {
     const input = siteConfig.build?.rolldownOptions?.input;
     const pages = typeof input === 'object' && !Array.isArray(input) ? Object.values(input) : [];
     expect(pages.map((p) => p.split('/').at(-1))).toEqual(['index.html', 'proof.html']);
+  });
+
+  it('REQ-594: a fresh proof cannot carry a stale one beside it', () => {
+    const w = world();
+    const mixed: LintInput = {
+      ...w,
+      data: {
+        ...w.data,
+        claims: claim(['t', 'old']),
+        proofs: [
+          ...w.data.proofs,
+          {
+            id: 'old',
+            kind: 'record',
+            what: 'An older record',
+            result: '87 s',
+            date: '2026-11-01',
+            commit: 'abcdef12',
+            command: 'pnpm gate:graded',
+            path: 'docs/verification-report.md',
+          },
+        ],
+      },
+    };
+    expect(lintClaims(mixed)).toEqual([
+      'claim fast: old is older than the last release (2026-12-01)',
+    ]);
+  });
+
+  it('REQ-594: a result that covered a different number of files than the proof names now fails', () => {
+    const w = world();
+    const moved: LintInput = {
+      ...w,
+      traceability: TRACE.replace('t/thing.test.ts', 't/thing.test.ts, t/more.test.ts'),
+    };
+    expect(lintClaims(moved)).toContain('proof t: last run covered 1 files, it names 2');
+  });
+
+  it('REQ-594: browser tests stay out of a tests proof, since a plain run never loads them', () => {
+    const byReqWithBrowser = testFilesByReq(
+      TRACE.replace('t/thing.test.ts', 't/thing.test.ts, test/browser/x.browser.test.ts'),
+    );
+    expect(byReqWithBrowser.get('REQ-900')).toEqual(['t/thing.test.ts']);
+  });
+
+  it('REQ-594: each Proof link on the page is labelled with the claim it proves', () => {
+    const page =
+      '<li><a data-claim="fast" aria-label="Proof" href="/proof.html#claim-fast">Proof</a></li>';
+    expect(lintClaims(world({}, page))).toEqual([
+      "claim fast: its Proof link's label doesn't name the claim",
+    ]);
   });
 });
