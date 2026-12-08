@@ -57,6 +57,8 @@ export function StatusChip(props: {
     <span
       className="status-badge inline-flex max-w-full items-center gap-1 wrap-anywhere"
       data-status={status}
+      // A brand label is words, set in the table's sans; an api value stays mono like other ids.
+      data-labelled={props.labelled === true ? '' : undefined}
     >
       {turns ? (
         <>

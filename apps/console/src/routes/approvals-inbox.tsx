@@ -290,8 +290,8 @@ export function ApprovalsInbox(props: {
   const panesKey = `${filter.tab}:${filter.decision ?? ''}`;
   return (
     <section aria-labelledby="approvals-title">
-      <div className="flex items-center gap-2">
-        <h1 id="approvals-title" ref={heading} tabIndex={-1}>
+      <div className="mb-4 flex items-center gap-2">
+        <h1 id="approvals-title" ref={heading} tabIndex={-1} className="m-0">
           Approvals
         </h1>
         <ConceptHelp term="Approval" />
