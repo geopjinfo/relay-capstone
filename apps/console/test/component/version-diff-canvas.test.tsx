@@ -4,7 +4,7 @@ import '../support/react-flow.js';
 import '../support/builder-chunk.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { VersionDetail, VersionList, WorkflowDefinition, WorkflowDiff } from '@relay/contract';
+import type { RedactedDefinition, VersionDetail, VersionList, WorkflowDiff } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { json, type Responder } from '../support/fake-api.js';
@@ -15,7 +15,7 @@ const WF = 'wf_expense_approval';
 const NOW = workflowFor(WF);
 const V2 = NOW.definition;
 // Version 1: no auto_ok step (the No way ended), and the finance gate asked differently.
-const V1: WorkflowDefinition = {
+const V1: RedactedDefinition = {
   ...V2,
   nodes: V2.nodes
     .filter((n) => n.id !== 'auto_ok')
@@ -46,7 +46,7 @@ const DIFF: WorkflowDiff = {
   changes: [{ path: ['nodes', 'auto_ok'], kind: 'added', after: {} }],
 };
 
-const detail = (version: number, definition: WorkflowDefinition): VersionDetail => ({
+const detail = (version: number, definition: RedactedDefinition): VersionDetail => ({
   version,
   created_at: '2026-11-29T10:00:00.000Z',
   serving: version === 2,
