@@ -255,6 +255,14 @@ describe('review comments on steps (REQ-331)', () => {
     const made = await comment('wf_cmt_scope', { node_id: 'say', body: 'Looks fine' }, viewer.auth);
     expect(made.statusCode).toBe(201);
     expect(thread(made.body)).toMatchObject({ author: viewer.email, yours: true });
+    const others = thread((await comment('wf_cmt_scope', { node_id: 'say', body: 'Mine' })).body);
+    const closed = await post(
+      `/workflows/wf_cmt_scope/comments/${others.id}/resolve`,
+      {},
+      viewer.auth,
+    );
+    expect(closed.statusCode).toBe(200);
+    expect(thread(closed.body)).toMatchObject({ resolved_by: viewer.email, yours: false });
     const key = CreatedApiKey.parse(
       JSON.parse((await post('/api-keys', { name: 'runner', scopes: ['runs:read'] })).body),
     );
@@ -272,12 +280,42 @@ describe('review comments on steps (REQ-331)', () => {
     await h.tdb.pool.query(
       `INSERT INTO workflow_comments (workspace_id, workflow_id, id, node_id, thread_id, body, author, author_label)
        SELECT 'ws_default', 'wf_cmt_cap', 'cmt_' || lpad(to_hex(g), 24, '0'), 'say', $1, 'filler', 'demo_token', 'Demo token'
-       FROM generate_series(1, 999) g`,
+       FROM generate_series(1, 998) g`,
       [root.id],
+    );
+    // The thousandth still lands; the one after it doesn't.
+    expect((await comment('wf_cmt_cap', { node_id: 'say', body: 'the last one' })).statusCode).toBe(
+      201,
     );
     const refused = await comment('wf_cmt_cap', { node_id: 'say', body: 'one too many' });
     expect(refused.statusCode).toBe(409);
     expect(errorOf(refused.body).code).toBe('comment_limit_reached');
+  });
+
+  it('REQ-331: an API key comments under its name, and no answer carries a principal id', async () => {
+    await workflow('wf_cmt_key');
+    const key = CreatedApiKey.parse(
+      JSON.parse(
+        (await post('/api-keys', { name: 'review-bot', scopes: ['workflows:read'] })).body,
+      ),
+    );
+    const bearer = { authorization: `Bearer ${key.key}` };
+    const made = await comment('wf_cmt_key', { node_id: 'say', body: 'Automated note' }, bearer);
+    expect(thread(made.body)).toMatchObject({ author: 'API key review-bot', yours: true });
+    const listed = (await list('wf_cmt_key')).body;
+    expect(listed).not.toMatch(/user:|api_key:|demo_token/);
+    expect(made.body).not.toMatch(/user:|api_key:|demo_token/);
+  });
+
+  it('REQ-331: mentions count members only, up to 20, so unknown addresses never crowd one out', async () => {
+    await workflow('wf_cmt_many');
+    const strangers = Array.from({ length: 20 }, (_, i) => `@nobody${String(i)}@example.org`);
+    const people = await Promise.all(
+      Array.from({ length: 21 }, (_, i) => member('viewer', `m${String(i)}x`)),
+    );
+    const body = [...strangers, ...people.map((p) => `@${p.email}`)].join(' ');
+    const made = thread((await comment('wf_cmt_many', { node_id: 'say', body })).body);
+    expect(made.mentions).toEqual(people.slice(0, 20).map((p) => p.email));
   });
 
   it('REQ-331: an unknown workflow is a 404 and writes nothing', async () => {
