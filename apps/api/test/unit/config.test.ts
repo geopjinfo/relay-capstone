@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   API_ENV_SCHEMA,
   ConfigError,
@@ -9,6 +9,7 @@ import {
   loadApiConfig,
   MIN_TOKEN_LENGTH,
   purgeDatabaseOf,
+  secretToolValueFromProcess,
 } from '../../src/config.js';
 
 const STRONG = 'k'.repeat(MIN_TOKEN_LENGTH);
@@ -1281,6 +1282,31 @@ describe('REQ-433: what System health says about the instance', () => {
       expect(errorFor({ ...PROD, RELAY_HOSTED_DEMO: 'true', [name]: value }).variables).toEqual([
         name,
       ]);
+    }
+  });
+});
+
+describe('secret-put value (REQ-509)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('REQ-509: the file wins over the variable, one trailing newline is dropped, and empty is null', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'secret-value-'));
+    try {
+      const file = join(dir, 'value');
+      writeFileSync(file, 'Bearer from-file\n');
+      vi.stubEnv('RELAY_SECRET_VALUE', 'Bearer from-env');
+      expect(secretToolValueFromProcess()).toBe('Bearer from-env');
+      vi.stubEnv('RELAY_SECRET_VALUE_FILE', file);
+      expect(secretToolValueFromProcess()).toBe('Bearer from-file');
+      writeFileSync(file, '');
+      expect(secretToolValueFromProcess()).toBeNull();
+      vi.stubEnv('RELAY_SECRET_VALUE_FILE', '');
+      vi.stubEnv('RELAY_SECRET_VALUE', '');
+      expect(secretToolValueFromProcess()).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

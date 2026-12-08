@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Logger } from 'pino';
 import { isRecord, lookup, PLACEHOLDER, readBody, rendered, send } from './scripted-model.js';
@@ -149,6 +150,12 @@ export function githubAnswerFor(
   return { ok: true, status: first.status, body: first.body, sample: first.name };
 }
 
+const sameSecret = (given: string | undefined, expected: string): boolean => {
+  const a = Buffer.from(given ?? '');
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+};
+
 export interface MockGithubOptions {
   readonly calls: readonly GithubCall[];
   /** The whole Authorization header the demo stored as the template's secret. */
@@ -168,7 +175,7 @@ export function mockGithub(opts: MockGithubOptions) {
       send(res, 200, { status: 'ok', calls: opts.calls.length, opened });
       return;
     }
-    if (req.headers.authorization !== opts.authorization) {
+    if (!sameSecret(req.headers.authorization, opts.authorization)) {
       send(res, 401, { message: 'Bad credentials' });
       return;
     }
@@ -191,7 +198,7 @@ export function mockGithub(opts: MockGithubOptions) {
   }
 
   return {
-    /** Pull requests the mock opened since it started, for the demo's counters and the drill. */
+    /** Pull requests the mock opened since it started; `/health` reports it, for drills. */
     opened: (): number => opened,
     start(): Promise<number> {
       return new Promise((resolve, reject) => {

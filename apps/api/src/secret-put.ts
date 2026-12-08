@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 import { createLocalSecretCipher } from '@relay/clients';
-import { SECRET_NAME_PATTERN } from '@relay/contract';
+import { SECRET_NAME_PATTERN, SECRET_VALUE_MAX } from '@relay/contract';
 import {
   createAuditRepository,
   createDb,
@@ -47,6 +47,13 @@ async function run(): Promise<number> {
   const value = secretToolValueFromProcess();
   if (value === null) {
     process.stderr.write(`secret-put: RELAY_SECRET_VALUE is empty\n${USAGE}\n`);
+    return 2;
+  }
+  // The api's own limit on PUT /secrets: a wrong file must not be sealed into every run.
+  if (value.length > SECRET_VALUE_MAX) {
+    process.stderr.write(
+      `secret-put: the value is longer than ${String(SECRET_VALUE_MAX)} characters\n`,
+    );
     return 2;
   }
   const keks = secretsToolKeksFromProcess();

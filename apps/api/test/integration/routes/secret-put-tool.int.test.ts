@@ -1,4 +1,7 @@
 import { execFile } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -97,5 +100,43 @@ describe('secret-put tool (REQ-509 part three)', () => {
     });
     expect(noKek.code).toBe(2);
     expect(noKek.stderr).toContain('RELAY_SECRETS_KEK');
+  });
+  it('REQ-509: reads the value from RELAY_SECRET_VALUE_FILE first, and stores again once every version is revoked', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'secret-put-'));
+    try {
+      const file = join(dir, 'value');
+      writeFileSync(file, 'Bearer from-the-file\n');
+      const env = {
+        RELAY_SECRETS_KEK: KEK,
+        RELAY_SECRET_VALUE: 'ignored',
+        RELAY_SECRET_VALUE_FILE: file,
+      };
+      const made = await secretPut(h.tdb.url, ['--name', 'FILE_TOKEN', '--if-absent'], env);
+      expect(made.stdout, made.stderr).toBe('Stored FILE_TOKEN version 1.\n');
+      const sealed = await h.tdb.pool.query<{ n: string }>(
+        "SELECT count(*)::text AS n FROM secrets WHERE name = 'FILE_TOKEN'",
+      );
+      expect(sealed.rows[0]?.n).toBe('1');
+      const revoke = await h.app.inject({
+        method: 'POST',
+        url: '/secrets/FILE_TOKEN/versions/1/revoke',
+        headers: AUTH,
+      });
+      expect(revoke.statusCode, revoke.body).toBe(200);
+      const again = await secretPut(h.tdb.url, ['--name', 'FILE_TOKEN', '--if-absent'], env);
+      expect(again.stdout, again.stderr).toBe('Stored FILE_TOKEN version 2.\n');
+
+      const missing = await secretPut(h.tdb.url, ['--name', 'FILE_TOKEN'], {
+        RELAY_SECRETS_KEK: KEK,
+        RELAY_SECRET_VALUE_FILE: join(dir, 'nope'),
+      });
+      expect(missing.code).toBe(1);
+      expect(missing.stderr).toContain('ENOENT');
+      writeFileSync(file, 'x'.repeat(16_385));
+      const big = await secretPut(h.tdb.url, ['--name', 'FILE_TOKEN'], env);
+      expect([big.code, big.stderr]).toEqual([2, expect.stringContaining('longer than 16384')]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
