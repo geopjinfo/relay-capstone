@@ -8,6 +8,7 @@ import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded } from '../support/fake-api.js';
 import { runOf } from '../support/fixtures.js';
 import { renderConsole, renderSignedIn } from '../support/render.js';
+import { savePreference } from '../../src/app/settings.js';
 
 const NOW = new Date('2026-11-30T12:00:00.000Z');
 beforeEach(() => {
@@ -347,5 +348,26 @@ describe('approval card', () => {
     expect(await axeViolations(container)).toEqual([]);
     await user.click(within(bar()).getByRole('button', { name: 'Reject' }));
     expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
+describe('approval card in the Simple view (REQ-359)', () => {
+  afterEach(() => {
+    window.localStorage.clear();
+    delete document.documentElement.dataset.view;
+  });
+
+  it('REQ-359: the confirm step and the outcome leave the approval id and the worker out', async () => {
+    const user = userEvent.setup();
+    savePreference('view', 'simple');
+    await openCard('apr_1', world([a1, a2]));
+    await user.click(within(bar()).getByRole('button', { name: 'Approve' }));
+    expect(live()).toHaveTextContent(
+      'Confirm approving this request. The run carries on past this step in a moment.',
+    );
+    expect(within(bar()).getByText(/^Confirm approving this request/)).toBeVisible();
+    await user.click(within(bar()).getByRole('button', { name: 'Confirm approve' }));
+    await screen.findByRole('heading', { level: 1, name: 'Approval apr_2' });
+    expect(live()).toHaveTextContent('Approved. The run carries on in a moment.');
   });
 });

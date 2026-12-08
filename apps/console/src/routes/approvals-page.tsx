@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import type { Approval } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
+import type { View } from '../app/view.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { Time } from '../components/time.js';
+import { RUN_LABELS } from '../copy/copy.js';
 import {
   useDecideApproval,
   usePendingApprovals,
@@ -67,7 +69,12 @@ function ApprovalRow(props: {
   );
 }
 
-export function outcomeText(outcome: DecisionOutcome): string | null {
+/**
+ * The status line after a decision. The Simple view (REQ-359) drops the approval id and the raw
+ * run status; the v1 token page and the Developer view keep both.
+ */
+export function outcomeText(outcome: DecisionOutcome, view: View = 'developer'): string | null {
+  if (view === 'simple') return plainOutcome(outcome);
   switch (outcome.kind) {
     case 'decided': {
       if (outcome.decision === 'reject') {
@@ -80,6 +87,22 @@ export function outcomeText(outcome: DecisionOutcome): string | null {
     }
     case 'already_decided':
       return `${outcome.approvalId} was already decided.`;
+    case 'failed':
+      return null;
+  }
+}
+
+function plainOutcome(outcome: DecisionOutcome): string | null {
+  switch (outcome.kind) {
+    case 'decided': {
+      const status = RUN_LABELS[outcome.response.run_status].toLowerCase();
+      if (outcome.decision === 'reject') return `Rejected. The run is now ${status}.`;
+      return outcome.response.run_status === 'waiting_approval'
+        ? 'Approved. The run carries on in a moment.'
+        : `Approved. The run is now ${status}.`;
+    }
+    case 'already_decided':
+      return 'Someone already decided this request.';
     case 'failed':
       return null;
   }
