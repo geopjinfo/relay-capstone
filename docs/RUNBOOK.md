@@ -1547,8 +1547,8 @@ The worker calls Stripe directly, so run it on a machine with direct HTTPS acces
 Run REQ-592 by hand before a release, never in CI. It needs Docker for the test Postgres and a sandbox account per vendor. Use accounts nothing else writes to; the drill counts only sends carrying its own random tag, but a busy channel or repository makes the counts slow to read.
 
 ```sh
-export RESEND_TEST_KEY=re_...                 # Resend; sends to delivered@resend.dev unless RESEND_DRILL_TO is set
-export SLACK_TEST_BOT_TOKEN=xoxb-...          # bot with chat:write and channels:history
+export RESEND_TEST_KEY=re_...                 # Resend full-access key (listing emails needs it); sends to delivered@resend.dev unless RESEND_DRILL_TO is set
+export SLACK_TEST_BOT_TOKEN=xoxb-...          # bot with chat:write and channels:history (groups:history for a private channel)
 export SLACK_TEST_CHANNEL=C0123456789         # a channel the bot is in
 export GITHUB_DRILL_TOKEN=github_pat_...      # fine-grained token, Issues read and write on one repository
 export GITHUB_DRILL_REPO=owner/relay-drill    # a throwaway repository
@@ -1558,8 +1558,8 @@ RELAY_DRILL_ROUNDS=3 RELAY_DRILL_OUT=/tmp/vendors.json pnpm drill:vendors
 Each round starts a one-step run that sends to one vendor, kills the worker with SIGKILL right after the send returned, and lets another worker finish the run with the same step key. The drill then reads the vendor's own list twice, 3 s apart, and keeps the larger count. Expect Resend to show one email per round and Slack and GitHub two effects per round: they ignore `Idempotency-Key`, and a step resumed in `dispatching` sends again (D-1542).
 
 - **A missing key** skips that vendor with a line naming the variable; the others still run. A key of the wrong shape (not `re_`, not `xoxb-`) is refused before anything starts.
-- **Clean-up:** the drill deletes the Slack messages and closes the GitHub issues it made, also when a round fails. Each round's issues carry a fresh label named after its tag, which GitHub creates on the fly; the token's owner needs push access for that, and the labels stay behind. Sent email can't be unsent, which is why the default recipient is Resend's test address.
-- **Recording:** write the report outside the repository. Copy its counts into EXPERIMENTS.md (E-027) only when `complete` is true and `dirty` is false.
+- **Clean-up:** the drill deletes the Slack messages and closes the GitHub issues it made, also when a round fails. A delete or close that the vendor refuses fails the round and names the ids left behind. Sent email can't be unsent, which is why the default recipient is Resend's test address.
+- **Recording:** write the report outside the repository. Copy its counts into EXPERIMENTS.md (E-027) only when `complete` is true and `dirty` is false. `complete` covers the vendors that ran; a vendor that failed carries its error and doesn't stop the others.
 - **Without accounts:** `RELAY_DRILL_TARGET=stand-in` (or `RESEND_DRILL_TARGET`, `SLACK_DRILL_TARGET`, `GITHUB_DRILL_TARGET` for one vendor) runs against loopback stand-ins that answer like each vendor's documented API. That proves the drill, not the vendors.
 
 The worker calls the vendors directly, so run it on a machine with direct HTTPS access; Node's fetch doesn't use `HTTPS_PROXY`.

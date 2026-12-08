@@ -6,7 +6,7 @@ import { STACK_STOP_MS } from '../e2e/support/in-process-stack.js';
 import { startDrillStack, type DrillStack } from '../e2e/support/kill-drill.js';
 import { drillRounds, type RoundCount } from './support/stripe.js';
 import { startVendorStandIn, type VendorStandIn } from './support/vendor-stand-in.js';
-import { prepareVendor, vendorLine, vendorRound } from './support/vendor-round.js';
+import { drillReport, prepareVendor, vendorRound } from './support/vendor-round.js';
 import { isSkipped, vendors, type Skipped, type Vendor } from './support/vendors.js';
 
 // REQ-592, run by hand with `pnpm drill:vendors`, never in CI: keys stay in local env (D-PROOF).
@@ -23,6 +23,8 @@ let standIn: VendorStandIn | undefined;
 let drill: DrillStack | undefined;
 let planned: (Vendor | Skipped)[] = [];
 const counts = new Map<string, RoundCount[]>();
+// A vendor that fails stops only its own rounds; the others still run and report.
+const failures = new Map<string, string>();
 
 const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const ready = (): Vendor[] => planned.filter((v): v is Vendor => !isSkipped(v));
@@ -39,16 +41,20 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try {
-    const report = {
-      req: 'REQ-592',
-      date: new Date().toISOString(),
-      commit: git('rev-parse', 'HEAD'),
-      // A drill on uncommitted code can't stand as a release's number (REQ-484).
-      dirty: git('status', '--porcelain') !== '',
-      node: process.version,
+    const report = drillReport(
+      {
+        req: 'REQ-592',
+        date: new Date().toISOString(),
+        commit: git('rev-parse', 'HEAD'),
+        // A drill on uncommitted code can't stand as a release's number (REQ-484).
+        dirty: git('status', '--porcelain') !== '',
+        node: process.version,
+      },
+      planned,
       rounds,
-      vendors: planned.map((v) => vendorLine(v, rounds, counts.get(v.name) ?? [])),
-    };
+      counts,
+      failures,
+    );
     const text = `${JSON.stringify(report, null, 2)}\n`;
     const path = process.env['RELAY_DRILL_OUT'];
     if (path !== undefined && path !== '') writeFileSync(path, text);
@@ -75,15 +81,20 @@ describe('vendor duplicate drills (REQ-592)', () => {
       for (const vendor of ready()) {
         const mine: RoundCount[] = [];
         counts.set(vendor.name, mine);
-        for (let i = 0; i < rounds; i += 1) {
-          const round = await vendorRound(drill, vendor);
-          // Counted before asserting, so a round that surprises still reports its number.
-          mine.push({ effects: round.effects, ok: round.ok });
-          expect(round.result.crash, vendor.name).toEqual({ code: null, signal: 'SIGKILL' });
-          expect(round.result.run.status, vendor.name).toBe('succeeded');
-          expect(round.made, vendor.name).toHaveLength(vendor.honoursKey ? 1 : 2);
+        try {
+          for (let i = 0; i < rounds; i += 1) {
+            const round = await vendorRound(drill, vendor);
+            // Counted before asserting, so a round that surprises still reports its number.
+            mine.push({ effects: round.effects, ok: round.ok });
+            expect.soft(round.result.crash, vendor.name).toEqual({ code: null, signal: 'SIGKILL' });
+            expect.soft(round.result.run.status, vendor.name).toBe('succeeded');
+            expect.soft(round.made, vendor.name).toHaveLength(vendor.honoursKey ? 1 : 2);
+          }
+        } catch (err) {
+          failures.set(vendor.name, err instanceof Error ? err.message : String(err));
         }
       }
+      expect(Object.fromEntries(failures)).toEqual({});
     },
     3 * rounds * ROUND_TIMEOUT_MS,
   );

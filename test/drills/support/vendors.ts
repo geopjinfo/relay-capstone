@@ -38,10 +38,12 @@ const set = (env: Env, key: string): string | undefined => {
 
 /** `live` (default) or `stand-in`, per vendor or for all through RELAY_DRILL_TARGET. */
 export function vendorTarget(env: Env, name: VendorName): 'live' | 'stand-in' {
-  const raw = set(env, `${name.toUpperCase()}_DRILL_TARGET`) ?? set(env, 'RELAY_DRILL_TARGET');
+  const own = `${name.toUpperCase()}_DRILL_TARGET`;
+  const from = set(env, own) === undefined ? 'RELAY_DRILL_TARGET' : own;
+  const raw = set(env, from);
   if (raw === undefined || raw === 'live') return 'live';
   if (raw === 'stand-in') return 'stand-in';
-  throw new Error(`${name.toUpperCase()}_DRILL_TARGET must be live or stand-in`);
+  throw new Error(`${from} must be live or stand-in`);
 }
 
 async function call(
@@ -69,6 +71,23 @@ async function call(
 const field = (value: unknown, key: string): unknown =>
   typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+// Tries every id, so one refused delete doesn't strand the rest, then names what failed.
+async function eachOrThrow(
+  what: string,
+  ids: readonly string[],
+  one: (id: string) => Promise<void>,
+): Promise<void> {
+  const failed: string[] = [];
+  for (const id of ids) {
+    try {
+      await one(id);
+    } catch (err) {
+      failed.push(`${id} (${err instanceof Error ? err.message : String(err)})`);
+    }
+  }
+  if (failed.length > 0) throw new Error(`${what} failed for ${failed.join(', ')}`);
+}
 
 function resend(env: Env, target: 'live' | 'stand-in', standIn: string): Vendor | Skipped {
   const key = target === 'live' ? set(env, 'RESEND_TEST_KEY') : 'stand-in-token';
@@ -119,7 +138,7 @@ function slack(env: Env, target: 'live' | 'stand-in', standIn: string): Vendor |
         'set SLACK_TEST_BOT_TOKEN (xoxb- bot token of a test workspace) and SLACK_TEST_CHANNEL',
     };
   }
-  if (target === 'live' && !token.startsWith('xoxb-')) {
+  if (target === 'live' && !/^xoxb-[A-Za-z0-9-]+$/.test(token)) {
     throw new Error('SLACK_TEST_BOT_TOKEN must be a bot token (xoxb-...)');
   }
   const origin = target === 'live' ? 'https://slack.com' : standIn;
@@ -148,14 +167,21 @@ function slack(env: Env, target: 'live' | 'stand-in', standIn: string): Vendor |
       );
       if (field(page, 'ok') !== true)
         throw new Error(`Slack answered ${String(field(page, 'error'))}`);
+      // A partial page could undercount a round; a drill channel should never hold 200.
+      if (field(page, 'has_more') === true) {
+        throw new Error('Slack history has more than 200 messages since the round began');
+      }
       return list(field(page, 'messages'))
         .filter((m) => field(m, 'text') === `Relay drill ${tag}`)
         .map((m) => String(field(m, 'ts')))
         .reverse();
     },
-    async cleanup(ids) {
-      for (const ts of ids) await call(origin, token, 'POST', '/api/chat.delete', { channel, ts });
-    },
+    cleanup: (ids) =>
+      eachOrThrow('Slack chat.delete', ids, async (ts) => {
+        // Slack answers 200 with ok: false when it refuses.
+        const done = await call(origin, token, 'POST', '/api/chat.delete', { channel, ts });
+        if (field(done, 'ok') !== true) throw new Error(String(field(done, 'error')));
+      }),
   };
 }
 
@@ -169,7 +195,10 @@ function github(env: Env, target: 'live' | 'stand-in', standIn: string): Vendor 
         'set GITHUB_DRILL_TOKEN (issues: write on a test repo) and GITHUB_DRILL_REPO (owner/name)',
     };
   }
-  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+  if (
+    !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) ||
+    repo.split('/').some((p) => /^\.+$/.test(p))
+  ) {
     throw new Error('GITHUB_DRILL_REPO must be owner/name');
   }
   const origin = target === 'live' ? 'https://api.github.com' : standIn;
@@ -191,25 +220,28 @@ function github(env: Env, target: 'live' | 'stand-in', standIn: string): Vendor 
           'User-Agent': 'relay-drill',
           'X-GitHub-Api-Version': '2022-11-28',
         },
-        // A label per round finds the round's issues without the search index's delay.
-        body: { title: 'Relay drill {{trigger.body.tag}}', labels: ['{{trigger.body.tag}}'] },
+        // Counted by title from the issue list: search lags, and GitHub drops labels silently
+        // when the token's owner lacks push access.
+        body: { title: 'Relay drill {{trigger.body.tag}}' },
       },
     }),
-    async effects(tag) {
+    async effects(tag, sinceMs) {
+      const since = new Date(sinceMs).toISOString();
       const page = await call(
         origin,
         token,
         'GET',
-        `${issues}?labels=${encodeURIComponent(tag)}&state=all&per_page=100`,
+        `${issues}?state=all&sort=created&direction=desc&per_page=100&since=${since}`,
       );
       return list(page)
+        .filter((i) => field(i, 'title') === `Relay drill ${tag}`)
         .map((i) => String(field(i, 'number')))
         .reverse();
     },
-    async cleanup(ids) {
-      for (const n of ids)
+    cleanup: (ids) =>
+      eachOrThrow('GitHub issue close', ids, async (n) => {
         await call(origin, token, 'PATCH', `${issues}/${n}`, { state: 'closed' });
-    },
+      }),
   };
 }
 

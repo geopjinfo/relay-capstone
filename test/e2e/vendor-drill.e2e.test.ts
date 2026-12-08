@@ -26,9 +26,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try {
-    await standIn?.close();
-  } finally {
     await drill?.stop();
+  } finally {
+    await standIn?.close();
   }
 }, STACK_STOP_MS + 20_000);
 

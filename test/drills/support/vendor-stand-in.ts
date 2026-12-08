@@ -28,7 +28,6 @@ interface Message {
 interface Issue {
   readonly number: number;
   readonly title: string;
-  readonly labels: { readonly name: string }[];
   state: 'open' | 'closed';
 }
 
@@ -120,11 +119,9 @@ export function startVendorStandIn(token: string): Promise<VendorStandIn> {
     }
     if (repo !== null && repo[1] === undefined && req.method === 'POST') {
       posts.github += 1;
-      const labels = field(body, 'labels');
       const issue: Issue = {
         number: issues.length + 1,
         title: String(field(body, 'title')),
-        labels: (Array.isArray(labels) ? labels : []).map((l) => ({ name: String(l) })),
         state: 'open',
       };
       issues.push(issue);
@@ -132,12 +129,7 @@ export function startVendorStandIn(token: string): Promise<VendorStandIn> {
       return;
     }
     if (repo !== null && repo[1] === undefined && req.method === 'GET') {
-      const label = url.searchParams.get('labels');
-      send(
-        res,
-        200,
-        [...issues].reverse().filter((i) => i.labels.some((l) => l.name === label)),
-      );
+      send(res, 200, [...issues].reverse());
       return;
     }
     if (repo !== null && repo[1] !== undefined && req.method === 'PATCH') {

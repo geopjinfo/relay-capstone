@@ -35,20 +35,44 @@ export interface VendorRound extends RoundCount {
   readonly made: readonly string[];
 }
 
-export async function vendorRound(drill: DrillStack, vendor: Vendor): Promise<VendorRound> {
+type RoundDrill = Pick<DrillStack, 'killAfterFirstCall'>;
+
+export async function vendorRound(
+  drill: RoundDrill,
+  vendor: Vendor,
+  settleMs = SETTLE_MS,
+): Promise<VendorRound> {
   const tag = `relay-drill-${randomUUID().slice(0, 8)}`;
   const since = Date.now() - SKEW_MS;
-  let made: string[];
-  let result: KillDrillResult;
+  // Even when the round throws, what it made is counted and cleaned up, and the first error
+  // is the one reported.
+  const errors: unknown[] = [];
+  let result: KillDrillResult | undefined;
+  let made: string[] = [];
   try {
     result = await drill.killAfterFirstCall(drillWorkflowId(vendor.name), { tag });
-  } finally {
-    // Even when the round throws, what it made is counted and cleaned up.
+  } catch (err) {
+    errors.push(err);
+  }
+  try {
     const first = await vendor.effects(tag, since);
-    await new Promise((r) => setTimeout(r, SETTLE_MS));
-    const second = await vendor.effects(tag, since);
+    await new Promise((r) => setTimeout(r, settleMs));
+    const second = await vendor.effects(tag, since).catch((err: unknown) => {
+      errors.push(err);
+      return first;
+    });
     made = second.length >= first.length ? second : first;
+  } catch (err) {
+    errors.push(err);
+  }
+  try {
     await vendor.cleanup(made);
+  } catch (err) {
+    errors.push(err);
+  }
+  if (errors.length > 0 || result === undefined) {
+    const [first] = errors;
+    throw first instanceof Error ? first : new Error(`${vendor.name} round failed`);
   }
   return {
     result,
@@ -73,5 +97,30 @@ export function vendorLine(
     effects: counts.reduce((sum, r) => sum + r.effects, 0),
     duplicates: duplicates(counts),
     complete: counts.length === rounds && counts.every((r) => r.ok),
+  };
+}
+
+/**
+ * The whole RELAY_DRILL_OUT report. `complete` holds when at least one vendor ran and every
+ * vendor that ran held each round; a skipped vendor is listed, not counted against it (D-1730).
+ */
+export function drillReport(
+  base: Readonly<Record<string, unknown>>,
+  planned: readonly (Vendor | Skipped)[],
+  rounds: number,
+  counts: ReadonlyMap<string, readonly RoundCount[]>,
+  failures: ReadonlyMap<string, string> = new Map(),
+): Record<string, unknown> {
+  const lines = planned.map((v) => {
+    const line = vendorLine(v, rounds, counts.get(v.name) ?? []);
+    const failure = failures.get(v.name);
+    return failure === undefined ? line : { ...line, complete: false, failure };
+  });
+  const ran = lines.filter((l) => !('skipped' in l));
+  return {
+    ...base,
+    rounds,
+    complete: ran.length > 0 && ran.every((l) => l['complete'] === true),
+    vendors: lines,
   };
 }

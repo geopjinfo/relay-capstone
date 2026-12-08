@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { vendorLine } from '../../drills/support/vendor-round.js';
+import { drillReport, vendorLine, vendorRound } from '../../drills/support/vendor-round.js';
 import { startVendorStandIn, type VendorStandIn } from '../../drills/support/vendor-stand-in.js';
 import { isSkipped, vendors, vendorTarget, type Vendor } from '../../drills/support/vendors.js';
 
@@ -106,8 +106,77 @@ describe('vendor drill settings (REQ-592)', () => {
     expect(Reflect.get(s, 'drill:vendors')).toBe(
       'vitest run --mode drills --project root:drills test/drills/vendors.drill.ts',
     );
-    expect(read('.github/workflows/ci.yml')).not.toMatch(
-      /drill:vendors|RESEND_TEST_KEY|SLACK_TEST/,
+    for (const path of [
+      '.github/workflows/ci.yml',
+      'scripts/ci-local.sh',
+      'scripts/gate-graded.sh',
+    ]) {
+      expect(read(path), path).not.toMatch(
+        /drill:vendors|vendors\.drill|RESEND_TEST_KEY|SLACK_TEST|GITHUB_DRILL/,
+      );
+    }
+    // `pnpm test` and graded never collect *.drill.ts; only `--mode drills` adds that project.
+    expect(read('vitest.config.ts')).toContain("DRILL_TESTS = 'test/drills/**/*.drill.ts'");
+  });
+
+  it('REQ-592: the report is complete only when a vendor ran and every vendor that ran held, and never holds a key', () => {
+    const planned = vendors(
+      { ...live, SLACK_TEST_BOT_TOKEN: '', SLACK_TEST_CHANNEL: '' },
+      'http://127.0.0.1:1',
     );
+    const held = new Map([
+      ['resend', [{ effects: 1, ok: true }]],
+      ['github', [{ effects: 2, ok: true }]],
+    ]);
+    const report = drillReport({ req: 'REQ-592' }, planned, 1, held);
+    expect(report['complete']).toBe(true);
+    const text = JSON.stringify(report);
+    for (const secret of ['re_abc123', 'xoxb-1-2-abc', 'github_pat_x'])
+      expect(text).not.toContain(secret);
+    expect(
+      drillReport({}, planned, 1, held, new Map([['github', 'GET /issues answered 500']])),
+    ).toMatchObject({ complete: false });
+    expect(drillReport({}, vendors({}, 'http://127.0.0.1:1'), 1, new Map())).toMatchObject({
+      complete: false,
+    });
+  });
+
+  it('REQ-592: a failed round still counts and cleans up what it made, and reports the first error', async () => {
+    const [slack] = ready({ ...live, RESEND_TEST_KEY: '', GITHUB_DRILL_TOKEN: '' });
+    if (slack === undefined) throw new Error('no slack');
+    const cleaned: string[][] = [];
+    const vendor: Vendor = {
+      ...slack,
+      effects: () => Promise.resolve(['1.0', '2.0']),
+      cleanup: (ids) => {
+        cleaned.push([...ids]);
+        return Promise.reject(new Error('cleanup refused'));
+      },
+    };
+    const drill = { killAfterFirstCall: () => Promise.reject(new Error('trigger answered 500')) };
+    await expect(vendorRound(drill, vendor, 0)).rejects.toThrow('trigger answered 500');
+    expect(cleaned).toEqual([['1.0', '2.0']]);
+  });
+
+  it('REQ-592: clean-up tries every id and fails loudly when Slack refuses a delete', async () => {
+    standIn = await startVendorStandIn('stand-in-token');
+    const [slack, github] = vendors(
+      { RELAY_DRILL_TARGET: 'stand-in', RESEND_DRILL_TARGET: 'live' },
+      standIn.origin,
+    ).filter((v): v is Vendor => !isSkipped(v));
+    if (slack === undefined || github === undefined) throw new Error('vendors missing');
+    await expect(slack.cleanup(['1.000001', '2.000002'])).rejects.toThrow(/1\.000001.*2\.000002/);
+    // GitHub counts by title, so an issue whose labels were dropped is still found.
+    const send = (title: string) =>
+      fetch(`${standIn?.origin ?? ''}/repos/acme/drill/issues`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer stand-in-token', 'user-agent': 'x' },
+        body: JSON.stringify({ title }),
+      });
+    await send('Relay drill t1');
+    await send('Relay drill t2');
+    await send('Relay drill t1');
+    expect(await github.effects('t1', 0)).toEqual(['1', '3']);
+    await github.cleanup(['1', '3']);
   });
 });
