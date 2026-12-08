@@ -2,6 +2,15 @@ import { z } from 'zod';
 import { loadLocalKeks, ProviderAllowlist } from './provider-connection-dependencies.js';
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
+const sha256 = z.string().regex(/^[0-9a-f]{64}$/, 'must be a lowercase hex sha256');
+
+/**
+ * The pinned MiniLM file (REQ-525, D-1722): sentence-transformers/all-MiniLM-L6-v2 at revision
+ * 1110a243fdf4706b3f48f1d95db1a4f5529b4d41, onnx/model.onnx. The image fetches it by this hash.
+ */
+export const MINILM_MODEL_SHA256 =
+  '6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452';
+const MINILM_DIR = '/relay/models/minilm-1';
 
 // A provider base URL, up to and including /v1, as the client appends /chat/completions.
 const v1Url = z.url().refine((v) => /\/v1\/?$/.test(v), 'must end in /v1');
@@ -60,7 +69,23 @@ export const PRISM_ENV_SCHEMA = z.object({
   PRISM_RUN_KEY_BUDGET_MICROS: int(0, 1_000_000_000_000).default(100_000_000),
   // The migrate step seeds the pack from this folder (REQ-521); unset or '', it seeds none.
   PRISM_PACK_DIR: z.string().optional(),
+  // REQ-525: the local embedding model for the semantic cache; off until the cache uses it.
+  PRISM_EMBEDDER: z.enum(['off', 'onnx']).default('off'),
+  PRISM_EMBED_MODEL_PATH: z.string().min(1).default(`${MINILM_DIR}/model.onnx`),
+  PRISM_EMBED_MODEL_SHA256: sha256.default(MINILM_MODEL_SHA256),
+  PRISM_EMBED_VOCAB_PATH: z.string().min(1).default(`${MINILM_DIR}/vocab.txt`),
+  PRISM_EMBED_VOCAB_SHA256: sha256.optional(),
+  PRISM_EMBED_MAX_TOKENS: int(8, 512).default(256),
 });
+
+/**
+ * The ONNX runtime starts usage telemetry uploads with its first session unless this is set; the
+ * gateway never sends data anywhere it wasn't configured to (D-1722). It is read at that first
+ * session, so setting it just before is enough.
+ */
+export function disableOnnxTelemetry(env: Record<string, string | undefined> = process.env): void {
+  env.ORT_DISABLE_TELEMETRY = '1';
+}
 
 export class ConfigError extends Error {
   constructor(
@@ -92,6 +117,21 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
   }
   const providerConnections =
     e.PRISM_PROVIDER_CONNECTIONS === 'true' ? connectionConfig(e) : undefined;
+  // Every file the embedder reads is pinned, the vocab included: a different one splits text differently.
+  if (e.PRISM_EMBEDDER === 'onnx' && e.PRISM_EMBED_VOCAB_SHA256 === undefined) {
+    throw new ConfigError(['PRISM_EMBED_VOCAB_SHA256'], 'required when PRISM_EMBEDDER=onnx');
+  }
+  const embedder =
+    e.PRISM_EMBEDDER === 'onnx' && e.PRISM_EMBED_VOCAB_SHA256 !== undefined
+      ? {
+          name: 'minilm-l6-v2',
+          modelPath: e.PRISM_EMBED_MODEL_PATH,
+          modelSha256: e.PRISM_EMBED_MODEL_SHA256,
+          vocabPath: e.PRISM_EMBED_VOCAB_PATH,
+          vocabSha256: e.PRISM_EMBED_VOCAB_SHA256,
+          maxTokens: e.PRISM_EMBED_MAX_TOKENS,
+        }
+      : undefined;
   const adminToken = e.PRISM_ADMIN_TOKEN === '' ? undefined : e.PRISM_ADMIN_TOKEN;
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
@@ -122,6 +162,7 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
     // In production the browser never calls the gateway; Relay's console proxies it (ADR-0006).
     opsConsole: adminToken !== undefined && e.RELAY_PROFILE !== 'production',
     packDir,
+    embedder,
     demoKey:
       e.PRISM_DEMO_KEY === undefined || e.PRISM_DEMO_KEY === ''
         ? undefined

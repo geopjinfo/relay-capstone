@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { buildApp } from './app.js';
 import { createConnectionClient } from './clients/connection-client.js';
+import { EmbedderFileError, loadOnnxEmbedder } from './clients/onnx-embedder.js';
 import { createUpstreamClient } from './clients/upstream-client.js';
 import { ConfigError, loadPrismConfig, type PrismConfig } from './config.js';
 import { loadConsoleAssets } from './console-assets.js';
@@ -41,6 +42,21 @@ function configOrExit(): PrismConfig {
 
 const config = configOrExit();
 const logger = createLogger(config.logLevel);
+// Loaded before anything else opens, so a wrong or missing model file stops the start (REQ-525).
+async function embedderOrExit() {
+  if (config.embedder === undefined) return undefined;
+  try {
+    return await loadOnnxEmbedder(config.embedder);
+  } catch (err) {
+    if (!(err instanceof EmbedderFileError)) throw err;
+    logger.fatal({ err }, 'embedding model refused');
+    process.exit(1);
+  }
+}
+const embedder = await embedderOrExit();
+if (embedder !== undefined) {
+  logger.info({ model: embedder.model, dimensions: embedder.dimensions }, 'embedder ready');
+}
 const pool = await createPrismPool(config.databaseUrl, config.providerConnections !== undefined);
 pool.on('error', (err) => {
   logger.warn({ err }, 'idle database client lost');
@@ -193,6 +209,7 @@ async function shutdown(signal: string): Promise<void> {
     await cachePurge.stop();
     await capturePurge.stop();
     await connectionClient?.close();
+    await embedder?.close();
     await pool.end();
   } catch (err) {
     logger.error({ err }, 'shutdown failed');

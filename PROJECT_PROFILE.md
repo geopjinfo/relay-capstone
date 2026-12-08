@@ -20,6 +20,7 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 | Tests | Vitest, Testcontainers | |
 | Console | Vite + React + TanStack Query | |
 | Observability | pino, OpenTelemetry SDK, prom-client | |
+| Embeddings (Prism-lite only) | onnxruntime-node, hand-written WordPiece tokenizer, MiniLM pinned by sha256 | 1.31.1 |
 | Local infra | Docker Compose (core default, `--profile addons`) | |
 | CI | GitHub Actions | |
 | Provided tooling | Python 3.9+ stdlib scripts in `pack/scripts` | |

@@ -410,6 +410,16 @@ If Postgres exits on its first start with `PRISM_GATEWAY_PASSWORD must be 16+ le
 
 The pack's `showcase` keys have `stream` on, so they can send `stream: true` (REQ-523): `curl -N` shows the events as they arrive. A stream's `x-prism-cost-usd` header is the hold, and the charge is the `prism.usage` event at the end. A stream that ends early is logged with `error_code` `client_closed` or the upstream code, and it is still charged for what streamed. A gateway stopped mid-stream leaves that hold to the sweeper.
 
+### Prism embedding model
+
+The semantic cache (REQ-524) compares prompts by vectors from a local model (REQ-525). It is off unless `PRISM_EMBEDDER=onnx`.
+
+1. Build the gateway image with the model: `docker build -f apps/prism-lite/Dockerfile --build-arg PRISM_MODEL=minilm-1 --build-arg MINILM_VOCAB_SHA256=<hash> .`. The build fetches `model.onnx` and `vocab.txt` from the `models-minilm-1` release and fails on `digest mismatch` if either file isn't the pinned one. Without `PRISM_MODEL` the image carries no model.
+2. Start the gateway with `PRISM_EMBEDDER=onnx` and `PRISM_EMBED_VOCAB_SHA256=<hash>`. It logs `embedder ready` with the model and its width (384 for MiniLM).
+3. To run it from a checkout, point `PRISM_EMBED_MODEL_PATH` and `PRISM_EMBED_VOCAB_PATH` at the two files.
+
+If the gateway exits with `embedding model refused`, the message names the file, its sha256 and the one expected: the file is missing, changed or a different model. Don't change the expected hash to match a new file. A new model is a new release tag and a new D-entry, because the cache threshold was picked on the old one (REQ-526).
+
 ## Local login
 
 Production can sign people in to the console with email, password and a TOTP code (REQ-211). Set `RELAY_LOCAL_LOGIN=true` on the api under `RELAY_PROFILE=production`. Sessions default to a 12-hour lifetime and a 30-minute idle timeout. Configure the policy under **Settings → Admin → Security**. The cookie is `__Host-` and `Secure`, so the console must be served over HTTPS, or from `http://localhost`, which browsers treat as secure.
