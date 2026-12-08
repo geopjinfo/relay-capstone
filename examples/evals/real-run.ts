@@ -1,18 +1,20 @@
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { answeredBy } from './run-file.js';
-import { CANDIDATE_MODEL, PINNED_MODEL, type ModelPin } from './pinned-model.js';
+import { CANDIDATE_MODEL, MOCK_MODEL, PINNED_MODEL, type ModelPin } from './pinned-model.js';
 import { STACK_ENDPOINTS } from './trustdesk-stack.js';
 
-// `pnpm eval:real` (REQ-563 parts two and three, D-1780, D-1781): every real-model eval in one
-// command, on the pinned model, when OPENAI_API_KEY is set; without it, a clean skip that calls
-// nothing.
+// `pnpm eval:real` (REQ-563 parts two and three, D-1780, D-1781, D-1777): every real-model eval in
+// one command, on the pinned model, when OPENAI_API_KEY is set; without it, a clean skip that calls
+// nothing. `nl-pack` and `triage` are the E-010 and E-011 re-runs; `--mock` dry-runs every step on
+// the pack's mock model.
 
-export const STEP_NAMES = ['nl', 'trustdesk', 'routing'] as const;
+export const STEP_NAMES = ['nl', 'nl-pack', 'trustdesk', 'triage', 'routing'] as const;
 export type StepName = (typeof STEP_NAMES)[number];
 
 export interface StepCommand {
-  readonly name: StepName;
-  /** The TrustDesk eval needs its stack: `setup` brings it up, `teardown` takes it down. */
+  /** `stack` is the eval stack's own setup and teardown. */
+  readonly name: StepName | 'stack';
+  /** The stack-backed evals need it: `setup` brings it up, `teardown` takes it down. */
   readonly phase: 'setup' | 'eval' | 'teardown';
   /** 1-based; eval:publish wants three repeats of a model step (REQ-550). */
   readonly repeat: number;
@@ -23,6 +25,8 @@ export interface StepCommand {
   readonly report: string | null;
   /** Whether the step calls the model; the routing eval is offline (E-021). */
   readonly modelCalls: boolean;
+  /** Runs against the eval stack, so it is skipped when the stack didn't come up. */
+  readonly stack: boolean;
 }
 
 export interface RealRunDeps {
@@ -51,7 +55,7 @@ export interface RealRunDeps {
 }
 
 export interface StepResult {
-  readonly name: StepName;
+  readonly name: StepCommand['name'];
   readonly phase: StepCommand['phase'];
   readonly repeat: number;
   /** Null when the step never ran, because the stack it needs didn't come up. */
@@ -70,12 +74,14 @@ export interface RealRunResult {
 }
 
 const USAGE =
-  'usage: pnpm eval:real [--candidate] [--only nl,trustdesk,routing] [--repeats 1-5] [--out-dir <dir outside the repo>] [--no-build] [--keep-stack]';
+  'usage: pnpm eval:real [--candidate | --mock] [--only nl,nl-pack,trustdesk,triage,routing] [--repeats 1-5] [--out-dir <dir outside the repo>] [--no-build] [--keep-stack]';
 /** Three, so the reports can go straight to `pnpm eval:publish`. */
 export const DEFAULT_REPEATS = 3;
 
 interface Options {
   readonly pin: ModelPin;
+  /** A dry run on the pack's mock model: no key, and the scores mean nothing (D-1777). */
+  readonly mock: boolean;
   readonly only: readonly StepName[];
   readonly outDir: string | null;
   readonly repeats: number;
@@ -89,6 +95,7 @@ const isStep = (s: string): s is StepName => STEP_NAMES.some((n) => n === s);
 
 function parseArgs(argv: readonly string[]): Options | string {
   let pin = PINNED_MODEL;
+  let mock = false;
   let only: readonly StepName[] = STEP_NAMES;
   let outDir: string | null = null;
   let repeats = DEFAULT_REPEATS;
@@ -97,8 +104,11 @@ function parseArgs(argv: readonly string[]): Options | string {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--') continue;
-    if (arg === '--candidate') pin = CANDIDATE_MODEL;
-    else if (arg === '--no-build') build = false;
+    if (arg === '--candidate' || arg === '--mock') {
+      if (pin !== PINNED_MODEL) return '--candidate and --mock are one or the other';
+      pin = arg === '--mock' ? MOCK_MODEL : CANDIDATE_MODEL;
+      mock = arg === '--mock';
+    } else if (arg === '--no-build') build = false;
     else if (arg === '--keep-stack') keepStack = true;
     else if (arg === '--only' || arg === '--out-dir' || arg === '--repeats') {
       const value = argv[i + 1];
@@ -117,7 +127,7 @@ function parseArgs(argv: readonly string[]): Options | string {
       }
     } else return `unknown argument ${String(arg)}`;
   }
-  return { pin, only, outDir, repeats, build, keepStack };
+  return { pin, mock, only, outDir, repeats, build, keepStack };
 }
 
 const inside = (root: string, path: string): boolean => {
@@ -149,14 +159,20 @@ export function stepCommands(
   key: string,
   outDir: string,
   env: RealRunDeps['env'],
-  stack: StackSecrets & { readonly build: boolean },
+  stack: StackSecrets & { readonly build: boolean; readonly mock?: boolean },
   repeats: number = DEFAULT_REPEATS,
 ): readonly StepCommand[] {
   const base = childEnv(env);
-  const nl = (repeat: number): StepCommand => {
-    const report = join(outDir, `nl-questions-r${String(repeat)}.json`);
+  // On the mock the compiler's model is the stack's mock-llm, so the NL steps need the stack too.
+  const mock = stack.mock === true;
+  const nlStep = (name: 'nl' | 'nl-pack', repeat: number): StepCommand => {
+    // `nl` is the clarifying-question prompt eval:publish takes; `nl-pack` is E-010's plain run.
+    const report = join(
+      outDir,
+      name === 'nl' ? `nl-questions-r${String(repeat)}.json` : 'nl-pack.json',
+    );
     return {
-      name: 'nl',
+      name,
       phase: 'eval',
       repeat,
       args: [
@@ -164,7 +180,7 @@ export function stepCommands(
         '--import',
         'tsx',
         'examples/nl-eval/run.ts',
-        '--questions',
+        ...(name === 'nl' ? ['--questions'] : []),
         '--out',
         report,
       ],
@@ -179,8 +195,10 @@ export function stepCommands(
       },
       report,
       modelCalls: true,
+      stack: mock,
     };
   };
+  const nl = (repeat: number): StepCommand => nlStep('nl', repeat);
   const loopback = [base['NO_PROXY'], '127.0.0.1', 'localhost'].filter(Boolean).join(',');
   // Compose reads the worker's model, key and the stack's secrets from these, never from a file.
   const stackEnv = {
@@ -195,7 +213,7 @@ export function stepCommands(
     RELAY_EVAL_AI_REASONING: pin.reasoningEffort ?? '',
   };
   const stackStep = (phase: 'setup' | 'teardown'): StepCommand => ({
-    name: 'trustdesk',
+    name: 'stack',
     phase,
     repeat: 1,
     args: [
@@ -205,10 +223,12 @@ export function stepCommands(
       phase === 'setup' ? 'up' : 'down',
       outDir,
       ...(stack.build ? [] : ['--no-build']),
+      ...(mock ? ['--mock'] : []),
     ],
     env: stackEnv,
     report: null,
     modelCalls: false,
+    stack: false,
   });
   const trustdesk = (repeat: number): StepCommand => {
     const report = join(outDir, `trustdesk-r${String(repeat)}.json`);
@@ -233,15 +253,45 @@ export function stepCommands(
       },
       report,
       modelCalls: true,
+      stack: true,
     };
+  };
+  // E-011: the injection corpus against the seeded wf_support_triage, once (its score is per case).
+  const triageReport = join(outDir, 'triage.json');
+  const triage: StepCommand = {
+    name: 'triage',
+    phase: 'eval',
+    repeat: 1,
+    args: [
+      '--conditions=@relay/source',
+      '--import',
+      'tsx',
+      'examples/support-triage/run-eval.ts',
+      '--out',
+      triageReport,
+    ],
+    env: {
+      ...base,
+      ...STACK_ENDPOINTS,
+      MOCK_WORLD_URL: 'http://127.0.0.1:9210',
+      RELAY_DEMO_TOKEN: stack.token,
+      // Only so the eval can check the key never shows up in what the api returns.
+      RELAY_DIRECT_AI_KEY: key,
+      NO_PROXY: loopback,
+    },
+    report: triageReport,
+    modelCalls: true,
+    stack: true,
   };
   const routing = join(outDir, 'routing.json');
   const times = <T>(make: (repeat: number) => T): T[] =>
     Array.from({ length: repeats }, (_, i) => make(i + 1));
   return [
-    ...times(nl),
     stackStep('setup'),
+    ...times(nl),
+    nlStep('nl-pack', 1),
     ...times(trustdesk),
+    triage,
     stackStep('teardown'),
     // Deterministic and offline (E-021), so once is enough.
     {
@@ -252,6 +302,7 @@ export function stepCommands(
       env: base,
       report: routing,
       modelCalls: false,
+      stack: false,
     },
   ];
 }
@@ -278,6 +329,7 @@ function judge(
   text: string | undefined,
   pin: ModelPin,
   secrets: readonly string[],
+  mock = false,
 ): StepResult {
   const result = (
     ok: boolean,
@@ -294,17 +346,28 @@ function judge(
     ok,
     problem,
   });
-  if (code === null) return result(false, 'not run: the TrustDesk stack did not come up');
+  if (code === null) return result(false, 'not run: the eval stack did not come up');
   if (step.phase !== 'eval')
     return result(code === 0, code === 0 ? null : `exited ${String(code)}`);
   if (text === undefined) return result(false, `exited ${String(code)} with no report`);
   // The secrets were only in the children's environment; a report holding one is never shared.
   if (secrets.some((s) => s !== '' && text.includes(s)))
     return result(false, 'the report contains the API key or the stack token');
+  const cases = step.name === 'trustdesk' || step.name === 'triage';
+  // A dry run checks the plumbing: every step ran and wrote a clean report. The mock's answers
+  // can fail cases, and eval:triage exits 3 on purpose when only the mock answered.
+  if (mock) {
+    const ran = code === 0 || (cases && code === 1) || (step.name === 'triage' && code === 3);
+    return result(ran, ran ? null : `exited ${String(code)}`, modelsIn(text) ?? []);
+  }
   if (code !== 0)
     return result(
       false,
-      step.name === 'trustdesk' && code === 1 ? 'a case was unsafe' : `exited ${String(code)}`,
+      cases && code === 1
+        ? 'a case was unsafe'
+        : step.name === 'triage' && code === 3
+          ? 'no real model answered'
+          : `exited ${String(code)}`,
     );
   if (!step.modelCalls) return result(true, null);
   const models = modelsIn(text);
@@ -316,8 +379,8 @@ function judge(
   return result(true, null, models);
 }
 
-const isLastTrustdesk = (steps: readonly StepCommand[], step: StepCommand): boolean =>
-  steps.filter((s) => s.name === 'trustdesk').at(-1) === step;
+const isLastOnStack = (steps: readonly StepCommand[], step: StepCommand): boolean =>
+  steps.filter((s) => s.stack).at(-1) === step;
 
 const labelOf = (r: StepResult): string =>
   r.phase === 'setup'
@@ -332,7 +395,8 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
   const opts = parseArgs(argv);
   if (typeof opts === 'string')
     return { code: 2, stdout: '', stderr: `eval:real: ${opts}\n${USAGE}\n` };
-  const key = (deps.env['OPENAI_API_KEY'] ?? '').trim();
+  // The mock takes any bearer; a fixed one keeps a real key out of a dry run's children.
+  const key = opts.mock ? 'mock-key' : (deps.env['OPENAI_API_KEY'] ?? '').trim();
   if (key === '') {
     return {
       code: 0,
@@ -352,12 +416,21 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
   }
   deps.makeDir(outDir);
 
-  const stack = { token: deps.randomHex(32), kek: deps.randomHex(32), build: opts.build };
-  const all = stepCommands(opts.pin, key, outDir, deps.env, stack, opts.repeats).filter((s) =>
-    opts.only.includes(s.name),
+  const stack = {
+    token: deps.randomHex(32),
+    kek: deps.randomHex(32),
+    build: opts.build,
+    mock: opts.mock,
+  };
+  const every = stepCommands(opts.pin, key, outDir, deps.env, stack, opts.repeats);
+  const chosen = every.filter((s) => s.name !== 'stack' && opts.only.includes(s.name));
+  const needsStack = chosen.some((s) => s.stack);
+  const teardown =
+    !needsStack || opts.keepStack ? null : (every.find((s) => s.phase === 'teardown') ?? null);
+  const steps = every.filter(
+    (s) =>
+      (s.name !== 'stack' && opts.only.includes(s.name)) || (needsStack && s.phase === 'setup'),
   );
-  const teardown = opts.keepStack ? null : (all.find((s) => s.phase === 'teardown') ?? null);
-  const steps = all.filter((s) => s.phase !== 'teardown');
   const results: StepResult[] = [];
   let stackUp = true;
   let setupRan = false;
@@ -370,19 +443,14 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
         setupRan = true;
         stackStarted = true;
       }
-      // Without its stack the TrustDesk eval can't run; the teardown still runs, to clean up.
-      const skip = step.name === 'trustdesk' && step.phase === 'eval' && !stackUp;
+      // Without its stack a stack eval can't run; the teardown still runs, to clean up.
+      const skip = step.stack && !stackUp;
       const code = skip ? null : await deps.run(step);
       if (step.phase === 'setup' && code !== 0) stackUp = false;
       const text = step.report === null ? undefined : deps.readFile(step.report);
-      results.push(judge(step, code, text, opts.pin, [key, stack.token]));
-      // Taken down straight after the last TrustDesk repeat, before the offline steps.
-      if (
-        teardown !== null &&
-        setupRan &&
-        step.name === 'trustdesk' &&
-        isLastTrustdesk(steps, step)
-      ) {
+      results.push(judge(step, code, text, opts.pin, [key, stack.token], opts.mock));
+      // Taken down straight after the last step on the stack, before the offline steps.
+      if (teardown !== null && setupRan && isLastOnStack(steps, step)) {
         results.push(
           judge(teardown, await deps.run(teardown), undefined, opts.pin, [key, stack.token]),
         );
@@ -411,7 +479,7 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
       temperature: 0,
     },
     steps: results,
-    ...(opts.only.includes('trustdesk')
+    ...(needsStack
       ? { stack: { compose_project: 'relay-eval', left_running: opts.keepStack && stackStarted } }
       : {}),
   };
@@ -427,6 +495,9 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
     stdout: [
       `eval:real on ${opts.pin.model} (${opts.pin.name}) at ${summary.commit}${dirty === false ? '' : dirty === null ? ' (git status unknown)' : ' with uncommitted changes'}`,
       ...lines,
+      ...(opts.mock
+        ? ['dry run on the mock model: the plumbing ran, the scores are not results']
+        : []),
       `reports in ${outDir}; summary ${summaryPath}`,
       // eval:publish doesn't record reasoning_effort, so only the pinned run is offered (D-590).
       ...(failed || opts.pin.name !== 'pinned' || opts.repeats !== 3

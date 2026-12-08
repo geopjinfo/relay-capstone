@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- `eval:real` re-runs E-010 and E-011 and dry-runs on the mock (REQ-563 part four, D-1777): `nl-pack` runs `eval:nl` on E-010's prompt and `triage` runs the injection corpus against the eval stack, which now seeds the pack's workflows; `--mock` runs every step on the pack's mock model without a key.
 - Gate-exit evidence for G7e and G7f in the verification report, section 10 (D-1560): a reduced-motion sweep of every console route, the motion budgets measured from the build's source maps, and the G7f usability row run as a scripted walkthrough judged by five independent reviewers.
 - Undoable moves in the builder (REQ-518 part one, D-1759): moving cards and notes, Tidy, and adding, deleting or writing notes are undo steps alongside step edits; a drag of several selected cards is one step, and arrow keys move the selected cards and notes 16 px a press (Shift 64 px), a run of presses being one step.
 - AI step drift alerts (REQ-376 part two, D-1812): with `RELAY_AI_DRIFT` on, an hourly api sweep judges yesterday's share of repaired and schema-failed steps of each `ai` step against its 7 days before, records each flag once in `ai_health_drifts` (migration 0111), sends it to endpoints subscribed to `ai.health_drift`, and the workflow page's AI step health panel marks the drifting step.

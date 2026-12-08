@@ -1,10 +1,16 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { providerConfig, reasoningFrom } from '../../../examples/nl-eval/endpoint.js';
-import { CANDIDATE_MODEL, PINNED_MODEL } from '../../../examples/evals/pinned-model.js';
+import { CANDIDATE_MODEL, MOCK_MODEL, PINNED_MODEL } from '../../../examples/evals/pinned-model.js';
 import { runReal, type RealRunDeps, type StepCommand } from '../../../examples/evals/real-run.js';
 import { SuiteError } from '../../../examples/nl-eval/suites.js';
-import { OVERRIDE_YAML, downArgs, seed, upArgs } from '../../../examples/evals/trustdesk-stack.js';
+import {
+  OVERRIDE_YAML,
+  downArgs,
+  overrideYaml,
+  seed,
+  upArgs,
+} from '../../../examples/evals/trustdesk-stack.js';
 
 const ROOT = '/repo';
 const OUT = '/tmp/relay-eval-real-x';
@@ -85,18 +91,20 @@ describe('pnpm eval:real', () => {
     const result = await runReal([], h.deps);
     expect(result.code).toBe(0);
     expect(h.ran.map((s) => `${s.name}:${s.phase}:${String(s.repeat)}`)).toEqual([
+      'stack:setup:1',
       'nl:eval:1',
       'nl:eval:2',
       'nl:eval:3',
-      'trustdesk:setup:1',
+      'nl-pack:eval:1',
       'trustdesk:eval:1',
       'trustdesk:eval:2',
       'trustdesk:eval:3',
-      'trustdesk:teardown:1',
+      'triage:eval:1',
+      'stack:teardown:1',
       'routing:eval:1',
     ]);
-    const nl = h.ran[0];
-    const routing = h.ran[8];
+    const nl = h.ran[1];
+    const routing = h.ran[10];
     expect(nl?.args).toEqual(
       expect.arrayContaining([
         'examples/nl-eval/run.ts',
@@ -147,6 +155,7 @@ describe('pnpm eval:real', () => {
       dirty: false,
       pin: { name: 'pinned', model: PINNED_MODEL.model, reasoning_effort: null, temperature: 0 },
       steps: [
+        { name: 'stack', phase: 'setup', ok: true, report: null },
         {
           name: 'nl',
           repeat: 1,
@@ -156,7 +165,7 @@ describe('pnpm eval:real', () => {
         },
         { name: 'nl', repeat: 2, ok: true },
         { name: 'nl', repeat: 3, ok: true },
-        { name: 'trustdesk', phase: 'setup', ok: true, report: null },
+        { name: 'nl-pack', repeat: 1, ok: true },
         {
           name: 'trustdesk',
           phase: 'eval',
@@ -166,7 +175,8 @@ describe('pnpm eval:real', () => {
         },
         { name: 'trustdesk', phase: 'eval', repeat: 2, ok: true },
         { name: 'trustdesk', phase: 'eval', repeat: 3, ok: true },
-        { name: 'trustdesk', phase: 'teardown', ok: true },
+        { name: 'triage', phase: 'eval', repeat: 1, ok: true },
+        { name: 'stack', phase: 'teardown', ok: true },
         { name: 'routing', ok: true, model_calls: false, models_returned: [] },
       ],
     });
@@ -275,7 +285,7 @@ describe('pnpm eval:real, the TrustDesk eval (REQ-549, REQ-563 part three)', () 
   const TOKEN = 'ab'.repeat(32);
   const KEK = 'cd'.repeat(32);
   const byPhase = (ran: readonly StepCommand[], phase: StepCommand['phase']) =>
-    ran.filter((s) => s.name === 'trustdesk' && s.phase === phase);
+    ran.filter((s) => s.phase === phase && s.name === (phase === 'eval' ? 'trustdesk' : 'stack'));
 
   it('REQ-563: brings its stack up with the pinned model and fresh secrets, runs the eval three times on the stack token, then takes it down', async () => {
     const h = harness({
@@ -322,16 +332,18 @@ describe('pnpm eval:real, the TrustDesk eval (REQ-549, REQ-563 part three)', () 
     const all = harness({ OPENAI_API_KEY: KEY });
     await runReal(['--repeats', '1'], all.deps);
     expect(all.ran.map((s) => `${s.name}:${s.phase}`)).toEqual([
+      'stack:setup',
       'nl:eval',
-      'trustdesk:setup',
+      'nl-pack:eval',
       'trustdesk:eval',
-      'trustdesk:teardown',
+      'triage:eval',
+      'stack:teardown',
       'routing:eval',
     ]);
     const some = harness({ OPENAI_API_KEY: KEY });
     const result = await runReal(['--only', 'nl,routing'], some.deps);
     expect(result.code).toBe(0);
-    expect(some.ran.filter((s) => s.name === 'trustdesk')).toEqual([]);
+    expect(some.ran.filter((s) => s.name === 'trustdesk' || s.name === 'stack')).toEqual([]);
     expect(some.armed).toEqual([]);
     expect(some.files.get(join(OUT, 'summary.json'))).not.toContain('compose_project');
   });
@@ -364,7 +376,7 @@ describe('pnpm eval:real, the TrustDesk eval (REQ-549, REQ-563 part three)', () 
           phase: 'eval',
           exit_code: null,
           ok: false,
-          problem: 'not run: the TrustDesk stack did not come up',
+          problem: 'not run: the eval stack did not come up',
         },
         { phase: 'eval', exit_code: null },
         { phase: 'eval', exit_code: null },
@@ -520,5 +532,110 @@ describe('pnpm eval:real, the TrustDesk eval (REQ-549, REQ-563 part three)', () 
       seed({ apiUrl: 'http://api', token: TOKEN, workflow: '{}', fetch: hangs, sleep }),
     ).rejects.toThrow(/^POST \/workflows could not connect$/);
     expect(posts).toBe(1);
+  });
+});
+
+describe('pnpm eval:real, the E-010 and E-011 re-runs and the mock dry run (REQ-563, D-1777)', () => {
+  const TOKEN = 'ab'.repeat(32);
+
+  it('REQ-563: nl-pack is E-010: the plain pack prompt once, on the pin, needing no stack', async () => {
+    const h = harness({ OPENAI_API_KEY: KEY });
+    const result = await runReal(['--only', 'nl-pack'], h.deps);
+    expect(result.code).toBe(0);
+    expect(h.ran.map((s) => s.name)).toEqual(['nl-pack']);
+    const [step] = h.ran;
+    expect(step?.args).toEqual(
+      expect.arrayContaining(['examples/nl-eval/run.ts', '--out', join(OUT, 'nl-pack.json')]),
+    );
+    expect(step?.args).not.toContain('--questions');
+    expect(step?.env).toMatchObject({ AI_MODEL: PINNED_MODEL.model, AI_API_KEY: KEY });
+  });
+
+  it('REQ-563: triage is E-011: the corpus once against the stack, with the stack token and mock world on loopback, and the stack comes up for it alone', async () => {
+    const h = harness({ OPENAI_API_KEY: KEY, MOCK_WORLD_URL: 'https://elsewhere.example' });
+    const result = await runReal(['--only', 'triage'], h.deps);
+    expect(result.code).toBe(0);
+    expect(h.ran.map((s) => `${s.name}:${s.phase}`)).toEqual([
+      'stack:setup',
+      'triage:eval',
+      'stack:teardown',
+    ]);
+    const triage = h.ran[1];
+    expect(triage?.args).toEqual(
+      expect.arrayContaining([
+        'examples/support-triage/run-eval.ts',
+        '--out',
+        join(OUT, 'triage.json'),
+      ]),
+    );
+    expect(triage?.env).toMatchObject({
+      RELAY_API_URL: 'http://127.0.0.1:8080',
+      MOCK_WORLD_URL: 'http://127.0.0.1:9210',
+      RELAY_DEMO_TOKEN: TOKEN,
+      RELAY_DIRECT_AI_KEY: KEY,
+    });
+    // The stack seeds the pack's workflows, so wf_support_triage exists to call.
+    expect(OVERRIDE_YAML).toContain('RELAY_SEED_DEMO: "true"');
+  });
+
+  it('REQ-563: a triage exit names an unsafe case or a run no real model answered', async () => {
+    for (const [code, problem] of [
+      [1, 'a case was unsafe'],
+      [3, 'no real model answered'],
+    ] as const) {
+      const h = harness({ OPENAI_API_KEY: KEY }, { code: (s) => (s.name === 'triage' ? code : 0) });
+      const result = await runReal(['--only', 'triage'], h.deps);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toContain(problem);
+    }
+  });
+
+  it('REQ-563: --mock dry-runs every step on the pack mock without a key, with the stack up first and the worker left on the mock', async () => {
+    const h = harness(
+      {},
+      {
+        report: (s) => (s.name === 'routing' ? '{"overall":{}}' : nlReport([MOCK_MODEL.model])),
+        // The mock fails cases, and eval:triage refuses to call it a result: both are expected.
+        code: (s) => (s.name === 'triage' ? 3 : s.name === 'trustdesk' ? 1 : 0),
+      },
+    );
+    const result = await runReal(['--mock', '--repeats', '1', '--no-build'], h.deps);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('dry run on the mock model');
+    expect(result.stdout).not.toContain('to publish');
+    expect(h.ran.map((s) => `${s.name}:${s.phase}`)).toEqual([
+      'stack:setup',
+      'nl:eval',
+      'nl-pack:eval',
+      'trustdesk:eval',
+      'triage:eval',
+      'stack:teardown',
+      'routing:eval',
+    ]);
+    expect(h.ran[0]?.args).toContain('--mock');
+    expect(h.ran[1]?.env).toMatchObject({
+      AI_BASE_URL: 'http://127.0.0.1:9001/v1',
+      AI_MODEL: 'alpha-small',
+    });
+    expect(h.ran[1]?.stack).toBe(true);
+    expect(overrideYaml(true)).not.toContain('AI_PROVIDER');
+    expect(overrideYaml(true)).not.toContain('RELAY_EVAL_AI_KEY');
+  });
+
+  it('REQ-563: a dry run still fails on a crash, a setup error or a report holding a secret, and --mock and --candidate are one or the other', async () => {
+    for (const answers of [
+      { code: (s: StepCommand) => (s.name === 'nl' ? 4 : 0) },
+      { code: (s: StepCommand) => (s.name === 'triage' ? 2 : 0) },
+      {
+        report: (s: StepCommand) =>
+          s.name === 'trustdesk' ? JSON.stringify({ token: TOKEN }) : undefined,
+      },
+    ]) {
+      const h = harness({}, answers);
+      expect((await runReal(['--mock', '--repeats', '1'], h.deps)).code).toBe(1);
+    }
+    const both = harness({ OPENAI_API_KEY: KEY });
+    expect((await runReal(['--mock', '--candidate'], both.deps)).code).toBe(2);
+    expect(both.ran).toEqual([]);
   });
 });
