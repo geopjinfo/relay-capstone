@@ -1534,6 +1534,16 @@ Drill with the scripts on 2026-11-29: a 21 KB dump of 3 runs and 12 steps took 1
 
 Drill on 2026-11-27: a 32 KB dump of 20 runs, 66 steps and 3 approvals took 0.4 s. The same counts came back after the restore, and from `down -v` to a green smoke test (28 passed) took 23.5 s.
 
+## Knowledge bases
+
+Relay's Postgres image is `pgvector/pgvector` on Postgres 16 (REQ-475, D-1662). Migration 0096 creates the `vector` extension and the knowledge base tables; nothing reads them until the retrieval step and its flag land.
+
+- **An existing compose volume.** The old image was Alpine (musl), the new one is Debian (glibc), and the two sort text differently, so a text index built under the old image can miss rows. `migrate` notices a database made under a libc that reported no collation version, rebuilds every index once (`REINDEX DATABASE`), logs `rebuilding indexes of relay`, and records the version so it doesn't run again. Nothing to do by hand: pull, then `docker compose up -d --wait`. Drill on 2026-12-08: a volume migrated under the old image with 14 workflows; under the new image before `migrate`, `amcheck` failed on `workflows_pkey` and a lookup by id found nothing; after `migrate`, 182 btree indexes checked clean and the lookup found its row.
+- **The rebuild fails with a privilege error.** Only a superuser may record the version. Run as one: `REINDEX DATABASE relay;` then `UPDATE pg_database SET datcollversion = pg_database_collation_actual_version(oid) WHERE datname = current_database();`, then migrate again.
+- **Postgres without pgvector** (the graded profile on another image, or a managed database without the extension). Migration 0096 logs `pgvector is not installed on this server` and skips the tables; every later migration still applies.
+- **A role that may not create extensions** (a managed database). pgvector isn't a trusted extension, so 0096 logs `this role may not create the vector extension` and skips the tables. Have an administrator run `CREATE EXTENSION vector;` in the Relay database, then create the tables with `psql -v ON_ERROR_STOP=1 -U <owner> -d relay -f packages/db/migrations/0096_knowledge_bases.sql` (it creates them only if the extension is there; `migrate` won't rerun 0096 on its own because it is recorded as applied).
+- **Search quality.** The HNSW index uses pgvector's defaults (`m` 16, `ef_construction` 64) and `ef_search` 40. Raise `hnsw.ef_search` only after measuring recall.
+
 ## Point-in-time recovery
 
 A dump restores to the moment it was taken. With WAL archiving you can restore to any second since the oldest base backup you keep (REQ-272, D-405, SAD 7). Everything runs on the pinned Postgres image and the host's `openssl` and `gzip`.

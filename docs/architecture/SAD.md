@@ -751,6 +751,8 @@ Not built in v1: `workflow_versions` (REQ-102, Good To Have; the snapshot gives 
 **`sample_captures` (v2, REQ-336, D-1620).** Capture sessions: primary key (`workspace_id`, `workflow_id`, `id`), FK to the workflow `ON DELETE CASCADE`; `token_hash` (SHA-256 of the URL token, unique; the token itself is never stored), `name` for the sample it writes, `created_by`, `created_at`, `expires_at` (ten minutes on), and `used_at` with `sample_id`, set together in the transaction that writes the sample. The api role may select, insert and delete, and update only `used_at` and `sample_id`; the worker has no grant. RLS on `workspace_id`.
 **`workflow_comments` (v2, REQ-331, D-1624).** Review threads on steps: primary key (`workspace_id`, `workflow_id`, `id`), FK to the workflow `ON DELETE CASCADE`, and a self FK from a reply's `thread_id` to its root, also cascading. `node_id` is the step id when the thread started and is kept if the step is renamed or deleted. `body`, `author` (the audit principal) and `author_label`, `mention_user_ids` (workspace members, at most 20), `created_at`; `resolved_at` and `resolved_by_label` only on roots (CHECKs). Indexed by step and by thread. The api role may select and insert and may update only the two resolve columns, so a comment is never rewritten or deleted through the api. Nothing that saves, publishes or runs reads it. RLS on `workspace_id`.
 
+**`knowledge_bases`, `kb_documents`, `kb_chunks` (v2, REQ-475, D-1662).** Storage for the retrieval step, in migration 0096, which first creates the `vector` extension and skips all three tables with a notice where the server has no pgvector or the role may not create it. `knowledge_bases` keys on (`workspace_id`, `name`) and names the `embedding_model` its vectors come from. `kb_documents` has an identity `id`, `title`, `source`, `bytes` (up to 1 MiB) and `chunk_count` (1 to 2,000), with a composite FK to its base `ON DELETE CASCADE`. `kb_chunks` keys on (`document_id`, `seq`) and holds `text` (up to 8,000 characters) and `embedding vector(1536)`; its FK names (`workspace_id`, `kb_name`, `document_id`), so a chunk can't point at another base's document, and cascades with it. An HNSW index with `vector_cosine_ops` serves the nearest-k search, which runs with `hnsw.iterative_scan = relaxed_order` local to its transaction so other bases' chunks can't use up the index walk, then sorts the k again. The api role may select, insert and delete (never update); the worker may only select. RLS on `workspace_id` for the api, and a read-everything policy for the worker as for runs.
+
 ### Tenancy (v2, REQ-210 and REQ-448)
 
 Migration `0003_tenancy.sql` adds the hierarchy George chose (D1): organization, then workspace, then project (a folder), then workflow ([D-282](../../DECISIONS.md)). It is expand only. v2 ships with one organization (`org_default`) and one workspace (`ws_default`), and every existing row lands in that workspace.
@@ -1723,7 +1725,7 @@ Not in the schema:
 
 **Schema test.** A unit test in each app (REQ-070) asserts that every key in its Zod config schema appears in `.env.example` as a `KEY=` line, or `# KEY=` for one left unset. A new variable without a line there fails the test.
 
-**Compose** (`compose.yaml`). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. `migrate` (one-shot), `api` (8080) and `worker` run from the repo's images (D-174). `--profile addons` adds `jaeger` (16686, 4318), and Prism-lite (8090) with its one-shot `prism-migrate` and a second mock provider, `mock-llm-beta` (9002). `--profile email` adds `mailpit`, an SMTP sink for `send_email` (REQ-627): its inbox on `127.0.0.1:8025` and SMTP on `127.0.0.1:1025`. Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
+**Compose** (`compose.yaml`). Core: `postgres` (`pgvector/pgvector` on 16, 5432; D-1662), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. `migrate` (one-shot), `api` (8080) and `worker` run from the repo's images (D-174). `--profile addons` adds `jaeger` (16686, 4318), and Prism-lite (8090) with its one-shot `prism-migrate` and a second mock provider, `mock-llm-beta` (9002). `--profile email` adds `mailpit`, an SMTP sink for `send_email` (REQ-627): its inbox on `127.0.0.1:8025` and SMTP on `127.0.0.1:1025`. Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
 
 Compose baseline (REQ-091):
 
@@ -1764,7 +1766,7 @@ flowchart TB
   api -.-> jaeger
   worker -.-> jaeger
   subgraph ci[GitHub Actions runner]
-    cicheck[check job<br/>service postgres:16, mock world as child process]
+    cicheck[check job<br/>service pgvector/pgvector pg16, mock world as child process]
   end
   demo[Demo deploy, Fly.io or Render<br/>deferred]
 ```
@@ -2488,7 +2490,7 @@ Proposal: pin each action to its full commit SHA with the tag in a comment (sect
 
 | Service | Image | Status |
 |---|---|---|
-| postgres | postgres:16.16-alpine pinned by digest (D-173) | in use |
+| postgres | pgvector/pgvector:0.8.7-pg16 (Postgres 16.16, Debian) pinned by digest (D-1662; was postgres:16.16-alpine, D-173) | in use |
 | mock-world, mock-llm | python:3.12.16-slim pinned by digest + `pack/scripts` (D-173) | in use |
 | jaeger (addons) | jaegertracing/jaeger:2.23.0 pinned by digest (D-173); v1 reached end of support on 2025-12-31 | in use |
 | mailpit (email) | axllent/mailpit:v1.33.1 pinned by digest (D-1203) | in use |

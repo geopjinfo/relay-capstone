@@ -79,6 +79,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Runs are queued and cancelled (a column grant, checked below); results are the worker's (REQ-283).
     eval_runs: ['SELECT'],
     eval_results: ['SELECT'],
+    // Bases, documents and chunks are added and removed whole, never rewritten (REQ-475).
+    knowledge_bases: ['DELETE', 'INSERT', 'SELECT'],
+    kb_documents: ['DELETE', 'INSERT', 'SELECT'],
+    kb_chunks: ['DELETE', 'INSERT', 'SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],
@@ -191,6 +195,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     eval_suites: ['SELECT'],
     eval_runs: ['SELECT'],
     eval_results: ['INSERT', 'SELECT'],
+    // Searches its run's knowledge base (REQ-475).
+    knowledge_bases: ['SELECT'],
+    kb_documents: ['SELECT'],
+    kb_chunks: ['SELECT'],
     // Read only, to call the workspace's routes with its run key (REQ-416).
     ai_run_keys: ['SELECT'],
     approvals: ['INSERT', 'SELECT'],

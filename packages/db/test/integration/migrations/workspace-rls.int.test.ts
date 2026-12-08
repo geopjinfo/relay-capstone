@@ -107,6 +107,10 @@ const TENANT_TABLES = [
   // Eval runs and results (REQ-283 part two): the api queues runs, workers store results.
   'eval_runs',
   'eval_results',
+  // Knowledge bases (REQ-475): the api manages them, the worker searches.
+  'knowledge_bases',
+  'kb_documents',
+  'kb_chunks',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -502,6 +506,15 @@ beforeAll(async () => {
     `INSERT INTO eval_results (run_id, workspace_id, case_index, case_id, outcome, output)
      VALUES ('evr_00000000-0000-4000-8000-000000000001', 'ws_default', 0, 'a', 'pass', '{}'),
             ('evr_00000000-0000-4000-8000-000000000002', 'ws_other', 0, 'a', 'pass', '{}')`,
+  );
+  // A knowledge base with one document and chunk in each workspace (REQ-475).
+  await db.pool.query(
+    `INSERT INTO knowledge_bases (workspace_id, name, embedding_model)
+     VALUES ('ws_default', 'kb', 'm'), ('ws_other', 'kb', 'm');
+     INSERT INTO kb_documents (workspace_id, kb_name, title, bytes, chunk_count)
+     VALUES ('ws_default', 'kb', 'home', 1, 1), ('ws_other', 'kb', 'other', 1, 1);
+     INSERT INTO kb_chunks (workspace_id, kb_name, document_id, seq, text, embedding)
+     SELECT workspace_id, kb_name, id, 0, title, ('[1' || repeat(',0', 1535) || ']')::vector FROM kb_documents`,
   );
   // A retry policy in each workspace (REQ-584).
   await db.pool.query(

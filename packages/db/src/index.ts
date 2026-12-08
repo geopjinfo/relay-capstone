@@ -358,6 +358,16 @@ export {
   type NewEvalSuite,
 } from './repositories/eval-suite-repository.js';
 export {
+  createKnowledgeBaseRepository,
+  vectorLiteral,
+  KB_EMBEDDING_DIMS,
+  type KbDocument,
+  type KbPassage,
+  type KnowledgeBase,
+  type KnowledgeBaseRepository,
+  type NewKbDocument,
+} from './repositories/knowledge-base-repository.js';
+export {
   createAiRunKeyRepository,
   type AiRunKeyRepository,
   type RunKeyRecord,
@@ -523,6 +533,7 @@ export {
   type StatsRepository,
 } from './repositories/stats-repository.js';
 export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
+export { needsReindex, reindexAfterLibcChange, type DatabaseCollation } from './collation.js';
 export type { Database } from './schema/tables.js';
 export { CANCEL_REASON_ERRORS, CANCEL_REASONS, type CancelReason } from './schema/tables.js';
 export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';
