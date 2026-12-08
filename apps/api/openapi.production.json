@@ -76079,7 +76079,7 @@
                             "description": "Unique within the suite"
                           },
                           "input": {
-                            "description": "Fills the prompt as {{input.…}}; at most 8 KiB",
+                            "description": "Fills the prompt as {{trigger.body.…}}; at most 8 KiB",
                             "type": "object",
                             "additionalProperties": true
                           },
@@ -77058,7 +77058,7 @@
                   "prompt": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "The template an ai node takes; a case's input fills {{input.…}}"
+                    "description": "The template an ai node takes; a case's input fills {{trigger.body.…}}"
                   },
                   "output_schema": {
                     "description": "JSON Schema the answer must match, compiled the way an ai node's is; over 16 KiB is 422 invalid_output_schema",
@@ -77085,7 +77085,7 @@
                           "description": "Unique within the suite"
                         },
                         "input": {
-                          "description": "Fills the prompt as {{input.…}}; at most 8 KiB",
+                          "description": "Fills the prompt as {{trigger.body.…}}; at most 8 KiB",
                           "type": "object",
                           "additionalProperties": true
                         },
@@ -77157,7 +77157,7 @@
                             "description": "Unique within the suite"
                           },
                           "input": {
-                            "description": "Fills the prompt as {{input.…}}; at most 8 KiB",
+                            "description": "Fills the prompt as {{trigger.body.…}}; at most 8 KiB",
                             "type": "object",
                             "additionalProperties": true
                           },
@@ -77228,7 +77228,7 @@
                             "description": "Unique within the suite"
                           },
                           "input": {
-                            "description": "Fills the prompt as {{input.…}}; at most 8 KiB",
+                            "description": "Fills the prompt as {{trigger.body.…}}; at most 8 KiB",
                             "type": "object",
                             "additionalProperties": true
                           },
@@ -79641,7 +79641,7 @@
                             "description": "Unique within the suite"
                           },
                           "input": {
-                            "description": "Fills the prompt as {{input.…}}; at most 8 KiB",
+                            "description": "Fills the prompt as {{trigger.body.…}}; at most 8 KiB",
                             "type": "object",
                             "additionalProperties": true
                           },

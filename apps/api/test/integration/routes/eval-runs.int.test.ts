@@ -97,7 +97,7 @@ const CASES = [
 ];
 const suiteBody = (over: Record<string, unknown> = {}) => ({
   expectedVersion: 0,
-  prompt: 'Classify {{input.s}}',
+  prompt: 'Classify {{trigger.body.s}}',
   output_schema: SCHEMA,
   model: 'gpt-6-luna',
   cases: CASES,

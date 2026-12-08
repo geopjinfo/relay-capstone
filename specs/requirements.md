@@ -3868,7 +3868,7 @@ Part one, the suite store (D-1671):
 
 - The v2 flag `RELAY_EVAL_SUITES` (off by default, refused under `graded`, hidden from graded `/ops/flags`, production only) adds `GET /ai/eval-suites` (the newest version of each suite, without its cases, by name, at most 100), `GET /ai/eval-suites/{name}` (the newest version in full), `GET /ai/eval-suites/{name}/versions` (every version without cases, newest first, at most 200), `GET /ai/eval-suites/{name}/versions/{version}` (one version in full) and `POST /ai/eval-suites/{name}`. With the flag off those routes don't exist.
 - A suite name is 1 to 64 lowercase letters, digits, `_`, `.` and `-`, starting with a letter or digit. A save's body is `{"expectedVersion", "prompt", "output_schema", "model", "cases"}`:
-  - `prompt`: 1 byte to 32 KiB of UTF-8, the same template an `ai` node takes. Each case's `input` fills `{{input.…}}`.
+  - `prompt`: 1 byte to 32 KiB of UTF-8, the same template an `ai` node takes. Each case's `input` stands in for the trigger body, so the prompt reads it as `{{trigger.body.…}}`.
   - `output_schema`: a JSON object (else 400) of at most 16 KiB that compiles the way an `ai` node's does. A larger schema, or one that doesn't compile, is 422 `invalid_output_schema`.
   - `model`: null for the worker's default model, or a model name of 1 to 200 characters.
   - `cases`: 1 to 200 cases, each `{"id", "input", "expected"}`. A case id is 1 to 64 characters from the name alphabet and is unique within the suite. `input` is a JSON object of at most 8 KiB. `expected` holds 1 to 20 fields, each a string, number, boolean or null. Every expected field must be a property `output_schema` declares, and a value outside that property's `enum` can never pass. Either one is 422 `invalid_eval_case`, naming `cases.N.expected.field`.
@@ -3894,6 +3894,16 @@ Part two, eval runs in the api (D-1672):
   - the model that answered, the tokens, the cost in micro-dollars or null, and the latency
 - `POST /ai/eval-runs/{id}/cancel` moves a `queued` or `running` run to `cancelled` (200) and audits `eval_run_cancelled`. Results already stored stay. A finished run is 409 `eval_run_finished`. Cancelling takes `workflows:write`.
 - Migration `0094_eval_runs.sql` adds `eval_runs` and `eval_results`. Results are only inserted, one per run and case, and always in their run's workspace. An answer stored with a result is at most 64 KiB of JSON text. The worker role may read suites, claim and update runs, and insert results. The worker that runs the cases is part two (b).
+
+Part two (b), the worker that runs the cases (D-1673):
+
+- With `RELAY_EVAL_SUITES` on a worker, it claims the oldest `queued` run, or a `running` one whose lease has lapsed, with `FOR UPDATE SKIP LOCKED`, so two workers never hold the same run. The lease is 60 s and is extended every 20 s while a case is with the model. A worker works one eval run at a time, beside its workflow runs.
+- A run's model is the suite's, or `AI_MODEL` when that is null. A model that is neither `AI_MODEL` nor on the `RELAY_AI_NODE_MODELS` allowlist fails the run as a whole with `eval_model_not_allowed`, before any call.
+- Each case runs through the same `ai` executor an `ai` step does: the suite's prompt is rendered with the case's `input` as the trigger body, then sent with the suite's `output_schema`, at temperature 0, with one repair on a reply that doesn't validate. A prompt that reads a field the input lacks makes that case `error` with `template_unresolved` and no call.
+- A case passes when each expected field is strictly equal to the answer's (`"1"` is not `1`); the answer's other fields aren't scored. Its cost is what the provider or gateway charged, else the `ai_prices` price in force for the model that answered (or the one asked for), rounded up; null when there is neither.
+- Each result is stored as soon as its case ends, and only while this worker holds the lease on a `running` run. A worker that dies mid-run leaves the results it stored; the next claim skips those cases, and a late write from the dead holder stores nothing, so no case is scored twice. A cancelled run stops at the next heartbeat or result, with the case in flight aborted and not stored.
+- An answer the table can't hold (over 64 KiB as stored, or text jsonb refuses such as a NUL or a lone surrogate) is stored as an `error` case with `eval_output_unstorable`, and a suite version whose stored cases can't be read fails the run with `eval_suite_unreadable`, so neither makes the run loop through reclaims.
+- After the last case the run is `succeeded`, whatever the outcomes. On shutdown the case in flight is aborted, not stored, and the lease is handed back so another worker takes the run at once.
 
 ### REQ-284 `wait_event` step (v2 Should, G6, GR, size M)
 

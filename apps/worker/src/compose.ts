@@ -35,6 +35,7 @@ import {
   createUnitOfWork,
   createApprovalRepository,
   createWebhookSendRepository,
+  createEvalWorkRepository,
   ensureAuditPartitions,
   sealAuditEvents,
   createWorkerPresenceRepository,
@@ -44,6 +45,7 @@ import {
 import { startAuditSealer } from './runner/audit-sealer.js';
 import { startJobWake } from './runner/job-wake.js';
 import { startWebhookLoop, type WebhookLoop } from './runner/webhook-loop.js';
+import { createEvalRunner } from './services/eval-runner.js';
 import {
   createWebhookSender,
   type ApprovalLinks,
@@ -82,6 +84,8 @@ import {
   UpstreamError,
   waitEventExecutor,
   type AiProvider,
+  type NodeSpec,
+  type StepType,
   type EmailTransport,
   type OperationSource,
   type McpCaller,
@@ -663,6 +667,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       (WEBHOOK_LEASE_SECONDS - 10) * 1_000,
     ),
   });
+  // REQ-283: eval runs share the provider, so a suite scores what a workflow's ai step would get.
+  const evals = startEvalRuns(config, db, provider, catalog.node('ai'), logger);
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),
     ensurePartitions: () => ensureAuditPartitions(db),
@@ -674,7 +680,13 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     shutdown: {
       stop: async () => {
         try {
-          await Promise.all([worker.stop(), sealer.stop(), wake?.stop(), webhooks?.stop()]);
+          await Promise.all([
+            worker.stop(),
+            sealer.stop(),
+            wake?.stop(),
+            webhooks?.stop(),
+            evals?.stop(),
+          ]);
         } finally {
           await presence?.stop();
         }
@@ -794,6 +806,52 @@ function startWebhooks(
     pollMs: 1_000,
     purgeEveryMs: 60_000,
     log: logger.child({ component: 'webhook-sender' }),
+  });
+  return {
+    stop: async () => {
+      abort.abort();
+      await loop.stop();
+    },
+  };
+}
+
+/** An eval run's lease; the heartbeat extends it every third of that while a case is out. */
+export const EVAL_LEASE_SECONDS = 60;
+
+/** The eval runner (REQ-283 part two), with RELAY_EVAL_SUITES on. One run at a time per worker. */
+function startEvalRuns(
+  config: WorkerConfig,
+  db: ReturnType<typeof createDb>,
+  provider: AiProvider,
+  spec: NodeSpec<StepType>,
+  logger: Logger,
+): WebhookLoop | null {
+  if (!flagOn(config.flags, 'RELAY_EVAL_SUITES')) return null;
+  const abort = new AbortController();
+  const log = logger.child({ component: 'eval-runner' });
+  const runner = createEvalRunner({
+    repo: createEvalWorkRepository(db),
+    provider,
+    ai: {
+      model: config.ai.model,
+      maxTokens: config.ai.maxTokens,
+      timeoutMs: config.ai.timeoutMs,
+      allowed: config.ai.nodeModels?.allowed ?? null,
+    },
+    spec,
+    owner: config.lease.owner,
+    leaseSeconds: EVAL_LEASE_SECONDS,
+    heartbeatMs: (EVAL_LEASE_SECONDS * 1_000) / 3,
+    shutdown: abort.signal,
+    log,
+  });
+  const loop = startWebhookLoop({
+    pass: () => runner.pass(),
+    batch: 1,
+    pollMs: 2_000,
+    purgeEveryMs: Number.POSITIVE_INFINITY,
+    log,
+    label: 'eval run',
   });
   return {
     stop: async () => {
