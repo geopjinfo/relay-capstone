@@ -258,7 +258,7 @@ describe('new workflow start screen', () => {
         }),
     });
     const page = await screen.findByRole('region', { name: 'New workflow' });
-    await within(page).findByRole('status');
+    expect(await within(page).findByRole('status')).toHaveTextContent(/Loading/);
     expect(within(page).queryByRole('region', { name: 'Blank' })).toBeNull();
     await waitFor(() => {
       expect(answer).toBeDefined();

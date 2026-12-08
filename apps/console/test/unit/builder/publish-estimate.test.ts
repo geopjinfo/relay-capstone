@@ -107,6 +107,43 @@ describe('publish estimate (REQ-373)', () => {
     expect(mid).toMatchObject({ steps: 3, approvals: 1, aiSteps: 1, delaySeconds: 60 });
   });
 
+  it('REQ-373: a shared step counts once per path, a self-loop is a loop, and a missing entry is zero', () => {
+    const diamond = estimatePublish(
+      flow([
+        { id: 'pick', type: 'condition', params: {}, on_true: 'ask', on_false: 'gate' },
+        { id: 'ask', type: 'ai', params: {}, next: 'join' },
+        { id: 'gate', type: 'approval', params: {}, next: 'join' },
+        { id: 'join', type: 'delay', params: { seconds: 30 }, next: null },
+      ]),
+    );
+    expect(diamond).toMatchObject({ steps: 3, aiSteps: 1, approvals: 1, delaySeconds: 30 });
+    const self = estimatePublish(
+      flow([{ id: 'again', type: 'ai', params: {}, next: 'again' }], { max_steps: 7 }),
+    );
+    expect(self).toMatchObject({ steps: 7, loops: true, aiSteps: 1, aiCalls: null });
+    const missing = estimatePublish({
+      ...flow([{ id: 'a', type: 'ai', params: {}, next: null }]),
+      entry: 'ghost',
+    });
+    expect(missing).toMatchObject({ steps: 0, aiSteps: 0, loops: false });
+  });
+
+  it('REQ-373: a loop down one branch makes steps the cap, while the longer branch sets the counts', () => {
+    const e = estimatePublish(
+      flow(
+        [
+          { id: 'pick', type: 'condition', params: {}, on_true: 'retry', on_false: 'a' },
+          { id: 'retry', type: 'delay', params: { seconds: 5 }, next: 'pick' },
+          { id: 'a', type: 'approval', params: {}, next: 'b' },
+          { id: 'b', type: 'ai', params: {}, next: 'c' },
+          { id: 'c', type: 'approval', params: {}, next: null },
+        ],
+        { max_steps: 20 },
+      ),
+    );
+    expect(e).toMatchObject({ steps: 20, loops: true, approvals: 2, aiSteps: 1, aiCalls: null });
+  });
+
   it('REQ-373: a very long chain is walked without overflowing the stack', () => {
     const n = 50_000;
     const nodes: WorkflowDefinition['nodes'] = Array.from({ length: n }, (_, i) => ({
@@ -135,6 +172,8 @@ describe('publish estimate (REQ-373)', () => {
     expect(formatSpan(93_784)).toBe('1 d 2 h');
     expect(formatSpan(2_592_000)).toBe('30 d');
     expect(formatSpan(0.2)).toBe('under 1 s');
+    expect(formatSpan(0.49)).toBe('under 1 s');
+    expect(formatSpan(0.5)).toBe('1 s');
     expect(formatSpan(Number.POSITIVE_INFINITY)).toBe('too long to show');
   });
 });

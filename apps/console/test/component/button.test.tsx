@@ -61,6 +61,8 @@ describe('Button', () => {
     render(<Button aria-disabled>Starting…</Button>);
     const button = screen.getByRole('button', { name: 'Starting…' });
     expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    // The muted classes match only [aria-disabled="true"], so a live button keeps its colours.
     expect(button).toHaveClass(...muted.map((c) => c.replace('disabled:', 'aria-disabled:')));
   });
 

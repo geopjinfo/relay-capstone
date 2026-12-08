@@ -17,8 +17,13 @@ const flow = (
   nodes,
 });
 
-const rowsOf = (definition: WorkflowDefinition): Record<string, string | undefined> => {
-  const { unmount } = render(<PublishEstimate definition={definition} />);
+const rowsOf = (
+  definition: WorkflowDefinition,
+  limitsEnforced = false,
+): Record<string, string | undefined> => {
+  const { unmount } = render(
+    <PublishEstimate definition={definition} limitsEnforced={limitsEnforced} />,
+  );
   const region = screen.getByRole('region', { name: 'The most one run can take' });
   const rows = Object.fromEntries(
     within(region)
@@ -46,6 +51,21 @@ describe('publish estimate panel (REQ-373)', () => {
       Delays: '1 h 5 min a pass.',
       Caps: '10 steps.',
     });
+  });
+
+  it('REQ-373: with limits enforced, the timeout and AI token caps read as plain caps', () => {
+    const definition = flow([{ id: 'a', type: 'notify', params: {}, next: null }], {
+      max_steps: 5,
+      timeout_seconds: 300,
+      max_ai_tokens: 1000,
+    });
+    expect(rowsOf(definition, true)['Caps']).toBe('5 steps, 5 min to finish, 1,000 AI tokens.');
+    expect(rowsOf(definition)['Caps']).toBe(
+      '5 steps. Recorded, not enforced yet: 5 min to finish, 1,000 AI tokens.',
+    );
+    expect(
+      rowsOf(flow([{ id: 'a', type: 'notify', params: {}, next: null }], { max_steps: 5 }))['Caps'],
+    ).toBe('5 steps.');
   });
 
   it('REQ-373: a path longer than the cap says a run that takes it fails at the cap', () => {

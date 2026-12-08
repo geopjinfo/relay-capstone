@@ -13,9 +13,8 @@ export function clampStep(value: number, total: number, current: number): number
   return Math.min(Math.max(Math.round(value), 1), Math.max(total, 1));
 }
 
-// Unavailable controls stay focusable (aria-disabled), so they need their own muted look.
-const CONTROL =
-  'min-h-6 min-w-6 aria-disabled:cursor-not-allowed aria-disabled:text-fg-subtle aria-disabled:hover:bg-transparent';
+// Unavailable controls stay focusable (aria-disabled); Button gives them the muted look.
+const CONTROL = 'min-h-6 min-w-6';
 
 export interface PlaybackBarProps {
   /** What one position is: a run's step, or a simulation's event. */

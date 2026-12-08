@@ -652,7 +652,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Fixed
 - Console follow-ups (D-1872):
   - Buttons marked `aria-disabled` now look disabled, like natively disabled ones.
-  - The publish dialog lists the timeout and AI token caps as recorded but not enforced yet.
+  - Unless `RELAY_ENFORCE_LIMITS` is on, the publish dialog lists the timeout and AI token caps as recorded but not enforced yet.
   - A delay under half a second reads "under 1 s" instead of "0 s".
   - The publish estimate walks a long chained draft without recursion.
   - New tests: retrying Start blank, the start screen's flag load and failure, and all six overview tiles with motion cut.
