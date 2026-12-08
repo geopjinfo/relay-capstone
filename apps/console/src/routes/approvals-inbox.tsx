@@ -8,6 +8,7 @@ import {
   type ApprovalTab,
 } from '../app/approval-filter.js';
 import { stringifySearch } from '../app/search.js';
+import { useView } from '../app/view.js';
 import { ApprovalDetail } from '../components/approval-detail.js';
 import { Button } from '../components/button.js';
 import { DecisionDialog, type DecisionRequest } from '../components/decision-dialog.js';
@@ -291,7 +292,8 @@ export function ApprovalsInbox(props: {
     });
   };
 
-  const message = outcome === null ? null : outcomeText(outcome);
+  const view = useView();
+  const message = outcome === null ? null : outcomeText(outcome, view);
   // Opening an approval doesn't refetch: the panes are keyed by the tab and facet only.
   const panesKey = `${filter.tab}:${filter.decision ?? ''}`;
   return (
