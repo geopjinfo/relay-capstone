@@ -52,6 +52,11 @@ describe('the builder layout sidecar (REQ-326 part three)', () => {
         names: { route: 'Is it a refund?' },
         branchNames: { route: { on_false: 'Something else' } },
         pinned: { issue_refund: { x: 700, y: 50 } },
+        notes: base.notes,
+        knownNotes: new Set(['n1']),
+        groups: base.groups,
+        groupOf: { classify: 'g1' },
+        knownGroups: new Set(['g1']),
       },
       laid,
     );
@@ -69,8 +74,8 @@ describe('the builder layout sidecar (REQ-326 part three)', () => {
     });
     expect(ui.nodes['issue_refund']).toEqual({ x: 700, y: 50 });
     expect(ui.trigger).toEqual(at(TRIGGER_ID));
-    expect(ui.notes).toBe(base.notes);
-    expect(ui.groups).toBe(base.groups);
+    expect(ui.notes).toEqual(base.notes);
+    expect(ui.groups).toEqual(base.groups);
     expect(ui.viewport).toEqual({ x: 0, y: 0, zoom: 1 });
     // Read back, only the hand placement counts as one.
     expect(seedFromUi(ui, laid).pinned).toEqual({ issue_refund: { x: 700, y: 50 } });
@@ -80,7 +85,16 @@ describe('the builder layout sidecar (REQ-326 part three)', () => {
     const ui = uiFor(
       EMPTY_UI,
       definition,
-      { names: { route: 'x'.repeat(300) }, branchNames: {}, pinned: {} },
+      {
+        names: { route: 'x'.repeat(300) },
+        branchNames: {},
+        pinned: {},
+        notes: [],
+        knownNotes: new Set(),
+        groups: [],
+        groupOf: {},
+        knownGroups: new Set(),
+      },
       laid,
     );
     expect(ui.nodes['route']?.label).toHaveLength(120);
@@ -101,5 +115,40 @@ describe('layoutTooLarge (REQ-326 part three)', () => {
     expect(layoutTooLarge(ui(1_000))).toBeNull();
     expect(layoutTooLarge(ui(1_001))).toBe('it has more than 1000 steps');
     expect(layoutTooLarge(ui(1, 'x'.repeat(448 * 1_024)))).toBe('it is over 448 KiB');
+  });
+});
+
+describe('groups through a conflict (REQ-326 part four)', () => {
+  it("REQ-326: a step this page never grouped keeps another tab's new group", () => {
+    const stored: WorkflowUi = {
+      ...EMPTY_UI,
+      nodes: {
+        route: { x: 0, y: 0, group_id: 'theirs' },
+        classify: { x: 0, y: 0, group_id: 'g1' },
+      },
+      groups: [
+        { id: 'g1', label: 'Ungrouped here' },
+        { id: 'theirs', label: 'Billing' },
+      ],
+    };
+    const ui = uiFor(
+      stored,
+      definition,
+      {
+        names: {},
+        branchNames: {},
+        pinned: {},
+        notes: [],
+        knownNotes: new Set(),
+        groups: [],
+        groupOf: { notify_support: '' },
+        knownGroups: new Set(['g1']),
+      },
+      laid,
+    );
+    expect(ui.groups).toEqual([{ id: 'theirs', label: 'Billing' }]);
+    expect(ui.nodes['route']?.group_id).toBe('theirs');
+    expect(ui.nodes['classify']?.group_id).toBeUndefined();
+    expect(ui.nodes['notify_support']?.group_id).toBeUndefined();
   });
 });

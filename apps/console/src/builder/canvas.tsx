@@ -42,8 +42,12 @@ import {
 import { layoutGraph, withLanes } from './layout.js';
 import { DraftedContext } from './drafted-steps.js';
 import { FoldContext, StepCard, StepHrefContext, type FoldControls } from './step-card.js';
+import { NoteCard } from './note-card.js';
+import { GroupFrame } from './group-frame.js';
+import { groupFrames, type Group } from './groups.js';
+import { movedNotes, noteCardId, noteCards, noteIdOf, type Note } from './notes.js';
 
-const NODE_TYPES: NodeTypes = { step: StepCard };
+const NODE_TYPES: NodeTypes = { step: StepCard, note: NoteCard, frame: GroupFrame };
 
 const ZOOM_HELP =
   'Equals or plus zooms in and minus zooms out, 0 goes back to actual size and F fits the whole workflow; Ctrl with the mouse wheel zooms too.';
@@ -163,6 +167,16 @@ export interface CanvasProps {
   readonly pinned?: Readonly<Record<string, CardPosition>>;
   /** Every hand placement as it lands, and `{}` on Tidy. */
   readonly onPinnedChange?: (pinned: Readonly<Record<string, CardPosition>>) => void;
+  /** In edit mode: notes drawn among the cards, which Tidy leaves where they are (REQ-326). */
+  readonly notes?: readonly Note[];
+  /** Every note with its new place, once a moved note lands. */
+  readonly onNotesChange?: (notes: Note[]) => void;
+  /** In edit mode: groups, each drawn as a frame around its steps' cards (REQ-326). */
+  readonly groups?: readonly Group[];
+  /** The group each grouped step is in, by step id. */
+  readonly groupOf?: Readonly<Record<string, string>>;
+  /** Filled with the canvas's "bring this card into view and focus it", for lists beside it. */
+  readonly showRef?: { current: ((id: string) => void) | null };
 }
 
 function placed(
@@ -286,6 +300,23 @@ function withTabStop(nodes: StepNode[], stop: string): StepNode[] {
   );
 }
 
+/** A note selected on the canvas stays selected through a redraw, so the arrows keep moving it. */
+function keepNoteSelection(nodes: StepNode[], before: readonly StepNode[]): StepNode[] {
+  const picked = new Set(
+    before.filter((n) => n.type === 'note' && n.selected === true).map((n) => n.id),
+  );
+  if (picked.size === 0) return nodes;
+  return nodes.map((n) => (picked.has(n.id) ? { ...n, selected: true } : n));
+}
+
+// Steps picked outside the canvas replace a note's selection, or the arrows would move both.
+function dropNoteSelection(nodes: StepNode[]): StepNode[] {
+  if (!nodes.some((n) => n.type === 'note' && n.selected === true)) return nodes;
+  return nodes.map((n) =>
+    n.type === 'note' && n.selected === true ? { ...n, selected: false } : n,
+  );
+}
+
 function withSelection(nodes: StepNode[], selected: ReadonlySet<string> | undefined): StepNode[] {
   if (selected === undefined || selected.size === 0) return nodes;
   return nodes.map((n) => (selected.has(n.id) ? { ...n, selected: true } : n));
@@ -367,7 +398,15 @@ export function Canvas(props: CanvasProps): JSX.Element {
     [laid, stepHref, editing, categoryOf, badges, testRun],
   );
   const pinned = editing ? props.pinned : undefined;
-  const initial = useMemo(() => pinnedOver(laidOut, pinned), [laidOut, pinned]);
+  const notes = editing ? props.notes : undefined;
+  const noteNodes = useMemo(
+    () => (notes === undefined || notes.length === 0 ? null : noteCards(notes)),
+    [notes],
+  );
+  const initial = useMemo(() => {
+    const steps = pinnedOver(laidOut, pinned);
+    return noteNodes === null ? steps : [...steps, ...noteNodes];
+  }, [laidOut, pinned, noteNodes]);
   const selectedIds = editing ? props.selected : undefined;
   // Reset to the layout when the graph changes; React's documented way to derive state.
   const [state, setState] = useState({ from: initial, nodes: initial, sel: selectedIds });
@@ -375,9 +414,13 @@ export function Canvas(props: CanvasProps): JSX.Element {
   // selection made outside the canvas (the Steps list, REQ-317) is shown on the cards too.
   const nodes =
     state.from !== initial
-      ? withSelection(initial, selectedIds)
+      ? state.sel === selectedIds || selectedIds === undefined || selectedIds.size === 0
+        ? keepNoteSelection(withSelection(initial, selectedIds), state.nodes)
+        : withSelection(initial, selectedIds)
       : state.sel !== selectedIds && selectedIds !== undefined
-        ? syncSelection(state.nodes, selectedIds)
+        ? selectedIds.size === 0
+          ? syncSelection(state.nodes, selectedIds)
+          : dropNoteSelection(syncSelection(state.nodes, selectedIds))
         : state.nodes;
   if (state.from !== initial || state.sel !== selectedIds) {
     setState({ from: initial, nodes, sel: selectedIds });
@@ -464,11 +507,29 @@ export function Canvas(props: CanvasProps): JSX.Element {
         : node,
     );
   }, [marked, stop, editing, arriving]);
+  const { groups, groupOf } = props;
+  // From the cards as drawn, so a frame follows a card while it's dragged.
+  // Apart from the tab stop's memo, so moving the stop doesn't redraw every frame.
+  const frames = useMemo(
+    () =>
+      !editing || groups === undefined || groups.length === 0 || groupOf === undefined
+        ? []
+        : groupFrames(nodes, groups, groupOf),
+    [editing, groups, groupOf, nodes],
+  );
+  const flowNodes = useMemo(
+    () => (frames.length === 0 ? shownNodes : [...frames, ...shownNodes]),
+    [frames, shownNodes],
+  );
   const cardOf = (target: EventTarget): HTMLElement | null =>
     target instanceof HTMLElement ? target.closest<HTMLElement>('.react-flow__node') : null;
 
   const edges = useMemo(() => {
-    const laned = withLanes(nodes, laid.edges);
+    // Back edges run right of the steps; a note out there doesn't push them further.
+    const laned = withLanes(
+      nodes.filter((n) => n.type !== 'note'),
+      laid.edges,
+    );
     return editing ? insertable(nodes, laned) : laned;
   }, [nodes, laid, editing]);
 
@@ -512,8 +573,12 @@ export function Canvas(props: CanvasProps): JSX.Element {
     },
     [],
   );
+  const exists = (id: string): boolean =>
+    noteIdOf(id) === null
+      ? graph.nodes.some((n) => n.id === id)
+      : (notes?.some((n) => noteCardId(n.id) === id) ?? false);
   const goTo = (id: string): void => {
-    if (!graph.nodes.some((n) => n.id === id)) return;
+    if (!exists(id)) return;
     if (!nodes.some((n) => n.id === id)) {
       setFolds((prev) => ({ from: prev.from, keys: revealing(graph, prev.keys, id) }));
     }
@@ -525,7 +590,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
     const id = going.current;
     if (id === null) return;
     // An edit removed it before it was drawn.
-    if (!graph.nodes.some((n) => n.id === id)) {
+    if (
+      !(noteIdOf(id) === null
+        ? graph.nodes.some((n) => n.id === id)
+        : nodes.some((n) => n.id === id))
+    ) {
       going.current = null;
       return;
     }
@@ -557,6 +626,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
     const ticket = goes.current;
     focusWhenDrawn(root, id, () => goes.current === ticket);
   }, [goTick, nodes, graph]);
+  const { showRef } = props;
+  useEffect(() => {
+    if (showRef !== undefined) showRef.current = goTo;
+  });
   const findable = useMemo<FindableStep[]>(
     () =>
       graph.nodes.flatMap((n) =>
@@ -577,11 +650,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
 
   // Where each card being moved is now; handed up once the move lands.
   const moving = useRef(new Map<string, CardPosition>());
-  const { onPinnedChange } = props;
+  const { onPinnedChange, onNotesChange } = props;
   const onNodesChange = (changes: NodeChange<StepNode>[]): void => {
     setState((s) => ({ ...s, nodes: applyNodeChanges(changes, s.nodes) }));
-    if (onPinnedChange === undefined) return;
     const landed: Record<string, CardPosition> = {};
+    const notesLanded = new Map<string, CardPosition>();
     for (const c of changes) {
       if (c.type !== 'position') continue;
       if (c.position !== undefined) moving.current.set(c.id, c.position);
@@ -589,9 +662,15 @@ export function Canvas(props: CanvasProps): JSX.Element {
       if (c.dragging === true) continue;
       const at = moving.current.get(c.id);
       moving.current.delete(c.id);
-      if (at !== undefined) landed[c.id] = { x: at.x, y: at.y };
+      if (at === undefined) continue;
+      const note = noteIdOf(c.id);
+      if (note === null) landed[c.id] = { x: at.x, y: at.y };
+      else notesLanded.set(note, { x: at.x, y: at.y });
     }
-    if (Object.keys(landed).length > 0) onPinnedChange({ ...pinned, ...landed });
+    if (Object.keys(landed).length > 0) onPinnedChange?.({ ...pinned, ...landed });
+    if (notesLanded.size > 0 && notes !== undefined) {
+      onNotesChange?.(movedNotes(notes, notesLanded));
+    }
   };
 
   return (
@@ -642,7 +721,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
         >
           <ReactFlow
             id={flowId}
-            nodes={shownNodes}
+            nodes={flowNodes}
             edges={edges}
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
@@ -680,7 +759,9 @@ export function Canvas(props: CanvasProps): JSX.Element {
               {...(editing
                 ? {
                     onTidy: () => {
-                      setState({ from: laidOut, nodes: laidOut, sel: selectedIds });
+                      // Notes aren't steps, so the layout has no place for them: they stay put.
+                      const tidied = noteNodes === null ? laidOut : [...laidOut, ...noteNodes];
+                      setState({ from: tidied, nodes: tidied, sel: selectedIds });
                       if (pinned !== undefined && Object.keys(pinned).length > 0) {
                         onPinnedChange?.({});
                       }
