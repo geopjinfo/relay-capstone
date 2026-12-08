@@ -95,6 +95,8 @@ const TENANT_TABLES = [
   'demo_runs',
   // A workspace's run key (REQ-416 part two): the api mints it, workers read it.
   'ai_run_keys',
+  // Draft reviews (REQ-591).
+  'workflow_reviews',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -233,6 +235,12 @@ beforeAll(async () => {
   await db.pool.query(
     `INSERT INTO approval_notices (approval_id, workspace_id, kind, number)
      VALUES ('apr_home', 'ws_default', 'reminder', 1), ('apr_other', 'ws_other', 'reminder', 1)`,
+  );
+  await db.pool.query(
+    `INSERT INTO workflow_reviews (id, workspace_id, workflow_id, definition_sha256, requested_by)
+     VALUES ('rev_home', 'ws_default', $1, repeat('a', 64), 'usr_x'),
+            ('rev_other', 'ws_other', $2, repeat('a', 64), 'usr_x')`,
+    [homeWf, otherWf],
   );
   // A schedule in each workspace (REQ-233), so the scheduler's claim sees only its own.
   await db.pool.query(

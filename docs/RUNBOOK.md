@@ -619,6 +619,16 @@ With `RELAY_GIT_WORKFLOWS=true` (production profile only) a workflow can be link
 - **Who changed what.** The `updated`, `published` and `rolled_back` audit rows of a Git deploy carry `git_commit`; `git_linked` and `git_unlinked` rows show when the link moved.
 - The header is a drift guard, not a secret: any caller with `workflows:publish` can send it. Use scoped keys (REQ-446) to keep the console's users from publishing if that matters.
 
+## Draft review before publish
+
+With `RELAY_DRAFT_REVIEW=true` (production profile only) members can ask for a review of a workflow's stored draft (REQ-591, D-1703). Run migration 0091 first.
+
+- **Ask and decide.** `POST /workflows/{id}/reviews` (needs `workflows:write`) reviews the draft as stored now. Another signed-in member with `workflows:publish` answers with `POST /workflows/{id}/reviews/{reviewId}/approve` or `/request-changes` (an optional `{"note": "..."}`). The requester can `/withdraw`. Keys and the demo token can ask but never decide.
+- **Require it.** Set `publish_requires_review` to 1 under **Settings → Admin → Security** (or `RELAY_PUBLISH_REQUIRES_REVIEW=1`). Publish then answers 409 `review_required` unless an approved review covers the exact draft being published. Rollback and Git deploys (which carry `Relay-Git-Commit`) are not held, so an incident fix never waits on a reviewer.
+- **409 `review_required` after an approval.** The draft changed after it was approved; `GET /workflows/{id}/reviews` shows the approval with `current: false`. Ask again.
+- **409 `review_stale` on approve.** The draft changed after the request, so the reviewer would approve something they never saw. The author asks again; that withdraws the old request.
+- **Who did what.** `review_requested`, `review_approved`, `review_changes_requested` and `review_withdrawn` audit rows sit on the workflow.
+
 ## Rolling out a feature the worker must support
 
 Some v2 features change what a run needs from the worker that runs it: secret references (`secret_refs`, turned on by `RELAY_SECRETS`), connection references (`connection_refs`, turned on by `RELAY_CONNECTIONS`), extension steps (`code_step`, `match_input_step`, `wait_event_step` and `send_email_step`, turned on by `RELAY_EXT_CATALOG`: a worker declares each one its extension catalog lists, and a run whose definition holds that node needs it; a worker that lists `send_email` also declares `send_email_rich`, which a run needs when a `send_email` has `html` or `attachments`), and the input guard (`ai_input_guard`, turned on by `RELAY_AI_INPUT_GUARD`: every worker of this version declares it, and a run whose definition has `guards.ai_input` needs it; `require_approval` also needs `ai_input_guard_approval`). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.

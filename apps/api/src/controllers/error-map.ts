@@ -40,6 +40,9 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   workflow_changed: 409,
   workflow_not_published: 409,
   workflow_managed_in_git: 409,
+  review_required: 409,
+  review_not_open: 409,
+  review_stale: 409,
   idempotency_key_reused: 422,
   input_invalid: 422,
   approval_already_decided: 409,
@@ -134,6 +137,12 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',
   workflow_managed_in_git:
     'Workflow update, publish, rollback or builder commit: the workflow is managed in Git and the request sent no Relay-Git-Commit header; change the file and deploy it, or detach it at DELETE /workflows/{id}/git-source (REQ-504, production profile)',
+  review_required:
+    'Publish: publish_requires_review is on and no approved review covers this exact draft; request a review and have another member approve it (REQ-591, production profile)',
+  review_not_open:
+    'Review decision or withdraw: the review was already decided, withdrawn or superseded (REQ-591)',
+  review_stale:
+    'Review approve: the draft changed after the review was requested, so the reviewer would approve something they did not see; request a new review (REQ-591)',
   input_invalid:
     "Trigger: the body does not match the serving version's usage.input_schema; details name the first field that fails (production profile, REQ-622)",
   idempotency_key_reused:

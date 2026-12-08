@@ -89,6 +89,13 @@ export {
   type WorkflowGitSourceRepository,
 } from './repositories/workflow-git-source-repository.js';
 export {
+  createWorkflowReviewRepository,
+  type ReviewRequestOutcome,
+  type WorkflowReviewStatus,
+  type WorkflowReview,
+  type WorkflowReviewRepository,
+} from './repositories/workflow-review-repository.js';
+export {
   createApprovalRepository,
   type Approval,
   type ApprovalRepository,

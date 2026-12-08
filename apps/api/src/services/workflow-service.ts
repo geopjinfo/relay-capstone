@@ -41,6 +41,7 @@ import {
 import type { CodeLanguage } from '@relay/code-sandbox';
 import type { AuditSource } from '../lib/audit-source.js';
 import { canonicalJson } from '../lib/canonical-json.js';
+import { definitionSha256 } from '../lib/definition-sha.js';
 import { decide, denialMessage, type Actor } from '../lib/permissions.js';
 import { restoreRedacted } from '../lib/redact.js';
 import type { Logger } from '../observability/logger.js';
@@ -323,6 +324,10 @@ export function createWorkflowService(deps: {
   readonly liveEdit?: boolean;
   /** RELAY_GIT_WORKFLOWS (REQ-504): workflows managed in Git refuse edits that name no commit. */
   readonly gitWorkflows?: boolean;
+  /**
+   * RELAY_DRAFT_REVIEW (REQ-591): whether publish_requires_review is on now. Unset never asks.
+   */
+  readonly requireReview?: () => Promise<boolean>;
   /** RELAY_WORKFLOW_USAGE: publish accepts a usage block (REQ-620). */
   readonly workflowUsage?: boolean;
   /** RELAY_SCHEDULES: publish checks schedule settings and keeps the schedule row in step (REQ-233). */
@@ -591,6 +596,8 @@ export function createWorkflowService(deps: {
     clientIp: string,
     /** From `optionsFor`, read before the transaction. */
     checks: ValidateOptions,
+    /** publish_requires_review, read before the transaction; rollback passes false. */
+    reviewNeeded: boolean,
     /** Set for a rollback: the version whose definition this publishes again. */
     fromVersion?: number,
   ): Promise<Result<PublishedWorkflow>> => {
@@ -601,6 +608,17 @@ export function createWorkflowService(deps: {
       const [first] = checked.errors;
       const details: ErrorDetail[] = checked.errors.map((e) => ({ ...e }));
       return fail(first.code, first.message, details);
+    }
+    // A Git deploy was reviewed in its pull request (D-GIT), so only console and api publishes ask.
+    if (
+      reviewNeeded &&
+      source.gitCommit === undefined &&
+      !(await repos.workflowReviews.approvedFor(id, definitionSha256(wf.definition)))
+    ) {
+      return fail(
+        'review_required',
+        `Workflow ${id} needs an approved review of this exact draft before it can be published; request one and ask another member to approve it`,
+      );
     }
     const handler = wf.definition.on_failure;
     if (handler !== undefined) {
@@ -796,7 +814,10 @@ export function createWorkflowService(deps: {
           log,
         ),
       );
-      return uow.transaction((repos) => publishIn(repos, id, log, source, actor, clientIp, checks));
+      const reviewNeeded = deps.requireReview === undefined ? false : await deps.requireReview();
+      return uow.transaction((repos) =>
+        publishIn(repos, id, log, source, actor, clientIp, checks, reviewNeeded),
+      );
     },
 
     listVersions: (id, page) =>
@@ -858,7 +879,8 @@ export function createWorkflowService(deps: {
         const res = await repos.workflows.update(id, v.definition, { keepPublished: true });
         if (res.kind === 'not_found') return notFound(id);
         log.info({ workflow_id: id, from_version: version }, 'workflow rollback');
-        return publishIn(repos, id, log, source, actor, clientIp, checks, version);
+        // Rollback isn't gated: an incident fix must not wait for a reviewer.
+        return publishIn(repos, id, log, source, actor, clientIp, checks, false, version);
       });
     },
   };

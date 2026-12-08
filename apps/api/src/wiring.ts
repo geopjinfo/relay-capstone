@@ -222,6 +222,9 @@ import { createRetryPolicyService } from './services/retry-policy-service.js';
 import { createRetryPolicyController } from './controllers/retry-policy-controller.js';
 import { retryPolicyRoutes } from './routes/retry-policy-routes.js';
 import { createGitSourceService } from './services/git-source-service.js';
+import { createWorkflowReviewService } from './services/workflow-review-service.js';
+import { createWorkflowReviewController } from './controllers/workflow-review-controller.js';
+import { workflowReviewRoutes } from './routes/workflow-review-routes.js';
 import { createGitSourceController } from './controllers/git-source-controller.js';
 import { gitSourceRoutes } from './routes/git-source-routes.js';
 import { createCancelService } from './services/cancel-service.js';
@@ -942,6 +945,10 @@ export function wireApi(w: Wiring): WiredApi {
     : undefined;
   // Workflows kept in Git (REQ-504): production only; the guard reads a link only with it on.
   const gitWorkflows = flags.profile === 'production' && flagOn(flags.flags, 'RELAY_GIT_WORKFLOWS');
+  const draftReview = flags.profile === 'production' && flagOn(flags.flags, 'RELAY_DRAFT_REVIEW');
+  // Read on each publish, so turning the setting on applies without a restart (REQ-591).
+  const publishRequiresReview = async () =>
+    (await settings.runtime('publish_requires_review')).value === 1;
   const workflows = createWorkflowService({
     uow,
     workspaceId: DEFAULT_SCOPE.workspaceId,
@@ -993,6 +1000,7 @@ export function wireApi(w: Wiring): WiredApi {
           },
         }),
     gitWorkflows,
+    ...(draftReview ? { requireReview: publishRequiresReview } : {}),
     enforceLimits,
     // New production workflows mask emails, phones and cards in AI prompts unless they say otherwise.
     ...(flags.profile === 'production' ? { defaultRedaction: DEFAULT_REDACTION } : {}),
@@ -1907,6 +1915,15 @@ export function wireApi(w: Wiring): WiredApi {
           ]),
       ...(gitWorkflows
         ? [gitSourceRoutes(createGitSourceController(createGitSourceService({ uow })))]
+        : []),
+      ...(draftReview
+        ? [
+            workflowReviewRoutes(
+              createWorkflowReviewController(
+                createWorkflowReviewService({ uow, requiresReview: publishRequiresReview }),
+              ),
+            ),
+          ]
         : []),
       approvalRoutes(
         createApprovalController(approvalService),
