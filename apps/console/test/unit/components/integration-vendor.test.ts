@@ -70,6 +70,13 @@ describe('integration marks (REQ-511)', () => {
       expect(block).toContain(`:where(${system}) &`);
     }
     // Light shows by default and hides in dark; dark is hidden by default and shows in dark.
+    const inDark = (name: string): string[] =>
+      Array.from(
+        utility(global, name).matchAll(/:where\(.*?\) & \{\s*display: (\w+);/g),
+        (m) => m[1] ?? '',
+      );
+    expect(inDark('mark-light')).toEqual(['none', 'none']);
+    expect(inDark('mark-dark')).toEqual(['block', 'block']);
     expect(utility(global, 'mark-dark')).toMatch(/^@utility mark-dark \{\s*display: none;/);
     expect(utility(global, 'mark-light')).not.toMatch(/^@utility mark-light \{\s*display: none;/);
   });

@@ -32,9 +32,10 @@ export function stepVendor(type: string, params: unknown): string | null {
 }
 
 /**
- * One or two letters for a name. Names here are imported integration names (ASCII letters,
- * digits and _) or the fixed vendor names above, so code points stand in for graphemes: the first letters of its first two words ("Google Sheets" is
- * GS, "shopApi" is SA), else the first two letters of its one word ("Slack" is Sl).
+ * One or two letters for a name: the first letters of its first two words ("Google Sheets" is
+ * GS, "shopApi" is SA), else the first two letters of its one word ("Slack" is Sl). Names here
+ * are imported integration names (ASCII letters, digits and _) or the fixed vendor names above,
+ * so code points can stand in for graphemes.
  */
 export function monogram(name: string): string {
   const words = name
