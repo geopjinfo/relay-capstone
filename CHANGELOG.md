@@ -674,6 +674,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The hosted trial's "Your runs" list on `#/try` shows each run's workflow and id again (REQ-486): the buttons sat on the bare button rule's white text with a transparent background, so they read as empty boxes. They now use the link button style.
 - In the builder, a step whose last param was set and then cleared no longer reads as an unsaved change against a stored step with no params. That kept Save as a test case closed and made publish save a draft that changed nothing (#744, D-1874).
 - A saved view released in the 4 px gap between two rows lands on the row showing the drop line instead of snapping back (REQ-358, D-1876).
 - Diff values in the repair diff, attempt compare, audit settings diff and AI decision wrap between words instead of cutting one mid-word ("tw o days"); long tokens still wrap inside the panel (REQ-370, D-1877).
