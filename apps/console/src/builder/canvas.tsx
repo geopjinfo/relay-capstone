@@ -275,6 +275,15 @@ function revealing(graph: Graph, collapsed: ReadonlySet<string>, id: string): Se
 
 const NAV_KEYS = new Set(['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End']);
 
+/** "the card", "2 cards and the note": what an arrow key moved, for the status line. */
+export function movedWords(cards: number, notes: number): string {
+  const part = (n: number, one: string): string =>
+    n === 1 ? `the ${one}` : `${String(n)} ${one}s`;
+  if (notes === 0) return part(cards, 'card');
+  if (cards === 0) return part(notes, 'note');
+  return `${part(cards, 'card')} and ${part(notes, 'note')}`;
+}
+
 /** How far an arrow key moves the selected cards; Shift moves four times as far (REQ-518). */
 export const KEY_MOVE_PX = 16;
 const ARROWS: Readonly<Record<string, { x: number; y: number; word: string }>> = {
@@ -778,11 +787,13 @@ export function Canvas(props: CanvasProps): JSX.Element {
     const card = cardOf(event.target);
     if (card === null || card !== event.target) return;
     const going = nodes.filter((n) => n.selected === true && n.draggable === true);
-    if (!going.some((n) => n.id === card.dataset['id'])) return;
+    const id = card.dataset['id'];
+    if (id === undefined || !going.some((n) => n.id === id)) return;
     event.preventDefault();
     event.stopPropagation();
     const by = KEY_MOVE_PX * (event.shiftKey ? 4 : 1);
-    const count = going.length === 1 ? 'the card' : `${String(going.length)} cards`;
+    const noteCount = going.filter((n) => noteIdOf(n.id) !== null).length;
+    const what = movedWords(going.length - noteCount, noteCount);
     land(
       going.map((n) => ({
         type: 'position',
@@ -790,13 +801,15 @@ export function Canvas(props: CanvasProps): JSX.Element {
         position: { x: n.position.x + arrow.x * by, y: n.position.y + arrow.y * by },
       })),
       {
-        said: `Moved ${count} ${arrow.word}.`,
+        said: `Moved ${what} ${arrow.word}.`,
         run: going
           .map((n) => n.id)
           .sort()
           .join('\u0000'),
       },
     );
+    // Keeps the moved card in view, and drawn when only the cards in view are (80 and up).
+    goTo(id);
   };
 
   return (

@@ -5,11 +5,12 @@ import '../support/builder-chunk.js';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type ValidateResponse, type WorkflowUi } from '@relay/contract';
+import { WorkflowUiRequest, type ValidateResponse, type WorkflowUi } from '@relay/contract';
 import { buildGraph } from '../../src/builder/graph-model.js';
 import { layoutGraph } from '../../src/builder/layout.js';
 import { noteCardId } from '../../src/builder/notes.js';
-import { json, type Responder } from '../support/fake-api.js';
+import { movedWords } from '../../src/builder/canvas.js';
+import { json, type Recorded, type Responder } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
 import { renderSignedIn } from '../support/render.js';
 
@@ -36,6 +37,9 @@ const flags = (profile: string) => json(200, { profile, flags: [] });
 const view = (revision: number, ui: WorkflowUi = STORED) =>
   json(200, { workflow, ui, revision, updated_at: null });
 const SAVE = `PUT /workflows/${WF}/builder/ui`;
+const saves = (calls: readonly Recorded[]) => calls.filter((c) => `${c.method} ${c.path}` === SAVE);
+const savedUi = (call: Recorded | undefined): WorkflowUi =>
+  WorkflowUiRequest.parse(JSON.parse(call?.body ?? '{}')).ui;
 
 async function openBuilder(routes: Record<string, Responder> = {}) {
   const shown = renderSignedIn({
@@ -244,6 +248,129 @@ describe('moves are edits: undo and redo take them back (REQ-518 part one)', () 
     await user.click(undoButton());
     await waitFor(() => {
       expect(screen.getByRole('textbox', { name: /note 1/i })).toHaveValue('Owned by support');
+    });
+  });
+
+  it('REQ-518: an undone move and a redone one each save the layout', async () => {
+    const { canvas, calls } = await openBuilder();
+    const user = userEvent.setup();
+    const home = await placed(canvas, 'route');
+    focusAndSelect(canvas, 'route');
+    fireEvent.keyDown(cardOf(canvas, 'route'), { key: 'ArrowRight' });
+    const saved = async (n: number) => {
+      await waitFor(
+        () => {
+          expect(saves(calls)).toHaveLength(n);
+        },
+        { timeout: 3_000 },
+      );
+      return savedUi(saves(calls)[n - 1]).nodes['route'];
+    };
+    expect(await saved(1)).toMatchObject({ x: home.x + 16, y: home.y });
+    await user.click(undoButton());
+    expect(await saved(2)).toMatchObject(home);
+    await user.click(redoButton());
+    expect(await saved(3)).toMatchObject({ x: home.x + 16, y: home.y });
+  });
+
+  it('REQ-518: undo takes moves and step edits back in the order they happened, and an edit ends a run of presses', async () => {
+    const { canvas } = await openBuilder();
+    const user = userEvent.setup();
+    const home = await placed(canvas, 'route');
+    focusAndSelect(canvas, 'route');
+    fireEvent.keyDown(cardOf(canvas, 'route'), { key: 'ArrowRight' });
+    focusAndSelect(canvas, 'notify_support');
+    await user.click(screen.getByRole('button', { name: 'Delete step' }));
+    await waitFor(() => {
+      expect(within(canvas).queryByText('notify_support')).toBeNull();
+    });
+    focusAndSelect(canvas, 'route');
+    fireEvent.keyDown(cardOf(canvas, 'route'), { key: 'ArrowRight' });
+    await waitFor(() => {
+      expect(placeOf(canvas, 'route')).toEqual({ x: home.x + 32, y: home.y });
+    });
+
+    await user.click(undoButton());
+    await waitFor(() => {
+      expect(placeOf(canvas, 'route')).toEqual({ x: home.x + 16, y: home.y });
+    });
+    expect(within(canvas).queryByText('notify_support')).toBeNull();
+    await user.click(undoButton());
+    expect(await within(canvas).findByText('notify_support')).toBeInTheDocument();
+    expect(placeOf(canvas, 'route')).toEqual({ x: home.x + 16, y: home.y });
+    await user.click(undoButton());
+    await waitFor(() => {
+      expect(placeOf(canvas, 'route')).toEqual(home);
+    });
+  });
+
+  it('REQ-518: an arrow key moves every selected card and note together and names what moved', async () => {
+    const { canvas } = await openBuilder();
+    const user = userEvent.setup();
+    const route = await placed(canvas, 'route');
+    const classify = await placed(canvas, 'classify');
+    const note = await placed(canvas, NOTE);
+    act(() => {
+      cardOf(canvas, 'classify').focus();
+    });
+    await user.keyboard('{Enter}');
+    for (const id of ['route', NOTE]) {
+      act(() => {
+        cardOf(canvas, id).focus();
+      });
+      await user.keyboard('{Shift>}{Enter}{/Shift}');
+    }
+    fireEvent.keyDown(cardOf(canvas, 'route'), { key: 'ArrowDown' });
+    await waitFor(() => {
+      expect(placeOf(canvas, 'route')).toEqual({ x: route.x, y: route.y + 16 });
+    });
+    expect(placeOf(canvas, 'classify')).toEqual({ x: classify.x, y: classify.y + 16 });
+    expect(placeOf(canvas, NOTE)).toEqual({ x: note.x, y: note.y + 16 });
+    expect(screen.getByText('Moved 2 cards and the note down.')).toBeInTheDocument();
+  });
+
+  it('REQ-518: what an arrow move says names cards and notes apart', () => {
+    expect(movedWords(1, 0)).toBe('the card');
+    expect(movedWords(3, 0)).toBe('3 cards');
+    expect(movedWords(0, 1)).toBe('the note');
+    expect(movedWords(1, 2)).toBe('the card and 2 notes');
+  });
+
+  it('REQ-518: an arrow key on a card that is not selected still moves focus, not the selection', async () => {
+    const { canvas } = await openBuilder();
+    const route = await placed(canvas, 'route');
+    const classify = await placed(canvas, 'classify');
+    focusAndSelect(canvas, 'route');
+    act(() => {
+      cardOf(canvas, 'classify').focus();
+    });
+    fireEvent.keyDown(cardOf(canvas, 'classify'), { key: 'ArrowDown' });
+    await waitFor(() => {
+      expect(cardOf(canvas, 'classify')).not.toHaveFocus();
+    });
+    expect(placeOf(canvas, 'classify')).toEqual(classify);
+    expect(placeOf(canvas, 'route')).toEqual(route);
+  });
+
+  it('REQ-518: adding a note is an undo step, and writing two notes is two steps', async () => {
+    await openBuilder();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /^Add a note/ }));
+    const second = await screen.findByRole('textbox', { name: /note 2/i });
+    await user.type(second, 'Second');
+    await user.type(screen.getByRole('textbox', { name: /note 1/i }), '!');
+    await user.click(undoButton());
+    await waitFor(() => {
+      expect(screen.getByRole('textbox', { name: /note 1/i })).toHaveValue('Owned by support');
+    });
+    expect(screen.getByRole('textbox', { name: /note 2/i })).toHaveValue('Second');
+    await user.click(undoButton());
+    await waitFor(() => {
+      expect(screen.getByRole('textbox', { name: /note 2/i })).toHaveValue('');
+    });
+    await user.click(undoButton());
+    await waitFor(() => {
+      expect(screen.queryByRole('textbox', { name: /note 2/i })).toBeNull();
     });
   });
 });

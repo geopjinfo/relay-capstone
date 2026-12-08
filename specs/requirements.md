@@ -2590,8 +2590,8 @@ Moves are edits (D-1759):
 
 - Moving cards or notes on the builder canvas is an undo step like any step edit. Undo and Redo (the buttons, Ctrl/Cmd+Z, Shift+Z and Y, and the palette's commands) step through moves and step edits in the order they happened.
 - Several selected cards and notes dragged together are one undo step. Tidy is one undo step too, so Undo after Tidy puts every hand-placed card back.
-- With a selected card or note focused on the canvas, each arrow key moves every selected card and note 16 px (WCAG 2.5.7), Shift with an arrow 64 px, and the status line says what moved ("Moved the card right.", "Moved 2 cards down."). The focused card keeps focus and the selection, so presses repeat. Arrow keys on a card that isn't selected still move focus between cards (REQ-326).
-- A run of arrow presses on the same cards is one undo step, ended by any other edit or move.
+- With a selected card or note focused on the canvas, each arrow key moves every selected card and note 16 px (WCAG 2.5.7), Shift with an arrow 64 px, and the status line says what moved ("Moved the card right.", "Moved 2 cards and the note down."). The focused card keeps focus and the selection, so presses repeat; the canvas pans to keep it in view, which also keeps it drawn from 80 cards up. Arrow keys on a card that isn't selected still move focus between cards (REQ-326).
+- A run of arrow presses on the same cards is one undo step, ended by any other change that Undo steps through (a step edit, a drag, Tidy, a note change). Step names, branch names and groups aren't undo steps yet, so they don't end a run.
 - Adding, deleting and writing notes are undo steps; writing one note without another edit in between is one step.
 - A step that comes back under an id a deleted step had starts on the layout, not where the old card was left; undoing the edit that added it gives the old card its place back.
 - Moves still save the layout as in REQ-326 part three, and so does an undone or redone move.
