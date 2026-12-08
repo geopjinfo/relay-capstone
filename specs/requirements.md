@@ -1710,6 +1710,14 @@ Depends on REQ-301. Decision D-1508.
 - A choice made in another tab of the console applies at once, and the open Appearance select follows it.
 - In Chromium, with a run's turning icon on screen, no animation is running under a saved "Reduced", nor under System with the system set to reduce; "Full" keeps it turning under the system reduce.
 
+### REQ-355 Builder canvas motion (v2 Should, G7e, size M)
+Depends on REQ-315 and REQ-350. Decision D-1752. Rules from ADR-0005.
+- When the builder's cards move because of an edit rather than by hand (a step inserted or deleted, Tidy, a branch folded or unfolded, an undo or redo), each card glides from where it was to its new place over `--dur-base`. A card being dragged or moved with the arrow keys never glides, an edit that moves, adds and removes no card (a badge loading) changes nothing, and the canvas's first drawing places the cards at once.
+- A card that wasn't on the canvas before the edit fades in where it lands over `--dur-base`. Cards a description drafted keep their stepped arrival (REQ-562), which ends within 1 s.
+- React Flow draws the links at the cards' end places at once, so the links wait out the glide and fade back. A link that wasn't there before the edit (a new target counts as new) draws itself in from its source after the glide, over `--dur-watch` in four steps, once (edge flow).
+- Only transform, opacity and stroke-dashoffset move. Under reduced motion (REQ-348, from the system or the setting) nothing glides, fades or draws, and the end state shows at once. The read-only graph on workflow and run pages never glides.
+- Motion only shows the change: the cards, links and their names are the same with it cut (rule 5).
+
 ## v2 G7f help and onboarding
 
 ### REQ-359 Simple and Developer view (v2 Must, G7f, size M)

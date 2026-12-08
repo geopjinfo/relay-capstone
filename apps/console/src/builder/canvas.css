@@ -264,3 +264,85 @@
   border-color: var(--border-strong);
   color: var(--fg-muted);
 }
+
+/*
+ * After an edit moves the cards (an insert, a delete, Tidy, a fold, an undo), they glide to
+ * their new places instead of jumping (REQ-355). React Flow draws the links at the end places at
+ * once, so they wait out the glide and fade back. Parity classes restart that when edits come
+ * quickly. A card under the pointer never glides.
+ */
+.graph-canvas.canvas-settle .react-flow__node:not(.dragging) {
+  transition: transform var(--dur-base) var(--ease);
+}
+.graph-canvas.canvas-settle-a .react-flow__edges {
+  animation: links-return-a calc(var(--dur-base) + var(--dur-fast)) linear 1 both;
+}
+.graph-canvas.canvas-settle-b .react-flow__edges {
+  animation: links-return-b calc(var(--dur-base) + var(--dur-fast)) linear 1 both;
+}
+@keyframes links-return-a {
+  0%,
+  57% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes links-return-b {
+  0%,
+  57% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* A step the edit added fades in where it lands. */
+.react-flow__node.canvas-arrive {
+  animation: canvas-arrive var(--dur-base) var(--ease) 1 both;
+}
+@keyframes canvas-arrive {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+/* A link the edit added draws itself from its source once the glide is over, in four steps. */
+.graph-edge-arrive {
+  stroke-dasharray: 1;
+  animation: edge-arrive var(--dur-watch) steps(4, end) var(--dur-base) 1 both;
+}
+@keyframes edge-arrive {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) .graph-canvas.canvas-settle .react-flow__node {
+    transition: none;
+  }
+  :root:not([data-motion='full']) .graph-canvas.canvas-settle .react-flow__edges,
+  :root:not([data-motion='full']) .react-flow__node.canvas-arrive,
+  :root:not([data-motion='full']) .graph-edge-arrive {
+    animation: none;
+  }
+}
+:root[data-motion='reduced'] .graph-canvas.canvas-settle .react-flow__node {
+  transition: none;
+}
+:root[data-motion='reduced'] .graph-canvas.canvas-settle .react-flow__edges,
+:root[data-motion='reduced'] .react-flow__node.canvas-arrive,
+:root[data-motion='reduced'] .graph-edge-arrive {
+  animation: none;
+}
