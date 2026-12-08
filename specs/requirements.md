@@ -3301,6 +3301,12 @@ Depends on REQ-414. Decisions D-1525 onward. Built in three parts: versioned rou
 - The api checks the name and body with the same schemas as the gateway before calling it. The gateway's refusals come back as `invalid_route_step` (400, details name `steps.N` and the reason), `route_version_conflict` (409, details carry the latest version), `route_limit_reached` and `route_version_limit_reached` (409), and `not_found` (404). An answer the api can't parse, or a gateway it can't reach, is a 500 that names neither.
 - Each save and retire writes one `ai_route_changed` audit row with the route name, the new and previous version, whether it is retired, its step count and the kinds of change. If the row can't be written the change still stands at the gateway, so the api answers 500 and logs `ai route change unaudited`; a lost gateway answer to a save or retire is logged as `ai route change outcome unknown`.
 
+### REQ-416 Node routing (v2 Must, G8, size S)
+
+Depends on REQ-415 and REQ-313. Decisions D-1528 onward and [ADR-0006](../docs/adr/0006-ai-gateway.md). The worker reaches a workspace's routes with that workspace's own gateway key, so a leaked key spends one workspace and nothing else. Built in four parts: the workspace run key in the gateway (part one), minting and storing it from the api (part two), the worker calling a node's route with it and pinning the version (part three), then the builder picker, the workspace default and the simulator (part four).
+
+- Part one: the gateway serves `POST /admin/workspaces/{workspaceId}/run-key` under the admin token. It mints a random virtual key bound to the workspace, answers it once with its id, and stores only its hash. Each workspace has at most one run key: minting again replaces it at once, and the old key stops working on the next call. A run key may call any route of its own workspace by name and nothing else (no `connectionId/model` selector, no built-in alias), keeps Relay's one-pass policy, and can't stream. Its RPM limit and monthly budget come from `PRISM_RUN_KEY_RPM` and `PRISM_RUN_KEY_BUDGET_MICROS`. With connections off the route doesn't exist.
+
 ### REQ-419 Request log (v2 Must, G8, size S)
 
 Decisions D-810 onward. Built in parts (D-810): the step link, the gateway's searchable log, prompt capture, then the api route and console page. Each part's criteria are below; the REQ is done when all four have landed.
