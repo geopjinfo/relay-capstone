@@ -2,7 +2,7 @@ import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { SideEffectClient } from '../ports/side-effect-client.js';
 import type { StepErrorCode, StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
-import { sendFailure, sentRecord } from './http-call.js';
+import { sendFailureOnce, sentRecord } from './http-call.js';
 
 /** Where every slack_message goes; the connection in `auth` must allow this origin (REQ-487). */
 export const SLACK_API_ORIGIN = 'https://slack.com';
@@ -138,7 +138,7 @@ export function slackMessageExecutor(deps: { client: SideEffectClient }): NodeEx
           attempts: [sentRecord(response)],
         };
       } catch (err) {
-        return sendFailure(err);
+        return sendFailureOnce(err);
       }
     },
   };

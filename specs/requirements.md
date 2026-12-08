@@ -2856,8 +2856,9 @@ Depends on part one and REQ-466 (OAuth2 connections). It is also the append-row 
 - Its only credential is `auth.authorization`, a `$connection` reference to an OAuth2 or bearer connection, checked at publish as for `slack_message`. The worker opens it only when the connection allows `https://sheets.googleapis.com`; otherwise the step fails `destination_blocked`, nothing is sent and no token is fetched. The stored step input keeps the reference, never the token.
 - A 401 refreshes an OAuth2 token once and sends again with the same step key, as for `http_request` (REQ-466 part three).
 - The step is a side effect: the dispatching checkpoint stores `{run_id}:{step_seq}` before the call. Sheets keeps no idempotency key, so a step reclaimed after dispatch can append the row twice.
-- A spreadsheet id outside Google's id alphabet, a tab name Sheets refuses, a cell that renders to an object or list, or a cell over 50,000 characters fails `invalid_params` before anything is sent. An answer without the updated range fails `upstream_invalid_response`. The output is `{spreadsheet_id, updated_range, updated_rows}`.
-- The idempotency badge shows "May repeat" (vendor Slack or Google Sheets) for both first-party steps, whatever their connection declares.
+- A spreadsheet id outside Google's id alphabet, a blank tab name or one past 100 characters or holding a control character, a cell that renders to an object or list, a cell over 50,000 characters, or a row over 1,000,000 characters fails `invalid_params` before anything is sent; a literal id or tab name is checked at publish too. An answer without the updated range fails `upstream_invalid_response`. The output is `{spreadsheet_id, updated_range, updated_rows}`.
+- Only a 429 or 503 is retried, for both first-party steps. A timeout, a dropped connection or another 5xx may come after the vendor acted, so it fails the step instead of posting or appending again.
+- The idempotency badge shows "May repeat" (vendor Slack or Google Sheets) for both first-party steps, whatever their connection declares, and both count as sends for the `unprotected_send` lint and the builder's check-before-send fix (REQ-481).
 - Workers with the extension catalog declare the engine feature `sheets_append_row_step`.
 
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)

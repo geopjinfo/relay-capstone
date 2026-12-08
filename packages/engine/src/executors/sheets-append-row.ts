@@ -2,7 +2,7 @@ import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { SideEffectClient } from '../ports/side-effect-client.js';
 import type { StepErrorCode, StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
-import { sendFailure, sentRecord } from './http-call.js';
+import { sendFailureOnce, sentRecord } from './http-call.js';
 
 /** Where every sheets_append_row goes; the connection in `auth` must allow this origin (REQ-487). */
 export const SHEETS_API_ORIGIN = 'https://sheets.googleapis.com';
@@ -16,17 +16,22 @@ export const SHEETS_COLUMNS_MAX = 200;
 /** A column key: its letters, A to ZZ, so a row is at most 702 cells wide. */
 export const SHEETS_COLUMN = /^[A-Z]{1,2}$/;
 
-// Google's ids are base64url-ish; anything else would reshape the request path.
-const SPREADSHEET_ID = /^[A-Za-z0-9_-]{10,200}$/;
-// A tab title can hold almost anything, but not these or control characters, and never past
-// 100 characters.
-const SHEET_FORBIDDEN = new Set(['[', ']', '*', '?', '/', '\\', ':']);
+/** All of a row's text together; Google refuses far smaller requests than 200 full cells. */
+export const SHEETS_ROW_MAX = 1_000_000;
+
+/** Google's ids are base64url-ish; anything else would reshape the request path. */
+export const SPREADSHEET_ID = /^[A-Za-z0-9_-]{10,200}$/;
 const SHEET_MAX = 100;
-function badTabName(name: string): boolean {
-  if (name.length > SHEET_MAX) return true;
+
+/**
+ * A tab title Sheets would refuse: empty, past 100 characters, or holding a control character.
+ * Anything else is a valid title, and the range is URL-encoded whole.
+ */
+export function badTabName(name: string): boolean {
+  if (name.trim() === '' || name.length > SHEET_MAX) return true;
   for (let i = 0; i < name.length; i += 1) {
     const code = name.charCodeAt(i);
-    if (code < 32 || code === 127 || SHEET_FORBIDDEN.has(name.charAt(i))) return true;
+    if (code < 32 || code === 127) return true;
   }
   return false;
 }
@@ -72,6 +77,7 @@ export function rowFrom(
   if (entries.length > SHEETS_COLUMNS_MAX)
     return { ok: false, message: `columns has more than ${String(SHEETS_COLUMNS_MAX)} keys` };
   const cells = new Map<number, Cell>();
+  let size = 0;
   for (const [key, value] of entries) {
     if (!SHEETS_COLUMN.test(key))
       return { ok: false, message: `columns.${key} is not a column letter (A to ZZ)` };
@@ -86,6 +92,9 @@ export function rowFrom(
         ok: false,
         message: `columns.${key} is over ${String(SHEETS_CELL_MAX)} characters`,
       };
+    size += String(cell).length;
+    if (size > SHEETS_ROW_MAX)
+      return { ok: false, message: `the row is over ${String(SHEETS_ROW_MAX)} characters` };
     cells.set(columnNumber(key), cell);
   }
   const last = Math.max(...cells.keys());
@@ -119,9 +128,7 @@ export function sheetsAppendRowExecutor(deps: { client: SideEffectClient }): Nod
       if (id === null || !SPREADSHEET_ID.test(id.trim()))
         return refused('invalid_params', 'spreadsheet_id is not a Google spreadsheet id');
       const sheet = text(step.input['sheet']);
-      if (sheet === null || sheet.trim() === '')
-        return refused('invalid_params', 'sheet is empty or not text');
-      if (badTabName(sheet))
+      if (sheet === null || badTabName(sheet))
         return refused('invalid_params', 'sheet is not a tab name Sheets accepts');
       const built = rowFrom(step.input['columns']);
       if (!built.ok) return refused('invalid_params', built.message);
@@ -162,7 +169,7 @@ export function sheetsAppendRowExecutor(deps: { client: SideEffectClient }): Nod
           attempts: [sentRecord(response)],
         };
       } catch (err) {
-        return sendFailure(err);
+        return sendFailureOnce(err);
       }
     },
   };

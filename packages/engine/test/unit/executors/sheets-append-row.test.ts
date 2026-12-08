@@ -122,15 +122,55 @@ describe('sheets_append_row step', () => {
     const cases: [Record<string, unknown>, string][] = [
       [params({ A: 'x' }, { spreadsheet_id: '../../drive/v3/files' }), 'spreadsheet_id is not'],
       [params({ A: 'x' }, { spreadsheet_id: 'short' }), 'spreadsheet_id is not'],
-      [params({ A: 'x' }, { sheet: '' }), 'sheet is empty'],
-      [params({ A: 'x' }, { sheet: 'a/b' }), 'sheet is not a tab name'],
+      [params({ A: 'x' }, { sheet: '{{trigger.body.blank}}' }), 'sheet is not a tab name'],
+      [params({ A: 'x' }, { sheet: '{{trigger.body.tabbed}}' }), 'sheet is not a tab name'],
       [params({ A: '{{trigger.body.big}}' }), 'columns.A is over 50000 characters'],
       [params({ A: '{{trigger.body.obj}}' }), 'columns.A is not text'],
+      [params({ A: '{{trigger.body.list}}' }), 'columns.A is not text'],
+      [
+        params(
+          Object.fromEntries(
+            [
+              'A',
+              'B',
+              'C',
+              'D',
+              'E',
+              'F',
+              'G',
+              'H',
+              'I',
+              'J',
+              'K',
+              'L',
+              'M',
+              'N',
+              'O',
+              'P',
+              'Q',
+              'R',
+              'S',
+              'T',
+              'U',
+            ].map((c) => [c, '{{trigger.body.wide}}']),
+          ),
+        ),
+        'the row is over 1000000 characters',
+      ],
     ];
     for (const [p, message] of cases) {
       const client = new FakeSideEffectClient();
       const result = await sheetsAppendRowExecutor({ client }).execute(
-        opened(planned(p, { big: 'x'.repeat(50_001), obj: { a: 1 } })),
+        opened(
+          planned(p, {
+            big: 'x'.repeat(50_001),
+            wide: 'x'.repeat(50_000),
+            obj: { a: 1 },
+            list: [1, 2],
+            blank: ' ',
+            tabbed: 'a\tb',
+          }),
+        ),
         ctx,
       );
       expect(result, message).toMatchObject({
@@ -178,6 +218,33 @@ describe('sheets_append_row step', () => {
     });
   });
 
+  it('REQ-487: only a 429 or 503 is retried; a timeout or another 5xx may have appended, so it fails', async () => {
+    const run = async (err: UpstreamError) =>
+      sheetsAppendRowExecutor({ client: new FakeSideEffectClient().answer(err) }).execute(
+        opened(planned(params({ A: 'x' }))),
+        ctx,
+      );
+    const http = (status: number) =>
+      new UpstreamError('upstream_http', 'transient', `HTTP ${String(status)}`, { status });
+    expect(await run(http(429))).toMatchObject({ class: 'transient' });
+    expect(await run(http(503))).toMatchObject({ class: 'transient' });
+    expect(await run(http(500))).toMatchObject({ class: 'permanent', error: { status: 500 } });
+    expect(await run(http(504))).toMatchObject({ class: 'permanent' });
+    expect(
+      await run(new UpstreamError('upstream_timeout', 'transient', 'upstream call timed out')),
+    ).toMatchObject({ class: 'permanent', error: { code: 'upstream_timeout' } });
+  });
+
+  it('REQ-487: a tab title may hold any printable character, quoted whole in the range', async () => {
+    const client = new FakeSideEffectClient().answer(appended());
+    const result = await sheetsAppendRowExecutor({ client }).execute(
+      opened(planned(params({ A: 'x' }, { sheet: 'Q1/Q2 [draft]: what?' }))),
+      ctx,
+    );
+    expect(result.kind).toBe('succeeded');
+    expect(client.requests[0]?.url).toContain(encodeURIComponent("'Q1/Q2 [draft]: what?'!A1"));
+  });
+
   it('REQ-487: without an opened credential in auth the step sends nothing', async () => {
     const client = new FakeSideEffectClient();
     const result = await sheetsAppendRowExecutor({ client }).execute(
@@ -215,6 +282,15 @@ describe('sheets_append_row publish checks', () => {
       'nodes.0.params.columns.A',
     ]);
     expect(errors(params({})).map((e) => e[1])).toEqual(['nodes.0.params.columns']);
+    expect(errors(params({ A: [1, 2] })).map((e) => e[1])).toEqual(['nodes.0.params.columns.A']);
+    expect(
+      errors(params({ A: 'x' }, { spreadsheet_id: 'not an id', sheet: 'a\u0001b' })).map(
+        (e) => e[1],
+      ),
+    ).toEqual(['nodes.0.params.spreadsheet_id', 'nodes.0.params.sheet']);
+    expect(
+      errors(params({ A: 'x' }, { spreadsheet_id: '{{trigger.body.id}}', sheet: 'Q1/Q2' })),
+    ).toEqual([]);
     expect(errors(params({ A: { $connection: 'google_sheets' } })).map((e) => e[1])).toContain(
       'nodes.0.params.columns.A',
     );

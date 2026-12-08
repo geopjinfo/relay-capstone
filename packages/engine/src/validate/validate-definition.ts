@@ -8,7 +8,12 @@ import { readAgentParams, type AgentTool } from '../executors/agent-params.js';
 import { sendEmailParamProblems } from '../executors/send-email-params.js';
 import { CheckCache, paramsProblem } from '../executors/call-operation.js';
 import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
-import { SHEETS_COLUMN, SHEETS_COLUMNS_MAX } from '../executors/sheets-append-row.js';
+import {
+  badTabName,
+  SHEETS_COLUMN,
+  SHEETS_COLUMNS_MAX,
+  SPREADSHEET_ID,
+} from '../executors/sheets-append-row.js';
 import type {
   Catalog,
   ExtensionCatalog,
@@ -883,6 +888,21 @@ function checkFirstPartyAuth(
 // A row's cells, keyed by column letter (REQ-487 part two, D-1536). Keys never render, so they
 // are checked here; values may be templates, checked again when they render.
 function checkSheetsColumns(node: NodeDef, base: string, issues: IssueList): void {
+  // Literal ids and tab names are checked now, so a typo fails publish rather than every run.
+  const id = node.params?.['spreadsheet_id'];
+  if (typeof id === 'string' && !id.includes('{{') && !SPREADSHEET_ID.test(id.trim()))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.spreadsheet_id`,
+      'spreadsheet_id is not a Google spreadsheet id',
+    );
+  const sheet = node.params?.['sheet'];
+  if (typeof sheet === 'string' && !sheet.includes('{{') && badTabName(sheet))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.sheet`,
+      'sheet is not a tab name Sheets accepts',
+    );
   const columns = node.params?.['columns'];
   if (!isJsonObject(columns)) return;
   const keys = Object.keys(columns);
