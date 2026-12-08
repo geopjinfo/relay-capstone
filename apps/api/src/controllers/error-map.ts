@@ -35,6 +35,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_guards: 422,
   invalid_redaction: 422,
   invalid_connection_ref: 422,
+  invalid_operation: 422,
   workflow_already_exists: 409,
   workflow_changed: 409,
   workflow_not_published: 409,
@@ -178,7 +179,9 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   secret_missing:
     'Trigger: the workflow references a secret with no active version in this workspace (REQ-223)',
   invalid_connection_ref:
-    'Publish: a {"$connection": "NAME"} reference is malformed, outside an http_request header value, or on a node whose url has a templated origin (REQ-460, production profile)',
+    'Publish: a {"$connection": "NAME"} reference is malformed, outside an http_request header value or a call_operation auth value, or on an http_request whose url has a templated origin; or a call_operation auth value is not a reference (REQ-460, REQ-494, production profile)',
+  invalid_operation:
+    "Publish: a call_operation pins an operation the workspace hasn't imported, names another method than the operation's, or has literal values that fail the operation's params check (REQ-494, production profile)",
   connection_check_refused:
     'Connection check: the connection is disabled, its type has no header to send, or the url is not on an allowed origin (REQ-460, production profile)',
   connection_consent_refused:

@@ -8,6 +8,10 @@ export const MAX_POLICY_APPROVERS = 50;
 /** How long a gate can be set to wait before it expires: one minute to thirty days. */
 export const MIN_APPROVAL_EXPIRY_SECONDS = 60;
 export const MAX_APPROVAL_EXPIRY_SECONDS = 2_592_000;
+/** The shortest reminder interval, so a gate can't page its approvers every minute (REQ-488). */
+export const MIN_APPROVAL_REMINDER_SECONDS = 300;
+/** Reminders per gate; past this a gate waits quietly until it is decided or expires. */
+export const MAX_APPROVAL_REMINDERS = 20;
 
 const UserId = z.string().min(1).max(100);
 
@@ -39,6 +43,17 @@ const EscalationUsers = z
   .refine((ids) => new Set(ids).size === ids.length, 'escalation_user_ids must be unique')
   .describe('Backup approvers who join approver_user_ids once the gate escalates');
 
+const RemindEvery = z
+  .int()
+  .min(MIN_APPROVAL_REMINDER_SECONDS)
+  .max(MAX_APPROVAL_EXPIRY_SECONDS)
+  .nullable()
+  .describe(
+    'Seconds between reminders while the gate waits (REQ-488): each one goes to the ' +
+      'notification channels subscribed to run.waiting_approval, at most ' +
+      `${String(MAX_APPROVAL_REMINDERS)} per gate. Null sends none.`,
+  );
+
 const FORM_SCHEMA_NOTE =
   'The form each approve or reject must fill in, in the same grammar as usage.input_schema ' +
   '(root type object, at most 8 KB). Omit or null for no form.';
@@ -60,6 +75,7 @@ export const PutApprovalPolicyRequest = z
     expires_after_seconds: ExpiresAfter.default(null),
     escalate_after_seconds: EscalateAfter.default(null),
     escalation_user_ids: EscalationUsers.default([]),
+    remind_every_seconds: RemindEvery.default(null),
   })
   .refine(
     (v) => v.approver_user_ids.length === 0 || v.required_approvals <= v.approver_user_ids.length,
@@ -101,6 +117,7 @@ export const ApprovalPolicy = z.strictObject({
   expires_after_seconds: ExpiresAfter,
   escalate_after_seconds: EscalateAfter,
   escalation_user_ids: z.array(z.string()).describe('Empty when the gate never escalates'),
+  remind_every_seconds: RemindEvery,
 });
 export type ApprovalPolicy = z.infer<typeof ApprovalPolicy>;
 

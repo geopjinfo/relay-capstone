@@ -61,7 +61,11 @@ export {
 } from './schema/json-schema.js';
 export {
   MAX_CODE_SOURCE_BYTES,
+  operationKey,
+  pinnedOperationOf,
   validateDefinition,
+  type PinnedOperationRef,
+  type PublishOperation,
   WEBHOOK_SIGNATURE_SCHEMES,
   type PublishError,
   type PublishErrorCode,

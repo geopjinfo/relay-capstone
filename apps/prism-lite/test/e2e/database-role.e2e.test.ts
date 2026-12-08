@@ -208,3 +208,44 @@ it('REQ-415: needs the routes table only with provider connections on', async ()
     await db.pool.query('ALTER ROLE prism_gateway NOLOGIN PASSWORD NULL');
   }
 }, 30_000);
+
+it('REQ-416: the gateway login adds run keys only through set_run_key, and needs it with connections on', async () => {
+  const db = database();
+  await migratePrism({ databaseUrl: db.url });
+  await db.pool.query(`ALTER ROLE prism_gateway LOGIN PASSWORD '${password}'`);
+  const start = (enabled: boolean) =>
+    createPrismPool(urlAs('prism_gateway'), enabled).then((pool) => pool.end());
+  const gateway = new pg.Pool({ connectionString: urlAs('prism_gateway'), max: 1 });
+  // A pool error outside a query would otherwise be an uncaught error that fails the whole run.
+  gateway.on('error', () => undefined);
+  try {
+    await expect(
+      gateway.query(
+        `INSERT INTO prism.keys (id, key_hash, allowed_models, rpm_limit, monthly_budget_micros)
+         VALUES ('forged', $1, '{fast}', 1, 1)`,
+        ['a'.repeat(64)],
+      ),
+    ).rejects.toThrow(/permission denied/);
+    const minted = await gateway.query<{ id: string }>(
+      `SELECT prism.set_run_key('ws_role', $1, 60, 1000) AS id`,
+      ['b'.repeat(64)],
+    );
+    expect(minted.rows[0]?.id).toBe('run:ws_role');
+    // The startup check opens the role's whole pool, so give this connection back first.
+    await gateway.end();
+    await db.pool.query(
+      'REVOKE EXECUTE ON FUNCTION prism.set_run_key(text, text, integer, bigint) FROM prism_gateway',
+    );
+    try {
+      await expect(start(false)).resolves.toBeUndefined();
+      await expect(start(true)).rejects.toThrow(/set_run_key/);
+    } finally {
+      await db.pool.query(
+        'GRANT EXECUTE ON FUNCTION prism.set_run_key(text, text, integer, bigint) TO prism_gateway',
+      );
+    }
+  } finally {
+    if (!gateway.ended) await gateway.end();
+    await db.pool.query('ALTER ROLE prism_gateway NOLOGIN PASSWORD NULL');
+  }
+}, 30_000);

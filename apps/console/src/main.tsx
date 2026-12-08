@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiClient } from './api/api-fetch.js';
+import { createVisitorStore } from './api/demo-visitor-store.js';
 import { createSessionStore } from './api/session-store.js';
 import { createTokenStore } from './api/token-store.js';
 import { App } from './app/app.js';
@@ -30,8 +31,15 @@ const client = createApiClient({
   onSessionEnded: sessions.ended,
 });
 
+// The hosted trial's own client (REQ-486): it sends the visitor token, never the platform's.
+const visitors = createVisitorStore(window.sessionStorage);
+const demo = {
+  client: createApiClient({ fetch: window.fetch.bind(window), tokens: visitors }),
+  visitors,
+};
+
 createRoot(root).render(
   <StrictMode>
-    <App services={{ client, tokens, sessions }} queryClient={createQueryClient()} />
+    <App services={{ client, tokens, sessions, demo }} queryClient={createQueryClient()} />
   </StrictMode>,
 );

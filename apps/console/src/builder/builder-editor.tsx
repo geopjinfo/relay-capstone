@@ -12,6 +12,7 @@ import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
+import { useBootFlags } from '../hooks/use-profile.js';
 import { Narration } from '../narrator/narration.js';
 import { overlayOf } from '../simulator/simulation.js';
 import { testRunOf } from '../simulator/test-run.js';
@@ -35,6 +36,7 @@ import {
   insertStep,
   isCondition,
   portsOf,
+  done,
   setEntry,
   setParam,
   type BranchChoice,
@@ -58,6 +60,8 @@ import { takesText } from '../app/view.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
 import { rememberStep } from './recent-steps.js';
 import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
+import { TriggerPanel } from './trigger-panel.js';
+import { sampleFor } from './trigger-setup.js';
 import { said as selectionSaid, StepsList } from './steps-list.js';
 import { keepUnchanged } from './stable-graph.js';
 import { useStepIdempotency } from './use-idempotency.js';
@@ -309,14 +313,20 @@ export function BuilderEditor(props: {
   // Example values: the samples store's, else the trigger example the definition carries.
   // Read once a picker first opens, so a builder session that never inserts data costs nothing.
   const [wantSamples, setWantSamples] = useState(false);
+  const example = definition.usage?.examples?.[0];
   const stored = useSampleData(props.workflowId, ids, wantSamples);
-  const example = definition.usage?.examples?.[0]?.input;
+  const exampleInput = example?.input;
+  const boot = useBootFlags();
+  const schedulesOn =
+    boot === undefined
+      ? undefined
+      : boot.flags.some(({ name, value }) => name === 'RELAY_SCHEDULES' && value);
   const samples = useMemo(
     (): SampleData =>
-      stored.data.trigger === undefined && example !== undefined
-        ? { ...stored.data, trigger: example }
+      stored.data.trigger === undefined && exampleInput !== undefined
+        ? { ...stored.data, trigger: exampleInput }
         : stored.data,
-    [stored.data, example],
+    [stored.data, exampleInput],
   );
   // What the selected step can read, for its fields' "Insert data…" and chips (REQ-319).
   const fieldData = useMemo((): FieldData | undefined => {
@@ -766,6 +776,19 @@ export function BuilderEditor(props: {
           </div>
         )}
       </section>
+      <TriggerPanel
+        workflowId={props.workflowId}
+        trigger={definition.trigger}
+        sample={sampleFor(example, stored.data.trigger)}
+        onWantSample={() => {
+          setWantSamples(true);
+        }}
+        schedulesOn={schedulesOn}
+        onChange={(trigger, said) => {
+          apply(done({ ...definition, trigger }), said);
+        }}
+        onLeave={endTyping}
+      />
       <IssuesPanel
         checks={checks}
         definition={definition}

@@ -71,6 +71,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     approval_policies: ['INSERT', 'SELECT'],
     approval_votes: ['INSERT', 'SELECT'],
     approval_answers: ['INSERT', 'SELECT'],
+    approval_notices: ['INSERT', 'SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],

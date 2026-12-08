@@ -99,3 +99,93 @@ export async function failedRecoverySource(
   );
   return { source, workflow };
 }
+
+/**
+ * REQ-481: an approved refund behind its order lookup and check, whose send may have landed: the
+ * refund step closed failed after its dispatch checkpoint, so its outcome is unknown.
+ */
+export async function checkedFirstRecoverySource(
+  pool: pg.Pool,
+  options: { lookupUrl?: string; orderId?: string; workspaceId?: string } = {},
+): Promise<{ source: string; workflow: string }> {
+  const workspaceId = options.workspaceId ?? 'ws_default';
+  const orderId = options.orderId ?? 'ord_2003';
+  const workflow = await insertWorkflow(pool, { workspaceId });
+  const source = newRunId();
+  const definition: WorkflowDefinition = {
+    id: workflow,
+    name: 'Checked refund',
+    trigger: { type: 'manual' },
+    entry: 'gate',
+    limits: { max_steps: 10 },
+    nodes: [
+      { id: 'gate', type: 'approval', params: { message: 'Refund?' }, next: 'refund_lookup' },
+      {
+        id: 'refund_lookup',
+        type: 'http_request',
+        params: {
+          method: 'GET',
+          url: options.lookupUrl ?? `https://shop.example/orders/${orderId}`,
+        },
+        next: 'refund_check',
+      },
+      {
+        id: 'refund_check',
+        type: 'condition',
+        params: {
+          left: '{{nodes.refund_lookup.output.body.status}}',
+          op: 'not_equals',
+          right: 'refunded',
+        },
+        on_true: 'refund',
+        on_false: 'done',
+      },
+      {
+        id: 'refund',
+        type: 'order_action',
+        params: { action: 'refund', order_id: orderId },
+        next: 'done',
+      },
+      {
+        id: 'done',
+        type: 'notify',
+        params: { channel: 'chat', to: '#x', message: 'done' },
+        next: null,
+      },
+    ],
+  };
+  await pool.query(
+    `INSERT INTO runs (id, workspace_id, workflow_id, definition_snapshot, input, status, trigger_type,
+        workflow_version, current_node_id, steps_executed, finished_at)
+      VALUES ($1, $2, $3, $4, '{}', 'failed', 'manual', 1, 'refund', 4, now())`,
+    [source, workspaceId, workflow, definition],
+  );
+  await pool.query(
+    `INSERT INTO steps (workspace_id, run_id, step_seq, node_id, node_type, status, output, finished_at)
+      VALUES ($1, $2, 1, 'gate', 'approval', 'succeeded', '{"decision":"approved"}', now()),
+             ($1, $2, 2, 'refund_lookup', 'http_request', 'succeeded',
+               '{"status":200,"body":{"status":"processing"}}', now()),
+             ($1, $2, 3, 'refund_check', 'condition', 'succeeded', '{"result":true}', now())`,
+    [workspaceId, source],
+  );
+  await pool.query(
+    `INSERT INTO approvals (workspace_id, id, run_id, step_seq, node_id, status, message, decided_by, decided_at)
+      VALUES ($1, 'apr_' || $2, $2, 1, 'gate', 'approved', 'Refund?', 'operator', now())`,
+    [workspaceId, source],
+  );
+  // Dispatch checkpoint, then a failure with no proof: the evidence trigger records `unknown`.
+  await pool.query(
+    `INSERT INTO steps (workspace_id, run_id, step_seq, node_id, node_type, status, idempotency_key)
+      VALUES ($1, $2, 4, 'refund', 'order_action', 'dispatching', $2 || ':4')`,
+    [workspaceId, source],
+  );
+  await pool.query(
+    `UPDATE steps SET status = 'failed', finished_at = now() WHERE run_id = $1 AND step_seq = 4`,
+    [source],
+  );
+  await pool.query(
+    `INSERT INTO jobs (workspace_id, run_id, state, run_at) VALUES ($1, $2, 'done', now())`,
+    [workspaceId, source],
+  );
+  return { source, workflow };
+}

@@ -1,12 +1,17 @@
 import { RecoveryChild } from '@relay/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { AUTH, type ApiHarness } from '../support/api-harness.js';
 import {
   LOCK_WAIT_MS,
   startMockWorld,
   type MockWorld,
 } from '../../../../test/harness/mock-world.js';
-import { failedRecoverySource, startRecoveryApi } from '../support/recovery-fixture.js';
+import {
+  checkedFirstRecoverySource,
+  failedRecoverySource,
+  startRecoveryApi,
+} from '../support/recovery-fixture.js';
 import { isMsg, spawnWorker } from '../../../../test/harness/worker-process.js';
 
 let api: ApiHarness;
@@ -199,6 +204,65 @@ describe('worker recovery from committed prefix', { timeout: 40_000 }, () => {
             ? { outcome: 'ineligible', reason: 'unknown_dispatch_outcome' }
             : { outcome: 'eligible' },
         );
+      } finally {
+        await worker.kill();
+      }
+    },
+  );
+});
+
+const Ledger = z.object({
+  entries: z.array(z.object({ action: z.string(), idempotency_key: z.string() })),
+});
+
+describe('REQ-481: worker recovery of a checked-first send', { timeout: 40_000 }, () => {
+  it.each([true, false])(
+    'REQ-481: the lookup decides whether the refund is sent again (landed %s)',
+    async (landed) => {
+      await world.reset();
+      // The mock world's own origin is on the worker's SSRF allowlist.
+      const { source } = await checkedFirstRecoverySource(api.tdb.pool, {
+        lookupUrl: `${world.url}/orders/ord_2003`,
+      });
+      if (landed) {
+        const sent = await fetch(`${world.url}/orders/ord_2003/refund`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'idempotency-key': `${source}:4` },
+          body: '{}',
+        });
+        expect(sent.ok).toBe(true);
+      }
+      const child = await recover(source);
+      const worker = runWorker();
+      try {
+        await worker.waitFor(isMsg('run checkpointed final', { run_id: child }));
+        const pending = await api.tdb.pool.query<{ id: string; step_seq: number }>(
+          `SELECT id, step_seq FROM approvals WHERE run_id = $1 AND status = 'pending'`,
+          [child],
+        );
+        expect(pending.rows.map((r) => r.step_seq)).toEqual([2]);
+        const approval = await api.app.inject({
+          method: 'POST',
+          url: `/approvals/${pending.rows[0]?.id ?? ''}/approve`,
+          headers: AUTH,
+          payload: {},
+        });
+        expect(approval.statusCode, approval.body).toBe(200);
+        await worker.waitFor(isMsg('run ended', { run_id: child, status: 'succeeded' }));
+        const steps = await api.tdb.pool.query<{ node_id: string }>(
+          `SELECT node_id FROM steps WHERE run_id = $1 ORDER BY step_seq`,
+          [child],
+        );
+        expect(steps.rows.map((s) => s.node_id)).toEqual(
+          landed
+            ? ['gate', 'gate', 'refund_lookup', 'refund_check', 'done']
+            : ['gate', 'gate', 'refund_lookup', 'refund_check', 'refund', 'done'],
+        );
+        const ledger = Ledger.parse(await (await fetch(`${world.url}/admin/ledger`)).json());
+        const refunds = ledger.entries.filter((e) => e.action === 'order.refund');
+        expect(refunds.map((e) => e.idempotency_key)).toEqual([
+          landed ? `${source}:4` : `${child}:5`,
+        ]);
       } finally {
         await worker.kill();
       }

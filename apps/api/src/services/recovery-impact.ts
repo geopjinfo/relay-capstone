@@ -21,7 +21,13 @@ export function deriveRecoveryImpact(
   nodes: readonly Pick<NodeDef, 'id' | 'type' | 'params'>[],
   steps: readonly ImpactStep[],
   // 'blocked': the planner refused because the failed step's send may have landed.
-  plan: { readonly gate: Gate } | 'blocked',
+  // `restart` is where the new run starts; a checked-first send restarts at its lookup (REQ-481).
+  plan:
+    | {
+        readonly gate: Gate;
+        readonly restart?: { readonly node_id: string; readonly step_seq: number };
+      }
+    | 'blocked',
   declared: ReadonlyMap<string, IdempotencySupport> = new Map(),
 ): Impact {
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -40,7 +46,8 @@ export function deriveRecoveryImpact(
   const sent = (step: ImpactStep) => step.idempotencyKey !== null || step.carriedSend === true;
 
   const failed = steps.at(-1);
-  const prefix = steps.slice(0, -1);
+  const from = plan === 'blocked' ? undefined : plan.restart?.step_seq;
+  const prefix = steps.slice(0, from === undefined ? -1 : from - 1);
   const carried = prefix.filter(sent).map((s) => ({ ...at(s), badge: badgeOf(s, true) }));
   if (plan === 'blocked') {
     return {
@@ -55,7 +62,12 @@ export function deriveRecoveryImpact(
   }
   return {
     carried,
-    runs_again: failed === undefined ? [] : [{ ...at(failed), badge: badgeOf(failed, false) }],
+    runs_again: steps.slice(prefix.length).map((s) =>
+      // The send may have landed; it runs again only if its lookup says it didn't.
+      s === failed && prefix.length < steps.length - 1 && sent(s)
+        ? { ...at(s), badge: badgeOf(s, false), checked_first: true as const }
+        : { ...at(s), badge: badgeOf(s, false) },
+    ),
     gates_asked_again: plan.gate === null ? [] : [plan.gate],
     blocked: [],
   };

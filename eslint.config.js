@@ -80,6 +80,7 @@ const MOTION_DIRECT = ban(
 // CSP, so the console may import them by value (B3). Anything else in the contract stays types only.
 const CONTRACT_BROWSER_ENTRIES = [
   'browser-zod',
+  'check-before-send',
   'event-stream',
   'feature-flags',
   'idempotency',
