@@ -162,6 +162,33 @@ describe('site analytics in Caddy (REQ-403)', () => {
     expect(after).toHaveLength(before);
   }, 30_000);
 
+  it('REQ-403: on, only a GET of the exact raw / or /index.html target counts as a page view', async () => {
+    if (onBox === undefined) throw new Error('not started');
+    const before = (await logs(onBox)).length;
+    // Absolute-form targets carry a host and userinfo the log must never hold, however long.
+    const pages = [
+      ['GET', 'http://user:secret@evil.example/'],
+      ['GET', 'http://uid-42-tracking-token/'],
+      ['GET', 'http://evil.example:9999/index.html'],
+      ['GET', `http://${'a'.repeat(20_000)}.example/`],
+      ['GET', '/%69ndex.html'],
+      ['GET', '/index%2Ehtml'],
+      ['GET', '/%2F'],
+      ['POST', '/'],
+      ['DELETE', '/index.html'],
+      ['HEAD', '/'],
+    ] as const;
+    for (const [method, path] of pages) {
+      expect(await raw(onBox, method, path), `${method} ${path.slice(0, 40)}`).toBeGreaterThan(0);
+    }
+    const after = await logs(onBox);
+    expect(after).toHaveLength(before);
+    expect(after.join('\n')).not.toMatch(/secret|evil|tracking|aaaa|9999/);
+    // The real page still counts, with or without a query string.
+    expect(await raw(onBox, 'GET', '/index.html?ref=x')).toBe(200);
+    expect(await logs(onBox)).toHaveLength(before + 1);
+  }, 30_000);
+
   it('REQ-403: off, nothing is logged and there is no hit endpoint', async () => {
     if (offBox === undefined) throw new Error('not started');
     await fetch(`${base(offBox)}/`);

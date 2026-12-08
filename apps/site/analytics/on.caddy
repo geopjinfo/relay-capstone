@@ -12,10 +12,12 @@ respond @cta 204
 }
 respond @stray 404
 
-# Only page loads and call-to-action pings are logged; every other request stays out. The page
-# is matched on its exact path too, so a padded or re-cased path is served but never counted.
+# Only page loads and call-to-action pings are logged; every other request stays out. A page load
+# is a GET of the raw target `/` or `/index.html` (query allowed, the log drops it): orig_uri.path
+# is decoded and loses an absolute-form target's host, so it would log `/%69ndex.html` or
+# `http://user:secret@any-host/` byte for byte.
 @untracked {
-	not expression `{http.request.orig_uri.path} in ['/', '/index.html'] || ({method} == 'POST' && {http.request.orig_uri} in ['/hit/cta/nav-docs', '/hit/cta/nav-source', '/hit/cta/hero-see-it-run', '/hit/cta/hero-docs'])`
+	not expression `({method} == 'GET' && ({http.request.orig_uri} in ['/', '/index.html'] || {http.request.orig_uri}.startsWith('/?') || {http.request.orig_uri}.startsWith('/index.html?'))) || ({method} == 'POST' && {http.request.orig_uri} in ['/hit/cta/nav-docs', '/hit/cta/nav-source', '/hit/cta/hero-see-it-run', '/hit/cta/hero-docs'])`
 }
 log_skip @untracked
 # A browser that asks not to be tracked is not counted at all.

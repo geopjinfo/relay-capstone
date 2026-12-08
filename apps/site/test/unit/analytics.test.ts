@@ -123,7 +123,7 @@ describe('site analytics on the server (REQ-403)', () => {
     expect(block('stray')).toContain(`not expression \`${exact}\``);
     expect(on).toMatch(/respond @stray 404/);
     expect(block('untracked')).toContain(
-      `not expression \`{http.request.orig_uri.path} in ['/', '/index.html'] || (${exact})\``,
+      `not expression \`({method} == 'GET' && ({http.request.orig_uri} in ['/', '/index.html'] || {http.request.orig_uri}.startsWith('/?') || {http.request.orig_uri}.startsWith('/index.html?'))) || (${exact})\``,
     );
   });
 
