@@ -1844,6 +1844,8 @@ Seed URLs inside compose ([D-016](../../DECISIONS.md)): `wf_slow_fulfillment` an
 | Actions pinned to full commit SHAs with the tag in a comment; the service image pinned by digest, in `ci.yml` (D-177) | All jobs | A moved tag can't change what runs (OpenSSF Scorecard Pinned-Dependencies) |
 | `pnpm req:coverage --strict` | `check`, once the core is built | Stops a Must Have losing its test |
 | gitleaks CLI in a plain step instead of `gitleaks-action` | `check`, only if the repo moves to an organization account | The action needs a license key there |
+| Image scan: pinned trivy over the api and worker images, failing on fixable HIGH or CRITICAL (`scripts/scan-images.sh`, `ops/security/trivy-ignore.txt`) | `ci:local` after the graded gate, and the nightly job (REQ-271) | Known vulnerabilities in the base image and the deployed packages, which `pnpm audit` doesn't see |
+| CodeQL `security-extended` over the TypeScript and JavaScript source (`codeql.yml`) | Weekly on main and by hand, not per PR (REQ-271) | Static analysis for injection, SSRF, path and prototype issues, with alerts in code scanning |
 
 Until a gate is approved, its check runs by hand before each tag (PLAYBOOK v1.0 readiness checklist).
 
@@ -2220,6 +2222,7 @@ With roles, `decided_by` becomes the approver's identity and per-object checks c
 - GitHub Actions pinned to full commit SHAs, and every image pinned (section 13).
 - **SBOM (REQ-271).** BuildKit's SPDX SBOM of each release image, scanned from the image's own files, so it lists what ships rather than the whole lockfile. The console's bundled JavaScript inside the api image is one file to the scanner, so its frontend packages don't appear. It is attached to the image in the registry, with no new tool in the repo.
 - **Signed images and provenance (REQ-271).** Tag builds carry max-mode BuildKit provenance and a GitHub artifact attestation, which meets SLSA Build L2. The digest is signed keyless with cosign through the workflow's OIDC identity. The RUNBOOK's "Verifying a release image" checks all three before a pull.
+- **Image scanning and SAST (REQ-271, D-1706).** A pinned trivy image scans the api and worker images in every `ci:local` run and nightly, failing on HIGH or CRITICAL findings that have a fix. An accepted one goes in `ops/security/trivy-ignore.txt` with a reason and a date. The runtime images drop npm, which the service never runs and which carried most of the base image's findings. CodeQL's `security-extended` queries run weekly and by hand.
 - **Scorecard (deferred).** Run `ossf/scorecard-action` once the repo is public, which the deliverables require anyway. Until then, the checklist above stands in.
 
 **ASVS self-assessment (deferred to the gate).** Target OWASP ASVS 5.0 Level 1 across the board and Level 2 for the chapters Relay's risk sits in: input validation and injection, authentication of the platform token and webhook secret, secrets management, logging without sensitive data, and API and web service controls. Done once as a table at the `v1.0-graded` gate. Full Level 2 is in "Deliberately not built" (section 18).

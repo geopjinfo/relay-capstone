@@ -33,6 +33,8 @@ docker-compose.yml
 compose.yaml
 # Observability stack config for the compose observability profile (REQ-273)
 ops/observability/*
+# Accepted image-scan findings, each with a reason (REQ-271)
+ops/security/trivy-ignore.txt
 compose.pitr.yaml
 compose.prism.yaml
 compose.faults.yaml

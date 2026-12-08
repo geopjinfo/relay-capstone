@@ -23,6 +23,9 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production
+# The service runs node alone; npm and its bundled packages are the base image's main source of
+# known vulnerabilities (REQ-271), so the runtime image drops them.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /relay/apps/api
 # Root owns the files, so the node user can read but never change them.
 COPY --from=build /out/apps/api ./

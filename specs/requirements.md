@@ -1388,6 +1388,13 @@ Depends on REQ-214 and REQ-225. Decision D-1491. Production profile only; graded
 - The workflow's token holds `contents: read` everywhere. Only the image job adds `packages: write`, `id-token: write` and `attestations: write`. Every action is pinned by full commit SHA.
 - The RUNBOOK explains how to verify a release image's signature, attestation and SBOM before deploying it. Part two adds image and dependency scanning and SAST to `ci:local` and the nightly job.
 
+### REQ-271 CD and supply chain, part two: image scanning and SAST (v2 Should, G5)
+- Decision D-1706. `scripts/scan-images.sh` runs a pinned trivy image (by digest) over `relay-api:local` and `relay-worker:local`, or the images named. It fails on any HIGH or CRITICAL vulnerability with a fixed version, saying so, and says apart when trivy itself fails (for example a database download). An image that isn't built is exit 2. The vulnerability database comes from `mirror.gcr.io` and is cached in a Docker volume.
+- `ci:local` runs it right after the graded gate builds the images, and the nightly job runs it after its gate. The pull request workflow runs neither.
+- `ops/security/trivy-ignore.txt` lists accepted findings, each with a comment giving the reason and a date to look again. A test refuses an entry without both.
+- The api, worker and Prism-lite runtime images no longer contain npm or npx. The service runs `node` alone.
+- `.github/workflows/codeql.yml` runs CodeQL's `security-extended` queries over the JavaScript and TypeScript source weekly on main and by hand, never on pull requests. Results go to code scanning, with `pack/`, tests and build output left out.
+
 ### REQ-272 Backups: point-in-time recovery, encrypted, with restore and rollback drills (v2 Must, G5)
 - `compose.pitr.yaml` turns on WAL archiving (`archive_timeout` 60 s) into a `walarchive` volume; the graded compose file is unchanged and never loads it (D-405).
 - `pnpm db:pitr base <dir>` writes a self-contained physical base backup (`pg_basebackup -Ft -X fetch`) and `pnpm db:pitr wal <dir>` copies new WAL segments, backup labels and timeline history files, each once, checks each copy decrypts to the bytes the archive sums, flushes it, then removes it from the archive volume; a file already shipped is removed only if it matches, a `.partial` segment is dropped, and anything else in the archive is ignored. One run at a time holds a backup directory.

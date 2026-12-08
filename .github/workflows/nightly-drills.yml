@@ -32,3 +32,5 @@ jobs:
         run: |
           export RELAY_DEMO_TOKEN="$(openssl rand -base64 32)"
           pnpm gate:graded
+      - name: Scan the images the gate built
+        run: bash scripts/scan-images.sh
