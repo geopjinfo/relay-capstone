@@ -6,6 +6,13 @@ import type { DemoRunList, DemoWorkflowList, Run } from '@relay/contract';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApiClient } from '../../src/api/api-fetch.js';
 import { createVisitorStore } from '../../src/api/demo-visitor-store.js';
+import {
+  IDLE_POLL_MS,
+  LIST_POLL_MS,
+  MAX_BACKOFF_MS,
+  RUN_POLL_MS,
+} from '../../src/hooks/polling.js';
+import { trialPoll } from '../../src/routes/try/use-trial.js';
 import { createTokenStore } from '../../src/api/token-store.js';
 import { App } from '../../src/app/app.js';
 import { createQueryClient } from '../../src/app/query-client.js';
@@ -31,7 +38,7 @@ const WORKFLOWS: DemoWorkflowList = {
 
 function renderTry(
   routes: Record<string, Responder>,
-  opts: { stored?: boolean; platformToken?: string } = {},
+  opts: { stored?: boolean; platformToken?: string; now?: () => number; expires?: string } = {},
 ) {
   window.sessionStorage.clear();
   if (opts.platformToken !== undefined) {
@@ -39,11 +46,11 @@ function renderTry(
   }
   if (opts.stored === true) {
     window.sessionStorage.setItem('relay.demo.visitor', TOKEN);
-    window.sessionStorage.setItem('relay.demo.visitor_expires', EXPIRES);
+    window.sessionStorage.setItem('relay.demo.visitor_expires', opts.expires ?? EXPIRES);
   }
   window.location.hash = '#/try';
   const tokens = createTokenStore(window.sessionStorage);
-  const visitors = createVisitorStore(window.sessionStorage);
+  const visitors = createVisitorStore(window.sessionStorage, opts.now);
   const fake = fakeFetch(routes);
   const client = createApiClient({ fetch: fake.fetch, tokens });
   const demo = { client: createApiClient({ fetch: fake.fetch, tokens: visitors }), visitors };
@@ -305,6 +312,46 @@ describe('#/try (hosted trial)', () => {
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
     });
+    expect((await screen.findAllByText(/cancelled/i)).length).toBeGreaterThan(0);
     expect(calls.some((c) => c.path.endsWith('/approve'))).toBe(false);
+  });
+
+  it('REQ-486: the page drops its runs and offers to join again once the token lapses', async () => {
+    let now = Date.parse('2026-12-08T00:00:00.000Z');
+    const { visitors } = renderTry(
+      {
+        'GET /demo/workflows': () => json(200, WORKFLOWS),
+        'GET /demo/runs': () =>
+          json(200, {
+            runs: [
+              {
+                run_id: 'run_t3',
+                workflow_id: EXPENSE,
+                status: 'succeeded',
+                created_at: '2026-12-08T00:00:00.000Z',
+                finished_at: '2026-12-08T00:00:01.000Z',
+              },
+            ],
+          } satisfies DemoRunList),
+      },
+      { stored: true, now: () => now, expires: '2026-12-08T00:00:10.000Z' },
+    );
+    expect(await screen.findByRole('button', { name: /run_t3/ })).toBeInTheDocument();
+    now += 11_000;
+    // The next request reads the token through the store, as the client does.
+    expect(visitors.get()).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Start the trial' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /run_t3/ })).not.toBeInTheDocument();
+    expect(window.sessionStorage.getItem('relay.demo.visitor')).toBeNull();
+  });
+
+  it('REQ-486: trial polls back off while failing and slow down while runs only wait', () => {
+    expect(trialPoll(RUN_POLL_MS, { status: 'success' }, false)).toBe(RUN_POLL_MS);
+    expect(trialPoll(RUN_POLL_MS, { status: 'success' }, true)).toBe(IDLE_POLL_MS);
+    expect(trialPoll(RUN_POLL_MS, { status: 'error' }, false)).toBe(RUN_POLL_MS * 4);
+    expect(trialPoll(LIST_POLL_MS, { status: 'error' }, true)).toBe(
+      Math.min(LIST_POLL_MS * 4, MAX_BACKOFF_MS),
+    );
+    expect(trialPoll(LIST_POLL_MS, { status: 'pending' }, false)).toBe(LIST_POLL_MS);
   });
 });

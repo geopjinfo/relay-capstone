@@ -31,7 +31,10 @@ export function createVisitorStore(storage: Storage, now: () => number = Date.no
       const expires = Date.parse(storage.getItem(EXPIRES_KEY) ?? '');
       if (Number.isFinite(expires) && expires > now()) return token;
       // Deferred: get() runs inside renders and subscribers, which must not set state mid-call.
-      queueMicrotask(clear);
+      // Only this expired token goes; a newer one stored meanwhile stays.
+      queueMicrotask(() => {
+        if (storage.getItem(TOKEN_KEY) === token) clear();
+      });
       return null;
     },
     set: (token) => {
