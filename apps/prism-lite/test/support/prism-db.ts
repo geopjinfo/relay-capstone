@@ -76,3 +76,6 @@ export const UNDO_0022 = `
     ADD CONSTRAINT keys_origin_check CHECK (origin IN ('relay', 'showcase'));
   DELETE FROM prism.pgmigrations WHERE name = '0022_external_keys';
 `;
+
+/** Takes 0024 back out, so a test can re-run an earlier migration (checkOrder refuses gaps). */
+export const UNDO_0024 = `ALTER TABLE prism.workspace_routes DROP COLUMN requires; DELETE FROM prism.pgmigrations WHERE name = '0024_route_requirements';`;

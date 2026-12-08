@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { hrefFor } from '../app/router.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { IntegrationMark } from '../components/integration-mark.js';
 import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { useIntegrations } from '../hooks/use-integrations.js';
@@ -33,7 +34,10 @@ export function ImportedApis(): JSX.Element {
               className="flex flex-wrap items-baseline justify-between gap-2 rounded-control border border-border bg-surface p-3"
             >
               <div className="grid gap-1">
-                <span className="font-mono wrap-anywhere">{i.name}</span>
+                <span className="flex items-center gap-2">
+                  <IntegrationMark name={i.name} size="md" />
+                  <span className="font-mono wrap-anywhere">{i.name}</span>
+                </span>
                 <span className="text-sm text-fg-muted">
                   {i.title}, version {i.current_version}, {i.operation_count}{' '}
                   {i.operation_count === 1 ? 'operation' : 'operations'}, updated{' '}

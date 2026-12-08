@@ -241,6 +241,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_INTAKE_HOLD',
+    description:
+      "Intake hold: PUT/DELETE /workflows/{id}/intake-hold pauses a workflow's new runs (accepted, parked unclaimed) and releases them in order; a held workflow refuses retryable triggers with 503 queue_full past RELAY_MAX_HELD_RUNS (REQ-385)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_PRIORITY',
     description:
       'A trigger may set priority: "high", whose runs sort ahead of older due work by RELAY_PRIORITY_OFFSET_SECONDS (REQ-265)',
@@ -588,6 +597,7 @@ export const FLAG_NAMES = [
   'RELAY_ENFORCE_LIMITS',
   'RELAY_EVENT_STREAM',
   'RELAY_QUEUE_ADMISSION',
+  'RELAY_INTAKE_HOLD',
   'RELAY_PRIORITY',
   'RELAY_RETENTION',
   'RELAY_NOTIFY_WAKE',

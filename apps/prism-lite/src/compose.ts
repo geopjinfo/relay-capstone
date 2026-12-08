@@ -6,6 +6,8 @@ import { createConnectionClient } from './clients/connection-client.js';
 import { createUpstreamClient } from './clients/upstream-client.js';
 import type { PrismConfig } from './config.js';
 import { loadConsoleAssets } from './console-assets.js';
+import { createConnectionHealth, HEALTH_WINDOW_MS } from './domain/connection-health.js';
+import type { GatewayTracer } from './domain/tracing.js';
 import { createAdminController } from './controllers/admin-controller.js';
 import { createChatController } from './controllers/chat-controller.js';
 import { createExternalKeyController } from './controllers/external-key-controller.js';
@@ -45,6 +47,8 @@ export interface ComposeOptions {
   readonly connectionAllow?: readonly string[];
   /** The loaded embedding model; the caller loads it first and closes it after stop (REQ-525). */
   readonly embedder?: Embedder;
+  /** Spans for each chat call and upstream attempt (REQ-425); main.ts passes one when OTEL is on. */
+  readonly tracer?: GatewayTracer;
 }
 
 export interface ComposedGateway {
@@ -133,11 +137,20 @@ export async function composeGateway(
           log: logger,
           now: () => performance.now(),
         });
+  // Only workspace connections have a breaker (REQ-421); the built-in chains keep their own retries.
+  const health =
+    connections === undefined
+      ? undefined
+      : createConnectionHealth({ ...config.breaker, windowMs: HEALTH_WINDOW_MS }, () =>
+          performance.now(),
+        );
   const keys = createKeyRepository(pool);
   const gateway = createGatewayService(config.gateway, {
     keys,
     externalKeys: config.externalKeys,
     ...(connections === undefined ? {} : { connections: connections.service }),
+    ...(health === undefined ? {} : { health }),
+    ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
     ...(routeRepo === undefined ? {} : { routes: routeRepo }),
     meter,
     upstream,
@@ -154,7 +167,10 @@ export async function composeGateway(
   const app = buildApp({
     logger,
     chat: createChatController(gateway),
-    ...(connections === undefined ? {} : { connections }),
+    ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
+    ...(connections === undefined
+      ? {}
+      : { connections: { ...connections, ...(health === undefined ? {} : { health }) } }),
     ...(routes === undefined
       ? {}
       : {

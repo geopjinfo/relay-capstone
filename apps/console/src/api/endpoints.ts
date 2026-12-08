@@ -1,4 +1,5 @@
 import type {
+  StepRetries,
   BuilderDraftResponse,
   BuilderView,
   CompileDraftResponse,
@@ -28,6 +29,10 @@ import type {
   SampleCaptureOpened,
   SampleCreateRequest,
   SampleList,
+  TestCase,
+  TestCaseList,
+  TestCaseRunResponse,
+  TestCaseWrite,
   Schedule,
   SimulateRequest,
   SimulationEvent,
@@ -475,6 +480,8 @@ export interface RunListParams {
   idPrefix?: string | null;
   /** Production only (REQ-372): leave out runs someone acknowledged. */
   unacknowledged?: boolean;
+  /** Production only (REQ-369): running runs with a step waiting to retry. */
+  retrying?: boolean;
 }
 
 export async function listRuns(
@@ -492,6 +499,7 @@ export async function listRuns(
     if (value !== null) query.set(key, value);
   }
   if (params.unacknowledged === true) query.set('unacknowledged', 'true');
+  if (params.retrying === true) query.set('retrying', 'true');
   if (params.cursor !== null) query.set('cursor', params.cursor);
   const qs = query.toString();
   return (
@@ -511,6 +519,21 @@ export async function getRunVersion(
 ): Promise<RunVersion> {
   return (await client.request<RunVersion>(`/runs/${seg(runId)}/version`, signal ? { signal } : {}))
     .body;
+}
+
+/** A step's retry policy and each attempt's class and wait (REQ-386, production profile). */
+export async function getStepRetries(
+  client: ApiClient,
+  runId: string,
+  stepSeq: number,
+  signal?: AbortSignal,
+): Promise<StepRetries> {
+  return (
+    await client.request<StepRetries>(
+      `/runs/${seg(runId)}/steps/${String(stepSeq)}/retries`,
+      signal ? { signal } : {},
+    )
+  ).body;
 }
 
 export async function listPendingApprovals(
@@ -772,6 +795,60 @@ export async function deletePin(
   await client.request<undefined>(`/workflows/${seg(workflowId)}/pins/${seg(nodeId)}`, {
     method: 'DELETE',
   });
+}
+
+/** A workflow's saved test cases, by name (REQ-337); production only. */
+export async function listTestCases(
+  client: ApiClient,
+  workflowId: string,
+  signal?: AbortSignal,
+): Promise<TestCaseList> {
+  return (
+    await client.request<TestCaseList>(
+      `/workflows/${seg(workflowId)}/test-cases`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+export async function putTestCase(
+  client: ApiClient,
+  workflowId: string,
+  name: string,
+  body: TestCaseWrite,
+): Promise<TestCase> {
+  return (
+    await client.request<TestCase>(`/workflows/${seg(workflowId)}/test-cases/${seg(name)}`, {
+      method: 'PUT',
+      body,
+    })
+  ).body;
+}
+
+export async function deleteTestCase(
+  client: ApiClient,
+  workflowId: string,
+  name: string,
+): Promise<void> {
+  await client.request<undefined>(`/workflows/${seg(workflowId)}/test-cases/${seg(name)}`, {
+    method: 'DELETE',
+  });
+}
+
+// The api simulates up to 20 cases one after another, so one call can outlast the usual 10 s.
+export const TEST_RUN_TIMEOUT_MS = 60_000;
+
+/** Simulates every saved case against the stored definition; nothing is sent or stored. */
+export async function runTestCases(
+  client: ApiClient,
+  workflowId: string,
+): Promise<TestCaseRunResponse> {
+  return (
+    await client.request<TestCaseRunResponse>(`/workflows/${seg(workflowId)}/test-cases/run`, {
+      method: 'POST',
+      timeoutMs: TEST_RUN_TIMEOUT_MS,
+    })
+  ).body;
 }
 
 /** The api's profile and flags (REQ-201); the shell shows the profile as its environment badge. */

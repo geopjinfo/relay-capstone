@@ -31,6 +31,9 @@ import { Time } from '../components/time.js';
 import { useRunCounts, useRunHistory } from '../hooks/use-runs.js';
 import { useSavedViews } from '../hooks/use-saved-views.js';
 import { useChangeFlash } from '../motion/use-change-flash.js';
+import { ContextualHint } from '../components/contextual-hint.js';
+import { useBootFlagsQuery } from '../hooks/use-profile.js';
+import { retryLabel, retryOf } from '../app/run-retry.js';
 
 const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
@@ -47,6 +50,8 @@ function byDuration(rows: RunSummary[]): RunSummary[] {
 function RunRow(props: { run: RunSummary }): JSX.Element {
   const { run } = props;
   const { ref, updated } = useChangeFlash<HTMLTableRowElement>(run.status);
+  const retry = retryOf(run);
+  const label = retry === null ? null : retryLabel(retry);
   return (
     <tr
       role="row"
@@ -70,6 +75,14 @@ function RunRow(props: { run: RunSummary }): JSX.Element {
           {updated && <span className="text-xs text-fg-muted">updated</span>}
           {run.error !== null && (
             <span className="font-mono text-xs text-fg-muted">{run.error.code}</span>
+          )}
+          {retry !== null && label !== null && (
+            <span className="text-xs text-fg-muted">
+              {`Retrying ${retry.node_id}: ${label.attempt} at `}
+              <time dateTime={retry.next_attempt_at} title={`${retry.next_attempt_at} (UTC)`}>
+                {label.at}
+              </time>
+            </span>
           )}
         </span>
       </td>
@@ -98,17 +111,27 @@ export function RunsExplorer(props: {
   query: string;
   onChange: (filter: RunFilter) => void;
 }): JSX.Element {
-  const { filter, onChange } = props;
+  const { onChange } = props;
+  // Only the production api reads the retrying filter (REQ-369); elsewhere a link's flag is moot.
+  const boot = useBootFlagsQuery();
+  const production = boot.data?.profile === 'production';
+  const filter = production ? props.filter : { ...props.filter, retrying: false };
+  // A link asking for retrying runs waits for the profile, so it never shows the whole list first.
+  const settled = !(props.filter.retrying && boot.isPending);
   const [from] = useState(() =>
     filter.range === null ? null : rangeStart(filter.range, Date.now()),
   );
-  const history = useRunHistory({
-    workflowId: filter.workflowId,
-    status: filter.status,
-    trigger: filter.trigger,
-    createdFrom: from,
-    idPrefix: filter.idPrefix,
-  });
+  const history = useRunHistory(
+    {
+      workflowId: filter.workflowId,
+      status: filter.status,
+      trigger: filter.trigger,
+      createdFrom: from,
+      idPrefix: filter.idPrefix,
+      ...(filter.retrying ? { retrying: true } : {}),
+    },
+    settled,
+  );
   // GET /stats counts every workflow, so a one-workflow list shows none rather than wrong ones.
   const counts = useRunCounts(filter.workflowId === null ? from : null);
   const views = useSavedViews('relay.views.runs');
@@ -132,17 +155,26 @@ export function RunsExplorer(props: {
     onChange({ ...filter, idPrefix: q === '' ? null : q });
   };
   const clear = (): void => {
-    onChange({ ...filter, status: [], trigger: null, range: null, idPrefix: null });
+    onChange({
+      ...filter,
+      status: [],
+      trigger: null,
+      range: null,
+      idPrefix: null,
+      retrying: false,
+    });
   };
 
   return (
     <section aria-labelledby="runs-title">
-      <div className="flex items-center gap-2">
-        <h1 id="runs-title" className="min-w-0">
+      {/* The title's margin moves to the row, so "?" centres on the words, not words plus gap. */}
+      <div className="mb-4 flex items-center gap-2">
+        <h1 id="runs-title" tabIndex={-1} className="m-0 min-w-0">
           {filter.workflowId === null ? 'Runs' : `Runs of ${filter.workflowId}`}
         </h1>
         <ConceptHelp term="Run" />
       </div>
+      <ContextualHint screen="runs" heading={() => document.getElementById('runs-title')} />
       {filter.workflowId !== null && (
         <p>
           <a href={hrefFor({ name: 'runs', workflowId: null })}>Show runs of every workflow</a>
@@ -176,6 +208,16 @@ export function RunsExplorer(props: {
               onChange({ ...filter, trigger: trigger ?? null });
             }}
           />
+          {production && (
+            <FacetGroup
+              legend="Retries"
+              options={[{ value: 'retrying', label: 'Has a step retrying' }]}
+              selected={filter.retrying ? ['retrying'] : []}
+              onChange={(picked) => {
+                onChange({ ...filter, retrying: picked.includes('retrying') });
+              }}
+            />
+          )}
           <p className="m-0 text-sm text-fg-muted">
             {filter.range === null
               ? 'Pick a time range to see counts.'
@@ -191,6 +233,7 @@ export function RunsExplorer(props: {
             hrefOf={(query) => `#/runs${query}`}
             onSave={views.save}
             onRemove={views.remove}
+            onMove={views.move}
           />
         </aside>
         <div className="grid min-w-0 content-start gap-3">

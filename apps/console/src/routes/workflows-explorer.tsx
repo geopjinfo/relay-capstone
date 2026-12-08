@@ -16,6 +16,7 @@ import { StatusChip } from '../components/status-chip.js';
 import { nlCompilerEnabled, useBootFlags } from '../hooks/use-profile.js';
 import { useProjects } from '../hooks/use-projects.js';
 import { useWorkflowPages, useWorkflowStats } from '../hooks/use-workflow-console.js';
+import { ContextualHint } from '../components/contextual-hint.js';
 
 // Under 768 px each row is a card: cells stack, each led by its column name (as the runs list).
 const CELL =
@@ -165,14 +166,20 @@ export function WorkflowsExplorer(props: {
   const known = stats.data !== undefined && !stats.isError;
   return (
     <section aria-labelledby="workflows-title" className="grid gap-3">
-      <div className="flex items-center gap-2">
-        <h1 id="workflows-title">Workflows</h1>
+      <div className="mb-4 flex items-center gap-2">
+        <h1 id="workflows-title" tabIndex={-1} className="m-0">
+          Workflows
+        </h1>
         <ConceptHelp term="Workflow" />
         <span className="ml-auto flex gap-3 text-sm">
           {describing && <a href={hrefFor({ name: 'describe' })}>Start from plain English</a>}
           <a href={hrefFor({ name: 'new_workflow' })}>New workflow</a>
         </span>
       </div>
+      <ContextualHint
+        screen="workflows"
+        heading={() => document.getElementById('workflows-title')}
+      />
       {projects.isError && (
         <ErrorBanner error={projects.error} onRetry={() => void projects.refetch()} />
       )}

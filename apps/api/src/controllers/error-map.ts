@@ -55,6 +55,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   revision_conflict: 409,
   sample_limit_reached: 409,
   comment_limit_reached: 409,
+  test_case_limit_reached: 409,
   bulk_action_active: 409,
   retention_unavailable: 409,
   bulk_count_changed: 409,
@@ -174,11 +175,13 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   run_not_finished:
     'Re-run or erase of a run that is still queued, running or waiting; only a finished run is re-run or erased (production profile)',
   revision_conflict:
-    'Saving the builder layout, or saving, committing or discarding a builder draft, with an If-Match revision that is no longer current; read it again and retry (production profile)',
+    'Saving the builder layout, saving, committing or discarding a builder draft, or saving a test case, with a revision that is no longer current; read it again and retry (production profile)',
   sample_limit_reached:
     'Adding a sample to a workflow that already has 50 live samples and pins; delete one first (production profile)',
   comment_limit_reached:
     'Adding a review comment to a workflow that already has 1,000 comments (production profile)',
+  test_case_limit_reached:
+    'Saving a new test case on a workflow that already keeps 20; delete one first (production profile)',
   bulk_action_active:
     'Bulk cancel or re-run while another bulk action of the workspace is still queued or running (production profile)',
   bulk_count_changed:

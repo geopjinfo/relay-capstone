@@ -5,6 +5,7 @@ import { StatusChip } from '../components/status-chip.js';
 import { plainText } from '@relay/contract/narrate';
 import { nudge } from '../motion/nudge.js';
 import { TestCardLine, TestRunContext } from './test-run-overlay.js';
+import { IntegrationMark } from '../components/integration-mark.js';
 import { CategoryContext, CategoryMark } from './categories.js';
 import { branchKey, groupFoldKey, type Branch } from './collapse.js';
 import { BACK_IN, BACK_OUT, countLabel, type StepNode } from './graph-model.js';
@@ -248,6 +249,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
             {category !== null && <CategoryMark category={category} />}
           </span>
           <span className="flex items-center gap-1 text-xs text-fg-muted">
+            {data.vendor !== undefined && <IntegrationMark name={data.vendor} />}
             {data.kind === 'trigger' && categoryOf !== null && (
               <CategoryMark category="trigger" iconOnly />
             )}
@@ -266,8 +268,11 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
             </span>
             {category !== null && <CategoryMark category={category} />}
           </span>
-          <span className="truncate font-mono text-xs text-fg-muted" title={data.label}>
-            {`${data.label} · ${data.type ?? ''}`}
+          <span className="flex min-w-0 items-center gap-1">
+            {data.vendor !== undefined && <IntegrationMark name={data.vendor} />}
+            <span className="truncate font-mono text-xs text-fg-muted" title={data.label}>
+              {`${data.label} · ${data.type ?? ''}`}
+            </span>
           </span>
         </>
       )}

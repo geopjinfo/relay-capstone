@@ -250,6 +250,9 @@ services:
       PRISM_ALPHA_URL: http://mock-llm:9001/v1
       PRISM_BETA_URL: http://mock-llm-beta:9002/v1
       PRISM_UPSTREAM_API_KEY: mock-key
+      # Gateway spans join the worker's trace in the same Jaeger (REQ-425).
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
     ports: ["127.0.0.1:8090:8090"]
     depends_on:
       prism-migrate: { condition: service_completed_successfully }

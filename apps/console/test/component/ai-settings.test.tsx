@@ -383,4 +383,93 @@ describe('REQ-438: AI providers and budgets in Admin', () => {
     expect(screen.queryByRole('button', { name: 'Remove budget' })).not.toBeInTheDocument();
     expect(calls.some(({ path }) => path === '/ai/connections')).toBe(false);
   });
+
+  it("REQ-421: each connection card shows the gateway's view of it, and a failed health read leaves the card working", async () => {
+    const other = { ...connection, id: '8f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e', provider: 'acme' };
+    const quiet = { ...connection, id: '9f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e', provider: 'quiet' };
+    const window = { calls: 0, failures: 0, errorRate: null, p50Ms: null, p95Ms: null };
+    const { calls } = open({
+      'GET /ai/connections': () => json(200, [connection, other, quiet]),
+      'GET /ai/connections/health': () =>
+        json(200, {
+          breaker: true,
+          windowMs: 300_000,
+          connections: [
+            {
+              connectionId: connection.id,
+              state: 'open',
+              consecutiveFailures: 5,
+              retryInMs: 12_400,
+              window: { calls: 5, failures: 5, errorRate: 1, p50Ms: 900, p95Ms: 950 },
+            },
+            {
+              connectionId: other.id,
+              state: 'closed',
+              consecutiveFailures: 0,
+              retryInMs: null,
+              window: {
+                ...window,
+                calls: 40,
+                failures: 2,
+                errorRate: 0.05,
+                p50Ms: 300,
+                p95Ms: 1200,
+              },
+            },
+          ],
+        }),
+    });
+    const card = within(await screen.findByRole('article', { name: 'openai' }));
+    expect(
+      await card.findByText('Skipped for 13 seconds after 5 failures in a row'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('article', { name: 'acme' })).getByText(
+        '40 calls, 2 failed (5%), p95 1200 ms',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('article', { name: 'quiet' })).getByText(
+        'No calls since the gateway started',
+      ),
+    ).toBeInTheDocument();
+    // One read serves every card.
+    expect(calls.filter(({ path }) => path === '/ai/connections/health')).toHaveLength(1);
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-421: a failed health read says so on the card and nothing else breaks', async () => {
+    const user = userEvent.setup();
+    open({
+      'GET /ai/connections/health': () => apiError(500, 'internal_error', 'Internal error'),
+      [`POST /ai/connections/${connection.id}/test`]: () => json(200, { ok: true }),
+    });
+    const card = within(await screen.findByRole('article', { name: 'openai' }));
+    expect(await card.findByText('Health unavailable')).toBeInTheDocument();
+    await user.click(card.getByRole('button', { name: 'Test connection' }));
+    expect(await card.findByText('The stored key worked.')).toBeInTheDocument();
+  });
+
+  it('REQ-420: each connection card shows where its provider keeps data, as the operator marked it', async () => {
+    const eu = {
+      ...connection,
+      dataControls: { region: 'eu', zeroRetention: true, dataCollection: null },
+    };
+    const router = {
+      ...connection,
+      id: '8f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e',
+      provider: 'router',
+      dataControls: { region: null, zeroRetention: false, dataCollection: 'deny' },
+    };
+    const older = { ...connection, id: '9f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e', provider: 'older' };
+    open({ 'GET /ai/connections': () => json(200, [eu, router, older]) });
+    const card = (name: string) => within(screen.getByRole('article', { name }));
+    await screen.findByRole('article', { name: 'openai' });
+    expect(card('openai').getByText('EU region, no data retention')).toBeInTheDocument();
+    expect(
+      card('router').getByText('Region not stated, may keep data, no data collection'),
+    ).toBeInTheDocument();
+    expect(card('older').getByText('Not reported by the gateway')).toBeInTheDocument();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
 });

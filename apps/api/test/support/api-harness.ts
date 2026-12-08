@@ -177,6 +177,7 @@ export async function startApi(
     catalog: catalogs.pack,
     extension: catalogs.extension,
     stepCeiling: config.stepCeiling,
+    retryRule: config.retry,
     catalogFiles: catalogFilesFor(catalogJson, catalogs.extension !== null, omitNodeTypes),
     // As main.ts does: the checked-in templates, with RELAY_TEMPLATES on (REQ-341).
     ...(config.profile === 'production' && flagOn(config.flags, 'RELAY_TEMPLATES')
@@ -198,6 +199,7 @@ export async function startApi(
     ...(opts.fanOutEvents === undefined ? {} : { fanOutEvents: opts.fanOutEvents }),
     settingsEnv: config.settingsEnv,
     maxReadyJobs: config.maxReadyJobs,
+    maxHeldRuns: config.maxHeldRuns,
     priorityOffsetMs: config.priorityOffsetMs,
     bulk: config.bulk,
     ...(purgeDb === undefined ? {} : { purgeDb }),

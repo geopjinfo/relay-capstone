@@ -109,18 +109,37 @@ export {
 export { createLocalSecretCipher, createSecretCipher } from './secrets/cipher.js';
 export { resolveSecretFiles, type SecretFilesResult } from './secrets/secret-files.js';
 export {
+  DEFAULT_OTLP_ENDPOINT,
   OTEL_SAMPLERS,
   OTLP_ENV_SHAPE,
+  otelTarget,
   otlpExportConfig,
   otlpIssues,
   type OtelSampler,
   type OtlpEnv,
   type OtlpExport,
 } from './telemetry/otlp-env.js';
+export { DATADOG_SITES, OTLP_PRESETS, type OtlpPreset } from './telemetry/otlp-presets.js';
 export {
+  createErrorReporter,
+  errorReportingConfig,
+  REPORTED_TAGS,
+  reportFromLog,
+  SENTRY_ENV_SHAPE,
+  sentryIssues,
+  type ErrorReport,
+  type ErrorReporter,
+  type ErrorReportingConfig,
+} from './telemetry/error-reporter.js';
+export {
+  DATA_REGIONS,
+  DataControls,
+  DataRegion,
   ProviderAllowlist,
   ProviderConnection,
   ProviderConnectionEnabled,
+  ProviderConnectionHealth,
+  ProviderConnectionHealthList,
   ProviderConnectionInput,
   ProviderConnectionList,
   ProviderConnectionParams,
@@ -143,6 +162,7 @@ export {
   RouteInput,
   RouteList,
   RouteParams,
+  RouteRequires,
   RouteRetire,
   RouteStep,
   RouteStepChange,

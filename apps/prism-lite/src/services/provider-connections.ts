@@ -1,7 +1,9 @@
 import type { Target } from '../domain/aliases.js';
+import { dataControlsOf } from '../domain/data-controls.js';
 import { hashKey } from '../domain/keys.js';
 import {
   ProviderConnectionSelector,
+  type DataControls,
   type ProviderAllowlist,
   type ProviderConnection,
   type ProviderConnectionInput,
@@ -44,9 +46,12 @@ interface ConnectionDeps {
 // Below this the fallback key can't get an answer back before the attempt's deadline.
 const MIN_FALLBACK_MS = 1_000;
 
-function summary(row: ProviderConnection): ProviderConnection {
+function summaryOf(
+  row: Omit<ProviderConnection, 'dataControls'>,
+  dataControls: DataControls,
+): ProviderConnection {
   const { id, provider, baseUrl, models, enabled, keyLastFour, keyFingerprint } = row;
-  return { id, provider, baseUrl, models, enabled, keyLastFour, keyFingerprint };
+  return { id, provider, baseUrl, models, enabled, keyLastFour, keyFingerprint, dataControls };
 }
 
 const credentialRef = (workspaceId: string, connectionId: string, id: string) => ({
@@ -69,6 +74,11 @@ export function createProviderConnections({
     allowlist.find((entry) => entry.provider === row.provider && entry.baseUrl === row.baseUrl);
   const apiOf = (row: Pick<ProviderConnection, 'provider' | 'baseUrl'>): ProviderApi =>
     allowed(row)?.api ?? 'openai';
+  // Read from the boot-time allowlist on every call; an operator's edit applies after a restart.
+  const controlsOf = (row: Pick<ProviderConnection, 'provider' | 'baseUrl'>) =>
+    dataControlsOf(allowed(row));
+  const summary = (row: Omit<ProviderConnection, 'dataControls'>) =>
+    summaryOf(row, controlsOf(row));
 
   function allModelsAllowed(
     connection: Pick<ProviderConnection, 'provider' | 'baseUrl' | 'models'>,
@@ -235,7 +245,7 @@ export function createProviderConnections({
           },
         ];
       });
-      return { connectionId: id, models };
+      return { connectionId: id, models, dataControls: controlsOf(row) };
     },
     async keys(workspaceId: string, id: string): Promise<ProviderKeyList | undefined> {
       const keys = await repo.keys(workspaceId, id);
@@ -261,6 +271,7 @@ export function createProviderConnections({
 
       const target: Target = {
         provider: row.id,
+        vendor: row.provider,
         model,
         price: {
           inputPerMillion: BigInt(price.inputPerMillion),
@@ -269,6 +280,7 @@ export function createProviderConnections({
       };
       return {
         target,
+        dataControls: controlsOf(row),
         structuredOutput: price.structuredOutput === true,
         call: (request: UpstreamCall) => callWithKeys(row, request),
       };

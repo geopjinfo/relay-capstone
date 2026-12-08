@@ -110,7 +110,9 @@ describe('site analytics in Caddy (REQ-403)', () => {
     expect(lines.length).toBeGreaterThanOrEqual(2);
     const text = lines.join('\n');
     expect(text).not.toMatch(/remote_ip|client_ip|remote_port|headers|user_id/);
-    expect(text).not.toMatch(/Probe|secret-agent|elsewhere|utm_source|uid=42|172\.|127\.0\.0\.1/);
+    expect(text).not.toMatch(/Probe|secret-agent|elsewhere|utm_source|uid=42/);
+    // Whole dotted quads only: Caddy's epoch "ts" can read 1796733172.38, which a bare /172\./ caught.
+    expect(text).not.toMatch(/\b(?:\d{1,3}\.){3}\d{1,3}\b/);
     const res = await fetch(`${base(onBox)}/`);
     expect(res.headers.get('set-cookie')).toBeNull();
   }, 30_000);

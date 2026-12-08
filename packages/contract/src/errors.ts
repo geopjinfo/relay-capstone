@@ -56,6 +56,7 @@ export const API_ERROR_CODES = [
   'revision_conflict',
   'sample_limit_reached',
   'comment_limit_reached',
+  'test_case_limit_reached',
   'bulk_action_active',
   'bulk_count_changed',
   'retention_unavailable',

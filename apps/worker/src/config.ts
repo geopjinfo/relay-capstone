@@ -9,7 +9,11 @@ import {
   loadLocalKeks,
   type LocalKeks,
   OTLP_ENV_SHAPE,
-  otlpExportConfig,
+  otelTarget,
+  SENTRY_ENV_SHAPE,
+  errorReportingConfig,
+  sentryIssues,
+  type ErrorReportingConfig,
   otlpIssues,
   type OtlpExport,
   resolveSecretFiles,
@@ -208,9 +212,13 @@ export const WORKER_ENV_SCHEMA = z
         .optional(),
     ),
     OTEL_ENABLED: bool.default(false),
-    OTEL_EXPORTER_OTLP_ENDPOINT: url.default('http://localhost:4318'),
-    // OTLP export: headers, timeout, sampler and resource attributes (REQ-274, D-330).
+    // REQ-377: prompts and answers on ai.complete spans, the GenAI instrumentations' own switch.
+    OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: bool.default(false),
+    // OTLP export: endpoint, headers, timeout, sampler and resource attributes (REQ-274, D-330),
+    // and the hosted backend presets (REQ-474, D-1770).
     ...OTLP_ENV_SHAPE,
+    // Error reporting to Sentry, off unless SENTRY_DSN is set (REQ-474, D-1772).
+    ...SENTRY_ENV_SHAPE,
     // Compose only (D-016): pipe 127.0.0.1:9210 to this host:port for the seeds' localhost URLs.
     WORKER_LOOPBACK_TARGET: z
       .string()
@@ -487,9 +495,13 @@ export interface WorkerConfig {
   readonly otel: {
     readonly enabled: boolean;
     readonly endpoint: string;
+    /** OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT (REQ-377): prompts and answers on spans. */
+    readonly captureAiContent: boolean;
     /** Holds the exporter's auth headers: never log it. */
     readonly export: OtlpExport;
   };
+  /** Sentry error reporting (REQ-474); null when SENTRY_DSN is unset. Holds the DSN: never log it. */
+  readonly errors: ErrorReportingConfig | null;
   /** Set only in compose; null means no forwarder. */
   readonly loopbackTarget: { readonly host: string; readonly port: number } | null;
   /** REQ-268: whether outbound http calls go through the guard, and the host:port pairs it skips. */
@@ -659,6 +671,7 @@ export function loadWorkerConfig(
           .map((name) => ({ path: name, message: 'is required when RELAY_EMAIL_APPROVALS=true' }))
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
+    ...(parsed.success ? sentryIssues(parsed.data) : []),
     // Prism-lite refuses fields it doesn't hold budget for and the mock ignores them, so only the
     // direct provider may send response_format (REQ-428).
     ...(parsed.success &&
@@ -685,6 +698,29 @@ export function loadWorkerConfig(
     flagOn(profile.flags, 'RELAY_AI_GATEWAY') &&
     parsed.data.AI_PROVIDER !== 'prism'
       ? [{ path: 'RELAY_AI_GATEWAY', message: 'needs AI_PROVIDER=prism' }]
+      : []),
+    // REQ-377: prompt text on spans leaves the database's retention and access rules, so it is a
+    // production choice made with tracing on, never a silent no-op or a graded default.
+    ...(parsed.success &&
+    profile.ok &&
+    parsed.data.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT &&
+    profile.profile === 'graded'
+      ? [
+          {
+            path: 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT',
+            message: 'is refused under the graded profile',
+          },
+        ]
+      : []),
+    ...(parsed.success &&
+    parsed.data.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT &&
+    !parsed.data.OTEL_ENABLED
+      ? [
+          {
+            path: 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT',
+            message: 'needs OTEL_ENABLED=true',
+          },
+        ]
       : []),
     // Graded answers come from the pack's mock; replayed answers would change what it grades (REQ-551).
     ...(parsed.success &&
@@ -806,9 +842,10 @@ export function loadWorkerConfig(
     },
     otel: {
       enabled: e.OTEL_ENABLED,
-      endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT,
-      export: otlpExportConfig(e),
+      ...otelTarget(e),
+      captureAiContent: e.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT,
     },
+    errors: errorReportingConfig(e, profile.profile),
     loopbackTarget: toTarget(e.WORKER_LOOPBACK_TARGET),
     ssrf: {
       enabled: flagOn(profile.flags, 'RELAY_SSRF_GUARD'),
@@ -912,7 +949,7 @@ export const MIGRATE_ENV_SCHEMA = z.object({
   DATABASE_URL: WORKER_ENV_SCHEMA.shape.DATABASE_URL,
   NODE_ENV: z.preprocess(unsetIfEmpty, z.enum(['development', 'test', 'production']).optional()),
   RELAY_PROFILE: z.preprocess(unsetIfEmpty, z.enum(['graded', 'production']).optional()),
-  RELAY_SEED_DEMO: z.preprocess(unsetIfEmpty, z.enum(['true', 'false']).optional()),
+  RELAY_SEED_DEMO: z.preprocess(unsetIfEmpty, z.enum(['true', 'false', 'showcase']).optional()),
 });
 
 export interface MigrateConfig {
@@ -924,8 +961,10 @@ export interface MigrateConfig {
    */
   readonly seed: boolean;
   /**
-   * The hosted trial's refund showcase (REQ-585, D-1609): only with RELAY_SEED_DEMO=true, so the
-   * graded seed set stays the pack's four.
+   * The demo overlay's showcase templates (REQ-509, D-1712): only with RELAY_SEED_DEMO=showcase,
+   * which also seeds the pack's workflows. Their AI steps need the demo's scripted model and the
+   * api's input guard flag, which only compose.demo.yaml sets, so `true` (the bench, the Render
+   * trial) leaves them out.
    */
   readonly showcase: boolean;
 }
@@ -942,7 +981,13 @@ export function loadMigrateConfig(
         .map((v) =>
           v === 'DATABASE_URL'
             ? '  DATABASE_URL: must be a postgres: URL'
-            : `  ${v}: ${v === 'RELAY_PROFILE' ? 'graded or production' : 'true or false'}`,
+            : `  ${v}: ${
+                v === 'RELAY_PROFILE'
+                  ? 'graded or production'
+                  : v === 'RELAY_SEED_DEMO'
+                    ? 'true, false or showcase'
+                    : 'true or false'
+              }`,
         )
         .join('\n')}`,
     );
@@ -958,11 +1003,55 @@ export function loadMigrateConfig(
   }
   return {
     databaseUrl: DATABASE_URL,
-    seed: RELAY_PROFILE !== 'production' || RELAY_SEED_DEMO === 'true',
-    showcase: RELAY_SEED_DEMO === 'true',
+    seed:
+      RELAY_PROFILE !== 'production' ||
+      RELAY_SEED_DEMO === 'true' ||
+      RELAY_SEED_DEMO === 'showcase',
+    showcase: RELAY_SEED_DEMO === 'showcase',
   };
 }
 
 export function loadMigrateConfigFromProcess(): MigrateConfig {
   return loadMigrateConfig(process.env);
+}
+
+/**
+ * Read only when RELAY_SEED_DEMO=showcase (D-1715), so graded and production migrate still read
+ * nothing past MIGRATE_ENV_SCHEMA: where the incident showcase's GitHub calls go. The demo
+ * overlay's alias by default; a host whose private names carry a suffix (Render) sets it.
+ */
+export const SHOWCASE_ENV_SCHEMA = z.object({
+  RELAY_DEMO_GITHUB_URL: z.preprocess(
+    unsetIfEmpty,
+    z
+      .url({ protocol: /^https?$/ })
+      .refine((v) => {
+        const u = URL.parse(v);
+        return (
+          u !== null &&
+          u.pathname === '/' &&
+          u.search === '' &&
+          u.hash === '' &&
+          u.username === '' &&
+          u.password === ''
+        );
+      }, 'scheme, host and port only')
+      .default('http://mock-github:9213'),
+  ),
+});
+
+export function loadShowcaseConfig(env: Readonly<Record<string, string | undefined>>): {
+  readonly githubUrl: string;
+} {
+  const parsed = SHOWCASE_ENV_SCHEMA.safeParse(env);
+  if (!parsed.success)
+    throw new ConfigError(
+      ['RELAY_DEMO_GITHUB_URL'],
+      'invalid migrate config\n  RELAY_DEMO_GITHUB_URL: an http(s) URL with scheme, host and port only',
+    );
+  return { githubUrl: new URL(parsed.data.RELAY_DEMO_GITHUB_URL).origin };
+}
+
+export function loadShowcaseConfigFromProcess(): { readonly githubUrl: string } {
+  return loadShowcaseConfig(process.env);
 }

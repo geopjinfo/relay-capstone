@@ -51,7 +51,11 @@ const LINK = {
 
 /** wf_cli serves version 2 with message "hi"; graded-style routes where `extra` says so. */
 function server(extra: Record<string, (call: Call) => Response> = {}) {
+  // No test case routes, as an api before REQ-337 or the graded profile answers.
+  const noCases = json({ error: { code: 'not_found', message: 'Route not found' } }, 404);
   return fakeApi({
+    'GET /workflows/wf_cli/test-cases': noCases,
+    'GET /workflows/wf_draft/test-cases': noCases,
     'GET /workflows/wf_cli': json(workflow('published')),
     'GET /workflows/wf_cli/versions': json({
       workflow_id: 'wf_cli',
@@ -123,6 +127,35 @@ describe('relay CLI and workflows kept in Git', () => {
     expect(out.at(-1)).toBe(
       `linked wf_cli to relay/workflows/wf_cli.json at ${commit.slice(0, 12)} on main`,
     );
+  });
+
+  it('REQ-506: --pull-request sends the merged pull request beside the commit on every write', async () => {
+    const { file, commit } = repo();
+    const api = server();
+    const pr = 'https://github.com/acme/flows/pull/42';
+    const { code } = await run(['deploy', file, '--pull-request', pr], api.fetch);
+    expect(code).toBe(EXIT.ok);
+    const sent = writes(api.calls);
+    expect(sent).toHaveLength(3);
+    for (const c of sent) {
+      expect(c.headers.get('relay-git-commit')).toBe(commit);
+      expect(c.headers.get('relay-git-pull-request')).toBe(pr);
+    }
+  });
+
+  it('REQ-506: --pull-request without a Git deploy, or with a link that is not plain https, is a usage error', async () => {
+    const { file } = repo();
+    for (const args of [
+      ['--no-git', '--pull-request', 'https://github.com/acme/flows/pull/1'],
+      ['--pull-request', 'http://github.com/acme/flows/pull/1'],
+      ['--pull-request', 'https://u:t@github.com/acme/flows/pull/1'],
+      ['--pull-request', 'https://github.com/acme/flows/pull/1?x'],
+    ]) {
+      const api = server();
+      const res = await run(['deploy', file, ...args], api.fetch);
+      expect(res.code, args.join(' ')).toBe(EXIT.usage);
+      expect(api.calls).toHaveLength(0);
+    }
   });
 
   it('REQ-504: an unchanged file still moves the link to the current commit', async () => {

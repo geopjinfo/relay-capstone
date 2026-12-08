@@ -12,6 +12,7 @@ export type Route =
   | { name: 'workflows' }
   | { name: 'workflow'; workflowId: string }
   | { name: 'builder'; workflowId: string }
+  | { name: 'workflow_tests'; workflowId: string }
   | { name: 'runs'; workflowId: string | null }
   | { name: 'run'; runId: string }
   /** A recorded run to watch from the getting-started list (REQ-365); a signed-in session only. */
@@ -32,6 +33,8 @@ export type Route =
   | { name: 'integrations' }
   /** Changes between two versions of an imported integration (REQ-495); a signed-in session only. */
   | { name: 'integration_changes'; integration: string; from: number | null; to: number | null }
+  /** One knowledge base's documents (REQ-475); a signed-in session only. */
+  | { name: 'knowledge_base'; base: string }
   /** The template gallery (REQ-342); a signed-in session only, so not v1's. */
   | { name: 'templates' }
   /** The use-template wizard (REQ-343); a signed-in session only. */
@@ -59,10 +62,11 @@ export function parseHash(hash: string): Route {
   const notFound: Route = { name: 'not_found', hash };
   if (parts.length === 0) return { name: 'workflows' };
   const [head, id, ...rest] = parts;
-  // Only the builder and Admin subsections have a third segment.
-  const builder = head === 'workflows' && rest.length === 1 && rest[0] === 'builder';
+  // Only the builder, the Tests page and Admin subsections have a third segment.
+  const sub = head === 'workflows' && rest.length === 1 ? rest[0] : undefined;
+  const deeper = sub === 'builder' || sub === 'tests';
   const admin = head === 'settings' && id === 'admin';
-  if (rest.length > 0 && !builder && !(admin && rest.length === 1)) return notFound;
+  if (rest.length > 0 && !deeper && !(admin && rest.length === 1)) return notFound;
   switch (head) {
     case 'showcases':
       return id === 'support' ? { name: 'support_desk' } : notFound;
@@ -70,7 +74,8 @@ export function parseHash(hash: string): Route {
       if (id === undefined) return { name: 'workflows' };
       const workflowId = decode(id);
       if (workflowId === null) return notFound;
-      return builder ? { name: 'builder', workflowId } : { name: 'workflow', workflowId };
+      if (sub === 'tests') return { name: 'workflow_tests', workflowId };
+      return sub === 'builder' ? { name: 'builder', workflowId } : { name: 'workflow', workflowId };
     }
     case 'runs': {
       if (id === undefined) {
@@ -117,6 +122,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return `#/workflows/${encodeURIComponent(route.workflowId)}`;
     case 'builder':
       return `#/workflows/${encodeURIComponent(route.workflowId)}/builder`;
+    case 'workflow_tests':
+      return `#/workflows/${encodeURIComponent(route.workflowId)}/tests`;
     case 'runs':
       return route.workflowId === null
         ? '#/runs'
@@ -154,6 +161,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       const tail = query.size === 0 ? '' : `?${query.toString()}`;
       return `#/integrations/${encodeURIComponent(route.integration)}/changes${tail}`;
     }
+    case 'knowledge_base':
+      return `#/knowledge/${encodeURIComponent(route.base)}`;
     case 'templates':
       return '#/templates';
     case 'describe':

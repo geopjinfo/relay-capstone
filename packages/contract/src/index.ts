@@ -152,6 +152,7 @@ export {
   VersionListQuery,
   VersionParams,
   VersionRef,
+  VersionGit,
   VersionSummary,
   WorkflowDiff,
 } from './versions.js';
@@ -167,6 +168,9 @@ export {
   RunList,
   RunListQuery,
   ProductionRunListQuery,
+  ProductionRunList,
+  ProductionRunSummary,
+  RunRetry,
   RunAcknowledgement,
   RunOverview,
   RunParams,
@@ -324,6 +328,9 @@ export {
 export {
   GIT_COMMIT_HEADER,
   GIT_COMMIT_PATTERN,
+  GIT_PULL_REQUEST_HEADER,
+  GIT_PULL_REQUEST_MAX,
+  GIT_PULL_REQUEST_PATTERN,
   GitSource,
   GitSourceResponse,
   PutGitSourceRequest,
@@ -485,6 +492,7 @@ export {
   BuilderPresence,
   BuilderViewer,
 } from './builder-presence.js';
+export { IntakeHoldReleased, IntakeHoldRequest, IntakeHoldState } from './intake-hold.js';
 export {
   CaptureBody,
   CaptureParams,
@@ -798,4 +806,28 @@ export {
   PROMOTION_FORMAT,
   PromotedDefinition,
   PromotionBundle,
+  PromotionPreview,
+  PromotionPreviewRequest,
+  PromotionPublishRequest,
 } from './promotions.js';
+export {
+  MAX_TEST_CASE_BYTES,
+  MAX_TEST_CASES,
+  TestCase,
+  TestCaseFile,
+  TestCaseList,
+  TestCaseName,
+  TestCaseParams,
+  TestCaseResult,
+  TestCaseRunResponse,
+  TestCaseWrite,
+} from './test-cases.js';
+export {
+  RETRY_OUTCOMES,
+  RETRY_REASONS,
+  StepRetries,
+  StepRetryAttempt,
+  StepRetryPolicy,
+  type RetryOutcome,
+  type RetryReason,
+} from './step-retries.js';

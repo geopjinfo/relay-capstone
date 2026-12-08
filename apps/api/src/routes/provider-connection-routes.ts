@@ -7,12 +7,15 @@ import type { ConnectionRequest, GatewayAdmin } from '../adapters/gateway-admin-
 import {
   ProviderConnection,
   ProviderConnectionEnabled,
+  ProviderConnectionHealthList,
   ProviderConnectionInput,
   ProviderConnectionList,
   ProviderConnectionParams,
   ProviderConnectionTest,
   ProviderModelList,
 } from '../lib/gateway-schemas.js';
+import type { ProviderConnectionAudit } from '../lib/provider-connection-audit.js';
+import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
 
@@ -21,6 +24,7 @@ const lookupErrors = { ...errors, 404: ErrorBody };
 
 export function providerConnectionRoutes(
   gateway: Pick<GatewayAdmin, 'connection'>,
+  audit: ProviderConnectionAudit,
 ): RouteRegistrar {
   async function proxy(
     req: FastifyRequest,
@@ -61,11 +65,35 @@ export function providerConnectionRoutes(
         toErrorResult({ code: 'not_found', message: 'Connection not found' }),
       );
     }
+    const changes = request.operation === 'register' || request.operation === 'setEnabled';
     if (response.kind === 'ok') {
-      const parsed = schema.safeParse(response.body);
-      if (parsed.success) return reply.code(200).send(parsed.data);
+      if (changes) {
+        const parsed = ProviderConnection.safeParse(response.body);
+        if (parsed.success) {
+          const change = { operation: request.operation, connection: parsed.data };
+          // A change without its audit row is a 500, never a success (REQ-424).
+          if (await audit.record(auditSourceFor(req), change)) {
+            return reply.code(200).send(parsed.data);
+          }
+          return sendResult(
+            reply,
+            toErrorResult({ code: 'internal_error', message: 'Internal error' }),
+          );
+        }
+      } else {
+        const parsed = schema.safeParse(response.body);
+        if (parsed.success) return reply.code(200).send(parsed.data);
+      }
     }
-    req.log.warn('provider connection request unavailable');
+    if (changes) {
+      audit.outcomeUnknown(
+        request.operation,
+        request.operation === 'setEnabled' ? request.id : null,
+        response.kind === 'ok' ? 'unexpected_shape' : response.kind,
+      );
+    } else {
+      req.log.warn('provider connection request unavailable');
+    }
     return sendResult(reply, toErrorResult({ code: 'internal_error', message: 'Internal error' }));
   }
 
@@ -80,6 +108,20 @@ export function providerConnectionRoutes(
         },
       },
       async (req, reply) => proxy(req, reply, { operation: 'list' }, ProviderConnectionList),
+    );
+
+    app.get(
+      '/ai/connections/health',
+      {
+        schema: {
+          tags: ['ai'],
+          description:
+            "Each provider connection's breaker state and its last 5 minutes of calls, as the gateway saw them.",
+          response: { 200: ProviderConnectionHealthList, ...errors },
+        },
+      },
+      async (req, reply) =>
+        proxy(req, reply, { operation: 'health' }, ProviderConnectionHealthList),
     );
 
     app.post(

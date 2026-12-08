@@ -1,0 +1,36 @@
+# The hosted showcase trial's front door on Render (REQ-486 part five, D-1716): the same routes as
+# the demo overlay's edge (apps/chaos/edge.Caddyfile), with the private hosts Render names. One
+# origin for the console, the trial api and the chaos visitor routes, so the console's
+# connect-src 'self' covers all three; the controller's operator routes stay private.
+{
+	auto_https off
+	admin off
+	persist_config off
+	# Render's proxy reaches this service from a private address and appends the visitor to
+	# X-Forwarded-For. Strict mode reads that header right to left past trusted hops, so a visitor
+	# can't pick its own address by sending one. If the api logs show one remote_address for
+	# everyone, set RELAY_EDGE_TRUSTED_PROXIES to the proxy's ranges, separated by spaces.
+	servers {
+		trusted_proxies static {$RELAY_EDGE_TRUSTED_PROXIES:private_ranges}
+		trusted_proxies_strict
+	}
+}
+
+:{$PORT:10000} {
+	handle_path /chaos/* {
+		handle /demo/* {
+			reverse_proxy {$RELAY_CHAOS_HOST}:8096 {
+				header_up X-Forwarded-For {client_ip}
+			}
+		}
+		handle {
+			respond 404
+		}
+	}
+	# Upstreams get only the visitor's address: the controller counts the last hop as the visitor.
+	handle {
+		reverse_proxy {$RELAY_API_HOST}:8080 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+}

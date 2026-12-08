@@ -26,11 +26,15 @@ import type {
   StreamingUpstream,
   Upstream,
   UpstreamFailure,
+  UpstreamResult,
   UpstreamStreamResult,
 } from '../domain/ports.js';
 import type { RouteVersion } from '../provider-connection-dependencies.js';
 import type { SemanticEntry } from '../domain/cache/semantic.js';
 import type { SemanticCache, SemanticProbe } from './semantic-cache.js';
+import type { CallOutcome, ConnectionHealth } from '../domain/connection-health.js';
+import { missedRequirement } from '../domain/data-controls.js';
+import { NO_TRACING, type GatewayTracer, type UpstreamSpan } from '../domain/tracing.js';
 import type { ProviderConnections } from './provider-connections.js';
 
 export interface ChatRequest {
@@ -148,6 +152,10 @@ export interface GatewayDeps {
   readonly random?: () => number;
   /** A timer; tests pass one that only moves the fake clock. */
   readonly sleep?: (ms: number) => Promise<void>;
+  /** Workspace connections' health and breaker (REQ-421); absent, nothing is counted or skipped. */
+  readonly health?: ConnectionHealth;
+  /** Client spans per upstream attempt (REQ-425); absent, nothing is traced. */
+  readonly tracer?: GatewayTracer;
 }
 
 type MutableRow = { -readonly [K in keyof RequestRow]: RequestRow[K] };
@@ -174,6 +182,18 @@ function canonical(value: unknown): string {
 
 function cacheKey(keyId: string, alias: string, maxTokens: number, body: ChatBody): string {
   return createHash('sha256').update(canonical({ keyId, alias, maxTokens, body })).digest('hex');
+}
+
+/**
+ * What a call says about its connection (REQ-421): a refusal made here, or a timeout the caller's
+ * own deadline cut short, says nothing about the provider.
+ */
+function healthOutcome(result: UpstreamResult, clipped: boolean): CallOutcome {
+  if (result.kind === 'ok') return 'ok';
+  if (result.local === true) return 'neutral';
+  if (result.failure === 'rejected') return 'refused';
+  if (result.failure === 'timeout' && clipped) return 'neutral';
+  return 'failed';
 }
 
 export type CallPhase = 'first' | 'repair';
@@ -323,6 +343,7 @@ function errorReply(err: PrismError): ChatReply {
 }
 
 export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
+  const tracer = deps.tracer ?? NO_TRACING;
   const streamMaxMs = config.streamMaxMs ?? STREAM_MAX_MS;
   const streamIdleMs = config.streamIdleMs ?? STREAM_IDLE_MS;
   const retryBaseMs = config.retryBaseMs ?? DEFAULT_RETRY_BASE_MS;
@@ -854,6 +875,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         return reply;
       }
       let last: PrismError = new PrismError('deadline_exceeded', 'no time left for an attempt');
+      let failedForReal = false;
       let attempt = 0;
       chain: for (const [i, leg] of legs.entries()) {
         const target = leg.target;
@@ -870,10 +892,70 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           const timeoutMs = Math.floor(Math.min(leg.timeoutMs, left));
           // An attempt that can't fit the caller's deadline isn't started (REQ-128).
           if (timeoutMs < config.minAttemptMs) break chain;
+          // Asked right before the call, so a trial it hands out is always made (REQ-421).
+          const admission =
+            workspaceId === undefined
+              ? undefined
+              : deps.health?.allow(workspaceId, target.provider, timeoutMs);
+          if (admission === 'open') {
+            // The log row names the step it skipped, so the request log finds it by connection,
+            // unless an earlier step really failed: then the row keeps the step the error is from.
+            if (!failedForReal) {
+              row.provider = target.provider;
+              row.model = target.model;
+              row.fallback = i > 0;
+            }
+            deps.log.info(
+              {
+                request_id: reservationId,
+                provider: target.provider,
+                model: target.model,
+                reason: 'circuit_open',
+                ...(routeVersion === undefined
+                  ? {}
+                  : { route: alias, route_version: routeVersion, route_step: leg.step }),
+              },
+              'route step skipped',
+            );
+            tracer.skipped(target, 'circuit_open');
+            // A real failure earlier in the chain says more than a skip does.
+            if (!failedForReal) {
+              last = new PrismError(
+                'upstream_unavailable',
+                `${target.provider}: skipped while it cools down after repeated failures`,
+              );
+            }
+            continue chain;
+          }
           attempt += 1;
           row.attempts += 1;
           const callStarted = deps.now();
-          const result = await leg.upstream.call({ target, body, timeoutMs });
+          const span = tracer.upstream({
+            target,
+            connection: workspaceId !== undefined,
+            attempt,
+            stream: false,
+            maxTokens,
+            ...(routeVersion === undefined ? {} : { routeStep: leg.step }),
+          });
+          const result = await ended(span, leg.upstream.call({ target, body, timeoutMs }));
+          span.end(
+            result.kind === 'ok'
+              ? {
+                  outcome: 'ok',
+                  status: 200,
+                  ...(result.usage === undefined ? {} : { usage: result.usage }),
+                }
+              : { outcome: result.failure, status: result.status },
+          );
+          if (workspaceId !== undefined)
+            deps.health?.record(
+              workspaceId,
+              target.provider,
+              healthOutcome(result, timeoutMs < leg.timeoutMs),
+              deps.now() - callStarted,
+              admission === 'trial',
+            );
           deps.log.info(
             {
               request_id: reservationId,
@@ -952,6 +1034,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           row.provider = target.provider;
           row.model = target.model;
           row.fallback = i > 0;
+          failedForReal = true;
           last = new PrismError(
             FAILURE_CODE[result.failure],
             `${target.provider}: ${result.message}`,
@@ -982,12 +1065,16 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         workspaceId,
         `${step.connectionId}/${step.model}`,
       );
+      // The allowlist may have changed since the route was saved, so the requirement is checked
+      // again on every call (REQ-420).
       const skipped =
         selected === undefined
           ? 'unavailable'
           : structured && !selected.structuredOutput
             ? 'no_structured_output'
-            : undefined;
+            : missedRequirement(selected.dataControls, route.requires) !== undefined
+              ? 'data_controls'
+              : undefined;
       if (selected === undefined || skipped !== undefined) {
         deps.log.info(
           {
@@ -998,6 +1085,10 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
             reason: skipped,
           },
           'route step skipped',
+        );
+        tracer.skipped(
+          { provider: step.connectionId, model: step.model },
+          skipped ?? 'unavailable',
         );
         continue;
       }
@@ -1046,14 +1137,29 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         );
         if (timeoutMs < config.minAttemptMs || signal.aborted) break chain;
         row.attempts += 1;
-        const result: UpstreamStreamResult = await streamer.stream({
+        const span = tracer.upstream({
           target,
-          body,
-          timeoutMs,
-          idleMs: streamIdleMs,
-          maxMs: streamMaxMs,
-          signal,
+          connection: false,
+          attempt: row.attempts,
+          stream: true,
+          maxTokens: typeof body['max_tokens'] === 'number' ? body['max_tokens'] : 0,
         });
+        const result: UpstreamStreamResult = await ended(
+          span,
+          streamer.stream({
+            target,
+            body,
+            timeoutMs,
+            idleMs: streamIdleMs,
+            maxMs: streamMaxMs,
+            signal,
+          }),
+        );
+        span.end(
+          result.kind === 'open'
+            ? { outcome: 'open', status: 200 }
+            : { outcome: result.failure, status: result.status },
+        );
         row.provider = target.provider;
         row.model = target.model;
         row.fallback = i > 0;
@@ -1182,6 +1288,8 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       await settle(row, row.id, charged, hold);
       row.status = 200;
       row.errorCode = errorCode;
+      // A client that left is the route's to mark; anything else broke the stream (REQ-425).
+      if (errorCode !== null && errorCode !== 'client_closed') tracer.streamFailed(errorCode);
       row.promptTokens = usage?.prompt ?? null;
       row.completionTokens = usage?.completion ?? null;
       row.costMicros = charged;
@@ -1294,6 +1402,16 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           )
         : costMicros(target.model, usage.prompt, usage.completion, deps.catalog?.prices);
     return c < hold ? c : hold;
+  }
+}
+
+/** A call that throws instead of answering still closes its span, as a bug, before rethrowing. */
+async function ended<T>(span: UpstreamSpan, call: Promise<T>): Promise<T> {
+  try {
+    return await call;
+  } catch (err) {
+    span.end({ outcome: 'internal' });
+    throw err;
   }
 }
 

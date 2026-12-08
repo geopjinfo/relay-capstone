@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Timestamp } from './common.js';
+import { DiffChange } from './versions.js';
 import { TriggerDefinition, WorkflowDefinition } from './workflows.js';
 
 /** A deployment's place in the release path, earliest first (REQ-590, D-ENV). */
@@ -54,3 +55,52 @@ export const EnvironmentResponse = z.strictObject({
   environment: Environment.nullable().describe('RELAY_ENVIRONMENT, or null when unset'),
 });
 export type EnvironmentResponse = z.infer<typeof EnvironmentResponse>;
+
+/** A bundle checked against this deployment, before anything is written (REQ-590 part two). */
+export const PromotionPreviewRequest = z.strictObject({ bundle: PromotionBundle });
+export type PromotionPreviewRequest = z.infer<typeof PromotionPreviewRequest>;
+
+const NameCheck = z.strictObject({ name: z.string(), present: z.boolean() });
+
+export const PromotionPreview = z.strictObject({
+  workflow_id: z.string(),
+  from_environment: Environment,
+  to_environment: Environment,
+  serving_version: z
+    .number()
+    .int()
+    .min(1)
+    .nullable()
+    .describe(
+      'The version serving here now, null when the workflow is new; publish sends it back as expected_version',
+    ),
+  changes: z
+    .array(DiffChange)
+    .describe('From the serving version, or from nothing for a new workflow'),
+  needs: z.strictObject({ secrets: z.array(NameCheck), connections: z.array(NameCheck) }),
+  managed_in_git: z
+    .boolean()
+    .describe('Linked to a Git file here, so publish is refused; deploy the file instead'),
+  needs_webhook_secret: z
+    .boolean()
+    .describe('A new webhook workflow: publish needs webhook_secret'),
+  ready: z.boolean().describe('Every name is present and nothing above blocks publish'),
+});
+export type PromotionPreview = z.infer<typeof PromotionPreview>;
+
+export const PromotionPublishRequest = z.strictObject({
+  bundle: PromotionBundle,
+  expected_version: z
+    .number()
+    .int()
+    .min(1)
+    .nullable()
+    .describe("The preview's serving_version; a different one now is 409 workflow_changed"),
+  webhook_secret: z
+    .string()
+    .min(16)
+    .max(256)
+    .optional()
+    .describe("This deployment's webhook secret; without it a webhook keeps the one stored here"),
+});
+export type PromotionPublishRequest = z.infer<typeof PromotionPublishRequest>;

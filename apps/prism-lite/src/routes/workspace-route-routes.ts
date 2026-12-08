@@ -18,7 +18,8 @@ type RouteRefusal =
   | {
       readonly kind: 'invalid_step';
       readonly index: number;
-      readonly reason: 'unknown_connection' | 'unknown_model' | 'no_structured_output';
+      readonly reason:
+        'unknown_connection' | 'unknown_model' | 'no_structured_output' | 'data_controls';
     }
   | { readonly kind: 'conflict'; readonly latest: number }
   | { readonly kind: 'route_limit' }

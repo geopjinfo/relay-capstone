@@ -49,6 +49,14 @@ export function toConfirmResponse(
     };
   }
   if (plan.outcome === 'eligible') throw new Error('confirmation returned a preview');
+  if (plan.reason === 'queue_full' && value.heldCap !== undefined) {
+    // REQ-385: the same refusal a held workflow's trigger gets.
+    return toErrorResult({
+      code: 'queue_full',
+      message: `this workflow is on hold with ${String(value.heldCap)} or more runs waiting; retry after the hold is released`,
+      retryAfterSeconds: HELD_RETRY_AFTER_SECONDS,
+    });
+  }
   if (plan.reason === 'queue_full') {
     return toErrorResult({
       code: 'queue_full',
@@ -66,5 +74,8 @@ export function toConfirmResponse(
     },
   };
 }
+
+/** As the trigger path's held refusal (wiring HELD_FULL_RETRY_AFTER_SECONDS). */
+const HELD_RETRY_AFTER_SECONDS = 300;
 
 export type RecoveryController = ReturnType<typeof createRecoveryController>;

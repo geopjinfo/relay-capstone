@@ -155,6 +155,13 @@ export {
   type LockedJob,
   type QueueDepth,
 } from './repositories/job-repository.js';
+export {
+  createIntakeHoldRepository,
+  type IntakeAdmission,
+  type IntakeHold,
+  type IntakeHoldRepository,
+  type ReleaseBatch,
+} from './repositories/intake-hold-repository.js';
 export { createRepositories, type Repositories } from './repositories/repositories.js';
 export {
   createScheduleRepository,
@@ -303,6 +310,7 @@ export {
   type RunState,
   type RunStatus,
   type RunSummary,
+  type OpenRetry,
   toRunPageKey,
   type TriggerType,
 } from './repositories/run-repository.js';
@@ -567,6 +575,7 @@ export {
   type WorkflowStatus,
   type WorkflowVersionRecord,
   type WorkflowVersionSummary,
+  type WorkflowVersionGit,
 } from './repositories/workflow-repository.js';
 export { type PageKey } from './repositories/page-key.js';
 export {
@@ -625,3 +634,9 @@ export {
   type NewComment,
   type WorkflowCommentRepository,
 } from './repositories/workflow-comment-repository.js';
+export {
+  createTestCaseRepository,
+  type TestCaseRepository,
+  type TestCaseRow,
+  type TestCaseSave,
+} from './repositories/test-case-repository.js';

@@ -5,7 +5,8 @@ import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { useEmailOutage, useKillWorker } from './use-trial.js';
 
-const COUNTERS: readonly { key: keyof ChaosStats; label: string }[] = [
+type Counter = 'kills' | 'executed' | 'replayed' | 'duplicates';
+const COUNTERS: readonly { key: Counter; label: string }[] = [
   { key: 'kills', label: 'Workers killed' },
   { key: 'executed', label: 'Side effects carried out' },
   { key: 'replayed', label: 'Repeats answered from the record' },
@@ -18,6 +19,27 @@ const COUNTERS: readonly { key: keyof ChaosStats; label: string }[] = [
  */
 export function ChaosCounters(props: { stats: ChaosStats }): JSX.Element {
   const headingId = useId();
+  // A deployment with no kill switch shows what the mock services did, without the crash test.
+  if (props.stats.kill_available === false)
+    return (
+      <section aria-labelledby={headingId} className="flex flex-col gap-2">
+        <h2 id={headingId}>What the mock services did</h2>
+        <p>
+          Relay sends each side effect with a key made of the run and the step. A repeat of the same
+          call, after a retry or a recovery, is answered from the mock services&apos; record instead
+          of acting twice.
+        </p>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+          {COUNTERS.filter((c) => c.key !== 'kills').map((c) => (
+            <div key={c.key} className="contents">
+              <dt>{c.label}</dt>
+              <dd className="font-mono">{props.stats[c.key]}</dd>
+            </div>
+          ))}
+        </dl>
+        <p>Side effects carried out twice should stay at 0, for every visitor.</p>
+      </section>
+    );
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <h2 id={headingId}>Crash test</h2>

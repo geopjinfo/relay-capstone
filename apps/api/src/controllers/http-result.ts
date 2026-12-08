@@ -13,6 +13,8 @@ export interface HttpResult<T> {
 export const SUCCESS_STATUS = {
   getEnvironment: 200,
   exportPromotion: 200,
+  previewPromotion: 200,
+  publishPromotion: 200,
   ready: 200,
   flags: 200,
   securityPosture: 200,
@@ -43,6 +45,9 @@ export const SUCCESS_STATUS = {
   describeBuilderDraft: 200,
   builderPresence: 200,
   leaveBuilder: 204,
+  getIntakeHold: 200,
+  placeIntakeHold: 200,
+  releaseIntakeHold: 200,
   listStepComments: 200,
   addStepComment: 201,
   resolveStepThread: 200,
@@ -56,6 +61,10 @@ export const SUCCESS_STATUS = {
   openSampleCapture: 201,
   getSampleCapture: 200,
   receiveCapture: 202,
+  listTestCases: 200,
+  saveTestCase: 200,
+  deleteTestCase: 204,
+  runTestCases: 200,
   pauseSchedule: 200,
   resumeSchedule: 200,
   trigger: 202,
@@ -226,6 +235,7 @@ export const SUCCESS_STATUS = {
   createProject: 201,
   deleteProject: 204,
   assignProject: 204,
+  getStepRetries: 200,
 } as const;
 
 export function errorBody(failure: ServiceFailure): ErrorBody {

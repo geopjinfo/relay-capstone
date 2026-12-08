@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import {
+  OTLP_PRESET_ENV_SHAPE,
+  otlpPresetIssues,
+  otlpPresetTarget,
+  type OtlpPreset,
+  type OtlpPresetEnv,
+} from './otlp-presets.js';
 
 /**
  * The OTLP trace export rows of the api and worker env schemas (REQ-274, D-330). The OTel SDK
@@ -73,7 +80,12 @@ const pairList = (rules: PairRules, rule: string) =>
 const unsetIfEmpty = <T extends z.ZodType>(schema: T) =>
   z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
 
+/** Jaeger's OTLP port on the same host: where spans go with no endpoint and no preset. */
+export const DEFAULT_OTLP_ENDPOINT = 'http://localhost:4318';
+
 export const OTLP_ENV_SHAPE = {
+  // Unset means the preset's endpoint, or the default above (REQ-474).
+  OTEL_EXPORTER_OTLP_ENDPOINT: unsetIfEmpty(z.url()),
   // Header names are case-insensitive; lower-cased so a later duplicate replaces an earlier one.
   // Values must be what Node's http client sends (visible ASCII, space, tab): anything else
   // throws inside the exporter on every export, where nothing would report it.
@@ -108,9 +120,12 @@ export const OTLP_ENV_SHAPE = {
       'must be key=value pairs separated by commas, one = each, percent-encoded, at most 255 characters each',
     ),
   ),
+  // Hosted backend presets (REQ-474, D-1770).
+  ...OTLP_PRESET_ENV_SHAPE,
 };
 
-export interface OtlpEnv {
+export interface OtlpEnv extends OtlpPresetEnv {
+  readonly OTEL_EXPORTER_OTLP_ENDPOINT?: string | undefined;
   readonly OTEL_EXPORTER_OTLP_HEADERS?: Pairs | undefined;
   readonly OTEL_EXPORTER_OTLP_TIMEOUT?: number | undefined;
   readonly OTEL_TRACES_SAMPLER: OtelSampler;
@@ -118,6 +133,10 @@ export interface OtlpEnv {
 }
 
 export interface OtlpExport {
+  /** Base URL the exporter appends /v1/traces to. */
+  readonly endpoint: string;
+  /** The hosted backend preset that chose the endpoint and auth header, or null. */
+  readonly preset: OtlpPreset | null;
   /** Sent on every export request; never logged. Null when unset, so the exporter's own env reading stands. */
   readonly headers: Pairs | null;
   readonly timeoutMs: number | null;
@@ -128,17 +147,51 @@ export interface OtlpExport {
 
 /** Cross-field rules, in the `{ path, message }` shape both config loaders collect. */
 export function otlpIssues(env: OtlpEnv): { path: string; message: string }[] {
-  return env.OTEL_TRACES_SAMPLER_ARG !== undefined &&
-    !env.OTEL_TRACES_SAMPLER.endsWith('traceidratio')
-    ? [{ path: 'OTEL_TRACES_SAMPLER_ARG', message: 'is read only with a traceidratio sampler' }]
-    : [];
+  const issues: { path: string; message: string }[] =
+    env.OTEL_TRACES_SAMPLER_ARG !== undefined && !env.OTEL_TRACES_SAMPLER.endsWith('traceidratio')
+      ? [{ path: 'OTEL_TRACES_SAMPLER_ARG', message: 'is read only with a traceidratio sampler' }]
+      : [];
+  const presetIssues = otlpPresetIssues(env);
+  issues.push(...presetIssues);
+  if (env.RELAY_OTLP_PRESET === undefined || presetIssues.length > 0) return issues;
+  // Two sources for one endpoint would leave the reader guessing which one wins: refuse it.
+  if (env.OTEL_EXPORTER_OTLP_ENDPOINT !== undefined) {
+    issues.push({
+      path: 'OTEL_EXPORTER_OTLP_ENDPOINT',
+      message: 'is set by RELAY_OTLP_PRESET; leave it unset',
+    });
+  }
+  const own = otlpPresetTarget(env)?.headers ?? {};
+  for (const name of Object.keys(env.OTEL_EXPORTER_OTLP_HEADERS ?? {})) {
+    if (name in own) {
+      issues.push({
+        path: 'OTEL_EXPORTER_OTLP_HEADERS',
+        message: `sets ${name}, which RELAY_OTLP_PRESET sets; leave it out`,
+      });
+    }
+  }
+  return issues;
 }
 
+/** Call only once otlpIssues is empty. */
 export function otlpExportConfig(env: OtlpEnv): OtlpExport {
+  const target = otlpPresetTarget(env);
   return {
-    headers: env.OTEL_EXPORTER_OTLP_HEADERS ?? null,
+    endpoint: target?.endpoint ?? env.OTEL_EXPORTER_OTLP_ENDPOINT ?? DEFAULT_OTLP_ENDPOINT,
+    preset: target?.preset ?? null,
+    // A preset's own header goes with any extra ones (a Honeycomb Classic dataset, say).
+    headers:
+      target === null
+        ? (env.OTEL_EXPORTER_OTLP_HEADERS ?? null)
+        : { ...env.OTEL_EXPORTER_OTLP_HEADERS, ...target.headers },
     timeoutMs: env.OTEL_EXPORTER_OTLP_TIMEOUT ?? null,
     sampler: env.OTEL_TRACES_SAMPLER,
     samplerArg: env.OTEL_TRACES_SAMPLER_ARG ?? null,
   };
+}
+
+/** The `endpoint` and `export` rows of an app's `otel` config. */
+export function otelTarget(env: OtlpEnv): { endpoint: string; export: OtlpExport } {
+  const exp = otlpExportConfig(env);
+  return { endpoint: exp.endpoint, export: exp };
 }
