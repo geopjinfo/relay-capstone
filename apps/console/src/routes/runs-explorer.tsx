@@ -31,6 +31,7 @@ import { Time } from '../components/time.js';
 import { useRunCounts, useRunHistory } from '../hooks/use-runs.js';
 import { useSavedViews } from '../hooks/use-saved-views.js';
 import { useChangeFlash } from '../motion/use-change-flash.js';
+import { ContextualHint } from '../components/contextual-hint.js';
 
 const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
@@ -143,6 +144,7 @@ export function RunsExplorer(props: {
         </h1>
         <ConceptHelp term="Run" />
       </div>
+      <ContextualHint screen="runs" heading={() => document.getElementById('runs-title')} />
       {filter.workflowId !== null && (
         <p>
           <a href={hrefFor({ name: 'runs', workflowId: null })}>Show runs of every workflow</a>

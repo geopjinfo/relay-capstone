@@ -8,6 +8,7 @@ import { useWorkflow } from '../hooks/use-workflows.js';
 import { BuilderEditor } from './builder-editor.js';
 import { useBuilderLayout } from './use-builder-layout.js';
 import { CategoryContext } from './categories.js';
+import { ContextualHint } from '../components/contextual-hint.js';
 
 /**
  * The builder (REQ-315, REQ-316): the workflow's current definition on the canvas, cards movable
@@ -30,6 +31,7 @@ export function BuilderPage(props: { workflowId: string }): JSX.Element {
       <h1 id="builder-title" className="m-0">
         Builder: {workflow.data?.name ?? workflowId}
       </h1>
+      <ContextualHint screen="builder" heading={() => document.getElementById('builder-title')} />
       <p className="m-0 text-sm">
         <a href={hrefFor({ name: 'workflow', workflowId })}>Back to the workflow</a>
       </p>
