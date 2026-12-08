@@ -38,6 +38,7 @@ import {
   createRecoveryRepository,
   createWebhookRepository,
   createWebhookDeriveRepository,
+  createApprovalSlaRepository,
   createPostgresEventBus,
   setWorkspace,
   DEFAULT_SCOPE,
@@ -316,6 +317,9 @@ import { createAiRouteController } from './controllers/ai-route-controller.js';
 import { createAiRouteService, type AiRouteService } from './services/ai-route-service.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
 import { decisionLogRoutes } from './routes/decision-log-routes.js';
+import { approvalSlaRoutes } from './routes/approval-sla-routes.js';
+import { createApprovalSlaController } from './controllers/approval-sla-controller.js';
+import { createApprovalSlaService } from './services/approval-sla-service.js';
 import { createDecisionLogController } from './controllers/decision-log-controller.js';
 import { createDecisionLogService } from './services/decision-log-service.js';
 import type { GroupRoles } from './lib/oidc-presets.js';
@@ -1471,8 +1475,10 @@ export function wireApi(w: Wiring): WiredApi {
     catalog: w.catalog,
     code: w.extension?.nodeTypes.includes('code') === true,
     ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
+    // The simulator doesn't play a guard, so it refuses guarded definitions (REQ-344).
     validation: {
       ...publishFlags,
+      aiInputGuard: false,
       enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
     },
   });
@@ -1588,6 +1594,19 @@ export function wireApi(w: Wiring): WiredApi {
                 workspaceId: DEFAULT_SCOPE.workspaceId,
                 pageKey: toApprovalPageKey,
                 exportMax: DECISION_LOG_EXPORT_MAX,
+              }),
+            ),
+          ),
+          // Approval timing (REQ-489): deadlines only with policies, as decisions use them.
+          approvalSlaRoutes(
+            createApprovalSlaController(
+              createApprovalSlaService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({ sla: createApprovalSlaRepository(ex, DEFAULT_SCOPE) }),
+                  hooks,
+                ),
+                policies: approvalUow !== undefined,
               }),
             ),
           ),

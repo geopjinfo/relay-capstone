@@ -12,7 +12,7 @@ import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
-import { useBootFlags } from '../hooks/use-profile.js';
+import { nlCompilerEnabled, useBootFlags } from '../hooks/use-profile.js';
 import { Narration } from '../narrator/narration.js';
 import { overlayOf } from '../simulator/simulation.js';
 import { testRunOf } from '../simulator/test-run.js';
@@ -39,6 +39,7 @@ import {
   done,
   setEntry,
   setParam,
+  setParams,
   type BranchChoice,
   type EdgeRef,
   type EditResult,
@@ -67,6 +68,15 @@ import { keepUnchanged } from './stable-graph.js';
 import { useStepIdempotency } from './use-idempotency.js';
 import { useSampleData } from './use-sample-data.js';
 import { useValidation } from './use-validation.js';
+import { DescribePanel, DescribeReview, DraftedNote } from './describe-panel.js';
+import {
+  DraftedContext,
+  draftedSteps,
+  dropHandoff,
+  heldHandoff,
+  stepsOf,
+} from './drafted-steps.js';
+import { addedSteps, useDescribeReview } from './use-describe.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
   next: 'Then',
@@ -243,6 +253,43 @@ export function BuilderEditor(props: {
   const [saved, setSaved] = useState(props.definition);
   const [publishing, setPublishing] = useState(false);
   const checks = useValidation(definition);
+  // REQ-562: a description drafted on the server, shown here until it is kept or discarded.
+  const canDescribe = nlCompilerEnabled(useBootFlags());
+  const review = useDescribeReview(props.workflowId);
+  // What the editor shows right now, read when a draft arrives after a long model call.
+  const shownNow = useRef(definition);
+  useEffect(() => {
+    shownNow.current = definition;
+  }, [definition]);
+  // REQ-328: a workflow the describe page just drafted carries the compiler's words and marks.
+  const [fromDescription] = useState(() => heldHandoff(props.workflowId));
+  const [noteOpen, setNoteOpen] = useState(fromDescription !== null);
+  // Read once into state, then dropped, so a later visit in this page load shows no note or marks.
+  useEffect(() => {
+    dropHandoff(props.workflowId);
+  }, [props.workflowId]);
+  const described = review.described;
+  // Joined to a string first, so an edit that leaves the marks alone keeps the same set and the
+  // canvas doesn't lay itself out again (a card moved by hand stays put).
+  const draftedKey = useMemo(() => {
+    const marks =
+      fromDescription === null
+        ? new Set<string>()
+        : draftedSteps(fromDescription.steps, definition);
+    if (described !== null) {
+      // In a describe review, the steps the description wrote or changed.
+      const before = stepsOf(described.previous.nodes);
+      const wrote = stepsOf(described.drafted.nodes);
+      for (const id of draftedSteps(wrote, definition)) {
+        if (before.get(id) !== wrote.get(id)) marks.add(id);
+      }
+    }
+    return [...marks].sort().join('\n');
+  }, [fromDescription, described, definition]);
+  const drafted = useMemo(
+    () => new Set(draftedKey === '' ? [] : draftedKey.split('\n')),
+    [draftedKey],
+  );
   const [shownPath, setShownPath] = useState<string | null>(null);
   const pathIds = checks.issues.find((i) => i.key === shownPath)?.path_node_ids;
   const graph = useMemo(
@@ -400,6 +447,19 @@ export function BuilderEditor(props: {
     );
   };
 
+  // The picker's read may resolve after other edits, so it applies to the latest draft, not the
+  // one it was clicked on.
+  const pickParams = (
+    id: string,
+    update: (params: Readonly<Record<string, unknown>> | undefined) => Record<string, unknown>,
+  ): void => {
+    setHistory((h) => {
+      const node = h.present.nodes.find((n) => n.id === id);
+      const result = node === undefined ? null : setParams(h.present, id, update(node.params));
+      return result?.ok === true ? record(h, result.definition) : h;
+    });
+    setStatus(`Picked an operation for ${id}.`);
+  };
   // The new schema and every reference to the old name change together, as one undo step.
   const renameAnswer = (id: string, rename: AnswerRename, schema: unknown): void => {
     const moved =
@@ -544,7 +604,13 @@ export function BuilderEditor(props: {
         </Button>
         <Button
           className={SMALL}
+          aria-disabled={review.described !== null}
           onClick={() => {
+            // Publish saves the editor's copy over the workflow, around the draft under review.
+            if (review.described !== null) {
+              setStatus('Keep or discard the drafted workflow first.');
+              return;
+            }
             setPublishing(true);
           }}
         >
@@ -574,6 +640,57 @@ export function BuilderEditor(props: {
           }}
           onLeave={endTyping}
         />
+      )}
+      {fromDescription !== null && noteOpen && (
+        <DraftedNote
+          handoff={fromDescription}
+          onDismiss={() => {
+            setNoteOpen(false);
+            toHeading();
+          }}
+        />
+      )}
+      {review.described !== null ? (
+        <DescribeReview
+          described={review.described}
+          shown={definition}
+          checks={checks}
+          busy={review.busy}
+          error={review.error}
+          onKeep={() => {
+            void review.keep(definition).then((kept) => {
+              if (kept === null) return;
+              setSaved(kept.definition);
+              setStatus('Kept. The workflow now has what the editor shows.');
+              toHeading();
+            });
+          }}
+          onDiscard={() => {
+            void review.discard().then((previous) => {
+              if (previous === null) return;
+              setHistory((h) => record(h, previous));
+              setStatus('Discarded. The editor shows what it had before.');
+              toHeading();
+            });
+          }}
+        />
+      ) : (
+        canDescribe && (
+          <DescribePanel
+            workflowId={props.workflowId}
+            current={definition}
+            onDrafted={(d) => {
+              const before = shownNow.current;
+              setHistory((h) => record(h, d.drafted));
+              setSelected(new Set());
+              review.start({ ...d, previous: before, added: addedSteps(before, d.drafted) });
+              const n = d.drafted.nodes.length;
+              setStatus(
+                `Drafted ${String(n)} ${n === 1 ? 'step' : 'steps'} from your description. Keep or discard it.`,
+              );
+            }}
+          />
+        )
       )}
       {overlay !== undefined && (
         <p className="m-0 rounded-control border border-primary px-2 py-1 text-sm">
@@ -609,20 +726,23 @@ export function BuilderEditor(props: {
         >
           <div id={canvasId} className={showCanvas ? '' : 'hidden md:block'}>
             <IdempotencyContext.Provider value={badges}>
-              <TestRunContext.Provider value={testRun}>
-                <Canvas
-                  graph={drawn}
-                  label="Builder canvas"
-                  mode="edit"
-                  developer
-                  heightClass="h-[70vh]"
-                  selected={selected}
-                  onSelectionChange={onSelectionChange}
-                  {...(definition.on_failure === undefined
-                    ? {}
-                    : { onFailure: definition.on_failure.workflow_id })}
-                />
-              </TestRunContext.Provider>
+              <DraftedContext.Provider value={drafted}>
+                <TestRunContext.Provider value={testRun}>
+                  <Canvas
+                    graph={drawn}
+                    label="Builder canvas"
+                    mode="edit"
+                    developer
+                    heightClass="h-[70vh]"
+                    selected={selected}
+                    onSelectionChange={onSelectionChange}
+                    {...(definition.on_failure === undefined
+                      ? {}
+                      : { onFailure: definition.on_failure.workflow_id })}
+                    arriving={review.arriving}
+                  />
+                </TestRunContext.Provider>
+              </DraftedContext.Provider>
             </IdempotencyContext.Provider>
           </div>
           <div className="order-first md:order-none">
@@ -688,6 +808,9 @@ export function BuilderEditor(props: {
               {...(fieldData === undefined ? {} : { data: fieldData })}
               onParam={(key, value) => {
                 setParamOf(only.id, key, value);
+              }}
+              onParams={(update) => {
+                pickParams(only.id, update);
               }}
               {...(conditionData === undefined ? {} : { condition: conditionData })}
               {...(approvalData === undefined ? {} : { approval: approvalData })}

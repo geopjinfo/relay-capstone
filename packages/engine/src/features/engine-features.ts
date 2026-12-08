@@ -52,6 +52,10 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * run retries by whichever worker happened to claim it (REQ-584).
  * `call_operation_step` is needed by a run with a `call_operation` node (REQ-494). A worker
  * declares it only when it can read imported operations, which RELAY_OPENAPI_IMPORT turns on.
+ * `slack_message_step` is needed by a run with a `slack_message` node (REQ-487) and guards
+ * RELAY_EXT_CATALOG. Every worker with the extension catalog declares it; a run also pins a
+ * connection, so its `connection_refs` keeps it from a worker without connections.
+ * `sheets_append_row_step` is the same for a `sheets_append_row` node (REQ-487 part two).
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -75,6 +79,8 @@ export const ENGINE_FEATURES = [
   'retry_policies',
   'call_operation_step',
   'mcp_tools',
+  'slack_message_step',
+  'sheets_append_row_step',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -105,6 +111,8 @@ export const EXTENSION_STEP_FEATURES: Readonly<Record<ExtensionNodeType, EngineF
     send_email: 'send_email_step',
     agent: 'agent_step',
     call_operation: 'call_operation_step',
+    slack_message: 'slack_message_step',
+    sheets_append_row: 'sheets_append_row_step',
   });
 
 /** The step features for these node types, ignoring pack types; a worker declares these. */

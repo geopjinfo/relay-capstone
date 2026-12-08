@@ -29,6 +29,8 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   retry_policies: 'RELAY_RETRY_POLICIES',
   call_operation_step: 'RELAY_OPENAPI_IMPORT',
   mcp_tools: 'RELAY_MCP_CLIENT',
+  slack_message_step: 'RELAY_EXT_CATALOG',
+  sheets_append_row_step: 'RELAY_EXT_CATALOG',
 };
 
 export interface FeatureRefusal {

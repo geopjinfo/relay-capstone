@@ -23,7 +23,9 @@ import {
   type AiRequest,
   type AiResponse,
   SecretsUnavailableError,
+  nodeModelKey,
   type Lease,
+  type NodeModels,
   type SecretCipher,
   type WorkflowDefinition,
 } from '@relay/engine';
@@ -32,6 +34,7 @@ import { createTestDatabase, type TestDatabase } from '../../../../test/harness/
 import type { RunHandlerContext } from '../../src/services/run-handler.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
 import { createRunKeyResolver } from '../../src/services/run-key-resolver.js';
+import type { AiBudgetHolds } from '../../src/services/budget-hold.js';
 import { createStepService } from '../../src/services/step-service.js';
 
 const catalog = loadCatalog(
@@ -80,6 +83,7 @@ function service(
   provider: AiProvider,
   cipher: SecretCipher = createLocalSecretCipher(KEK),
   withRunKeys = true,
+  extra: { readonly nodeModels?: NodeModels; readonly aiBudgets?: AiBudgetHolds } = {},
 ) {
   return createStepService({
     uow,
@@ -88,9 +92,17 @@ function service(
     retry: retryPolicy({ httpMaxRetries: 2, retryBaseMs: 2_000, retryCapMs: 30_000 }),
     random: () => 0.5,
     executors: {
-      ai: aiExecutor({ provider, model: 'alpha-small', maxTokens: 256, timeoutMs: 15_000 }),
+      ai: aiExecutor({
+        provider,
+        model: 'alpha-small',
+        maxTokens: 256,
+        timeoutMs: 15_000,
+        ...(extra.nodeModels === undefined ? {} : { allowedModels: extra.nodeModels.allowed }),
+      }),
     },
     ...(withRunKeys ? { runKeys: resolver(cipher) } : {}),
+    ...(extra.nodeModels === undefined ? {} : { nodeModels: extra.nodeModels }),
+    ...(extra.aiBudgets === undefined ? {} : { aiBudgets: extra.aiBudgets, costLedger: true }),
   });
 }
 
@@ -373,5 +385,104 @@ describe('routed ai steps (REQ-416 part three)', () => {
       status: 'succeeded',
       route_pins: { constructor: 2 },
     });
+  });
+
+  it('REQ-416: with per-node models on, a routed node calls its route and an unrouted node its pinned model, each held at what it calls', async () => {
+    await storeRunKey(1);
+    await db.pool.query(
+      `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
+       VALUES ('alpha-small', now() - interval '1 day', 1000000, 1000000, 'test'),
+              ('node-model-b', now() - interval '1 day', 1000000, 1000000, 'test'),
+              ('route-pricey', now() - interval '1 day', 1000000000, 1000000000, 'test')
+       ON CONFLICT DO NOTHING`,
+    );
+    await db.pool.query(
+      `INSERT INTO ai_budgets (workspace_id, scope, workflow_id, limit_micros)
+       VALUES ('ws_default', 'workspace', '', 100000)`,
+    );
+    try {
+      seq += 1;
+      const def: WorkflowDefinition = { ...routed(), id: `wf_routed_models_${String(seq)}` };
+      const both: WorkflowDefinition = { ...def, ai_routes: { first: 'smart' } };
+      const nodeModels: NodeModels = {
+        // The routed node's own model is allowed but too pricey for the budget, so the run
+        // getting through shows its hold isn't priced at that model (D-1643).
+        byNode: new Map([
+          [nodeModelKey(both.id, 'first'), 'route-pricey'],
+          [nodeModelKey(both.id, 'second'), 'node-model-b'],
+        ]),
+        allowed: new Set(['alpha-small', 'node-model-b', 'route-pricey']),
+      };
+      const gateway = new Gateway('2');
+      const runId = await trigger(both);
+      await service(gateway, createLocalSecretCipher(KEK), true, {
+        nodeModels,
+        aiBudgets: { model: 'alpha-small', maxTokens: 256, timeoutMs: 15_000 },
+      }).runHandler(await claim(runId), ctx());
+      expect(
+        gateway.requests.map((r) => ({ model: r.model, routed: r.route !== undefined })),
+      ).toEqual([
+        { model: 'smart', routed: true },
+        { model: 'node-model-b', routed: false },
+      ]);
+      const run = await db.pool.query<{
+        status: string;
+        route_pins: unknown;
+        ai_node_models: unknown;
+      }>('SELECT status, route_pins, ai_node_models FROM runs WHERE id = $1', [runId]);
+      expect(run.rows[0]).toEqual({
+        status: 'succeeded',
+        route_pins: { smart: 2 },
+        ai_node_models: { first: 'route-pricey', second: 'node-model-b' },
+      });
+      const booked = await db.pool.query<{ model_requested: string }>(
+        'SELECT model_requested FROM ai_cost_ledger WHERE run_id = $1 ORDER BY step_seq',
+        [runId],
+      );
+      expect(booked.rows.map((r) => r.model_requested)).toEqual(['smart', 'node-model-b']);
+    } finally {
+      await db.pool.query('DELETE FROM ai_budgets');
+      await db.pool.query('DELETE FROM ai_budget_holds');
+    }
+  });
+
+  it('REQ-416: a routed node is still held at AI_MODEL, so a budget below that hold stops it before any call', async () => {
+    await storeRunKey(1);
+    await db.pool.query(
+      `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
+       VALUES ('alpha-small', now() - interval '1 day', 1000000, 1000000, 'test')
+       ON CONFLICT DO NOTHING`,
+    );
+    seq += 1;
+    const def: WorkflowDefinition = { ...routed(), id: `wf_routed_hold_${String(seq)}` };
+    const both: WorkflowDefinition = { ...def, ai_routes: { first: 'smart' } };
+    // Scoped to this fresh workflow so earlier tests' spend doesn't count. An alpha-small attempt
+    // holds a few hundred micros; the route name has no price row and holds the 1-micro minimum,
+    // so a hold priced at the route (or no hold at all) would let this run through.
+    await db.pool.query(
+      `INSERT INTO ai_budgets (workspace_id, scope, workflow_id, limit_micros)
+       VALUES ('ws_default', 'workflow', $1, 1)`,
+      [both.id],
+    );
+    try {
+      const gateway = new Gateway('2');
+      const runId = await trigger(both);
+      await service(gateway, createLocalSecretCipher(KEK), true, {
+        nodeModels: { byNode: new Map(), allowed: new Set(['alpha-small']) },
+        aiBudgets: { model: 'alpha-small', maxTokens: 256, timeoutMs: 15_000 },
+      }).runHandler(await claim(runId), ctx());
+      expect(gateway.requests).toEqual([]);
+      const run = await db.pool.query<{ status: string; error: unknown }>(
+        'SELECT status, error FROM runs WHERE id = $1',
+        [runId],
+      );
+      expect(run.rows[0]).toMatchObject({
+        status: 'failed',
+        error: { code: 'ai_budget_exceeded', node_id: 'first' },
+      });
+    } finally {
+      await db.pool.query('DELETE FROM ai_budgets');
+      await db.pool.query('DELETE FROM ai_budget_holds');
+    }
   });
 });

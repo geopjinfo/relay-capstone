@@ -4,6 +4,17 @@ import { FLAG_NAMES } from './flags.js';
 import { SimulateRequest } from './sandbox.js';
 import { RedactedDefinition } from './workflows.js';
 
+// The pack's node catalog; any other step type comes from the extension catalog (REQ-344).
+const PACK_NODE_TYPES: ReadonlySet<string> = new Set([
+  'http_request',
+  'condition',
+  'delay',
+  'notify',
+  'ai',
+  'approval',
+  'order_action',
+]);
+
 const TemplateField = z.strictObject({
   label: z.string().trim().min(1),
   pointer: z.string(),
@@ -63,6 +74,11 @@ export const TemplateManifest = z
       }
     };
     if (definition.trigger.signing_secret !== undefined) needs('RELAY_SECRETS', 'signing_secret');
+    if (definition.trigger.type === 'schedule') needs('RELAY_SCHEDULES', 'a schedule trigger');
+    for (const { type } of definition.nodes) {
+      if (!PACK_NODE_TYPES.has(type)) needs('RELAY_EXT_CATALOG', `a ${type} step`);
+      if (type === 'agent') needs('RELAY_AGENT_NODE', 'an agent step');
+    }
     // Publish checks dedupe whenever it is set, false included.
     if (definition.trigger.dedupe !== undefined) needs('RELAY_TRIGGER_IDEMPOTENCY', 'dedupe');
     for (const [index, { params }] of definition.nodes.entries()) {

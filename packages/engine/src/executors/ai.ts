@@ -6,6 +6,7 @@ import { ROUTE_VERSION_HEADER, type AiProvider, type ChatMessage } from '../port
 import { compileOutputSchema } from '../schema/json-schema.js';
 import type { AiCallRecord, InputGuardRecord, StepResult, TokenUsage } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
+import { modelNotAllowed, stepModel } from './node-models.js';
 import { upstreamFailure } from './upstream-failure.js';
 
 /** Version of the wrapper below (system and repair messages); a wording change bumps it and reruns the evals (REQ-078). */
@@ -20,8 +21,13 @@ const SCHEMA_CACHE_SIZE = 128;
 
 export interface AiExecutorDeps {
   readonly provider: AiProvider;
-  /** AI_MODEL: recorded as modelRequested on every call. */
+  /** AI_MODEL: recorded as modelRequested on every call that has no per-node choice. */
   readonly model: string;
+  /**
+   * RELAY_AI_NODE_MODELS: the models a node may be given (REQ-289). Absent sends AI_MODEL on
+   * every call; present, each call reads its node's model from the run's pin in the context.
+   */
+  readonly allowedModels?: ReadonlySet<string>;
   /** AI_MAX_TOKENS, sent on every call (REQ-075, D-085). */
   readonly maxTokens: number;
   /** AI_TIMEOUT_MS, sent as the deadline; the provider owns the timer. */
@@ -167,6 +173,16 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
       }
 
       const checker: ValidateFunction = validate;
+      // A routed step's model is the route's to choose (D-1643); only an unrouted step reads the
+      // run's pinned per-node model and the allowlist.
+      const model =
+        ctx.aiRoute === undefined
+          ? stepModel(deps.allowedModels, deps.model, step, ctx.nodeModels)
+          : { ok: true, model: ctx.aiRoute.name };
+      if (!model.ok) {
+        // Refused before any call, so a model the operator didn't allow is never billed.
+        return modelNotAllowed(step.node.id, model.model);
+      }
       const stepKey = keyFor(step.runId, step.stepSeq);
       const calls: AiCallRecord[] = [];
       // REQ-234: a call starts only while the run has budget left, so the run total passes the
@@ -192,7 +208,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
       async function call(n: 1 | 2, messages: readonly ChatMessage[]): Promise<Checked> {
         const response = await deps.provider.complete(
           {
-            model: route === undefined ? deps.model : route.name,
+            model: model.model,
             ...(route === undefined ? {} : { route }),
             messages,
             temperature: TEMPERATURE,
@@ -200,6 +216,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
             deadlineMs: deps.timeoutMs,
             outputSchema,
             stepKey,
+            callPhase: n === 1 ? 'first' : 'repair',
             ...(ctx.traceId === undefined ? {} : { traceId: ctx.traceId }),
           },
           ctx.signal,
@@ -209,7 +226,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
           kind: 'ai_call',
           call: n,
           promptVersion: PROMPT_VERSION,
-          modelRequested: route === undefined ? deps.model : route.name,
+          modelRequested: model.model,
           modelReturned: response.model,
           messages,
           rawText: response.text,

@@ -333,6 +333,54 @@ describe('run repository', () => {
     ).rejects.toThrow(/lease/i);
   });
 
+  it('REQ-289: the first fenced pin of per-node models sticks, a stale lease pins nothing', async () => {
+    const def = await publishedWorkflow();
+    const run = newRun(def);
+    await trigger(run);
+    await db.pool.query(`UPDATE jobs SET state = 'done' WHERE run_id <> $1`, [run.runId]);
+    const claim = () =>
+      uow.transaction(async (r) => ({ ok: true, c: await r.jobs.claimNext('w', 30_000) }));
+    const first = await claim();
+    if (first.c?.lease.runId !== run.runId) throw new Error('claimed the wrong run');
+    const lease = first.c.lease;
+    expect(
+      (await uow.transaction(async (r) => ({ ok: true, s: await r.runs.load(run.runId) }))).s,
+    ).toMatchObject({ aiNodeModels: null });
+    const pin = (models: Record<string, string>, l = lease) =>
+      uow.transaction(async (r) => {
+        await r.jobs.fence(l);
+        return { ok: true, pinned: await r.runs.pinAiNodeModels(l, models) };
+      });
+    expect((await pin({ first: 'beta-large' })).pinned).toEqual({ first: 'beta-large' });
+    // A later pin with another map keeps the run's first one.
+    expect((await pin({ first: 'gamma-mini' })).pinned).toEqual({ first: 'beta-large' });
+    const loaded = await uow.transaction(async (r) => ({
+      ok: true,
+      s: await r.runs.load(run.runId),
+    }));
+    expect(loaded.s?.aiNodeModels).toEqual({ first: 'beta-large' });
+
+    // A lease that has moved on can't pin, even straight after its fence was taken.
+    await db.pool.query(`UPDATE jobs SET lease_version = lease_version + 1 WHERE run_id = $1`, [
+      run.runId,
+    ]);
+    await expect(
+      uow.transaction(async (r) => ({
+        ok: true,
+        pinned: await r.runs.pinAiNodeModels(lease, { first: 'gamma-mini' }),
+      })),
+    ).rejects.toMatchObject({ name: 'LeaseLostError' });
+  });
+
+  it('REQ-289: the column only takes a JSON object', async () => {
+    const def = await publishedWorkflow();
+    const run = newRun(def);
+    await trigger(run);
+    await expect(
+      db.pool.query(`UPDATE runs SET ai_node_models = '[]'::jsonb WHERE id = $1`, [run.runId]),
+    ).rejects.toThrow(/runs_ai_node_models_check/);
+  });
+
   it('REQ-059: requestCancel takes the job row lock itself, so it waits for a checkpoint to commit', async () => {
     const def = await publishedWorkflow();
     const run = newRun(def);

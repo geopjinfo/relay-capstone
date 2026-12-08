@@ -19,6 +19,11 @@ import {
   nodeConnectionRefs,
   nodeRetryPolicy,
   nodeSecretRefs,
+  modelFor,
+  modelNotAllowed,
+  pinFor,
+  type ModelPin,
+  type NodeModels,
   planNextStep,
   resumeApproval,
   resumeDelay,
@@ -90,6 +95,11 @@ export interface StepServiceDeps {
    * present only when this worker can open the secrets store.
    */
   readonly runKeys?: RunKeyResolver;
+  /**
+   * RELAY_AI_NODE_MODELS: per-node models and their allowlist (REQ-289). A run pins its
+   * workflow's choices at its first claim and keeps them (D-1506).
+   */
+  readonly nodeModels?: NodeModels;
   /**
    * RELAY_RETRY_POLICIES: a failed attempt retries by the node retry policy its run pinned, read
    * in the result checkpoint; a node with none keeps `retry` (REQ-584).
@@ -907,6 +917,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       // A seeded code step's clock: fixed per run, so every attempt and reclaim reads the same.
       runCreatedAtMs: p.run.createdAt.getTime(),
       ...(aiRoute === undefined ? {} : { aiRoute }),
+      ...(deps.nodeModels === undefined ? {} : { nodeModels: pinnedModels(p) }),
       workspaceId: p.run.workspaceId,
     };
     const first = await executor.execute(toRun, {
@@ -1148,7 +1159,27 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       if (cancelled !== null) return cancelled;
     }
     if (deps.aiBudgets !== undefined && isModelStep(planned) && planned.result === undefined) {
-      const refused = await holdBudget(lease, ctx, planned, attempt, deps.aiBudgets);
+      // A routed node ignores its per-node model, as the executor does (D-1643): its hold is
+      // priced at AI_MODEL until holds can price a route's steps (#594).
+      const choice =
+        routeOf(p.run, planned) === undefined
+          ? modelFor(
+              deps.nodeModels?.allowed,
+              deps.aiBudgets.model,
+              deps.nodeModels === undefined ? undefined : pinnedModels(p),
+              planned.node.id,
+            )
+          : { ok: true, model: deps.aiBudgets.model };
+      // A model taken off the allowlist fails as the executor would, before anything is held.
+      if (!choice.ok) {
+        const refused = modelNotAllowed(planned.node.id, choice.model);
+        return commitResult(lease, ctx, p, planned, refused, attempt, null);
+      }
+      // Priced at the model an unrouted node will ask for, not AI_MODEL (REQ-289).
+      const refused = await holdBudget(lease, ctx, planned, attempt, {
+        ...deps.aiBudgets,
+        model: choice.model,
+      });
       if (refused !== null) return commitResult(lease, ctx, p, planned, refused, attempt, null);
     }
     if (isAborted(ctx)) return { done: true, aborted: true };
@@ -1168,8 +1199,33 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     return commitResult(lease, ctx, p, planned, result, attempt, elapsedMs, proved);
   }
 
+  /**
+   * Pins the workflow's per-node models on the run at its first claim (REQ-289, D-1506), in a
+   * fenced transaction of its own: jobs first, then runs, and no call in between.
+   */
+  async function pinNodeModels(
+    lease: Lease,
+    claimCtx: RunHandlerContext,
+    progress: Progress,
+  ): Promise<Progress> {
+    const models = deps.nodeModels;
+    const run = progress.run;
+    if (models === undefined || run.aiNodeModels != null) return progress;
+    if (!run.snapshot.nodes.some((n) => n.type === 'ai' || n.type === 'agent')) return progress;
+    const res = await claimCtx.exclusive(() =>
+      uow.transaction(async (repos) => {
+        await repos.jobs.fence(lease);
+        return {
+          ok: true,
+          pinned: await repos.runs.pinAiNodeModels(lease, pinFor(models, run.workflowId)),
+        };
+      }),
+    );
+    return { ...progress, run: { ...run, aiNodeModels: res.pinned } };
+  }
+
   const runHandler: RunHandler = async (lease, claimCtx) => {
-    const progress = await load(lease.runId);
+    const progress = await pinNodeModels(lease, claimCtx, await load(lease.runId));
     // The trigger's trace_id, so one id finds every line of the run across claims (SAD 13.1.1).
     const run = {
       workflow_id: progress.run.workflowId,
@@ -1202,6 +1258,11 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
   }
 
   return { runHandler };
+}
+
+/** The run's pin; a run with no ai node is never pinned, and an empty pin keeps every default. */
+function pinnedModels(p: Progress): ModelPin {
+  return p.run.aiNodeModels ?? {};
 }
 
 /** One line per run end; a failed run is the line a person must read, so error (SAD 12). */

@@ -18,6 +18,7 @@ describe('prism-lite config', () => {
       defaultMaxTokens: 1_024,
       holdGraceMs: 30_000,
       cacheTtlMs: 0,
+      answerReplay: false,
       streamIdleMs: 15_000,
       streamMaxMs: 300_000,
       retryBaseMs: 200,
@@ -94,6 +95,14 @@ describe('prism-lite config', () => {
         ConfigError,
       );
     }
+  });
+
+  it('REQ-570: answer replay is off by default and takes only true or false', () => {
+    expect(loadPrismConfig(BASE).gateway.answerReplay).toBe(false);
+    expect(loadPrismConfig({ ...BASE, PRISM_ANSWER_REPLAY: 'true' }).gateway.answerReplay).toBe(
+      true,
+    );
+    expect(() => loadPrismConfig({ ...BASE, PRISM_ANSWER_REPLAY: 'yes' })).toThrow(ConfigError);
   });
 
   it('REQ-523: stream limits take env values within their bounds', () => {

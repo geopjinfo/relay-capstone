@@ -592,6 +592,16 @@ export {
   type WithNodes,
 } from './check-before-send.js';
 export {
+  compileUndoHandler,
+  toHandlerTemplate,
+  undoNodeIds,
+  type UndoAction,
+  type UndoHandlerDefinition,
+  type UndoHandlerOptions,
+  type UndoHandlerResult,
+  type UndoSource,
+} from './undo-handler.js';
+export {
   DEMO_RUN_LIST_MAX,
   DEMO_TOKEN_PATTERN,
   DEMO_TOKEN_PREFIX,
@@ -603,3 +613,13 @@ export {
   DemoWorkflow,
   DemoWorkflowList,
 } from './demo.js';
+export {
+  APPROVAL_SLA_MAX,
+  APPROVAL_STATS_MAX_DAYS,
+  ApprovalSlaQuery,
+  ApprovalSlaResponse,
+  ApprovalStatsQuery,
+  ApprovalStatsResponse,
+  PendingApprovalSla,
+  WorkflowApprovalStats,
+} from './approval-sla.js';

@@ -41,10 +41,16 @@ export type BuiltRequest =
 // The simulator ignores pins on these, so branches, waits and gates still decide.
 const UNPINNABLE = new Set(['condition', 'delay', 'approval']);
 
-/** A step result the author can pin: it succeeded with an object output, on a step pins replace. */
+/**
+ * A step result the author can pin: it succeeded with an object output, on a step pins replace.
+ * An agent's pin replaces its whole loop, so only its final answer counts, never a tool call's.
+ */
 export function pinnableOutput(e: SimulationEvent): JsonObject | null {
   if (e.type !== 'step' || e.status !== 'succeeded' || UNPINNABLE.has(e.node_type)) return null;
-  return isObject(e.output) ? e.output : null;
+  if (!isObject(e.output)) return null;
+  if (e.node_type === 'agent_tool') return null;
+  if (e.node_type === 'agent' && e.output['status'] !== 'final') return null;
+  return e.output;
 }
 
 function isObject(value: unknown): value is JsonObject {
@@ -107,10 +113,10 @@ export function buildRequest(
   const types = new Map(def.nodes.map((n) => [n.id, n.type]));
   if (mode.kind === 'step') {
     for (const e of mode.last) {
-      if (e.type !== 'step' || e.status !== 'succeeded' || e.node_id === mode.node) continue;
-      if (!ids.has(e.node_id)) continue;
-      if (UNPINNABLE.has(types.get(e.node_id) ?? '') || !isObject(e.output)) continue;
-      pins[e.node_id] = e.output;
+      if (e.type !== 'step' || e.node_id === mode.node || !ids.has(e.node_id)) continue;
+      if (UNPINNABLE.has(types.get(e.node_id) ?? '')) continue;
+      const output = pinnableOutput(e);
+      if (output !== null) pins[e.node_id] = output;
     }
   }
   for (const [id, data] of Object.entries(settings.pins)) {

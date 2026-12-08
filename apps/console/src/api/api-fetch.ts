@@ -54,6 +54,10 @@ export interface RequestOptions {
   idempotencyKey?: string;
   /** The answer is NDJSON (`POST /sandbox/simulate`): the body is one parsed value per line. */
   ndjson?: boolean;
+  /** Sent as `If-Match`: the builder draft revision a save, commit or discard replaces (REQ-314). */
+  ifMatch?: number;
+  /** Overrides API_TIMEOUT_MS for a call known to wait on a model (REQ-562). */
+  timeoutMs?: number;
 }
 
 /** The answer and its status; cancel tells 200 from 202 by it (REQ-035). */
@@ -146,8 +150,10 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
       if (token !== null) headers.authorization = `Bearer ${token}`;
       if (options.body !== undefined) headers['content-type'] = 'application/json';
       if (options.idempotencyKey !== undefined) headers['idempotency-key'] = options.idempotencyKey;
+      if (options.ifMatch !== undefined) headers['if-match'] = `"${String(options.ifMatch)}"`;
 
-      const timeout = AbortSignal.timeout(timeoutMs);
+      const waitMs = options.timeoutMs ?? timeoutMs;
+      const timeout = AbortSignal.timeout(waitMs);
       const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
 
       // The timeout can fire while the body streams too, so both waits share one classification.
@@ -167,7 +173,7 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
         if (timeout.aborted) {
           throw new ApiError({
             kind: 'timeout',
-            message: `The api didn't answer within ${String(timeoutMs / 1000)} s.`,
+            message: `The api didn't answer within ${String(waitMs / 1000)} s.`,
             requestId,
           });
         }

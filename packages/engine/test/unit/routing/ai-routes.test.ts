@@ -151,4 +151,31 @@ describe('routed ai calls (REQ-416 part three)', () => {
     }
     expect(routeVersionOf(undefined)).toBeUndefined();
   });
+
+  it('REQ-416: a routed step ignores its pinned per-node model and the allowlist; an unrouted one keeps them (D-1643)', async () => {
+    const models = new Set(['relay-default', 'beta-large']);
+    const pin = { triage: 'off-the-list' };
+    const routedCall = new Scripted([{ text: '{"category":"refund"}', version: '1' }]);
+    const routedRes = await aiExecutor({
+      ...deps,
+      provider: routedCall,
+      allowedModels: models,
+    }).execute(step, { ...ctx, nodeModels: pin, aiRoute: { name: 'smart', apiKey: 'prk_test' } });
+    expect(routedRes.kind).toBe('succeeded');
+    expect(routedCall.requests.map((r) => r.model)).toEqual(['smart']);
+
+    const plain = new Scripted([{ text: '{"category":"refund"}' }]);
+    const refused = await aiExecutor({ ...deps, provider: plain, allowedModels: models }).execute(
+      step,
+      { ...ctx, nodeModels: pin },
+    );
+    expect(refused).toMatchObject({ kind: 'failed', error: { code: 'ai_model_not_allowed' } });
+    expect(plain.requests).toEqual([]);
+    const chosen = new Scripted([{ text: '{"category":"refund"}' }]);
+    await aiExecutor({ ...deps, provider: chosen, allowedModels: models }).execute(step, {
+      ...ctx,
+      nodeModels: { triage: 'beta-large' },
+    });
+    expect(chosen.requests.map((r) => r.model)).toEqual(['beta-large']);
+  });
 });

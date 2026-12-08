@@ -148,6 +148,8 @@ describe('feature guard for limits (REQ-234)', () => {
       ['wait_event_step', PRESENCE_FRESH_SECONDS],
       ['send_email_step', PRESENCE_FRESH_SECONDS],
       ['send_email_rich', PRESENCE_FRESH_SECONDS],
+      ['slack_message_step', PRESENCE_FRESH_SECONDS],
+      ['sheets_append_row_step', PRESENCE_FRESH_SECONDS],
     ]);
     expect(refusals).toMatchObject([
       { feature: 'code_step', flag: 'RELAY_EXT_CATALOG' },
@@ -155,6 +157,8 @@ describe('feature guard for limits (REQ-234)', () => {
       { feature: 'wait_event_step', flag: 'RELAY_EXT_CATALOG' },
       { feature: 'send_email_step', flag: 'RELAY_EXT_CATALOG' },
       { feature: 'send_email_rich', flag: 'RELAY_EXT_CATALOG' },
+      { feature: 'slack_message_step', flag: 'RELAY_EXT_CATALOG' },
+      { feature: 'sheets_append_row_step', flag: 'RELAY_EXT_CATALOG' },
     ]);
   });
 

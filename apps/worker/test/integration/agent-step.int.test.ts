@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   createDb,
   createPool,
@@ -16,6 +16,7 @@ import {
   extensionStepFeatures,
   httpRequestExecutor,
   loadCatalogs,
+  nodeModelKey,
   orderActionExecutor,
   retryPolicy,
   validateDefinition,
@@ -23,6 +24,7 @@ import {
   type AiRequest,
   type AiResponse,
   type NodeExecutor,
+  type NodeModels,
   type OutboundRequest,
   type OutboundResponse,
   type SideEffectClient,
@@ -32,6 +34,7 @@ import { newRunId } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import type { RunHandlerContext } from '../../src/services/run-handler.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
+import type { AiBudgetHolds } from '../../src/services/budget-hold.js';
 import { createStepService } from '../../src/services/step-service.js';
 
 const catalogs = loadCatalogs(
@@ -96,16 +99,36 @@ const call = (tool: string) =>
   JSON.stringify({ action: 'call_tool', tool, arguments: { order_id: 'ord_1' } });
 const finish = JSON.stringify({ action: 'finish', result: { decision: 'refund' } });
 
-function service(provider: AiProvider, client: SideEffectClient) {
+/** Per-node models with the ledger and budget holds on, as a production worker runs them. */
+interface ModelOptions {
+  readonly nodeModels: NodeModels;
+  readonly aiBudgets?: AiBudgetHolds;
+}
+
+function service(provider: AiProvider, client: SideEffectClient, models?: ModelOptions) {
   const http = httpRequestExecutor({ client });
+  const allowed = models === undefined ? {} : { allowedModels: models.nodeModels.allowed };
   const executors: Record<string, NodeExecutor> = {
-    agent: agentExecutor({ provider, model: 'alpha-small', maxTokens: 512, timeoutMs: 5_000 }),
+    agent: agentExecutor({
+      provider,
+      model: 'alpha-small',
+      maxTokens: 512,
+      timeoutMs: 5_000,
+      ...allowed,
+    }),
     agent_tool: agentToolExecutor(http),
     condition: conditionExecutor,
     order_action: orderActionExecutor({ client, mockWorldUrl: 'http://localhost:9210' }),
   };
   return createStepService({
     enforceLimits: false,
+    ...(models === undefined
+      ? {}
+      : {
+          costLedger: true,
+          nodeModels: models.nodeModels,
+          ...(models.aiBudgets === undefined ? {} : { aiBudgets: models.aiBudgets }),
+        }),
     uow,
     catalog: catalogs.pack,
     extension: catalogs.extension,
@@ -236,10 +259,11 @@ async function drive(
   provider: AiProvider,
   client: SideEffectClient,
   signal?: AbortSignal,
+  models?: ModelOptions,
 ): Promise<void> {
   const lease = await leases.claim();
   if (lease?.runId !== runId) throw new Error(`claimed ${String(lease?.runId)}, wanted ${runId}`);
-  await service(provider, client).runHandler(lease, ctx(signal));
+  await service(provider, client, models).runHandler(lease, ctx(signal));
 }
 
 // Decided through the repositories as the decision api does; the api's own route has its tests.
@@ -410,5 +434,120 @@ describe('agent step in the worker', () => {
     expect(receiver.effects.size).toBe(1);
     // The model was asked for one turn before the call and one after: the reclaim replanned, it didn't re-ask.
     expect(provider.requests).toHaveLength(2);
+  });
+});
+
+describe('agent node per-node model (REQ-289)', () => {
+  /** Answers as the model asked for, as a real provider does; the ledger prices that answer. */
+  class EchoProvider extends ScriptedProvider {
+    override async complete(request: AiRequest): Promise<AiResponse> {
+      return { ...(await super.complete(request)), model: request.model };
+    }
+  }
+  const choices = (workflowId: string, model: string): NodeModels => ({
+    byNode: new Map([[nodeModelKey(workflowId, 'agent'), model]]),
+    allowed: new Set(['alpha-small', 'agent-pricey-model']),
+  });
+  // $1,000 per million tokens either way: a worst-case hold for 512 tokens is far over $0.10.
+  const HOLDS: AiBudgetHolds = { model: 'alpha-small', maxTokens: 512, timeoutMs: 5_000 };
+  beforeAll(async () => {
+    await db.pool.query(
+      `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
+       VALUES ('alpha-small', now() - interval '1 day', 1000000, 1000000, 'test'),
+              ('agent-pricey-model', now() - interval '1 day', 1000000000, 1000000000, 'test')`,
+    );
+  });
+  afterEach(async () => {
+    await db.pool.query('DELETE FROM ai_budgets');
+    await db.pool.query('DELETE FROM ai_budget_holds');
+  });
+  const booked = async (runId: string) =>
+    (
+      await db.pool.query<{ model_requested: string; cost_micros: string | null }>(
+        `SELECT model_requested, cost_micros FROM ai_cost_ledger
+         WHERE run_id = $1 ORDER BY step_seq, attempt, call_no`,
+        [runId],
+      )
+    ).rows;
+
+  it('REQ-289: every agent turn asks for the model its run pinned, and the ledger books it', async () => {
+    const def = definition();
+    const runId = await start(def);
+    const provider = new EchoProvider([call('lookup_order'), finish]);
+    await drive(runId, provider, new Receiver(), undefined, {
+      nodeModels: choices(def.id, 'agent-pricey-model'),
+    });
+    expect(provider.requests.map((r) => r.model)).toEqual([
+      'agent-pricey-model',
+      'agent-pricey-model',
+    ]);
+    const run = await db.pool.query<{ status: string; ai_node_models: unknown }>(
+      'SELECT status, ai_node_models FROM runs WHERE id = $1',
+      [runId],
+    );
+    expect(run.rows[0]).toEqual({
+      status: 'succeeded',
+      ai_node_models: { agent: 'agent-pricey-model' },
+    });
+    const rows = await booked(runId);
+    expect(rows.map((r) => r.model_requested)).toEqual([
+      'agent-pricey-model',
+      'agent-pricey-model',
+    ]);
+    // 15 tokens a turn at $1,000 per million tokens.
+    expect(rows.map((r) => Number(r.cost_micros))).toEqual([15_000, 15_000]);
+  });
+
+  it("REQ-289: an agent turn's budget hold is priced at its pinned model", async () => {
+    await db.pool.query(
+      `INSERT INTO ai_budgets (workspace_id, scope, workflow_id, limit_micros)
+       VALUES ('ws_default', 'workspace', '', 100000)`,
+    );
+    // The default model's worst case fits $0.10; the pinned model's does not.
+    const fits = definition();
+    const fitsRun = await start(fits);
+    const cheap = new EchoProvider([finish]);
+    await drive(fitsRun, cheap, new Receiver(), undefined, {
+      nodeModels: choices('wf_some_other', 'agent-pricey-model'),
+      aiBudgets: HOLDS,
+    });
+    expect(cheap.requests.map((r) => r.model)).toEqual(['alpha-small']);
+
+    const def = definition();
+    const runId = await start(def);
+    const provider = new EchoProvider([finish]);
+    await drive(runId, provider, new Receiver(), undefined, {
+      nodeModels: choices(def.id, 'agent-pricey-model'),
+      aiBudgets: HOLDS,
+    });
+    expect(provider.requests).toHaveLength(0);
+    const run = await db.pool.query<{ status: string; error: unknown }>(
+      'SELECT status, error FROM runs WHERE id = $1',
+      [runId],
+    );
+    expect(run.rows[0]).toMatchObject({
+      status: 'failed',
+      error: { code: 'ai_budget_exceeded', node_id: 'agent' },
+    });
+  });
+
+  it('REQ-289: an agent turn whose pinned model left the allowlist fails before any hold or call', async () => {
+    const def = definition();
+    const runId = await start(def);
+    await db.pool.query(`UPDATE runs SET ai_node_models = '{"agent":"huge"}' WHERE id = $1`, [
+      runId,
+    ]);
+    const provider = new EchoProvider([finish]);
+    await drive(runId, provider, new Receiver(), undefined, {
+      nodeModels: choices(def.id, 'agent-pricey-model'),
+      aiBudgets: HOLDS,
+    });
+    expect(provider.requests).toHaveLength(0);
+    const holds = await db.pool.query('SELECT 1 FROM ai_budget_holds WHERE run_id = $1', [runId]);
+    expect(holds.rowCount).toBe(0);
+    const run = await db.pool.query<{ error: unknown }>('SELECT error FROM runs WHERE id = $1', [
+      runId,
+    ]);
+    expect(run.rows[0]?.error).toMatchObject({ code: 'ai_model_not_allowed', node_id: 'agent' });
   });
 });

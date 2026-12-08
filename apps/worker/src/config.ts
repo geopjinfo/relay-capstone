@@ -13,6 +13,7 @@ import {
 } from '@relay/clients';
 import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
 import type { DatabasePoolConfig } from '@relay/db';
+import type { NodeModels } from '@relay/engine';
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
@@ -56,6 +57,9 @@ export const REASONING_EFFORTS = [
   'max',
 ] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+// Node ids and workflow ids never hold a slash or whitespace, so the key splits one way.
+const NODE_MODELS = z.record(z.string().regex(/^[^/\s]+\/[^/\s]+$/), z.string().trim().min(1));
 
 // A blank optional variable means unset, as an uncommented `AI_SEED=` line in .env intends.
 const blankIsUnset = (v: unknown): unknown =>
@@ -153,6 +157,46 @@ export const WORKER_ENV_SCHEMA = z
     AI_SEED: z.preprocess(
       blankIsUnset,
       z.coerce.number().int().min(0).max(2_147_483_647).optional(),
+    ),
+    // REQ-289: the models a node may be given beside AI_MODEL, comma-separated.
+    AI_MODEL_ALLOWLIST: z.preprocess(
+      blankIsUnset,
+      z
+        .string()
+        .transform((v) =>
+          v
+            .split(',')
+            .map((m) => m.trim())
+            .filter((m) => m !== ''),
+        )
+        .refine((list) => list.length > 0, 'must name at least one model')
+        .optional(),
+    ),
+    // REQ-289: `{"workflow_id/node_id": "model"}`. Read only with RELAY_AI_NODE_MODELS on.
+    AI_NODE_MODELS: z.preprocess(
+      blankIsUnset,
+      z
+        .string()
+        .transform((v, ctx) => {
+          let raw: unknown;
+          try {
+            raw = JSON.parse(v);
+          } catch {
+            ctx.addIssue({ code: 'custom', message: 'must be a JSON object' });
+            return z.NEVER;
+          }
+          const parsed = NODE_MODELS.safeParse(raw);
+          if (!parsed.success) {
+            ctx.addIssue({
+              code: 'custom',
+              message:
+                'must map "workflow_id/node_id" to a model name, e.g. {"wf_triage/classify": "gpt-6-luna"}',
+            });
+            return z.NEVER;
+          }
+          return new Map(Object.entries(parsed.data));
+        })
+        .optional(),
     ),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: url.default('http://localhost:4318'),
@@ -301,6 +345,24 @@ export const WORKER_ENV_SCHEMA = z
         'must name one model, not openrouter/auto, a ~ alias or a :free, :nitro or :floor variant',
       );
     }
+    if (env.AI_PROVIDER === 'direct') {
+      // Each allowed model is a model a node can call, so it meets AI_MODEL's own bar (REQ-289).
+      const loose = (env.AI_MODEL_ALLOWLIST ?? []).find(
+        (m) => m.endsWith('-latest') || floatingOpenRouterModel(m),
+      );
+      if (loose !== undefined) {
+        issue('AI_MODEL_ALLOWLIST', `${loose} isn't one dated model, as AI_MODEL must be`);
+      }
+    }
+    if (env.AI_NODE_MODELS !== undefined && env.AI_MODEL_ALLOWLIST !== undefined) {
+      const allowed = new Set([env.AI_MODEL, ...env.AI_MODEL_ALLOWLIST]);
+      for (const [node, model] of env.AI_NODE_MODELS) {
+        // Fail closed at start: a typo here would otherwise send a model nobody vetted.
+        if (!allowed.has(model)) {
+          issue('AI_NODE_MODELS', `${node} names '${model}', which isn't in AI_MODEL_ALLOWLIST`);
+        }
+      }
+    }
     if (env.AI_PROVIDER === 'recorded' && env.AI_RECORDINGS_FILE === undefined) {
       issue('AI_RECORDINGS_FILE', 'is required with AI_PROVIDER=recorded');
     }
@@ -407,6 +469,8 @@ export interface WorkerConfig {
     readonly structuredOutput: boolean;
     /** RELAY_AI_GATEWAY: send the step key and trace id with each call (REQ-419). */
     readonly stepHeaders: boolean;
+    /** RELAY_AI_NODE_MODELS: per-node choices and their allowlist (REQ-289); null when off. */
+    readonly nodeModels: NodeModels | null;
   };
   readonly otel: {
     readonly enabled: boolean;
@@ -560,6 +624,18 @@ export function loadWorkerConfig(
     parsed.data.AI_PROVIDER !== 'direct'
       ? [{ path: 'RELAY_AI_STRUCTURED_OUTPUT', message: 'needs AI_PROVIDER=direct' }]
       : []),
+    // REQ-289: settings that do nothing without the flag fail loudly instead of being ignored.
+    ...(parsed.success && profile.ok && !flagOn(profile.flags, 'RELAY_AI_NODE_MODELS')
+      ? (['AI_MODEL_ALLOWLIST', 'AI_NODE_MODELS'] as const)
+          .filter((key) => parsed.data[key] !== undefined)
+          .map((path) => ({ path, message: 'needs RELAY_AI_NODE_MODELS=true' }))
+      : []),
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_NODE_MODELS') &&
+    parsed.data.AI_MODEL_ALLOWLIST === undefined
+      ? [{ path: 'AI_MODEL_ALLOWLIST', message: 'is required with RELAY_AI_NODE_MODELS=true' }]
+      : []),
     // ADR-0006: the flag and the provider label must agree, so a half-set pair fails loudly.
     ...(parsed.success &&
     profile.ok &&
@@ -670,6 +746,12 @@ export function loadWorkerConfig(
       seed: e.AI_SEED ?? null,
       structuredOutput: flagOn(profile.flags, 'RELAY_AI_STRUCTURED_OUTPUT'),
       stepHeaders: flagOn(profile.flags, 'RELAY_AI_GATEWAY'),
+      nodeModels: flagOn(profile.flags, 'RELAY_AI_NODE_MODELS')
+        ? {
+            byNode: e.AI_NODE_MODELS ?? new Map<string, string>(),
+            allowed: new Set([e.AI_MODEL, ...(e.AI_MODEL_ALLOWLIST ?? [])]),
+          }
+        : null,
     },
     otel: {
       enabled: e.OTEL_ENABLED,

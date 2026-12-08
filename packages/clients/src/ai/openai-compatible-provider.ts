@@ -169,6 +169,10 @@ function decimal(n: number): string {
 function stepHeaders(req: AiRequest): Record<string, string> {
   return {
     ...(req.stepKey === undefined ? {} : { 'idempotency-key': req.stepKey }),
+    // Only with the step key: a phase alone names no step to replay (REQ-570).
+    ...(req.stepKey === undefined || req.callPhase === undefined
+      ? {}
+      : { 'x-relay-call-phase': req.callPhase }),
     ...(req.traceId === undefined ? {} : { 'x-relay-trace-id': req.traceId }),
   };
 }

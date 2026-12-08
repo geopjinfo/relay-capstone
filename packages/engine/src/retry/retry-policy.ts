@@ -48,6 +48,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   ai_token_cap: 'permanent',
   // REQ-417: the budget is spent until an admin raises it or the month turns; a retry can't fit.
   ai_budget_exceeded: 'permanent',
+  // REQ-289: the allowlist is worker config; a retry asks for the same model.
+  ai_model_not_allowed: 'permanent',
   response_too_large: 'permanent',
   upstream_invalid_response: 'permanent',
   invalid_comparison: 'permanent',
