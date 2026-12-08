@@ -1,0 +1,47 @@
+{
+  "id": "wf_demo_expense",
+  "name": "Expense approval (demo repository)",
+  "description": "Expenses over $100 wait for a finance approval; smaller ones are approved straight away. Kept in Git: change it with a pull request.",
+  "trigger": { "type": "manual" },
+  "entry": "is_large",
+  "limits": { "max_steps": 20, "timeout_seconds": 300, "max_ai_tokens": 0 },
+  "nodes": [
+    {
+      "id": "is_large",
+      "type": "condition",
+      "params": { "left": "{{trigger.body.amount_usd}}", "op": "greater_than", "right": "100" },
+      "on_true": "finance_gate",
+      "on_false": "auto_ok"
+    },
+    {
+      "id": "finance_gate",
+      "type": "approval",
+      "params": {
+        "message": "Expense of ${{trigger.body.amount_usd}} from {{trigger.body.employee_email}}: {{trigger.body.description}}"
+      },
+      "next": "approved_notice"
+    },
+    {
+      "id": "approved_notice",
+      "type": "notify",
+      "params": {
+        "channel": "email",
+        "to": "{{trigger.body.employee_email}}",
+        "subject": "Expense approved",
+        "message": "Your expense of ${{trigger.body.amount_usd}} ({{trigger.body.description}}) was approved after review."
+      },
+      "next": null
+    },
+    {
+      "id": "auto_ok",
+      "type": "notify",
+      "params": {
+        "channel": "email",
+        "to": "{{trigger.body.employee_email}}",
+        "subject": "Expense auto-approved",
+        "message": "Your expense of ${{trigger.body.amount_usd}} ({{trigger.body.description}}) was auto-approved."
+      },
+      "next": null
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "trigger": {
+    "body": { "amount_usd": 900, "employee_email": "sam@example.com", "description": "laptop" }
+  },
+  "approvals": { "finance_gate": "approve" },
+  "expect": {
+    "status": "succeeded",
+    "path": ["is_large", "finance_gate", "approved_notice"],
+    "sends": ["approved_notice"]
+  }
+}

@@ -197,7 +197,7 @@ export function AiDecisionCard(props: {
                 <th scope="row" className="font-mono text-xs">
                   {c.field}
                 </th>
-                <td className="font-mono text-xs break-all">{shown(c.value)}</td>
+                <td className="font-mono text-xs wrap-anywhere">{shown(c.value)}</td>
                 <td className="text-xs">{c.options.map(shown).join(', ')}</td>
               </tr>
             ))}
