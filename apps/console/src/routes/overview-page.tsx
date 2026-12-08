@@ -26,10 +26,11 @@ import {
   useRecentRuns,
   useWaitingApprovals,
 } from '../hooks/use-overview.js';
-import { useAiUsageNav, useBootFlagsQuery } from '../hooks/use-profile.js';
+import { useAiUsageNav, useBootFlagsQuery, useSpendAnomaliesGate } from '../hooks/use-profile.js';
 import { ForecastSummary } from './ai-forecast-panel.js';
 import { GettingStartedPanel } from './getting-started-panel.js';
 import { useChangeFlash } from '../motion/use-change-flash.js';
+import { useOpenSpendAnomalies } from './spend-anomaly-panel.js';
 
 // The chart is the charts chunk (REQ-244): only this page loads it.
 const RunsChart = lazy(async () => {
@@ -259,6 +260,8 @@ function Attention(props: { range: OverviewRange }): JSX.Element {
   // Unknown until the flags answer; a failed read keeps the range list, which every api serves.
   const acknowledgeable = boot.isPending ? undefined : boot.data?.profile === 'production';
   const runs = useAttentionRuns(props.range, acknowledgeable);
+  // Open spend flags (REQ-598), only where the api serves them; a failed read is no all-clear.
+  const anomalies = useOpenSpendAnomalies(useSpendAnomaliesGate(useSignedIn()));
   const acknowledge = useAcknowledgeRun();
   const announce = useAnnounce();
   const title = useRef<HTMLHeadingElement>(null);
@@ -267,7 +270,7 @@ function Attention(props: { range: OverviewRange }): JSX.Element {
   const focusAfter = useRef<{ gone: string; next: string | null } | null>(null);
   const waiting = approvals.data?.approvals.slice(0, ATTENTION_ROWS) ?? [];
   const ended = runs.data?.runs.slice(0, ATTENTION_ROWS) ?? [];
-  const loading = approvals.isPending || boot.isPending || runs.isPending;
+  const loading = approvals.isPending || boot.isPending || runs.isPending || anomalies.loading;
 
   useEffect(() => {
     const pending = focusAfter.current;
@@ -305,13 +308,17 @@ function Attention(props: { range: OverviewRange }): JSX.Element {
       {acknowledge.error !== null && <ErrorBanner error={acknowledge.error} />}
       {loading && <Loading />}
       {/* Only when both lists answered: a failed one is not an all-clear. */}
-      {approvals.isSuccess && runs.isSuccess && waiting.length === 0 && ended.length === 0 && (
-        <p className="m-0 text-sm text-fg-muted">
-          {acknowledgeable === true
-            ? 'Nothing needs attention: no approval is waiting and every failed or cancelled run has been acknowledged.'
-            : `Nothing needs attention: no approval is waiting and no run failed or was cancelled in the last ${OVERVIEW_RANGES[props.range].label}.`}
-        </p>
-      )}
+      {approvals.isSuccess &&
+        runs.isSuccess &&
+        anomalies.clear &&
+        waiting.length === 0 &&
+        ended.length === 0 && (
+          <p className="m-0 text-sm text-fg-muted">
+            {acknowledgeable === true
+              ? 'Nothing needs attention: no approval is waiting and every failed or cancelled run has been acknowledged.'
+              : `Nothing needs attention: no approval is waiting and no run failed or was cancelled in the last ${OVERVIEW_RANGES[props.range].label}.`}
+          </p>
+        )}
       {waiting.length > 0 && (
         <>
           <h3 className="m-0 text-sm font-medium">Approvals waiting, oldest first</h3>
@@ -360,6 +367,7 @@ function Attention(props: { range: OverviewRange }): JSX.Element {
           </a>
         </>
       )}
+      {anomalies.view}
     </section>
   );
 }

@@ -25,3 +25,13 @@ export function useWorkspaceRole(): WorkspaceRole | null {
   if (token !== null || session.status !== 'signed_in') return null;
   return session.session.workspace_role ?? null;
 }
+
+/** The signed-in person's user id, or null on a token tab or before sign-in. */
+export function useSessionUserId(): string | null {
+  const sessions = use(SessionsContext);
+  if (sessions === null) throw new Error('useSessionUserId needs a SessionsContext');
+  const session = useSyncExternalStore(sessions.subscribe, sessions.get);
+  const token = useToken();
+  if (token !== null || session.status !== 'signed_in') return null;
+  return session.session.user.id;
+}
