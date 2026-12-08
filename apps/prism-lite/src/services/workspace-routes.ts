@@ -17,6 +17,7 @@ export type RouteRefusal =
       readonly reason:
         'unknown_connection' | 'unknown_model' | 'no_structured_output' | 'data_controls';
     }
+  | { readonly kind: 'cache_zero_retention' }
   | { readonly kind: 'conflict'; readonly latest: number }
   | { readonly kind: 'route_limit' }
   | { readonly kind: 'version_limit' }
@@ -90,6 +91,10 @@ export function createWorkspaceRoutes({ repo, models }: Deps) {
       alias: string,
       input: RouteInput,
     ): Promise<RouteChange | RouteRefusal> {
+      // A route that must leave nothing behind can't keep its answers in prism.cache (REQ-422).
+      if (input.cache === true && input.requires?.zeroRetention === true) {
+        return { kind: 'cache_zero_retention' };
+      }
       const refused = await checkSteps(workspaceId, input.steps, input.requires);
       if (refused !== undefined) return refused;
       const outcome = await repo.add(
