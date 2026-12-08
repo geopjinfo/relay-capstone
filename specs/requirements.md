@@ -2977,6 +2977,7 @@ Decision D-1624. Behind `RELAY_STEP_COMMENTS` (production off, refused under gra
 - `POST …/comments/{threadId}/resolve` and `…/reopen` set or clear `resolved_at` and `resolved_by`; doing it again changes nothing. A reply id is 404.
 - All four routes take workflows:read, so a reviewer who may not edit can still comment and resolve.
 - A workflow holds at most 1,000 comments; the next is 409 `comment_limit_reached`. An unknown workflow is 404 and writes nothing; without the flag, or under graded, none of the routes exist.
+- Follow-up (D-1799): adds to one workflow count under a per-workflow transaction lock, so concurrent comments can't pass the cap together. A resolve or reopen changes a root only if it is still open (or still resolved), so of two at once the first keeps its time and name and both answer it. One list returns at most 1,100 comments, and mentioned users' emails are read in one query.
 
 ### REQ-331 Review comments on steps, console part (v2 Could, G7b)
 Decision D-1625. Only in production with `RELAY_STEP_COMMENTS` on; otherwise the step panel has no Comments section and asks for none.
