@@ -33,9 +33,10 @@ permissions:
 
 jobs:
   images:
-    # The newest push wins; an older build still running has nothing left to add.
+    # The newest push wins; an older build still running has nothing left to add. One group per
+    # image, or the legs of one run would cancel each other.
     concurrency:
-      group: trial-images-build-${{ github.ref }}
+      group: trial-images-build-${{ github.ref }}-${{ matrix.app }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30

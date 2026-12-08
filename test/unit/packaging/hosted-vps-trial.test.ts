@@ -410,6 +410,10 @@ describe('REQ-486: the trial-images workflow (D-1845)', () => {
     expect(workflow).toContain('tags: ${{ env.IMAGE }}:sha-${{ github.sha }}');
     expect(workflow).toMatch(/app: \[api, worker, chaos, site\]/);
     expect(workflow).toMatch(/trial-tag:\n {4}needs: images/);
+    // A newer push cancels the older build of the same image, never a sibling leg of its own run.
+    expect(workflow).toContain(
+      'group: trial-images-build-${{ github.ref }}-${{ matrix.app }}\n      cancel-in-progress: true',
+    );
     // Only main moves trial, and its tagging is never cancelled halfway by a newer push.
     expect(workflow).toMatch(
       /trial-tag:[\s\S]*if: github\.ref == 'refs\/heads\/main'[\s\S]*group: trial-images-tag\n {6}cancel-in-progress: false/,

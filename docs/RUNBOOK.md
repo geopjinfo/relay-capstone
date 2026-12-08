@@ -1440,7 +1440,7 @@ The VPS has one CPU, so it pulls the trial's images instead of building them (D-
 - **First run.** GHCR creates each package private. After the first run, open each `relay-trial-*` package under the account's Packages, Package settings, and set it to public; the images hold no secrets (every secret is in the VPS's env file). Until then `deploy.sh up` stops at `couldn't pull`. To keep them private instead, `docker login ghcr.io` on the VPS with a token that has only `read:packages`.
 - **`this checkout changed the images since <commit>`.** The checkout is newer than the last `trial` build: the run for that push is still going, or failed. Wait for it (Actions, trial-images), pass `--tag sha-<commit>` to run a build you choose, or `deploy.sh up --build` to build on the VPS, one image at a time, which takes a few GB more while it runs and slows the host's other services.
 - **`the images are from <commit>, which this checkout doesn't have`.** `git pull`, then `deploy.sh up`.
-- **Roll back.** `deploy.sh up --tag sha-<older commit>` from a checkout of that commit. A tag named this way isn't checked against the checkout.
+- **Roll back.** `deploy.sh up --tag sha-<older commit>` from a checkout of that commit. A tag named this way isn't checked against the checkout. Don't re-run an old trial-images run on GitHub to roll back: its tagging job would move `trial` back for every later deploy.
 - **Other registry.** `RELAY_VPS_IMAGES` in the env file replaces `ghcr.io/geopjinfo/relay-trial` (the image names add `-api`, `-worker`, `-chaos`, `-site`).
 
 
