@@ -36,6 +36,13 @@ export function memberName(
   return roster.get(id) ?? 'another member';
 }
 
+/** `memberName` at the start of a sentence: "You", "Another member", but an email as it is. */
+export function sentenceName(name: string): string {
+  return name === 'you' || name === 'another member'
+    ? `${name.charAt(0).toUpperCase()}${name.slice(1)}`
+    : name;
+}
+
 /** Who acknowledged it and when, or null while it's open. */
 export function acknowledgedText(a: AiSpendAnomaly, nameOf: (id: string) => string): string | null {
   if (a.acknowledged_at === null) return null;

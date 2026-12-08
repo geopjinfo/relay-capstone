@@ -103,8 +103,8 @@ const routes = (over: Record<string, Responder> = {}): Record<string, Responder>
   [MONTH]: () => json(200, noSpend),
   'GET /stats/ai-spend/forecast': () => json(200, forecast),
   [LIST]: () => json(200, { anomalies: [open, perRun, seen] }),
-  // The overview's 24-hour failed-runs read, from the fixed clock.
-  'GET /runs?status=failed%2Ccancelled&createdFrom=2026-11-19T11%3A00%3A00.000Z': () =>
+  // The overview's failed-runs read: in production, every run nobody acknowledged (REQ-372).
+  'GET /runs?status=failed%2Ccancelled&unacknowledged=true': () =>
     json(200, { runs: [], next_cursor: null }),
   ...over,
 });
@@ -197,6 +197,24 @@ describe('REQ-598: spend anomaly panels', () => {
       'Another member had already acknowledged the flag for wf_1.',
     );
     expect(within(panel).queryByRole('alert')).toBeNull();
+  });
+
+  it('REQ-598: an email in the already-acknowledged line keeps its own case', async () => {
+    renderSignedIn({
+      hash: '#/ai/usage',
+      routes: routes({
+        [ACK(1)]: () =>
+          json(200, {
+            anomaly: { ...open, acknowledged_at: NOW.toISOString(), acknowledged_by: 'usr_viewer' },
+            already: true,
+          }),
+      }),
+    });
+    const panel = await usagePanel();
+    await userEvent.click(await ackButton(panel, 'wf_1'));
+    expect(await within(panel).findByRole('status')).toHaveTextContent(
+      'viewer@example.com had already acknowledged the flag for wf_1.',
+    );
   });
 
   it('REQ-598: a flag that is gone says so and reads the list again', async () => {

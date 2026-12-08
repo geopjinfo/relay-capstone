@@ -10,6 +10,7 @@ import {
   amountText,
   driverText,
   memberName,
+  sentenceName,
   openAnomalies,
 } from '../app/spend-anomaly.js';
 import { useSessionUserId, useWorkspaceRole } from '../app/use-signed-in.js';
@@ -97,11 +98,14 @@ export function SpendAnomalies(): JSX.Element {
     setPending((prev) => new Set(prev).add(a.id));
     ack.mutateAsync(a.id).then(
       ({ anomaly, already }) => {
-        const who = anomaly.acknowledged_by === null ? 'Someone' : nameOf(anomaly.acknowledged_by);
+        const who =
+          anomaly.acknowledged_by === null
+            ? 'Someone'
+            : sentenceName(nameOf(anomaly.acknowledged_by));
         settle(
           a.id,
           already
-            ? `${who.charAt(0).toUpperCase()}${who.slice(1)} had already acknowledged the flag for ${anomaly.subject}.`
+            ? `${who} had already acknowledged the flag for ${anomaly.subject}.`
             : `Acknowledged the flag for ${anomaly.subject}.`,
         );
       },

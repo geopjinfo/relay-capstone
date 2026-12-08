@@ -99,9 +99,18 @@ export function useAcknowledgeSpendAnomaly(): UseMutationResult<
         return await acknowledgeSpendAnomaly(client, id);
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 404) throw error;
-        // Say the list is fresh only once the re-read has actually answered.
-        await queryClient.invalidateQueries({ queryKey: anomaliesKey });
-        const refreshed = queryClient.getQueryState(anomaliesKey)?.status === 'success';
+        // Read the list again now, page or no page, and say it is fresh only if this read answered:
+        // an invalidate skips a list no page is reading and leaves its old status behind.
+        const refreshed = await queryClient
+          .query({
+            queryKey: anomaliesKey,
+            queryFn: ({ signal }) => getSpendAnomalies(client, signal),
+            staleTime: 0,
+          })
+          .then(
+            () => true,
+            () => false,
+          );
         throw new SpendAnomalyGone(refreshed, { cause: error });
       }
     },
