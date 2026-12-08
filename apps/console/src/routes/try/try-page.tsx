@@ -8,7 +8,8 @@ import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import { StatusChip } from '../../components/status-chip.js';
-import { ChaosCounters, KillWorker } from './chaos-panel.js';
+import { ChaosCounters, EmailOutage, KillWorker } from './chaos-panel.js';
+import { TrialRecover } from './trial-recover.js';
 import {
   useChaosStats,
   useDecideDemoRun,
@@ -52,6 +53,7 @@ function StartForm(props: {
   client: ApiClient;
   workflow: DemoWorkflow;
   onStarted: (runId: string) => void;
+  paused: boolean;
 }): JSX.Element {
   const { client, workflow } = props;
   const inputId = useId();
@@ -84,7 +86,7 @@ function StartForm(props: {
       )}
       <div>
         <Button
-          disabled={input === null || start.isPending}
+          disabled={input === null || start.isPending || props.paused}
           onClick={() => {
             if (input !== null) start.mutate(input);
           }}
@@ -96,7 +98,12 @@ function StartForm(props: {
   );
 }
 
-function RunPanel(props: { client: ApiClient; runId: string; chaos: boolean }): JSX.Element {
+function RunPanel(props: {
+  client: ApiClient;
+  runId: string;
+  chaos: boolean;
+  onOpen: (runId: string) => void;
+}): JSX.Element {
   const { client, runId } = props;
   const run = useDemoRun(client, runId);
   const decide = useDecideDemoRun(client, runId);
@@ -141,6 +148,9 @@ function RunPanel(props: { client: ApiClient; runId: string; chaos: boolean }): 
         <KillWorker client={client} runId={runId} running={data.status === 'running'} />
       )}
       {data.error !== null && <p>{data.error.message}</p>}
+      {data.status === 'failed' && (
+        <TrialRecover client={client} runId={runId} onOpen={props.onOpen} />
+      )}
     </section>
   );
 }
@@ -183,10 +193,18 @@ function Trial(props: { client: ApiClient }): JSX.Element {
   const chaos = useChaosStats(client);
   const startId = useId();
   const runsId = useId();
+  // Starting runs now would only hold the reset back: it waits for no run to be live (REQ-585).
+  const resetting = chaos.data?.orders_resetting === true;
   return (
     <div className="flex flex-col gap-6">
       <section aria-labelledby={startId}>
         <h2 id={startId}>Start a run</h2>
+        {resetting && (
+          <p role="status">
+            The demo is resetting its sample orders, which can each be refunded once. Try again in a
+            moment.
+          </p>
+        )}
         {workflows.isPending ? (
           <Loading />
         ) : workflows.isError ? (
@@ -194,7 +212,13 @@ function Trial(props: { client: ApiClient }): JSX.Element {
         ) : (
           <ul>
             {workflows.data.workflows.map((w) => (
-              <StartForm key={w.workflow_id} client={client} workflow={w} onStarted={setSelected} />
+              <StartForm
+                key={w.workflow_id}
+                client={client}
+                workflow={w}
+                onStarted={setSelected}
+                paused={resetting}
+              />
             ))}
           </ul>
         )}
@@ -210,9 +234,13 @@ function Trial(props: { client: ApiClient }): JSX.Element {
           client={client}
           runId={selected}
           chaos={chaos.data !== undefined}
+          onOpen={setSelected}
         />
       )}
       {chaos.data !== undefined && <ChaosCounters stats={chaos.data} />}
+      {chaos.data?.email_down_until !== undefined && (
+        <EmailOutage client={client} downUntil={chaos.data.email_down_until} />
+      )}
     </div>
   );
 }

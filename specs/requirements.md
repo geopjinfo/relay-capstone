@@ -2815,6 +2815,11 @@ Part four (D-1607) keeps the refund showcase working on a long-lived demo:
 - `GET /chaos/demo/stats` adds `orders_resetting`, true while every order is refunded and the reset waits for a quiet moment. The counters keep their totals across a reset, and the demo latency is set again.
 - Never a reset while any demo run is live.
 
+Part five (D-1608) puts it on the Try page:
+- A failed run on `#/try` shows "Recover this run" with the same plan the console's Recover dialog shows (restart step, carried, runs again, gates asked again, blocked). Recover is offered only for an eligible plan with nothing blocked, and opens the new run. An already recovered run offers to open its child. The trial's hourly limit, a busy pool and a refusal are said in words.
+- Where the chaos demo has the email switch, an "Email outage" panel takes email down for 45 s and says until when; a second press within the minute is explained.
+- While `orders_resetting` is true the page says the demo is resetting its sample orders and the Start buttons wait, so a visitor never meets a refund's 409.
+
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
 
 Depends on REQ-267 and REQ-432. Decision D-682.

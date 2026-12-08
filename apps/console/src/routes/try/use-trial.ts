@@ -4,11 +4,14 @@ import {
   addDemoVisitor,
   decideDemoRun,
   getChaosStats,
+  getDemoRecovery,
   getDemoRun,
   killDemoWorker,
   listDemoRuns,
   listDemoWorkflows,
+  recoverDemoRun,
   startDemoRun,
+  startEmailOutage,
 } from '../../api/demo-endpoints.js';
 import type { VisitorStore } from '../../api/demo-visitor-store.js';
 import {
@@ -137,6 +140,38 @@ export function useKillWorker(client: ApiClient, runId: string) {
     mutationFn: () => killDemoWorker(client, runId),
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ['try'] });
+    },
+  });
+}
+
+/** The recovery plan for a failed run (REQ-585), read fresh whenever the run is shown failed. */
+export function useDemoRecoveryPlan(client: ApiClient, runId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: key('recovery', runId),
+    queryFn: ({ signal }) => getDemoRecovery(client, runId, signal),
+    enabled,
+    retry: false,
+    staleTime: 0,
+  });
+}
+
+/** Sent once, never retried: a retry after a lost answer gets the same child anyway. */
+export function useRecoverDemoRun(client: ApiClient, runId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => recoverDemoRun(client, runId),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['try'] });
+    },
+  });
+}
+
+export function useEmailOutage(client: ApiClient) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => startEmailOutage(client),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: key('chaos') });
     },
   });
 }
