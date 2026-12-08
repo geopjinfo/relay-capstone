@@ -144,6 +144,8 @@ export interface RouteVersion {
   version: number;
   steps: RouteStep[];
   requires?: RouteRequires;
+  /** Set only on a version saved with the exact-match cache on (REQ-422). */
+  cache?: true;
   retired: boolean;
   createdAt: string;
 }
@@ -188,6 +190,7 @@ export interface RouteChange {
 export interface RouteInput {
   steps: RouteStep[];
   requires?: RouteRequires;
+  cache?: true;
   expectedVersion?: number;
   /** A gated route's change (REQ-501): the two runs it is scored on, or why it goes ahead without. */
   evidence?: RouteChangeEvidence;

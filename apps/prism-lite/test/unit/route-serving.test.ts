@@ -81,6 +81,7 @@ async function setup(
     allowed?: string[];
     keyWorkspace?: string;
     answerReplay?: boolean;
+    cacheTtlMs?: number;
     health?: ConnectionHealth;
     log?: pino.Logger;
     admission?: Parameters<typeof fakeMeter>[0];
@@ -137,7 +138,7 @@ async function setup(
     await connections.setEnabled(workspace, ids[name], true);
   }
   const versions: clients.RouteVersion[] = [];
-  const save = (steps: Step[], retired = false) => {
+  const save = (steps: Step[], retired = false, cache = false) => {
     versions.push({
       alias: 'smart',
       version: versions.length + 1,
@@ -147,6 +148,7 @@ async function setup(
         timeoutMs: s.timeoutMs ?? 5_000,
         fallback: s.fallback ?? true,
       })),
+      ...(cache ? { cache: true as const } : {}),
       retired,
       createdAt: '2026-12-07T23:00:00.000000Z',
     });
@@ -160,6 +162,7 @@ async function setup(
       defaultMaxTokens: 100,
       holdGraceMs: 30_000,
       answerReplay: opts.answerReplay ?? false,
+      ...(opts.cacheTtlMs === undefined ? {} : { cacheTtlMs: opts.cacheTtlMs }),
     },
     {
       connections,
@@ -744,5 +747,73 @@ describe('testing a route from Admin (REQ-426 part one)', () => {
       status: 502,
       error: { code: 'answer_too_large' },
     });
+  });
+});
+
+describe('exact-match cache on workspace routes (REQ-422 part three)', () => {
+  const ask = { 'x-prism-cache': 'allow', 'x-prism-cache-scope': 'ws_a' };
+  const body = { model: 'smart', messages, temperature: 0 };
+
+  it('REQ-422: a route version that opted in answers a repeat call from the cache, naming its version', async () => {
+    const s = await setup({ cacheTtlMs: 60_000 });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    const first = await s.chat(body, ask);
+    expect(first.headers['x-prism-cache']).toBe('miss');
+    const again = await s.chat(body, ask);
+    expect(again.status).toBe(200);
+    expect(again.headers).toMatchObject({
+      'x-prism-cache': 'hit',
+      'x-prism-route-version': '1',
+      'x-prism-cost-usd': '0.000000',
+    });
+    expect(again.body).toEqual(first.body);
+    expect(s.complete).toHaveBeenCalledTimes(1);
+    expect(s.requests.rows.at(-1)).toMatchObject({ cacheHit: true });
+  });
+
+  it('REQ-422: a route that did not opt in, a caller that did not ask, or a temperature above 0 is never cached', async () => {
+    const off = await setup({ cacheTtlMs: 60_000 });
+    off.save([{ connection: 'a', model: 'vendor/smart' }]);
+    await off.chat(body, ask);
+    expect((await off.chat(body, ask)).headers['x-prism-cache']).toBe('miss');
+    expect(off.complete).toHaveBeenCalledTimes(2);
+
+    const on = await setup({ cacheTtlMs: 60_000 });
+    on.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    await on.chat(body);
+    await on.chat(body);
+    await on.chat({ ...body, temperature: 0.7 }, ask);
+    await on.chat({ ...body, temperature: 0.7 }, ask);
+    expect(on.complete).toHaveBeenCalledTimes(4);
+  });
+
+  it('REQ-422: a new route version never gets an older version its answers, and a pinned old version keeps its own', async () => {
+    const s = await setup({ cacheTtlMs: 60_000 });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    await s.chat(body, ask);
+    s.save([{ connection: 'b', model: 'vendor/smart' }], false, true);
+    const next = await s.chat(body, ask);
+    expect(next.headers).toMatchObject({ 'x-prism-cache': 'miss', 'x-prism-route-version': '2' });
+    const pinned = await s.chat(body, { ...ask, 'x-prism-route-version': '1' });
+    expect(pinned.headers).toMatchObject({ 'x-prism-cache': 'hit', 'x-prism-route-version': '1' });
+    expect(s.calledWith().map((c) => c.who)).toEqual(['a', 'b']);
+  });
+
+  it('REQ-422: a repair call on a cached route goes upstream, and a workspace model outside a route is never cached', async () => {
+    const s = await setup({ cacheTtlMs: 60_000 });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    await s.chat(body, ask);
+    const repair = await s.chat(body, {
+      ...ask,
+      'idempotency-key': 'run_1:2',
+      'x-relay-call-phase': 'repair',
+    });
+    expect(repair.headers['x-prism-cache']).toBe('miss');
+    expect(s.complete).toHaveBeenCalledTimes(2);
+
+    const direct = { ...body, model: `${s.ids.a}/vendor/smart` };
+    await s.chat(direct, ask);
+    expect((await s.chat(direct, ask)).headers['x-prism-cache']).toBe('miss');
+    expect(s.complete).toHaveBeenCalledTimes(4);
   });
 });

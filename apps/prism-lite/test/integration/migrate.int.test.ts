@@ -41,6 +41,7 @@ const MIGRATIONS = [
   '0022_external_keys',
   '0023_semantic_cache',
   '0024_route_requirements',
+  '0025_route_cache',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
