@@ -13,6 +13,16 @@ import type {
 import type { ApiClient } from './api-fetch.js';
 
 /**
+ * Where a connection's provider keeps data, as the gateway operator vouches for it (REQ-420).
+ * Null means the operator didn't say, which meets no route requirement.
+ */
+export interface DataControls {
+  region: 'eu' | 'us' | 'global' | null;
+  zeroRetention: boolean;
+  dataCollection: 'deny' | null;
+}
+
+/**
  * A provider connection as `GET /ai/connections` answers it (REQ-411). The api checks it against
  * the schema in packages/clients; the console takes nothing from that package, so it is restated.
  */
@@ -24,6 +34,8 @@ export interface ProviderConnection {
   enabled: boolean;
   keyLastFour: string;
   keyFingerprint: string;
+  /** Absent from a gateway older than REQ-420. */
+  dataControls?: DataControls;
 }
 
 export interface ProviderConnectionInput {
@@ -121,10 +133,17 @@ export interface RouteStep {
   fallback: boolean;
 }
 
+/** What a route asks of its connections (REQ-420); absent means no requirement. */
+export interface RouteRequires {
+  region?: 'eu' | 'us';
+  zeroRetention?: true;
+}
+
 export interface RouteVersion {
   alias: string;
   version: number;
   steps: RouteStep[];
+  requires?: RouteRequires;
   retired: boolean;
   createdAt: string;
 }
@@ -140,6 +159,26 @@ export type RouteStepChange =
   | { kind: 'changed'; index: number; from: RouteStep; to: RouteStep }
   | { kind: 'moved'; from: number; to: number; step: RouteStep };
 
+/** One test prompt through a route (REQ-426); a failed call is a result too. */
+export type RouteTestResult =
+  | {
+      alias: string;
+      ok: true;
+      status: number;
+      latencyMs: number;
+      connectionId: string | null;
+      model: string | null;
+      fallback: boolean;
+      answer: string;
+    }
+  | {
+      alias: string;
+      ok: false;
+      status: number;
+      latencyMs: number;
+      error: { code: string; message: string };
+    };
+
 export interface RouteChange {
   route: RouteVersion;
   previousVersion: number | null;
@@ -148,6 +187,7 @@ export interface RouteChange {
 
 export interface RouteInput {
   steps: RouteStep[];
+  requires?: RouteRequires;
   expectedVersion?: number;
   /** A gated route's change (REQ-501): the two runs it is scored on, or why it goes ahead without. */
   evidence?: RouteChangeEvidence;
@@ -199,6 +239,16 @@ export async function retireRoute(
   ).body;
 }
 
+export async function testRoute(client: ApiClient, alias: string): Promise<RouteTestResult> {
+  return (
+    await client.request<RouteTestResult>(`${routePath(alias)}/test`, {
+      ...SESSION,
+      method: 'POST',
+      body: {},
+    })
+  ).body;
+}
+
 /** The workspace's route gates (REQ-501 part two); only served with eval suites on. */
 export async function getRouteGates(client: ApiClient, signal: AbortSignal): Promise<AiRouteGates> {
   return (await client.request<AiRouteGates>('/ai/route-gates', { ...SESSION, signal })).body;
@@ -240,5 +290,38 @@ export async function putDefaultRoute(
 ): Promise<AiDefaultRoute> {
   return (
     await client.request<AiDefaultRoute>('/ai/default-route', { ...SESSION, method: 'PUT', body })
+  ).body;
+}
+
+/**
+ * Each connection's breaker and last 5 minutes, as `GET /ai/connections/health` answers it
+ * (REQ-421), restated from packages/clients like the connection itself.
+ */
+export interface ConnectionHealth {
+  connectionId: string;
+  state: 'closed' | 'open' | 'half_open';
+  consecutiveFailures: number;
+  retryInMs: number | null;
+  window: {
+    calls: number;
+    failures: number;
+    errorRate: number | null;
+    p50Ms: number | null;
+    p95Ms: number | null;
+  };
+}
+
+export interface ConnectionHealthList {
+  breaker: boolean;
+  windowMs: number;
+  connections: ConnectionHealth[];
+}
+
+export async function getConnectionHealth(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<ConnectionHealthList> {
+  return (
+    await client.request<ConnectionHealthList>('/ai/connections/health', { ...SESSION, signal })
   ).body;
 }

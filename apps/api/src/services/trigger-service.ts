@@ -8,6 +8,7 @@ import {
 } from '@relay/engine';
 import type {
   AuditRepository,
+  IntakeHoldRepository,
   JobRepository,
   RunRepository,
   ConnectionRepository,
@@ -185,6 +186,12 @@ export interface TriggerService {
   ): Promise<Result<QueuedRerun>>;
 }
 
+/** RELAY_INTAKE_HOLD's cap on a held workflow's waiting runs, and the refusal's Retry-After. */
+export interface IntakeHoldGate {
+  readonly maxHeldRuns: number;
+  readonly retryAfterSeconds: number;
+}
+
 /** How many active versions of a signing secret verify at once: the new one and the old (REQ-224). */
 export const SIGNING_VERSIONS = 2;
 
@@ -260,7 +267,10 @@ export interface TriggerRepositories {
   /** `load` is needed only for a re-run (REQ-230); the api always wires the full repository. */
   readonly runs: Pick<RunRepository, 'createQueued'> & Partial<Pick<RunRepository, 'load'>>;
   /** `dueReadyUpTo` is needed only with queue admission on (REQ-261). */
-  readonly jobs: Pick<JobRepository, 'enqueue'> & Partial<Pick<JobRepository, 'dueReadyUpTo'>>;
+  readonly jobs: Pick<JobRepository, 'enqueue'> &
+    Partial<Pick<JobRepository, 'dueReadyUpTo' | 'enqueueAtIntake'>>;
+  /** Needed only with RELAY_INTAKE_HOLD on (REQ-385). */
+  readonly intakeHolds?: Pick<IntakeHoldRepository, 'admission'>;
   /** Needed only for a manual trigger that carries an Idempotency-Key (REQ-229). */
   readonly triggerKeys?: Pick<TriggerKeyRepository, 'claim'>;
   /** Needed only with the secrets store on (REQ-223), to pin the versions a run uses. */
@@ -326,6 +336,12 @@ export function createTriggerService(deps: {
    * queue credit, in ms. Absent: every run's job is queued in arrival order, as in v1.
    */
   readonly priorityOffsetMs?: number;
+  /**
+   * RELAY_INTAKE_HOLD (REQ-385, D-1699): a held workflow's new runs wait parked, and a caller
+   * that can retry is refused with 503 queue_full once `maxHeldRuns` of them wait. Absent: no
+   * gate, and the job insert is v1's.
+   */
+  readonly intakeHold?: IntakeHoldGate;
 }): TriggerService {
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 
@@ -527,6 +543,39 @@ export function createTriggerService(deps: {
   }
 
   /**
+   * The intake hold gate (REQ-385, D-1760 C1), before the run insert so a refusal commits
+   * nothing: KEY SHARE on the workflow row, then the hold and, for a caller that can retry, the
+   * held count. A schedule occurrence, a failure handler and a call_workflow child are never
+   * refused, as with queue admission; they wait held like any other run. Concurrent triggers can
+   * overshoot the cap by their own number. Ok(held) or the refusal.
+   */
+  async function intakeGate(
+    repos: TriggerRepositories,
+    workflowId: string,
+    triggerType: TriggerType,
+    log: Logger,
+  ): Promise<Result<boolean>> {
+    const gate = deps.intakeHold;
+    if (gate === undefined) return ok(false);
+    if (repos.intakeHolds === undefined) throw new Error('the intake hold repository is not wired');
+    const capped = triggerType === 'manual' || triggerType === 'webhook';
+    const state = await repos.intakeHolds.admission(workflowId, capped ? gate.maxHeldRuns : null);
+    if (!state.held || !capped || state.heldRuns < gate.maxHeldRuns) return ok(state.held);
+    log.warn(
+      { workflow_id: workflowId, trigger_type: triggerType, max_held_runs: gate.maxHeldRuns },
+      'trigger refused: intake held and full',
+    );
+    return {
+      ok: false,
+      error: {
+        code: 'queue_full',
+        message: `this workflow is on hold with ${String(gate.maxHeldRuns)} or more runs waiting; retry after the hold is released`,
+        retryAfterSeconds: gate.retryAfterSeconds,
+      },
+    };
+  }
+
+  /**
    * Inserts the run and its job for a target that passed its checks, in the caller's
    * transaction: the serving version, its secret pins and features (SAD 9a). Manual triggers,
    * hooks and the scheduler (REQ-233) all come here.
@@ -572,6 +621,8 @@ export function createTriggerService(deps: {
     const admissionTrigger = extra.rerunOf === undefined ? triggerType : 'manual';
     const full = await queueFull(repos, wf.id, admissionTrigger, log);
     if (full !== null) return { ok: false, error: full };
+    const held = await intakeGate(repos, wf.id, admissionTrigger, log);
+    if (!held.ok) return held;
     const high = deps.priorityOffsetMs !== undefined && wf.definition.trigger.priority === 'high';
     const created = await repos.runs.createQueued({
       runId: id,
@@ -601,7 +652,13 @@ export function createTriggerService(deps: {
     // Only a scheduled run (REQ-233) or a handler run (REQ-238) can collide: the occurrence or
     // the failed run already has its run.
     if (created.kind === 'duplicate') return ok({ runId: created.runId, replayed: true });
-    await repos.jobs.enqueue(id, high ? deps.priorityOffsetMs : 0);
+    const priorityMs = high ? deps.priorityOffsetMs : 0;
+    if (deps.intakeHold === undefined) {
+      await repos.jobs.enqueue(id, priorityMs);
+    } else {
+      if (repos.jobs.enqueueAtIntake === undefined) throw new Error('enqueueAtIntake is not wired');
+      await repos.jobs.enqueueAtIntake(id, priorityMs, held.value);
+    }
     // A replay or a duplicate occurrence started nothing, so only a new run is audited.
     if (extra.source !== null) {
       await recordAudit(repos.audit, extra.source, {

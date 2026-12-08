@@ -120,7 +120,7 @@ describe('run overlay on cards (REQ-517)', () => {
 
   it('REQ-517: playback shows steps not reached yet as queued, a retry as running', async () => {
     const { canvas, panel, user } = await openBuilder(REJECTED);
-    const previous = within(panel).getByRole('button', { name: 'Previous' });
+    const previous = within(panel).getByRole('button', { name: 'Previous event' });
     await user.click(previous);
     await user.click(previous);
     await user.click(previous);

@@ -1,6 +1,8 @@
 import { useContext, useId, useMemo, type JSX, type KeyboardEvent, type MouseEvent } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
 import { plainText, stepSentence, type StepNames } from '@relay/contract/narrate';
+import { IntegrationMark } from '../components/integration-mark.js';
+import { stepVendor } from '../components/integration-vendor.js';
 import { CategoryContext, CategoryLegend, CategoryMark } from './categories.js';
 import type { EdgeRef } from './edits.js';
 import { stepRows, type StepRow, type WayOutRow } from './steps-order.js';
@@ -143,6 +145,7 @@ export function StepsList(props: {
                       }}
                     >
                       <CategoryMark category={categoryOf?.(row.type) ?? null} />
+                      <RowMark type={row.type} params={node?.params} />
                       {name !== undefined && name !== '' && <span>{plainText(name)}</span>}
                       <code className="font-mono">{id}</code>
                       <span className="text-xs text-fg-muted">{plainText(row.type)}</span>
@@ -186,4 +189,9 @@ export function StepsList(props: {
       <CategoryLegend />
     </section>
   );
+}
+
+function RowMark(props: { type: string; params: unknown }): JSX.Element | null {
+  const vendor = stepVendor(props.type, props.params);
+  return vendor === null ? null : <IntegrationMark name={vendor} />;
 }

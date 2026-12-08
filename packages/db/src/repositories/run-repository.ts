@@ -230,6 +230,19 @@ export interface RunListFilter {
   readonly createdTo?: string;
   /** Letters, digits, `_` and `-` only; matched literally, never as a LIKE pattern. */
   readonly idPrefix?: string;
+  /** Only runs with no `acknowledged` audit row (REQ-372); served by 0106's partial index. */
+  readonly unacknowledged?: boolean;
+  /** Only running runs with a step in `retry_wait` (REQ-369); a probe of steps_one_open_per_run. */
+  readonly retrying?: boolean;
+}
+
+/** A run's step waiting for its next attempt (REQ-369). */
+export interface OpenRetry {
+  readonly nodeId: string;
+  readonly stepSeq: number;
+  /** The step's `attempt`: how many attempts have failed so far. */
+  readonly failedAttempts: number;
+  readonly nextAttemptAt: Date;
 }
 
 export interface RunPageQuery extends RunListFilter {
@@ -320,6 +333,11 @@ export interface RunRepository {
     readonly queueTtlSeconds: number;
     readonly limit: number;
     readonly after?: OverLimitKey;
+    /**
+     * RELAY_INTAKE_HOLD (REQ-385): a run waiting on a hold isn't expired, and a released one's
+     * TTL counts from its release. Absent: v1's statement.
+     */
+    readonly intakeHold?: true;
   }): Promise<readonly OverLimit[]>;
   /**
    * The api's flag path (SAD 9h). Takes the job row lock itself first (a no-op if the caller
@@ -340,6 +358,18 @@ export interface RunRepository {
    * `invalid_argument` for a limit out of range or a malformed key.
    */
   listPage(query: RunPageQuery): Promise<RunPage>;
+  /** Each listed run's step in `retry_wait`, by run id; runs without one are left out (REQ-369). */
+  openRetries(runIds: readonly string[]): Promise<ReadonlyMap<string, OpenRetry>>;
+  /**
+   * When this workspace first acknowledged the run (REQ-372), null if nobody has. Read it after
+   * `lockAcknowledgement`; a row from before that lock existed still counts, the earliest first.
+   */
+  acknowledgedAt(runId: string): Promise<Date | null>;
+  /**
+   * Serializes acknowledgements of one run until the transaction ends (REQ-372), so two at once
+   * write one audit row. An advisory lock: it touches no table, so the D-037 order is unchanged.
+   */
+  lockAcknowledgement(runId: string): Promise<void>;
 }
 
 const TERMINAL: readonly RunStatus[] = ['succeeded', 'failed', 'cancelled'];
@@ -471,6 +501,20 @@ export function checkRunFilter(f: RunListFilter): void {
 }
 
 /**
+ * The audit rows that acknowledge the outer `runs` row (REQ-372). The predicate is 0106's partial
+ * index word for word, so the planner can serve the NOT EXISTS from it.
+ */
+const ACKNOWLEDGEMENTS_OF = sql`SELECT occurred_at FROM audit_events
+  WHERE audit_events.workspace_id = runs.workspace_id AND audit_events.target_id = runs.id
+    AND audit_events.area = 'runs' AND audit_events.action = 'acknowledged'
+    AND audit_events.target_type = 'run' AND audit_events.outcome = 'success'`;
+
+/** The outer `runs` row's step waiting to retry (REQ-369). */
+const RETRY_WAIT_OF = sql`SELECT 1 FROM steps
+  WHERE steps.run_id = runs.id AND steps.workspace_id = runs.workspace_id
+    AND steps.status = 'retry_wait'`;
+
+/**
  * The run list filters (REQ-225) as one condition, shared by the list and by bulk actions
  * (REQ-232) so both match exactly the same runs. Call `checkRunFilter` first. Each filter is
  * written so its index from 0010_run_list_filters.sql can serve it.
@@ -492,6 +536,12 @@ export function runFilterWhere(
   // `_` is a LIKE wildcard and the only one ID_PREFIX lets through.
   if (f.idPrefix !== undefined)
     parts.push(eb(sql<string>`id COLLATE "C"`, 'like', `${f.idPrefix.replaceAll('_', '\\_')}%`));
+  // An acknowledgement is an audit row, never a run column (REQ-372, D-1683).
+  if (f.unacknowledged === true) parts.push(sql<SqlBool>`NOT EXISTS (${ACKNOWLEDGEMENTS_OF})`);
+  // A retry_wait row is open, so steps_one_open_per_run serves the probe; a run that ended with
+  // one left behind isn't retrying anything.
+  if (f.retrying === true)
+    parts.push(eb('status', '=', 'running'), sql<SqlBool>`EXISTS (${RETRY_WAIT_OF})`);
   return eb.and(parts);
 }
 
@@ -912,6 +962,53 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       };
     },
 
+    async openRetries(runIds) {
+      if (runIds.length === 0) return new Map();
+      const rows = await db
+        .selectFrom('steps')
+        .select(['run_id', 'node_id', 'step_seq', 'attempt', 'next_attempt_at'])
+        .where('run_id', 'in', runIds)
+        .where('status', '=', 'retry_wait')
+        .where(stepInWorkspace)
+        .execute();
+      return new Map(
+        rows.map((row) => {
+          // steps_retry_wait_has_time makes a null here a broken row.
+          if (row.next_attempt_at === null) throw bad(row.run_id, 'next_attempt_at');
+          return [
+            row.run_id,
+            {
+              nodeId: row.node_id,
+              stepSeq: row.step_seq,
+              failedAttempts: row.attempt,
+              nextAttemptAt: row.next_attempt_at,
+            },
+          ];
+        }),
+      );
+    },
+
+    async acknowledgedAt(runId) {
+      // Scoped through the run, so another workspace's run reads as never acknowledged.
+      const row = await db
+        .selectFrom('runs')
+        .select(
+          sql<Date | null>`(SELECT min(ack.occurred_at) FROM (${ACKNOWLEDGEMENTS_OF}) ack)`.as(
+            'at',
+          ),
+        )
+        .where('id', '=', runId)
+        .where(runInWorkspace)
+        .executeTakeFirst();
+      return row?.at ?? null;
+    },
+
+    async lockAcknowledgement(runId) {
+      // Run ids are unique across workspaces, so every caller on one run takes the same key.
+      const key = `relay.run_ack:${runId}`;
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`.execute(db);
+    },
+
     async limitCancelError(runId) {
       const row = await db
         .selectFrom('runs')
@@ -923,7 +1020,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       return row.cancel_reason === null ? null : CANCEL_REASON_ERRORS[row.cancel_reason];
     },
 
-    async overLimits({ queueTtlSeconds, limit, after }) {
+    async overLimits({ queueTtlSeconds, limit, after, intakeHold }) {
       // Live runs only (the status index), so the scan is the live set, not history. Compared as
       // numeric seconds, so no valid timeout can overflow a timestamp; the CASE keeps the cast
       // off anything that isn't a JSON number.
@@ -953,11 +1050,23 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               eb(sql`${queueTtlSeconds}::integer`, '>', 0),
               eb('started_at', 'is', null),
               eb('status', '=', 'queued'),
-              eb(
-                sql`created_at + make_interval(secs => ${queueTtlSeconds}::integer)`,
-                '<=',
-                sql`now()`,
-              ),
+              intakeHold === true
+                ? eb.and([
+                    // Literal state, so the partial held index matches (D-1760 C6).
+                    sql<boolean>`NOT EXISTS (SELECT 1 FROM jobs hj WHERE hj.run_id = runs.id
+                      AND hj.intake_held_at IS NOT NULL AND hj.state = 'parked')`,
+                    eb(
+                      sql`greatest(created_at, (SELECT rj.intake_released_at FROM jobs rj WHERE rj.run_id = runs.id))
+                        + make_interval(secs => ${queueTtlSeconds}::integer)`,
+                      '<=',
+                      sql`now()`,
+                    ),
+                  ])
+                : eb(
+                    sql`created_at + make_interval(secs => ${queueTtlSeconds}::integer)`,
+                    '<=',
+                    sql`now()`,
+                  ),
             ]),
           ]),
         )

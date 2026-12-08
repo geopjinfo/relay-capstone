@@ -27,6 +27,8 @@ beforeAll(async () => {
       applicationName: 'relay-worker:test',
       statementTimeoutMs: 5_000,
       idleInTransactionTimeoutMs: 15_000,
+      // 50 holds queue on one advisory lock, so the last waits well past the 2 s default for a client.
+      connectionTimeoutMs: 10_000,
     },
     { onIdleClientError: () => undefined },
   );
@@ -172,6 +174,20 @@ describe('ai budget hold repository', () => {
     const [ra, rb] = await Promise.all([first, second]);
     expect([ra.outcome.kind, rb.outcome.kind]).toEqual(['held', 'exceeded']);
   });
+
+  it('REQ-427: 50 parallel holds never pass a workspace budget that fits 7', async () => {
+    // Each hold is 500 micros (300 + 200 tokens at $1 a million); room for 7, one micro short of 8.
+    await budget('workspace', '', 8 * 500 - 1);
+    const leases: Lease[] = [];
+    for (let i = 0; i < 50; i += 1) leases.push(await claimed());
+    const outcomes = await Promise.all(leases.map((lease) => hold(lease)));
+    const kinds = outcomes.map((o) => o.outcome.kind);
+    expect(kinds.filter((k) => k === 'held')).toHaveLength(7);
+    expect(kinds.filter((k) => k === 'exceeded')).toHaveLength(43);
+    const rows = await holds();
+    expect(rows).toHaveLength(7);
+    expect(rows.reduce((sum, r) => sum + Number(r.hold_micros), 0)).toBe(3_500);
+  }, 60_000);
 
   it('REQ-417: release drops the hold, and a stale lease can hold nothing', async () => {
     await budget('workspace', '', 10_000);

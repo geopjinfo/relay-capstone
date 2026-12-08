@@ -2,7 +2,12 @@ import { lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } fro
 import { join, relative, sep } from 'node:path';
 import { narrate, narrationText, SimulateRequest, WorkflowDefinition } from '@relay/contract';
 import { validateDefinition, type Catalog } from '@relay/engine';
-import { DEFAULT_STEP_CEILING, simulateRequest } from '@relay/sandbox';
+import {
+  DEFAULT_STEP_CEILING,
+  expectationMismatches,
+  sendingNodeIds,
+  simulateRequest,
+} from '@relay/sandbox';
 import { diffLines, redactLocal } from './definition-json.js';
 import { EXIT, UsageError, type ExitCode } from './common.js';
 import { gitOutput, previewRoots } from './git-repo.js';
@@ -21,7 +26,7 @@ export const MAX_FILE_BYTES = 1024 * 1024;
  * regular file whose real path is inside the repository: a symlink could otherwise pull any file
  * on the runner into a public comment.
  */
-function readInside(root: string, path: string): { text: string } | { problem: string } {
+export function readInside(root: string, path: string): { text: string } | { problem: string } {
   const full = join(root, path);
   let stat;
   try {
@@ -106,7 +111,7 @@ async function runCase(
   name: string,
   text: string,
 ): Promise<CaseResult> {
-  const { fixtures, problems } = fixtureProblems(text, { stopAfter: undefined });
+  const { fixtures, expect, problems } = fixtureProblems(text, { stopAfter: undefined });
   if (problems.length > 0) {
     return { name, status: 'invalid', lines: problems.map((p) => `error invalid_request: ${p}`) };
   }
@@ -135,15 +140,21 @@ async function runCase(
     const details = result.refusal.details.length > 0 ? result.refusal.details : [result.refusal];
     return { name, status: 'invalid', lines: details.map((d) => `error ${d.code}: ${d.message}`) };
   }
-  const end = result.events.at(-1);
-  const passed = end?.type === 'end' && (end.status === 'succeeded' || end.status === 'stopped');
-  return { name, status: passed ? 'passed' : 'failed', lines };
+  const mismatches = expectationMismatches(
+    result.events,
+    expect,
+    sendingNodeIds(parsed.data.definition, catalog),
+  );
+  for (const m of mismatches) lines.push(`expected ${m}`);
+  return { name, status: mismatches.length === 0 ? 'passed' : 'failed', lines };
 }
 
-const ID = /^[A-Za-z0-9_-]{1,100}$/;
+/** A workflow id that can name a tests folder. */
+export const CASE_FOLDER_ID = /^[A-Za-z0-9_-]{1,100}$/;
+const ID = CASE_FOLDER_ID;
 
 /** Case files for a workflow id, sorted, from the working tree. */
-function caseFiles(root: string, id: string): string[] {
+export function caseFiles(root: string, id: string): string[] {
   // Only a plain id names a folder, so `../workflows` can't turn other files into test cases.
   if (!ID.test(id)) return [];
   const dir = join(root, TESTS_DIR, id);

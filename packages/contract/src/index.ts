@@ -152,6 +152,7 @@ export {
   VersionListQuery,
   VersionParams,
   VersionRef,
+  VersionGit,
   VersionSummary,
   WorkflowDiff,
 } from './versions.js';
@@ -166,6 +167,11 @@ export {
   RunError,
   RunList,
   RunListQuery,
+  ProductionRunListQuery,
+  ProductionRunList,
+  ProductionRunSummary,
+  RunRetry,
+  RunAcknowledgement,
   RunOverview,
   RunParams,
   RunQuery,
@@ -322,6 +328,9 @@ export {
 export {
   GIT_COMMIT_HEADER,
   GIT_COMMIT_PATTERN,
+  GIT_PULL_REQUEST_HEADER,
+  GIT_PULL_REQUEST_MAX,
+  GIT_PULL_REQUEST_PATTERN,
   GitSource,
   GitSourceResponse,
   PutGitSourceRequest,
@@ -458,7 +467,12 @@ export {
   WorkflowStatsRow,
 } from './stats.js';
 export { Schedule } from './schedules.js';
-export { SimulateRequest, SimulationEvent } from './sandbox.js';
+export {
+  SIMULATION_END_STATUSES,
+  SimulateRequest,
+  SimulationEvent,
+  TestCaseExpect,
+} from './sandbox.js';
 export {
   BuilderDraft,
   BuilderDraftRequest,
@@ -478,6 +492,7 @@ export {
   BuilderPresence,
   BuilderViewer,
 } from './builder-presence.js';
+export { IntakeHoldReleased, IntakeHoldRequest, IntakeHoldState } from './intake-hold.js';
 export {
   CaptureBody,
   CaptureParams,
@@ -771,3 +786,48 @@ export {
   type Narration,
   type StepNames,
 } from './narrate.js';
+export {
+  KbDocument,
+  KbDocumentList,
+  KbDocumentParams,
+  KbDocumentUpload,
+  KNOWLEDGE_BASE_LIMITS,
+  KnowledgeBase,
+  KnowledgeBaseCreate,
+  KnowledgeBaseList,
+  KnowledgeBaseName,
+  KnowledgeBaseParams,
+} from './knowledge-bases.js';
+export {
+  ENVIRONMENTS,
+  Environment,
+  EnvironmentResponse,
+  isLaterEnvironment,
+  PROMOTION_FORMAT,
+  PromotedDefinition,
+  PromotionBundle,
+  PromotionPreview,
+  PromotionPreviewRequest,
+  PromotionPublishRequest,
+} from './promotions.js';
+export {
+  MAX_TEST_CASE_BYTES,
+  MAX_TEST_CASES,
+  TestCase,
+  TestCaseFile,
+  TestCaseList,
+  TestCaseName,
+  TestCaseParams,
+  TestCaseResult,
+  TestCaseRunResponse,
+  TestCaseWrite,
+} from './test-cases.js';
+export {
+  RETRY_OUTCOMES,
+  RETRY_REASONS,
+  StepRetries,
+  StepRetryAttempt,
+  StepRetryPolicy,
+  type RetryOutcome,
+  type RetryReason,
+} from './step-retries.js';

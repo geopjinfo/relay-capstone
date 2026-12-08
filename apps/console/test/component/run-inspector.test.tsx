@@ -256,12 +256,15 @@ describe('run detail v2', () => {
     await user.click(within(tabs).getByRole('tab', { name: 'JSON' }));
     expect(screen.getByLabelText('Input of step 3 as JSON')).toHaveTextContent('"order_id": "o_1"');
     // Opening a step reads nothing new: the run already holds it. The page's own version note
-    // (REQ-374) reads once, whatever step is open.
+    // (REQ-374) reads once, whatever step is open, and the failed step's Retries card (REQ-386)
+    // reads its explanation once.
     const reads = runCalls(calls);
-    expect(reads.filter((c) => c === 'GET /runs/run_1/version').length).toBeLessThanOrEqual(1);
-    expect(
-      reads.filter((c) => c !== 'GET /runs/run_1/version').every((c) => c === 'GET /runs/run_1'),
-    ).toBe(true);
+    const extras = ['GET /runs/run_1/version', 'GET /runs/run_1/steps/3/retries'];
+    for (const extra of extras)
+      expect(reads.filter((c) => c === extra).length).toBeLessThanOrEqual(1);
+    expect(reads.filter((c) => !extras.includes(c)).every((c) => c === 'GET /runs/run_1')).toBe(
+      true,
+    );
   });
 
   it('REQ-245: an AI step shows its model calls and tokens on the AI tab', async () => {

@@ -88,6 +88,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // A suite's one cron schedule (REQ-500): saved and paused (column grants, checked below)
     // and removed.
     eval_schedules: ['DELETE', 'SELECT'],
+    // Bases, documents and chunks are added and removed whole, never rewritten (REQ-475).
+    knowledge_bases: ['DELETE', 'INSERT', 'SELECT'],
+    kb_documents: ['DELETE', 'INSERT', 'SELECT'],
+    kb_chunks: ['DELETE', 'INSERT', 'SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],
@@ -136,6 +140,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_reviews: ['INSERT', 'SELECT'],
     // Review comments (REQ-591 part two): only added, never edited or deleted.
     workflow_review_comments: ['INSERT', 'SELECT'],
+    // Intake holds (REQ-385): placed and released, never updated.
+    workflow_intake_holds: ['DELETE', 'INSERT', 'SELECT'],
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).
     schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -183,6 +189,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_samples: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Review comments (REQ-331): written once; resolving is a column grant.
     workflow_comments: ['INSERT', 'SELECT'],
+    workflow_test_cases: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Git links (REQ-504): a CLI deploy sets one, detaching removes it.
     workflow_git_sources: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
@@ -210,6 +217,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     eval_results: ['INSERT', 'SELECT'],
     // Fires due schedules (REQ-500): moves a schedule on (a column grant) and queues its run.
     eval_schedules: ['SELECT'],
+    // Searches its run's knowledge base (REQ-475).
+    knowledge_bases: ['SELECT'],
+    kb_documents: ['SELECT'],
+    kb_chunks: ['SELECT'],
     // Read only, to call the workspace's routes with its run key (REQ-416).
     ai_run_keys: ['SELECT'],
     approvals: ['INSERT', 'SELECT'],
@@ -263,6 +274,21 @@ describe('database roles', () => {
     );
     for (const row of res.rows)
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
+  });
+
+  it('REQ-385: only the api role may run relay_intake_holds_exist, a definer function with a pinned path', async () => {
+    const res = await db.pool.query<{ role: string; ok: boolean }>(
+      `SELECT r AS role, has_function_privilege(r, 'relay_intake_holds_exist()', 'EXECUTE') AS ok
+       FROM unnest($1::text[]) r ORDER BY 1`,
+      [[...ROLES]],
+    );
+    for (const row of res.rows) expect(row.ok, row.role).toBe(row.role === 'relay_api');
+    const fn = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+      `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc
+        WHERE oid = 'relay_intake_holds_exist()'::regprocedure`,
+    );
+    expect(fn.rows[0]?.definer).toBe(true);
+    expect(fn.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog'))).toBe(true);
   });
 
   it('REQ-336: the api can spend a capture session but never change its token, owner or deadline', async () => {

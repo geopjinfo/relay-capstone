@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { clampStep } from '../../../src/components/playback-bar.js';
 import {
   announceStep,
-  clampStep,
   inOrder,
   LIVE_ANNOUNCEMENT,
   stepsThrough,

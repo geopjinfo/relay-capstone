@@ -1,0 +1,200 @@
+# Render Blueprint for the hosted showcase trial (REQ-486 part five, D-1716): the demo overlay's
+# showcases on Render. Refund, triage and incident run on the scripted demo model, the incident
+# opens its pull request on the mock GitHub, and visitors can take email down and Recover a run.
+# Render has no Docker socket, so there is no kill switch: the chaos controller runs without a
+# gate and the Try page leaves Kill worker out (D-1714). Create it with New > Blueprint and the
+# path deploy/hosted-trial/render-showcase.yaml; RUNBOOK "Hosted showcase trial on Render" has
+# the steps. deploy/hosted-trial/render.yaml stays the smaller pack-only trial.
+services:
+  # The only public door for the trial: console, /demo api and /chaos/demo/* on one origin.
+  - type: web
+    name: relay-trial-edge
+    runtime: docker
+    dockerfilePath: ./deploy/hosted-trial/edge.Dockerfile
+    dockerContext: .
+    healthCheckPath: /ready
+    envVars:
+      - key: RELAY_API_HOST
+        fromService:
+          name: relay-trial-api
+          type: pserv
+          property: host
+      - key: RELAY_CHAOS_HOST
+        fromService:
+          name: relay-trial-chaos
+          type: pserv
+          property: host
+
+  # The trial api and console, private: the edge is its only caller. Every visitor shares this
+  # one workspace, so never point it at a database that holds anything else.
+  - type: pserv
+    name: relay-trial-api
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    # Stores the incident showcase's GITHUB_TOKEN once, as the mock GitHub expects it; later
+    # deploys keep it. Retries while the worker's migrate step is still making the tables.
+    # Exit code 2 is a bad setting, which no retry fixes.
+    preDeployCommand: >-
+      sh -c 'export RELAY_SECRET_VALUE="Bearer $RELAY_DEMO_GITHUB_TOKEN"; for i in $(seq 1 30); do
+      node dist/secret-put.js --name GITHUB_TOKEN --if-absent; rc=$?; [ $rc -ne 1 ] && exit $rc;
+      sleep 10; done; exit 1'
+    envVars:
+      - key: RELAY_PROFILE
+        value: production
+      - key: RELAY_HOSTED_DEMO
+        value: "true"
+      - key: RELAY_RECOVERY
+        value: "true"
+      # The showcases first; the pack's support triage has no scripted answers.
+      - key: RELAY_DEMO_WORKFLOWS
+        value: wf_refund_once,wf_triage_guarded,wf_incident_rollback,wf_expense_approval,wf_slow_fulfillment
+      # The triage showcase's input guard holds an injection for a person.
+      - key: RELAY_AI_INPUT_GUARD
+        value: "true"
+      # The incident showcase reads GITHUB_TOKEN from the secrets store.
+      - key: RELAY_SECRETS
+        value: "true"
+      # A random 256-bit value, base64, as the KEK must be; the worker reads the same one.
+      - key: RELAY_SECRETS_KEK
+        generateValue: true
+      - key: RELAY_DEMO_GITHUB_TOKEN
+        fromService:
+          name: relay-trial-chaos
+          type: pserv
+          envVarKey: RELAY_DEMO_GITHUB_TOKEN
+      - key: RELAY_API_HOST
+        value: 0.0.0.0
+      - key: RELAY_API_PORT
+        value: "8080"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: relay-trial-db
+          property: connectionString
+      # The sweep erases expired visitors' runs through it (D-1457).
+      - key: DATABASE_PURGE_URL
+        fromDatabase:
+          name: relay-trial-db
+          property: connectionString
+      # The operator's own credential for the platform routes; read it from the dashboard.
+      - key: RELAY_DEMO_TOKEN
+        generateValue: true
+      # Only the edge reaches this service, from Render's private network; it sends the visitor's
+      # address alone in X-Forwarded-For.
+      - key: RELAY_TRUSTED_PROXIES
+        value: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+
+  # Runs the steps. Migrates and seeds the pack's workflows and the showcases before each deploy.
+  - type: worker
+    name: relay-trial-worker
+    runtime: docker
+    dockerfilePath: ./apps/worker/Dockerfile
+    dockerContext: .
+    preDeployCommand: >-
+      sh -c 'RELAY_DEMO_GITHUB_URL="http://$CHAOS_HOST:9213" exec node dist/migrate.js'
+    # The private hosts are only known at deploy time, so the URLs are built here.
+    dockerCommand: >-
+      sh -c 'export MOCK_WORLD_URL="http://$MOCKS_HOST:9210" WORKER_LOOPBACK_TARGET="$MOCKS_HOST:9210"
+      AI_BASE_URL="http://$CHAOS_HOST:9212/v1" NOTIFY_EMAIL_URL="http://$CHAOS_HOST:9211"
+      RELAY_SSRF_ALLOWLIST="$CHAOS_HOST:9213"; exec node dist/main.js'
+    envVars:
+      - key: RELAY_PROFILE
+        value: production
+      # The pack's workflows and the showcase templates; the trial api answers /hooks 404, so
+      # their webhook secrets open nothing (D-1457).
+      - key: RELAY_SEED_DEMO
+        value: showcase
+      - key: DATABASE_URL
+        fromDatabase:
+          name: relay-trial-db
+          property: connectionString
+      # The scripted demo model: the showcases' sample answers, and a 422 for anything else.
+      - key: AI_PROVIDER
+        value: mock
+      - key: AI_MODEL
+        value: relay-demo-scripted
+      # The scripted model checks no key; this is its placeholder, not a credential.
+      - key: AI_API_KEY
+        value: mock-key
+      # Two retries fail an email step well inside a 45 s outage, so the run is left to recover.
+      - key: HTTP_MAX_RETRIES
+        value: "2"
+      - key: RELAY_SECRETS
+        value: "true"
+      - key: RELAY_SECRETS_KEK
+        fromService:
+          name: relay-trial-api
+          type: pserv
+          envVarKey: RELAY_SECRETS_KEK
+      - key: MOCKS_HOST
+        fromService:
+          name: relay-trial-mocks
+          type: pserv
+          property: host
+      - key: CHAOS_HOST
+        fromService:
+          name: relay-trial-chaos
+          type: pserv
+          property: host
+
+  # The demo's controller without a kill switch: visitor routes and counters (8096), the email
+  # relay a visitor can take down (9211), the scripted model (9212) and the mock GitHub (9213).
+  - type: pserv
+    name: relay-trial-chaos
+    runtime: docker
+    dockerfilePath: ./apps/chaos/Dockerfile
+    dockerContext: .
+    dockerCommand: >-
+      sh -c 'export MOCK_WORLD_URL="http://$MOCKS_HOST:9210"; exec node dist/main.js'
+    envVars:
+      - key: RELAY_CHAOS_TOKEN
+        generateValue: true
+      - key: RELAY_DEMO_GITHUB_TOKEN
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: relay-trial-db
+          property: connectionString
+      - key: RELAY_DEMO_EMAIL_PORT
+        value: "9211"
+      - key: RELAY_DEMO_MODEL_PORT
+        value: "9212"
+      - key: RELAY_DEMO_GITHUB_PORT
+        value: "9213"
+      # The seeded orders refund once each; reset them when one is refunded and no run is live.
+      - key: RELAY_DEMO_ORDER_RESET
+        value: "true"
+      - key: MOCKS_HOST
+        fromService:
+          name: relay-trial-mocks
+          type: pserv
+          property: host
+
+  # The pack's mock world and mock model, reachable only on the private network.
+  - type: pserv
+    name: relay-trial-mocks
+    runtime: docker
+    dockerfilePath: ./deploy/hosted-trial/mocks.Dockerfile
+    dockerContext: .
+
+  # The landing page. Both values are build arguments: set them, then deploy the site again.
+  - type: web
+    name: relay-trial-site
+    runtime: docker
+    dockerfilePath: ./apps/site/Dockerfile
+    dockerContext: .
+    envVars:
+      - key: PORT
+        value: "8080"
+      # The site's own https origin, for canonical and Open Graph URLs.
+      - key: RELAY_SITE_URL
+        sync: false
+      # The edge's https origin plus /console/#/try; "Try it" shows only once this is set.
+      - key: RELAY_SITE_TRY_URL
+        sync: false
+
+databases:
+  - name: relay-trial-db
+    postgresMajorVersion: "16"
+    # Private network only: nothing outside the Blueprint connects to it.
+    ipAllowList: []

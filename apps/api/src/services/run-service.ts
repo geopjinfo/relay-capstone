@@ -3,18 +3,22 @@ import type {
   ChildRunLink,
   ChildRunRepository,
   ChildRunView,
+  AuditRepository,
   RunListFilter,
   RunPageKey,
   RunRepository,
   RecoveryRepository,
   RunState,
+  OpenRetry,
   RunSummary,
   StepRecord,
   StepRepository,
   UnitOfWork,
   WorkflowRepository,
 } from '@relay/db';
+import type { AuditSource } from '../lib/audit-source.js';
 import { decodeRunCursor, encodeRunCursor } from '../lib/run-cursor.js';
+import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
 /** A trace step as controllers see it. */
@@ -33,9 +37,14 @@ export interface RunTrace {
   readonly childRuns?: readonly ChildRunView[];
 }
 
+/** A run list row; `retry` is read only when the request asks (production, REQ-369). */
+export interface RunListRow extends RunSummary {
+  readonly retry?: OpenRetry | null;
+}
+
 /** One page of the run list, newest first (REQ-030, SAD 13.1.8). */
 export interface RunListPage {
-  readonly runs: readonly RunSummary[];
+  readonly runs: readonly RunListRow[];
   /** Pass back as `cursor`; null on the last page. */
   readonly nextCursor: string | null;
 }
@@ -44,6 +53,8 @@ export interface RunListRequest extends RunListFilter {
   readonly workflowId?: string;
   readonly limit: number;
   readonly cursor?: string;
+  /** Read each running row's step in retry_wait (production only, REQ-369). */
+  readonly withRetries?: boolean;
 }
 
 /** One step of a run, with the approval its gate created (REQ-227). */
@@ -59,6 +70,11 @@ export interface RunService {
   list(req: RunListRequest): Promise<Result<RunListPage>>;
   /** The version a run executes and the one its workflow serves now (REQ-374). */
   version(runId: string): Promise<Result<RunVersionRead>>;
+  /**
+   * Marks a finished run as seen, so it leaves the attention list (REQ-372). Writes one audit row
+   * the first time and nothing after; the run itself never changes.
+   */
+  acknowledge(runId: string, source: AuditSource): Promise<Result<RunAcknowledged>>;
 }
 
 export interface RunVersionRead {
@@ -68,14 +84,26 @@ export interface RunVersionRead {
   readonly currentVersion: number | null;
 }
 
+/** When a run was first acknowledged (REQ-372). */
+export interface RunAcknowledged {
+  readonly runId: string;
+  readonly acknowledgedAt: Date;
+}
+
 export interface RunRepositories {
-  readonly runs: Pick<RunRepository, 'load' | 'listPage'>;
+  readonly runs: Pick<
+    RunRepository,
+    'load' | 'listPage' | 'openRetries' | 'acknowledgedAt' | 'lockAcknowledgement'
+  >;
   readonly steps: Pick<StepRepository, 'listForRun' | 'listSummariesForRun' | 'getForRun'>;
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
   readonly recovery?: Pick<RecoveryRepository, 'existing'>;
   readonly workflows: Pick<WorkflowRepository, 'get'>;
   readonly childRuns?: Pick<ChildRunRepository, 'parentOf' | 'childrenOf'>;
+  readonly audit: Pick<AuditRepository, 'append'>;
 }
+
+const FINISHED = new Set(['succeeded', 'failed', 'cancelled']);
 
 /**
  * A sortable form of an RFC 3339 UTC time with up to nine fraction digits, so bounds that differ
@@ -162,15 +190,51 @@ export function createRunService(deps: {
       )
         return fail('invalid_request', 'createdFrom must be before createdTo');
       // Checked before the transaction: a bad cursor costs no connection.
-      const { cursor, ...filter } = req;
+      const { cursor, withRetries, ...filter } = req;
       const query = { ...filter, ...(cursor === undefined || after === null ? {} : { after }) };
       return deps.uow.transaction(async (repos) => {
         const page = await repos.runs.listPage(query);
+        if (withRetries !== true)
+          return ok({
+            runs: page.runs,
+            nextCursor: page.next === null ? null : encodeRunCursor(page.next),
+          });
+        // Only a running run can be waiting to retry; the rest skip the read. Its own snapshot
+        // under READ COMMITTED: a step dispatched in between reads as no retry, never a wrong one.
+        const retries = await repos.runs.openRetries(
+          page.runs.filter((r) => r.status === 'running').map((r) => r.id),
+        );
         return ok({
-          runs: page.runs,
+          runs: page.runs.map((r) => ({ ...r, retry: retries.get(r.id) ?? null })),
           nextCursor: page.next === null ? null : encodeRunCursor(page.next),
         });
       });
     },
+
+    acknowledge: (runId, source) =>
+      deps.uow.transaction(async (repos) => {
+        const run = await repos.runs.load(runId);
+        if (run === null) return fail('not_found', `Run ${runId} not found`);
+        // A live run can still fail, so seeing it now says nothing about how it ends.
+        if (!FINISHED.has(run.status))
+          return fail(
+            'run_not_finished',
+            `Run ${runId} is ${run.status}; only a finished run is acknowledged`,
+          );
+        await repos.runs.lockAcknowledgement(runId);
+        const earlier = await repos.runs.acknowledgedAt(runId);
+        if (earlier !== null) return ok({ runId, acknowledgedAt: earlier });
+        await recordAudit(repos.audit, source, {
+          area: 'runs',
+          action: 'acknowledged',
+          targetType: 'run',
+          targetId: runId,
+          summary: { status: run.status, workflow_id: run.workflowId },
+        });
+        const at = await repos.runs.acknowledgedAt(runId);
+        if (at === null)
+          throw new Error(`run ${runId}: the acknowledgement just written is missing`);
+        return ok({ runId, acknowledgedAt: at });
+      }),
   };
 }

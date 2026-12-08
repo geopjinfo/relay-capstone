@@ -7,7 +7,7 @@ import {
   type GatewayConfig,
 } from '../../src/services/gateway-service.js';
 import type { VirtualKey } from '../../src/domain/keys.js';
-import type { Upstream } from '../../src/services/ports.js';
+import type { Upstream } from '../../src/domain/ports.js';
 import {
   failed,
   fakeCache,

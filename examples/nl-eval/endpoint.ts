@@ -22,16 +22,30 @@ export function routingFrom(env: Env): Readonly<Record<string, unknown>> | null 
   return Object.fromEntries(Object.entries(parsed));
 }
 
+// The worker's list (apps/worker config); the eval refuses anything else before the first call.
+const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+
+/** AI_REASONING_EFFORT as the worker sends it (REQ-288, D-590): unset or blank sends none. */
+export function reasoningFrom(env: Env): string | null {
+  const text = (env.AI_REASONING_EFFORT ?? '').trim();
+  if (text === '') return null;
+  if (!REASONING_EFFORTS.some((e) => e === text))
+    throw new SuiteError(`AI_REASONING_EFFORT must be one of ${REASONING_EFFORTS.join(', ')}`);
+  return text;
+}
+
 export function providerConfig(
   baseUrl: string,
   apiKey: string,
   routing: Readonly<Record<string, unknown>> | null,
+  reasoningEffort: string | null = null,
 ): OpenAiCompatibleConfig {
   return {
     baseUrl,
     apiKey,
     maxResponseBytes: 1_048_576,
     ...(routing === null ? {} : { routing }),
+    ...(reasoningEffort === null ? {} : { reasoningEffort }),
   };
 }
 

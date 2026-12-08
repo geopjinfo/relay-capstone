@@ -1,3 +1,4 @@
+import { missedRequirement } from '../domain/data-controls.js';
 import { diffRoute } from '../domain/route-diff.js';
 import type {
   ProviderModelList,
@@ -13,7 +14,8 @@ export type RouteRefusal =
   | {
       readonly kind: 'invalid_step';
       readonly index: number;
-      readonly reason: 'unknown_connection' | 'unknown_model' | 'no_structured_output';
+      readonly reason:
+        'unknown_connection' | 'unknown_model' | 'no_structured_output' | 'data_controls';
     }
   | { readonly kind: 'conflict'; readonly latest: number }
   | { readonly kind: 'route_limit' }
@@ -47,6 +49,7 @@ export function createWorkspaceRoutes({ repo, models }: Deps) {
   async function checkSteps(
     workspaceId: string,
     steps: RouteInput['steps'],
+    requires: RouteInput['requires'],
   ): Promise<RouteRefusal | undefined> {
     const catalogs = new Map<string, ProviderModelList | undefined>();
     for (const [index, step] of steps.entries()) {
@@ -60,6 +63,15 @@ export function createWorkspaceRoutes({ repo, models }: Deps) {
       if (model === undefined) return { kind: 'invalid_step', index, reason: 'unknown_model' };
       if (!model.structuredOutput) {
         return { kind: 'invalid_step', index, reason: 'no_structured_output' };
+      }
+      // A catalog read without controls is an older shape; it offers nothing (REQ-420).
+      const controls = catalog.dataControls ?? {
+        region: null,
+        zeroRetention: false,
+        dataCollection: null,
+      };
+      if (missedRequirement(controls, requires) !== undefined) {
+        return { kind: 'invalid_step', index, reason: 'data_controls' };
       }
     }
     return undefined;
@@ -78,9 +90,15 @@ export function createWorkspaceRoutes({ repo, models }: Deps) {
       alias: string,
       input: RouteInput,
     ): Promise<RouteChange | RouteRefusal> {
-      const refused = await checkSteps(workspaceId, input.steps);
+      const refused = await checkSteps(workspaceId, input.steps, input.requires);
       if (refused !== undefined) return refused;
-      const outcome = await repo.add(workspaceId, alias, input.steps, input.expectedVersion);
+      const outcome = await repo.add(
+        workspaceId,
+        alias,
+        input.steps,
+        input.expectedVersion,
+        input.requires,
+      );
       return outcome.kind === 'ok' ? changeOf(outcome) : outcome;
     },
     async retire(

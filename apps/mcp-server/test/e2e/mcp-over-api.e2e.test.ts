@@ -1,5 +1,5 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
-import { ApprovalList, Run, RunList } from '@relay/contract';
+import { ApprovalList, ProductionRunList, Run } from '@relay/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   LOCK_WAIT_MS,
@@ -223,7 +223,7 @@ describe(
       const hiddenRuns = async (): Promise<string[]> => {
         const res = await demo('GET', '/runs?workflowId=wf_mcp_hidden');
         expect(res.status).toBe(200);
-        return RunList.parse(await res.json()).runs.map((r) => r.run_id);
+        return ProductionRunList.parse(await res.json()).runs.map((r) => r.run_id);
       };
       const before = await hiddenRuns();
       expect(await tool('start_run', { workflow_id: 'wf_mcp_hidden' })).toMatchObject({

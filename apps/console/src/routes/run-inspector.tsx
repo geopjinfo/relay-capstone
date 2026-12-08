@@ -22,7 +22,7 @@ import { StepInspector } from '../components/step-inspector.js';
 import { TechnicalDetails } from '../components/technical-details.js';
 import { useView } from '../app/view.js';
 import { useRun, useRunVersion } from '../hooks/use-runs.js';
-import { useAiUsageNav } from '../hooks/use-profile.js';
+import { useAiUsageNav, useBootFlagsQuery } from '../hooks/use-profile.js';
 import { useRunAiCost } from '../hooks/use-run-ai-cost.js';
 import { useSignedIn } from '../app/use-signed-in.js';
 import { formatMicros } from '../app/ai-request-filter.js';
@@ -203,6 +203,8 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
   const { runId } = props;
   const run = useRun(runId);
   const simple = useView() === 'simple';
+  // The retries route is production only (REQ-386); other profiles never ask for it.
+  const retries = useBootFlagsQuery().data?.profile === 'production';
   // Said through the shared announcer, at most once per 5 s for this run (REQ-253a).
   const data = run.data;
   const story = useMemo(
@@ -349,6 +351,7 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                     step={step}
                     definition={run.data.definition}
                     steps={run.data.steps}
+                    {...(retries ? { runId } : {})}
                   />
                   <a href={runStepHref(runId, null)} className="text-sm">
                     Close step {step.step_seq}

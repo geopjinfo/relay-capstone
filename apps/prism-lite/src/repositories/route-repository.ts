@@ -1,6 +1,10 @@
 import type pg from 'pg';
 import { z } from 'zod';
-import { RouteStep, type RouteVersion } from '../provider-connection-dependencies.js';
+import {
+  RouteRequires,
+  RouteStep,
+  type RouteVersion,
+} from '../provider-connection-dependencies.js';
 
 // Bounds the list page and the aliases a workspace can name in its keys.
 export const MAX_ROUTES_PER_WORKSPACE = 100;
@@ -22,29 +26,39 @@ export interface RouteRepository {
   find(workspaceId: string, alias: string, version?: number): Promise<RouteVersion | undefined>;
   /**
    * Adds the next version. With `expectedVersion`, only when that is still the latest (0 for a
-   * route that doesn't exist yet). Empty steps retire the route, which must exist.
+   * route that doesn't exist yet). Empty steps retire the route, which must exist; a retired
+   * version keeps no requirements.
    */
   add(
     workspaceId: string,
     alias: string,
     steps: readonly RouteStep[],
     expectedVersion: number | undefined,
+    requires?: RouteRequires,
   ): Promise<AddOutcome>;
 }
 
 const UTC = (column: string) =>
   `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
-const COLUMNS = `alias, version, chain AS steps, retired, ${UTC('created_at')} AS "createdAt"`;
+const COLUMNS = `alias, version, chain AS steps, requires, retired, ${UTC('created_at')} AS "createdAt"`;
 
 // Stored chains were checked on the way in; parsed again so a bad row never reaches a caller.
 const Row = z.object({
   alias: z.string(),
   version: z.number().int(),
   steps: z.array(RouteStep),
+  requires: RouteRequires.nullable(),
   retired: z.boolean(),
   createdAt: z.string(),
 });
-const parse = (row: unknown): RouteVersion => Row.parse(row);
+function parse(row: unknown): RouteVersion {
+  const { requires, ...rest } = Row.parse(row);
+  return requires === null ? rest : { ...rest, requires };
+}
+
+// Stored only when it asks for something, so "no requirements" has one shape: null.
+const stored = (requires: RouteRequires | undefined): string | null =>
+  requires === undefined || Object.keys(requires).length === 0 ? null : JSON.stringify(requires);
 
 export function createRouteRepository(pool: pg.Pool): RouteRepository {
   return {
@@ -74,7 +88,7 @@ export function createRouteRepository(pool: pg.Pool): RouteRepository {
       const row: unknown = res.rows[0];
       return row === undefined ? undefined : parse(row);
     },
-    async add(workspaceId, alias, steps, expectedVersion) {
+    async add(workspaceId, alias, steps, expectedVersion, requires) {
       const client = await pool.connect();
       let discard = false;
       try {
@@ -112,9 +126,17 @@ export function createRouteRepository(pool: pg.Pool): RouteRepository {
             outcome = { kind: 'route_limit' };
           } else {
             const inserted = await client.query(
-              `INSERT INTO prism.workspace_routes (workspace_id, alias, version, chain, retired)
-               VALUES ($1, $2, $3, $4::jsonb, $5) RETURNING ${COLUMNS}`,
-              [workspaceId, alias, current + 1, JSON.stringify(steps), steps.length === 0],
+              `INSERT INTO prism.workspace_routes
+                 (workspace_id, alias, version, chain, requires, retired)
+               VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6) RETURNING ${COLUMNS}`,
+              [
+                workspaceId,
+                alias,
+                current + 1,
+                JSON.stringify(steps),
+                steps.length === 0 ? null : stored(requires),
+                steps.length === 0,
+              ],
             );
             outcome = { kind: 'ok', route: parse(inserted.rows[0]), previous };
           }

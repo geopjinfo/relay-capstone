@@ -1,6 +1,9 @@
 import {
   ErrorBody,
+  ProductionRunList,
+  ProductionRunListQuery,
   ProductionRunResponse,
+  RunAcknowledgement,
   ProductionStep,
   RunList,
   RunListQuery,
@@ -13,6 +16,7 @@ import {
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { RunController } from '../controllers/run-controller.js';
+import { auditSourceFor } from './audit-source.js';
 import { sendResult } from './send-result.js';
 
 const always = { 401: ErrorBody, 500: ErrorBody, 503: ErrorBody };
@@ -30,13 +34,16 @@ export function runRoutes(controller: RunController, production = false): RouteR
             'Runs, newest first, keyset paged on (created_at, id). Follow next_cursor until it ' +
             'is null; a cursor this api did not issue is a 400. Rows carry no input or snapshot. ' +
             'Filters combine with AND; keep them the same while following a cursor.',
-          querystring: RunListQuery,
-          response: { 200: RunList, 400: ErrorBody, ...always },
+          querystring: production ? ProductionRunListQuery : RunListQuery,
+          response: { 200: production ? ProductionRunList : RunList, 400: ErrorBody, ...always },
         },
       },
       async (req, reply) => {
         const { workflowId, limit, cursor, status, trigger, errorCode, idPrefix } = req.query;
         const { createdFrom, createdTo } = req.query;
+        // Only the production schema lets the parameter through (REQ-372).
+        const unacknowledged = 'unacknowledged' in req.query && req.query.unacknowledged === 'true';
+        const retrying = 'retrying' in req.query && req.query.retrying === 'true';
         return sendResult(
           reply,
           await controller.list({
@@ -49,6 +56,10 @@ export function runRoutes(controller: RunController, production = false): RouteR
             ...(createdFrom === undefined ? {} : { createdFrom }),
             ...(createdTo === undefined ? {} : { createdTo }),
             ...(idPrefix === undefined ? {} : { idPrefix }),
+            ...(unacknowledged ? { unacknowledged } : {}),
+            ...(retrying ? { retrying } : {}),
+            // Production rows say which step waits to retry (REQ-369); graded rows stay v1's.
+            ...(production ? { withRetries: true } : {}),
           }),
         );
       },
@@ -108,6 +119,30 @@ export function runRoutes(controller: RunController, production = false): RouteR
       },
       async (req, reply) =>
         sendResult(reply, await controller.getStep(req.params.runId, req.params.stepSeq)),
+    );
+    if (!production) return;
+    // Seen it: the run leaves the attention list, and only an audit row records it (REQ-372).
+    app.post(
+      '/runs/:runId/acknowledge',
+      {
+        schema: {
+          tags: ['runs'],
+          description:
+            'Acknowledge a finished run, so `GET /runs?unacknowledged=true` leaves it out ' +
+            '(REQ-372). Writes one `acknowledged` audit row the first time; again, it answers ' +
+            'with the first time and writes nothing. The run is never changed. A run still ' +
+            'queued, running or waiting is a 409 run_not_finished. Production profile only.',
+          params: RunParams,
+          response: {
+            200: RunAcknowledgement,
+            404: ErrorBody,
+            409: ErrorBody,
+            ...always,
+          },
+        },
+      },
+      async (req, reply) =>
+        sendResult(reply, await controller.acknowledge(req.params.runId, auditSourceFor(req))),
     );
   };
 }

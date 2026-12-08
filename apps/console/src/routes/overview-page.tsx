@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, type JSX, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import type { Approval, RunSummary, Stats } from '@relay/contract';
 import {
   fillColumns,
@@ -7,10 +7,12 @@ import {
   overviewSearch,
   type OverviewRange,
 } from '../app/overview-range.js';
+import { useAnnounce } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { useSignedIn } from '../app/use-signed-in.js';
 import { stringifySearch } from '../app/search.js';
 import { formatRate } from '../app/workflow-stats.js';
+import { Button } from '../components/button.js';
 import { Duration } from '../components/duration.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
@@ -18,14 +20,16 @@ import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { StatusChip } from '../components/status-chip.js';
 import {
+  useAcknowledgeRun,
   useAttentionRuns,
   useOverviewStats,
   useRecentRuns,
   useWaitingApprovals,
 } from '../hooks/use-overview.js';
-import { useAiUsageNav } from '../hooks/use-profile.js';
+import { useAiUsageNav, useBootFlagsQuery } from '../hooks/use-profile.js';
 import { ForecastSummary } from './ai-forecast-panel.js';
 import { GettingStartedPanel } from './getting-started-panel.js';
+import { useChangeFlash } from '../motion/use-change-flash.js';
 
 // The chart is the charts chunk (REQ-244): only this page loads it.
 const RunsChart = lazy(async () => {
@@ -48,11 +52,38 @@ function approvalHref(approvalId: string): string {
   return `#/approvals${stringifySearch({ approval: approvalId })}`;
 }
 
-function Tile(props: { label: string; children: ReactNode; detail?: ReactNode }): JSX.Element {
+/**
+ * One KPI. `value` is what it shows, as text: when a poll changes it the tile tints once
+ * (REQ-357), or says "updated" under reduced motion. The number itself never tweens.
+ */
+function Tile(props: {
+  label: string;
+  /** Null while unknown. */
+  value: string | null;
+  clock: Clock;
+  children: ReactNode;
+  detail?: ReactNode;
+}): JSX.Element {
+  const { value } = props;
+  const { stamp, since } = props.clock;
+  // Only a poll's change is news: the value it replaces must itself have been fetched since the
+  // range was shown, so cached numbers and the first read after them just appear. A new range
+  // or a failed read remounts the tiles (Tiles' key), which clears any "updated" mark too.
+  const [seen, setSeen] = useState({ value, stamp, changes: 0 });
+  if (seen.value !== value || seen.stamp !== stamp) {
+    const news =
+      seen.value !== null && value !== null && seen.value !== value && seen.stamp > since;
+    setSeen({ value, stamp, changes: seen.changes + (news ? 1 : 0) });
+  }
+  const { ref, updated } = useChangeFlash<HTMLDivElement>(String(seen.changes));
   return (
-    <div className="grid content-start gap-1 rounded-control border border-border bg-surface p-3">
+    <div
+      ref={ref}
+      className="grid content-start gap-1 rounded-control border border-border bg-surface p-3"
+    >
       <dt className="text-sm text-fg-muted">{props.label}</dt>
       <dd className="m-0 text-2xl font-medium tabular-nums">{props.children}</dd>
+      {updated && <dd className="m-0 text-xs text-fg-muted">updated</dd>}
       {props.detail !== undefined && <dd className="m-0 text-xs text-fg-muted">{props.detail}</dd>}
     </div>
   );
@@ -68,12 +99,26 @@ function Unknown(): JSX.Element {
 }
 
 /** The KPI tiles; each shows a dash while the stats are unknown, so the grid never jumps. */
-function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.Element {
-  const { stats, range } = props;
+/** When the shown numbers were fetched, and what this range already had when it was shown. */
+interface Clock {
+  stamp: number;
+  since: number;
+}
+
+function Tiles(props: {
+  stats: Stats | undefined;
+  range: OverviewRange;
+  clock: Clock;
+}): JSX.Element {
+  const { stats, range, clock } = props;
   const failed = stats?.runs.by_status.failed;
   return (
     <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2">
-      <Tile label="Runs">
+      <Tile
+        label="Runs"
+        value={stats === undefined ? null : String(stats.runs.total)}
+        clock={clock}
+      >
         {stats === undefined ? (
           <Unknown />
         ) : (
@@ -83,10 +128,15 @@ function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.E
           </a>
         )}
       </Tile>
-      <Tile label="Success rate" detail="Of runs that ended">
+      <Tile
+        label="Success rate"
+        value={stats === undefined ? null : String(stats.success_rate)}
+        clock={clock}
+        detail="Of runs that ended"
+      >
         {stats === undefined ? <Unknown /> : formatRate(stats.success_rate)}
       </Tile>
-      <Tile label="Failed">
+      <Tile label="Failed" value={failed === undefined ? null : String(failed)} clock={clock}>
         {failed === undefined ? (
           <Unknown />
         ) : failed === 0 ? (
@@ -98,7 +148,15 @@ function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.E
           </a>
         )}
       </Tile>
-      <Tile label="Duration, p50 / p95">
+      <Tile
+        label="Duration, p50 / p95"
+        value={
+          stats === undefined
+            ? null
+            : `${String(stats.duration_ms.p50)}/${String(stats.duration_ms.p95)}`
+        }
+        clock={clock}
+      >
         {stats === undefined ? (
           <Unknown />
         ) : (
@@ -107,7 +165,12 @@ function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.E
           </span>
         )}
       </Tile>
-      <Tile label="Approvals waiting" detail="Right now, whatever the range">
+      <Tile
+        label="Approvals waiting"
+        value={stats === undefined ? null : String(stats.approvals_pending)}
+        clock={clock}
+        detail="Right now, whatever the range"
+      >
         {stats === undefined ? (
           <Unknown />
         ) : (
@@ -117,7 +180,12 @@ function Tiles(props: { stats: Stats | undefined; range: OverviewRange }): JSX.E
           </a>
         )}
       </Tile>
-      <Tile label="AI tokens" detail="Cost comes with the usage ledger">
+      <Tile
+        label="AI tokens"
+        value={stats === undefined ? null : String(stats.ai_tokens_used)}
+        clock={clock}
+        detail="Cost comes with the usage ledger"
+      >
         {stats === undefined ? <Unknown /> : COUNT.format(stats.ai_tokens_used)}
       </Tile>
     </dl>
@@ -163,7 +231,7 @@ function ApprovalItem(props: { approval: Approval; now: number }): JSX.Element {
   );
 }
 
-function RunItem(props: { run: RunSummary; now: number }): JSX.Element {
+function RunItem(props: { run: RunSummary; now: number; children?: ReactNode }): JSX.Element {
   const { run, now } = props;
   return (
     <li className="flex flex-wrap items-baseline gap-x-2">
@@ -175,34 +243,73 @@ function RunItem(props: { run: RunSummary; now: number }): JSX.Element {
         {run.error !== null && ', '}
         <RelativeTime value={run.created_at} now={now} />
       </span>
+      {props.children}
     </li>
   );
 }
 
 /**
- * What needs a person: the oldest approvals waiting, then runs in the range that failed or were
- * cancelled, newest first. Acknowledging a run to clear it is REQ-372; until then a run leaves
- * the list when it leaves the range.
+ * What needs a person: the oldest approvals waiting, then runs that failed or were cancelled,
+ * newest first. In production a run stays until someone acknowledges it (REQ-372); elsewhere it
+ * leaves the list when it leaves the range.
  */
 function Attention(props: { range: OverviewRange }): JSX.Element {
   const approvals = useWaitingApprovals();
-  const runs = useAttentionRuns(props.range);
+  const boot = useBootFlagsQuery();
+  // Unknown until the flags answer; a failed read keeps the range list, which every api serves.
+  const acknowledgeable = boot.isPending ? undefined : boot.data?.profile === 'production';
+  const runs = useAttentionRuns(props.range, acknowledgeable);
+  const acknowledge = useAcknowledgeRun();
+  const announce = useAnnounce();
+  const title = useRef<HTMLHeadingElement>(null);
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  // Where focus goes once the acknowledged run's row is gone: the next row's button, or the title.
+  const focusAfter = useRef<{ gone: string; next: string | null } | null>(null);
   const waiting = approvals.data?.approvals.slice(0, ATTENTION_ROWS) ?? [];
   const ended = runs.data?.runs.slice(0, ATTENTION_ROWS) ?? [];
-  const loading = approvals.isPending || runs.isPending;
+  const loading = approvals.isPending || boot.isPending || runs.isPending;
+
+  useEffect(() => {
+    const pending = focusAfter.current;
+    if (pending === null || runs.data?.runs.some((r) => r.run_id === pending.gone) !== false)
+      return;
+    focusAfter.current = null;
+    const target = pending.next === null ? undefined : buttons.current.get(pending.next);
+    (target ?? title.current)?.focus();
+  }, [runs.data]);
+
+  function onAcknowledge(run: RunSummary): void {
+    const at = ended.findIndex((r) => r.run_id === run.run_id);
+    // Set before sending: the cache drops the row before this call's own callbacks run.
+    focusAfter.current = {
+      gone: run.run_id,
+      next: (ended[at + 1] ?? ended[at - 1])?.run_id ?? null,
+    };
+    acknowledge.mutate(run.run_id, {
+      onSuccess: () => {
+        announce('acknowledge', `Acknowledged ${run.workflow_name}, run ${run.run_id}`);
+      },
+      onError: () => {
+        focusAfter.current = null;
+      },
+    });
+  }
+
   return (
     <section aria-labelledby="attention-title" className="grid gap-2">
-      <h2 id="attention-title" className="m-0 text-base">
+      <h2 id="attention-title" ref={title} tabIndex={-1} className="m-0 text-base">
         Needs attention
       </h2>
       {approvals.error !== null && <ErrorBanner error={approvals.error} />}
       {runs.error !== null && <ErrorBanner error={runs.error} />}
+      {acknowledge.error !== null && <ErrorBanner error={acknowledge.error} />}
       {loading && <Loading />}
       {/* Only when both lists answered: a failed one is not an all-clear. */}
       {approvals.isSuccess && runs.isSuccess && waiting.length === 0 && ended.length === 0 && (
         <p className="m-0 text-sm text-fg-muted">
-          Nothing needs attention: no approval is waiting and no run failed or was cancelled in the
-          last {OVERVIEW_RANGES[props.range].label}.
+          {acknowledgeable === true
+            ? 'Nothing needs attention: no approval is waiting and every failed or cancelled run has been acknowledged.'
+            : `Nothing needs attention: no approval is waiting and no run failed or was cancelled in the last ${OVERVIEW_RANGES[props.range].label}.`}
         </p>
       )}
       {waiting.length > 0 && (
@@ -220,10 +327,32 @@ function Attention(props: { range: OverviewRange }): JSX.Element {
       )}
       {ended.length > 0 && (
         <>
-          <h3 className="m-0 text-sm font-medium">Failed or cancelled, newest first</h3>
+          <h3 className="m-0 text-sm font-medium">
+            {acknowledgeable === true
+              ? 'Failed or cancelled, not yet acknowledged, newest first'
+              : 'Failed or cancelled, newest first'}
+          </h3>
           <ul className="m-0 grid list-none gap-1 p-0">
             {ended.map((r) => (
-              <RunItem key={r.run_id} run={r} now={runs.dataUpdatedAt} />
+              <RunItem key={r.run_id} run={r} now={runs.dataUpdatedAt}>
+                {acknowledgeable === true && (
+                  <Button
+                    variant="ghost"
+                    className="text-sm"
+                    ref={(el) => {
+                      if (el === null) buttons.current.delete(r.run_id);
+                      else buttons.current.set(r.run_id, el);
+                    }}
+                    disabled={acknowledge.isPending && acknowledge.variables === r.run_id}
+                    onClick={() => {
+                      onAcknowledge(r);
+                    }}
+                  >
+                    Acknowledge
+                    <span className="visually-hidden">{` ${r.workflow_name}, run ${r.run_id}`}</span>
+                  </Button>
+                )}
+              </RunItem>
             ))}
           </ul>
           <a href={runsHref(props.range, 'failed,cancelled')} className="text-sm">
@@ -282,6 +411,24 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
   // Only where the usage page is linked: a signed-in session in production with the ledger on.
   const showSpend = useAiUsageNav(useSignedIn());
   const title = useRef<HTMLHeadingElement>(null);
+  // The chart grows on its first reveal only; after the range changes, a new chart fades in.
+  const stamp = known === undefined ? 0 : stats.dataUpdatedAt;
+  // What this range had when it was shown (a cache hit or nothing); only later reads are polls.
+  const [armed, setArmed] = useState({ range, at: stamp });
+  if (armed.range !== range) setArmed({ range, at: stamp });
+  // Losing the numbers starts the tiles afresh, so a value back after a failed read isn't news.
+  const [lost, setLost] = useState({ times: 0, known: known !== undefined });
+  if (lost.known !== (known !== undefined)) {
+    setLost({ times: lost.times + (known === undefined ? 1 : 0), known: known !== undefined });
+  }
+  // The page's first chart grows; a chart for another range fades in (REQ-357). Decided when a
+  // range's chart first shows, so the prop never changes under a mounted chart.
+  const [entrance, setEntrance] = useState<{ range: OverviewRange; kind: 'grow' | 'fade' } | null>(
+    null,
+  );
+  if (known !== undefined && entrance?.range !== range) {
+    setEntrance({ range, kind: entrance === null ? 'grow' : 'fade' });
+  }
   return (
     <section aria-labelledby="overview-title" className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -301,13 +448,19 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
           title.current?.focus();
         }}
       />
-      <Tiles stats={known?.stats} range={range} />
+      <Tiles
+        key={`${range}:${String(lost.times)}`}
+        stats={known?.stats}
+        range={range}
+        clock={{ stamp, since: armed.range === range ? armed.at : stamp }}
+      />
       {known === undefined ? (
         stats.isPending && <Loading />
       ) : (
         <Suspense fallback={<Loading />}>
           <RunsChart
             key={range}
+            entrance={entrance?.range === range ? entrance.kind : 'grow'}
             label={chartLabel}
             bucket={bucket}
             // The last column holds whichever is later, the api's window end or this clock, so

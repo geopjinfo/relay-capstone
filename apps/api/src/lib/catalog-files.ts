@@ -13,7 +13,8 @@ const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
 
 /**
  * Extension types no worker runs under these flags, so publish must not accept them: without
- * the import flag call_operation (REQ-494), without connections every first-party step (REQ-487, REQ-473), whose credential is always one.
+ * the import flag call_operation (REQ-494), without connections every first-party step (REQ-487, REQ-473), whose credential is always one,
+ * and without knowledge bases retrieve (REQ-475).
  */
 export function omittedNodeTypes(flags: readonly ResolvedFlag[]): string[] {
   return [
@@ -21,6 +22,7 @@ export function omittedNodeTypes(flags: readonly ResolvedFlag[]): string[] {
     ...(flagOn(flags, 'RELAY_CONNECTIONS') ? [] : Object.keys(FIRST_PARTY_ORIGINS)),
     // Without the child-run router nothing would start a parked step's child (REQ-285).
     ...(flagOn(flags, 'RELAY_SUBWORKFLOWS') ? [] : ['call_workflow']),
+    ...(flagOn(flags, 'RELAY_KNOWLEDGE_BASE') ? [] : ['retrieve']),
   ];
 }
 

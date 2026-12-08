@@ -179,6 +179,19 @@ export interface JobsTable {
   /** Priority credit in ms (REQ-265): run_at is this much earlier than when the job is due. */
   priority_ms: Defaulted<number>;
   workspace_id: Defaulted<string>;
+  /** Set while an intake hold keeps this never-started run's job parked (REQ-385). */
+  intake_held_at: Timestamp | null;
+  /** When a hold let the job go; the queue TTL restarts from it (REQ-385). */
+  intake_released_at: Timestamp | null;
+}
+
+/** An intake hold on one workflow (REQ-385): its never-started runs wait parked. */
+export interface WorkflowIntakeHoldsTable {
+  workspace_id: string;
+  workflow_id: string;
+  held_at: Defaulted<Date>;
+  held_by: string;
+  reason: string | null;
 }
 
 export interface OrganizationsTable {
@@ -464,6 +477,38 @@ export interface EvalSuitesTable {
   created_at: ColumnType<Date, Date | string | undefined, never>;
 }
 
+/** A knowledge base for the retrieval step (REQ-475); exists only on a pgvector server. */
+export interface KnowledgeBasesTable {
+  workspace_id: string;
+  name: string;
+  embedding_model: string;
+  created_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
+/** One document of a knowledge base (REQ-475). */
+export interface KbDocumentsTable {
+  id: Generated<string>;
+  workspace_id: string;
+  kb_name: string;
+  title: string;
+  source: string | null;
+  bytes: number;
+  chunk_count: number;
+  created_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
+/** A document's chunk and its embedding, written as pgvector's text form '[x,y,…]' (REQ-475). */
+export interface KbChunksTable {
+  workspace_id: string;
+  kb_name: string;
+  document_id: string;
+  seq: number;
+  text: string;
+  embedding: ColumnType<string, string, never>;
+}
+
 /** An eval run of one suite version (REQ-283 part two). */
 export interface EvalRunsTable {
   id: string;
@@ -732,6 +777,10 @@ export interface WorkflowVersionsTable {
   version: number;
   definition: Json;
   created_at: CreatedAt;
+  /** The commit a Git deploy published this version from (REQ-506); null otherwise. */
+  git_commit: string | null;
+  /** The pull request that merged that commit, when the deploy named one. */
+  git_pull_request: string | null;
 }
 
 /** Login attempts per account, by the SHA-256 of the lowercased email (REQ-216). */
@@ -849,6 +898,18 @@ export interface WorkflowCommentsTable {
   created_at: ColumnType<Date, Date | string | undefined, Date | string>;
   resolved_at: Timestamp | null;
   resolved_by_label: string | null;
+}
+
+/** Saved workflow test cases (REQ-337): one `relay/tests/<workflowId>/<name>.json` each. */
+export interface WorkflowTestCasesTable {
+  workspace_id: string;
+  workflow_id: string;
+  name: string;
+  body: Json;
+  revision: Defaulted<number>;
+  updated_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
 /** One row per live worker process and what it declares (REQ-223b, D-313). */
@@ -1173,6 +1234,7 @@ export interface Database {
   approvals: ApprovalsTable;
   waitpoints: WaitpointsTable;
   jobs: JobsTable;
+  workflow_intake_holds: WorkflowIntakeHoldsTable;
   organizations: OrganizationsTable;
   workspaces: WorkspacesTable;
   projects: ProjectsTable;
@@ -1198,6 +1260,9 @@ export interface Database {
   ai_spend_daily: AiSpendDailyTable;
   ai_budget_holds: AiBudgetHoldsTable;
   eval_suites: EvalSuitesTable;
+  knowledge_bases: KnowledgeBasesTable;
+  kb_documents: KbDocumentsTable;
+  kb_chunks: KbChunksTable;
   eval_runs: EvalRunsTable;
   eval_results: EvalResultsTable;
   eval_schedules: EvalSchedulesTable;
@@ -1229,6 +1294,7 @@ export interface Database {
   builder_presence: BuilderPresenceTable;
   builder_locks: BuilderLocksTable;
   workflow_comments: WorkflowCommentsTable;
+  workflow_test_cases: WorkflowTestCasesTable;
   rate_limit_buckets: RateLimitBucketsTable;
   bulk_actions: BulkActionsTable;
   bulk_action_runs: BulkActionRunsTable;

@@ -256,6 +256,29 @@ export const RunListQuery = z.strictObject({
     .describe('Only runs whose run_id starts with this'),
 });
 
+/**
+ * `GET /runs` under the production profile: the graded query plus `unacknowledged` (REQ-372).
+ * The graded schema stays strict and unchanged, so a graded stack still refuses the parameter.
+ */
+export const ProductionRunListQuery = RunListQuery.extend({
+  unacknowledged: z
+    .literal('true')
+    .optional()
+    .describe('Only runs nobody has acknowledged with POST /runs/{runId}/acknowledge (REQ-372)'),
+  retrying: z
+    .literal('true')
+    .optional()
+    .describe('Only running runs with a step waiting to retry after a failed attempt (REQ-369)'),
+});
+
+/** `POST /runs/{runId}/acknowledge` (REQ-372): when the run was first acknowledged. */
+export const RunAcknowledgement = z.strictObject({
+  run_id: z.string(),
+  acknowledged_at: Timestamp.describe(
+    'When the run was first acknowledged; acknowledging again keeps this time and writes nothing',
+  ),
+});
+
 /** A row of `GET /runs`: no snapshot, no input, so nothing to redact (REQ-044). */
 export const RunSummary = z.strictObject({
   run_id: z.string(),
@@ -272,6 +295,21 @@ export const RunSummary = z.strictObject({
   duration_ms: DurationMs.nullable(),
 });
 
+/** A run's step waiting in `retry_wait` for its next attempt (REQ-369). */
+export const RunRetry = z.strictObject({
+  node_id: z.string(),
+  step_seq: z.int().min(1),
+  failed_attempts: z.int().min(1).describe('Attempts of this step that have failed so far'),
+  next_attempt_at: Timestamp.describe('When the next attempt may start'),
+});
+
+/** A `GET /runs` row under the production profile: the graded row plus its open retry. */
+export const ProductionRunSummary = RunSummary.extend({
+  retry: RunRetry.nullable().describe(
+    'The step waiting to retry, while the run is running and one is; else null (REQ-369)',
+  ),
+});
+
 export const RunList = z.strictObject({
   runs: z.array(RunSummary).describe('Newest first'),
   /** Pass back as `cursor` for the next page; null on the last page. */
@@ -279,6 +317,11 @@ export const RunList = z.strictObject({
     .string()
     .nullable()
     .describe('Pass back as cursor for the next page; null on the last page'),
+});
+
+/** `GET /runs` under the production profile: rows carry their open retry (REQ-369). */
+export const ProductionRunList = RunList.extend({
+  runs: z.array(ProductionRunSummary).describe('Newest first'),
 });
 
 /** `POST /runs/{runId}/cancel`: 200 when the api ended it, 202 when a worker will (SAD 9h). */
@@ -324,6 +367,11 @@ export type RunVersion = z.infer<typeof RunVersion>;
 export type RunListQuery = z.infer<typeof RunListQuery>;
 export type RunSummary = z.infer<typeof RunSummary>;
 export type RunList = z.infer<typeof RunList>;
+export type RunRetry = z.infer<typeof RunRetry>;
+export type ProductionRunSummary = z.infer<typeof ProductionRunSummary>;
+export type ProductionRunList = z.infer<typeof ProductionRunList>;
+export type ProductionRunListQuery = z.infer<typeof ProductionRunListQuery>;
+export type RunAcknowledgement = z.infer<typeof RunAcknowledgement>;
 export type CancelResponse = z.infer<typeof CancelResponse>;
 export type RerunRequest = z.infer<typeof RerunRequest>;
 export type RerunResponse = z.infer<typeof RerunResponse>;

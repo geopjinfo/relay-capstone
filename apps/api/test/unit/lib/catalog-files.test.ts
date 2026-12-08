@@ -115,3 +115,18 @@ describe('omittedNodeTypes for Sheets find and update', () => {
     );
   });
 });
+
+describe('omittedNodeTypes for retrieve', () => {
+  it('REQ-475: the api leaves retrieve out unless RELAY_KNOWLEDGE_BASE is on', () => {
+    const flagsOf = (env: Record<string, string>) => {
+      const r = resolveProfile(
+        { RELAY_PROFILE: 'production', RELAY_EXT_CATALOG: 'true', ...env },
+        'api',
+      );
+      if (!r.ok) throw new Error(JSON.stringify(r.issues));
+      return r.flags;
+    };
+    expect(omittedNodeTypes(flagsOf({}))).toContain('retrieve');
+    expect(omittedNodeTypes(flagsOf({ RELAY_KNOWLEDGE_BASE: 'true' }))).not.toContain('retrieve');
+  });
+});

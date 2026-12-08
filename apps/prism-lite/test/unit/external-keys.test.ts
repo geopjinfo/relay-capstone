@@ -10,7 +10,7 @@ import type {
   ExternalKeyRepository,
   ExternalKeyView,
   NewExternalKey,
-} from '../../src/services/ports.js';
+} from '../../src/domain/ports.js';
 import { createExternalKeys, MAX_ACTIVE_EXTERNAL_KEYS } from '../../src/services/external-keys.js';
 import { createGatewayService, type ChatRequest } from '../../src/services/gateway-service.js';
 import { fakeKeys, fakeMeter, memoryLog, ok, scriptedUpstream } from '../support/fakes.js';
@@ -404,6 +404,7 @@ describe('external keys at the gateway (REQ-423)', () => {
                 model: 'chat',
                 price: { inputPerMillion: 1n, outputPerMillion: 1n },
               },
+              dataControls: { region: null, zeroRetention: false, dataCollection: null },
               structuredOutput: false,
               call: () => Promise.resolve(ok()),
             });

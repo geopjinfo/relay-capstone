@@ -1,5 +1,6 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import type { Step, WorkflowDefinition } from '@relay/contract';
+import { stepVendor } from '../components/integration-vendor.js';
 
 /** Handles on a card's right side that loops leave and return by, clear of the forward edges. */
 export const BACK_OUT = 'back-out';
@@ -7,6 +8,12 @@ export const BACK_IN = 'back-in';
 
 /** The trigger card's id. Node ids are author-chosen, so this one can't be a plain word. */
 export const TRIGGER_ID = '\u0000trigger';
+
+// The integration a step calls rides on its card, so the mark needs no lookup there.
+const withVendor = (type: string, params: unknown): { vendor?: string } => {
+  const vendor = stepVendor(type, params);
+  return vendor === null ? {} : { vendor };
+};
 
 /** A node's latest step on a run: what its card shows and links to. */
 export interface Visit {
@@ -39,6 +46,8 @@ export interface StepCardData extends Record<string, unknown> {
   readonly duplicate?: boolean;
   /** A collapsed branch's chip: which branch, of which condition card (`after` names it). */
   readonly branch?: 'Yes' | 'No';
+  /** A folded group's chip (REQ-326 part five): the group's name; `of` holds its id. */
+  readonly group?: string;
   readonly of?: string;
   /** How many steps a collapsed branch's chip stands for. */
   readonly hidden?: number;
@@ -56,6 +65,8 @@ export interface StepCardData extends Record<string, unknown> {
   readonly diff?: 'added' | 'removed' | 'changed';
   /** A note's plain text (REQ-326 part four); `label` holds its short name. */
   readonly text?: string;
+  /** The integration the step calls, for its mark (REQ-511). */
+  readonly vendor?: string;
 }
 
 export interface GraphEdgeData extends Record<string, unknown> {
@@ -72,6 +83,8 @@ export interface GraphEdgeData extends Record<string, unknown> {
   readonly stub?: boolean;
   /** Comparing two versions (REQ-325): only in the newer one, or only in the older one. */
   readonly diff?: 'added' | 'removed';
+  /** New with the builder's latest edit: the link draws itself in once (REQ-355). */
+  readonly arrive?: boolean;
 }
 
 /** A card's check counts in words: "1 to fix, 2 to check" (REQ-323). */
@@ -342,6 +355,7 @@ export function buildGraph(
         label: node.id,
         type: node.type,
         ...(named === undefined || named.trim() === '' ? {} : { name: named }),
+        ...withVendor(node.type, node.params),
         goesTo: goesTo(links.get(cardId) ?? [], node.type === APPROVAL),
         ...(visit === undefined ? {} : { visit }),
         current: !duplicate && selectedNode === node.id,

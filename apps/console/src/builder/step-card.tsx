@@ -5,8 +5,9 @@ import { StatusChip } from '../components/status-chip.js';
 import { plainText } from '@relay/contract/narrate';
 import { nudge } from '../motion/nudge.js';
 import { TestCardLine, TestRunContext } from './test-run-overlay.js';
+import { IntegrationMark } from '../components/integration-mark.js';
 import { CategoryContext, CategoryMark } from './categories.js';
-import { branchKey, type Branch } from './collapse.js';
+import { branchKey, groupFoldKey, type Branch } from './collapse.js';
 import { BACK_IN, BACK_OUT, countLabel, type StepNode } from './graph-model.js';
 import { DraftedContext } from './drafted-steps.js';
 import { IdempotencyBadge, IdempotencyContext } from './idempotency-badge.js';
@@ -164,6 +165,36 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       </div>
     );
   }
+  if (data.kind === 'collapsed' && data.group !== undefined) {
+    const key = groupFoldKey(data.of ?? '');
+    return (
+      <div className="graph-chip flex h-full w-full items-center justify-between gap-2 rounded-control border border-dashed px-3 text-xs">
+        <Handle type="target" position={Position.Top} isConnectable={false} />
+        <span className="min-w-0 truncate">{`${data.group}, folded: ${data.label}`}</span>
+        {fold !== null && (
+          <Button
+            variant="secondary"
+            className={FOLD_BUTTON}
+            aria-label={`Expand group ${data.group}, ${data.label}`}
+            {...(data.inTabOrder === false ? { tabIndex: -1 } : {})}
+            onFocus={(event) => {
+              if (!fold.isPointerPressed() && event.currentTarget.matches(':focus-visible'))
+                showCard();
+            }}
+            onKeyDown={keepKeys}
+            onClick={(event) => {
+              fold.toggle(key, 'Expand', event.detail === 0);
+            }}
+          >
+            Expand
+          </Button>
+        )}
+        <Handle id={BACK_IN} type="target" position={Position.Right} isConnectable={false} />
+        <Handle type="source" position={Position.Bottom} isConnectable={false} />
+        <Handle id={BACK_OUT} type="source" position={Position.Right} isConnectable={false} />
+      </div>
+    );
+  }
   if (data.kind === 'collapsed') {
     const condition = data.of ?? '';
     const branch = data.branch ?? 'Yes';
@@ -218,6 +249,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
             {category !== null && <CategoryMark category={category} />}
           </span>
           <span className="flex items-center gap-1 text-xs text-fg-muted">
+            {data.vendor !== undefined && <IntegrationMark name={data.vendor} />}
             {data.kind === 'trigger' && categoryOf !== null && (
               <CategoryMark category="trigger" iconOnly />
             )}
@@ -236,8 +268,11 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
             </span>
             {category !== null && <CategoryMark category={category} />}
           </span>
-          <span className="truncate font-mono text-xs text-fg-muted" title={data.label}>
-            {`${data.label} · ${data.type ?? ''}`}
+          <span className="flex min-w-0 items-center gap-1">
+            {data.vendor !== undefined && <IntegrationMark name={data.vendor} />}
+            <span className="truncate font-mono text-xs text-fg-muted" title={data.label}>
+              {`${data.label} · ${data.type ?? ''}`}
+            </span>
           </span>
         </>
       )}

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { hashKey, mintExternalKey } from '../domain/keys.js';
-import type { ExternalKeyRepository, ExternalKeyView } from './ports.js';
+import type { ExternalKeyRepository, ExternalKeyView } from '../domain/ports.js';
 
 /**
  * Active external keys per workspace; revoked ones don't count (D-1610). The database function

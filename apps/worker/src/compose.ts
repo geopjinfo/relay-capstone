@@ -18,8 +18,11 @@ import {
   signedHeaders,
   signingKey,
   signApprovalLink,
+  embedderFor,
   ResendTransport,
   SmtpTransport,
+  createErrorReporter,
+  type ErrorReporter,
 } from '@relay/clients';
 import { EVAL_SUITE_LIMITS, flagOn } from '@relay/contract';
 import {
@@ -28,6 +31,7 @@ import {
   createRepositories,
   createConnectionReader,
   createOperationReader,
+  createKnowledgeReader,
   createConnectionGrantRepository,
   createConnectionTokenRepository,
   createAiRunKeyRepository,
@@ -92,6 +96,9 @@ import {
   type StepType,
   type EmailTransport,
   type OperationSource,
+  type Embedder,
+  type KnowledgeSource,
+  retrieveExecutor,
   type McpCaller,
   type SideEffectClient,
 } from '@relay/engine';
@@ -180,6 +187,8 @@ export interface ComposeOptions {
 
 export interface ComposedWorker {
   readonly logger: Logger;
+  /** Sentry (REQ-474); main.ts flushes it last at shutdown. Null when off. */
+  readonly errors: ErrorReporter | null;
   /** What onShutdownSignals drains and closes. */
   readonly shutdown: ShutdownTarget;
   /** main.ts serves its registry on the metrics listener. */
@@ -327,14 +336,40 @@ export function declaredFeatures(on: {
 }
 
 /**
+ * With RELAY_KNOWLEDGE_BASE on, why the worker can't run retrieve steps, or null when it can
+ * (REQ-475). It runs before compose, so a worker that would refuse never announces retrieve_step
+ * or claims a run. A failed check names its error, never a missing table it didn't see.
+ */
+export async function knowledgeTablesProblem(
+  config: Pick<WorkerConfig, 'database'>,
+): Promise<string | null> {
+  const pool = createPool({ ...config.database, max: 1 }, { onIdleClientError: () => undefined });
+  try {
+    return (await createKnowledgeReader(createDb(pool)).available())
+      ? null
+      : 'RELAY_KNOWLEDGE_BASE is on but the knowledge base tables are missing: the server needs pgvector 0.8 or later and migration 0105 (RUNBOOK, Knowledge bases)';
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    return `RELAY_KNOWLEDGE_BASE is on but the knowledge base tables could not be checked: ${detail}`;
+  } finally {
+    await pool.end();
+  }
+}
+
+/**
  * The extension types this worker can run, so it registers and declares only those: call_operation
- * needs the operation reader, which RELAY_OPENAPI_IMPORT builds (REQ-494).
+ * needs the operation reader, which RELAY_OPENAPI_IMPORT builds (REQ-494), and retrieve the
+ * knowledge reader and an embedder, which RELAY_KNOWLEDGE_BASE builds (REQ-475).
  */
 export function runnableExtensionTypes(
   types: readonly string[],
-  can: { readonly operations: boolean },
+  can: { readonly operations: boolean; readonly knowledge?: boolean },
 ): string[] {
-  return types.filter((type) => type !== 'call_operation' || can.operations);
+  return types.filter(
+    (type) =>
+      (type !== 'call_operation' || can.operations) &&
+      (type !== 'retrieve' || can.knowledge === true),
+  );
 }
 
 // Shared with the test stacks so they run this wiring; only order_action gets the token (REQ-545).
@@ -355,6 +390,8 @@ export function workerExecutors(
     readonly operations?: OperationSource;
     /** Sends agent MCP tool calls; present only with RELAY_MCP_CLIENT on (REQ-470). */
     readonly mcp?: McpCaller;
+    /** Knowledge bases and the query embedder (REQ-475); retrieve is registered only with them. */
+    readonly knowledge?: { readonly source: KnowledgeSource; readonly embedder: Embedder };
   },
 ): ExecutorRegistry {
   const { client } = deps;
@@ -423,6 +460,15 @@ export function workerExecutors(
     deps.operations !== undefined
       ? { call_operation: callOperationExecutor({ client, operations: deps.operations }) }
       : {}),
+    // REQ-475: the embedder is operator config, like the AI provider, not a workflow-set URL.
+    ...(deps.extensionNodeTypes?.includes('retrieve') === true && deps.knowledge !== undefined
+      ? {
+          retrieve: retrieveExecutor({
+            knowledge: deps.knowledge.source,
+            embedder: deps.knowledge.embedder,
+          }),
+        }
+      : {}),
     // REQ-487: the same guarded client as http_request; the resolver opens the bot token. A run
     // with a connection pin needs connection_refs, so a worker without connections never claims one.
     ...(deps.extensionNodeTypes?.includes('slack_message') === true
@@ -459,7 +505,11 @@ export function workerExecutors(
 }
 
 export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): ComposedWorker {
-  const logger = createLogger(config.log);
+  const errors =
+    config.errors === null
+      ? null
+      : createErrorReporter({ ...config.errors, service: 'relay-worker' });
+  const logger = createLogger(config.log, undefined, errors);
   const pool = createPool(config.database, {
     onIdleClientError: (err) => {
       logger.warn({ err }, 'idle database client failed');
@@ -531,8 +581,14 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const operations = flagOn(config.flags, 'RELAY_OPENAPI_IMPORT')
     ? createOperationReader(db)
     : null;
+  // REQ-475: retrieve runs only where a query can be embedded and the bases read.
+  const knowledge =
+    config.embeddings === null
+      ? null
+      : { source: createKnowledgeReader(db), embedder: embedderFor(config.embeddings) };
   const extensionNodeTypes = runnableExtensionTypes(catalogs.extension?.nodeTypes ?? [], {
     operations: operations !== null,
+    knowledge: knowledge !== null,
   });
   const retry = workerRetryPolicy(config);
   // REQ-268: with the guard on, every workflow-driven call goes through one checking dispatcher.
@@ -551,7 +607,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const attachmentHttp = attachmentHttpClient(config, guard);
   const attachmentClient = opts.wrapClient ? opts.wrapClient(attachmentHttp) : attachmentHttp;
   // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
-  const traced = tracedAiProvider(aiProviderFor(config, logger));
+  const traced = tracedAiProvider(aiProviderFor(config, logger), {
+    provider: config.ai.provider,
+    baseUrl: config.ai.baseUrl,
+    captureContent: config.otel.captureAiContent,
+  });
   const provider = opts.wrapAi ? opts.wrapAi(traced) : traced;
   // REQ-470: the config refuses RELAY_MCP_CLIENT without RELAY_CONNECTIONS, and the resolver
   // below is what fills each call's url and token, so both gate the caller.
@@ -566,6 +626,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     provider,
     extensionNodeTypes,
     ...(operations === null ? {} : { operations }),
+    ...(knowledge === null ? {} : { knowledge }),
   });
 
   // REQ-460: with connections on (which the config ties to the store), `{"$connection": ...}`
@@ -697,6 +758,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   });
   return {
     logger,
+    errors,
     metrics,
     shutdown: {
       stop: async () => {

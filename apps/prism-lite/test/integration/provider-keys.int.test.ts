@@ -180,6 +180,7 @@ ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0017_provider_keys';
         ALTER TABLE prism.requests DROP COLUMN replayed;
         ALTER TABLE prism.cache DROP COLUMN route_version;
+        DROP TABLE prism.semantic_cache;
         DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
         DROP TABLE prism.workspace_routes;
         ALTER TABLE prism.provider_credentials
@@ -205,6 +206,8 @@ ${UNDO_0022}
         '0020_request_replayed',
         '0021_replay_route_version',
         '0022_external_keys',
+        '0023_semantic_cache',
+        '0024_route_requirements',
       ]);
       const keys = await createConnectionRepository(db.pool).keys(workspace, id);
       expect(keys).toMatchObject([

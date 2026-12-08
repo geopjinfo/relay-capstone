@@ -27,6 +27,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_ai_routes',
   'invalid_operation',
   'invalid_prompt_ref',
+  'invalid_knowledge_base',
 ] as const;
 
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */
@@ -55,6 +56,7 @@ export const API_ERROR_CODES = [
   'revision_conflict',
   'sample_limit_reached',
   'comment_limit_reached',
+  'test_case_limit_reached',
   'bulk_action_active',
   'bulk_count_changed',
   'retention_unavailable',
@@ -91,6 +93,7 @@ export const API_ERROR_CODES = [
   'route_version_limit_reached',
   'run_key_mint_in_progress',
   'run_key_taken',
+  'run_key_missing',
   'eval_suite_version_conflict',
   'eval_suite_limit_reached',
   'eval_suite_version_limit_reached',
@@ -102,6 +105,12 @@ export const API_ERROR_CODES = [
   'route_eval_required',
   'invalid_route_evidence',
   'route_eval_below_threshold',
+  'knowledge_base_exists',
+  'knowledge_base_limit_reached',
+  'embedding_model_mismatch',
+  'embedding_upstream_failed',
+  'environment_not_set',
+  'promotion_refused',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -131,6 +140,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'invalid_operation',
   // Prompt references are production-only (REQ-282), so graded publish never sends this.
   'invalid_prompt_ref',
+  // retrieve is production-only (REQ-475), so graded publish never sends this.
+  'invalid_knowledge_base',
   'connection_missing',
   'connection_check_refused',
   'connection_consent_refused',
@@ -155,6 +166,7 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'route_version_limit_reached',
   'run_key_mint_in_progress',
   'run_key_taken',
+  'run_key_missing',
   'comment_limit_reached',
   'eval_suite_version_conflict',
   'eval_suite_limit_reached',
@@ -167,6 +179,12 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'route_eval_required',
   'invalid_route_evidence',
   'route_eval_below_threshold',
+  'knowledge_base_exists',
+  'knowledge_base_limit_reached',
+  'embedding_model_mismatch',
+  'embedding_upstream_failed',
+  'environment_not_set',
+  'promotion_refused',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

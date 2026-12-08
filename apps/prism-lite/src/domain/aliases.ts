@@ -7,6 +7,8 @@ export const PROVIDERS = ['alpha', 'beta'] as const;
 export interface Target {
   readonly provider: string;
   readonly model: string;
+  /** A connection target's provider name from the allowlist; `provider` is then its id. */
+  readonly vendor?: string;
   readonly price?: Price;
 }
 

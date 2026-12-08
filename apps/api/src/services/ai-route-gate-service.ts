@@ -15,7 +15,7 @@ import type {
   UnitOfWork,
 } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
-import type { RouteStep } from '../lib/gateway-admin-client.js';
+import type { RouteStep } from '../lib/gateway-schemas.js';
 import type { AiRouteService } from './ai-route-service.js';
 import { recordAudit } from './audit.js';
 import { compareResults } from './eval-run-service.js';

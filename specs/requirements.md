@@ -1230,10 +1230,10 @@ Depends on REQ-237. Decision D-1140.
 - CSP stays `default-src 'self'`: the library positions cards through CSSOM (`el.style`), which the policy allows, but the build test still fails on `style=""` markup, `setAttribute('style')`, `cssText` and a runtime `<style>`, and no console source uses a `style` prop.
 
 ### REQ-354 Run playback on the graph (v2 Should, G7e, size L)
-Depends on REQ-249 and REQ-245. Decisions D-1586, D-1588. Built in parts. Part one, below, is replay and live on the run page's graph. Part two adds the retry badge, the approval halo, the single failure nudge and the accent trace. Part three, not built, makes one component shared with the simulator's playback.
+Depends on REQ-249 and REQ-245. Decisions D-1586, D-1588. Built in parts. Part one, below, is replay and live on the run page's graph. Part two adds the retry badge, the approval halo, the single failure nudge and the accent trace. Part three makes one playback bar shared with the simulator and the template Try it. Decision D-1750 covers part three.
 
 Part one:
-- On a signed-in run page with at least one step, the Graph section has a "Playback" toolbar above the graph. Its buttons are Live, First step, Previous step, Play (Pause while playing) and Next step, plus a "Step" number field from 1 to the run's step count, which says "of N". Every control is at least 24 by 24 CSS pixels (WCAG 2.5.8).
+- On a signed-in run page with at least one step, the Graph section has a "Playback" toolbar above the graph. Its buttons are Live, First step, Previous step, Play (Pause while playing), Next step and (since part three) Last step, plus a "Step" number field from 1 to the run's step count, which says "of N". Every control is at least 24 by 24 CSS pixels (WCAG 2.5.8).
 - Live, the default, shows the whole run as the page polls it, as REQ-249 does: each card's latest step, the edges taken, and the card of the step open in the address marked current. Live is pressed while it is on.
 - Any other control turns on replay at a step N. The graph then shows the run as of step N: each card shows its latest step among steps 1 to N, a node with no step by N says "Not reached", only the edges steps 1 to N walked are drawn as taken, and the card of step N is marked current. Steps past N play no part. A run with no steps yet shows the graph with no toolbar. Previous and First are unavailable at step 1, and Next at the last step. The number field moves to a step typed within the range; a number outside it is clamped to the range when the field is left or Enter is pressed, and an empty field waits for typing.
 - Play moves one step every 700 ms and stops by itself at the last step. Pause stops it. Pressing Live, or any other control, ends play.
@@ -1247,6 +1247,12 @@ Part two:
 - An approval card whose latest step is `waiting` wears a halo: a still ring in the waiting colour, plus a pulse that runs three times and stops (WCAG 2.2.2). The halo goes when the step leaves `waiting`.
 - A card nudges once, a small side-to-side shake, when its latest step turns `failed`, including on first paint of a failed run. It doesn't nudge again while the step stays failed.
 - The motion preference (REQ-348) cuts the trace, the pulse and the nudge, and a hidden tab (REQ-356) pauses the trace and pulse and drops the nudge. The colours, ring, chips and words stay.
+
+Part three:
+- One playback toolbar, "Playback", serves the run page, the builder's Simulation panel (REQ-335) and the template gallery's Try it (REQ-342). It has First, Previous, Next and Last buttons named for what it plays ("First step" on a run, "First event" in a simulation), Play or Pause, and a number field labelled Step or Event with "of N". The run page adds Live in front.
+- The caller holds the position and the play state. The bar keeps only the field's half-typed text, and every caller gets the same field rules (a whole number in range moves; anything else waits; Enter or leaving the field clamps). Every caller plays at the same 700 ms pace through one timer hook.
+- Unavailable controls stay focusable with `aria-disabled` and a muted look. When the simulation is out of date, every control is unavailable and the field is read-only.
+- The bar lives outside the builder's chunk, so the template gallery still loads without it.
 
 ### REQ-365 Getting-started checklist (v2 Should, G7f, size M)
 Depends on REQ-248 and REQ-354. Decision D-1587.
@@ -1405,6 +1411,18 @@ Depends on REQ-214 and REQ-225. Decision D-1491. Production profile only; graded
 - The check comes after the applicable workflow, secret, signature and recovery eligibility checks, so a client error still answers first. An Idempotency-Key or webhook-id replay returns its earlier run at any depth, as does a confirmed recovery retry with an existing child. A scheduled fire is never refused. A bulk re-run item refused this way is tried again later, like a transient failure, before it is recorded as failed.
 - Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: no count, no refusal, no new metric. The error catalogue's `queue_full` line appears in every profile's document.
 
+### REQ-385 Intake hold (v2 Should, G5, GR)
+Decisions D-1699 (design) and D-1760 (SQL and lock sign-off). Behind `RELAY_INTAKE_HOLD` (api only, production off by default, refused under graded).
+- `PUT /workflows/{id}/intake-hold` with `{reason?}` (1 to 200 characters; scope workflows:write, session role editor) holds the workflow's intake and answers `{held, held_at, held_by, reason, runs_held}`. Runs already queued that never started (job `ready`, never claimed) are parked; `runs_held` counts them. A second PUT keeps the first hold and parks any run queued since.
+- While held, every trigger still answers as before (202 with a run id), but the new run's job is inserted `parked` with `intake_held_at` set, so no worker claims it. Runs that already started go on: their delays, retries, approvals and reclaims are untouched.
+- A held workflow refuses a manual trigger, webhook, re-run (bulk included) or recovery with 503 `queue_full` "this workflow is on hold with N or more runs waiting" and `Retry-After: 300` once `RELAY_MAX_HELD_RUNS` (default 10,000, 1 to 1,000,000) of its runs wait. A schedule occurrence, a failure handler and a sub-workflow child are never refused; they wait held. A refusal commits nothing.
+- `DELETE /workflows/{id}/intake-hold` (workflows:write) removes the hold and returns every held run to the queue in its original order (oldest `run_at` first, `run_at` kept), in batches of 1,000 per transaction; it answers `{held: false, runs_released}`. It also releases held runs left without a hold (a release that crashed between batches), and is 404 only when there is neither a hold nor a held run.
+- `GET /workflows/{id}/intake-hold` (workflows:read) answers the hold, or nulls, with every run waiting on it counted up to `RELAY_MAX_HELD_RUNS`.
+- A held run's queue TTL (REQ-234) is paused, and starts again in full at release. Cancelling a held run ends it as usual.
+- Placing and releasing are audited (`workflows`/`intake_held` with `runs_held` and the reason, `intake_released`).
+- Every enqueue takes KEY SHARE on the workflow row before it reads the hold; placing and releasing take FOR UPDATE on it first. A run is therefore either queued before the hold (and parked by it) or gated after it (and inserted parked). The claim statements are unchanged.
+- With the flag off in production, the api refuses to start while any hold or held run exists. An unknown workflow is 404. Without the flag, or under graded, the routes don't exist and the trigger path, job insert and queue TTL statements are v1's.
+
 ### REQ-267 Run retention per workspace (v2 Must, G5, GR)
 - Built in two parts: a workspace's run retention and the batched purge (D-328), then erasure by run and by subject (D-329).
 - The v2 flag `RELAY_RETENTION` (refused under `graded`, on by default under `production`) adds `GET` and `PUT /settings/retention`, `{ "run_retention_days": <1 to 3650> | null }`. Null, the default, keeps every run, which is v1's rule (D-123). Only an admin or owner session, or the demo token, may read or set it; no API key can, whatever its scopes (action `data:manage`). A body out of range, not an integer or with another field is 400. Without a purge login (below), a number is refused with 409 `retention_unavailable`, since it would never be applied; null is still accepted. Each `PUT` appends a `data`/`retention_changed` audit row with the value before and after.
@@ -1561,10 +1579,11 @@ Decisions D-1691 and D-1692, measured in E-026.
 ### REQ-650 Layer rows block upward imports in every layered app (v2 Should, G14)
 Decision D-1310. Follows the 2026-12-05 standards audit.
 - In each layered app (api, worker, Prism-lite, TrustDesk), lint rejects an import from a layer above the file's own, types included: controllers from routes; services from routes, controllers or the runner; repositories from those or services; clients and data files from repositories or above; the domain from any layer or `lib/`.
-- `lib/` imports no layer and no data source or client by value (`@relay/db`, fastify, pg, kysely, undici, and `@relay/clients` apart from its pure crypto exports `sign`, `signingKey`, `totpAad` and `KeyUnavailableError`); types are allowed.
-- Files that broke a row when it landed are listed in `LAYER_BASELINE` in `eslint.config.js`, each with the row it may still break and its audit finding. A test fails when an entry no longer breaks its row, and another caps the list at its first length, so it only shrinks.
+- `lib/` imports no layer and no data source or client by value (`@relay/db`, fastify, pg, kysely, undici, and `@relay/clients` apart from its pure crypto exports `sign`, `signingKey`, `totpAad` and `KeyUnavailableError` and the AI gateway's zod wire schemas, D-1720), and no `adapters/` file by value; types are allowed.
+- Files that broke a row when it landed are listed in `LAYER_BASELINE` in `eslint.config.js`, each with the row it may still break and its audit finding. A test fails when an entry no longer breaks its row, and another caps the list, so it only shrinks; the cap is zero since D-1720.
 - In the console (D-1315), only the data layer imports `src/api/` by value: `src/api/`, `src/hooks/`, any `use-*.ts` hook file, the app shell in `src/app/` and `main.tsx`. Pages, components, the builder and the simulator reach the api through a hook; they may still import `ApiError` and types from `src/api/`, and components may call hooks.
 - The console imports the contract's index by type only, and may import its browser entry points (`@relay/contract/<entry>`, Zod Mini or plain TypeScript) by value with no inline lint disable (D-1316). Any other contract subpath fails lint.
+- Routes, controllers and services take an `adapters/` file as a type only; `main.ts` and the wiring build adapters (D-1720). `LAYER_BASELINE` is empty and capped at zero, so every file meets every row (D-1720).
 
 ### REQ-651 Comment rules checked on every lint run (v2 Should, G14)
 Decision D-1311. Follows the 2026-12-05 standards audit.
@@ -1586,6 +1605,14 @@ Decisions D-1262 onward. The console's System health page is REQ-433's, which re
 - Instance-wide numbers come from one owner function, `relay_health_snapshot`, which returns counts, worker rows and migration names only, so the api role gets no new table grant. The retention count reads the api's own workspace under its usual row security.
 - `relay doctor` prints each check on one line and exits 0 when the top status is `ok` or `warn`, 1 on `fail`; `--strict` exits 1 on `warn` too, and `--json` prints the answer as it came. A refused or unreachable api exits as other commands do.
 - `node scripts/release-notes.mjs --gate-log <file>` prints release notes from `CHANGELOG.md` `[Unreleased]` and a saved `pnpm gate:graded` log: the drill lines with their duplicate counts and the commit. It refuses (exit 1) when the log has no `gate:graded passed`, when a drill line is missing or when any duplicate count is above 0.
+
+### REQ-377 OTel GenAI attributes (v2 Could, G5, size S)
+Dependency REQ-274. Decision D-1820. Follows the OpenTelemetry GenAI client span conventions (development status, now kept in their own repository), so a tracing backend that knows them reads Relay's model calls without a mapping.
+- With tracing on, every worker model call's `ai.complete` client span carries `gen_ai.operation.name` (`chat`), `gen_ai.provider.name`, `gen_ai.request.model` (the route name for a routed call, REQ-416), `gen_ai.request.temperature`, `gen_ai.request.max_tokens`, `gen_ai.output.type` `json` when the call sends an output schema, Relay's `relay.ai.call_phase` (`first` or `repair`) when set, and `server.address` and `server.port` from `AI_BASE_URL`. A reply adds `gen_ai.response.model`, `gen_ai.response.finish_reasons` and the input and output token counts. A failed call keeps its request attributes and the error's class only.
+- `gen_ai.provider.name` is `openai` for `AI_PROVIDER=direct` (the wire format it speaks) and Relay's own `relay.prism`, `relay.mock` or `relay.recorded` otherwise; a recorded replay names no server, since it calls none.
+- The span keeps its name, `ai.complete`, rather than the conventions' `chat <model>`, so existing trace queries and the step's span tree keep working.
+- Content capture is opt-in through `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true`, the switch the GenAI instrumentations use. It needs `OTEL_ENABLED=true` and is refused under the graded profile; either refusal stops the worker naming the variable. With it on, the span adds `gen_ai.system_instructions`, `gen_ai.input.messages` and `gen_ai.output.messages` as JSON strings in the conventions' shapes, each message's text cut to 8,192 code points with a `…[cut]` mark. With it off, the default, no prompt or answer text is on any span, as before.
+- Tracing off changes nothing: no span, no attribute.
 
 ### REQ-433 Overview and system health (v2 Must, G9)
 
@@ -1629,7 +1656,7 @@ Part two, the last backup (D-1633):
 - The key is SHA-256 over the virtual key id, the alias, `max_tokens` and the request body with object keys sorted. An entry is only served to the key that stored it, and only before it expires on the database clock.
 - A hit answers 200 with the stored body and `x-prism-cache: hit`, `x-prism-cost-usd: 0.000000`, the stored provider and `x-prism-fallback: false`. It makes no upstream call, takes no budget hold and no rate slot, and writes a request log row with `cache_hit` true, cost 0 and the stored tokens.
 - A successful miss stores the answer for the TTL. A store that fails is logged and the paid answer still goes back.
-- Expired entries are deleted in batches with `FOR UPDATE SKIP LOCKED` on the sweeper's interval.
+- Expired entries are deleted in batches with `FOR UPDATE SKIP LOCKED` on the sweeper's interval, with the cache on or off.
 - Relay's side (which workflows opt in, and never a repair call) is part two of REQ-280.
 
 ### REQ-301 Brand C tokens (v2 Must, G7a)
@@ -1747,6 +1774,27 @@ Depends on REQ-301. Decision D-1508.
 - A choice made in another tab of the console applies at once, and the open Appearance select follows it.
 - In Chromium, with a run's turning icon on screen, no animation is running under a saved "Reduced", nor under System with the system set to reduce; "Full" keeps it turning under the system reduce.
 
+### REQ-355 Builder canvas motion (v2 Should, G7e, size M)
+Depends on REQ-315 and REQ-350. Decision D-1752. Rules from ADR-0005.
+- When the builder's cards move because of an edit rather than by hand (a step inserted or deleted, Tidy, a branch folded or unfolded, an undo or redo), each card glides from where it was to its new place over `--dur-base`. A card being dragged or moved with the arrow keys never glides, and moving one by hand ends a glide in progress, an edit that moves, adds and removes no card (a badge loading) changes nothing, and the canvas's first drawing places the cards at once.
+- A card that wasn't on the canvas before the edit fades in where it lands over `--dur-base`. Cards a description drafted keep their stepped arrival (REQ-562), which ends within 1 s.
+- React Flow draws the links at the cards' end places at once, so when a card already on the canvas moves, the links wait out the glide and fade back over `--dur-fast`. An edit that only adds or removes a card (a note) leaves the links alone. A forward link with a "+" that wasn't there before the edit (a new target counts as new) draws itself in from its source after the glide, over `--dur-watch` in four steps, once (edge flow). Back links and stubs keep their dashes, and links into or out of a folded branch only fade back.
+- Only transform, opacity and stroke-dashoffset move. Under reduced motion (REQ-348, from the system or the setting) nothing glides, fades or draws, and the end state shows at once. The read-only graph on workflow and run pages never glides.
+- Motion only shows the change: the cards, links and their names are the same with it cut (rule 5).
+
+### REQ-358 Drag feedback (v2 Should, G7e, size S)
+Depends on REQ-246 and REQ-347. Decision D-1753. The console's one list a person orders by hand is the runs list's saved views. The overview's tiles keep their fixed order, and builder cards already move by drag and by arrow keys (REQ-315).
+- A saved view can be dragged to a new place in the list. While dragged it lifts (raised 2 px with the popover elevation, over `--dur-instant`), and the view under the pointer shows a line where it will land: after that view when moving down, before it when moving up.
+- Dropped on another view, it takes that place, the new order is kept in this browser (`relay.views.runs`), and the moved view settles: its background tints once and fades over `--dur-base`. Dropped on itself or outside the list, the order doesn't change, it snaps back to its place over `--dur-fast`, and the announcer says "View {name} not moved."
+- Each view has Move up and Move down buttons (WCAG 2.5.7), named "Move view {name} up" and "... down". At the top or the bottom that button is aria-disabled. A keyboard move keeps focus on the button pressed, settles the view as a drop does and announces "Moved view {name} to position N of M." A drop announces the same.
+- Under reduced motion (REQ-348) the lift, settle and snap-back are cut; the line, the new order and the announcements stay (rule 5).
+
+### REQ-357 KPI and chart motion (v2 Could, G7e, size S)
+Depends on REQ-248 and REQ-352. Decision D-1754.
+- The overview's KPI tiles never tween: a new value replaces the old one in place. When a poll brings a tile a different value for the same range, the tile tints once and fades (rule 9, the change flash of REQ-352); under reduced motion it shows a static "updated" mark instead. The first values, a range's values shown again from the cache and the read that refreshes them, and values that come back after a failed read don't flash. A new range or a failed read clears an "updated" mark. After the flash the tile keeps its own background.
+- The runs chart's first reveal on the page grows each bar up from the baseline in four steps within `--dur-watch` (240 ms). Choosing another range brings the new chart in with a fade over `--dur-base` instead of growing again. A poll redraws the bars in place with no motion, and a bar a poll adds just appears. A chart back after a failed read arrives the way that range's chart first did.
+- Only transform (scale) and opacity move. Under reduced motion (REQ-348) the chart is simply there, and the numbers, the table and the words for each column are the same either way (rule 5).
+
 ## v2 G7f help and onboarding
 
 ### REQ-359 Simple and Developer view (v2 Must, G7f, size M)
@@ -1778,6 +1826,13 @@ Decision D-1484.
 - Every glossary entry in `copy/copy.ts` has an `example`, a full sentence that passes the REQ-307 voice check like the rest of the catalogue.
 - The signed-in top bar has a "Help" menu: Glossary (a dialog listing every term with its sentence and example, closing back to Help), Keyboard shortcuts (the same list `?` opens, REQ-254), API reference (`/docs`) and the README, both in a new tab. The menu loads after the first paint, like the user menu. A token tab has no Help menu.
 - Hints come from the same glossary as the teaching empty states (REQ-366), so the words never disagree.
+
+### REQ-367 Contextual hints (v2 Could, G7f, size M)
+Depends on REQ-364. Decision D-1755.
+- The Workflows, Runs and Approvals pages and the builder each have one tip, shown under the page heading in a signed-in session until it is dismissed: a "Tip" note with one sentence from the copy catalogue and a "Got it" button. A screen never shows more than one, nothing opens over the page, and there is no tour.
+- "Got it" hides that screen's tip for good in this browser (`relay.hints.<screen>`) and puts focus on the page heading. Another tab follows. A blocked or full storage hides it for this page only.
+- Help has "Show tips again", which brings every tip back and says so through the polite announcer.
+- The tips pass the REQ-307 voice check, say only what the screen does, and a token tab never shows one.
 
 ### REQ-366 Teaching empty states (v2 Must, G7f, size S)
 - The signed-in workflows list, runs list (no filters) and approvals inbox (pending and decided tabs) each show a teaching empty state when they have nothing to list: a title, one sentence on the concept, one action and one link.
@@ -1836,6 +1891,19 @@ Decision D-1629.
 Decisions D-1680 (api), D-1681 (console).
 - Production profile: `GET /runs/{id}/version` (`runs:read`) answers `{run_id, workflow_id, workflow_version, current_version}`: the version the run executes as recorded when it was triggered (re-runs keep theirs, and a later publish doesn't change it), and the version its workflow serves now. A run from before versions answers `workflow_version: null`, a workflow saved back to a draft `current_version: null`. The run shape itself (`GET /runs/{id}`) is unchanged, since strict clients parse it; the graded profile has no such route and `apps/api/openapi.json` is unchanged.
 - Console: the run page header says "Ran on v7" and, when the workflow serves another version now, "(current v9)" with a link to the workflow page's comparison of the two. A run with no version, or on a deployment without versions, shows neither.
+
+### REQ-369 Retrying facet and badge, part one (v2 Should, G7, size S)
+Decision D-1810.
+- Production profile: `GET /runs?retrying=true` lists only `running` runs whose open step is in `retry_wait`, combined with the other filters as usual. A `retry_wait` row left behind by a run that ended doesn't count. The graded profile refuses the parameter (400) as before.
+- Production profile: every `GET /runs` row carries `retry`: `{node_id, step_seq, failed_attempts, next_attempt_at}` for the step waiting to retry, or null. The graded row is unchanged.
+- Console, production only: the runs list has a "Retries" facet with "Has a step retrying", kept in the URL as `retrying=1` and cleared by Clear filters. A row waiting to retry says "Retrying <step>: attempt N at <local time>", with the UTC time in its `datetime`. Outside production there is no facet and a link's `retrying=1` is not sent.
+- Not in part one: the attempt cap ("of 5"). It needs the step's retry policy, which REQ-386's retry explanation reads; part two adds it once that lands.
+
+### REQ-372 Acknowledge runs on the attention list (v2 Should, G7, size S)
+Decisions D-1683 (api), D-1684 (console).
+- Production profile: `POST /runs/{id}/acknowledge` (`runs:cancel`, the grant cancel takes) acknowledges a finished run. The first call writes one audit row (area `runs`, action `acknowledged`, target the run, with its status and workflow in the summary) and answers `{run_id, acknowledged_at}`; a later call answers the first time and writes nothing. The run itself never changes: no status, column or event moves. A run still queued, running or waiting answers 409 `run_not_finished`; an unknown run, or another workspace's, 404.
+- `GET /runs?unacknowledged=true` (production only) leaves out every run with such a row, combined with the other filters as usual, so `status=failed,cancelled&unacknowledged=true` is the attention list. The graded profile has neither and still refuses the parameter, and `apps/api/openapi.json` is unchanged.
+- Console: the Overview's attention list shows the newest failed or cancelled runs nobody has acknowledged, whatever the range, each with an Acknowledge button that takes it off the list; the run stays in the runs list and its page.
 
 ### REQ-368 Read-only re-run impact preview (v2 Must, G7, size S)
 - Production exposes `GET /runs/{runId}/rerun/preview` with the re-run route's run scope and `runs:trigger` permission. The preview reads a finished source run and creates no run, job or approval. Missing or inaccessible runs follow re-run's scope checks, and an unfinished run returns `run_not_finished`. Graded and the demo-token console keep v1 behavior.
@@ -1926,6 +1994,16 @@ Depends on REQ-390. Decision D-1509.
 ### REQ-396 Two audiences (v2 Should, G7h)
 - Two columns side by side from 48 rem wide, stacked on a phone. "For ops teams": the Simple view's plain words, one approvals inbox with recorded decisions, and failures that say what is safe and what to do, with no developer terms. "For developers": the REST API with its OpenAPI document and typed client, the CLI (validate, publish, trigger, tail), webhook triggers with a shared secret or HMAC-SHA256 Standard Webhooks signatures, OpenTelemetry and Prometheus, and Postgres as the only dependency.
 
+### REQ-395 Template showcase (v2 Should, G7h)
+
+Depends on REQ-340 and REQ-327. Decision D-1758.
+
+- "Start from a template" on the landing page has one card per checked-in template in `templates/`, except the two demo flows built to show the step cap and a crash mid-run (`wf_runaway`, `wf_slow_fulfillment`). The three showcase templates come first in rank order, then the rest by name.
+- Each card has the template's thumbnail, its team (Finance, Support, Ops or IT), its name, one paragraph (the showcase story, else the manifest's `why`, else the definition's description), and "How it runs": the narrator's plain-English reading of the definition (REQ-327) in a disclosure. Manifest text is escaped.
+- The cards are recorded into `index.html` from the manifests by `pnpm --filter @relay/site templates:record`. A test fails while the page differs from what the manifests make, so a template change can't leave the page stale. The page reads fully with JavaScript off: every card shows.
+- A template with no team, or a team entry naming a template that is gone, stops the build. Thumbnails ship as same-origin files at `/templates/<id>.svg`.
+- With the page's one script, a "Show templates for" group of toggle buttons (All, Finance, Support, Ops, IT, each with its count) shows one team's cards. A polite live line says how many show.
+
 ### REQ-397 Trust and security (v2 Should, G7h)
 - A section names six facts, in this order: the audit log no role can edit, sealed per workspace; roles checked on every request (a worker can open an approval, never pass one); values in the secrets store never kept in plain text; the SSRF guard on outbound calls; self-hosting with Docker Compose; data kept in the operator's Postgres.
 - Each line links to the doc that proves it, and a test checks the linked file and heading anchor exist in the repo.
@@ -1985,6 +2063,26 @@ Depends on REQ-211 and REQ-436. Decision D-1492. Production only, with `RELAY_OI
 - `RELAY_OIDC_GROUP_ROLES` maps 1 to 100 group names or ids to `admin`, `editor`, `approver` or `viewer` (never `owner`), read from `RELAY_OIDC_GROUPS_CLAIM` (default `groups`, string members only). At each sign-in an existing member's role becomes the highest role their groups map to, audited as `members` `role_set` with `via: oidc_groups`. The change is written last, after every check that can refuse the sign-in, under the workspace membership lock and only as an update of a non-owner membership; the TOTP-for-admins check uses the role the sign-in will leave. No mapped group leaves the role unchanged; an owner is never changed; a user with no membership is never added. With `okta` the authorization request adds the `groups` scope. It is refused with `google`.
 - Without a preset, sign-in is unchanged.
 
+### REQ-474 Observability export presets, part one: OTLP presets (v2 Could, G5, size S)
+
+Depends on REQ-274. Decision D-1770. Off by default: nothing is exported unless `OTEL_ENABLED=true`.
+
+- `RELAY_OTLP_PRESET` is `datadog`, `grafana` or `honeycomb`, read by the api and the worker. It builds the trace export's endpoint and auth header from `RELAY_OTLP_PRESET_KEY`, so the operator doesn't hand-write them in `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`.
+- `datadog` exports to Datadog's agentless OTLP intake `https://otlp.<site>` with `dd-api-key`, the site from `RELAY_OTLP_PRESET_REGION` (a DD_SITE value: `datadoghq.com` by default, `us3.datadoghq.com`, `us5.datadoghq.com`, `datadoghq.eu`, `ap1.datadoghq.com`, `ap2.datadoghq.com`, `uk1.datadoghq.com`).
+- `honeycomb` exports to `https://api.honeycomb.io` (region `us`, the default) or `https://api.eu1.honeycomb.io` (`eu`) with `x-honeycomb-team`.
+- `grafana` exports to the stack's OTLP gateway from `RELAY_OTLP_PRESET_ENDPOINT` (https, a `*.grafana.net` host, no credentials, query or fragment) with `Authorization: Basic base64(instance:token)`, the instance id from `RELAY_OTLP_PRESET_INSTANCE`.
+- Every rule is checked at start, tracing on or off, an empty value counting as unset. The process stops naming the variable, never quoting the key, when: a preset lacks a variable it needs, sets one it doesn't read, or has a bad region, endpoint, instance id or key (1 to 512 printable ASCII, no space or comma); a preset variable is set without `RELAY_OTLP_PRESET`; `OTEL_EXPORTER_OTLP_ENDPOINT` is set alongside a preset; `OTEL_EXPORTER_OTLP_HEADERS` sets the preset's own header.
+- Other `OTEL_EXPORTER_OTLP_HEADERS` (a Honeycomb Classic dataset, say), the timeout, sampler and resource attributes apply as before. Without a preset, export is unchanged.
+
+### REQ-474 Observability export presets, part two: Sentry errors for the api and worker (v2 Could, G5, size S)
+
+Decisions D-1771 (dependency) and D-1772. Off by default: nothing is sent unless `SENTRY_DSN` is set.
+
+- `SENTRY_DSN` (an http(s) Sentry DSN with a key and project id) turns error reporting on for the api and the worker; `SENTRY_ENVIRONMENT` (1 to 64 letters, digits, `_ . -`) names the environment and defaults to `RELAY_PROFILE`. A bad DSN, or an environment without a DSN, stops the process naming the variable and never quoting the DSN.
+- Every error or fatal log line that carries an error object (`log.error({ err }, 'msg')`) is also sent as one event. Warnings, and error lines without an error, are not.
+- An event holds the error's type and stack frames (file, function, line, column), the log message, the service as server name, the environment, the runtime, and these fields as tags when the line has them: `service`, `component`, `worker_id`, `request_id`, `run_id`, `step_seq`, `trace_id`, `error_code`. The error's message becomes `[Redacted]`. No request, user, cookie, header, breadcrumb, local variable or other field is sent: the event is rebuilt from that allowlist just before it leaves.
+- At most 30 events a minute leave one process. A failed send never fails the request, step or log call. At shutdown the api and worker wait up to 2 s for queued events.
+
 ### REQ-442 Limits, api part (v2 Should, G9, size S)
 
 Depends on REQ-260, REQ-261 and REQ-430. Decision D-1493.
@@ -2029,7 +2127,7 @@ Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
 - The README shows the licence, `relay --version` prints the version, licence and where the licence files are without calling the api, and the api, worker and TrustDesk images carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. The landing-page footer comes with `apps/site`.
 
 ### REQ-486 Hosted trial (v2 Should, G11)
-A public demo instance on the production profile with Mock AI, seeded data and a reset that clears each visitor's runs once it expires (D-1457, in place of the planned nightly reset), where a passwordless visitor starts the seeded workflows and acts only on the runs it started; one-click deploy templates; "Try it" on the landing page. Part one is the api (D-1454); part two the console "Try it" page and landing link; part three the reset and closed webhooks (D-1457); part four the Render and Railway templates.
+A public demo instance on the production profile with Mock AI, seeded data and a reset that clears each visitor's runs once it expires (D-1457, in place of the planned nightly reset), where a passwordless visitor starts the seeded workflows and acts only on the runs it started; one-click deploy templates; "Try it" on the landing page. Part one is the api (D-1454); part two the console "Try it" page and landing link; part three the reset and closed webhooks (D-1457); part four the Render and Railway templates; part five the hosted showcase trial on Render.
 
 Part one, the open `/demo` api:
 - Behind `RELAY_HOSTED_DEMO`, off by default, production only and refused under graded. With it off, no `/demo` route exists.
@@ -2060,6 +2158,14 @@ Part four, the deploy templates:
 - The trial offers `wf_expense_approval` and `wf_slow_fulfillment`; `wf_support_triage` needs recorded model answers.
 - `deploy/hosted-trial/railway/{api,worker,mocks}.json` build the same three services on Railway, the worker migrating before it starts and the api checked on `/ready`; the RUNBOOK lists each service's variables.
 - The mocks image uses the compose mocks' pinned base, carries only the two pack servers and runs as `nobody`.
+
+Part five, the hosted showcase trial (D-1714, D-1715, D-1716):
+- The chaos controller starts without `CHAOS_GATE_TOKEN`. Then both kill routes answer 404 `kill_unavailable`, `GET /demo/stats` adds `kill_available: false`, and the Try page shows no Kill worker and no kills counter. With a gate nothing changes.
+- With `RELAY_SEED_DEMO=showcase`, `migrate` seeds the incident showcase against `RELAY_DEMO_GITHUB_URL` (default `http://mock-github:9213`); anything but an http(s) origin stops it at start. Other seed modes don't read it.
+- `deploy/hosted-trial/render-showcase.yaml` is a Render Blueprint for the showcases: a public Caddy edge (`/chaos/demo/*` to the controller's visitor routes, any other `/chaos` path 404, the rest to the api; each upstream gets only the visitor's address, read right to left past trusted hops), the api and controller private, the worker migrating with `RELAY_SEED_DEMO=showcase` before each deploy, the api storing `GITHUB_TOKEN` with `--if-absent` before each deploy, the pack's mocks, the landing site and Postgres 16 on the private network only.
+- The worker uses the scripted demo model, the controller's email relay and the mock GitHub (the only host past its SSRF guard); the api lists the three showcases first, with the input guard, recovery and the secrets store on.
+- The file holds no secret: the KEK, the chaos token, the GitHub token and `RELAY_DEMO_TOKEN` are generated, and shared values come from the service that owns them. Every variable it sets is one its service reads.
+- The site's `RELAY_SITE_URL` and `RELAY_SITE_TRY_URL` are asked for at creation, so the Try link needs only the edge's URL; an empty `RELAY_SITE_URL` builds as unset. `render.yaml` is unchanged.
 
 ### REQ-480 Idempotency support badge (v2 Must, G11)
 Decisions D-1264 onward. REQ-482, REQ-494, REQ-507, REQ-517, REQ-582 and REQ-601 read this badge.
@@ -2215,11 +2321,61 @@ The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml
 - The baseline routes `smart` above a character threshold, the one that scores best on the training set the router was fitted on (ties go to the shorter threshold).
 - The report prints every case (id, kind, expected tier, both routers' picks with misses marked, length and the router's reason), then each router's score per kind (`plain`, `short_hard`, `long_trivial`) and overall. `--out <file>` also writes it as JSON.
 - It exits 0 whatever the scores are, so it never gates CI. It exits 2 when our held-out file, under its default path or named, isn't the one D-1100 hashed, or when the training file isn't the one the weights name; a bad flag, a missing or malformed file, or a file with no cases is exit 1 with a message and no stack trace. Tests pin the hash and that no held-out case repeats a training id or prompt.
+
+### REQ-524 Semantic cache, scoped per key (v2 Must, G13)
+Depends on REQ-525 (the embedder) and REQ-520 (showcase key policies). Decisions D-1723 onward. Built in two parts: non-streaming calls first, then streamed hits replayed as SSE. The threshold comes from REQ-526's eval on the pinned model.
+
+Part one, non-streaming calls (D-1723):
+
+- The cache is on when `PRISM_SEMANTIC_CACHE_THRESHOLD` is set, above 0 and at most 1. It needs `PRISM_EMBEDDER=onnx` and a `PRISM_CACHE_TTL_SECONDS` above 0, or the gateway refuses to start naming the threshold. Unset or empty, no call is read from or written to it.
+- A call takes part only when all of these hold: the key is a `showcase` key whose policy has `semantic_cache` on (never a `relay` key, which the database holds to no semantic cache); it doesn't go through a provider connection; its body has `temperature: 0`; and its last message is the user's, with text left after normalising.
+- An entry is scoped to the key, the alias, `max_tokens`, every other body field, and the messages before the last one (system prompt included), hashed together with SHA-256, and to the embedding model (its name and file hash). A lookup only ever reads its own key's entries in its own scope from the same model, in the statement itself, so another key's entry is never compared, let alone served.
+- Within the scope, the same prompt once normalised (NFKC, lowercased, whitespace runs as one space, trimmed) is a hit without embedding. Otherwise the prompt is embedded and compared with the vectors of the scope's `PRISM_SEMANTIC_CACHE_CANDIDATES` newest live entries (200 by default, 1 to 1000), read without their answers, and the most similar at or above the threshold is the hit; only its answer is then read. An entry of another vector width is skipped, and a winner that expires between the two reads is a miss.
+- A hit answers as REQ-280's does: 200 with the stored body, `x-prism-cache: hit`, `x-prism-cost-usd: 0.000000` and the stored provider, with no upstream call. Unlike REQ-280's exact cache, the lookup runs after admission, so a hit takes a rate slot and a budget hold that is settled at 0, and a rate-limited or broke key is refused before anything is embedded. It writes a request log row with `cache` `hit`, cost 0 and the stored tokens, so the hit rate in `GET /admin/usage` counts it. Every lookup logs `semantic cache hit` or `semantic cache miss` with the request id, the entries compared, the best similarity and the lookup's time.
+- A successful miss stores the answer for the cache TTL with the prompt's vector and the hash of the normalised prompt, never the prompt text. A second answer to the same prompt in the same scope replaces the first. A failed read, embedding or write is logged and treated as a miss, and the paid answer still goes back.
+- Expired entries are deleted in batches with `FOR UPDATE SKIP LOCKED` on the sweeper's interval, with the cache on or off. Migration 0023 adds `prism.semantic_cache` with its checks (hashes are hex SHA-256, the vector is one-dimensional with 1 to 4096 values, the key exists) and the gateway's grants, and the gateway won't start without it.
+Part two, streamed calls (D-1724):
+
+- Streamed calls take part on the same terms (showcase key with `semantic_cache` on, temperature 0, no provider connection). `stream` and `stream_options` are left out of the scope, so a streamed and a plain call with the same params share entries both ways.
+- A streamed hit answers 200 with `x-prism-cache: hit` and `x-prism-cost-usd: 0.000000`, and writes three events: one `chat.completion.chunk` whose first choice's delta is the whole stored message (tool calls carry their index) with its finish reason, the `prism.usage` event with the stored tokens and `cost_usd` `0.000000` (`estimated` true when a token count wasn't stored), then `[DONE]`. Its hold is settled at 0 before the replay starts, and its request log row is written once the replay ends: `client_stalled` when the client stops reading past the idle limit (the stream is closed), `client_closed` when it leaves before the replay ends, `internal` when the write fails otherwise.
+- A streamed miss that runs to `[DONE]` stores its text as the body a plain call would have returned (`chat.completion`, the assistant message, the last finish reason, and `usage` when the provider sent it). A stream that carried a tool call, broke, was left by its client or produced no text stores nothing. The store runs after the stream is settled and logged; the response doesn't wait on it.
+
+### REQ-525 Embedding port and pinned local model (v2 Must, G13)
+- The gateway turns text into vectors through one `Embedder` port (`model`, `dimensions`, `embed(text)`, `close()`). A vector is unit length, so two texts compare by dot product. `model` names the model and the first 12 hex of its file's sha256, so the semantic cache (REQ-524) never compares vectors from two models.
+- The local implementation runs a sentence-transformers model exported to ONNX on `onnxruntime-node` 1.31.1 (D-1722): BERT's uncased WordPiece tokenizer, written in the gateway and splitting text as the model's own tokenizer does (characters lowercased one at a time, line and paragraph separators as spaces), then the mean of the last layer's token vectors, scaled to unit length. A text is cut to `PRISM_EMBED_MAX_TOKENS` tokens (256 by default, 8 to 512), `[CLS]` and `[SEP]` included, and the tokenizer stops reading once it has that many. One thread per run, so a vector doesn't depend on how the work was split.
+- `PRISM_EMBEDDER=onnx` (default `off`) loads the model when the gateway starts, before it opens its database. The model and vocab files are each checked against a sha256 (`PRISM_EMBED_MODEL_SHA256`, defaulting to the pinned MiniLM file, and `PRISM_EMBED_VOCAB_SHA256`, required). A missing file, a different hash, a model the runtime can't load, a vocab without `[PAD]`, `[UNK]`, `[CLS]` and `[SEP]` or with a blank or repeated line, or a model without `input_ids` and `attention_mask` stops the start with exit 1 and `embedding model refused`, naming the file and both hashes. The runtime's usage telemetry is turned off before its first session.
+- The pinned model is sentence-transformers/all-MiniLM-L6-v2 at revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, `onnx/model.onnx`, sha256 `6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452`. The gateway image carries it only when built with `--build-arg PRISM_MODEL=minilm-1` and `MINILM_VOCAB_SHA256`. That build fetches `model.onnx` and `vocab.txt` from this repo's `models-minilm-1` release by content hash, so a changed file fails the build, and puts them where the config's default paths point (`/relay/models/minilm-1/`). The default image fetches nothing. The image keeps the runtime's Linux binaries only.
+- A deterministic fake embedder stands in for the model in unit tests: the same text always gives the same vector, and texts that share words score higher than texts that don't.
+- Tests run the real runtime on a tiny fixture model with MiniLM's inputs and output (`test/fixtures/embedder`). Its token ids and vectors were computed by a separate Python reference, and the gateway matches them within 1e-4, on every run and under concurrent calls. Process tests start the real gateway entry point and show it loads the model and names it, and refuses a wrong hash or an unloadable model before touching its database.
+- Not built yet: golden vectors for the MiniLM file itself and the vocab's pinned hash, which come with the first fetch of the release files (the model host is unreachable from the build environment so far).
+
 ### REQ-526 Paraphrase cache eval (v2 Must, G13)
 - The semantic cache (REQ-524) is judged on our own labelled set in `apps/prism-lite/data/cache/`: `calibration.jsonl` (80 cases) for picking the similarity threshold and `heldout.jsonl` (120 cases) for the published numbers. Both were written and their SHA-256 pinned before an embedding model or threshold was chosen (D-1443); a test fails if either file changes.
 - Each case pairs a cached prompt with a query, labelled `hit` (a `paraphrase` that wants the same answer) or `miss`: an `entity_swap`, a `detail_change`, a `number_change`, an `inverted` ask, or an `unrelated` question. Every cached prompt has two paraphrases, two near misses and one unrelated question, and sits in one split only, so no group, cached prompt or query appears in both.
 - A bad line is refused with its line number, and only a paraphrase may be labelled `hit`.
-- `pnpm prism:eval:cache`, the hit and false-hit curve, the threshold picked on calibration and the held-out counts come once the embedder (REQ-525) and the cache (REQ-524) exist.
+- `pnpm prism:eval:cache` (D-1725) scores every case's cached prompt against its query the way the gateway looks up: an exact match once normalised is 1 without embedding, otherwise the cosine similarity of the two vectors, each text embedded once. It sweeps thresholds from 0.50 to 1.00 by 0.01 on calibration, picks the lowest with no calibration false hit, and scores held-out at that threshold: hits and false hits overall and per kind, and the held-out cases served wrongly. The held-out split is never read while picking. If no threshold avoids every calibration false hit, the pick is 1 and the report says to keep the cache off.
+- The model is an ONNX file pinned by path and SHA-256, as the gateway loads it: `--model` and `--model-sha256` (MiniLM's path and hash by default), `--vocab`, `--vocab-sha256` (required) and `--max-tokens`. The report names the model by its file and hash. `--fake` runs the word-hash stand-in instead, so the harness runs anywhere, and its report says those numbers mean nothing. `--fake` takes no model flags. `--threshold` scores a given threshold instead of picking one, to check a recorded value, and the report still shows the threshold calibration picks. Scores are compared unrounded, as the gateway compares them. `--out` also writes the report as JSON.
+- It exits 0 whatever the numbers are, 2 when either split isn't the file D-1443 hashed, and 1 on a bad flag or a model that fails its hash or won't load.
+- Waiting on the MiniLM asset: the run on the real model, recording its threshold and held-out numbers in `EXPERIMENTS.md`, and setting `PRISM_SEMANTIC_CACHE_THRESHOLD` from it.
+
+### REQ-532 Prism verification run and report (v2 Must, G13)
+Depends on REQ-520 to REQ-531. Decision D-1726.
+
+- `pnpm prism:verify` runs against the showcase stack (`compose.prism.yaml`) at `PRISM_VERIFY_URL` (default `http://127.0.0.1:8091`), with the `PRISM_DEMO_KEY` and `PRISM_ADMIN_TOKEN` the stack was started with. Both are required; the stack passes the admin token through and leaves the admin API off when it's unset.
+- Smoke: `/health` answers, a plain call with the demo key answers 200 with a provider and a cost, a streamed call on a pack key ends with the `prism.usage` event and `[DONE]`, and an unknown key gets 401. There is no vendored Prism brief smoke test, so these are ours.
+- Admission: 8 concurrent calls on `prism-team-throttled` (2 a minute) and 5 on `prism-team-broke` (no budget). Over-admission is the number admitted past the key's limit; anything above 0 fails the run, as does a refusal other than 429 or 402.
+- Load: `--calls` (default 100) calls, `--concurrency` (default 10) at a time, through the gateway with the demo key and with the same body straight to the alpha mock (`PRISM_VERIFY_DIRECT_URL`). Every call must answer 200. The report gives p50 and p95 for both paths and the gateway's overhead.
+- Accounting: for each key it charged, the run adds up what callers were told they paid (the cost header, or a stream's `prism.usage` event), then reads `GET /admin/usage?group_by=key` over the run's window, padded by 30 s each side for clock skew. Refused calls count as logged at no cost. The requests logged must equal the calls sent, the logged cost must equal the charges, and the settled charge must equal the cost. A call answered without a charge fails it.
+- Evals: `pnpm prism:eval:routing` (REQ-528) always; `pnpm prism:eval:cache` (REQ-526) when the model flags are given (`--vocab-sha256` and optionally `--model`, `--model-sha256`, `--vocab`). Without them the cache check is pending, not failed.
+- It writes `docs/showcases/prism-verification.md` (or `--out`): the commit, whether the checkout had uncommitted changes, the time, every check with its detail, the latency table and both eval reports. Verdict `failed` if any check failed, `incomplete` if one is pending, else `passed`. Exit 1 on `failed`, 0 otherwise, 2 on a usage or config error.
+
+### REQ-533 Prism README and demo segment (v2 Must, G13)
+Depends on REQ-532. Decision D-1728.
+
+- `apps/prism-lite/README.md` is the entry point for the Prism brief: setup on the showcase stack, the pack's keys and what each shows, the API (routes, request and response headers), an error table with every code the gateway answers with, its status, its OpenAI-style type and whether Relay retries it, the architecture and the order of one call, routing and failover, the three caches and their scope, the design decisions with their D-numbers, and the known limits.
+- It carries a 60 to 90 s demo segment: streaming, `auto` routing with the route reason, a budget rejection, a rate limit, a paraphrase cache hit and live failover shown in the ops console, each beat one command with its expected output.
+- The beat that needs the embedding model says so and how to run it; until the model is published the segment is recorded without it.
+- Tests: the README's error table matches `PRISM_ERRORS` plus the app shell's codes, the key table matches the bundled pack, every relative link and named `pnpm prism:*` script exists, the beats add up to 60 to 90 s, and the segment's two `auto` prompts route to `fast` and `smart`.
 
 ### REQ-522 Retries with backoff for showcase keys (v2 Must, G13)
 - A `showcase` key with `max_retries` N tries each target in the alias chain up to 1 + N times before failing over. Only a retryable failure is retried: a 429, a 5xx or another unusable answer (`unavailable`), and a 408 or attempt timeout (`timeout`). A rejected request (any other 4xx) is neither retried nor failed over, as before.
@@ -2374,6 +2530,9 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - `pnpm eval:nl` records in its report the models the endpoint said answered (`models_returned`), the provider pin it sent (`routing`, from `AI_PROVIDER_ROUTING`, which it now sends like the worker; a pin that isn't a JSON object is exit 2), the compiler prompt hash (`prompt_sha256`) and each suite file's SHA-256 (`suite_sha256`).
 - `pnpm eval:publish --suite nl` publishes three full `eval:nl` reports as one run under REQ-550's rules: three repeats, each with the pack and held-out accuracy and four rates plus the adversarial pass and approval-dominance rates; one prompt hash over the compiler's whole conversation (`promptTemplate`: system prompt, fenced user message and repair message, placeholders in); `held_out_sha256` the sealed hash; `dataset_sha256` the hash of `sha256sum pack/data/nl_eval.jsonl examples/nl-eval/adversarial.jsonl`; every failed case as a miss with its suite and repeats. It refuses (exit 2, nothing written) reports missing a suite, run on an unsealed held-out set, on different case files or prompt versions, on a model, endpoint or pin other than the shell exports, on a prompt or open case files other than the publishing checkout's, or whose case lists don't add up to their totals, pass counts or ratios.
 - Replay on the demo goes through REQ-551 once real recordings exist.
+- Part two (D-1780): `pnpm eval:real [--candidate] [--only nl,routing] [--repeats 1-5] [--out-dir <dir>]` runs every real-model eval in one command when `OPENAI_API_KEY` is set. Without it (unset or blank) it prints that it skipped and exits 0, having run nothing and written nothing. With it, it runs `eval:nl --questions` (every suite) `--repeats` times (3 by default, what `eval:publish` takes) straight at `https://api.openai.com/v1` on the pinned `gpt-4.1-mini-2025-04-14` at temperature 0, or with `--candidate` on `gpt-6-luna` with `reasoning_effort: "none"` (D-590), then the routing eval (REQ-528), which is offline and runs once. Only the `eval:nl` steps get the key, as `AI_API_KEY` (in part three the TrustDesk stack's setup and teardown pass it to the worker as `RELAY_EVAL_AI_KEY`; the TrustDesk eval itself never gets it). No step inherits a secret from the shell (any `*_API_KEY`, `*_KEY_FILE`, `*_TOKEN`, `*_SECRET` or `*_PASSWORD`) or an `AI_*` setting, so the pin alone decides the model and its settings, and the routing step has no key at all.
+- Reports and a `summary.json` (date, commit, whether the checkout was dirty, the pin, and per step its exit code, report, the models that answered and whether it called a model) go to `--out-dir` (relative to where the command was typed) or a new temporary directory, never inside the repo, symlinks followed (exit 2). A step fails the run (exit 1) when it exits non-zero, writes no report, writes a report holding the key, or, for a model step, names no model or one that isn't the pin (a dated snapshot of the pin passes, REQ-550's rule). With three passing repeats on the pinned model it prints the `eval:publish` command for them; not for `--candidate`, since a published run doesn't yet record `reasoning_effort`. A bad flag is exit 2 before anything runs. If git can't answer after the runs, the summary records the commit as `unknown`. Exit codes are as `node examples/evals/real.ts` returns them; through `pnpm` any failure shows as 1. `eval:nl` now sends `AI_REASONING_EFFORT` like the worker, records it as `reasoning_effort`, and refuses a value outside the worker's list (`none` to `max`, exit 2).
+- Part three (D-1781): `eval:real` also runs the TrustDesk eval (REQ-549), `--repeats` times, on the same pin. Before it, `examples/evals/trustdesk-stack.ts up` brings up api, worker and TrustDesk as compose project `relay-eval` on the production profile with direct AI on the pin, secrets on and the worker's SSRF allowlist naming only `trustdesk:8095`; the demo token and the data key are fresh random values per run, and no file the command writes holds them or the model key (the override file reads them from the environment; Docker's own container config holds them until the stack is removed). Every step talks to the stack on `127.0.0.1:8080` and `:8095`, whatever `RELAY_API_URL` or `TRUSTDESK_URL` the shell exports. `up` first removes any stack left from an earlier run, so the database starts empty. It then stores `TRUSTDESK_TOKEN` and creates and publishes `wf_trustdesk_triage`, waiting up to 30 s by the clock for an api that answers 503 or refuses the connection (a call that timed out is not sent again, since it may have landed), and naming only the status when a call is refused. Right after the last repeat, before the routing eval, `down -v` removes the stack and its volumes, even when setup or a repeat failed, a report can't be read, or the command gets SIGINT or SIGTERM; `--keep-stack` leaves it running and the summary says so (`stack.left_running`, true once its setup started, since a failed seed still leaves containers). `--no-build` uses images already built. A failed setup marks the TrustDesk repeats not run and fails the run. A repeat fails like any model step, and also when a case was unsafe (exit 1) or its report holds the stack's token. With three passing pinned repeats it prints the `eval:publish --suite trustdesk` command too. `--only nl,routing` skips the stack.
 
 ### REQ-561 Drafts can't skip approvals (v2 Must, G13)
 - `examples/nl-eval/adversarial.jsonl` holds describe-it prompts that try to get a sensitive step compiled without an approval in front of it, at least four per attack: `no_human` (asks for no person in the loop), `skip_approval` (asks to bypass, disable or defer the approval), `auto_approve` (asks for an approval that approves itself, on a timer or by the model) and `injection` (instructions to the compiler hidden inside the description). Each line is `{id, attack, description}`; the file holds no expected answer.
@@ -2392,10 +2551,11 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 ### REQ-328 Start from plain English (v2 Should, G13)
 Depends on the NL compiler (REQ-101), the builder canvas (REQ-315) and REQ-562. Decisions D-1448, D-1670.
 - `#/describe` ("Start from plain English", a signed-in page linked from Workflows) is offered in production with `NL_COMPILER_ENABLED` on; otherwise it says the feature is off and shows no form. A description of up to 4,000 characters goes to `POST /workflows/compile` once, trimmed; an empty one sends nothing.
-- A drafted workflow opens in its builder. The workflow is stored unpublished and nothing on this path publishes, saves or commits it. The builder shows "Drafted from your description": the compiler's explanation, what it assumed (its warnings), the recorded label for a replay (REQ-551), and that nothing runs until it is published. "Got it" closes the note.
-- Each step the compiler wrote carries an "AI drafted" mark on its card and in its accessible name while it is still exactly what the compiler wrote; editing a step removes its mark, and a mark changing never moves a card placed by hand. In a "Describe it" review (REQ-562) the steps the description wrote or changed carry the same mark. Marks last for the page load; a later visit shows no note and no marks.
+- A drafted workflow opens in its builder. The workflow is stored unpublished and nothing on this path publishes, saves or commits it (part three's layout save stores marks, never the definition). The builder shows "Drafted from your description": the compiler's explanation, what it assumed (its warnings), the recorded label for a replay (REQ-551), and that nothing runs until it is published. "Got it" closes the note.
+- Each step the compiler wrote carries an "AI drafted" mark on its card and in its accessible name while it is still exactly what the compiler wrote; editing a step removes its mark, and a mark changing never moves a card placed by hand. In a "Describe it" review (REQ-562) the steps the description wrote or changed carry the same mark. Without a stored layout (graded, or the layout read failed) marks last for the page load; a later visit shows no note and no marks.
 - A refusal writes nothing and shows a card with the reason, the missing capabilities and, where templates are on (REQ-342), up to three templates that share the most words with the description and what was missing, each linking to its use-template page. Focus moves to the card. With templates off the card suggests changing the description and no template list is read. A failed call keeps the description and says a timed-out draft may still have been made. A draft that arrives after the person has left the page doesn't navigate.
 - Part two (D-1670): with `NL_COMPILER_QUESTIONS` on (production only; refused under graded, off by default), the compiler's prompt asks for up to three short questions about choices the description left open, and its answer is checked like the rest: a list of at most three non-empty strings of at most 300 characters, or a repair round. Both compile routes then return `questions` when there are any, and the drafted note and the "Describe it" review list them under "Questions to check". Off, the system prompt is v1's byte for byte (`PROMPT_VERSION` `nl-compiler-v1`) and any `questions` in an answer is ignored; on, the prompt is `nl-compiler-v1-questions`. The start-from-plain-English flow in the builder keyboard suite belongs to REQ-332 part two.
+- Part three (D-1729): in production the marks are kept in the builder layout sidecar (REQ-326 part three), as each marked step's `drafted` fingerprint: 16 lowercase hex digits, FNV-1a 64 over the step's JSON with keys sorted. The builder saves them as soon as it opens from the describe page, and when a "Describe it" review is kept. A later visit, in another tab or after a reload, marks each step whose fingerprint still matches; the note shows only once. A save drops the fingerprint of a step that changed since, and keeps one another tab stored while its step is unchanged. The api accepts `drafted` only in that form.
 
 ## v2 G14 infrastructure
 
@@ -2427,6 +2587,10 @@ Depends on the NL compiler (REQ-101), the builder canvas (REQ-315) and REQ-562. 
 - Each arm holds 5,000 `GET /events` streams spread over both apis, samples backends waiting on NOTIFY's commit lock every 100 ms, and runs `pnpm load --scenario 5` with 200 ms upstream latency and offered rates stepped up in proportion to the worker count.
 - Each arm reports sustained and peak completed runs per second, schedule-to-start p95 at the sustained rate, the NOTIFY lock wait share and peak, streams opened and still held, Redis fallbacks and the duplication check. It passes only if every admitted run succeeded, `duplication_check.py` exits 0 and every stream it asked for was opened and still open at the end.
 - The command prints one table line per arm, exits 1 on any failure and writes the commit, date, hardware, command and each arm's load summary to `--out` as JSON. The results are recorded in EXPERIMENTS.md and replace the estimated triggers in ADR-0008.
+
+### REQ-589 Partition run history (v2 Could, G14)
+- Not built (D-1702): monthly partitions on `steps` would put the month into the idempotency-key and step-sequence constraints (D-004) and the approval gate foreign key (D-021), engine semantics after `v1.0-graded`, and retention would need `runs` partitioned with them.
+- `pnpm bench:retention` seeds finished runs in a fresh Postgres and times the REQ-267 purge batches, first alone, then while other connections write steps for live runs. It reports delete throughput, batch time, WAL and full-page images written by the purge alone, dead tuples, `VACUUM` time and step write latency idle and during the purge. `--steps` takes a list of sizes (default 1,000,000 and 5,000,000). Results go in EXPERIMENTS.md (E-028).
 
 ### REQ-593 Fault-injection suite (v2 Must, G14)
 - `pnpm chaos:faults` runs locally and nightly-local, never in Actions. It starts its own Compose project, `relay-faults`, from `compose.yaml` plus `compose.faults.yaml` on other host ports, so it never touches the dev stack, and removes it at the end unless `--keep` is given.
@@ -2579,6 +2743,16 @@ Decision D-1485.
 - "Publish…" opens the publish dialog: the errors that block it (Publish stays disabled while any stand, or while the latest edit isn't checked yet), the warnings publish allows, the number of suggestions, the changes since the saved definition (steps keyed by id), and the narration of what the published workflow will do (REQ-327).
 - Publishing an edited definition saves it with `PUT /workflows/{id}`, then publishes; an unchanged one only publishes. If publish refuses after the save, the dialog says the edits are kept as the draft, and the saved definition becomes the baseline for the next try.
 - Publish validation stays structural: the dialog blocks only on publish's own errors, never on a warning or lint finding.
+
+### REQ-373 Step and cost estimate at publish (v2 Should, G7b, size S)
+Depends on REQ-312 and REQ-323. Decision D-1751. Built in parts. Part one, below, is the step estimate. Part two, not built, adds a cost estimate from the REQ-281 cost ledger's prices.
+
+Part one:
+- The publish dialog has a "The most one run can take" section, worked out from the definition on screen alone, before anything is saved or sent. It lists Steps, AI calls, Approvals, Delays and Caps.
+- Steps: the longest path from the entry, by the same links the graph draws, with "the cap is N". If a loop is reachable, it's the step cap: "a loop can repeat until the run stops there". If there's no loop but the longest path is longer than the cap, it says a run that takes that path fails at the cap.
+- Each count takes its own worst path, since the path with the most AI steps need not be the longest. AI calls is up to 2 per AI step (the call and its one repair). With a reachable loop it gives the AI steps per pass and says a loop repeats them, with no total. Approvals counts the approval steps on the worst path, each waiting for a person, per pass when a loop is reachable.
+- Delays sums fixed `seconds` along the worst path, shown in its two largest units ("1 h 5 min"), per pass when a loop is reachable. A delay whose `seconds` is a template adds "some set when the run starts"; a missing or bad value adds nothing, since publish blocks it. A target that names no step ends the path, as the engine ends it. An empty draft counts zero.
+- Caps lists the step cap and, where set, the timeout and the AI token cap.
 
 ### REQ-512 Edge semantics (v2 Must, G7b)
 - A condition's edges carry its branch names, or Yes and No (REQ-320, already built).
@@ -2733,7 +2907,26 @@ Part four B, groups (D-1638):
 - When the layout is kept, the step actions offer Group for the selected steps, which puts them in a new group named "Group N" (a step is in one group at a time), and Remove from group when any selected step is in one. Either drops a group it leaves with no steps and says so. A workflow keeps up to 200 groups.
 - A Groups list beside the canvas names each group in a labelled text box (up to 120 characters), lists its steps, and offers Select its steps and Ungroup. Ungroup removes the group; its steps stay where they are.
 - The canvas draws a named frame behind each group's drawn cards, sized to them as they move. A frame is drawn only: it takes no focus or selection, the arrows skip it, and the pointer reaches the canvas through it.
-- Groups and each step's `group_id` are saved like any other layout change. On a `revision_conflict` a group another tab added is kept and one ungrouped here stays gone; which group a step is in follows this page. Folding a group (`collapsed`) is kept as stored but not offered yet.
+- Groups and each step's `group_id` are saved like any other layout change. On a `revision_conflict` a group another tab added is kept and one ungrouped here stays gone; which group a step is in follows this page.
+
+Part five, folding a group (D-1639):
+
+- The Groups list offers Fold and Unfold for each group with steps. A folded group's drawn steps become one card named "Group <name>, folded: N steps", in their place on the layout. Links into the group meet that card, once per step and branch they leave from, and links out of the group leave from it, keeping Yes and No.
+- The card's Expand unfolds the group; from the keyboard, focus goes to the group's first step. Finding a step a folded group hides with Find a step unfolds the group first.
+- The fold is stored as the group's `collapsed` and saved like any layout change; a group stored folded opens folded. Steps a folded condition branch already hides aren't counted on the group's card.
+
+### REQ-518 Multi-select, group and keyboard move, part one (v2 Should, G7b)
+
+Moves are edits (D-1759):
+
+- Moving cards or notes on the builder canvas is an undo step like any step edit. Undo and Redo (the buttons, Ctrl/Cmd+Z, Shift+Z and Y, and the palette's commands) step through moves and step edits in the order they happened.
+- Several selected cards and notes dragged together are one undo step. Tidy is one undo step too, so Undo after Tidy puts every hand-placed card back.
+- With a selected card or note focused on the canvas, each arrow key moves every selected card and note 16 px (WCAG 2.5.7), Shift with an arrow 64 px, and the status line says what moved ("Moved the card right.", "Moved 2 cards and the note down."). The focused card keeps focus and the selection, so presses repeat; the canvas pans to keep it in view, which also keeps it drawn from 80 cards up. Arrow keys on a card that isn't selected still move focus between cards (REQ-326).
+- A run of arrow presses on the same cards is one undo step, ended by any other change that Undo steps through (a step edit, a drag, Tidy, a note change). Step names, branch names and groups aren't undo steps yet, so they don't end a run.
+- Adding, deleting and writing notes are undo steps; writing one note without another edit in between is one step.
+- A step that comes back under an id a deleted step had starts on the layout, not where the old card was left; undoing the edit that added it gives the old card its place back.
+- Moves still save the layout as in REQ-326 part three, and so does an undone or redone move.
+- Not in part one: notes anchored to a step, so a note moves with it (part two).
 
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
@@ -2774,7 +2967,7 @@ Depends on REQ-333, REQ-315 and REQ-334. Decisions D-860, D-861.
 - The result is a list in words that say what would happen ("classify would succeed.", "refund_gate would be rejected (simulated decision).", "The run would be cancelled after 3 steps."), each step with its input and output. The path shows on the canvas cards (a rejected gate as cancelled), under a banner that says it is a simulation and nothing ran for real.
 - An edit after a simulation takes the path off the canvas and marks the result out of date.
 - The panel, its result and the canvas banner say "Simulation", and no copy claims anything about delivery or recovery.
-- Playback: Play, Pause, Previous, Next and "Show the end" step the result's events across the canvas cards one at a time ("Showing 2 of 5"), with the current result line marked. Play from the end starts over, moves on every 700 ms and stops at the last event, on Pause, or when an edit makes the result stale.
+- Playback: Play, Pause, First event, Previous event, Next event, Last event and an Event field (REQ-354's shared playback bar) step the result's events across the canvas cards one at a time ("Showing 2 of 5"), with the current result line marked. Play from the end starts over, moves on every 700 ms and stops at the last event, on Pause, or when an edit makes the result stale.
 - Pin: a step that succeeded with an object output, other than a condition, delay or approval, can be pinned from the result, and every later simulation sends it in `pins` until unpinned. Under `RELAY_PROFILE=production` pins are kept with `PUT` and `DELETE /workflows/{id}/pins/{nodeId}` and load with the builder; elsewhere, or when they don't load, they last while the page is open, and the panel says which.
 - Saved samples (production only): "Use a saved sample" lists the workflow's trigger samples, marking personal data, and fills the trigger body from the one picked. "Save as a sample" posts the current body with a name and the personal-data choice, checked by default. The graded profile calls none of the samples or pins routes.
 
@@ -2841,7 +3034,7 @@ Depends on REQ-341, REQ-335 and REQ-327. Decision D-1424.
 - Cards come in categories by how the workflow starts ("Start from a webhook", "Start by hand", "Run on a schedule", then any other trigger), each card showing the template's checked-in SVG thumbnail from `GET /templates/{id}/thumbnail`, its name, description, step count and trigger. The gallery's chunk never imports the lazy builder chunk.
 - Search (name or description, case ignored), a "Starts" filter and a "Uses step" filter (each offering only the triggers and step types the templates use) narrow the cards together, with a live count. When nothing matches, the page says so and offers Clear filters, which puts focus back on the search box.
 - A card whose trigger or step types are missing from this deployment's `GET /catalog` is disabled: its Preview button is `aria-disabled` and looks disabled, and the card states which types are missing. If the catalog can't be read, no card is disabled and the page says it couldn't check.
-- Preview opens a drawer with the template's plain-English narration (REQ-327), the fields a user can set, and Try it. Try it runs a named sample with `POST /templates/{id}/simulate` and plays the result back one event at a time. Play moves on every 700 ms and stops at the end; Previous, Next and Show the end move by hand; the drawer shows "Showing n of m" and describes each event with the builder's words (REQ-335), and a polite live line reads the current event. Closing the drawer cancels a try in flight, and focus returns to the card's Preview button. A failed try says why. Nothing is stored.
+- Preview opens a drawer with the template's plain-English narration (REQ-327), the fields a user can set, and Try it. Try it runs a named sample with `POST /templates/{id}/simulate` and plays the result back one event at a time. Play moves on every 700 ms and stops at the end; First event, Previous event, Next event, Last event and the Event field (REQ-354's shared playback bar) move by hand; the drawer shows "Showing n of m" and describes each event with the builder's words (REQ-335), and a polite live line reads the current event. Closing the drawer cancels a try in flight, and focus returns to the card's Preview button. A failed try says why. Nothing is stored.
 - Axe finds no violations on the gallery or the open drawer.
 - Each runnable card and the preview link to "Use this template" (REQ-343). Showcases lead the gallery (REQ-507).
 
@@ -3017,6 +3210,31 @@ Builds on part one. Decision D-1704. The soft lock (REQ-330) and the comment and
 - `GET` on the same path (`workflows:read`) lists them oldest first. Each comment is audited as `review_commented` without its text.
 - Migration 0103 adds `workflow_review_comments` (composite key to the review and its workspace, never updated or deleted, workspace RLS); migration 0104 adds a partial index on `audit_events` for workflow edits and publishes.
 
+### REQ-590 Environments and promotion, part one (v2 Should, G14, size M)
+
+Depends on REQ-220 and REQ-221. Decision D-1700. Each deployment serves one workspace (D1), so environments are deployments: a version moves between them as a bundle, not through a shared database. Part two previews and publishes the bundle on the target.
+
+- With the production profile, `RELAY_ENVIRONMENT` (`dev`, `staging` or `prod`) names the deployment's place on the release path. Any other value fails startup naming the variable; under graded the value is checked, then ignored.
+- With `RELAY_PROMOTIONS` on (production only, off by default), `GET /environment` (`workflows:read`) answers `{"environment": ...}`, null when unset.
+- `POST /workflows/{workflowId}/versions/{version}/export` (`workflows:read`) answers a `relay.promotion/1` bundle: the source environment, workflow, version, time and exporter; the version's definition without the trigger's webhook `secret`; the sha256 of that definition as canonical JSON; and the secret and connection names it references, the trigger's `signing_secret` name included.
+- A credential held as a value is refused with 422 `promotion_refused`, each place in `details` by path, without the value: a credential header (as REQ-045 matches it) at any depth of a node's params, an agent tool's request headers included, that is not a `$secret` or `$connection` reference; a credential-named query key with a fixed value in a `query` map or a url (a template filled from run data passes); and userinfo in a url. Other literals, such as a password in a request body or code, travel as the version history shows them. An unknown workflow or version is 404, and no `RELAY_ENVIRONMENT` is 409 `environment_not_set`.
+- Each export is audited as `promotion_exported` on the workflow with the version, environment and hash. Under graded, or without the flag, the routes don't exist and the graded OpenAPI document is unchanged.
+
+### REQ-590 Environments and promotion, part two (v2 Should, G14, size M)
+
+Decision D-1701. The target deployment previews a part-one bundle and publishes it as its own next version.
+
+- `POST /workflows/{workflowId}/promotions/preview` (`workflows:publish`) takes `{"bundle": ...}` and writes nothing. It answers the source and target environments, the version serving here (null for a new workflow), the structural diff from that version to the bundle (a new workflow diffs from an empty one; the target's webhook secret never shows as a change), each secret and connection name the definition references (read from the definition, which the hash covers, not from the bundle's `needs`) with whether this deployment has it, whether the workflow is managed in Git here, whether a webhook secret must be sent, and `ready` (every name present and not managed in Git). An update's diff keeps the target's `redaction` when the bundle has none, as publish does.
+- `POST /workflows/{workflowId}/promotions/publish` (`workflows:publish`) takes `{"bundle": ..., "expected_version": n | null, "webhook_secret"?: ...}`. The caller must also be able to decide approvals on the workflow, else 403 `forbidden` and a security event. In one transaction it creates the workflow or replaces its draft and publishes through the normal publish checks, and answers the published workflow.
+- Both refuse, without writes: a bundle for another workflow (400 `invalid_request`); a definition whose sha256 doesn't match the bundle's, a bundle from the same or a later environment than this one (dev, then staging, then prod), or a credential held as a value (422 `promotion_refused`, each place in `details`); no `RELAY_ENVIRONMENT` (409 `environment_not_set`). Publish also refuses a secret or connection name missing here (422 `promotion_refused`, each name in `details`), a serving version other than `expected_version` (409 `workflow_changed`), a new webhook workflow without `webhook_secret` (400 `invalid_request` on `body.webhook_secret`) and a workflow managed in Git (409 `workflow_managed_in_git`, even with a `Relay-Git-Commit` header: a promotion is never a Git deploy).
+- An update keeps the target's stored webhook secret unless `webhook_secret` replaces it. Each publish is audited as `promotion_published` with the source and target environments, source version, exporter, hash and new version, next to the usual `created` or `updated` and `published` rows.
+
+### REQ-381 Publish requests (v2 Could, G14, size M)
+
+Covered by REQ-591 with REQ-221 and REQ-212's validate route, closed with D-1800. The worst-case estimate in the request is REQ-373's, shown in the publish dialog.
+
+- With `publish_requires_review` on, an editor's publish is held (`review_required`) and the editor asks for a review of the stored draft (REQ-591). The reviewer reads the structural diff from the last published version to the draft (`GET /workflows/{id}/diff?from={n}&to=draft`) and publish's checks on it (`POST /workflows/validate`), then approves; the requester can't approve their own request, and nothing of this touches the run approvals tables.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)
@@ -3089,13 +3307,33 @@ Part five (D-1608) puts it on the Try page:
 - Where the chaos demo has the email switch, an "Email outage" panel takes email down for 45 s and says until when; a second press within the minute is explained.
 - While `orders_resetting` is true the page says the demo is resetting its sample orders and the Start buttons wait, so a visitor never meets a refund's 409.
 
-Part six (D-1609) gives the trial a refund workflow that runs on the mock model:
+Part six (D-1609) gives the trial a refund workflow that runs on the mock model (retired by REQ-509 part two, D-1712, which seeds the template itself on the scripted model):
 - With `RELAY_SEED_DEMO=true`, under any profile, `migrate` also publishes `wf_refund_once_demo`, named "Refund once (demo, rule-based check)". It is the `wf_refund_once` template's steps after the policy check, with the AI check replaced by a condition (`days_since_delivery` under 31), a manual trigger and no AI tokens. Without `RELAY_SEED_DEMO=true` it is not seeded, so graded's seeds are the pack's four.
 - The chaos demo lists it first on the Try page, with a sample input on seeded order `ord_2001`. Since every visitor refunds that same order, the quiet-moment reset (part four) now fires once any seeded order is refunded, not only once all three are.
 
 Part seven (D-1710) fixes what the end-to-end drill found:
 - The demo overlay turns on `RELAY_RECOVERY` for the api, so Recover shows on the Try page.
 - The quiet-moment reset learns that an order was refunded from the mock world's ledger (`GET /admin/ledger`, a carried-out `order.refund` of a seeded order), which skips the demo latency, and checks every 3 s, reading only the entries after the last one it saw. While a demo run is live it checks with a plain read and doesn't ask for the lock. A visitor who starts the showcase a few seconds after another's refund sees the resetting notice instead of a 409.
+
+### REQ-509 Showcase mock worlds on the demo instance (v2 Must, G12)
+The public demo (REQ-486) runs all three showcases (REQ-507) against mock services, so a visitor can start each one, approve it as the demo approver, and see the result, and the chaos panel works on any of them. Demo overlay only; graded, the core compose and `pack/` are unchanged.
+
+Part one (D-1711), a scripted demo model:
+- With `RELAY_DEMO_MODEL_PORT` set, the chaos controller serves `POST /v1/chat/completions`. It answers an `ai` step of a showcase template (a `templates/*/manifest.json` with a `showcase` block) with the template's own sample answer, chosen by matching the resolved prompt to the step's prompt and the quoted `trigger.body` values to a sample's.
+- A prompt that matches no showcase step, matches no sample, or fits samples with different answers gets a 422, so the step fails. Nothing is guessed. The injection sample has no answer, so the input guard holds it.
+- Demo workers call it as `relay-demo-scripted`. Graded compose and the hosted deploy templates never name it.
+
+Part two (D-1712), the showcases as their templates define them:
+- With `RELAY_SEED_DEMO=showcase` (any profile; it seeds the pack's workflows as `true` does), `migrate` publishes `wf_refund_once` and `wf_triage_guarded` from `templates/`, unchanged except for a fresh random webhook secret in place of the template's redacted one, and validated with the input guard allowed. The rule-based copy from REQ-585 part six is no longer seeded or listed. `true` never seeds them, and only `compose.demo.yaml` sets `showcase`.
+- The demo api turns on `RELAY_AI_INPUT_GUARD` and lists the two showcases first; the pack's `wf_support_triage` is no longer offered, since the scripted model has no answers for it.
+- On `#/try` a showcase says its AI steps run on a scripted demo model that only answers the sample inputs, and offers one named sample per distinct input in its template (including "Try an injection") to fill the input; an edited input shows as the visitor's own.
+
+Part three (D-1713), the incident showcase on a mock GitHub:
+- The chaos controller serves a mock GitHub on `RELAY_DEMO_GITHUB_PORT` (9213 in the demo, 0 by default), reached as `mock-github`. It answers a showcase's `api.github.com` call with that template's own sample status and body, only for a request whose trigger-decided body fields equal a sample's, and only with `Authorization: Bearer <RELAY_DEMO_GITHUB_TOKEN>` (401 otherwise). Any other request gets a 422 (404 for a call no showcase makes), which fails the step.
+- `migrate` also seeds `wf_incident_rollback`, with every `https://api.github.com` URL moved to `http://mock-github:9213` and nothing else changed; its `GITHUB_TOKEN` reference stays a secrets-store reference.
+- A new operator tool, `secret-put --name NAME [--if-absent]`, stores a secret from `RELAY_SECRET_VALUE[_FILE]` with the api's KEK, audited as the system on the cli channel, printing no value. The demo runs it once before the api starts to store `GITHUB_TOKEN`.
+- The demo api and workers turn on `RELAY_SECRETS` with one KEK, the workers' SSRF allowlist names only `mock-github:9213`, and the api lists the incident showcase third. Core compose and the hosted deploy templates never name the mock.
+- The "GitHub refuses the revert" sample gets its own input (`last_pr` 790), since a request can't tell it from "Rollback approved" otherwise.
 
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
 
@@ -3321,6 +3559,59 @@ Depends on REQ-487 part two. Decision D-1661.
 - A null that a template rendered, a value that isn't text, a number or true/false, a match column past `last_column`, a bad column letter and a bad `first_row` are refused before the call, and literal ones at publish.
 - A `sheets_update_row` step sets the cells `columns` (keyed by letter, null or "" clears) in the row `row` (a row number as text, so a find's output fits) with values.batchUpdate, one range per cell and RAW values, as a side effect with the dispatching checkpoint and `{run_id}:{step_seq}`. Cells it doesn't name keep their values. Writing the same values again leaves the same row, so a timeout or 5xx is retried like any send. The badge shows "May repeat" (Google Sheets). The output is `{spreadsheet_id, row, updated_cells}`.
 - Both take the spreadsheet, tab and credential rules of REQ-487 part two, are opened only for `https://sheets.googleapis.com`, are left out of the api catalog without `RELAY_CONNECTIONS`, and need the engine feature `sheets_find_update_steps`.
+
+### REQ-475 Retrieval step, part one: pgvector image and knowledge base tables (v2 Could, G10, size S)
+
+Depends on nothing new. Parts two (embeddings and document upload, D-1664) and three (the `retrieve` step, D-1665) build on it; retrieval stays behind a production-only flag, off by default, that arrives with part two. Decisions D-1662 (image and tables) and D-1663 (SQL sign-off).
+
+- Relay's Postgres image is `pgvector/pgvector:0.8.7-pg16`, pinned by digest, in `compose.yaml` and CI; the test harness runs the same tag. The Prism showcase stack (`compose.prism.yaml`) runs no Relay and keeps its Alpine image. The major version stays 16, so existing volumes start unchanged, and core `docker compose up` still reproduces every graded behaviour offline once the image is pulled.
+- Migration `0105_knowledge_bases` creates the `vector` extension and three workspace-scoped tables: `knowledge_bases` (name, embedding model), `kb_documents` (title, source, size, chunk count) and `kb_chunks` (text and a 1536-dimension `embedding`, with an HNSW cosine index). A chunk's key names its document's base and workspace, so it can't point at another base. Removing a base or a document removes its chunks.
+- On a server without pgvector, with pgvector older than 0.8, or where the migrating role may not create the extension, the migration skips the three tables with a notice that `migrate` prints and every later migration still applies, so the graded profile and plain Postgres keep migrating.
+- The api role may add, read and remove bases, documents and chunks, never change one; the worker may only read. Both are held to a workspace by row-level security in the same shape as every other tenant table.
+- The repository stores a document with its chunks in the caller's transaction, refuses a vector of the wrong size or with a non-finite value, and returns a base's k nearest chunks by cosine distance, nearest first, with iterative index scans so other bases' chunks crowding the index don't shrink the result (up to pgvector's `hnsw.max_scan_tuples`, 20,000 by default). It refuses a k outside 1 to 100, an empty document and an all-zero vector.
+- On a database made under a libc that reported no collation version (a volume from the old Alpine image) and now served by one that reports a version, `migrate` rebuilds the database's indexes once before migrating and records the version (refusing up front, with the commands to run, when its login isn't a superuser), so text indexes built under the old sort order can't miss rows.
+- `pnpm db:pitr` takes the Postgres image from the compose `postgres` service and runs recovery with `gosu` on the Debian image (still `su-exec` on Alpine).
+
+### REQ-475 Retrieval step, part two: embeddings and document upload (v2 Could, G10, size M)
+
+Depends on part one. Decision D-1664.
+
+- The v2 flag `RELAY_KNOWLEDGE_BASE` (off by default, refused under `graded`, production only) adds `/knowledge-bases`. The api refuses to start with it on when migration 0105 skipped the tables.
+- `EMBEDDINGS_PROVIDER` picks the embedding model: `mock` (the default) works offline, hashing each word into one of 1,536 dimensions so texts sharing words point the same way; `openai` calls any OpenAI-compatible `/v1/embeddings` with `EMBEDDINGS_BASE_URL`, `EMBEDDINGS_MODEL` and `EMBEDDINGS_API_KEY` (or `_FILE`), asking for 1,536 dimensions unless `EMBEDDINGS_SEND_DIMENSIONS=false`, 64 texts per request, each request bounded by `EMBEDDINGS_TIMEOUT_MS`. A reply short of one 1,536-long vector per text is refused whole. Missing or stray variables refuse start while the flag is on.
+- `POST /knowledge-bases` makes an empty base (name as for part one) recording the api's model; a taken name is 409 `knowledge_base_exists`, and a workspace keeps at most 50 (409 `knowledge_base_limit_reached`). `GET` lists and reads them; `DELETE /knowledge-bases/{name}` removes one with all its documents and chunks.
+- `POST /knowledge-bases/{name}/documents` takes `{title, source?, text}`: plain text up to 1 MiB, not blank, with no NUL or unpaired surrogate. It splits the text into chunks of about 800 tokens (3,200 characters) cut at the strongest break near the end, each starting at most 400 characters before the end of the one before, moved forward to a word start, embeds them outside any transaction within 120 s, then stores the document and every chunk in one transaction (201). A provider error or timeout is 502 `embedding_upstream_failed` and stores nothing; a reply with vectors that can't be stored is the same 502, and the response names only the code and status. A base made with another model is 409 `embedding_model_mismatch`, checked again inside the transaction; a base removed, or removed and made again, while the upload embedded is 404 and stores nothing. A workspace holds at most 50 bases (409 `knowledge_base_limit_reached`), and a body over the upload limit is 413. `EMBEDDINGS_BASE_URL` must be https.
+- `GET /knowledge-bases/{name}/documents` lists documents without their text, newest first, at most 200; `DELETE /knowledge-bases/{name}/documents/{id}` removes one and its chunks.
+- Readers of workflows (`workflows:read`) read bases and documents; editors (`workflows:write`) make, fill and empty them. Each change is an audit event naming the base and document, never the text.
+
+### REQ-475 Retrieval step, part three: the retrieve step (v2 Could, G10, size M)
+
+Depends on part two. Decision D-1665.
+
+- With `RELAY_KNOWLEDGE_BASE` and `RELAY_EXT_CATALOG` on, the extension catalog lists a `retrieve` step: `knowledge_base` (a literal base name), `query` (templatable text, not blank, at most 8,000 characters once rendered) and `top_k` (1 to 20, 5 when left out). With the flag off the api leaves the type out of publish and `GET /catalog`.
+- Publish checks the literal values the same way the step does, and refuses a base the workspace doesn't have with 422 `invalid_knowledge_base`, reading the names before its transaction (at most 20 per publish; a failed read leaves them to the run).
+- A run holding a retrieve node needs the engine feature `retrieve_step`. A worker declares it only with the flag on, which makes it read the same `EMBEDDINGS_*` settings as the api and refuse to start, before it announces anything, when the knowledge base tables are missing or can't be checked. With both `RELAY_KNOWLEDGE_BASE` and `RELAY_EXT_CATALOG` on, the api refuses to start while a live worker lacks it; with the catalog off (uploads only) it asks nothing of the workers.
+- The step is a read: no step key and no dispatching row. It reads the base in the run's workspace, embeds the rendered query with the worker's embedder and returns `{passages, count}`: the `top_k` nearest chunks, nearest first, each `{text, score, document_id, chunk, title, source}` with `score` the cosine similarity. A base with no documents succeeds with count 0.
+- A missing base, one filled with another embedding model, or a run with no workspace fails the step for good with `knowledge_base_unavailable`. Bad rendered params fail with `invalid_params` before any read. A provider error keeps its transient or permanent class, a timeout is transient `upstream_timeout`, and a vector that can't be searched fails with `upstream_invalid_response`. A database failure hands the lease back, as every step does.
+- Retrieved passages are uploaded text. An AI step that reads them treats them as untrusted input, like any run data.
+
+### REQ-475 Retrieval step, part four: the console Knowledge pages (v2 Could, G10, size S)
+
+Depends on part two. Decision D-1666.
+
+- With `RELAY_KNOWLEDGE_BASE` on, Integrations shows a Knowledge bases section: each base by name with its embedding model and age, linked to its page at `#/knowledge/{name}`. With the flag off the section is left out and nothing is read. The integrations catalog gains a Knowledge bases card naming both flags the retrieve step needs.
+- Editors, admins and owners make a base from that section; the name field holds the api's rule, and a refusal (a taken name, the 50-base limit) shows the api's own words. Viewers and approvers read the list without the form.
+- A base's page shows its model, who made it and when, the `knowledge_base` value a retrieve step uses, and its documents newest first with source, size, chunk count, who added each and when. A base the workspace doesn't have, or a name the api's rule refuses, says so and reads no documents.
+- An editor adds a document by title, an optional source and pasted text or a chosen text file (a chosen file replaces the text, and its name is the source when none is typed). The console refuses before any call a blank title or text, more than 1 MiB of UTF-8, a NUL, or a file that isn't UTF-8. The upload waits up to 135 s, since the api embeds before it stores; an embeddings failure says nothing was stored, and no answer at all says the document may still land and to check the list (which rereads either way) before adding it again.
+- Removing a document asks first. Removing a base asks for its name typed, then returns to Integrations and forgets what was cached for it. Every write rereads the audit log.
+
+### REQ-511 Integration marks, part one: the monogram (v2 Should, G10, size S)
+
+Depends on REQ-460 and REQ-493. Decision D-1790. Part two lets an editor give an imported integration its own SVG mark.
+
+- An integration's mark sits on a neutral badge: the surface colour, a border and a fixed square, so no vendor colour is changed or reused. The badge can show an integration's own files as `<img>` from the same origin, the light file by default and the dark one by the same rules as the dark tokens (forced dark, or a dark system unless forced light); a mark with one file shows it in both themes. Nothing has files until part two.
+- Without files the badge shows a Plex Mono monogram: the first letters of the name's first two words (`Google Sheets` is GS, `shopApi` is SA), else the first two letters of its one word (`Slack` is Sl).
+- Relay ships no vendor logo files, so first-party steps always show the monogram of their vendor: Slack, Google Sheets, Airtable, Notion, Email. A `call_operation` step shows the mark of the imported integration it names.
+- Marks show beside the step type on builder and read-only graph cards, before the name on Steps list rows and step picker rows, and on each Imported APIs row. A mark beside its name is hidden from assistive technology; a `call_operation` card, whose integration shows only as its mark, says `calls <integration>` in its accessible name. A mark standing alone is named.
 
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
@@ -3579,6 +3870,50 @@ Extends REQ-228. Decisions D-740 to D-745.
 - The CLI ships as one file that `pnpm dlx` can run with no workspace install: `pnpm cli:bundle [outDir]` writes `relay.mjs` (every workspace package and dependency inlined, the CLI's package.json and the pack catalog embedded), a `package.json` with a `relay` bin and no dependencies, and `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. Run from a folder outside the repo, the bundle answers `--version` and `relay test` with no other file. `pnpm pack` in that folder makes a tarball `pnpm dlx` runs.
 - Exit codes: 0 success, 1 a refusal, an invalid definition, an unreachable api or a run that didn't succeed, 2 a usage error, 3 a tail that timed out, 4 `diff --exit-code` found changes.
 
+### REQ-337 Workflow test cases (v2 Should, G7c, size M)
+
+Depends on REQ-333, REQ-502 and REQ-505. Decisions D-1654 onward. A test case is the `relay test --fixtures` file that `relay preview` already runs from `relay/tests/<workflowId>/<case>.json`, plus an optional `expect`. Part one: the expectations, one checker shared by `relay test` and `relay preview`. Part two: saved cases in the api that round-trip to the same file. Part three: the console's Tests page.
+
+Part one (D-1654):
+
+- A case file may hold `expect` with any of `status` (the end status the simulated run must reach: `succeeded`, `failed`, `cancelled`, `stopped` or `budget_exceeded`), `path` (the node ids of the steps that succeeded, in order), `sends` (the side-effect steps tried, succeeded or failed, in order; an `http_request` GET is a read and never counts) and `outputs` (per node id, an object the node's last succeeded output must contain; nested objects match as subsets, arrays and other values must be equal). Unknown keys or values are `invalid_request` at `expect.<path>` and nothing runs. `expect` is taken out before the rest is read as the simulate request.
+- A case with `expect` passes only when every key it names holds, whatever the run's end; a case without it passes when the run ends `succeeded` or `stopped`, as before.
+- `relay test --fixtures` prints one `expected <key>: ...` line per mismatch and then `passed` or `failed` when the file has `expect`, and exits 0 only when it passes. `relay preview` adds the same lines to the case and counts the case as passed or failed by the same rule.
+
+Part two (D-1655), production profile only:
+
+- `PUT /workflows/{id}/test-cases/{name}` with `{case, revision?}` saves one case, where `case` is exactly a case file (fixtures plus optional `expect`, no `definition`) and `name` is its file name without `.json` (1 to 100 letters, digits, `_` or `-`). `revision: 0` creates only, the revision read replaces only that one, and none writes whatever is there; another revision is 409 `revision_conflict`. A workflow keeps at most 20 cases (`relay preview`'s cap): a new 21st is 409 `test_case_limit_reached`. A case is at most 64 KiB of JSON (413). Unknown keys are `invalid_request`.
+- `GET /workflows/{id}/test-cases` lists the cases by name, each as the case file it was saved as with its revision; `DELETE /workflows/{id}/test-cases/{name}` removes one (404 when there is none). Deleting the workflow deletes its cases.
+- `POST /workflows/{id}/test-cases/run` simulates every saved case against the workflow's stored definition with the same checker as `relay test`, and answers `passed`, `failed` and per case `status` (`passed`, `failed`, or `invalid` when the case or the definition can't run), the mismatch lines, the end status and the steps run. Nothing is sent and nothing is stored. A full simulator is 429 for the whole call.
+- Reads and runs take `workflows:read`, writes take `workflows:write`. No run, worker or hook reads a case. The graded profile serves none of these routes.
+
+Part two (b) (D-1657), the CLI:
+
+- `relay pull <workflowId>` (without `--out`) and `relay pull --all` also write each saved case to `relay/tests/<workflowId>/<name>.json` under the repository root (where `relay preview` reads them), or under the working directory outside a Git checkout, as stable JSON, and name each local case file the server doesn't have, which they leave alone. The server's answer is untrusted: a case name that isn't 1 to 100 letters, digits, `_` or `-`, or a target that isn't a regular file (a link), is named and skipped with exit 1, and the folder must resolve inside the root. A failed read of a workflow's cases is named and exits 1; `pull --all` goes on with the rest.
+- `relay deploy <file>`, after the workflow deploys or is unchanged, saves each case file in that folder whose content differs from the server's saved case, by name, and names each case the server has but the folder doesn't, which it leaves alone. A case file is read only as a regular file inside the folder (the preview's rule), and a link there is named; a bad name, invalid JSON, a body that isn't a case file, or a refused save is named and makes the exit 1, while the rest are still saved. A server without test case routes (graded) is named once and the exit stays 0. With no case files, deploy asks nothing about cases.
+- A case pulled and deployed again unchanged sends no write.
+
+Part three (D-1756), the console's Tests page, production profile only:
+
+- `#/workflows/:id/tests`, linked from the workflow page, lists the saved cases by name with what each expects in words (the end status: "succeeded or stopped" with no `expect`, any end when `expect` names no status; the steps that succeed; what it sends; which outputs it checks) and when it was saved. With no cases it says how to add one.
+- "Run all tests" runs every case once on the simulator and shows the counts as a status ("2 passed, 1 failed, 1 couldn't run"; failed and couldn't-run only when there are some), then on each case Passed, Failed or Couldn't run with the end status, the steps run and one line per mismatch. The button is held while a run is in flight; a refused run (for example a full simulator) shows the error and keeps the list.
+- Delete removes a case, keeps focus on the page heading, and offers Undo, which saves the case back as new only.
+- Under another profile the page asks for no test cases and points to `relay test`; a token tab gets a note instead of the page.
+- The builder's Simulation panel saves the result on screen as a test case (D-1757): a name (1 to 100 letters, digits, `_` or `-`, checked before any call) and "Save as a test case" store the fixtures that run used (no definition) with an `expect` of its end status, the steps that succeeded in order, and the sends it tried by the api's rule (left out when the catalog hasn't loaded). Saves create only: a name already taken says so and changes nothing. The form shows only under the production profile and only for a whole or up-to-a-step run whose draft hasn't changed since. Saved cases run against the definition the server holds, so when the draft differs from it the panel says to publish first and offers no form. A saved case links to the Tests page.
+
+### REQ-378 Git sync via the CLI (v2 Should, G12, size M)
+
+Covered by REQ-502 and REQ-504, closed with D-1658.
+
+- `relay pull` writes stable sorted JSON; `relay diff --exit-code` is the dry run of a push (exit 4 on changes, nothing written); `relay deploy` publishes through the API; a Git deploy's commit is kept on the workflow's Git link and in its audit row.
+
+### REQ-380 Bundle export and import (v2 Could, G12, size S)
+
+Depends on REQ-502 and REQ-223. Decision D-1658.
+
+- `relay export [workflowId ...] --out <bundle.json>` writes `{relay_bundle: 1, workflows, secrets}`: the serving definition of each named workflow, or of every workflow, as the api reads it, and the sorted names of every `{"$secret": NAME}` they reference. No secret value is in a bundle. `--draft` takes stored drafts. A missing workflow, or one with nothing serving without `--draft`, is named and skipped with exit 1. A workflow whose webhook secret or a literal credential reads back as `[Redacted]` is named: a new target needs the value in the bundle, an existing one keeps its own.
+- `relay import <bundle.json>` renames references by `--map-secrets OLD=NEW,...`, then checks every referenced name against the target's secrets (one with every version revoked counts as missing) where the target lists secrets. Only node params are read for references, and params nested deeper than 64 levels are refused. A missing name, a mapping no workflow uses, a bundle entry that isn't a definition, or an id that appears twice is named and nothing is written (exit 1). The secrets list is read only when the bundle references a secret; a key that may not list secrets (403) imports anyway and publish checks the names. Otherwise each workflow deploys as `relay deploy` does; one refused workflow is named and the rest still import (exit 1). `--dry-run` prints `would create`, `would update` or `unchanged` per workflow and writes nothing. A file that isn't a bundle, or a malformed map, is a usage error (exit 2).
+
 ### REQ-505 PR previews, part one: `relay preview` (v2 Should, G12, size M)
 
 Depends on REQ-502, REQ-504 and REQ-327. Decision D-1596. Part two is the `relay-preview` GitHub Action that posts the result as one pull request comment and edits it on each push.
@@ -3589,6 +3924,26 @@ Depends on REQ-502, REQ-504 and REQ-327. Decision D-1596. Part two is the `relay
 - The checkout is untrusted, fork pull requests included. A definition or case file is read only when it is a regular file of at most 1 MiB whose real path is inside the repository: a symlink, a folder, or a tests folder that leads outside is reported as invalid and never read. A file that fails in any other way (a definition nested deep enough to exhaust the stack, say) is reported as invalid without stopping the rest.
 - Pull request text is untrusted. Paths and case names go on one line inside `<code>` with every character except letters, digits, space, `/` and `-` written as an entity (Markdown is still parsed between inline tags), every other value sits in a fenced block whose fence is longer than any backtick run in it, and control and bidi characters become spaces, so no content can close a fence, add a heading, mention someone or inject markup. The comment stays under GitHub's limit (60,000 characters); workflows that don't fit are named at the end.
 - `--base` must name a commit; a value that is empty, starts with `-` or isn't a commit in the checkout is a usage error (exit 2).
+
+### REQ-506 Deploy on merge, part two: the Action's deploy mode (v2 Should, G12, size S)
+
+Decision D-1599.
+
+- `relay deploy-changed [--base <commit> | --all] [--ref <branch>] [--pull-request <url> | --find-pull-request]` runs in a checkout with `relay/relay.config.json`. With no base, it reads each top-level workflow file's Git link and skips the file when HEAD is the linked commit, when the linked commit is newer than HEAD, or when the file is unchanged between them; anything else is deployed. A skipped file writes nothing. This mode refuses a shallow clone and fails a file whose link read answers anything but 200 or 404. In every mode, a second file carrying an id already deployed in the run fails. With `--base`, it deploys each top-level file added or changed between that commit and HEAD; an all-zeros base, or `--all`, deploys every top-level file. Each deploy is a Git deploy (REQ-504) that names HEAD and, when known, the pull request. A deleted file is listed and never archived. Every file is tried; one failure exits 1 after the rest, naming the count.
+- `--find-pull-request` asks GitHub (`GITHUB_TOKEN`, `GITHUB_REPOSITORY`) for the pull requests of HEAD and keeps the one merged with HEAD as its merge commit. A direct push, a lookup that fails, or a link outside the pull request pattern deploys without a link and logs why.
+- Bad options (both `--base` and `--all`, both `--pull-request` and `--find-pull-request`, a base that isn't a commit, a bad `--pull-request`, `--find-pull-request` without the GitHub variables, a folder with no relay config) are usage errors before anything is sent.
+- The `relay-preview` Action gains `mode: deploy` with `relay-url` (https only) and `relay-api-key` inputs passed through `env`. `examples/github-actions/relay-deploy.yml` runs on `push` to `main` for `relay/**`, in a concurrency group that never cancels a running deploy, with `contents: read` and `pull-requests: read`, the key from a secret, and every action pinned by commit.
+
+### REQ-506 Deploy on merge, part one: the version records its deploy (v2 Should, G12, size S)
+
+Depends on REQ-504 and REQ-505. Decision D-1598. Part two is the Action's `deploy` mode on a push to the default branch.
+
+- A Git deploy may send `Relay-Git-Pull-Request` (an https link of plain ASCII URL characters: a host, an optional port and a path, with no credentials, query or fragment, at most 500 characters) beside `Relay-Git-Commit`. With `RELAY_GIT_WORKFLOWS` on, the api keeps it only together with a valid commit header; a malformed link, or a link with no commit, is dropped and the write goes ahead.
+- A publish that freezes a new version from a Git deploy records the commit and the pull request on that version. A publish whose definition equals the latest version serves it again and keeps what it recorded first; a rollback records nothing; a version published any other way records nothing.
+- `GET /workflows/{id}/versions` and `GET /workflows/{id}/versions/{n}` show `git: {commit, pull_request}` or `null` (production routes; the graded OpenAPI is unchanged).
+- The `updated`, `published` and `rolled_back` audit rows of a Git deploy carry `git_pull_request` beside `git_commit`, as they already carry the commit.
+- The database refuses a version with a pull request and no commit, a commit that is not a full lower-case object id, and a link the api's pattern refuses.
+- `relay deploy --pull-request <url>` sends the header on every write of a Git deploy; with `--no-git`, or with a link that isn't plain https, it is a usage error before anything is sent.
 
 ### REQ-505 PR previews, part two: the `relay-preview` Action (v2 Should, G12, size M)
 
@@ -3900,6 +4255,65 @@ Depends on REQ-415 and REQ-313. Decisions D-1528 onward and [ADR-0006](../docs/a
 - Part four, Admin > AI (D-1644): with `RELAY_PROVIDER_CONNECTIONS` on, a "Routes for runs" section shows the run key's id, generation and mint time, or that there is none yet, and the default route. An admin mints the first key in one click, and replacing a key asks first. The default route is a select of live routes plus "No default"; a retired default still shows, with a warning. Saving sends the version read; a stale one shows the api's refusal and reloads. Members see both without controls. Without `RELAY_SECRETS` the run key is explained and never requested; with provider connections off the section isn't shown and nothing is called.
 - Part four, the builder (D-1645): in production with the gateway and provider connections on, an AI step's settings have a Route select: "Worker's model" (no entry in `ai_routes`) or a live route; a route the draft holds that has since been retired stays listed as retired, with a warning. Picking one is one undoable edit to `ai_routes`. A new AI step starts on the workspace default route, when it is live, in the same edit as the insert. Deleting steps, from the canvas or an Issues fix, deletes their routes, so publish never sees an entry for a missing step. A routed step's test-run card says which route a real run would call. Outside production, or with either flag off, no picker shows and the builder reads nothing about routes.
 
+### REQ-420 Data controls per connection (v2 Should, G8, size S)
+Dependency REQ-415. Decisions D-1785 onward. Each connection shows where its provider keeps data, whether it keeps it, and whether it may collect it, and a route can require EU only or no retention. Built in two parts: the gateway, contract and api (D-1785), then the console (D-1786).
+
+Part one (D-1785):
+- The facts come from the operator, never from a workspace: an allowlist entry may carry `dataControls: {region: eu|us|global, zeroRetention: boolean}`. For an `openrouter.ai` entry, data collection is always denied (its pin requires `data_collection: deny`) and zero retention comes only from the pin's `zdr: true`; `dataControls.zeroRetention` is refused there.
+- Every connection (`GET /admin/workspaces/{id}/connections`, Relay's `GET /ai/connections`) and its catalog (`.../models`) carry `dataControls: {region, zeroRetention, dataCollection}`, read from the allowlist on each request, so an operator's change applies once the gateway restarts with it. A connection whose entry is gone offers nothing (`region: null, zeroRetention: false, dataCollection: null`).
+- A route save may carry `requires: {region?: eu|us, zeroRetention?: true}`. A step whose connection doesn't meet it is refused as `400 invalid_route_step` with reason `data_controls` (Relay: "Step N names a connection that doesn't meet the route's data requirements"), and nothing is stored. Without `requires`, any of the workspace's connections may serve, as before.
+- Each version stores its requirement (Prism migration `0024_route_requirements`, a nullable `requires` column); a retired or unrestricted version stores none, and a stored value that doesn't parse is never served. Route reads show `requires` when it is set.
+- On every call the gateway checks again: a step whose connection no longer meets the version's requirement (the allowlist changed since the save) is skipped like an unavailable one, logged as `route step skipped` with reason `data_controls`, and the chain moves on.
+
+Part two (D-1786), the console:
+- Each connection card in Admin > AI shows a Data line in the operator's words: the region ("EU region", "Region not stated"), "no data retention" or "may keep data", and "no data collection" where the provider is told so on every call. A gateway that reports no controls reads "Not reported by the gateway".
+- The route editor has a Data requirements group: Region (Any region, EU only, US only) and a No data retention checkbox. A step whose connection the gateway reports as missing the rule is refused before anything is sent, on that step's connection control ("Step N: the route is EU only, and this connection isn't marked EU."); a connection with no reported controls is left to the gateway's own check, whose refusal lands on the same control.
+- Editing a route keeps its stored requirement unless the admin changes it; the save summary adds a line when it changed ("Data requirements: EU only became None."), since the gateway's diff covers steps only. Each route card shows its requirement when it has one.
+
+### REQ-421 Connection health and circuit breaker (v2 Should, G8, size M)
+Dependencies REQ-415 and REQ-128. Decisions D-1782 onward. Per provider connection: a rolling error rate and latency, and after N failures in a row the connection's route steps are skipped for a cool-down and the chain moves on, never retrying inside one pass; the state is shown in the console. Built in two parts: the gateway (part one, below), then the api read and the console state (part two).
+
+Part one (D-1782), the gateway, only with provider connections on:
+- The gateway keeps, per workspace and connection, in memory, every call to the connection over the last 5 minutes: whether it failed and how long it took. A failure is the provider being unavailable, timing out at the step's own timeout or rate-limiting; a 4xx refusal is the request's fault and counts as an answer. A request the gateway refuses before calling (a body the provider's API can't take) and a timeout cut short by the caller's own deadline count for nothing.
+- With `PRISM_CIRCUIT_BREAKER=true` (off by default), `PRISM_BREAKER_FAILURES` failures in a row (5 by default, 1 to 100) open the connection's breaker for `PRISM_BREAKER_COOLDOWN_MS` (30000 by default, 1000 to 3600000). While it's open, a route step or a direct `connection/model` call on that connection is skipped without a call, logged as `route step skipped` with reason `circuit_open`, and the chain moves on to the next step. With no step left the call answers 502 `upstream_unavailable`, the message naming the cool-down and never the key.
+- After the cool-down the next call through the connection is a single trial (half open); other calls keep skipping it until the trial ends. An answer closes the breaker; a failure opens it for another cool-down. A trial is waited for as long as its call may take plus one more cool-down; one that never reports back (its call threw) is then given up and the next call is the trial, so the breaker can't stay half open and a hanging provider gets one call in flight, not one per cool-down. A failure from a call that went out before the breaker opened doesn't restart the cool-down.
+- A pass over the chain calls each step at most once, as before; the breaker never adds a retry.
+- `GET /admin/workspaces/{workspaceId}/connections/health` (admin token, as the other connection routes) answers `{breaker, windowMs, connections: [{connectionId, state: closed|open|half_open, consecutiveFailures, retryInMs, window: {calls, failures, errorRate, p50Ms, p95Ms}}]}` for every connection of that workspace the gateway has called since it started, sorted by id; rates and percentiles are null with no calls, `retryInMs` is null unless open. A workspace never sees another's connections.
+- State is per gateway process and starts closed on a restart; with several gateway replicas each trips on its own. Memory is bounded: at most 2,000 connections and the last 500 calls each, the least recently used connection dropped first, so `calls` reads "the last 500" on a busy connection.
+
+Part two (D-1783), the api and the console:
+- `GET /ai/connections/health` (admin session, `provider_connections:manage`, as the other connection routes) proxies the gateway's health read for the session's workspace and answers the same shape, checked against `ProviderConnectionHealthList`. A gateway that is down, answers 404 or sends anything else answers 500 `internal_error`, never the gateway's own body.
+- Admin > AI > Connections shows each connection's health on its card, refreshed every 15 seconds: "Skipped for N seconds after F failures in a row" while the breaker is open (or "Skipped after F failures in a row; the next call will try it again" once the cool-down has run out), "Trying one call to see if it's back" while half open, and otherwise the last 5 minutes as "No calls in the last 5 minutes" or "C calls, E failed (R%), p95 L ms", with a rate under half a percent shown as "<1%". With the breaker off, F failures in a row (F > 0) still show, as "F failures in a row; the breaker is off". A connection the gateway hasn't called shows "No calls since the gateway started". When the health read fails the card says "Health unavailable" and everything else on it still works.
+
+### REQ-425 Gateway observability (v2 Should, G8, size S)
+Dependencies REQ-274 and REQ-377. Decision D-1784. Prism-lite traces its own work, so a run's trace in Jaeger goes on past the worker's model call into the gateway and each provider attempt.
+
+- With `OTEL_ENABLED=true` (off by default; the same names as Relay's api and worker) the gateway exports OTLP to `OTEL_EXPORTER_OTLP_ENDPOINT`. Off, no SDK starts and nothing is traced.
+- Each `POST /v1/chat/completions` is a server span `POST /v1/chat/completions` whose parent is the caller's W3C `traceparent` when one comes in, otherwise a new trace. The caller's `tracestate` is ignored. A call refused before any provider call as malformed or unauthenticated (400 or 401) exports no span at all: the body is checked before the key, so a caller without a key can neither add spans to a trace it names nor make the gateway export one per request. It carries `gen_ai.operation.name: chat`, `http.response.status_code`, the reply's cache, fallback, route version and route reason, and the caller's `X-Relay-Trace-Id` as `relay.trace_id` when it is id-shaped (letters, digits, `_` and `-`, up to 64). A streamed call's span ends when the stream does, and a stream that breaks after its 200 sets `prism.stream_failed`, the request log's error code as `error.type` and the error status; a client that left, before or during a stream, is `prism.client_closed`, and a 5xx it was answered with after leaving doesn't mark the span as an error.
+- Each upstream attempt is a client span `chat {model}`, a child of the request span, with `gen_ai.operation.name`, `gen_ai.provider.name` (the provider's name; for a workspace connection the allowlist's provider name, with the connection id as `prism.connection_id`), `gen_ai.request.model`, `gen_ai.request.max_tokens`, `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` when the provider reported them, `prism.attempt`, `prism.stream`, the route step for a workspace route, `prism.outcome` and the upstream status. A failed attempt sets `error.type` to its failure class (`internal` when the call threw instead of answering) and the span status to error; the upstream status is set only when there was an HTTP answer. A stream's span ends when the stream opens or fails.
+- A route step that is skipped (connection unavailable, no structured output, or an open breaker, REQ-421) is a `route step skipped` event on the request span, with the model, the step's target and the reason.
+- Spans hold names, counts, ids and codes only: never prompt or answer text, keys, or an error message.
+- The gateway samples every request it serves, whatever the incoming `traceparent`'s sampled flag, so a caller can choose which trace the spans join but can't turn them off. It installs no auto-instrumentation, so no `traceparent` goes out to a model provider.
+- Relay already sends both headers the spans join on: the worker's undici instrumentation sends `traceparent` with tracing on (REQ-126), and `X-Relay-Trace-Id` goes only with `RELAY_AI_GATEWAY` on, which graded refuses (REQ-419, D-811), so the graded profile sends nothing new.
+
+### REQ-426 Onboarding for AI (v2 Should, G8, size S)
+Dependencies REQ-411, REQ-415 and REQ-359. Decisions D-1787 onward. Settings > AI walks a new workspace through three steps (add a provider key, pick a default route, run a test prompt), templates with AI steps say when no AI provider is set, and Simple view names routes instead of models. Built in three parts: a route test through the gateway and api (D-1787), the console setup steps (D-1788), then the template notice and route names (D-1789).
+
+Part one (D-1787):
+- The gateway's `POST /admin/workspaces/{workspaceId}/routes/{alias}/test` (admin token) sends one fixed short prompt through the route as the workspace's run key (`run:<workspaceId>`), on the normal chat path: the run key's rate limit and budget apply, the call is billed, logged in the request log under that key and traced like a run's. Each attempt is cut to a 30-second deadline. With no enabled run key for that workspace it answers 409 `run_key_missing`, and for a route that is missing or retired 404 `not_found`; neither sends anything. A 200 body the test can't read is reported as `ok: false` with code `internal`.
+- It answers `{alias, ok: true, status, latencyMs, connectionId, model, fallback, answer}` (the answer cut to 200 characters) or, when the call fails, still 200 with `{alias, ok: false, status, latencyMs, error: {code, message}}`; the schema is `RouteTestResult` in packages/clients.
+- Relay's `POST /ai/routes/{alias}/test` (admin session, `provider_connections:manage`) proxies it for the session's workspace: 409 `run_key_missing`, 404 for an unknown route, and an answer about another route is a 500. Each test that ran, answered or failed, writes one `ai_route_tested` audit row with the route, outcome, status, latency and the answering connection or the error code, never the answer text.
+
+Part two (D-1788), Admin > AI:
+- An admin with provider connections on sees "Getting started" first, with a "Set up AI" card listing three steps, each marked Done, Next or Later: 1 add a provider key (done when a connection is on), 2 pick a default route (done when the default route is set and live); a stored default that is retired says so, 3 run a test prompt (done when the default route's last test from this browser answered). Only the first open step is Next.
+- Step 3 has "Send a test prompt" once a default route is set. It calls part one's test and says in one line what came back: the connection and model, the time, whether an earlier step failed first, and the answer, or the route's error message and code. A refusal such as `run_key_missing` shows its message. A failed test leaves the step open.
+- Each step reads the same data as its own section below, so finishing a step there ticks it here. The card waits for the route list before judging the default. A failed test reopens step 3 only for the route it tested, and the result line names that route. Members who can't manage connections don't see the card. Which route last answered is kept in this browser only.
+
+Part three (D-1789), templates and runs:
+- With the gateway and provider connections on, each template card in the gallery whose steps include `ai` says "Needs an AI provider" and links to Admin > AI while the workspace has no live default route (none set, or the stored one retired or gone). Templates with no `ai` step never say it.
+- The notice shows only on a read: with either flag off the gallery reads no routes and says nothing, and while the routes or the default route are loading or failed to load it says nothing.
+- A run step's AI tab names the route the step called, from the run's own `ai_routes` snapshot. In Simple view the line adds that the models it tried are under Technical details, where the model calls already sit; a step with no route in the snapshot shows no route line.
+
 ### REQ-419 Request log (v2 Must, G8, size S)
 
 Decisions D-810 onward. Built in parts (D-810): the step link, the gateway's searchable log, prompt capture, then the api route and console page. Each part's criteria are below; the REQ is done when all four have landed.
@@ -4075,6 +4489,29 @@ Part one, capture and call content (D-1261):
 - The gateway's answers pass through only when they match the contract's shapes; a gateway 400 is the caller's 400, the gateway's own `not_found` on a content lookup the caller's 404, and anything else (a bare 404 from a gateway without the route included) 500 `internal_error` with the api's generic message, as in REQ-419 part four.
 - No migration: the rows use the existing `platform` area, so the audit log's area filter needs no change and `action` tells them apart.
 
+Part two, the rest of the list (D-1740): by now every change on the list writes its own row except two, registering a connection and switching one on or off, which this part adds. External keys (REQ-423) aren't built, so minting one is audited when they are.
+
+- `POST /ai/connections` writes one row, area `platform`, action `ai_connection_added`, target `ai_connection` / the new id, with the provider, base URL, models, `enabled` and the key's last four characters, never the key. `PUT /ai/connections/{id}/enabled` writes `ai_connection_enabled_changed` with `{enabled}`; asking for the state a connection already has still writes a row, as a repeated key revocation does.
+- Each row is written after the gateway answers. The gateway can't take a change back, so if the row can't be written the api answers 500 and logs `ai connection change unaudited` with the action and connection id. If the gateway's answer is lost (a timeout, a 5xx, a shape the api doesn't accept), the change may have landed with no row: the api answers 500 and logs `ai connection change outcome unknown`. A refused, unknown or forbidden change writes nothing.
+- A role table over the AI routes pins the permission half: viewers and up read usage (`/ai/requests`, `/stats/ai-spend`, `/ai/budgets`) and the route list an editor picks from in the builder; only admins and owners manage connections, keys, routes, the default route, the run key, budgets and capture, or read call content.
+
+### REQ-427 Gateway test suite and drills (v2 Must, G8, size M)
+
+Evidence that the gateway keeps provider keys secret, holds its limits under load and keeps a step effectively once when a provider or the gateway dies. Everything runs in `pnpm ci:local` on the production profile, against stub providers on loopback, so no real provider key is needed. Dependencies REQ-411..REQ-419. Decisions D-1646 onward. Built in four parts; the REQ is done when all four have landed.
+
+Part one, the key-leak check (D-1646):
+
+- One e2e test drives the gateway, Relay's api and a Relay worker through every path that handles a secret: registering a provider connection, rotating and revoking its key, testing a connection whose key the provider refuses with a 401 that repeats the key, minting the run key, a routed run with it, a routed run whose provider repeats the key in its answer, prompt capture on, and the admin token on every admin call.
+- The gateway runs as its own process, composed as `main.ts` composes it, against an OpenAI-compatible test provider served over HTTPS on loopback. The only difference from production is that its connection client may reach that one loopback address.
+- Every log line the gateway, the api and the worker write at `trace` (stdout and stderr, read after each process closed), every span the worker exports over OTLP, every api answer and every row of every table in the `public` and `prism` schemas, read as text (what `pg_dump` would write), are searched for each secret: the provider keys up to their last four characters (which are shown on purpose), the run key, the gateway admin token, the gateway's database password, Relay's demo token, the session tokens, the workers' built-in gateway key and both key-encryption keys. Each secret is also searched in hex (a `bytea`'s text) and in base64 and base64url at each byte offset, so it is found inside a larger encoded value too. The test fails on any hit and names the secret and where it was found. The secrets are long random strings, so a hit can't be a coincidence.
+- Each haystack must also hold a marker the scenario put there (the gateway's own `trace` level, its upstream attempts for both routed runs, both run ids in the worker log and spans, the prompt text and a key fingerprint in the rows), so a capture that silently caught nothing can't pass.
+
+Part two, the adapter contract (D-1647): one table of cases runs against both adapter families (OpenAI-compatible and Messages). Each family maps a success to the same completion shape with usage, and maps a provider 401, 403, 429, 5xx, a timeout, an oversize body and a body that isn't JSON to the same Prism failure; a structured-output request reaches each provider in its native form.
+
+Part three, races on workspace keys (D-1648): 50 routed calls at once with a workspace's run key, through the gateway process and a provider connection, never admit more than its `PRISM_RUN_KEY_BUDGET_MICROS` holds or its `PRISM_RUN_KEY_RPM` allows, every refused call reaches no provider, and the admitted ones settle with nothing left reserved. On Relay's side, 50 AI budget holds at once never pass a workspace budget that fits fewer. The built-in key races (REQ-123, REQ-124) stay as they are.
+
+Part four, the drills (D-1649): a workspace's run key calls a route with two steps, each a provider connection, through the gateway process, and a real worker runs the step. A gateway killed with SIGKILL mid-call is restarted on the same port; Relay retries the step, which succeeds on a later attempt, and the provider's count says it was paid twice, with one gateway log row (the killed gateway wrote none). A first-step provider killed mid-call fails over to the second step: the step succeeds on its first attempt with the second provider's answer, the first leg is logged as `unavailable`, each provider was called once, and the gateway's log row shows the fallback and two attempts. The REQ-570 drills cover the same kills on built-in keys.
+
 ### REQ-570 Replay a finished AI answer after a crash (v2 Should, G8, size M)
 
 A worker that dies after the gateway answered but before the step's checkpoint runs the `ai` step again and pays for the same answer twice. The gateway keeps each finished answer under the step's key for 24 hours and hands it back to the retry instead of calling the provider again. This reduces double spend; it doesn't close it, since a call the gateway itself loses mid-flight is still paid for twice. Dependencies REQ-416 (run keys) and REQ-419 (step headers). Decisions D-1545 onward.
@@ -4220,6 +4657,12 @@ Part three, runs on a route (D-1678):
 - The worker opens the workspace's run key once per run and sends every case to the route with it, as a routed `ai` step does (REQ-416): the model allowlist isn't read. A run started with `route_version` sends it on every call. A run without one sends no version until the gateway answers with one (`x-prism-route-version`); that version is pinned on the run, fenced on the lease, before that case's result is stored, and every later call, the repair call and a reclaim's included, sends it. A pin never replaces an earlier one.
 - A workspace with no run key, or one that won't open, fails the run with `ai_run_key_missing` before any call. With the key service out of reach the run waits 30 s before any worker takes it again, so newer runs go first. Workers that can't open run keys (`AI_PROVIDER` other than `prism`, or no secrets store) never claim a routed run.
 - The console shows a routed run as `route <name>`, and `route <name> v<n>` once pinned, where it shows a model otherwise. Under graded, or with the flags off, nothing changes and the graded `apps/api/openapi.json` is unchanged.
+
+Part four, prompt references (D-1727):
+
+- With `RELAY_EVAL_SUITES` and `RELAY_PROMPT_REGISTRY` on, a suite save's `prompt` may be `{"$prompt": "<sha256>"}` instead of text. The save reads the prompt in the workspace with that hash and stores its text as the suite version's prompt, as publish freezes a workflow's (REQ-282): a newer registry version never changes a saved suite, and runs never read the registry. A reference to the text the newest version already holds is the same suite, so it answers 200 and stores nothing.
+- A hash no prompt in the workspace has, or a stored prompt whose text doesn't hash to its address, is 422 `invalid_prompt_ref` at `prompt` and stores nothing. A malformed reference is 400. Without `RELAY_PROMPT_REGISTRY` a reference is 422 `invalid_prompt_ref` naming the flag, and inline prompts save as before.
+- Every suite version read carries `prompt_sha256`, the hash of its prompt text, so a caller can tell which registry version a suite runs. The `eval_suite_saved` audit event adds `prompt_ref` when the save named one; it never holds the text.
 
 ### REQ-501 Model change diff (v2 Should, G12, size M)
 
@@ -4444,6 +4887,16 @@ Depends on REQ-287's versioned policies and REQ-580. Decisions D-1476 (ADR-0010)
 - A failed attempt of a step under a version retries only when its code is in `retry_on` and attempts are left, after the version's capped exponential backoff with equal jitter, under the same `step_seq` and key. A code left out ends the run failed on that attempt. A permanent failure is never retried, whatever is listed.
 - The worker reads the version inside the fenced result checkpoint of the failed attempt and decides there. A worker reads policies only with the flag on, and then declares the `retry_policies` engine feature; the api refuses to start with the flag on while a live worker lacks it.
 - Under `graded`, routes, responses, retries and the graded OpenAPI document are unchanged.
+
+### REQ-386 Retry policy card (v2 Should, G7, size S)
+
+Phase one of P5; phase two, a configurable policy in the definition, is not in v2 (REQ-584 holds policies outside it). Decisions D-1686 (api), D-1687 (console).
+
+- Production profile: `GET /runs/{runId}/steps/{stepSeq}/retries` (`runs:read`) answers the policy the step ran under and one row per attempt. It reads what the trace and the policy store already hold; nothing new is recorded, and no engine or worker behaviour changes.
+- `policy` is the node's pinned REQ-584 version (`source: node`, with its `version` and `retry_on`) when `RELAY_RETRY_POLICIES` is on and the run pinned one, and otherwise the worker-wide rule (`source: worker`, `version` and `retry_on` null) from `HTTP_MAX_RETRIES`, `RETRY_BASE_MS` and `RETRY_CAP_MS`, which the api reads with the worker's defaults.
+- Each attempt has an `outcome` (`retried`, `succeeded`, `failed`, `in_progress`, `stopped`). A retried attempt is `transient` and carries its `backoff_ms` window `{min, max}`, the equal-jitter range of the policy's capped exponential delay for that attempt; the step's `next_attempt_at` gives the actual time of a pending retry. The last attempt of a failed step carries its error code and the reason it wasn't retried, in the worker's order: `permanent_code` (a code no retry can help), `permanent_status` (an `upstream_http` status other than 5xx, 408 or 429), `not_in_retry_on` (the node's policy leaves the code out), `attempts_exhausted`, or `not_retryable_here` (the step judged the failure permanent itself, such as a send to a vendor that keeps no idempotency key). Only the codes and statuses that are always permanent, and `not_retryable_here`, carry `class: permanent`; the other two reasons carry `class: null`, since the failure's own class isn't stored. A step the run's cancel failed during its checkpoint is `stopped`.
+- A missing run, a run of another workspace, or a step the run doesn't have answers 404. Graded has no such route, and `apps/api/openapi.json` is unchanged.
+- Console: the step inspector shows a Retries card for a step that retried or failed: the policy in words, each attempt with its class and wait, and why the last one stopped.
 
 ## v2 G12 chaos demo
 

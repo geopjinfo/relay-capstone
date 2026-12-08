@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type JSX,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import {
   applyNodeChanges,
@@ -23,6 +24,8 @@ import {
 import '@xyflow/react/dist/base.css';
 import './canvas.css';
 import { BackEdge } from './back-edge.js';
+import { settleAfter, STILL, linkKey } from './canvas-motion.js';
+import { MOTION } from '../motion/tokens.js';
 import { CategoryContext, categoryLabel, type CategoryLookup } from './categories.js';
 import { IdempotencyContext, idempotencyLabel, type StepBadges } from './idempotency-badge.js';
 import { TEST_STATE_LABELS, type TestRun } from '../simulator/test-run.js';
@@ -30,7 +33,7 @@ import { TestRunContext } from './test-run-overlay.js';
 import { CanvasMap, CanvasToolbar, type ViewKeyHandler } from './canvas-toolbar.js';
 import { viewDuration } from './canvas-view.js';
 import { StepSearch, type FindableStep } from './step-search.js';
-import { collapse, pruneCollapsed } from './collapse.js';
+import { collapse, foldGroups, groupOfFoldKey, pruneCollapsed } from './collapse.js';
 import { edgeRefOf, InsertEdge } from './insert-edge.js';
 import {
   countLabel,
@@ -44,7 +47,7 @@ import { DraftedContext } from './drafted-steps.js';
 import { FoldContext, StepCard, StepHrefContext, type FoldControls } from './step-card.js';
 import { NoteCard } from './note-card.js';
 import { GroupFrame } from './group-frame.js';
-import { groupFrames, type Group } from './groups.js';
+import { groupFrames, groupName, type Group } from './groups.js';
 import { movedNotes, noteCardId, noteCards, noteIdOf, type Note } from './notes.js';
 
 const NODE_TYPES: NodeTypes = { step: StepCard, note: NoteCard, frame: GroupFrame };
@@ -62,7 +65,7 @@ const READ_ONLY_HELP = {
 // In the builder a card can be selected and moved with the arrow keys; the step actions beside
 // the canvas change what's selected (REQ-316).
 const EDIT_HELP_TEXT =
-  'The arrow keys go to the next or previous card, and Home and End to the first and last. Press Enter or Space to select the card, with Shift to add it to the selection; while it is selected, the arrow keys move it. Tab goes on to any buttons on the card, the Expand buttons of folded branches and the canvas toolbar, then out of the canvas. ' +
+  'The arrow keys go to the next or previous card, and Home and End to the first and last. Press Enter or Space to select the card, with Shift to add it to the selection; while it is selected, the arrow keys move it. Tab goes on to any buttons on the card, the Expand buttons of folded branches and groups, and the canvas toolbar, then out of the canvas. ' +
   ZOOM_HELP;
 const EDIT_HELP = {
   'node.a11yDescription.default': EDIT_HELP_TEXT,
@@ -105,13 +108,18 @@ function ariaLabelOf(
   if (data.kind === 'missing') return `Missing node ${data.label}${diff}`;
   if (data.kind === 'end') return `End, after ${data.after ?? ''}${diff}`;
   if (data.kind === 'stop') return `Run stops, if ${data.after ?? ''} is rejected${diff}`;
+  if (data.kind === 'collapsed' && data.group !== undefined)
+    return `Group ${data.group}, folded: ${data.label}${diff}`;
   if (data.kind === 'collapsed')
     return `${data.branch ?? ''} branch of ${data.after ?? ''}, collapsed: ${data.label}`;
   // A plain name leads, so the words on the card are in its accessible name (WCAG 2.5.3).
   const named = data.name === undefined ? '' : `${data.name}, `;
   const category = data.type === null ? null : (categoryOf?.(data.type) ?? null);
   const kind = category === null ? '' : `, ${categoryLabel(category)}`;
-  const name = `${named}${data.label}${data.type === null ? '' : `, ${data.type} step`}${kind}, goes to ${data.goesTo}`;
+  // A call_operation card shows its integration only as a mark, so the name says it (REQ-511).
+  const calls =
+    data.type === 'call_operation' && data.vendor !== undefined ? `, calls ${data.vendor}` : '';
+  const name = `${named}${data.label}${data.type === null ? '' : `, ${data.type} step`}${calls}${kind}, goes to ${data.goesTo}`;
   const issues = data.issues === undefined ? '' : `, ${countLabel(data.issues)}`;
   const badge = data.kind === 'step' ? badges?.get(node.id) : undefined;
   const repeat = badge === undefined ? '' : `, ${idempotencyLabel(badge.support)}`;
@@ -140,6 +148,17 @@ function pinnedOver(
   });
 }
 
+/** One landed move: the new hand placements and notes, whichever it moved. */
+export interface CardMove {
+  readonly pinned?: Readonly<Record<string, CardPosition>>;
+  readonly notes?: Note[];
+  /**
+   * Set for an arrow-key move: what to say about it, and a key shared by presses that move the
+   * same cards, so a run of presses is one undo step.
+   */
+  readonly keys?: { readonly said: string; readonly run: string };
+}
+
 export interface CanvasProps {
   readonly graph: Graph;
   /** The region's accessible name. */
@@ -165,16 +184,19 @@ export interface CanvasProps {
   readonly arriving?: ReadonlySet<string>;
   /** In edit mode: cards placed by hand, by card id; the rest follow the layout (REQ-326). */
   readonly pinned?: Readonly<Record<string, CardPosition>>;
-  /** Every hand placement as it lands, and `{}` on Tidy. */
-  readonly onPinnedChange?: (pinned: Readonly<Record<string, CardPosition>>) => void;
   /** In edit mode: notes drawn among the cards, which Tidy leaves where they are (REQ-326). */
   readonly notes?: readonly Note[];
-  /** Every note with its new place, once a moved note lands. */
-  readonly onNotesChange?: (notes: Note[]) => void;
+  /**
+   * Every move as it lands, the cards and notes it moved together, so one drag is one undo step
+   * (REQ-518). Tidy reports `{ pinned: {} }`.
+   */
+  readonly onMove?: (move: CardMove) => void;
   /** In edit mode: groups, each drawn as a frame around its steps' cards (REQ-326). */
   readonly groups?: readonly Group[];
   /** The group each grouped step is in, by step id. */
   readonly groupOf?: Readonly<Record<string, string>>;
+  /** Folds or unfolds a group: its steps are drawn as one chip while folded (REQ-326). */
+  readonly onGroupFold?: (group: string, folded: boolean) => void;
   /** Filled with the canvas's "bring this card into view and focus it", for lists beside it. */
   readonly showRef?: { current: ((id: string) => void) | null };
 }
@@ -259,6 +281,30 @@ function revealing(graph: Graph, collapsed: ReadonlySet<string>, id: string): Se
 }
 
 const NAV_KEYS = new Set(['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End']);
+
+/** "the card", "2 cards and the note": what an arrow key moved, for the status line. */
+export function movedWords(cards: number, notes: number): string {
+  const part = (n: number, one: string): string =>
+    n === 1 ? `the ${one}` : `${String(n)} ${one}s`;
+  if (notes === 0) return part(cards, 'card');
+  if (cards === 0) return part(notes, 'note');
+  return `${part(cards, 'card')} and ${part(notes, 'note')}`;
+}
+
+/** How far an arrow key moves the selected cards; Shift moves four times as far (REQ-518). */
+export const KEY_MOVE_PX = 16;
+const ARROWS: Readonly<Record<string, { x: number; y: number; word: string }>> = {
+  ArrowUp: { x: 0, y: -1, word: 'up' },
+  ArrowDown: { x: 0, y: 1, word: 'down' },
+  ArrowLeft: { x: -1, y: 0, word: 'left' },
+  ArrowRight: { x: 1, y: 0, word: 'right' },
+};
+
+interface FoldedGroup {
+  readonly id: string;
+  readonly name: string;
+  readonly steps: readonly string[];
+}
 
 function nextStop(order: readonly string[], from: string, key: string): string | undefined {
   const at = order.indexOf(from);
@@ -364,10 +410,28 @@ export function Canvas(props: CanvasProps): JSX.Element {
   if (folds.from !== graph) setFolds({ from: graph, keys: collapsed });
   // React Flow renders the replacement card separately. Its button ref completes the handoff.
   const pendingFocus = useRef<{ key: string; previousAction: 'Collapse' | 'Expand' } | null>(null);
+  // Read when a chip's Expand is pressed, so the fold controls stay one object.
+  const groupFold = useRef<{
+    toFirstOf: (group: string) => boolean;
+    fold: CanvasProps['onGroupFold'];
+  }>({
+    toFirstOf: () => false,
+    fold: undefined,
+  });
   const fold = useMemo<FoldControls>(
     () => ({
       isPointerPressed: () => pressedPointers.current.size > 0,
       toggle(key, action, keyboard) {
+        const group = groupOfFoldKey(key);
+        if (group !== null) {
+          pendingFocus.current = null;
+          // The chip's Expand: the Fold button is out in the Groups list, so keyboard focus goes
+          // to the group's first step instead, and going there unfolds the group.
+          if (!keyboard || !groupFold.current.toFirstOf(group)) {
+            groupFold.current.fold?.(group, false);
+          }
+          return;
+        }
         pendingFocus.current = keyboard ? { key, previousAction: action } : null;
         setFolds((prev) => {
           const next = new Set(prev.keys);
@@ -384,10 +448,40 @@ export function Canvas(props: CanvasProps): JSX.Element {
     }),
     [],
   );
-  const shown = useMemo(
+  const { groups, groupOf } = props;
+  const branchesFolded = useMemo(
     () => (editing ? collapse(graph, collapsed) : graph),
     [graph, collapsed, editing],
   );
+  // Only what a fold depends on, kept as the same array while its text is the same, so a
+  // settings edit or renaming an open group (each makes a new groupOf or groups) doesn't lay the
+  // whole graph out again. React's documented way to derive state.
+  const foldedNow: FoldedGroup[] =
+    editing && groups !== undefined && groupOf !== undefined
+      ? groups
+          .filter((g) => g.collapsed === true)
+          .map((g) => ({
+            id: g.id,
+            name: groupName(g),
+            steps: Object.keys(groupOf)
+              .filter((step) => groupOf[step] === g.id)
+              .sort(),
+          }))
+      : [];
+  const foldText = JSON.stringify(foldedNow);
+  const [foldedGroups, setFoldedGroups] = useState({ text: foldText, list: foldedNow });
+  const folded = foldedGroups.text === foldText ? foldedGroups.list : foldedNow;
+  if (foldedGroups.text !== foldText) setFoldedGroups({ text: foldText, list: foldedNow });
+  const shown = useMemo(() => {
+    if (folded.length === 0) return branchesFolded;
+    const members: Record<string, string> = {};
+    for (const g of folded) for (const step of g.steps) members[step] = g.id;
+    return foldGroups(
+      branchesFolded,
+      folded.map((g) => ({ id: g.id, name: g.name, collapsed: true })),
+      members,
+    );
+  }, [branchesFolded, folded]);
   const laid = useMemo(() => layoutGraph(shown), [shown]);
   const categoryOf = useContext(CategoryContext);
   const badges = useContext(IdempotencyContext);
@@ -409,7 +503,13 @@ export function Canvas(props: CanvasProps): JSX.Element {
   }, [laidOut, pinned, noteNodes]);
   const selectedIds = editing ? props.selected : undefined;
   // Reset to the layout when the graph changes; React's documented way to derive state.
-  const [state, setState] = useState({ from: initial, nodes: initial, sel: selectedIds });
+  const [state, setState] = useState({
+    from: initial,
+    nodes: initial,
+    sel: selectedIds,
+    links: laid.edges,
+    settle: STILL,
+  });
   // After an edit the new graph keeps the editor's selection, so the step actions stay put; a
   // selection made outside the canvas (the Steps list, REQ-317) is shown on the cards too.
   const nodes =
@@ -423,8 +523,31 @@ export function Canvas(props: CanvasProps): JSX.Element {
           : dropNoteSelection(syncSelection(state.nodes, selectedIds))
         : state.nodes;
   if (state.from !== initial || state.sel !== selectedIds) {
-    setState({ from: initial, nodes, sel: selectedIds });
+    // An edit moved the cards (REQ-355); a drag moves them through onNodesChange instead.
+    const settle =
+      editing && state.from !== initial
+        ? settleAfter(
+            state.settle,
+            { nodes: state.nodes, edges: state.links },
+            { nodes, edges: laid.edges },
+          )
+        : state.settle;
+    setState({ from: initial, nodes, sel: selectedIds, links: laid.edges, settle });
   }
+  // The glide runs while the latest settle is newer than the last one the timer closed.
+  const [settled, setSettled] = useState(0);
+  const settleN = state.settle.n;
+  useEffect(() => {
+    if (settleN === settled) return;
+    const done = setTimeout(() => {
+      setSettled(settleN);
+    }, MOTION.base + MOTION.watch);
+    return () => {
+      clearTimeout(done);
+    };
+  }, [settleN, settled]);
+  const settling = settleN !== settled;
+  const { cards: newCards, links: newLinks, glide } = state.settle;
 
   // One card holds the canvas's tab stop (roving tabindex, REQ-326): the last one focused while
   // it's still drawn, else the first selected step, else the trigger.
@@ -494,7 +617,16 @@ export function Canvas(props: CanvasProps): JSX.Element {
   );
   const { arriving } = props;
   const shownNodes = useMemo(() => {
-    const shown = editing ? withTabStop(marked, stop) : marked;
+    const tabbed = editing ? withTabStop(marked, stop) : marked;
+    // A drafted card keeps the description's own stepped arrival below.
+    const shown =
+      !settling || newCards.size === 0
+        ? tabbed
+        : tabbed.map((node) =>
+            newCards.has(node.id) && arriving?.has(node.id) !== true
+              ? { ...node, className: `${node.className ?? ''} canvas-arrive` }
+              : node,
+          );
     if (arriving === undefined || arriving.size === 0) return shown;
     // Order of arrival is the drawn order, so the fade reads top to bottom.
     let n = 0;
@@ -506,8 +638,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
           }
         : node,
     );
-  }, [marked, stop, editing, arriving]);
-  const { groups, groupOf } = props;
+  }, [marked, stop, editing, arriving, settling, newCards]);
   // From the cards as drawn, so a frame follows a card while it's dragged.
   // Apart from the tab stop's memo, so moving the stop doesn't redraw every frame.
   const frames = useMemo(
@@ -532,6 +663,15 @@ export function Canvas(props: CanvasProps): JSX.Element {
     );
     return editing ? insertable(nodes, laned) : laned;
   }, [nodes, laid, editing]);
+  // Its own memo, so the settle starting and ending doesn't rebuild every edge of a large flow.
+  const drawnEdges = useMemo(() => {
+    if (!settling || newLinks.size === 0) return edges;
+    return edges.map((e) =>
+      e.type === 'insert' && e.data !== undefined && newLinks.has(linkKey(e))
+        ? { ...e, data: { ...e.data, arrive: true } }
+        : e,
+    );
+  }, [edges, settling, newLinks]);
 
   // What the editor chose and which cards are drawn, for the handler below. A layout effect, so
   // it's current before React Flow's passive effect reports a selection.
@@ -581,6 +721,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
     if (!exists(id)) return;
     if (!nodes.some((n) => n.id === id)) {
       setFolds((prev) => ({ from: prev.from, keys: revealing(graph, prev.keys, id) }));
+      const group = groupOf?.[id];
+      if (group !== undefined && groups?.some((g) => g.id === group && g.collapsed === true)) {
+        props.onGroupFold?.(group, false);
+      }
     }
     setFocusedCard(id);
     going.current = id;
@@ -626,9 +770,21 @@ export function Canvas(props: CanvasProps): JSX.Element {
     const ticket = goes.current;
     focusWhenDrawn(root, id, () => goes.current === ticket);
   }, [goTick, nodes, graph]);
-  const { showRef } = props;
+  const { showRef, onGroupFold } = props;
   useEffect(() => {
     if (showRef !== undefined) showRef.current = goTo;
+    groupFold.current = {
+      fold: onGroupFold,
+      toFirstOf: (group) => {
+        // Top to bottom, then left to right, as the arrows go, on the unfolded layout.
+        const first = pinnedOver(layoutGraph(graph).nodes, pinned)
+          .filter((n) => n.data.kind === 'step' && groupOf?.[n.id] === group)
+          .toSorted((a, b) => a.position.y - b.position.y || a.position.x - b.position.x)[0];
+        if (first === undefined) return false;
+        goTo(first.id);
+        return true;
+      },
+    };
   });
   const findable = useMemo<FindableStep[]>(
     () =>
@@ -650,9 +806,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
 
   // Where each card being moved is now; handed up once the move lands.
   const moving = useRef(new Map<string, CardPosition>());
-  const { onPinnedChange, onNotesChange } = props;
-  const onNodesChange = (changes: NodeChange<StepNode>[]): void => {
+  const { onMove } = props;
+  const land = (changes: NodeChange<StepNode>[], keys?: CardMove['keys']): void => {
     setState((s) => ({ ...s, nodes: applyNodeChanges(changes, s.nodes) }));
+    // A card moved by hand ends the glide, so an arrow-key move right after Tidy doesn't slide.
+    if (settling && changes.some((c) => c.type === 'position')) setSettled(settleN);
     const landed: Record<string, CardPosition> = {};
     const notesLanded = new Map<string, CardPosition>();
     for (const c of changes) {
@@ -667,10 +825,49 @@ export function Canvas(props: CanvasProps): JSX.Element {
       if (note === null) landed[c.id] = { x: at.x, y: at.y };
       else notesLanded.set(note, { x: at.x, y: at.y });
     }
-    if (Object.keys(landed).length > 0) onPinnedChange?.({ ...pinned, ...landed });
-    if (notesLanded.size > 0 && notes !== undefined) {
-      onNotesChange?.(movedNotes(notes, notesLanded));
-    }
+    const cards = Object.keys(landed).length > 0;
+    const moved = notesLanded.size > 0 && notes !== undefined;
+    if (!cards && !moved) return;
+    onMove?.({
+      ...(cards ? { pinned: { ...pinned, ...landed } } : {}),
+      ...(moved ? { notes: movedNotes(notes, notesLanded) } : {}),
+      ...(keys === undefined ? {} : { keys }),
+    });
+  };
+  const onNodesChange = (changes: NodeChange<StepNode>[]): void => {
+    land(changes);
+  };
+  // React Flow would move the selection 5 px a press; WCAG 2.5.7 asks for a step that's easy to
+  // see, so the canvas takes the arrow keys first for a selected card.
+  const moveByKey = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    const arrow = ARROWS[event.key];
+    if (arrow === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
+    const card = cardOf(event.target);
+    if (card === null || card !== event.target) return;
+    const going = nodes.filter((n) => n.selected === true && n.draggable === true);
+    const id = card.dataset['id'];
+    if (id === undefined || !going.some((n) => n.id === id)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const by = KEY_MOVE_PX * (event.shiftKey ? 4 : 1);
+    const noteCount = going.filter((n) => noteIdOf(n.id) !== null).length;
+    const what = movedWords(going.length - noteCount, noteCount);
+    land(
+      going.map((n) => ({
+        type: 'position',
+        id: n.id,
+        position: { x: n.position.x + arrow.x * by, y: n.position.y + arrow.y * by },
+      })),
+      {
+        said: `Moved ${what} ${arrow.word}.`,
+        run: going
+          .map((n) => n.id)
+          .sort()
+          .join('\u0000'),
+      },
+    );
+    // Keeps the moved card in view, and drawn when only the cards in view are (80 and up).
+    goTo(id);
   };
 
   return (
@@ -678,7 +875,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
       <FoldContext.Provider value={editing ? fold : null}>
         <div
           ref={box}
-          className={`graph-canvas rounded-control border ${props.heightClass ?? 'h-96'}`}
+          className={`graph-canvas rounded-control border ${props.heightClass ?? 'h-96'}${
+            settling
+              ? ` canvas-settle${glide ? ` canvas-settle-${settleN % 2 === 0 ? 'a' : 'b'}` : ''}`
+              : ''
+          }`}
           role="group"
           aria-label={label}
           onFocusCapture={
@@ -689,6 +890,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
                 }
               : undefined
           }
+          onKeyDownCapture={editing ? moveByKey : undefined}
           onKeyDown={(event) => {
             // Bubbling through React, so a control inside the canvas that took the key first wins.
             if (viewKeys.current?.(event.nativeEvent) === true) {
@@ -696,7 +898,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
               return;
             }
             if (!editing) return;
-            // React Flow has already moved a selected card for an arrow key.
+            // A selected card took its arrow key already, as a move (moveByKey).
             if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
             if (event.shiftKey || !NAV_KEYS.has(event.key)) return;
             const card = cardOf(event.target);
@@ -722,7 +924,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
           <ReactFlow
             id={flowId}
             nodes={flowNodes}
-            edges={edges}
+            edges={drawnEdges}
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
             onNodesChange={onNodesChange}
@@ -761,9 +963,19 @@ export function Canvas(props: CanvasProps): JSX.Element {
                     onTidy: () => {
                       // Notes aren't steps, so the layout has no place for them: they stay put.
                       const tidied = noteNodes === null ? laidOut : [...laidOut, ...noteNodes];
-                      setState({ from: tidied, nodes: tidied, sel: selectedIds });
+                      setState((s) => ({
+                        from: tidied,
+                        nodes: tidied,
+                        sel: selectedIds,
+                        links: laid.edges,
+                        settle: settleAfter(
+                          s.settle,
+                          { nodes: s.nodes, edges: laid.edges },
+                          { nodes: tidied, edges: laid.edges },
+                        ),
+                      }));
                       if (pinned !== undefined && Object.keys(pinned).length > 0) {
-                        onPinnedChange?.({});
+                        onMove?.({ pinned: {} });
                       }
                     },
                   }

@@ -23,6 +23,7 @@ import {
   createApiKeyRepository,
   createAuditReadRepository,
   createAuditRepository,
+  createKnowledgeBaseRepository,
   createApprovalPolicyRepository,
   createApprovalRepository,
   createAiRunKeyRepository,
@@ -36,6 +37,7 @@ import {
   createIntegrationRepository,
   createHierarchyRepository,
   createRepositories,
+  createWorkflowGitSourceRepository,
   createWorkflowRepository,
   createRecoveryRepository,
   createWebhookRepository,
@@ -86,6 +88,7 @@ import {
   STATS_MAX_WINDOW_DAYS,
   teamsBotUrl,
   type ApiKeyEnv,
+  type Environment,
   type FlagsResponse,
   type IdempotencySupport,
   type WorkspaceRole,
@@ -95,7 +98,9 @@ import {
   DEFAULT_REDACTION,
   EXTENSION_TYPES,
   PRESENCE_FRESH_SECONDS,
+  retryPolicy,
   type Catalog,
+  type Embedder,
   type ExtensionCatalog,
   type McpConnectionView,
   type SecretCipher,
@@ -122,6 +127,9 @@ import { aiBudgetRoutes } from './routes/ai-budget-routes.js';
 import { createEvalRunController } from './controllers/eval-run-controller.js';
 import { createEvalSuiteController } from './controllers/eval-suite-controller.js';
 import { evalSuiteRoutes } from './routes/eval-suite-routes.js';
+import { knowledgeBaseRoutes } from './routes/knowledge-base-routes.js';
+import { createKnowledgeBaseController } from './controllers/knowledge-base-controller.js';
+import { createKnowledgeBaseService } from './services/knowledge-base-service.js';
 import { createEvalRunService } from './services/eval-run-service.js';
 import { createEvalSuiteService } from './services/eval-suite-service.js';
 import { spendAnomalyRoutes } from './routes/spend-anomaly-routes.js';
@@ -242,6 +250,9 @@ import { createApprovalPreviewController } from './controllers/approval-preview-
 import { createRetryPolicyService } from './services/retry-policy-service.js';
 import { createRetryPolicyController } from './controllers/retry-policy-controller.js';
 import { retryPolicyRoutes } from './routes/retry-policy-routes.js';
+import { stepRetryRoutes } from './routes/step-retry-routes.js';
+import { createStepRetryController } from './controllers/step-retry-controller.js';
+import { createStepRetryService } from './services/step-retry-service.js';
 import { createPromptService } from './services/prompt-service.js';
 import { createPromptController } from './controllers/prompt-controller.js';
 import { promptRoutes } from './routes/prompt-routes.js';
@@ -251,6 +262,9 @@ import { createWorkflowReviewController } from './controllers/workflow-review-co
 import { workflowReviewRoutes } from './routes/workflow-review-routes.js';
 import { createGitSourceController } from './controllers/git-source-controller.js';
 import { gitSourceRoutes } from './routes/git-source-routes.js';
+import { createPromotionService } from './services/promotion-service.js';
+import { createPromotionController } from './controllers/promotion-controller.js';
+import { promotionRoutes } from './routes/promotion-routes.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import { createDemoSweep, type DemoSweep } from './services/demo-sweep-service.js';
@@ -274,6 +288,7 @@ import { createReadinessService, type DrainState } from './services/readiness-se
 import { createDemoService } from './services/demo-service.js';
 import { createTriggerService, type TriggerService } from './services/trigger-service.js';
 import { pinnedOperationReads } from './services/operation-reads.js';
+import { knowledgeBaseReads } from './services/knowledge-base-reads.js';
 import { createWorkflowService } from './services/workflow-service.js';
 import { deriveCatalog, outputFieldsOf } from './lib/catalog-schema.js';
 import { CATALOG_UI } from './lib/catalog-ui.js';
@@ -283,6 +298,9 @@ import { createBuilderController } from './controllers/builder-controller.js';
 import { createScheduleController } from './controllers/schedule-controller.js';
 import { builderRoutes } from './routes/builder-routes.js';
 import { builderPresenceRoutes } from './routes/builder-presence-routes.js';
+import { intakeHoldRoutes } from './routes/intake-hold-routes.js';
+import { createIntakeHoldController } from './controllers/intake-hold-controller.js';
+import { createIntakeHoldService } from './services/intake-hold-service.js';
 import { createBuilderPresenceController } from './controllers/builder-presence-controller.js';
 import { createBuilderPresenceService } from './services/builder-presence-service.js';
 import { stepCommentRoutes } from './routes/step-comment-routes.js';
@@ -294,6 +312,9 @@ import { createSampleService } from './services/sample-service.js';
 import { captureRoutes, sampleCaptureRoutes } from './routes/sample-capture-routes.js';
 import { createSampleCaptureController } from './controllers/sample-capture-controller.js';
 import { createSampleCaptureService } from './services/sample-capture-service.js';
+import { testCaseRoutes } from './routes/test-case-routes.js';
+import { createTestCaseController } from './controllers/test-case-controller.js';
+import { createTestCaseService } from './services/test-case-service.js';
 import { scheduleRoutes } from './routes/schedule-routes.js';
 import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
@@ -382,8 +403,10 @@ import { createProviderKeyController } from './controllers/provider-key-controll
 import { createAiRequestController } from './controllers/ai-request-controller.js';
 import { createAiRequestService } from './services/ai-request-service.js';
 import { createAiCaptureService } from './services/ai-capture-service.js';
+import type { ProviderConnectionAudit } from './lib/provider-connection-audit.js';
+import { createProviderConnectionAudit } from './services/provider-connection-audit.js';
 import { createProviderKeyService } from './services/provider-key-service.js';
-import type { GatewayAdmin } from './lib/gateway-admin-client.js';
+import type { GatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
 
@@ -414,12 +437,21 @@ async function compileCodeStep(
 /** /ready must answer well inside a probe's usual 1 to 5 s timeout. */
 export const READY_PING_TIMEOUT_MS = 1_000;
 
+/** The worker's env defaults for HTTP_MAX_RETRIES, RETRY_BASE_MS and RETRY_CAP_MS (D-012). */
+const WORKER_RETRY_DEFAULTS = { httpMaxRetries: 5, retryBaseMs: 2_000, retryCapMs: 30_000 };
+
 export interface Wiring {
   readonly db: Kysely<Database>;
   readonly catalog: Catalog;
   /** Loaded with RELAY_EXT_CATALOG; publish accepts its node types (REQ-207, REQ-497). */
   readonly extension?: ExtensionCatalog | null;
   readonly stepCeiling?: number;
+  /** HTTP_MAX_RETRIES, RETRY_BASE_MS, RETRY_CAP_MS as the worker reads them; defaults when unset. */
+  readonly retryRule?: {
+    readonly httpMaxRetries: number;
+    readonly retryBaseMs: number;
+    readonly retryCapMs: number;
+  };
   readonly logger: Logger;
   /**
    * How a connection check reaches its vendor (REQ-460). Defaults to the SSRF guard with no
@@ -431,6 +463,8 @@ export interface Wiring {
   readonly connectionTokenProbe?: ConnectionTokenProbe;
   /** OAuth2 consent (REQ-466 part two): RELAY_PUBLIC_URL, and the code exchange tests replace. */
   readonly publicUrl?: string | null;
+  /** RELAY_ENVIRONMENT (REQ-590); null or absent when unset. */
+  readonly environment?: Environment | null;
   readonly connectionCodeExchange?: CodeExchange;
   /** Slack approvals' settings (REQ-461), from the config; `respond` is replaced in tests. */
   readonly slack?: {
@@ -455,6 +489,8 @@ export interface Wiring {
   /** How PUT /integrations fetches a spec URL; defaults to the SSRF guard with no allowlist. */
   readonly specFetcher?: SpecFetcher;
   readonly state: DrainState;
+  /** Set when RELAY_KNOWLEDGE_BASE is on: embeds uploaded documents (REQ-475). */
+  readonly embedder?: Embedder;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
     ApiMetrics,
@@ -477,6 +513,8 @@ export interface Wiring {
   readonly sessionLifetimes?: SessionLifetimes;
   /** The startup check of the stored session limits (REQ-436); reads them from the database when absent. */
   readonly validateSessionPolicy?: () => Promise<void>;
+  /** Tests without a database stand in for the connection audit rows (REQ-424). */
+  readonly providerConnectionAudit?: ProviderConnectionAudit;
   /** Local login's per-account lockout and rate limit (REQ-216); the config's defaults when absent. */
   readonly loginThrottle?: LoginThrottlePolicy;
   /**
@@ -484,6 +522,11 @@ export interface Wiring {
    * config's, and the default (10,000) applies when absent.
    */
   readonly maxReadyJobs?: number | null;
+  /**
+   * The intake hold's cap (REQ-385), used only with RELAY_INTAKE_HOLD on; main.ts passes the
+   * config's, and the default (10,000) applies when absent.
+   */
+  readonly maxHeldRuns?: number | null;
   /**
    * A high-priority run's queue credit in ms (REQ-265), used only with RELAY_PRIORITY on; main.ts
    * passes the config's, and the default (60 s) applies when absent.
@@ -547,6 +590,10 @@ export function bundledMigrations(): string[] {
 
 /** Queue admission's default cap (REQ-261, D-400), as RELAY_MAX_READY_JOBS defaults. */
 export const DEFAULT_MAX_READY_JOBS = 10_000;
+/** RELAY_MAX_HELD_RUNS's default (REQ-385). */
+export const DEFAULT_MAX_HELD_RUNS = 10_000;
+/** A held workflow's refusal asks for longer than queue_full's: a hold lasts minutes, not polls. */
+export const HELD_FULL_RETRY_AFTER_SECONDS = 300;
 /** RELAY_PRIORITY_OFFSET_SECONDS's default, in ms (REQ-265, D-404). */
 export const DEFAULT_PRIORITY_OFFSET_MS = 60_000;
 /** What a queue_full refusal asks the caller to wait: about one worker poll cycle under load. */
@@ -614,6 +661,8 @@ export function wireLimitsSweeper(w: {
   readonly logger: Logger;
   readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
   readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number };
+  /** RELAY_INTAKE_HOLD on (REQ-385): the queue TTL skips held runs. */
+  readonly intakeHold?: boolean;
 }): LimitsSweeper {
   const uow = createUnitOfWork(
     w.db,
@@ -624,6 +673,7 @@ export function wireLimitsSweeper(w: {
     uow,
     cancel: createCancelService({ uow, ...metricsDep(w.metrics) }),
     queueTtlSeconds: w.limits.queueTtlSeconds,
+    ...(w.intakeHold === true ? { intakeHold: true } : {}),
     everyMs: w.limits.sweepMs,
     batch: 100,
     log: w.logger,
@@ -971,6 +1021,25 @@ export function createConnectionCodeExchange(
   };
 }
 
+function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
+  if (w.embedder === undefined)
+    throw new Error('RELAY_KNOWLEDGE_BASE is on but the api was wired without an embedder');
+  return createKnowledgeBaseService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        knowledgeBases: createKnowledgeBaseRepository(ex, DEFAULT_SCOPE),
+        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+    embedder: w.embedder,
+    onEmbedFailure: (err, base) => {
+      w.logger.warn({ err, knowledge_base: base }, 'knowledge base embedding failed');
+    },
+  });
+}
+
 export function wireApi(w: Wiring): WiredApi {
   const hooks = apiHooks(w.logger);
   const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), hooks);
@@ -985,6 +1054,8 @@ export function wireApi(w: Wiring): WiredApi {
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
+  // Production only: the graded profile forces it off, and its routes are production routes.
+  const intakeHoldOn = flags.profile === 'production' && flagOn(flags.flags, 'RELAY_INTAKE_HOLD');
   const mcpOn = connectionsOn && flagOn(flags.flags, 'RELAY_MCP_CLIENT');
   const publishFlags = {
     secrets: secretsOn,
@@ -1039,6 +1110,19 @@ export function wireApi(w: Wiring): WiredApi {
             createUnitOfWork(
               w.db,
               (ex) => ({ integrations: createIntegrationRepository(ex, DEFAULT_SCOPE) }),
+              hooks,
+            ),
+            w.logger,
+          ),
+        }
+      : {}),
+    // The extension lists retrieve only with RELAY_KNOWLEDGE_BASE on (REQ-475, D-1665).
+    ...(w.extension?.nodeTypes.includes('retrieve') === true
+      ? {
+          knowledgeBaseReads: knowledgeBaseReads(
+            createUnitOfWork(
+              w.db,
+              (ex) => ({ knowledgeBases: createKnowledgeBaseRepository(ex, DEFAULT_SCOPE) }),
               hooks,
             ),
             w.logger,
@@ -1157,6 +1241,7 @@ export function wireApi(w: Wiring): WiredApi {
         )
       : uow;
   const admissionOn = flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION');
+  const maxHeldRuns = w.maxHeldRuns ?? DEFAULT_MAX_HELD_RUNS;
   const triggerService = createTriggerService({
     uow: triggerUow,
     secrets: secretsOn,
@@ -1183,6 +1268,9 @@ export function wireApi(w: Wiring): WiredApi {
                 }),
           },
         }
+      : {}),
+    ...(intakeHoldOn
+      ? { intakeHold: { maxHeldRuns, retryAfterSeconds: HELD_FULL_RETRY_AFTER_SECONDS } }
       : {}),
   });
   const triggers = createTriggerController(triggerService, { idempotencyKeys });
@@ -1258,7 +1346,18 @@ export function wireApi(w: Wiring): WiredApi {
       ? [
           ...(flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS')
             ? [
-                providerConnectionRoutes(w.aiGateway),
+                providerConnectionRoutes(
+                  w.aiGateway,
+                  w.providerConnectionAudit ??
+                    createProviderConnectionAudit({
+                      uow: createUnitOfWork(
+                        w.db,
+                        (ex) => ({ audit: createAuditRepository(ex, DEFAULT_SCOPE) }),
+                        hooks,
+                      ),
+                      logger: w.logger,
+                    }),
+                ),
                 providerKeyRoutes(
                   createProviderKeyController(
                     createProviderKeyService({
@@ -1743,6 +1842,16 @@ export function wireApi(w: Wiring): WiredApi {
                 ),
               ]
             : []),
+          testCaseRoutes(
+            createTestCaseController(
+              createTestCaseService({
+                uow,
+                sandbox,
+                catalog: w.catalog,
+                extension: w.extension ?? null,
+              }),
+            ),
+          ),
           workflowDiscoveryRoutes(workflowController),
           ...(flagOn(flags.flags, 'RELAY_STEP_COMMENTS')
             ? [
@@ -1778,10 +1887,15 @@ export function wireApi(w: Wiring): WiredApi {
           ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
             ? [aiBudgetRoutes(createAiBudgetController(createAiBudgetService({ uow })))]
             : []),
+          ...(flagOn(flags.flags, 'RELAY_KNOWLEDGE_BASE')
+            ? [knowledgeBaseRoutes(createKnowledgeBaseController(knowledgeBaseServiceOf(w, hooks)))]
+            : []),
           ...(flagOn(flags.flags, 'RELAY_EVAL_SUITES')
             ? [
                 evalSuiteRoutes(
-                  createEvalSuiteController(createEvalSuiteService({ uow })),
+                  createEvalSuiteController(
+                    createEvalSuiteService({ uow, promptRegistry: promptsOn }),
+                  ),
                   createEvalRunController(
                     createEvalRunService({
                       uow,
@@ -1893,6 +2007,13 @@ export function wireApi(w: Wiring): WiredApi {
             ),
           ),
           ...(schedules === undefined ? [] : [scheduleRoutes(createScheduleController(schedules))]),
+          ...(intakeHoldOn
+            ? [
+                intakeHoldRoutes(
+                  createIntakeHoldController(createIntakeHoldService({ uow, maxHeldRuns })),
+                ),
+              ]
+            : []),
           // Run retention (REQ-267, D-328): production with RELAY_RETENTION on.
           ...(flagOn(flags.flags, 'RELAY_RETENTION')
             ? [
@@ -2004,6 +2125,7 @@ export function wireApi(w: Wiring): WiredApi {
                 },
               }
             : {}),
+          ...(intakeHoldOn ? { intakeHold: { maxHeldRuns } } : {}),
         })
       : null;
   const demoOn = flagOn(flags.flags, 'RELAY_HOSTED_DEMO');
@@ -2196,6 +2318,33 @@ export function wireApi(w: Wiring): WiredApi {
             ),
           ]
         : []),
+      // Promotion between deployments (REQ-590): production with RELAY_PROMOTIONS only.
+      ...(flags.profile === 'production' && flagOn(flags.flags, 'RELAY_PROMOTIONS')
+        ? [
+            promotionRoutes(
+              createPromotionController(
+                createPromotionService({
+                  uow: createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                      secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                      connections: createConnectionRepository(ex, DEFAULT_SCOPE),
+                      gitSources: createWorkflowGitSourceRepository(ex, DEFAULT_SCOPE),
+                    }),
+                    hooks,
+                  ),
+                  environment: w.environment ?? null,
+                  workflows,
+                  workspaceId: DEFAULT_SCOPE.workspaceId,
+                  gitWorkflows,
+                  ...eventsDep,
+                }),
+              ),
+            ),
+          ]
+        : []),
       approvalRoutes(
         createApprovalController(approvalService),
         // Decision comments are v2 (REQ-214); graded keeps the v1 empty body.
@@ -2213,6 +2362,20 @@ export function wireApi(w: Wiring): WiredApi {
         production,
       ),
       ...(recovery === null ? [] : [recoveryRoutes(createRecoveryController(recovery))]),
+      // REQ-386: explains a step's retries from the trace; production only, like the run version.
+      ...(production
+        ? [
+            stepRetryRoutes(
+              createStepRetryController(
+                createStepRetryService({
+                  uow,
+                  workerRule: retryPolicy(w.retryRule ?? WORKER_RETRY_DEFAULTS),
+                  nodePolicies: retryUow !== undefined,
+                }),
+              ),
+            ),
+          ]
+        : []),
       // Delivery is v2 (REQ-284): graded has no wait_event step, so it has nothing to deliver to.
       ...(production && w.extension?.nodeTypes.includes('wait_event') === true
         ? [

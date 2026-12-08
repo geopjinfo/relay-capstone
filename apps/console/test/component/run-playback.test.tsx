@@ -106,6 +106,8 @@ describe('run playback', () => {
     await user.click(control('Next step'));
     expect(stepField()).toHaveValue(2);
     expect(container.querySelectorAll('.graph-edge-taken')).toHaveLength(2);
+    await user.click(control('Last step'));
+    expect(stepField()).toHaveValue(4);
   });
 
   it('REQ-354: the step field moves to the step typed, clamped to the run', async () => {

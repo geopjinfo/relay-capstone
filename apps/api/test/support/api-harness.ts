@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { ApprovalExpirySweeper } from '../../src/services/approval-expiry-service.js';
 import type { ApprovalReminderSweeper } from '../../src/services/approval-reminder-service.js';
 import type { SpendAnomalySweeper } from '../../src/services/spend-anomaly-service.js';
-import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
+import { createLocalKekSealer, createLocalSecretCipher, embedderFor } from '@relay/clients';
 import type { Kysely } from 'kysely';
 import { pino } from 'pino';
 import {
@@ -16,7 +16,7 @@ import {
   type Database,
   type RunEvent,
 } from '@relay/db';
-import { loadCatalogs } from '@relay/engine';
+import { loadCatalogs, type Embedder } from '@relay/engine';
 import { flagOn } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import type { SlackResponder } from '../../src/routes/slack-interaction-routes.js';
@@ -24,7 +24,7 @@ import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js
 import { loadApiConfig, purgeDatabaseOf } from '../../src/config.js';
 import { catalogFilesFor, omittedNodeTypes } from '../../src/lib/catalog-files.js';
 import { loadTemplates } from '../../src/lib/template-store.js';
-import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
+import { createGatewayAdmin } from '../../src/adapters/gateway-admin-client.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
 import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
@@ -106,6 +106,8 @@ export async function startApi(
   opts: {
     readonly logger?: Logger;
     readonly compile?: CompileFn;
+    /** Replaces the configured embedder (REQ-475). */
+    readonly embedder?: Embedder;
     readonly connectionProbe?: ConnectionProbe;
     readonly connectionTokenProbe?: ConnectionTokenProbe;
     readonly mcpToolsProbe?: McpToolsProbe;
@@ -164,21 +166,19 @@ export async function startApi(
       ? null
       : createPool(purgeDatabase, { onIdleClientError: () => undefined });
   const purgeDb = purgePool === null ? undefined : createDb(purgePool);
-  // As main.ts does: types no worker runs under these flags stay out (REQ-494, REQ-285).
+  // As main.ts does: extension types no worker runs under these flags are left out (REQ-494, REQ-285).
+  const omitNodeTypes = omittedNodeTypes(config.flags);
   const catalogs = loadCatalogs(catalogJson, {
     extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
-    omitNodeTypes: omittedNodeTypes(config.flags),
+    omitNodeTypes,
   });
   const wired = wireApi({
     db,
     catalog: catalogs.pack,
     extension: catalogs.extension,
     stepCeiling: config.stepCeiling,
-    catalogFiles: catalogFilesFor(
-      catalogJson,
-      catalogs.extension !== null,
-      omittedNodeTypes(config.flags),
-    ),
+    retryRule: config.retry,
+    catalogFiles: catalogFilesFor(catalogJson, catalogs.extension !== null, omitNodeTypes),
     // As main.ts does: the checked-in templates, with RELAY_TEMPLATES on (REQ-341).
     ...(config.profile === 'production' && flagOn(config.flags, 'RELAY_TEMPLATES')
       ? { templates: loadTemplates(new URL('../../../../templates/', import.meta.url)) }
@@ -199,6 +199,7 @@ export async function startApi(
     ...(opts.fanOutEvents === undefined ? {} : { fanOutEvents: opts.fanOutEvents }),
     settingsEnv: config.settingsEnv,
     maxReadyJobs: config.maxReadyJobs,
+    maxHeldRuns: config.maxHeldRuns,
     priorityOffsetMs: config.priorityOffsetMs,
     bulk: config.bulk,
     ...(purgeDb === undefined ? {} : { purgeDb }),
@@ -206,6 +207,11 @@ export async function startApi(
     instance: config.instance,
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
+    ...(opts.embedder !== undefined
+      ? { embedder: opts.embedder }
+      : config.embeddings === null
+        ? {}
+        : { embedder: embedderFor(config.embeddings) }),
     ...(opts.connectionProbe === undefined ? {} : { connectionProbe: opts.connectionProbe }),
     ...(opts.mcpToolsProbe === undefined ? {} : { mcpToolsProbe: opts.mcpToolsProbe }),
     ...(opts.connectionTokenProbe === undefined
@@ -215,6 +221,7 @@ export async function startApi(
       ? {}
       : { connectionCodeExchange: opts.connectionCodeExchange }),
     publicUrl: config.publicUrl,
+    environment: config.environment,
     demo: config.demo,
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
     ...(opts.specFetcher === undefined ? {} : { specFetcher: opts.specFetcher }),

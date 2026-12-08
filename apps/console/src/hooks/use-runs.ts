@@ -1,9 +1,24 @@
 import { useInfiniteQuery, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useState } from 'react';
-import type { Run, RunList, RunSummary, RunVersion, Stats } from '@relay/contract';
+import type {
+  Run,
+  RunList,
+  RunSummary,
+  RunVersion,
+  Stats,
+  Step,
+  StepRetries,
+} from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
-import { getRun, getRunVersion, getStats, listRuns, type RunListParams } from '../api/endpoints.js';
+import {
+  getRun,
+  getRunVersion,
+  getStats,
+  getStepRetries,
+  listRuns,
+  type RunListParams,
+} from '../api/endpoints.js';
 import { POLLED, useLive } from '../app/live.js';
 import {
   COUNTS_POLL_MS,
@@ -69,7 +84,11 @@ interface Frozen {
  * page, and keyset pages are strictly older than the cursor, so the frozen rows are what keeps
  * those pushed-off runs on screen (REQ-030, REQ-036). Live rows win where they overlap.
  */
-export function useRunHistory(query: string | null | Omit<RunListParams, 'cursor'>): RunHistory {
+export function useRunHistory(
+  query: string | null | Omit<RunListParams, 'cursor'>,
+  /** False holds the first page, such as until the profile says which filters apply. */
+  enabled = true,
+): RunHistory {
   const { client } = useApi();
   // A bare workflow id is v1's list; an object adds the v2 filters (REQ-246).
   const params: Omit<RunListParams, 'cursor'> =
@@ -80,11 +99,13 @@ export function useRunHistory(query: string | null | Omit<RunListParams, 'cursor
     params.trigger ?? null,
     params.createdFrom ?? null,
     params.idPrefix ?? null,
+    params.retrying ?? false,
   ]);
   const live = useLive();
   const first = useQuery({
     queryKey: queryKeys.runList(workflowId, params),
     queryFn: ({ signal }) => listRuns(client, { ...params, cursor: null }, signal),
+    enabled,
     // A page of finished runs only changes when a new run arrives, so it polls slower.
     refetchInterval: (query) =>
       runPollInterval(LIST_POLL_MS, live, query.state, () => allFinished(query.state.data)),
@@ -164,6 +185,20 @@ export function useRunVersion(runId: string): UseQueryResult<RunVersion> {
   return useQuery({
     queryKey: queryKeys.runVersion(runId),
     queryFn: ({ signal }) => getRunVersion(client, runId, signal),
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+/** A step's retries explained (REQ-386); the production api serves the route. */
+export function useStepRetries(
+  runId: string,
+  step: Pick<Step, 'step_seq' | 'attempt' | 'status'>,
+): UseQueryResult<StepRetries> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.stepRetries(runId, step.step_seq, step.attempt, step.status),
+    queryFn: ({ signal }) => getStepRetries(client, runId, step.step_seq, signal),
     staleTime: Infinity,
     retry: false,
   });

@@ -34,7 +34,14 @@ const run: RunState = {
 function serviceWith(runLinks: boolean | undefined) {
   const reads: string[] = [];
   const repos: RunRepositories = {
-    runs: { load: () => Promise.resolve(run), listPage: () => Promise.reject(new Error('unused')) },
+    // Acknowledgements (REQ-372) and open retries (REQ-369) aren't what these tests check.
+    runs: {
+      load: () => Promise.resolve(run),
+      listPage: () => Promise.reject(new Error('unused')),
+      openRetries: () => Promise.reject(new Error('unused')),
+      acknowledgedAt: () => Promise.reject(new Error('unused')),
+      lockAcknowledgement: () => Promise.reject(new Error('unused')),
+    },
     steps: {
       listForRun: () => Promise.resolve([]),
       listSummariesForRun: () => Promise.resolve([]),
@@ -43,6 +50,7 @@ function serviceWith(runLinks: boolean | undefined) {
     approvals: { listForRun: () => Promise.resolve([]) },
     // The run version read (REQ-374) isn't what these tests check.
     workflows: { get: () => Promise.reject(new Error('unused')) },
+    audit: { append: () => Promise.reject(new Error('unused')) },
     childRuns: {
       parentOf: () => {
         reads.push('parentOf');

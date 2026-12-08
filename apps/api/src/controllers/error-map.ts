@@ -38,6 +38,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_connection_ref: 422,
   invalid_operation: 422,
   invalid_prompt_ref: 422,
+  invalid_knowledge_base: 422,
   workflow_already_exists: 409,
   workflow_changed: 409,
   workflow_not_published: 409,
@@ -54,6 +55,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   revision_conflict: 409,
   sample_limit_reached: 409,
   comment_limit_reached: 409,
+  test_case_limit_reached: 409,
   bulk_action_active: 409,
   retention_unavailable: 409,
   bulk_count_changed: 409,
@@ -92,6 +94,12 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   route_eval_required: 409,
   invalid_route_evidence: 422,
   route_eval_below_threshold: 409,
+  knowledge_base_exists: 409,
+  knowledge_base_limit_reached: 409,
+  embedding_model_mismatch: 409,
+  embedding_upstream_failed: 502,
+  environment_not_set: 409,
+  promotion_refused: 422,
   key_rotation_in_progress: 409,
   key_limit_reached: 409,
   invalid_route_step: 400,
@@ -100,6 +108,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   route_version_limit_reached: 409,
   run_key_mint_in_progress: 409,
   run_key_taken: 409,
+  run_key_missing: 409,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -166,11 +175,13 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   run_not_finished:
     'Re-run or erase of a run that is still queued, running or waiting; only a finished run is re-run or erased (production profile)',
   revision_conflict:
-    'Saving the builder layout, or saving, committing or discarding a builder draft, with an If-Match revision that is no longer current; read it again and retry (production profile)',
+    'Saving the builder layout, saving, committing or discarding a builder draft, or saving a test case, with a revision that is no longer current; read it again and retry (production profile)',
   sample_limit_reached:
     'Adding a sample to a workflow that already has 50 live samples and pins; delete one first (production profile)',
   comment_limit_reached:
     'Adding a review comment to a workflow that already has 1,000 comments (production profile)',
+  test_case_limit_reached:
+    'Saving a new test case on a workflow that already keeps 20; delete one first (production profile)',
   bulk_action_active:
     'Bulk cancel or re-run while another bulk action of the workspace is still queued or running (production profile)',
   bulk_count_changed:
@@ -212,7 +223,9 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   invalid_operation:
     "Publish: a call_operation pins an operation the workspace hasn't imported, names another method than the operation's, or has literal values that fail the operation's params check (REQ-494, production profile)",
   invalid_prompt_ref:
-    'Publish: an ai or agent prompt is a malformed {"$prompt": "<sha256>"} reference, or names a hash no prompt in the workspace has (REQ-282, production profile)',
+    'Publish: an ai or agent prompt is a malformed {"$prompt": "<sha256>"} reference, or names a hash no prompt in the workspace has (REQ-282, production profile); eval suite save: the prompt names a hash no prompt in the workspace has, or the prompt registry is off (REQ-500)',
+  invalid_knowledge_base:
+    'Publish: a retrieve step names a knowledge base the workspace does not have (REQ-475, production profile)',
   connection_check_refused:
     'Connection check: the connection is disabled, its type has no header to send, or the url is not on an allowed origin (REQ-460, production profile)',
   connection_consent_refused:
@@ -252,6 +265,18 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Route change: an evidence run is unknown, unfinished, of another suite, or not on the route version it must be; details name which (REQ-501, production profile)',
   route_eval_below_threshold:
     "Route change: the new steps' pass rate dropped more than the gate allows; details give the drop (REQ-501, production profile)",
+  knowledge_base_exists:
+    'Knowledge base: the workspace already has a base with this name (REQ-475, production profile)',
+  knowledge_base_limit_reached:
+    'Knowledge base: the workspace already keeps 50 bases (REQ-475, production profile)',
+  embedding_model_mismatch:
+    "Knowledge base: the base was made with another embedding model than the api's EMBEDDINGS_MODEL, and vectors from two models don't compare; make a new base (REQ-475, production profile)",
+  embedding_upstream_failed:
+    'Knowledge base: the embeddings provider failed or timed out; nothing was stored (REQ-475, production profile)',
+  environment_not_set:
+    'Promotion: this deployment has no RELAY_ENVIRONMENT, so there is no release path to place a promotion on (REQ-590, production profile)',
+  promotion_refused:
+    'Promotion export: the version holds a credential that must not leave its deployment (a credential header holding a value at any depth, a credential query key, or userinfo in a url); details name each place (REQ-590, production profile)',
   key_rotation_in_progress:
     'Provider key rotation: the connection already has two active keys; revoke one before adding another (REQ-412, production profile)',
   key_limit_reached:
@@ -268,6 +293,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'AI run key: another mint for this workspace is still running; read the run key once it ends (REQ-416, production profile)',
   run_key_taken:
     "AI run key: the gateway holds another key under this workspace's run key id, so it minted nothing; an operator renames that key (REQ-416, production profile)",
+  run_key_missing:
+    'AI route test: the workspace has no run key at the gateway yet; mint one with POST /ai/run-key, then test again (REQ-426, production profile)',
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:

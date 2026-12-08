@@ -26,4 +26,6 @@ export type UpstreamResult =
       readonly failure: UpstreamFailure;
       readonly status: number;
       readonly message: string;
+      /** Refused here before any call, so it says nothing about the provider (REQ-421). */
+      readonly local?: true;
     };

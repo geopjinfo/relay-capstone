@@ -155,6 +155,13 @@ export {
   type LockedJob,
   type QueueDepth,
 } from './repositories/job-repository.js';
+export {
+  createIntakeHoldRepository,
+  type IntakeAdmission,
+  type IntakeHold,
+  type IntakeHoldRepository,
+  type ReleaseBatch,
+} from './repositories/intake-hold-repository.js';
 export { createRepositories, type Repositories } from './repositories/repositories.js';
 export {
   createScheduleRepository,
@@ -303,6 +310,7 @@ export {
   type RunState,
   type RunStatus,
   type RunSummary,
+  type OpenRetry,
   toRunPageKey,
   type TriggerType,
 } from './repositories/run-repository.js';
@@ -415,6 +423,16 @@ export {
   type SpendAnomalyRepository,
 } from './repositories/spend-anomaly-repository.js';
 export {
+  createKnowledgeBaseRepository,
+  vectorLiteral,
+  KB_EMBEDDING_DIMS,
+  type KbDocument,
+  type KbPassage,
+  type KnowledgeBase,
+  type KnowledgeBaseRepository,
+  type NewKbDocument,
+} from './repositories/knowledge-base-repository.js';
+export {
   createAiRunKeyRepository,
   type AiRunKeyRepository,
   type RunKeyRecord,
@@ -496,6 +514,7 @@ export {
   type WorkerGrant,
 } from './repositories/connection-grant-repository.js';
 export { createOperationReader } from './repositories/operation-reader.js';
+export { createKnowledgeReader, type KnowledgeReader } from './repositories/knowledge-reader.js';
 export {
   createConnectionReader,
   createConnectionRepository,
@@ -556,6 +575,7 @@ export {
   type WorkflowStatus,
   type WorkflowVersionRecord,
   type WorkflowVersionSummary,
+  type WorkflowVersionGit,
 } from './repositories/workflow-repository.js';
 export { type PageKey } from './repositories/page-key.js';
 export {
@@ -580,6 +600,7 @@ export {
   type StatsRepository,
 } from './repositories/stats-repository.js';
 export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
+export { needsReindex, reindexAfterLibcChange, type DatabaseCollation } from './collation.js';
 export type { Database } from './schema/tables.js';
 export { CANCEL_REASON_ERRORS, CANCEL_REASONS, type CancelReason } from './schema/tables.js';
 export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';
@@ -613,3 +634,9 @@ export {
   type NewComment,
   type WorkflowCommentRepository,
 } from './repositories/workflow-comment-repository.js';
+export {
+  createTestCaseRepository,
+  type TestCaseRepository,
+  type TestCaseRow,
+  type TestCaseSave,
+} from './repositories/test-case-repository.js';

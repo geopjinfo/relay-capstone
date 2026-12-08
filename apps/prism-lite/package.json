@@ -14,9 +14,14 @@
     "dev": "tsx watch --conditions=@relay/source src/main.ts"
   },
   "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.301.2",
+    "@opentelemetry/sdk-node": "0.301.2",
+    "@opentelemetry/sdk-trace": "3.1.1",
     "@relay/clients": "workspace:*",
     "fastify": "5.12.8",
     "node-pg-migrate": "9.0.0",
+    "onnxruntime-node": "1.31.1",
     "pg": "8.23.1",
     "pino": "10.4.0",
     "zod": "4.6.7"

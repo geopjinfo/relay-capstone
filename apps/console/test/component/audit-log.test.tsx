@@ -384,7 +384,9 @@ describe('audit log', () => {
             workflow_id: 'wf_expense_approval',
             published_version: 1,
             draft_changed: false,
-            versions: [{ version: 1, created_at: '2026-11-28T10:00:00.000Z', serving: true }],
+            versions: [
+              { version: 1, created_at: '2026-11-28T10:00:00.000Z', serving: true, git: null },
+            ],
             next_before: null,
           }),
       },

@@ -7,15 +7,19 @@ import {
   budgetName,
   budgetUpdateOf,
   checkConnectionDraft,
+  connectionHealthText,
+  dataControlsText,
   sortBudgets,
   validApiKey,
 } from '../app/ai-settings.js';
 import { Button } from '../components/button.js';
+import { AiSetup } from './ai-setup.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { Time } from '../components/time.js';
 import {
   useAiBudgets,
   useConnectionActions,
+  useConnectionHealth,
   useProviderConnections,
   type ProviderConnection,
 } from '../hooks/use-ai-settings.js';
@@ -201,7 +205,13 @@ function AddConnection(props: {
   );
 }
 
-function ConnectionCard({ connection }: { connection: ProviderConnection }): JSX.Element {
+function ConnectionCard({
+  connection,
+  health,
+}: {
+  connection: ProviderConnection;
+  health: string;
+}): JSX.Element {
   const id = useId();
   const { test, setEnabled } = useConnectionActions(connection.id);
   const tested =
@@ -234,6 +244,14 @@ function ConnectionCard({ connection }: { connection: ProviderConnection }): JSX
           <div>
             <dt className="text-fg-muted">Status</dt>
             <dd className="m-0">{connection.enabled ? 'On' : 'Off'}</dd>
+          </div>
+          <div>
+            <dt className="text-fg-muted">Data</dt>
+            <dd className="m-0">{dataControlsText(connection.dataControls)}</dd>
+          </div>
+          <div>
+            <dt className="text-fg-muted">Health</dt>
+            <dd className="m-0">{health}</dd>
           </div>
         </dl>
         <div className="flex flex-wrap gap-2">
@@ -272,6 +290,17 @@ function ConnectionCard({ connection }: { connection: ProviderConnection }): JSX
 
 function Connections(): JSX.Element {
   const { connections, register } = useProviderConnections();
+  // One polled read for every card, so a long list still costs one call per refresh.
+  const health = useConnectionHealth((connections.data?.length ?? 0) > 0);
+  const healthOf = (connectionId: string): string =>
+    health.isError
+      ? 'Health unavailable'
+      : health.data === undefined
+        ? 'Loading…'
+        : connectionHealthText(
+            health.data.connections.find((c) => c.connectionId === connectionId),
+            health.data.breaker,
+          );
   if (isForbidden(connections.error) || connections.data === undefined)
     return (
       <SettingsReadState
@@ -291,7 +320,11 @@ function Connections(): JSX.Element {
       ) : (
         <ul className="m-0 grid gap-2 p-0" role="list">
           {connections.data.map((connection) => (
-            <ConnectionCard key={connection.id} connection={connection} />
+            <ConnectionCard
+              key={connection.id}
+              connection={connection}
+              health={healthOf(connection.id)}
+            />
           ))}
         </ul>
       )}
@@ -566,6 +599,14 @@ export function AiSettingsPage(props: { boot: FlagsResponse; writable: boolean }
       <p className="m-0 max-w-prose">
         Bring your own provider keys for AI steps, and cap what they spend each month and each run.
       </p>
+      {writable && flagOn(boot, 'RELAY_PROVIDER_CONNECTIONS') && (
+        <section aria-labelledby="ai-setup-title" className="grid min-w-0 gap-2">
+          <h2 id="ai-setup-title" className="m-0">
+            Getting started
+          </h2>
+          <AiSetup />
+        </section>
+      )}
       <section aria-labelledby="ai-connections-title" className="grid min-w-0 gap-2">
         <h2 id="ai-connections-title" className="m-0">
           Provider connections

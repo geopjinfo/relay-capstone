@@ -63,6 +63,9 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `sheets_find_update_steps` both `sheets_find_rows` and `sheets_update_row` (part five).
  * `call_workflow_step` is needed by a run with a `call_workflow` node and guards
  * RELAY_SUBWORKFLOWS (REQ-285).
+ * `retrieve_step` is needed by a run with a `retrieve` node (REQ-475) and guards
+ * RELAY_KNOWLEDGE_BASE. A worker declares it only when it can embed a query and read the
+ * knowledge base tables, which that flag turns on.
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -94,6 +97,7 @@ export const ENGINE_FEATURES = [
   'notion_query_update_steps',
   'call_workflow_step',
   'sheets_find_update_steps',
+  'retrieve_step',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -135,6 +139,7 @@ export const EXTENSION_STEP_FEATURES: Readonly<Record<ExtensionNodeType, EngineF
     call_workflow: 'call_workflow_step',
     sheets_find_rows: 'sheets_find_update_steps',
     sheets_update_row: 'sheets_find_update_steps',
+    retrieve: 'retrieve_step',
   });
 
 /** The step features for these node types, ignoring pack types; a worker declares these. */
