@@ -9,6 +9,7 @@ import { DataPicker } from './data-picker.js';
 import type { DataSource, RefState } from './data-sources.js';
 import type { NodeDef } from './edits.js';
 import type { Issue } from './issues.js';
+import { OperationPicker, PIN_PARAMS } from './operation-picker.js';
 import {
   displayText,
   DURATION_UNITS,
@@ -341,6 +342,10 @@ export function StepForm(props: {
   approval?: ApprovalData;
   /** A code step's last sample run and how to start one (REQ-498). */
   codeRun?: CodeRun;
+  /** Every param replaced as one edit from the latest params, for picking an operation (REQ-494). */
+  onParams?: (
+    update: (params: Readonly<Record<string, unknown>> | undefined) => Record<string, unknown>,
+  ) => void;
 }): JSX.Element {
   const { node, catalog } = props;
   const nameId = useId();
@@ -375,6 +380,9 @@ export function StepForm(props: {
     node.type === 'condition' &&
     props.condition !== undefined &&
     [...CONDITION_PARAMS].every((k) => fields.some((f) => f.key === k));
+  // An imported operation's pin is chosen in the picker, never typed (REQ-494).
+  const picked =
+    node.type === 'call_operation' && props.onParams !== undefined && entry !== undefined;
   const conditionField = (key: string, label?: string): JSX.Element | null => {
     const field = fields.find((f) => f.key === key);
     if (field === undefined) return null;
@@ -421,10 +429,24 @@ export function StepForm(props: {
           {`The catalog has no ${node.type} step, so its settings can't be shown here.`}
         </p>
       )}
+      {picked && props.onParams !== undefined && (
+        <OperationPicker
+          key={node.id}
+          params={node.params}
+          onPick={(update) => {
+            props.onParams?.(update);
+          }}
+        />
+      )}
+      {picked && (
+        <IssueNotes issues={[...PIN_PARAMS].flatMap((k) => props.issues?.fields.get(k) ?? [])} />
+      )}
       {fields
         .filter(
           (f) =>
-            (!composed || !AI_PARAMS.has(f.key)) && (!sentence || !CONDITION_PARAMS.has(f.key)),
+            (!composed || !AI_PARAMS.has(f.key)) &&
+            (!sentence || !CONDITION_PARAMS.has(f.key)) &&
+            (!picked || !PIN_PARAMS.has(f.key)),
         )
         .map((f) =>
           // A code step's source gets the code editor (REQ-498); the rest stay generic fields.

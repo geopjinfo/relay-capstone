@@ -9,6 +9,8 @@ import {
 } from '@relay/contract/idempotency';
 import { useApi } from '../api/api-context.js';
 import { useBootFlags } from '../hooks/use-profile.js';
+import { firstServer } from './call-operation.js';
+import { usePinnedServers } from './use-operations.js';
 
 type Declared = ReadonlyMap<string, IdempotencySupport>;
 
@@ -71,14 +73,18 @@ export function useConnectionDeclarations(): Declared {
 /** Each node's badge by id; side-effect steps only. */
 export function useStepIdempotency(definition: WorkflowDefinition): StepBadges {
   const declared = useConnectionDeclarations();
+  const servers = usePinnedServers(definition.nodes);
   const badges = useMemo(() => {
     const out = new Map<string, StepIdempotency>();
     for (const node of definition.nodes) {
-      const badge = stepIdempotency(node, declared);
+      // An imported operation's vendor preset comes from the server the worker will call (D-1519).
+      const pinned = servers.get(node.id);
+      const step = pinned === undefined ? node : { ...node, server: firstServer(pinned) };
+      const badge = stepIdempotency(step, declared);
       if (badge !== null) out.set(node.id, badge);
     }
     return out;
-  }, [definition, declared]);
+  }, [definition, declared, servers]);
   // Same map while no badge changes, so typing in a step doesn't redraw the canvas (REQ-326).
   const key = [...badges]
     .map(([id, b]) => `${id}\u0000${b.support}\u0000${b.source}\u0000${b.by ?? ''}`)

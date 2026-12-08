@@ -7,6 +7,7 @@ import {
   insertStep,
   setEntry,
   setParam,
+  setParams,
   type EditResult,
 } from '../../../src/builder/edits.js';
 import { buildGraph, TRIGGER_ID } from '../../../src/builder/graph-model.js';
@@ -232,6 +233,15 @@ describe('builder editing commands', () => {
 });
 
 describe('builder param edits', () => {
+  it('REQ-494: setParams replaces every param of one step and leaves the rest alone', () => {
+    const before = structuredClone(triage);
+    const after = ok(setParams(triage, 'issue_refund', { integration: 'stripe', version: 1 }));
+    expect(triage).toEqual(before);
+    expect(node(after, 'issue_refund')?.params).toEqual({ integration: 'stripe', version: 1 });
+    expect(node(after, 'route')).toBe(node(triage, 'route'));
+    expect(setParams(triage, 'nope', {}).ok).toBe(false);
+  });
+
   it('REQ-318: setParam sets one param on a new definition and leaves the rest alone', () => {
     const before = structuredClone(triage);
     const after = ok(setParam(triage, 'issue_refund', 'amount_usd', 12.5));
