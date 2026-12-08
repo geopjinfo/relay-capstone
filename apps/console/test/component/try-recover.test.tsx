@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DemoRunList, DemoWorkflowList, Run } from '@relay/contract';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -90,7 +90,7 @@ describe('#/try recovery and email outage (REQ-585)', () => {
       [`GET /demo/runs/${RUN_ID}`]: () => json(200, runAs('failed')),
       [`GET /demo/runs/${RUN_ID}/recover`]: () => json(200, PLAN),
       [`POST /demo/runs/${RUN_ID}/recover`]: () =>
-        json(202, { run_id: 'run_child', source_run_id: RUN_ID, status: 'queued' }),
+        json(202, { run_id: 'run_child', recovery_of: RUN_ID, status: 'queued' }),
       'GET /demo/runs/run_child': () => json(200, { ...runAs('queued'), run_id: 'run_child' }),
     });
     await openRun(user);
@@ -99,6 +99,12 @@ describe('#/try recovery and email outage (REQ-585)', () => {
     expect(await axeViolations(container)).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Recover' }));
     expect(await screen.findByRole('region', { name: 'Run run_child' })).toBeVisible();
+    // The pressed button is gone with the old panel, so focus moves to the new run's heading.
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { level: 2, name: /Slow order fulfillment/ }),
+      ).toHaveFocus();
+    });
     const post = calls.find(
       (c) => c.method === 'POST' && c.path === `/demo/runs/${RUN_ID}/recover`,
     );
@@ -127,7 +133,7 @@ describe('#/try recovery and email outage (REQ-585)', () => {
     expect(screen.queryByRole('button', { name: 'Recover' })).not.toBeInTheDocument();
   });
 
-  it('REQ-585: an already recovered run opens its child; the hourly limit is said in words', async () => {
+  it('REQ-585: an already recovered run offers to open its child', async () => {
     const user = userEvent.setup();
     renderTry({
       [`GET /demo/runs/${RUN_ID}`]: () => json(200, runAs('failed')),
@@ -153,7 +159,7 @@ describe('#/try recovery and email outage (REQ-585)', () => {
     await openRun(user);
     await user.click(await screen.findByRole('button', { name: 'Recover' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      /trial limit of runs for now, and a recovery counts as one/,
+      /trial limit of runs for this hour, and a recovery counts as one/,
     );
   });
 
@@ -204,5 +210,48 @@ describe('#/try recovery and email outage (REQ-585)', () => {
     expect(screen.queryByRole('region', { name: 'Email outage' })).not.toBeInTheDocument();
     expect(screen.queryByText(/resetting its sample orders/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start Slow order fulfillment' })).toBeEnabled();
+  });
+
+  it.each([
+    [apiError(503, 'queue_full', 'busy', { 'retry-after': '60' }), /The demo is busy right now/],
+    [
+      apiError(409, 'source_job_active', 'still running'),
+      /The run is still being worked on\. Try again once it settles\./,
+    ],
+  ])('REQ-585: a busy pool and a refusal are said in words (%#)', async (answer, words) => {
+    const user = userEvent.setup();
+    renderTry({
+      [`GET /demo/runs/${RUN_ID}`]: () => json(200, runAs('failed')),
+      [`GET /demo/runs/${RUN_ID}/recover`]: () => json(200, PLAN),
+      [`POST /demo/runs/${RUN_ID}/recover`]: () => answer.clone(),
+    });
+    await openRun(user);
+    await user.click(await screen.findByRole('button', { name: 'Recover' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
+  });
+
+  it('REQ-585: a trial without recovery offers nothing on a failed run', async () => {
+    const user = userEvent.setup();
+    renderTry({
+      [`GET /demo/runs/${RUN_ID}`]: () => json(200, runAs('failed')),
+    });
+    await openRun(user);
+    await screen.findByRole('heading', { level: 2, name: /Slow order fulfillment/ });
+    await waitFor(() => {
+      expect(screen.queryByText('Loading the recovery plan…')).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole('region', { name: 'Recover this run' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('REQ-585: Recover waits while the demo resets its sample orders', async () => {
+    const user = userEvent.setup();
+    renderTry({
+      'GET /chaos/demo/stats': () => json(200, { ...STATS, orders_resetting: true }),
+      [`GET /demo/runs/${RUN_ID}`]: () => json(200, runAs('failed')),
+      [`GET /demo/runs/${RUN_ID}/recover`]: () => json(200, PLAN),
+    });
+    await openRun(user);
+    expect(await screen.findByRole('button', { name: 'Recover' })).toBeDisabled();
   });
 });

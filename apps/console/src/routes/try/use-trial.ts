@@ -145,11 +145,10 @@ export function useKillWorker(client: ApiClient, runId: string) {
 }
 
 /** The recovery plan for a failed run (REQ-585), read fresh whenever the run is shown failed. */
-export function useDemoRecoveryPlan(client: ApiClient, runId: string, enabled: boolean) {
+export function useDemoRecoveryPlan(client: ApiClient, runId: string) {
   return useQuery({
     queryKey: key('recovery', runId),
     queryFn: ({ signal }) => getDemoRecovery(client, runId, signal),
-    enabled,
     retry: false,
     staleTime: 0,
   });

@@ -127,10 +127,10 @@ export function EmailOutage(props: { client: ApiClient; downUntil: string | null
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <h2 id={headingId}>Email outage</h2>
       <p>
-        Take email down, then start a run that emails a customer. The email step fails without
-        sending anything, while the steps before it, a refund say, still go through. Once email is
-        back, recover the run: what already succeeded is carried, not sent again, and the email goes
-        out once.
+        Take email down, then start a run that emails a customer. The email step fails, almost
+        always without sending anything, while the steps before it, a refund say, still go through.
+        Once email is back, recover the run: what already succeeded is carried, not sent again, and
+        the email goes out once.
       </p>
       <div>
         <Button
