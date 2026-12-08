@@ -21,6 +21,7 @@ const TOP = [
   'trigger',
   'on_failure',
   'redaction',
+  'ai_routes',
   'entry',
   'limits',
   'nodes',

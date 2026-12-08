@@ -41,6 +41,15 @@ describe('omittedNodeTypes', () => {
     expect(on).not.toContain('slack_message');
     expect(nodeTypes(catalogFilesFor({}, true, on))).toContain('slack_message');
   });
+
+  it('REQ-285: the api lists call_workflow only with RELAY_SUBWORKFLOWS, which runs the child-run router', () => {
+    const off = omittedNodeTypes(flagsOf({}));
+    expect(off).toContain('call_workflow');
+    expect(nodeTypes(catalogFilesFor({}, true, off))).not.toContain('call_workflow');
+    const on = omittedNodeTypes(flagsOf({ RELAY_SUBWORKFLOWS: 'true' }));
+    expect(on).not.toContain('call_workflow');
+    expect(nodeTypes(catalogFilesFor({}, true, on))).toContain('call_workflow');
+  });
 });
 
 describe('omittedNodeTypes for Airtable', () => {
@@ -93,6 +102,16 @@ describe('omittedNodeTypes for Notion query and update', () => {
     if (!r.ok) throw new Error(JSON.stringify(r.issues));
     expect(omittedNodeTypes(r.flags)).toEqual(
       expect.arrayContaining(['notion_query_pages', 'notion_update_page']),
+    );
+  });
+});
+
+describe('omittedNodeTypes for Sheets find and update', () => {
+  it('REQ-473: the api leaves the Sheets find and update steps out while RELAY_CONNECTIONS is off', () => {
+    const r = resolveProfile({ RELAY_PROFILE: 'production', RELAY_EXT_CATALOG: 'true' }, 'api');
+    if (!r.ok) throw new Error(JSON.stringify(r.issues));
+    expect(omittedNodeTypes(r.flags)).toEqual(
+      expect.arrayContaining(['sheets_find_rows', 'sheets_update_row']),
     );
   });
 });

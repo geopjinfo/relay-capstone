@@ -26,6 +26,7 @@ export {
   RouteList,
   RouteParams,
   RouteRetire,
+  RouteStep,
 } from '@relay/clients';
 
 export interface GatewayAdminSettings {

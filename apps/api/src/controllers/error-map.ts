@@ -37,10 +37,14 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_redaction: 422,
   invalid_connection_ref: 422,
   invalid_operation: 422,
+  invalid_prompt_ref: 422,
   workflow_already_exists: 409,
   workflow_changed: 409,
   workflow_not_published: 409,
   workflow_managed_in_git: 409,
+  review_required: 409,
+  review_not_open: 409,
+  review_stale: 409,
   idempotency_key_reused: 422,
   input_invalid: 422,
   approval_already_decided: 409,
@@ -83,6 +87,11 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_eval_case: 422,
   eval_run_limit_reached: 409,
   eval_run_finished: 409,
+  invalid_eval_schedule: 422,
+  eval_runs_not_comparable: 422,
+  route_eval_required: 409,
+  invalid_route_evidence: 422,
+  route_eval_below_threshold: 409,
   key_rotation_in_progress: 409,
   key_limit_reached: 409,
   invalid_route_step: 400,
@@ -144,6 +153,12 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',
   workflow_managed_in_git:
     'Workflow update, publish, rollback or builder commit: the workflow is managed in Git and the request sent no Relay-Git-Commit header; change the file and deploy it, or detach it at DELETE /workflows/{id}/git-source (REQ-504, production profile)',
+  review_required:
+    'Publish: publish_requires_review is on and no approved review covers this exact draft; request a review and have another member approve it (REQ-591, production profile)',
+  review_not_open:
+    'Review decision or withdraw: the review was already decided, withdrawn or superseded (REQ-591)',
+  review_stale:
+    'Review approve: the draft changed after the review was requested, so the reviewer would approve something they did not see; request a new review (REQ-591)',
   input_invalid:
     "Trigger: the body does not match the serving version's usage.input_schema; details name the first field that fails (production profile, REQ-622)",
   idempotency_key_reused:
@@ -196,6 +211,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Publish: a {"$connection": "NAME"} reference is malformed, outside an http_request header value or a call_operation auth value, or on an http_request whose url has a templated origin; or a call_operation auth value is not a reference (REQ-460, REQ-494, production profile)',
   invalid_operation:
     "Publish: a call_operation pins an operation the workspace hasn't imported, names another method than the operation's, or has literal values that fail the operation's params check (REQ-494, production profile)",
+  invalid_prompt_ref:
+    'Publish: an ai or agent prompt is a malformed {"$prompt": "<sha256>"} reference, or names a hash no prompt in the workspace has (REQ-282, production profile)',
   connection_check_refused:
     'Connection check: the connection is disabled, its type has no header to send, or the url is not on an allowed origin (REQ-460, production profile)',
   connection_consent_refused:
@@ -225,6 +242,16 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   eval_run_limit_reached:
     'Eval run: the workspace already has 3 eval runs queued or running (REQ-283, production profile)',
   eval_run_finished: 'Eval run: the run has already finished (REQ-283, production profile)',
+  invalid_eval_schedule:
+    'Eval schedule: the cron is not five valid fields, or the timezone is not an IANA zone; details name which (REQ-500, production profile)',
+  eval_runs_not_comparable:
+    'Eval run compare: the two runs are of different suites (REQ-501, production profile)',
+  route_eval_required:
+    'Route change: the route has an eval gate, so the change needs evidence (two eval runs) or an override with a reason (REQ-501, production profile)',
+  invalid_route_evidence:
+    'Route change: an evidence run is unknown, unfinished, of another suite, or not on the route version it must be; details name which (REQ-501, production profile)',
+  route_eval_below_threshold:
+    "Route change: the new steps' pass rate dropped more than the gate allows; details give the drop (REQ-501, production profile)",
   key_rotation_in_progress:
     'Provider key rotation: the connection already has two active keys; revoke one before adding another (REQ-412, production profile)',
   key_limit_reached:

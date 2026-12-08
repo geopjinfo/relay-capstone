@@ -1,0 +1,80 @@
+{
+  "id": "order_equipment",
+  "definition": {
+    "id": "order_equipment",
+    "name": "Order equipment",
+    "description": "Orders a new hire's equipment once a person approves it. Start it by hand, or call it from an onboarding workflow's call_workflow step, which passes the name, role and start date as its input.",
+    "trigger": { "type": "manual" },
+    "entry": "equipment_gate",
+    "limits": { "max_steps": 5, "timeout_seconds": 604800, "max_ai_tokens": 0 },
+    "nodes": [
+      {
+        "id": "equipment_gate",
+        "type": "approval",
+        "params": {
+          "message": "Order a laptop and starter kit for {{trigger.body.name}} ({{trigger.body.role}}), needed by {{trigger.body.start_date}}?"
+        },
+        "next": "place_order"
+      },
+      {
+        "id": "place_order",
+        "type": "http_request",
+        "params": {
+          "method": "POST",
+          "url": "https://procurement.example.test/orders",
+          "headers": { "Authorization": "[Redacted]", "Content-Type": "application/json" },
+          "body": {
+            "for": "{{trigger.body.name}}",
+            "kit": "{{trigger.body.role}}",
+            "needed_by": "{{trigger.body.start_date}}"
+          }
+        },
+        "next": null
+      }
+    ]
+  },
+  "why": "Nothing is ordered until a person approves, and the approval waits without holding a worker. Called from another workflow, a rejection ends this run cancelled and the caller sees that status, so it can carry on without the order or stop.",
+  "fields": [
+    { "label": "Procurement orders URL", "pointer": "/nodes/1/params/url" },
+    {
+      "label": "Procurement Authorization header",
+      "pointer": "/nodes/1/params/headers/Authorization"
+    },
+    { "label": "Run time limit (seconds)", "pointer": "/limits/timeout_seconds" }
+  ],
+  "samples": [
+    {
+      "name": "Equipment approved and ordered",
+      "fixtures": {
+        "trigger": {
+          "body": { "name": "Jordan Lee", "role": "Support Engineer", "start_date": "2026-12-14" }
+        },
+        "http": { "place_order": { "status": 201, "body": { "order": "po_311" } } }
+      },
+      "expected_status": "succeeded",
+      "sends": ["place_order"]
+    },
+    {
+      "name": "Equipment order rejected",
+      "fixtures": {
+        "trigger": {
+          "body": { "name": "Jordan Lee", "role": "Support Engineer", "start_date": "2026-12-14" }
+        },
+        "approvals": { "equipment_gate": "reject" }
+      },
+      "expected_status": "cancelled",
+      "sends": []
+    },
+    {
+      "name": "Procurement refuses the order",
+      "fixtures": {
+        "trigger": {
+          "body": { "name": "Jordan Lee", "role": "Support Engineer", "start_date": "2026-12-14" }
+        },
+        "http": { "place_order": { "status": 422, "body": { "error": "kit not stocked" } } }
+      },
+      "expected_status": "failed",
+      "sends": ["place_order"]
+    }
+  ]
+}

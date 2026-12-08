@@ -75,7 +75,9 @@ describe('template APIs (REQ-341)', () => {
       'invoice_approval',
       'lead_qualification',
       'new_hire_onboarding',
+      'order_equipment',
       'order_fraud_hold',
+      'provision_accounts',
       'refund_risk_check',
       'scheduled_health_check',
       'signup_enrichment',
@@ -399,6 +401,7 @@ describe('templates that need v2 capabilities', () => {
         RELAY_EXT_CATALOG: 'true',
         RELAY_SCHEDULES: 'true',
         RELAY_AGENT_NODE: 'true',
+        RELAY_SUBWORKFLOWS: 'true',
       },
     });
   });
@@ -413,6 +416,9 @@ describe('templates that need v2 capabilities', () => {
     ['scheduled_health_check', "Endpoint that doesn't answer fails the run", 'failed'],
     ['research_agent', 'Researched reply approved and sent', 'succeeded'],
     ['research_agent', 'Knowledge base down fails the run', 'failed'],
+    ['onboarding_with_subworkflows', 'Accounts and equipment ready', 'succeeded'],
+    ['onboarding_with_subworkflows', 'Equipment rejected, manager orders by hand', 'succeeded'],
+    ['onboarding_with_subworkflows', 'Provisioning takes too long', 'failed'],
   ] as const)('REQ-344: %s simulates "%s" to %s', async (id, sample, status) => {
     const res = await call(capable, 'POST', `/templates/${id}/simulate`, { sample });
     expect(res.statusCode, res.body).toBe(200);

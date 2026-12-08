@@ -77,17 +77,38 @@ export {
   type NewApprovalPolicy,
 } from './repositories/approval-policy-repository.js';
 export {
+  createPromptRepository,
+  PROMPT_LIST_MAX,
+  type PromptRepository,
+  type PromptVersion,
+} from './repositories/prompt-repository.js';
+export {
   createRetryPolicyRepository,
   type NewRetryPolicy,
   type RetryPolicyRepository,
   type RetryPolicyVersion,
 } from './repositories/retry-policy-repository.js';
 export {
+  createSecurityAcceptanceRepository,
+  type AcceptOutcome,
+  type NewSecurityAcceptance,
+  type SecurityAcceptance,
+  type SecurityAcceptanceRepository,
+} from './repositories/security-acceptance-repository.js';
+export {
   createWorkflowGitSourceRepository,
   type GitSource,
   type NewGitSource,
   type WorkflowGitSourceRepository,
 } from './repositories/workflow-git-source-repository.js';
+export {
+  createWorkflowReviewRepository,
+  type ReviewRequestOutcome,
+  type WorkflowReviewStatus,
+  type WorkflowReview,
+  type ReviewComment,
+  type WorkflowReviewRepository,
+} from './repositories/workflow-review-repository.js';
 export {
   createApprovalRepository,
   type Approval,
@@ -119,6 +140,14 @@ export {
   type WaitpointRepository,
   type WaitpointStatus,
 } from './repositories/waitpoint-repository.js';
+export {
+  createChildRunRepository,
+  type ChildRunLink,
+  type ChildRunRepository,
+  type ChildRunView,
+  type EndedChild,
+  type PendingChildCall,
+} from './repositories/child-run-repository.js';
 export {
   createJobRepository,
   type ClaimOutcome,
@@ -342,6 +371,21 @@ export {
   type AiBudgetScope,
 } from './repositories/ai-budget-repository.js';
 export {
+  createEvalScheduleRepository,
+  type EvalScheduleRepository,
+  type EvalScheduleRow,
+} from './repositories/eval-schedule-repository.js';
+export {
+  createEvalWorkRepository,
+  type ClaimedEvalRun,
+  type EvalFire,
+  type EvalFireError,
+  type EvalWorkRepository,
+  type FireOptions,
+  type ModelPrice,
+  type NewEvalResult,
+} from './repositories/eval-work-repository.js';
+export {
   createEvalRunRepository,
   type EvalResult,
   type EvalRun,
@@ -357,6 +401,19 @@ export {
   type EvalSuiteSummary,
   type NewEvalSuite,
 } from './repositories/eval-suite-repository.js';
+export {
+  createSpendAnomalyRepository,
+  type AcknowledgeOutcome,
+  type AnomalyDayMetrics,
+  type AnomalyFactors,
+  type AnomalyMetric,
+  type AnomalyMetricsQuery,
+  type AnomalySubjectDays,
+  type AnomalySubjectKind,
+  type NewSpendAnomaly,
+  type SpendAnomaly,
+  type SpendAnomalyRepository,
+} from './repositories/spend-anomaly-repository.js';
 export {
   createAiRunKeyRepository,
   type AiRunKeyRepository,
@@ -538,6 +595,7 @@ export {
 export {
   createMembersRepository,
   type MembersRepository,
+  type MemberStatus,
 } from './repositories/members-repository.js';
 export {
   createHierarchyRepository,

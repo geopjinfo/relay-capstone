@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { migratePrism } from '../../src/migrate.js';
 import { createConnectionRepository } from '../../src/repositories/connection-repository.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
-import { createPrismDb } from '../support/prism-db.js';
+import { createPrismDb, UNDO_0022 } from '../support/prism-db.js';
 
 const origin = { provider: 'example', baseUrl: 'https://models.example.com/v1' };
 const allowlist = [{ ...origin, prices: { chat: { inputPerMillion: 1, outputPerMillion: 2 } } }];
@@ -176,6 +176,7 @@ describe('provider keys in Postgres (REQ-412)', () => {
     const db = await createPrismDb();
     try {
       await db.pool.query(`
+${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0017_provider_keys';
         ALTER TABLE prism.requests DROP COLUMN replayed;
         ALTER TABLE prism.cache DROP COLUMN route_version;
@@ -203,6 +204,7 @@ describe('provider keys in Postgres (REQ-412)', () => {
         '0019_run_keys',
         '0020_request_replayed',
         '0021_replay_route_version',
+        '0022_external_keys',
       ]);
       const keys = await createConnectionRepository(db.pool).keys(workspace, id);
       expect(keys).toMatchObject([

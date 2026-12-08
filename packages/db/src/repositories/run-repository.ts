@@ -40,7 +40,7 @@ export interface OverLimitKey {
 export interface OverLimit extends OverLimitKey {
   readonly reason: CancelReason;
 }
-export type TriggerType = 'manual' | 'webhook' | 'schedule' | 'on_failure';
+export type TriggerType = 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
 
 export interface RunError {
   readonly code: string;
@@ -151,6 +151,16 @@ export interface NewRun {
   readonly rerunOf?: string;
   /** The source failure claimed by a run created by the failures consumer (REQ-238). */
   readonly failureOf?: string;
+  /**
+   * The `call_workflow` step that starts this child run (REQ-285); with it the trigger type must
+   * be `call_workflow`. A second child for one parent step inserts nothing and is a duplicate.
+   */
+  readonly parent?: {
+    readonly runId: string;
+    readonly stepSeq: number;
+    /** The child's depth: the parent's plus one, at most 3. */
+    readonly depth: number;
+  };
   /**
    * Record `workflowVersion` even if another version serves now: a re-run of the original version
    * (REQ-230, D-326). The workflow must still be published. Without it the insert checks that
@@ -264,6 +274,8 @@ export interface RunRepository {
   createQueued(run: NewRun): Promise<CreateRunOutcome>;
   /** Looks up a failed run's existing handler in the repository's workspace (REQ-238). */
   findFailureHandlerRunId(failureOf: string): Promise<string | null>;
+  /** The child a parent's call_workflow step started, if any (REQ-285). */
+  findChildRunId(parentRunId: string, stepSeq: number): Promise<string | null>;
   /**
    * `keyShare` holds the row against a delete until commit, as a re-run does for its original
    * (REQ-230): a retention purge then skips it, or, if the purge locked it first, this waits and
@@ -523,8 +535,20 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
     return row?.id ?? null;
   }
 
+  async function findChildRunId(parentRunId: string, stepSeq: number): Promise<string | null> {
+    const row = await db
+      .selectFrom('runs')
+      .select('id')
+      .where('parent_run_id', '=', parentRunId)
+      .where('parent_step_seq', '=', stepSeq)
+      .where(runInWorkspace)
+      .executeTakeFirst();
+    return row?.id ?? null;
+  }
+
   return {
     findFailureHandlerRunId,
+    findChildRunId,
     async createQueued(run) {
       const snapshot = JSON.stringify(run.snapshot);
       const row = await db
@@ -548,6 +572,9 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'scheduled_for',
           'rerun_of',
           'failure_of',
+          'parent_run_id',
+          'parent_step_seq',
+          'call_depth',
         ])
         .expression((eb) =>
           eb
@@ -580,12 +607,30 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               sql<Date | null>`${run.scheduledFor ?? null}::timestamptz`.as('scheduled_for'),
               sql<string | null>`${run.rerunOf ?? null}`.as('rerun_of'),
               sql<string | null>`${run.failureOf ?? null}`.as('failure_of'),
+              sql<string | null>`${run.parent?.runId ?? null}`.as('parent_run_id'),
+              sql<number | null>`${run.parent?.stepSeq ?? null}::integer`.as('parent_step_seq'),
+              sql<number>`${run.parent?.depth ?? 0}::smallint`.as('call_depth'),
             ])
             .where('id', '=', run.workflowId)
             .where(workflowInWorkspace)
             .where('status', '=', 'published')
             .$if(run.pinVersion !== true, (qb) =>
               qb.where('published_version', '=', run.workflowVersion),
+            )
+            .$if(run.parent !== undefined, (qb) =>
+              // As for a handler below: a second child never reaches the BEFORE INSERT trigger,
+              // which would write a queued event for a run that never exists.
+              qb.where((eb) =>
+                eb.not(
+                  eb.exists(
+                    eb
+                      .selectFrom('runs as child')
+                      .select('child.id')
+                      .where('child.parent_run_id', '=', run.parent?.runId ?? null)
+                      .where('child.parent_step_seq', '=', run.parent?.stepSeq ?? null),
+                  ),
+                ),
+              ),
             )
             .$if(run.failureOf !== undefined, (qb) =>
               qb
@@ -607,6 +652,15 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         )
         // A second run for one schedule occurrence inserts nothing (REQ-233). Only a scheduled
         // insert names the arbiter, so manual and webhook runs never depend on that index.
+        // One child per parent step (REQ-285): only a child insert names this arbiter.
+        .$if(run.parent !== undefined, (qb) =>
+          qb.onConflict((oc) =>
+            oc
+              .columns(['parent_run_id', 'parent_step_seq'])
+              .where('parent_run_id', 'is not', null)
+              .doNothing(),
+          ),
+        )
         .$if(run.scheduledFor !== undefined, (qb) =>
           qb.onConflict((oc) =>
             oc
@@ -627,6 +681,10 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           .where(runInWorkspace)
           .executeTakeFirst();
         if (taken !== undefined) return { kind: 'duplicate', runId: taken.id };
+      }
+      if (run.parent !== undefined) {
+        const taken = await findChildRunId(run.parent.runId, run.parent.stepSeq);
+        if (taken !== null) return { kind: 'duplicate', runId: taken };
       }
       if (run.failureOf !== undefined) {
         const taken = await findFailureHandlerRunId(run.failureOf);

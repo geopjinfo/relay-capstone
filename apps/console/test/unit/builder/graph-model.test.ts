@@ -66,15 +66,57 @@ describe('builder graph model', () => {
     ];
     const graph = buildGraph(runaway, { steps, selectedStep: 4 });
     const card = (id: string) => graph.nodes.find((n) => n.id === id)?.data;
-    expect(card('check_order')?.visit).toEqual({ seq: 4, status: 'failed', count: 2 });
+    expect(card('check_order')?.visit).toEqual({ seq: 4, status: 'failed', count: 2, attempt: 1 });
     expect(card('check_order')?.current).toBe(true);
-    expect(card('is_shipped')?.visit).toEqual({ seq: 2, status: 'succeeded', count: 1 });
+    expect(card('is_shipped')?.visit).toEqual({
+      seq: 2,
+      status: 'succeeded',
+      count: 1,
+      attempt: 1,
+    });
     expect(card('is_shipped')?.current).toBe(false);
     expect(card('done')?.visit).toBeNull();
     expect(edge(graph, TRIGGER_ID, 'check_order')?.data?.taken).toBe(true);
     expect(edge(graph, 'hold', 'check_order')?.data?.taken).toBe(true);
     expect(edge(graph, 'is_shipped', 'done')?.data?.taken).toBe(false);
     expect(edge(graph, 'is_shipped', 'hold')?.className).toContain('graph-edge-taken');
+  });
+
+  it('REQ-354: a card carries its latest attempt, and only the edges into the last step are latest', () => {
+    const steps = [
+      stepOf({ step_seq: 1, node_id: 'check_order', type: 'http_request', attempt: 3 }),
+      stepOf({ step_seq: 2, node_id: 'is_shipped', type: 'condition', output: { result: false } }),
+      stepOf({ step_seq: 3, node_id: 'hold', type: 'delay' }),
+    ];
+    const graph = buildGraph(runaway, { steps, selectedStep: null });
+    const card = (id: string) => graph.nodes.find((n) => n.id === id)?.data;
+    expect(card('check_order')?.visit?.attempt).toBe(3);
+    expect(card('hold')?.visit?.attempt).toBe(1);
+    const latest = graph.edges.filter((e) => e.className?.includes('graph-edge-latest'));
+    expect(latest.map((e) => [e.source, e.target])).toEqual([['is_shipped', 'hold']]);
+    expect(edge(graph, TRIGGER_ID, 'check_order')?.className).not.toContain('graph-edge-latest');
+    // A simulator overlay has no attempts: each step counts as its first.
+    const simulated = buildGraph(runaway, {
+      steps: [
+        {
+          step_seq: 1,
+          node_id: 'check_order',
+          type: 'http_request',
+          status: 'succeeded',
+          output: {},
+        },
+      ],
+      selectedStep: null,
+    });
+    expect(simulated.nodes.find((n) => n.id === 'check_order')?.data.visit?.attempt).toBe(1);
+    expect(
+      simulated.edges
+        .filter((e) => e.className?.includes('graph-edge-latest'))
+        .map((e) => e.source),
+    ).toEqual([TRIGGER_ID]);
+    expect(buildGraph(runaway).edges.some((e) => e.className?.includes('graph-edge-latest'))).toBe(
+      false,
+    );
   });
 
   it('REQ-249: without a run no card has a visit and no edge is taken', () => {

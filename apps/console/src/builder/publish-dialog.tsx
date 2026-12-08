@@ -6,10 +6,12 @@ import { FormDialog } from '../components/form-dialog.js';
 import { JsonDiff, jsonDiff } from '../components/json-diff.js';
 import { useVersionAction } from '../hooks/use-workflow-console.js';
 import { Narration } from '../narrator/narration.js';
-import type { StepNames } from '../narrator/narrate.js';
+import type { StepNames } from '@relay/contract/narrate';
 import { IdempotencySummary } from './idempotency-badge.js';
 import { whereOf } from './issues-panel.js';
 import { useSaveDraft } from './use-save-draft.js';
+import { useUndoHandlerWrites } from './use-undo-handler.js';
+import type { UndoSave } from './undo-model.js';
 import type { Checks } from './use-validation.js';
 
 // Steps keyed by id, so a diff row names the step rather than its place in the list.
@@ -46,6 +48,8 @@ export function PublishDialog(props: {
   badges?: ReadonlyMap<string, StepIdempotency>;
   /** Plain step names by node id, where the person gave one. */
   stepNames?: Readonly<Record<string, string>>;
+  /** The undo handler to save first (REQ-583); null when undos aren't offered. */
+  undoSave?: { readonly handlerId: string; readonly save: UndoSave } | null;
   onCancel: () => void;
   onSaved: (definition: WorkflowDefinition) => void;
   onPublished: (workflow: Workflow) => void;
@@ -53,6 +57,14 @@ export function PublishDialog(props: {
   const { checks, definition, workflowId } = props;
   const saveDraft = useSaveDraft(workflowId);
   const publish = useVersionAction(workflowId);
+  const handlerWrites = useUndoHandlerWrites();
+  const undo = props.undoSave ?? null;
+  // How far the handler got, by its content: a retry never creates it twice, and a definition
+  // already stored is only published.
+  const [handlerDone, setHandlerDone] = useState<{
+    key: string;
+    stage: 'stored' | 'published';
+  } | null>(null);
   const [state, setState] = useState<
     | { kind: 'idle' | 'sending' }
     | { kind: 'failed'; error: unknown; saved: boolean; offline: boolean }
@@ -61,7 +73,8 @@ export function PublishDialog(props: {
     () => jsonDiff(byStep(props.saved), byStep(definition)).filter((r) => r.changed),
     [props.saved, definition],
   );
-  const block = publishBlock(checks, definition);
+  const block =
+    undo?.save.kind === 'refused' ? undo.save.message : publishBlock(checks, definition);
   // Findings about an earlier edit would mislead here, so only the check of this one is listed.
   const current = checks.checked === definition ? checks.issues : [];
   const errors = current.filter((i) => i.severity === 'error');
@@ -74,6 +87,24 @@ export function PublishDialog(props: {
     let saved = state.kind === 'failed' && state.saved;
     let offline = state.kind === 'failed' && state.offline;
     try {
+      // The handler goes first, so failures never route to a workflow that isn't there yet.
+      if (undo !== null && undo.save.kind === 'save') {
+        const { key, write, handler } = undo.save;
+        const done = handlerDone?.key === key ? handlerDone.stage : null;
+        if (done === null && write !== 'none') {
+          // A create that went out earlier in this dialog left a workflow to update instead.
+          await handlerWrites.save(
+            undo.handlerId,
+            handler,
+            write === 'create' && handlerDone === null,
+          );
+          setHandlerDone({ key, stage: 'stored' });
+        }
+        if (done !== 'published') {
+          await handlerWrites.publish(undo.handlerId);
+          setHandlerDone({ key, stage: 'published' });
+        }
+      }
       if (changes.length > 0) {
         const workflow = await saveDraft.mutateAsync(definition);
         saved = true;
@@ -138,8 +169,17 @@ export function PublishDialog(props: {
           {`${String(lint)} ${lint === 1 ? 'suggestion' : 'suggestions'} in the Issues list. Publish doesn't check these.`}
         </p>
       )}
+      {undo?.save.kind === 'save' && (
+        <p className="m-0 text-sm">
+          {`Saves and publishes the undo handler ${undo.handlerId} first, with this workflow's undos.`}
+        </p>
+      )}
       {changes.length === 0 ? (
-        <p className="m-0 text-sm">No changes since the saved definition.</p>
+        <p className="m-0 text-sm">
+          {undo?.save.kind === 'save'
+            ? 'No other changes since the saved definition.'
+            : 'No changes since the saved definition.'}
+        </p>
       ) : (
         <div className="max-h-48 overflow-auto">
           <JsonDiff

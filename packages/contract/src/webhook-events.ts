@@ -1,7 +1,7 @@
 import * as z from 'zod/mini';
 
 /** Run transitions an outbound endpoint can subscribe to. */
-export const WEBHOOK_EVENT_TYPES = [
+export const RUN_EVENT_TYPES = [
   'run.queued',
   'run.running',
   'run.waiting_approval',
@@ -10,8 +10,16 @@ export const WEBHOOK_EVENT_TYPES = [
   'run.cancelled',
 ] as const;
 
+/** A day's AI spend flagged as far above its usual (REQ-598). */
+export const SPEND_ANOMALY_EVENT_TYPE = 'ai.spend_anomaly';
+
+/** Everything an outbound endpoint can subscribe to. */
+export const WEBHOOK_EVENT_TYPES = [...RUN_EVENT_TYPES, SPEND_ANOMALY_EVENT_TYPE] as const;
+
 export const WebhookEventType = z.enum(WEBHOOK_EVENT_TYPES);
 export type WebhookEventType = z.infer<typeof WebhookEventType>;
+export const RunEventType = z.enum(RUN_EVENT_TYPES);
+export type RunEventType = z.infer<typeof RunEventType>;
 
 // One plain address, the rule send_email applies (REQ-626): no display name, list or whitespace.
 // Here, in the console's Zod Mini subpath, so the console checks with the api's own rule.

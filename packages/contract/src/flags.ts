@@ -461,6 +461,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_DRAFT_REVIEW',
+    description:
+      'Draft review: /workflows/{id}/reviews asks for a review of the stored draft, another member approves or asks for changes, and with publish_requires_review on, publish needs an approved review of the exact draft (REQ-591)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_HOSTED_DEMO',
     description:
       'Hosted trial: the open /demo api, where a passwordless visitor token starts the allowed seeded workflows under per-visitor and pool limits, and reads and decides only the runs it started (REQ-486)',
@@ -490,7 +499,34 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_EVAL_SUITES',
     description:
-      'Eval suites: versioned prompt, output_schema, model and labelled cases per workspace at /ai/eval-suites (REQ-283)',
+      'Eval suites and runs: versioned prompt, output_schema, model and labelled cases per workspace at /ai/eval-suites, run by the worker (REQ-283)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_SUBWORKFLOWS',
+    description:
+      "The extension catalog's call_workflow node may be published: a step starts another published workflow of the workspace as a child run, at most 3 calls deep, and waits for its result; needs RELAY_EXT_CATALOG. The api's child-run router starts each child, delivers its end and cancels a child its parent no longer waits for",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_SPEND_ANOMALIES',
+    description:
+      "AI spend anomaly flags: an hourly api sweep judges yesterday's spend and cost per run of each workflow and model against its 28-day median (robust z-score 3.5, $1 floor), judged once per day from daily rollups, records each flag with its driver, queues an ai.spend_anomaly delivery and serves /ai/spend-anomalies for acknowledging; needs RELAY_COST_LEDGER (REQ-598)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_PROMPT_REGISTRY',
+    description:
+      'Prompt registry: /ai/prompts keeps a workspace\'s prompts as versions addressed by their sha256, an ai or agent node\'s prompt may be {"$prompt": "<sha256>"}, and publish freezes the text into the version (REQ-282)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],
@@ -550,10 +586,14 @@ export const FLAG_NAMES = [
   'RELAY_MCP_CLIENT',
   'RELAY_INBOUND_EMAIL',
   'RELAY_GIT_WORKFLOWS',
+  'RELAY_DRAFT_REVIEW',
   'RELAY_HOSTED_DEMO',
   'RELAY_AI_NODE_MODELS',
   'RELAY_SAMPLE_CAPTURE',
   'RELAY_EVAL_SUITES',
+  'RELAY_SUBWORKFLOWS',
+  'RELAY_SPEND_ANOMALIES',
+  'RELAY_PROMPT_REGISTRY',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

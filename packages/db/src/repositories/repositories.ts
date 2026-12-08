@@ -5,9 +5,17 @@ import { createAuditRepository, type AuditRepository } from './audit-repository.
 import { createBulkActionRepository, type BulkActionRepository } from './bulk-action-repository.js';
 import { createAiBudgetRepository, type AiBudgetRepository } from './ai-budget-repository.js';
 import { createEvalRunRepository, type EvalRunRepository } from './eval-run-repository.js';
+import {
+  createEvalScheduleRepository,
+  type EvalScheduleRepository,
+} from './eval-schedule-repository.js';
 import { createEvalSuiteRepository, type EvalSuiteRepository } from './eval-suite-repository.js';
 import { createAiRunKeyRepository, type AiRunKeyRepository } from './ai-run-key-repository.js';
 import { createCostLedgerRepository, type CostLedgerRepository } from './cost-ledger-repository.js';
+import {
+  createSpendAnomalyRepository,
+  type SpendAnomalyRepository,
+} from './spend-anomaly-repository.js';
 import {
   createAiBudgetHoldRepository,
   type AiBudgetHoldRepository,
@@ -16,6 +24,7 @@ import { createJobRepository, type JobRepository } from './job-repository.js';
 import { createRetentionRepository, type RetentionRepository } from './retention-repository.js';
 import { createRunEventRepository, type RunEventRepository } from './run-event-repository.js';
 import { createRunRepository, type RunRepository } from './run-repository.js';
+import { createPromptRepository, type PromptRepository } from './prompt-repository.js';
 import {
   createRetryPolicyRepository,
   type RetryPolicyRepository,
@@ -36,6 +45,10 @@ import {
   type WorkflowCommentRepository,
 } from './workflow-comment-repository.js';
 import {
+  createWorkflowReviewRepository,
+  type WorkflowReviewRepository,
+} from './workflow-review-repository.js';
+import {
   createBuilderDraftRepository,
   type BuilderDraftRepository,
 } from './builder-draft-repository.js';
@@ -49,6 +62,7 @@ import {
   type SampleCaptureRepository,
 } from './sample-capture-repository.js';
 import { createWaitpointRepository, type WaitpointRepository } from './waitpoint-repository.js';
+import { createChildRunRepository, type ChildRunRepository } from './child-run-repository.js';
 
 /** The repositories one transaction can use; each is built on that transaction. */
 export interface Repositories {
@@ -56,6 +70,8 @@ export interface Repositories {
   readonly aiBudgets: AiBudgetRepository;
   readonly evalSuites: EvalSuiteRepository;
   readonly evalRuns: EvalRunRepository;
+  readonly evalSchedules: EvalScheduleRepository;
+  readonly spendAnomalies: SpendAnomalyRepository;
   readonly aiRunKeys: AiRunKeyRepository;
   readonly approvals: ApprovalRepository;
   /** The api's audit writer (REQ-215); the worker never appends. */
@@ -71,6 +87,8 @@ export interface Repositories {
   readonly runs: RunRepository;
   /** Node retry policies (REQ-584): the api appends versions, the worker reads a run's pin. */
   readonly retryPolicies: RetryPolicyRepository;
+  /** The api's prompt registry (REQ-282): publish reads it; the worker never does. */
+  readonly prompts: PromptRepository;
   /** The api's schedules (REQ-233); the worker never calls it. */
   readonly schedules: ScheduleRepository;
   /** The change feed outbox (REQ-235): the api's relay reads it; nothing writes it directly. */
@@ -86,6 +104,7 @@ export interface Repositories {
   readonly workflowGitSources: WorkflowGitSourceRepository;
   /** Review comments on steps (REQ-331); the worker never calls it. */
   readonly workflowComments: WorkflowCommentRepository;
+  readonly workflowReviews: WorkflowReviewRepository;
   readonly builderDrafts: BuilderDraftRepository;
   /** Who has the builder open and the soft edit lock (REQ-330); the worker never calls it. */
   readonly builderPresence: BuilderPresenceRepository;
@@ -94,6 +113,7 @@ export interface Repositories {
   readonly sampleCaptures: SampleCaptureRepository;
   /** wait_event waitpoints (REQ-284): the worker opens and settles them, delivery receives them. */
   readonly waitpoints: WaitpointRepository;
+  readonly childRuns: ChildRunRepository;
 }
 
 /**
@@ -108,6 +128,8 @@ export function createRepositories(
     aiBudgets: createAiBudgetRepository(executor, scope),
     evalSuites: createEvalSuiteRepository(executor, scope),
     evalRuns: createEvalRunRepository(executor, scope),
+    evalSchedules: createEvalScheduleRepository(executor, scope),
+    spendAnomalies: createSpendAnomalyRepository(executor, scope),
     aiRunKeys: createAiRunKeyRepository(executor, scope),
     approvals: createApprovalRepository(executor, scope),
     audit: createAuditRepository(executor, scope),
@@ -118,6 +140,7 @@ export function createRepositories(
     retention: createRetentionRepository(executor, scope),
     runs: createRunRepository(executor, scope),
     retryPolicies: createRetryPolicyRepository(executor, scope),
+    prompts: createPromptRepository(executor, scope),
     schedules: createScheduleRepository(executor, scope),
     runEvents: createRunEventRepository(executor),
     stats: createStatsRepository(executor, scope),
@@ -127,10 +150,12 @@ export function createRepositories(
     workflowUi: createWorkflowUiRepository(executor, scope),
     workflowGitSources: createWorkflowGitSourceRepository(executor, scope),
     workflowComments: createWorkflowCommentRepository(executor, scope),
+    workflowReviews: createWorkflowReviewRepository(executor, scope),
     builderDrafts: createBuilderDraftRepository(executor, scope),
     builderPresence: createBuilderPresenceRepository(executor, scope),
     samples: createSampleRepository(executor, scope),
     sampleCaptures: createSampleCaptureRepository(executor, scope),
     waitpoints: createWaitpointRepository(executor, scope),
+    childRuns: createChildRunRepository(executor, scope),
   };
 }

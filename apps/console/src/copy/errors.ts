@@ -169,6 +169,24 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Check that the sender posts the event with the same name and key, or set the step to continue on timeout, then re-run.',
     action: 'step',
   },
+  child_run_failed: {
+    title: 'A workflow this run called failed or was cancelled.',
+    safe: 'Steps after the call did not run. What the called run sent is on its own trace.',
+    next: 'Open the called run to see why it ended, fix it, then re-run, or set the step to continue when the called run fails.',
+    action: 'step',
+  },
+  child_run_refused: {
+    title: "A workflow this run called couldn't start.",
+    safe: 'No called run started, so it sent nothing.',
+    next: 'Publish the called workflow in this workspace, or point the step at one that is, then re-run.',
+    action: 'workflow',
+  },
+  child_run_timed_out: {
+    title: 'A workflow this run called did not end before the step timed out.',
+    safe: 'Steps after the call did not run, and the called run was cancelled.',
+    next: "Raise the step's timeout, or look at why the called run takes this long, then re-run.",
+    action: 'step',
+  },
   invalid_email: {
     title: "An email step's address, subject or text didn't pass its checks.",
     safe: 'Nothing was sent.',

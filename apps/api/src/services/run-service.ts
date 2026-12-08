@@ -1,5 +1,8 @@
 import type {
   ApprovalRepository,
+  ChildRunLink,
+  ChildRunRepository,
+  ChildRunView,
   RunListFilter,
   RunPageKey,
   RunRepository,
@@ -9,6 +12,7 @@ import type {
   StepRecord,
   StepRepository,
   UnitOfWork,
+  WorkflowRepository,
 } from '@relay/db';
 import { decodeRunCursor, encodeRunCursor } from '../lib/run-cursor.js';
 import { fail, ok, type Result } from './result.js';
@@ -23,6 +27,10 @@ export interface RunTrace {
   /** Gate step_seq to the approval it created. */
   readonly approvalBySeq: ReadonlyMap<number, string>;
   readonly recoveryChildId?: string;
+  /** The call_workflow step that started this run (REQ-285); production only. */
+  readonly parentRun?: ChildRunLink;
+  /** The runs this run's call_workflow steps started (REQ-285); production only, absent when none. */
+  readonly childRuns?: readonly ChildRunView[];
 }
 
 /** One page of the run list, newest first (REQ-030, SAD 13.1.8). */
@@ -49,6 +57,15 @@ export interface RunService {
   get(runId: string, opts?: { readonly summary?: boolean }): Promise<Result<RunTrace>>;
   getStep(runId: string, stepSeq: number): Promise<Result<RunStep>>;
   list(req: RunListRequest): Promise<Result<RunListPage>>;
+  /** The version a run executes and the one its workflow serves now (REQ-374). */
+  version(runId: string): Promise<Result<RunVersionRead>>;
+}
+
+export interface RunVersionRead {
+  readonly runId: string;
+  readonly workflowId: string;
+  readonly workflowVersion: number | null;
+  readonly currentVersion: number | null;
 }
 
 export interface RunRepositories {
@@ -56,6 +73,8 @@ export interface RunRepositories {
   readonly steps: Pick<StepRepository, 'listForRun' | 'listSummariesForRun' | 'getForRun'>;
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
   readonly recovery?: Pick<RecoveryRepository, 'existing'>;
+  readonly workflows: Pick<WorkflowRepository, 'get'>;
+  readonly childRuns?: Pick<ChildRunRepository, 'parentOf' | 'childrenOf'>;
 }
 
 /**
@@ -71,6 +90,8 @@ export function createRunService(deps: {
   readonly uow: UnitOfWork<RunRepositories>;
   /** `toRunPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
   readonly pageKey: (createdAt: string, id: string) => RunPageKey | null;
+  /** Production with RELAY_SUBWORKFLOWS: a run's trace links its parent and child runs (REQ-285). */
+  readonly runLinks?: boolean;
 }): RunService {
   return {
     get: (runId, opts) =>
@@ -86,11 +107,30 @@ export function createRunService(deps: {
             : await repos.steps.listForRun(runId);
         const approvals = await repos.approvals.listForRun(runId);
         const recovery = await repos.recovery?.existing(runId);
+        const links = deps.runLinks === true ? repos.childRuns : undefined;
+        const parentRun = await links?.parentOf(runId);
+        const childRuns = (await links?.childrenOf(runId)) ?? [];
         return ok({
           run,
           steps,
           ...(recovery == null ? {} : { recoveryChildId: recovery.id }),
+          ...(parentRun == null ? {} : { parentRun }),
+          ...(childRuns.length === 0 ? {} : { childRuns }),
           approvalBySeq: new Map(approvals.map((a) => [a.stepSeq, a.id])),
+        });
+      }),
+
+    version: (runId) =>
+      deps.uow.transaction(async (repos) => {
+        const run = await repos.runs.load(runId);
+        if (run === null) return fail('not_found', `Run ${runId} not found`);
+        // A workflow saved back to a draft serves nothing, so there is nothing to compare with.
+        const workflow = await repos.workflows.get(run.workflowId);
+        return ok({
+          runId: run.id,
+          workflowId: run.workflowId,
+          workflowVersion: run.workflowVersion ?? null,
+          currentVersion: workflow?.publishedVersion ?? null,
         });
       }),
 

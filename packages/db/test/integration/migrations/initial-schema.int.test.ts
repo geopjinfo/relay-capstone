@@ -134,6 +134,15 @@ describe('initial migration', () => {
       '0093_eval_suites',
       '0094_eval_runs',
       '0095_backup_records',
+      '0096_security_acceptances',
+      '0097_subworkflows',
+      '0098_eval_schedules',
+      '0099_workflow_reviews',
+      '0100_eval_run_routes',
+      '0101_ai_spend_anomalies',
+      '0102_prompts',
+      '0103_workflow_review_comments',
+      '0104_audit_workflow_edits',
     ]);
   });
 

@@ -113,6 +113,11 @@ export const API_ENV_SCHEMA = z
       .transform(Number)
       .pipe(RUNTIME_SETTINGS.require_totp_for_admins.schema)
       .default(RUNTIME_SETTINGS.require_totp_for_admins.default),
+    [RUNTIME_SETTINGS.publish_requires_review.env]: z
+      .enum(['0', '1'])
+      .transform(Number)
+      .pipe(RUNTIME_SETTINGS.publish_requires_review.schema)
+      .default(RUNTIME_SETTINGS.publish_requires_review.default),
     // Local login lockout and rate limit, per account (REQ-216, D-300).
     RELAY_LOGIN_WINDOW_MINUTES: int(1, 1_440).default(15),
     RELAY_LOGIN_MAX_ATTEMPTS: int(1, 1_000).default(10),
@@ -528,7 +533,11 @@ export function loadApiConfig(
   const parsed = API_ENV_SCHEMA.safeParse(
     profile.ok && profile.profile === 'production'
       ? env
-      : { ...env, RELAY_REQUIRE_TOTP_FOR_ADMINS: undefined },
+      : {
+          ...env,
+          RELAY_REQUIRE_TOTP_FOR_ADMINS: undefined,
+          RELAY_PUBLISH_REQUIRES_REVIEW: undefined,
+        },
   );
   const keks =
     parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SECRETS')
@@ -653,6 +662,12 @@ export function loadApiConfig(
     flagOn(profile.flags, 'RELAY_AI_BUDGETS') &&
     !flagOn(profile.flags, 'RELAY_COST_LEDGER')
       ? [{ path: 'RELAY_AI_BUDGETS', message: 'needs RELAY_COST_LEDGER=true' }]
+      : []),
+    // Flags are judged from the cost ledger (REQ-598), so without it there is nothing to judge.
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_SPEND_ANOMALIES') &&
+    !flagOn(profile.flags, 'RELAY_COST_LEDGER')
+      ? [{ path: 'RELAY_SPEND_ANOMALIES', message: 'needs RELAY_COST_LEDGER=true' }]
       : []),
     // An MCP server's credential and allowlist live in a connection (REQ-470).
     ...(profile.ok &&

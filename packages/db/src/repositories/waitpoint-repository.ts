@@ -19,6 +19,8 @@ export interface Waitpoint {
   readonly deadlineAt: Date;
   readonly settledAt: Date | null;
   readonly createdAt: Date;
+  /** `child_run` for a call_workflow step (REQ-285); deliveries reach `event` rows only. */
+  readonly kind: 'event' | 'child_run';
 }
 
 export interface NewWaitpoint {
@@ -29,6 +31,8 @@ export interface NewWaitpoint {
   readonly key: string;
   /** The deadline is now() + timeoutMs on the database clock, the same instant the job is due. */
   readonly timeoutMs: number;
+  /** A call_workflow step's request: the row is a `child_run` one (REQ-285). */
+  readonly child?: { readonly workflowId: string; readonly input: object };
 }
 
 /** A waitpoint as the worker reads it after its settle; `msLeft` is 0 once the deadline passed. */
@@ -74,6 +78,25 @@ export interface WaitpointRepository {
   ): Promise<Waitpoint | null>;
   /** Completion of one waitpoint by id, after its job row is locked. */
   completeById(id: string, payload: unknown): Promise<CompleteOutcome>;
+  /**
+   * A child run's end, delivered to its parent's call_workflow waitpoint after the parent's job
+   * row is locked (REQ-285). Null when the parent no longer waits: it timed out, ended or was
+   * already told.
+   */
+  receiveChildResult(
+    parentRunId: string,
+    stepSeq: number,
+    payload: unknown,
+  ): Promise<Waitpoint | null>;
+  /**
+   * Locks a parent step's `child_run` waitpoint while it still waits (pending, before its
+   * deadline), for the child-run router to start or refuse its child (REQ-285, D-1652). Call
+   * after `jobs.lockForUpdate` on the parent. Null when it no longer waits.
+   */
+  lockWaitingChild(
+    parentRunId: string,
+    stepSeq: number,
+  ): Promise<{ readonly nodeId: string; readonly request: unknown } | null>;
   get(id: string): Promise<Waitpoint | null>;
   /** The trace's waitpoints by step_seq (api read, no lock). */
   listForRun(runId: string): Promise<readonly Waitpoint[]>;
@@ -93,6 +116,7 @@ const COLUMNS = [
   'deadline_at',
   'settled_at',
   'created_at',
+  'kind',
 ] as const;
 
 function toWaitpoint(row: Pick<Row, (typeof COLUMNS)[number]>): Waitpoint {
@@ -108,6 +132,7 @@ function toWaitpoint(row: Pick<Row, (typeof COLUMNS)[number]>): Waitpoint {
     deadlineAt: row.deadline_at,
     settledAt: row.settled_at,
     createdAt: row.created_at,
+    kind: row.kind,
   };
 }
 
@@ -157,6 +182,8 @@ export function createWaitpointRepository(
           'event_name',
           'match_key',
           'deadline_at',
+          'kind',
+          'request',
         ])
         .expression(
           db
@@ -170,6 +197,14 @@ export function createWaitpointRepository(
               sql<string>`${w.event}`.as('event_name'),
               sql<string>`${w.key}`.as('match_key'),
               sql<Date>`now() + ${w.timeoutMs} * interval '1 millisecond'`.as('deadline_at'),
+              sql<'event' | 'child_run'>`${w.child === undefined ? 'event' : 'child_run'}`.as(
+                'kind',
+              ),
+              sql<string | null>`${
+                w.child === undefined
+                  ? null
+                  : JSON.stringify({ workflow_id: w.child.workflowId, input: w.child.input })
+              }::jsonb`.as('request'),
             ])
             .where('runs.id', '=', lease.runId)
             .where(leaseHeld(lease)),
@@ -234,6 +269,7 @@ export function createWaitpointRepository(
         .selectFrom('waitpoints')
         .select('run_id')
         .where(inWorkspace)
+        .where('kind', '=', 'event')
         .where('event_name', '=', event)
         .where('match_key', '=', key)
         .where('status', '=', 'pending')
@@ -262,6 +298,7 @@ export function createWaitpointRepository(
         .set({ status: 'received', payload: toJson(payload), settled_at: sql<Date>`now()` })
         .where('run_id', '=', runId)
         .where(inWorkspace)
+        .where('kind', '=', 'event')
         .where('event_name', '=', event)
         .where('match_key', '=', key)
         .where('status', '=', 'pending')
@@ -277,12 +314,44 @@ export function createWaitpointRepository(
         .set({ status: 'received', payload: toJson(payload), settled_at: sql<Date>`now()` })
         .where('id', '=', id)
         .where(inWorkspace)
+        // A child's result comes only from the child's end, never from a person or a sender.
+        .where('kind', '=', 'event')
         .where('status', '=', 'pending')
         .where(openForDelivery)
         .returning(COLUMNS)
         .executeTakeFirst();
       if (row !== undefined) return { kind: 'received', waitpoint: toWaitpoint(row) };
       return { kind: 'not_pending', exists: (await byId(id)) !== null };
+    },
+
+    async receiveChildResult(parentRunId, stepSeq, payload) {
+      const row = await db
+        .updateTable('waitpoints')
+        .set({ status: 'received', payload: toJson(payload), settled_at: sql<Date>`now()` })
+        .where('run_id', '=', parentRunId)
+        .where(inWorkspace)
+        .where('step_seq', '=', stepSeq)
+        .where('kind', '=', 'child_run')
+        .where('status', '=', 'pending')
+        .where(openForDelivery)
+        .returning(COLUMNS)
+        .executeTakeFirst();
+      return row === undefined ? null : toWaitpoint(row);
+    },
+
+    async lockWaitingChild(parentRunId, stepSeq) {
+      const row = await db
+        .selectFrom('waitpoints')
+        .select(['node_id', 'request'])
+        .where('run_id', '=', parentRunId)
+        .where(inWorkspace)
+        .where('step_seq', '=', stepSeq)
+        .where('kind', '=', 'child_run')
+        .where('status', '=', 'pending')
+        .where('deadline_at', '>', sql<Date>`now()`)
+        .forUpdate()
+        .executeTakeFirst();
+      return row === undefined ? null : { nodeId: row.node_id, request: row.request };
     },
 
     get: byId,

@@ -4,9 +4,14 @@ import type {
   Webhook,
   WebhookKind,
 } from '@relay/contract';
-import { isMailtoUrl, WebhookEventType } from '@relay/contract/webhook-events';
+import {
+  isMailtoUrl,
+  SPEND_ANOMALY_EVENT_TYPE,
+  WebhookEventType,
+} from '@relay/contract/webhook-events';
 import { useId, useState, type JSX, type Ref, type SubmitEvent } from 'react';
 import { Button } from '../components/button.js';
+import { useBootFlags } from '../hooks/use-profile.js';
 import { useTeamsConversations } from '../hooks/use-webhooks.js';
 import { SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
 
@@ -64,6 +69,17 @@ export function WebhookForm({
   // Kept once loaded, so a failed refetch can't swap the picker back to a free URL mid-form.
   const botOffered = webhook === undefined && conversations.data !== undefined;
   const picking = botOffered && chosenKind === 'teams_bot';
+  // The api refuses ai.spend_anomaly without its sweep (REQ-598); an edit keeps one already set.
+  const boot = useBootFlags();
+  const anomaliesOn =
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_SPEND_ANOMALIES' && value);
+  const eventChoices = WebhookEventType.options.filter(
+    (value) =>
+      value !== SPEND_ANOMALY_EVENT_TYPE ||
+      anomaliesOn ||
+      webhook?.event_types.includes(value) === true,
+  );
   const hintId = useId();
   function submit(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -204,8 +220,8 @@ export function WebhookForm({
         />
       </label>
       <fieldset className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">
-        <legend className="label-caps">Run events</legend>
-        {WebhookEventType.options.map((value) => (
+        <legend className="label-caps">Events</legend>
+        {eventChoices.map((value) => (
           <label key={value} className="inline-flex min-w-0 items-center gap-1 text-sm">
             <input
               type="checkbox"

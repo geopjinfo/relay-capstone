@@ -170,11 +170,10 @@ export function WorkflowsExplorer(props: {
           Workflows
         </h1>
         <ConceptHelp term="Workflow" />
-        {describing && (
-          <a className="ml-auto text-sm" href={hrefFor({ name: 'describe' })}>
-            Start from plain English
-          </a>
-        )}
+        <span className="ml-auto flex gap-3 text-sm">
+          {describing && <a href={hrefFor({ name: 'describe' })}>Start from plain English</a>}
+          <a href={hrefFor({ name: 'new_workflow' })}>New workflow</a>
+        </span>
       </div>
       {projects.isError && (
         <ErrorBanner error={projects.error} onRetry={() => void projects.refetch()} />

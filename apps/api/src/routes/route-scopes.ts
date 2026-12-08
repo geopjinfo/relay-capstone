@@ -121,10 +121,14 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ai/budgets': on('runs:read'),
   'PUT /ai/budgets': on('ai:manage'),
   'DELETE /ai/budgets': on('ai:manage'),
+  // AI spend anomaly flags (REQ-598): read like spend, acknowledged by those who manage AI.
+  'GET /ai/spend-anomalies': on('runs:read'),
+  'POST /ai/spend-anomalies/:id/acknowledge': on('ai:manage'),
   // The change feed as SSE (REQ-235): the same reach as reading runs.
   'GET /events': on('runs:read'),
   'GET /runs/:runId': on('runs:read', 'run'),
   'GET /runs/:runId/steps/:stepSeq': on('runs:read', 'run'),
+  'GET /runs/:runId/version': on('runs:read', 'run'),
   'POST /runs/:runId/cancel': on('runs:cancel', 'run'),
   // A re-run starts a run, so it takes the trigger action, on the run's workflow (REQ-230).
   'GET /runs/:runId/rerun/preview': on('runs:trigger', 'run'),
@@ -180,6 +184,22 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // Who approves a gate is as strong as the gate itself, so it takes what publishing takes.
   'GET /workflows/:workflowId/approval-policies': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/approval-policies/:nodeId': on('workflows:publish', 'workflow'),
+  // Lists members and their roles on the workflow, so the same right as setting the policy.
+  'POST /workflows/:workflowId/approval-policies/:nodeId/preview': on(
+    'workflows:publish',
+    'workflow',
+  ),
+  // Draft review (REQ-591): an editor asks; a reviewer needs what publishing needs.
+  'GET /workflows/:workflowId/reviews': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/reviews': on('workflows:write', 'workflow'),
+  'POST /workflows/:workflowId/reviews/:reviewId/approve': on('workflows:publish', 'workflow'),
+  'POST /workflows/:workflowId/reviews/:reviewId/request-changes': on(
+    'workflows:publish',
+    'workflow',
+  ),
+  'POST /workflows/:workflowId/reviews/:reviewId/withdraw': on('workflows:write', 'workflow'),
+  'GET /workflows/:workflowId/reviews/:reviewId/comments': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/reviews/:reviewId/comments': on('workflows:write', 'workflow'),
   // A retry policy changes what a published step does to the outside world, like publishing.
   'GET /workflows/:workflowId/retry-policies': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/retry-policies/:nodeId': on('workflows:publish', 'workflow'),
@@ -225,6 +245,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /audit-events/verify': on('audit:read'),
   'GET /audit-events/export': on('audit:read'),
   'GET /security/posture': on('audit:read'),
+  'GET /security/acceptances': on('audit:read'),
+  'POST /security/acceptances': on('settings:manage'),
+  'POST /security/acceptances/:acceptanceId/revoke': on('settings:manage'),
   'GET /ai/requests': on('ai:read'),
   'GET /ai/connections': on('provider_connections:manage'),
   'GET /ai/connections/:connectionId/models': on('provider_connections:manage'),
@@ -247,11 +270,24 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ai/eval-suites/:name/versions/:version': on('workflows:read'),
   'POST /ai/eval-suites/:name': on('workflows:write'),
   'POST /ai/eval-suites/:name/runs': on('workflows:write'),
+  'GET /ai/eval-suites/:name/schedule': on('workflows:read'),
+  'PUT /ai/eval-suites/:name/schedule': on('workflows:write'),
+  'DELETE /ai/eval-suites/:name/schedule': on('workflows:write'),
   'GET /ai/eval-runs': on('workflows:read'),
   'GET /ai/eval-runs/:id': on('workflows:read'),
+  'GET /ai/eval-runs/:id/compare': on('workflows:read'),
   'POST /ai/eval-runs/:id/cancel': on('workflows:write'),
   'GET /ai/run-key': on('ai:read'),
   'POST /ai/run-key': on('provider_connections:manage'),
+  'GET /ai/default-route': on('ai:read'),
+  'PUT /ai/default-route': on('provider_connections:manage'),
+  'GET /ai/route-gates': on('ai:read'),
+  'PUT /ai/route-gates': on('provider_connections:manage'),
+  // Prompts (REQ-282): readers see them like routes; saving one changes nothing that serves until
+  // a workflow naming it is published, so editors may.
+  'GET /ai/prompts': on('ai:read'),
+  'GET /ai/prompts/:name': on('ai:read'),
+  'POST /ai/prompts/:name': on('workflows:write'),
   'GET /ai/capture': on('ai:manage'),
   'PUT /ai/capture': on('ai:manage'),
   'GET /ai/requests/:requestId/content': on('ai:manage'),

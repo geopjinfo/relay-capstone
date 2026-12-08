@@ -31,6 +31,9 @@ export type StepErrorCode =
   | 'no_route_matched'
   | 'invalid_routing'
   | 'wait_timed_out'
+  | 'child_run_failed'
+  | 'child_run_refused'
+  | 'child_run_timed_out'
   | 'connection_disabled'
   | 'connection_unusable'
   | 'connection_token_failed'
@@ -120,6 +123,8 @@ export type StepResult =
       readonly event: string;
       readonly key: string;
       readonly timeoutMs: number;
+      /** A call_workflow step: the run the api's router starts for this waitpoint (REQ-285). */
+      readonly child?: { readonly workflowId: string; readonly input: object };
     }
   | {
       readonly kind: 'failed';
@@ -128,4 +133,6 @@ export type StepResult =
       /** Tokens spent before the failure still count toward the run total (REQ-014). */
       readonly tokens?: TokenUsage;
       readonly attempts?: readonly AttemptRecord[];
+      /** No connection was made, so nothing was sent: proof of no effect (REQ-585, D-1604). */
+      readonly notSent?: true;
     };

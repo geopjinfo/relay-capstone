@@ -202,3 +202,78 @@ export const ApprovalVotes = z.strictObject({
   answers: z.array(ApprovalAnswer).describe('Form answers, oldest first (REQ-287 part two)'),
 });
 export type ApprovalVotes = z.infer<typeof ApprovalVotes>;
+
+/** How many members a preview lists; past this it says `truncated`. */
+export const MAX_PREVIEW_PEOPLE = 200;
+
+/** Ask who a gate would ask, before any run reaches it (REQ-439). */
+export const ApprovalPreviewRequest = z.strictObject({
+  input: JsonObject.optional().describe(
+    "A sample of the run's trigger input, to resolve assignee_input_path. Omit to leave the " +
+      'assignee unresolved.',
+  ),
+  started_by_user_id: UserId.optional().describe(
+    'Who would start the run; with no-self-approval on, that member is left out',
+  ),
+});
+export type ApprovalPreviewRequest = z.infer<typeof ApprovalPreviewRequest>;
+
+export const APPROVAL_PREVIEW_SOURCES = ['named', 'assignee', 'member', 'escalation'] as const;
+export const APPROVAL_PREVIEW_EXCLUSIONS = [
+  'not_member',
+  'disabled',
+  'role',
+  'self_approval',
+] as const;
+
+export const ApprovalPreviewPerson = z.strictObject({
+  user_id: z.string(),
+  email: z.string().nullable().describe('Null when the id is not a member of the workspace'),
+  role: z
+    .enum(['viewer', 'approver', 'editor', 'admin', 'owner'])
+    .nullable()
+    .describe('The role the member holds on this workflow, after grants and project caps'),
+  source: z
+    .enum(APPROVAL_PREVIEW_SOURCES)
+    .describe(
+      'named: in approver_user_ids; assignee: named by the sample input; member: anyone who ' +
+        'may decide, since the policy names nobody; escalation: joins once the gate escalates',
+    ),
+  excluded: z
+    .enum(APPROVAL_PREVIEW_EXCLUSIONS)
+    .nullable()
+    .describe('Why this person could not decide; null when they could'),
+});
+export type ApprovalPreviewPerson = z.infer<typeof ApprovalPreviewPerson>;
+
+export const ApprovalPreview = z.strictObject({
+  workflow_id: z.string(),
+  node_id: z.string(),
+  policy_version: z
+    .int()
+    .positive()
+    .nullable()
+    .describe('The newest policy version, which a run started now would follow; null for none'),
+  required_approvals: z.int().min(1).max(MAX_REQUIRED_APPROVALS),
+  assignee: z
+    .strictObject({
+      path: z.string(),
+      value: z.string().nullable().describe('The text at the path in the sample input'),
+      user_id: z.string().nullable().describe('The member that text names; null for nobody'),
+    })
+    .nullable()
+    .describe('Null when the policy has no assignee path or no sample input was given'),
+  people: z.array(ApprovalPreviewPerson).describe('Who would be asked, by source, then email'),
+  can_decide: z
+    .int()
+    .min(0)
+    .describe('How many of `people` outside escalation could decide before any escalation'),
+  enough: z
+    .boolean()
+    .describe(
+      'Whether can_decide reaches required_approvals, so the gate can ever pass; true when ' +
+        'truncated, since more people might decide than were counted',
+    ),
+  truncated: z.boolean(),
+});
+export type ApprovalPreview = z.infer<typeof ApprovalPreview>;

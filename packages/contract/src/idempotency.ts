@@ -42,6 +42,7 @@ export const SIDE_EFFECT_NODE_TYPES: readonly string[] = [
   'notion_create_page',
   'airtable_update_record',
   'notion_update_page',
+  'sheets_update_row',
 ];
 
 // First-party steps always reach one vendor, whatever their connection declares: none of Slack's
@@ -55,6 +56,7 @@ const FIRST_PARTY_VENDOR: Readonly<Record<string, VendorPreset>> = {
   // A repeated update sets the same values again; still no key, so it says what Airtable keeps.
   airtable_update_record: { vendor: 'Airtable', support: 'not_honoured' },
   notion_update_page: { vendor: 'Notion', support: 'not_honoured' },
+  sheets_update_row: { vendor: 'Google Sheets', support: 'not_honoured' },
 };
 
 // A call_operation with one of these methods sends no step key, so a badge would mean nothing.

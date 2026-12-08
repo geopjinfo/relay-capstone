@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { sendFailure, sendFailureOnce } from '../../../src/executors/http-call.js';
 import { httpRequestExecutor } from '../../../src/executors/http-request.js';
 import { notifyExecutor } from '../../../src/executors/notify.js';
 import { orderActionExecutor } from '../../../src/executors/order-action.js';
@@ -236,5 +237,43 @@ describe('signed http_request (REQ-465)', () => {
     expect(sent?.headers['X-Signature']).toBe(
       createHmac('sha256', 'sign-key').update('').digest('hex'),
     );
+  });
+});
+
+describe('a connection that was never made (REQ-585)', () => {
+  const notSent = () =>
+    new UpstreamError('upstream_network', 'transient', 'connect ECONNREFUSED', { notSent: true });
+
+  it('REQ-585: fails transient with no attempt record and marks the result not sent, on every side-effect node', async () => {
+    const cases = [
+      [notifyExecutor, notify],
+      [httpRequestExecutor, post],
+      [orderActionExecutor, refund],
+    ] as const;
+    for (const [make, step] of cases) {
+      const client = new FakeSideEffectClient().answer(notSent());
+      const result = await make({ client, mockWorldUrl: world }).execute(step(), ctx);
+      expect(result).toEqual({
+        kind: 'failed',
+        class: 'transient',
+        error: { code: 'upstream_network', message: 'connect ECONNREFUSED' },
+        notSent: true,
+      });
+    }
+  });
+
+  it('REQ-585: a connection lost after connecting keeps its record and no not-sent mark', () => {
+    const lost = sendFailure(new UpstreamError('upstream_network', 'transient', 'socket hang up'));
+    expect(lost.notSent).toBeUndefined();
+    expect(lost.attempts).toEqual([
+      { kind: 'http_call', status: null, replayed: false, errorCode: 'upstream_network' },
+    ]);
+  });
+
+  it('REQ-585: a vendor with no idempotency key still retries a connection that was never made', () => {
+    expect(sendFailureOnce(notSent())).toMatchObject({ class: 'transient', notSent: true });
+    expect(
+      sendFailureOnce(new UpstreamError('upstream_network', 'transient', 'socket hang up')),
+    ).toMatchObject({ class: 'permanent' });
   });
 });

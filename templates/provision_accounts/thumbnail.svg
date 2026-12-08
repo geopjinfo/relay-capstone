@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 336 116" role="img">
+<title>Provision accounts</title>
+<rect width="100%" height="100%" rx="14" fill="#f4f8fe"/>
+<defs><marker id="arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#587495"/></marker></defs>
+<g fill="none" stroke="#587495" marker-end="url(#arrow)"></g>
+<g font-family="system-ui, sans-serif" fill="#14243b">
+<text x="24" y="34" font-size="16" font-weight="600">Provision accounts</text>
+<rect x="24" y="54" width="230" height="28" rx="7" fill="#c9ddfd"/><text x="34" y="72" font-size="12">create_accounts</text><text x="244" y="72" font-size="10" text-anchor="end" fill="#43536a">http_request</text>
+</g>
+</svg>

@@ -18,6 +18,8 @@ import type { CliConfig } from './config.js';
 import { doctor } from './doctor.js';
 import { exportSettings, importSettings } from './settings-commands.js';
 import { cliPackageJson } from './embedded.js';
+import { previewComment } from './preview-comment.js';
+import { previewCommand } from './preview-command.js';
 import { testCommand } from './test-command.js';
 import { gitDeployOf } from './git-repo.js';
 import { deploy, diff, login, logout, pull, pullAll } from './workflow-commands.js';
@@ -82,6 +84,17 @@ Commands:
   test <file.json>                Simulate the definition here, with no server (exit 0 on success)
       --fixtures <file.json>      trigger, ai, http, approvals, pins and stop_after, as /sandbox/simulate
       --stop-after <nodeId>       End after this node succeeds
+  preview --base <commit>         For a pull request: every relay/workflows file changed since
+                                  the commit, checked, diffed, narrated and its test cases in
+                                  relay/tests/<id>/ simulated, as Markdown (exit 1 if any fails)
+      --out <file>                Write the Markdown there and print one line per workflow
+      --report <file>             Also write the report as data, for preview-comment
+  preview-comment <report.json>   Render a --report file and create or edit the one preview
+                                  comment on the pull request (GITHUB_TOKEN, GITHUB_REPOSITORY)
+      --head-sha <commit>         The commit previewed; the pull request must still be at it
+      --pr <number>               The pull request, or
+      --head <owner:branch>       its head, to find a fork's pull request
+      --author <login>            Whose earlier comment to edit (default github-actions[bot])
   deploy <file.json>              Validate, create or update, then publish
       --force                     Even when nothing changed (a secret-only change)
       --ref <branch>              The branch a detached checkout deploys (Git link)
@@ -421,6 +434,12 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         all: { type: 'boolean' },
         ref: { type: 'string' },
         'no-git': { type: 'boolean' },
+        base: { type: 'string' },
+        report: { type: 'string' },
+        'head-sha': { type: 'string' },
+        head: { type: 'string' },
+        pr: { type: 'string' },
+        author: { type: 'string' },
       },
     });
     if (command !== 'doctor' && (values.strict === true || values.json === true)) {
@@ -465,6 +484,44 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
           one(positionals, 'definition file'),
           values['exit-code'] === true,
         );
+      case 'preview': {
+        if (positionals.length > 0)
+          throw new UsageError('preview takes --base, --out and --report only');
+        if (values.base === undefined) throw new UsageError('preview needs --base <commit>');
+        return await previewCommand(io, {
+          base: values.base,
+          out: values.out,
+          json: values.report,
+          cwd: io.cwd ?? process.cwd(),
+        });
+      }
+      case 'preview-comment': {
+        const github = io.config.github ?? {};
+        const token = github.token;
+        if (token === undefined) {
+          throw new UsageError('preview-comment needs GITHUB_TOKEN');
+        }
+        if (values['head-sha'] === undefined) {
+          throw new UsageError('preview-comment needs --head-sha <commit>');
+        }
+        return await previewComment(
+          io,
+          {
+            token,
+            repository: github.repository ?? '',
+            apiUrl: github.apiUrl ?? 'https://api.github.com',
+            summaryFile: github.summaryFile,
+          },
+          {
+            report: one(positionals, 'report file'),
+            headSha: values['head-sha'],
+            pr: values.pr === undefined ? undefined : positiveInt(values.pr, 1, 'pr'),
+            head: values.head,
+            author: values.author ?? 'github-actions[bot]',
+          },
+          io.fetch,
+        );
+      }
       case 'test':
         return await testCommand(io, one(positionals, 'definition file'), {
           fixtures: values.fixtures,

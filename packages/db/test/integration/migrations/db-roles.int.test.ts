@@ -66,6 +66,12 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     ai_prices: ['SELECT'],
     // Admins set and remove budgets; changing one is a column grant (checked below; REQ-417).
     ai_budgets: ['DELETE', 'INSERT', 'SELECT'],
+    // The anomaly sweep records flags; acknowledging is a column grant (checked below; REQ-598).
+    ai_spend_anomalies: ['INSERT', 'SELECT'],
+    // Rollups are written once and deleted past the window; marking a day judged is a column
+    // grant (checked below; REQ-598).
+    ai_spend_anomaly_days: ['INSERT', 'SELECT'],
+    ai_spend_daily: ['DELETE', 'INSERT', 'SELECT'],
     // A workspace's run key (REQ-416): minted and replaced through column grants, never deleted.
     ai_run_keys: ['INSERT', 'SELECT'],
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
@@ -79,6 +85,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Runs are queued and cancelled (a column grant, checked below); results are the worker's (REQ-283).
     eval_runs: ['SELECT'],
     eval_results: ['SELECT'],
+    // A suite's one cron schedule (REQ-500): saved and paused (column grants, checked below)
+    // and removed.
+    eval_schedules: ['DELETE', 'SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],
@@ -109,6 +118,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // UPDATE only on role and created_by, a column grant (checked below; REQ-451).
     project_grants: ['DELETE', 'INSERT', 'SELECT'],
     projects: ['DELETE', 'SELECT'],
+    // Append-only prompt versions (REQ-282); workers never read them.
+    prompts: ['INSERT', 'SELECT'],
     // Request limits (REQ-260); the sweep deletes buckets whose window is long over.
     rate_limit_buckets: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Append-only node retry policy versions (REQ-584), like approval policies.
@@ -119,6 +130,12 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     runs: ['INSERT', 'SELECT', 'UPDATE'],
     // Sample capture sessions (REQ-336): opened, spent and swept; spending is a column grant.
     sample_captures: ['DELETE', 'INSERT', 'SELECT'],
+    // Accepted security risks (REQ-602): revoking is a column grant (checked below).
+    security_acceptances: ['INSERT', 'SELECT'],
+    // Draft reviews (REQ-591): deciding is a column grant (checked below); never deleted.
+    workflow_reviews: ['INSERT', 'SELECT'],
+    // Review comments (REQ-591 part two): only added, never edited or deleted.
+    workflow_review_comments: ['INSERT', 'SELECT'],
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).
     schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -191,6 +208,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     eval_suites: ['SELECT'],
     eval_runs: ['SELECT'],
     eval_results: ['INSERT', 'SELECT'],
+    // Fires due schedules (REQ-500): moves a schedule on (a column grant) and queues its run.
+    eval_schedules: ['SELECT'],
     // Read only, to call the workspace's routes with its run key (REQ-416).
     ai_run_keys: ['SELECT'],
     approvals: ['INSERT', 'SELECT'],
@@ -305,7 +324,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('ai_budgets', 'ai_run_keys', 'connections', 'eval_runs', 'integrations', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'connections', 'eval_runs', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -318,6 +337,18 @@ describe('database roles', () => {
       { table_name: 'ai_run_keys', column_name: 'lease_expires_at', privilege_type: 'UPDATE' },
       { table_name: 'ai_run_keys', column_name: 'lease_owner', privilege_type: 'UPDATE' },
       { table_name: 'ai_run_keys', column_name: 'minted_at', privilege_type: 'UPDATE' },
+      {
+        table_name: 'ai_spend_anomalies',
+        column_name: 'acknowledged_at',
+        privilege_type: 'UPDATE',
+      },
+      {
+        table_name: 'ai_spend_anomalies',
+        column_name: 'acknowledged_by',
+        privilege_type: 'UPDATE',
+      },
+      { table_name: 'ai_spend_anomaly_days', column_name: 'flags', privilege_type: 'UPDATE' },
+      { table_name: 'ai_spend_anomaly_days', column_name: 'judged_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_checked_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_error', privilege_type: 'UPDATE' },
@@ -334,9 +365,15 @@ describe('database roles', () => {
       { table_name: 'project_grants', column_name: 'role', privilege_type: 'UPDATE' },
       { table_name: 'secrets', column_name: 'revoked_at', privilege_type: 'UPDATE' },
       { table_name: 'secrets', column_name: 'status', privilege_type: 'UPDATE' },
+      { table_name: 'security_acceptances', column_name: 'revoked_at', privilege_type: 'UPDATE' },
+      { table_name: 'security_acceptances', column_name: 'revoked_by', privilege_type: 'UPDATE' },
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },
+      { table_name: 'workflow_reviews', column_name: 'decided_at', privilege_type: 'UPDATE' },
+      { table_name: 'workflow_reviews', column_name: 'decided_by', privilege_type: 'UPDATE' },
+      { table_name: 'workflow_reviews', column_name: 'note', privilege_type: 'UPDATE' },
+      { table_name: 'workflow_reviews', column_name: 'status', privilege_type: 'UPDATE' },
       { table_name: 'workspace_memberships', column_name: 'role', privilege_type: 'UPDATE' },
       { table_name: 'workspace_memberships', column_name: 'updated_at', privilege_type: 'UPDATE' },
     ]);
@@ -363,6 +400,9 @@ describe('database roles', () => {
       'relay_api INSERT created_by',
       'relay_api INSERT id',
       'relay_api INSERT model',
+      // REQ-500 part three: the route a run calls, and the version when the caller picks one.
+      'relay_api INSERT route',
+      'relay_api INSERT route_version',
       'relay_api INSERT suite_name',
       'relay_api INSERT suite_version',
       'relay_api INSERT workspace_id',
@@ -370,13 +410,52 @@ describe('database roles', () => {
       'relay_api UPDATE lease_expires_at',
       'relay_api UPDATE lease_owner',
       'relay_api UPDATE state',
+      // REQ-500: a schedule's run, queued with its occurrence and no creator.
+      'relay_worker INSERT cases_total',
+      'relay_worker INSERT id',
+      'relay_worker INSERT model',
+      'relay_worker INSERT scheduled_for',
+      'relay_worker INSERT suite_name',
+      'relay_worker INSERT suite_version',
+      'relay_worker INSERT workspace_id',
       'relay_worker UPDATE error_code',
       'relay_worker UPDATE error_message',
       'relay_worker UPDATE finished_at',
       'relay_worker UPDATE lease_expires_at',
       'relay_worker UPDATE lease_owner',
+      // REQ-500 part three: the version pinned on the first answer, never the route itself.
+      'relay_worker UPDATE route_version',
       'relay_worker UPDATE started_at',
       'relay_worker UPDATE state',
+    ]);
+    // REQ-500: the api saves a schedule's cron, zone and pause and never what a fire records;
+    // firing moves a schedule on and never changes its cron, zone or pause.
+    const schedCols = await db.pool.query<{
+      grantee: string;
+      privilege_type: string;
+      column_name: string;
+    }>(
+      `SELECT grantee, privilege_type, column_name FROM information_schema.role_column_grants
+       WHERE grantee IN ('relay_api', 'relay_worker') AND table_schema = current_schema()
+         AND table_name = 'eval_schedules' AND privilege_type IN ('INSERT', 'UPDATE')
+       ORDER BY 1, 2, 3`,
+    );
+    expect(schedCols.rows.map((r) => `${r.grantee} ${r.privilege_type} ${r.column_name}`)).toEqual([
+      'relay_api INSERT created_by',
+      'relay_api INSERT cron',
+      'relay_api INSERT next_fire_at',
+      'relay_api INSERT paused_at',
+      'relay_api INSERT suite_name',
+      'relay_api INSERT timezone',
+      'relay_api INSERT workspace_id',
+      'relay_api UPDATE cron',
+      'relay_api UPDATE next_fire_at',
+      'relay_api UPDATE paused_at',
+      'relay_api UPDATE timezone',
+      'relay_api UPDATE updated_at',
+      'relay_worker UPDATE last_fired_at',
+      'relay_worker UPDATE last_run_id',
+      'relay_worker UPDATE next_fire_at',
     ]);
     // The api names every audit column but id, occurred_at and tx_id, which keep their defaults.
     const audit = await db.pool.query<{ column_name: string }>(
@@ -428,6 +507,22 @@ describe('database roles', () => {
       const res = await c.query(`SELECT id FROM approvals WHERE id = 'apr_w3'`);
       expect(res.rowCount).toBe(1);
     });
+  });
+
+  it("REQ-285: the worker opens a child_run waitpoint with its request, but can't mark it received or rewrite its request", async () => {
+    const runId = await gateStep();
+    await allowed(
+      'relay_worker',
+      `INSERT INTO waitpoints (id, run_id, workspace_id, node_id, step_seq, event_name, match_key, deadline_at, kind, request)
+        VALUES ('wpt_c1', $1, 'ws_default', 'gate', 1, 'relay:child_run', 'wf_child', now() + interval '1 hour', 'child_run', '{"workflow_id":"wf_child","input":{}}')`,
+      [runId],
+    );
+    await denied(
+      'relay_worker',
+      `UPDATE waitpoints SET status = 'received', payload = '{}', settled_at = now() WHERE id = 'wpt_c1'`,
+    );
+    await denied('relay_worker', `UPDATE waitpoints SET request = '{}' WHERE id = 'wpt_c1'`);
+    await denied('relay_worker', `UPDATE waitpoints SET kind = 'event' WHERE id = 'wpt_c1'`);
   });
 
   it('REQ-284: the worker opens a pending waitpoint and may time it out or close it, but never mark it received', async () => {

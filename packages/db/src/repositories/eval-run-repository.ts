@@ -18,6 +18,12 @@ export interface EvalRun {
   readonly createdAt: Date;
   readonly startedAt: Date | null;
   readonly finishedAt: Date | null;
+  /** The schedule occurrence it fired for (REQ-500); null when started by hand. */
+  readonly scheduledFor: Date | null;
+  /** The gateway route it calls instead of a model (REQ-500 part three); null for none. */
+  readonly route: string | null;
+  /** The route version it calls; null until the first answer pins one. */
+  readonly routeVersion: number | null;
 }
 
 /** One case's stored result. */
@@ -43,6 +49,9 @@ export interface NewEvalRun {
   readonly suiteVersion: number;
   readonly model: string | null;
   readonly casesTotal: number;
+  /** A routed run has no model: the route picks it. */
+  readonly route?: string;
+  readonly routeVersion?: number;
 }
 
 export interface EvalRunRepository {
@@ -76,6 +85,9 @@ const RUN = [
   'created_at',
   'started_at',
   'finished_at',
+  'scheduled_for',
+  'route',
+  'route_version',
 ] as const;
 
 interface RunRow {
@@ -91,6 +103,9 @@ interface RunRow {
   created_at: Date;
   started_at: Date | null;
   finished_at: Date | null;
+  scheduled_for: Date | null;
+  route: string | null;
+  route_version: number | null;
 }
 
 const toRun = (r: RunRow): EvalRun => ({
@@ -106,6 +121,9 @@ const toRun = (r: RunRow): EvalRun => ({
   createdAt: r.created_at,
   startedAt: r.started_at,
   finishedAt: r.finished_at,
+  scheduledFor: r.scheduled_for,
+  route: r.route,
+  routeVersion: r.route_version,
 });
 
 /** The api's eval runs; the worker's claim and result writes are part two (b). */
@@ -141,6 +159,8 @@ export function createEvalRunRepository(
           model: run.model,
           cases_total: run.casesTotal,
           created_by: by,
+          ...(run.route === undefined ? {} : { route: run.route }),
+          ...(run.routeVersion === undefined ? {} : { route_version: run.routeVersion }),
         })
         .returning(RUN)
         .executeTakeFirstOrThrow();

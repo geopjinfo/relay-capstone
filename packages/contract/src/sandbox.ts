@@ -53,6 +53,21 @@ export const SimulateRequest = z.strictObject({
   events: fixtures(
     z.union([z.strictObject({ payload: WaitEventPayload.optional() }), z.literal('timeout')]),
   ),
+  /**
+   * Per call_workflow node (REQ-285): how the child run ends, or `"timeout"`. `output` is the
+   * child's last output when it succeeded; `error` says why it didn't. A node with no entry gets a
+   * child that succeeds with `{}`. The simulator runs no child: the fixture stands for it.
+   */
+  children: fixtures(
+    z.union([
+      z.strictObject({
+        status: z.enum(['succeeded', 'failed', 'cancelled', 'refused']),
+        output: JsonObject.optional(),
+        error: z.strictObject({ code: z.string().min(1), message: z.string() }).optional(),
+      }),
+      z.literal('timeout'),
+    ]),
+  ),
   /** Per node: an output used instead of running it (a pin). Ignored on condition, delay and approval. */
   pins: fixtures(JsonObject),
   /** Stop after this node succeeds ("test up to here"). */
@@ -76,6 +91,8 @@ export const SimulationEvent = z.discriminatedUnion('type', [
     pinned: z.boolean().optional(),
     sent: z.array(z.unknown()),
     ai_calls: z.array(z.unknown()).optional(),
+    /** The workspace route a routed AI step would call (REQ-416); simulated, never called. */
+    route: z.string().optional(),
     at_ms: z.number(),
   }),
   z.object({

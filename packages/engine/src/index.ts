@@ -104,6 +104,17 @@ export {
   type SecretRefValue,
 } from './secrets/secret-ref.js';
 export {
+  definitionPromptHashes,
+  isPromptRef,
+  PROMPT_HASH_PATTERN,
+  PROMPT_REF_KEY,
+  PROMPT_REF_NODE_TYPES,
+  resolvePromptRefs,
+  type PromptRefProblem,
+  type PromptRefValue,
+  type PromptResolution,
+} from './definition/prompt-ref.js';
+export {
   CONNECTION_REF_KEY,
   connectionSecretRef,
   connectionTokenRef,
@@ -283,6 +294,12 @@ export {
   notionUpdatePageExecutor,
 } from './executors/notion-query-update.js';
 export {
+  SHEETS_FIND_MAX,
+  SHEETS_SCAN_ROWS,
+  sheetsFindRowsExecutor,
+  sheetsUpdateRowExecutor,
+} from './executors/sheets-find-update.js';
+export {
   NOTION_PROPERTY_TYPES,
   NOTION_VERSION,
   notionCreatePageExecutor,
@@ -344,6 +361,15 @@ export {
   waitEventExecutor,
   type WaitpointOutcome,
 } from './executors/wait-event.js';
+export {
+  CALLED_WORKFLOW_ID,
+  CHILD_RUN_EVENT,
+  MAX_CALL_DEPTH,
+  callWorkflowExecutor,
+  resumeCallWorkflow,
+  runCallWorkflow,
+  type ChildRunResult,
+} from './executors/call-workflow.js';
 export { orderActionExecutor } from './executors/order-action.js';
 export {
   gateAllows,

@@ -38,7 +38,8 @@ const REFUSALS: Readonly<Record<string, string>> = {
   recovery_child_purged: 'This run was recovered before, and that run has since been deleted.',
 };
 
-const refusal = (reason: string): string => REFUSALS[reason] ?? `Recovery is refused (${reason}).`;
+export const refusal = (reason: string): string =>
+  REFUSALS[reason] ?? `Recovery is refused (${reason}).`;
 
 function Badge({ badge }: { badge: ImpactStep['badge'] }): JSX.Element | null {
   if (badge === null) return null;
@@ -75,7 +76,7 @@ function StepList(props: {
   );
 }
 
-function ImpactLists({ impact }: { impact: RecoveryImpact }): JSX.Element {
+export function ImpactLists({ impact }: { impact: RecoveryImpact }): JSX.Element {
   return (
     <section className="grid gap-2 text-sm" aria-label="Recovery impact preview">
       <StepList label="Carried, won't run" entries={impact.carried} suffix=": already sent" />
@@ -93,7 +94,7 @@ function ImpactLists({ impact }: { impact: RecoveryImpact }): JSX.Element {
   );
 }
 
-function Blocked({ steps }: { steps: RecoveryImpact['blocked'] }): JSX.Element {
+export function Blocked({ steps }: { steps: RecoveryImpact['blocked'] }): JSX.Element {
   const names = steps.map((s) => `${s.node_id} (step ${String(s.step_seq)})`).join(', ');
   return (
     <div role="alert" className="grid gap-1 text-sm">

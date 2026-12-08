@@ -21,6 +21,7 @@ const waitpoint = (runId: string): Waitpoint => ({
   deadlineAt: new Date(0),
   settledAt: new Date(0),
   createdAt: new Date(0),
+  kind: 'event',
 });
 
 /** Runs the read sees as pending; `lost` ones settled (timeout, cancel, another delivery) since. */

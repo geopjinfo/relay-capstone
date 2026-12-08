@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Logger } from 'pino';
 import type { GateClient, Queryable } from './controller.js';
+import type { EmailRelay } from './email-outage.js';
 import { send } from './http.js';
 
 /** The hosted trial's visitor token (REQ-486): `rdv_` and 32 random bytes in base64url. */
@@ -109,6 +110,10 @@ export interface VisitorOptions {
   readonly log: Logger;
   /** False when this caller has made too many requests; defaults to 60 a minute per address. */
   readonly allow?: (client: string) => boolean;
+  /** The demo's switchable email provider (REQ-585); without it there is no outage route. */
+  readonly email?: EmailRelay;
+  /** True while the demo waits for a quiet moment to reset its refunded orders (REQ-585). */
+  readonly ordersResetting?: () => boolean;
 }
 
 /** The api's error shape, so the console reads these like any other api answer (REQ-490). */
@@ -161,7 +166,33 @@ export function createVisitorRoutes(opts: VisitorOptions) {
         send(res, 503, fail('ledger_unavailable', 'The demo counters are unavailable right now'));
         return;
       }
-      send(res, 200, { kills, ...counts }, { 'cache-control': 'no-store' });
+      const down = opts.email?.downUntil();
+      const email =
+        opts.email === undefined
+          ? {}
+          : { email_down_until: down == null ? null : new Date(down).toISOString() };
+      const resetting =
+        opts.ordersResetting === undefined ? {} : { orders_resetting: opts.ordersResetting() };
+      send(res, 200, { kills, ...counts, ...email, ...resetting }, { 'cache-control': 'no-store' });
+      return;
+    }
+    if (req.method === 'POST' && path === '/demo/email-outage' && opts.email !== undefined) {
+      const started = opts.email.outage();
+      if (started.ok) {
+        opts.log.warn('a visitor took the demo email provider down');
+        send(res, 202, { email_down_until: new Date(started.downUntil).toISOString() });
+      } else {
+        const seconds = Math.ceil(started.retryAfterMs / 1000);
+        send(
+          res,
+          429,
+          fail(
+            'too_soon',
+            `Email went down less than a minute ago; try again in ${String(seconds)} s`,
+          ),
+          { 'retry-after': String(seconds) },
+        );
+      }
       return;
     }
     const match = RUN_PATH.exec(path);
@@ -245,21 +276,49 @@ export function ledgerOverHttp(
   timeoutMs = 3_000,
   now: () => number = Date.now,
   rebuildMs = 300_000,
-): () => Promise<LedgerCounts> {
+): (() => Promise<LedgerCounts>) & {
+  carryOver: () => void;
+  refresh: () => Promise<LedgerCounts>;
+} {
   let tally = ledgerTally();
+  // Counts from before a reset the demo made on purpose (REQ-585), kept so the totals only grow.
+  let carried: LedgerCounts = { executed: 0, replayed: 0, duplicates: 0 };
   let readAt = Number.NEGATIVE_INFINITY;
   let builtAt = Number.NEGATIVE_INFINITY;
   // One read at a time: callers that arrive during a read share it.
   let inFlight: Promise<LedgerCounts> | null = null;
-  return () => {
-    if (now() - readAt < maxAgeMs) return Promise.resolve(tally.counts());
+  const total = (): LedgerCounts => {
+    const c = tally.counts();
+    return {
+      executed: carried.executed + c.executed,
+      replayed: carried.replayed + c.replayed,
+      duplicates: carried.duplicates + c.duplicates,
+    };
+  };
+  const counts = () => {
+    if (now() - readAt < maxAgeMs) return Promise.resolve(total());
     inFlight ??= read().finally(() => {
       inFlight = null;
     });
     return inFlight;
   };
+  return Object.assign(counts, {
+    /** Reads the ledger now, whatever the window, so a reset right after loses nothing. */
+    refresh(): Promise<LedgerCounts> {
+      readAt = Number.NEGATIVE_INFINITY;
+      return counts();
+    },
+    /** The ledger was just cleared: keep what was counted and count the new one from seq 0. */
+    carryOver(): void {
+      carried = total();
+      tally = ledgerTally();
+      builtAt = now();
+      readAt = Number.NEGATIVE_INFINITY;
+    },
+  });
   async function read(): Promise<LedgerCounts> {
     const t = now();
+    const started = tally;
     const fresh = t - builtAt >= rebuildMs;
     const since = fresh ? 0 : tally.lastSeq;
     const res = await fetch(`${baseUrl}/admin/ledger?since=${String(since)}`, {
@@ -270,13 +329,35 @@ export function ledgerOverHttp(
     const entries: unknown =
       typeof body === 'object' && body !== null ? Reflect.get(body, 'entries') : null;
     if (!Array.isArray(entries)) throw new Error('mock world ledger has no entries list');
+    // A reset landed during this read: these entries belong to the ledger it cleared.
+    if (started !== tally) return total();
     if (fresh) {
       tally = ledgerTally();
       builtAt = t;
     }
     tally.add(entries.filter(isEntry));
     readAt = t;
-    return tally.counts();
+    return total();
+  }
+}
+
+/** Sets the mock world's latency once; a reset or restart clears it. */
+export async function setMockLatency(
+  baseUrl: string,
+  latencyMs: number,
+  log: Logger,
+  timeoutMs = 3_000,
+): Promise<void> {
+  try {
+    const res = await fetch(`${baseUrl}/admin/config`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ latency_ms: latencyMs }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) log.warn({ status: res.status }, 'mock world refused the demo latency');
+  } catch (err) {
+    log.warn({ err }, 'mock world latency not set yet');
   }
 }
 
@@ -292,19 +373,7 @@ export function holdMockLatency(
   everyMs = 60_000,
   timeoutMs = 3_000,
 ): () => void {
-  const apply = async (): Promise<void> => {
-    try {
-      const res = await fetch(`${baseUrl}/admin/config`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ latency_ms: latencyMs }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (!res.ok) log.warn({ status: res.status }, 'mock world refused the demo latency');
-    } catch (err) {
-      log.warn({ err }, 'mock world latency not set yet');
-    }
-  };
+  const apply = () => setMockLatency(baseUrl, latencyMs, log, timeoutMs);
   void apply();
   const timer = setInterval(() => void apply(), everyMs);
   timer.unref();

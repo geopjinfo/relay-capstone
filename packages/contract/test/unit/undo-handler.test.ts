@@ -11,8 +11,11 @@ import {
 } from '@relay/engine';
 import {
   compileUndoHandler,
+  fromHandlerTemplate,
+  readUndoHandler,
   toHandlerTemplate,
   type UndoAction,
+  type UndoHandlerInput,
   type UndoSource,
 } from '../../src/undo-handler.js';
 
@@ -395,5 +398,83 @@ describe('undo handler (REQ-583)', () => {
       reason: 'id_collision',
       nodeId: 'undo_check_x',
     });
+  });
+});
+
+describe('reading undos back from a handler (REQ-583 part two)', () => {
+  it('REQ-583: a compiled handler reads back as the undos it was compiled from', () => {
+    const asked = {
+      ...UNDOS,
+      ship: { ...SHIP_UNDO, approval: { message: 'Cancel {{nodes.ship.output.body.id}}?' } },
+    };
+    const { definition } = compile(asked);
+    const read = readUndoHandler(definition);
+    if (!read.ok) throw new Error(`refused: ${read.reason}`);
+    expect(read.undos).toEqual({
+      // Spaces inside the braces don't survive; the path does.
+      charge: {
+        type: 'order_action',
+        params: { action: 'refund', order_id: '{{nodes.charge.output.body.id}}', amount_usd: 250 },
+      },
+      ship: asked.ship,
+      mail: MAIL_UNDO,
+    });
+    // The secret reference comes back exactly as written.
+    expect(read.undos['ship']?.params['headers']).toEqual({
+      Authorization: { $secret: 'SHIP_TOKEN' },
+    });
+    // Compiling what was read gives the same handler back, node for node.
+    expect(compile(read.undos).definition).toEqual(definition);
+  });
+
+  it('REQ-583: an approval only the undo type asked for reads back as no approval', () => {
+    const { definition } = compile();
+    // order_action needs approval, so the handler has one with the default message.
+    expect(definition.nodes.some((n) => n.id === 'undo_approve_charge')).toBe(true);
+    const read = readUndoHandler(definition);
+    if (!read.ok) throw new Error(`refused: ${read.reason}`);
+    expect(read.undos['charge']?.approval).toBeUndefined();
+  });
+
+  it('REQ-583: maps handler templates back to the source, and leaves other paths alone', () => {
+    for (const text of [
+      'order {{nodes.charge.output.body.id}} for {{trigger.body.email}}',
+      '{{nodes.charge.status}} {{run.id}}',
+      '{{trigger.body}}',
+    ]) {
+      expect(fromHandlerTemplate(toHandlerTemplate(text))).toEqual({ ok: true, text });
+    }
+    // A failed-run field a source can't name means the handler wasn't compiled from one.
+    expect(fromHandlerTemplate('{{trigger.body.failed_run.error_code}}')).toEqual({ ok: false });
+  });
+
+  it('REQ-583: a handler edited by hand is not read as undos', () => {
+    const { definition } = compile();
+    const nodes = definition.nodes;
+    const cases: UndoHandlerInput[] = [
+      // An extra step.
+      { ...definition, nodes: [...nodes, { id: 'extra', type: 'delay', params: {}, next: null }] },
+      // A check that reads something else.
+      {
+        ...definition,
+        nodes: nodes.map((n) =>
+          n.id === 'undo_check_ship' ? { ...n, params: { ...n.params, right: '"mail"' } } : n,
+        ),
+      },
+      // An undo whose template names a failed-run field the source can't write.
+      {
+        ...definition,
+        nodes: nodes.map((n) =>
+          n.id === 'undo_mail'
+            ? { ...n, params: { ...n.params, message: '{{trigger.body.failed_run.error_code}}' } }
+            : n,
+        ),
+      },
+      // Not an on_failure workflow.
+      { ...definition, trigger: { type: 'manual' } },
+    ];
+    for (const c of cases)
+      expect(readUndoHandler(c)).toMatchObject({ ok: false, reason: 'not_compiled' });
+    expect(readUndoHandler({ ...definition, nodes: [] })).toMatchObject({ ok: false });
   });
 });

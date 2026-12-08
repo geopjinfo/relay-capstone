@@ -1,0 +1,605 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { EvalRun, EvalRunDetail, EvalSuite, EvalSuiteList } from '@relay/contract';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { axeViolations } from '../support/axe.js';
+import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
+import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
+import { delta, percent, runTarget } from '../../src/routes/ai-evals-page.js';
+
+// REQ-283 part three: #/ai/evals lists a workspace's eval suites, a suite's runs, and one run's
+// scores, starts and cancels runs, and reads an unfinished run again until it ends.
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const RUN_ID = 'evr_11111111-2222-3333-4444-555555555555';
+const NEW_ID = 'evr_99999999-2222-3333-4444-555555555555';
+const AT = '2026-12-08T07:00:00.000000Z';
+
+const summary = {
+  name: 'triage',
+  version: 2,
+  model: null,
+  case_count: 3,
+  created_by: 'usr_1',
+  created_at: AT,
+};
+const list: EvalSuiteList = { suites: [summary] };
+const suite: EvalSuite = {
+  ...summary,
+  prompt: 'Classify: {{trigger.body.subject}}',
+  output_schema: { type: 'object' },
+  cases: [],
+};
+const run = (over: Partial<EvalRun> = {}): EvalRun => ({
+  id: RUN_ID,
+  suite: 'triage',
+  suite_version: 2,
+  model: null,
+  state: 'succeeded',
+  cases_total: 3,
+  error: null,
+  created_by: 'usr_1',
+  created_at: AT,
+  started_at: AT,
+  finished_at: AT,
+  scheduled_for: null,
+  route: null,
+  route_version: null,
+  ...over,
+});
+const detail = (over: Partial<EvalRunDetail> = {}): EvalRunDetail => ({
+  ...run(),
+  summary: {
+    total: 3,
+    done: 3,
+    passed: 2,
+    failed: 1,
+    errored: 0,
+    pass_rate: 2 / 3,
+    confusion: [
+      {
+        field: 'category',
+        labels: ['"billing"', '"bug"', null],
+        counts: [
+          [1, 0, 0],
+          [1, 1, 0],
+          [0, 0, 0],
+        ],
+      },
+    ],
+    tokens: { prompt: 300, completion: 30 },
+    cost_micros: '1250',
+    unpriced: 0,
+    latency_ms: { p50: 120, p95: 300 },
+  },
+  results: [
+    {
+      case_id: 'refund',
+      outcome: 'pass',
+      output: { category: 'billing' },
+      mismatched: [],
+      error_code: null,
+      model: 'luna',
+      prompt_tokens: 100,
+      completion_tokens: 10,
+      cost_micros: '500',
+      latency_ms: 120,
+    },
+    {
+      case_id: 'crash',
+      outcome: 'fail',
+      output: { category: 'billing' },
+      mismatched: ['category'],
+      error_code: null,
+      model: 'luna',
+      prompt_tokens: 100,
+      completion_tokens: 10,
+      cost_micros: null,
+      latency_ms: 300,
+    },
+  ],
+  ...over,
+});
+
+const flags = (profile: string, value: boolean): Response =>
+  json(200, {
+    profile,
+    flags: [
+      {
+        name: 'RELAY_EVAL_SUITES',
+        value,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'evals',
+      },
+    ],
+  });
+
+const ON: Record<string, Responder> = {
+  'GET /ops/flags': () => flags('production', true),
+  'GET /ai/eval-suites': () => json(200, list),
+  'GET /ai/eval-suites/triage': () => json(200, suite),
+  'GET /ai/eval-runs?suite=triage': () => json(200, { runs: [run()] }),
+  [`GET /ai/eval-runs/${RUN_ID}`]: () => json(200, detail()),
+};
+const evalCalls = (calls: Recorded[]) =>
+  calls.map((c) => `${c.method} ${c.path}`).filter((p) => p.includes('/ai/eval'));
+const mainNav = () => screen.getByRole('navigation', { name: 'Main' });
+
+describe('REQ-283: AI evals page', () => {
+  it('REQ-283: a token tab gets no nav link and the page asks for a session, calling nothing', async () => {
+    const { calls } = renderConsole({ hash: '#/ai/evals' });
+    expect(
+      await screen.findByText(
+        "The AI evals page needs a signed-in session. A token tab can't open it.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(mainNav()).queryByRole('link', { name: 'AI evals' })).not.toBeInTheDocument();
+    expect(evalCalls(calls)).toEqual([]);
+  });
+
+  it.each([
+    ['production with the flag off', flags('production', false)],
+    ['graded', flags('graded', true)],
+  ])('REQ-283: %s shows the page as off, with no nav link and no call', async (_name, response) => {
+    const { calls } = renderSignedIn({
+      hash: '#/ai/evals',
+      routes: { 'GET /ops/flags': () => response.clone() },
+    });
+    expect(
+      await screen.findByText(
+        'The AI evals page is off. It needs the production profile with RELAY_EVAL_SUITES on.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(mainNav()).queryByRole('link', { name: 'AI evals' })).not.toBeInTheDocument();
+    expect(evalCalls(calls)).toEqual([]);
+  });
+
+  it('REQ-283: with the flag on, the nav links the page and it lists the suites', async () => {
+    renderSignedIn({ hash: '#/ai/evals', routes: ON });
+    await pageHeading('AI evals');
+    const link = await within(mainNav()).findByRole('link', { name: 'AI evals' });
+    expect(link).toHaveAttribute('href', '#/ai/evals');
+    expect(link).toHaveAttribute('aria-current', 'page');
+    const table = await screen.findByRole('table', { name: 'Eval suites' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('triage2default3');
+    expect(within(table).getByRole('link', { name: 'triage' })).toHaveAttribute(
+      'href',
+      '#/ai/evals?suite=triage',
+    );
+  });
+
+  it('REQ-500: a suite shows its schedule, and a scheduled run says so', async () => {
+    renderSignedIn({
+      hash: '#/ai/evals?suite=triage',
+      routes: {
+        ...ON,
+        'GET /ai/eval-suites/triage/schedule': () =>
+          json(200, {
+            suite: 'triage',
+            cron: '30 6 * * 1',
+            timezone: 'Asia/Dubai',
+            paused: false,
+            next_fire_at: '2026-12-14T02:30:00.000Z',
+            last_fired_at: null,
+            last_run_id: null,
+            created_by: 'usr_1',
+            updated_at: AT,
+          }),
+        'GET /ai/eval-runs?suite=triage': () =>
+          json(200, { runs: [run({ scheduled_for: '2026-12-07T02:30:00.000Z' })] }),
+      },
+    });
+    const line = await screen.findByText(/^Scheduled/);
+    expect(line).toHaveTextContent('Scheduled 30 6 * * 1 (Asia/Dubai), next');
+    const runs = await screen.findByRole('table', { name: 'Runs, newest first' });
+    expect(within(runs).getByText('by schedule')).toBeInTheDocument();
+  });
+
+  it('REQ-500: a run on a route shows the route and its pinned version instead of a model', async () => {
+    renderSignedIn({
+      hash: '#/ai/evals?suite=triage',
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () =>
+          json(200, {
+            runs: [
+              run({ id: 'evr_00000000-0000-0000-0000-00000000000b', route: 'triage' }),
+              run({ route: 'triage', route_version: 4 }),
+            ],
+          }),
+      },
+    });
+    const runs = await screen.findByRole('table', { name: 'Runs, newest first' });
+    const rows = within(runs).getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('route triage');
+    expect(rows[0]).not.toHaveTextContent('default');
+    expect(rows[1]).toHaveTextContent('route triage v4');
+  });
+
+  it('REQ-500: runTarget names the route and version, else the model, else the fallback', () => {
+    expect(runTarget({ model: null, route: null, route_version: null }, 'default')).toBe('default');
+    expect(runTarget({ model: 'm', route: null, route_version: null }, 'default')).toBe('m');
+    expect(runTarget({ model: null, route: 'r', route_version: null }, 'default')).toBe('route r');
+    expect(runTarget({ model: null, route: 'r', route_version: 12 }, 'default')).toBe(
+      'route r v12',
+    );
+  });
+
+  it('REQ-500: a suite with no schedule says so', async () => {
+    renderSignedIn({ hash: '#/ai/evals?suite=triage', routes: ON });
+    expect(await screen.findByText('Not scheduled.')).toBeInTheDocument();
+    const runs = await screen.findByRole('table', { name: 'Runs, newest first' });
+    expect(within(runs).queryByText('by schedule')).not.toBeInTheDocument();
+  });
+
+  it('REQ-500: a paused schedule reads as paused', async () => {
+    renderSignedIn({
+      hash: '#/ai/evals?suite=triage',
+      routes: {
+        ...ON,
+        'GET /ai/eval-suites/triage/schedule': () =>
+          json(200, {
+            suite: 'triage',
+            cron: '0 * * * *',
+            timezone: 'UTC',
+            paused: true,
+            next_fire_at: null,
+            last_fired_at: null,
+            last_run_id: null,
+            created_by: null,
+            updated_at: AT,
+          }),
+      },
+    });
+    expect(await screen.findByText(/^Scheduled/)).toHaveTextContent(
+      'Scheduled 0 * * * * (UTC), paused.',
+    );
+  });
+
+  it('REQ-283: no suites shows how to save one', async () => {
+    renderSignedIn({
+      hash: '#/ai/evals',
+      routes: { ...ON, 'GET /ai/eval-suites': () => json(200, { suites: [] }) },
+    });
+    expect(await screen.findByText('No eval suites yet')).toBeInTheDocument();
+  });
+
+  it('REQ-283: a suite shows its prompt and runs, and Run starts one and opens it', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderSignedIn({
+      hash: '#/ai/evals?suite=triage',
+      routes: {
+        ...ON,
+        'POST /ai/eval-suites/triage/runs': () =>
+          json(202, run({ id: NEW_ID, state: 'queued', started_at: null, finished_at: null })),
+        [`GET /ai/eval-runs/${NEW_ID}`]: () =>
+          json(200, detail({ id: NEW_ID, state: 'succeeded' })),
+      },
+    });
+    expect(await screen.findByRole('heading', { name: 'triage' })).toBeInTheDocument();
+    expect(await screen.findByText('Classify: {{trigger.body.subject}}')).toBeInTheDocument();
+    const runs = await screen.findByRole('table', { name: 'Runs, newest first' });
+    expect(within(runs).getByRole('link', { name: RUN_ID })).toHaveAttribute(
+      'href',
+      `#/ai/evals?suite=triage&run=${RUN_ID}`,
+    );
+    await user.click(screen.getByRole('button', { name: 'Run version 2' }));
+    await waitFor(() => {
+      expect(window.location.hash).toBe(`#/ai/evals?suite=triage&run=${NEW_ID}`);
+    });
+    expect(await screen.findByRole('heading', { name: NEW_ID })).toBeInTheDocument();
+    const post = calls.find((c) => c.method === 'POST');
+    expect(post?.path).toBe('/ai/eval-suites/triage/runs');
+    expect(post?.body).toBe('{}');
+  });
+
+  it('REQ-283: a run at its limit shows the api error', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/ai/evals?suite=triage',
+      routes: {
+        ...ON,
+        'POST /ai/eval-suites/triage/runs': () =>
+          apiError(409, 'eval_run_limit_reached', 'A workspace runs at most 3 evals at once'),
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Run version 2' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('eval_run_limit_reached');
+  });
+
+  it('REQ-283: a run shows its pass rate, cost, confusion matrix and cases', async () => {
+    renderSignedIn({ hash: `#/ai/evals?suite=triage&run=${RUN_ID}`, routes: ON });
+    expect(await screen.findByRole('heading', { name: RUN_ID })).toBeInTheDocument();
+    expect(screen.getByText('Pass rate').closest('div')).toHaveTextContent('66.6%');
+    expect(screen.getByText('Pass / fail / error').closest('div')).toHaveTextContent('2 / 1 / 0');
+    expect(screen.getByText('Cost', { selector: 'dt' }).closest('div')).toHaveTextContent(
+      '$0.00125',
+    );
+    expect(screen.getByText('Latency p50 / p95').closest('div')).toHaveTextContent('120 / 300 ms');
+    expect(screen.getByText('Finished: 3 of 3 cases done.')).toBeInTheDocument();
+    const matrix = screen.getByRole('table', {
+      name: 'Confusion for category: expected by row, answered by column',
+    });
+    expect(
+      within(matrix)
+        .getAllByRole('row')
+        .map((r) => r.textContent),
+    ).toEqual(['Expected"billing""bug"other', '"billing"100', '"bug"110', 'other000']);
+    const cases = screen.getByRole('table', { name: 'Cases' });
+    expect(
+      within(cases)
+        .getAllByRole('row')
+        .slice(1)
+        .map((r) => r.textContent),
+    ).toEqual(['refundPassluna110$0.0005120 ms', 'crashFailcategoryluna110unpriced300 ms']);
+    expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-283: an unfinished run is read again until it ends, and can be cancelled', async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    let cancelled = false;
+    const { calls } = renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        [`GET /ai/eval-runs/${RUN_ID}`]: () => {
+          reads += 1;
+          return json(
+            200,
+            cancelled
+              ? detail({ state: 'cancelled' })
+              : detail({ state: 'running', finished_at: null }),
+          );
+        },
+        [`POST /ai/eval-runs/${RUN_ID}/cancel`]: () => {
+          cancelled = true;
+          return json(200, run({ state: 'cancelled' }));
+        },
+      },
+    });
+    expect(await screen.findByText('Running: 3 of 3 cases done.')).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(reads).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 5_000 },
+    );
+    await user.click(screen.getByRole('button', { name: 'Cancel run' }));
+    await waitFor(() => {
+      expect(screen.getByText('Cancelled: 3 of 3 cases done.')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument();
+    expect(evalCalls(calls)).toContain(`POST /ai/eval-runs/${RUN_ID}/cancel`);
+    // Finished: no more reads.
+    const settled = reads;
+    await new Promise((r) => setTimeout(r, 2_600));
+    expect(reads).toBe(settled);
+  }, 15_000);
+
+  it('REQ-283: the run list reads again after a start and while a run in it is unfinished', async () => {
+    const user = userEvent.setup();
+    let listed = 0;
+    let started = false;
+    renderSignedIn({
+      hash: '#/ai/evals?suite=triage',
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () => {
+          listed += 1;
+          return json(200, {
+            runs: started
+              ? [run({ id: NEW_ID, state: 'running', finished_at: null }), run()]
+              : [run()],
+          });
+        },
+        'POST /ai/eval-suites/triage/runs': () => {
+          started = true;
+          return json(
+            202,
+            run({ id: NEW_ID, state: 'queued', started_at: null, finished_at: null }),
+          );
+        },
+        [`GET /ai/eval-runs/${NEW_ID}`]: () =>
+          json(200, detail({ id: NEW_ID, state: 'running', finished_at: null })),
+      },
+    });
+    const runs = await screen.findByRole('table', { name: 'Runs, newest first' });
+    expect(listed).toBe(1);
+    await user.click(screen.getByRole('button', { name: 'Run version 2' }));
+    expect(await within(runs).findByRole('link', { name: NEW_ID })).toBeInTheDocument();
+    const afterStart = listed;
+    expect(afterStart).toBeGreaterThanOrEqual(2);
+    await waitFor(
+      () => {
+        expect(listed).toBeGreaterThan(afterStart);
+      },
+      { timeout: 5_000 },
+    );
+  }, 15_000);
+
+  it('REQ-283: a run opened under another suite links to its own suite instead', async () => {
+    renderSignedIn({
+      hash: `#/ai/evals?suite=other&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        'GET /ai/eval-suites/other': () => json(200, { ...suite, name: 'other' }),
+        'GET /ai/eval-runs?suite=other': () => json(200, { runs: [] }),
+      },
+    });
+    const note = await screen.findByText(/belongs to suite/);
+    expect(within(note).getByRole('link', { name: 'triage' })).toHaveAttribute(
+      'href',
+      `#/ai/evals?suite=triage&run=${RUN_ID}`,
+    );
+    expect(screen.queryByRole('table', { name: 'Cases' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-283: the page passes axe with a run open', async () => {
+    renderSignedIn({ hash: `#/ai/evals?suite=triage&run=${RUN_ID}`, routes: ON });
+    await screen.findByRole('table', { name: 'Cases' });
+    await screen.findByText('Not scheduled.');
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+});
+
+describe('REQ-501: comparing runs', () => {
+  it('REQ-501: picking an earlier run shows the pass-rate change and each changed case', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () =>
+          json(200, {
+            runs: [
+              run(),
+              run({
+                id: NEW_ID,
+                model: 'luna-old',
+                suite_version: 1,
+                created_at: '2026-12-07T07:00:00.000000Z',
+              }),
+            ],
+          }),
+        [`GET /ai/eval-runs/${RUN_ID}/compare?against=${NEW_ID}`]: () =>
+          json(200, {
+            base: run({ id: NEW_ID, suite_version: 1 }),
+            head: run(),
+            pass_rate: { base: 0.5, head: 2 / 3, delta: 2 / 3 - 0.5 },
+            counts: { compared: 3, fixed: 1, broke: 0, answer_changed: 1, unchanged: 1 },
+            changes: [
+              {
+                case_id: 'crash',
+                change: 'fixed',
+                base: { outcome: 'error', output: null, mismatched: [], error_code: 'ai_timeout' },
+                head: {
+                  outcome: 'pass',
+                  output: { category: 'bug' },
+                  mismatched: [],
+                  error_code: null,
+                },
+              },
+              {
+                case_id: 'late',
+                change: 'answer_changed',
+                base: {
+                  outcome: 'fail',
+                  output: { category: 'bug' },
+                  mismatched: ['category'],
+                  error_code: null,
+                },
+                head: {
+                  outcome: 'fail',
+                  output: { category: 'other' },
+                  mismatched: ['category'],
+                  error_code: null,
+                },
+              },
+            ],
+            only_in_base: [],
+            only_in_head: ['new'],
+          }),
+      },
+    });
+    const picker = await screen.findByLabelText('Compare with an earlier run');
+    expect(evalCalls(calls).some((c) => c.includes('/compare'))).toBe(false);
+    await user.selectOptions(picker, NEW_ID);
+    const table = await screen.findByRole('table', { name: 'Changed cases' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('crashFixedError (ai_timeout)Pass: {"category":"bug"}');
+    expect(rows[1]).toHaveTextContent('lateAnswer changed');
+    expect(screen.getByText('+16.6 pts')).toBeInTheDocument();
+    expect(screen.getByText('Over the 3 cases both runs scored.')).toBeInTheDocument();
+    expect(screen.getByText('Left out, scored by one run only: new.')).toBeInTheDocument();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-501: only earlier runs are offered, and the compare reads again until both runs finish', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+      let reads = 0;
+      const later = 'evr_77777777-2222-3333-4444-555555555555';
+      const empty = {
+        pass_rate: { base: null, head: null, delta: null },
+        counts: { compared: 0, fixed: 0, broke: 0, answer_changed: 0, unchanged: 0 },
+        changes: [],
+        only_in_base: [],
+        only_in_head: [],
+      };
+      renderSignedIn({
+        hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+        routes: {
+          ...ON,
+          'GET /ai/eval-runs?suite=triage': () =>
+            json(200, {
+              runs: [
+                run({ id: later, created_at: '2026-12-09T07:00:00.000000Z' }),
+                run(),
+                run({ id: NEW_ID, created_at: '2026-12-07T07:00:00.000000Z' }),
+              ],
+            }),
+          [`GET /ai/eval-runs/${RUN_ID}/compare?against=${NEW_ID}`]: () => {
+            reads += 1;
+            // The head is still running for the first two reads.
+            const head = reads <= 2 ? run({ state: 'running', finished_at: null }) : run();
+            return json(200, { base: run({ id: NEW_ID }), head, ...empty });
+          },
+        },
+      });
+      const picker = await screen.findByLabelText('Compare with an earlier run');
+      const values = within(picker)
+        .getAllByRole('option')
+        .map((o) => o.getAttribute('value'));
+      expect(values).toEqual(['', NEW_ID]);
+      await user.selectOptions(picker, NEW_ID);
+      await screen.findByText('Over the 0 cases both runs scored, while a run is still going.');
+      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await screen.findByText('Over the 0 cases both runs scored.');
+      const settled = reads;
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(reads).toBe(settled);
+      expect(settled).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('REQ-501: a suite with one run offers nothing to compare', async () => {
+    renderSignedIn({ hash: `#/ai/evals?suite=triage&run=${RUN_ID}`, routes: ON });
+    await screen.findByRole('table', { name: 'Cases' });
+    expect(screen.queryByLabelText('Compare with an earlier run')).not.toBeInTheDocument();
+  });
+
+  it('REQ-501: the change reads in signed points, rounded toward zero', () => {
+    expect(delta(null)).toBe('–');
+    expect(delta(0)).toBe('±0 pts');
+    expect(delta(0.25)).toBe('+25 pts');
+    expect(delta(-0.0004)).toBe('−<0.1 pts');
+    expect(delta(2 / 3 - 0.5)).toBe('+16.6 pts');
+    // 3/5 - 2/5 in floating point is just under 0.2.
+    expect(delta(3 / 5 - 2 / 5)).toBe('+20 pts');
+    expect(delta(2 / 10 - 7 / 10)).toBe('−50 pts');
+  });
+});
+
+describe('percent', () => {
+  it('REQ-283: whole numbers at the ends, one place between, a dash before any case', () => {
+    expect(percent(null)).toBe('–');
+    expect(percent(1)).toBe('100%');
+    expect(percent(0)).toBe('0%');
+    expect(percent(0.5)).toBe('50.0%');
+    // Rounded down, so one failure in thousands never reads as a full pass.
+    expect(percent(0.9996)).toBe('99.9%');
+    expect(percent(0.0004)).toBe('<0.1%');
+  });
+});

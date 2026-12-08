@@ -11,6 +11,11 @@ import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { Decision } from '../services/approval-service.js';
 import type { DemoService } from '../services/demo-service.js';
+import {
+  toConfirmResponse,
+  type ConfirmResponse,
+  type PreviewResponse,
+} from './recovery-controller.js';
 import { toApproval } from './approval-mappers.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 import { toRun } from './run-mappers.js';
@@ -36,6 +41,13 @@ export interface DemoController {
     log: Logger,
     source: AuditSource,
   ): Promise<HttpResult<DecisionResponse | ErrorBody>>;
+  recoveryPreview(visitorId: string, runId: string, log: Logger): Promise<PreviewResponse>;
+  recover(
+    visitorId: string,
+    runId: string,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<ConfirmResponse>;
 }
 
 export function createDemoController(service: DemoService): DemoController {
@@ -109,6 +121,14 @@ export function createDemoController(service: DemoService): DemoController {
             body: { ...toApproval(res.value.approval), run_status: res.value.runStatus },
           }
         : toErrorResult(res.error);
+    },
+    async recoveryPreview(visitorId, runId, log) {
+      const res = await service.recover(visitorId, runId, { kind: 'preview' }, log);
+      return res.ok ? { status: 200, body: res.value.plan } : toErrorResult(res.error);
+    },
+    async recover(visitorId, runId, log, source) {
+      const res = await service.recover(visitorId, runId, { kind: 'confirm', actor: source }, log);
+      return res.ok ? toConfirmResponse(runId, res.value) : toErrorResult(res.error);
     },
   };
 }

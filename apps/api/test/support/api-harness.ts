@@ -2,6 +2,7 @@ import type { EventBus, RateLimitBuckets } from '@relay/platform';
 import { readFileSync } from 'node:fs';
 import type { ApprovalExpirySweeper } from '../../src/services/approval-expiry-service.js';
 import type { ApprovalReminderSweeper } from '../../src/services/approval-reminder-service.js';
+import type { SpendAnomalySweeper } from '../../src/services/spend-anomaly-service.js';
 import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
 import type { Kysely } from 'kysely';
 import { pino } from 'pino';
@@ -21,7 +22,7 @@ import { buildApi, type RelayFastify } from '../../src/app.js';
 import type { SlackResponder } from '../../src/routes/slack-interaction-routes.js';
 import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js';
 import { loadApiConfig, purgeDatabaseOf } from '../../src/config.js';
-import { catalogFilesFor } from '../../src/lib/catalog-files.js';
+import { catalogFilesFor, omittedNodeTypes } from '../../src/lib/catalog-files.js';
 import { loadTemplates } from '../../src/lib/template-store.js';
 import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
@@ -78,6 +79,10 @@ export interface ApiHarness {
   readonly approvalExpiry?: ApprovalExpirySweeper;
   /** Production with RELAY_APPROVAL_POLICIES and RELAY_WEBHOOKS: tests call sweep() themselves. */
   readonly approvalReminders?: ApprovalReminderSweeper;
+  /** The child-run router main.ts would start with RELAY_SUBWORKFLOWS on (REQ-285); tests pass it by hand. */
+  readonly childRuns?: NonNullable<WiredApi['childRuns']>;
+  /** Production with RELAY_SPEND_ANOMALIES: tests call sweep() themselves; nothing starts it. */
+  readonly spendAnomalies?: SpendAnomalySweeper;
   /** The retention job main.ts would start with RELAY_RETENTION on (REQ-267); tests pass it by hand. */
   readonly retentionJob?: RetentionJob;
   /** The hosted trial's sweep (REQ-486), built as main.ts does but never started. */
@@ -159,15 +164,21 @@ export async function startApi(
       ? null
       : createPool(purgeDatabase, { onIdleClientError: () => undefined });
   const purgeDb = purgePool === null ? undefined : createDb(purgePool);
+  // As main.ts does: types no worker runs under these flags stay out (REQ-494, REQ-285).
   const catalogs = loadCatalogs(catalogJson, {
     extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+    omitNodeTypes: omittedNodeTypes(config.flags),
   });
   const wired = wireApi({
     db,
     catalog: catalogs.pack,
     extension: catalogs.extension,
     stepCeiling: config.stepCeiling,
-    catalogFiles: catalogFilesFor(catalogJson, catalogs.extension !== null),
+    catalogFiles: catalogFilesFor(
+      catalogJson,
+      catalogs.extension !== null,
+      omittedNodeTypes(config.flags),
+    ),
     // As main.ts does: the checked-in templates, with RELAY_TEMPLATES on (REQ-341).
     ...(config.profile === 'production' && flagOn(config.flags, 'RELAY_TEMPLATES')
       ? { templates: loadTemplates(new URL('../../../../templates/', import.meta.url)) }
@@ -284,9 +295,11 @@ export async function startApi(
     ...(wired.scheduler === undefined ? {} : { scheduler: wired.scheduler }),
     ...(wired.bulkProcessor === undefined ? {} : { bulkProcessor: wired.bulkProcessor }),
     ...(wired.approvalExpiry === undefined ? {} : { approvalExpiry: wired.approvalExpiry }),
+    ...(wired.childRuns === undefined ? {} : { childRuns: wired.childRuns }),
     ...(wired.approvalReminders === undefined
       ? {}
       : { approvalReminders: wired.approvalReminders }),
+    ...(wired.spendAnomalies === undefined ? {} : { spendAnomalies: wired.spendAnomalies }),
     ...(wired.failureRouter === undefined ? {} : { failureRouter: wired.failureRouter }),
     ...(retentionJob === undefined ? {} : { retentionJob }),
     seed: async () => {

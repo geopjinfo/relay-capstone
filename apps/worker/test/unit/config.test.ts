@@ -27,7 +27,13 @@ function errorFor(env: Record<string, string>): ConfigError {
 describe('worker config', () => {
   it('REQ-070: fills the SAD section 13 defaults, with the D-025 lease numbers', () => {
     const c = loadWorkerConfig({ ...BASE, WORKER_ID: 'w1' });
-    expect(c.lease).toEqual({ owner: 'w1', leaseMs: 20_000, heartbeatMs: 5_000, maxReclaims: 10 });
+    expect(c.lease).toEqual({
+      owner: 'w1',
+      leaseMs: 20_000,
+      heartbeatMs: 5_000,
+      beatTimeoutMs: 5_000,
+      maxReclaims: 10,
+    });
     expect(c.runner).toEqual({
       pollMs: 500,
       concurrency: 1,
@@ -51,6 +57,36 @@ describe('worker config', () => {
     });
     expect(c.lease.maxReclaims).toBe(10);
     expect(Object.isFrozen(c)).toBe(true);
+  });
+
+  it('REQ-575: production takes over in about 10 s while graded keeps the D-025 20 s lease', () => {
+    const lease = (env: Record<string, string>) => loadWorkerConfig({ ...BASE, ...env }).lease;
+    expect(lease({ RELAY_PROFILE: 'graded' })).toMatchObject({
+      leaseMs: 20_000,
+      heartbeatMs: 5_000,
+    });
+    expect(lease({ RELAY_PROFILE: 'production' })).toMatchObject({
+      leaseMs: 10_000,
+      heartbeatMs: 2_500,
+    });
+    // Either number overrides; a heartbeat left unset follows the lease it's given.
+    expect(lease({ RELAY_PROFILE: 'production', WORKER_LEASE_MS: '6000' })).toMatchObject({
+      leaseMs: 6_000,
+      heartbeatMs: 1_500,
+    });
+    expect(lease({ RELAY_PROFILE: 'graded', WORKER_HEARTBEAT_MS: '2000' })).toMatchObject({
+      leaseMs: 20_000,
+      heartbeatMs: 2_000,
+    });
+    // A beat waits at most one interval, and never longer than the pool's statement timeout.
+    expect(lease({ RELAY_PROFILE: 'production' }).beatTimeoutMs).toBe(2_500);
+    expect(lease({ RELAY_PROFILE: 'production', WORKER_LEASE_MS: '60000' }).beatTimeoutMs).toBe(
+      5_000,
+    );
+    // The check runs on the numbers in force, defaults included.
+    expect(
+      errorFor({ ...BASE, RELAY_PROFILE: 'production', WORKER_HEARTBEAT_MS: '5000' }).variables,
+    ).toEqual(['WORKER_HEARTBEAT_MS']);
   });
 
   it('REQ-645: accepts bounded jitter and a batch up to worker concurrency', () => {
@@ -241,7 +277,11 @@ describe('worker config', () => {
   it('REQ-067: the migrate step reads only DATABASE_URL', () => {
     // Under graded, the URL is all that changes what migrate does: it always seeds.
     const url = { DATABASE_URL: 'postgres://u:p@h:5432/d' };
-    expect(loadMigrateConfig(url)).toEqual({ databaseUrl: url.DATABASE_URL, seed: true });
+    expect(loadMigrateConfig(url)).toEqual({
+      databaseUrl: url.DATABASE_URL,
+      seed: true,
+      showcase: false,
+    });
     expect(loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'false' }).seed).toBe(true);
     expect(MIGRATE_ENV_SCHEMA.safeParse({ DATABASE_URL: 'mysql://x/y' }).success).toBe(false);
   });
@@ -286,6 +326,18 @@ describe('worker config', () => {
       loadMigrateConfig({ ...url, RELAY_PROFILE: 'production', RELAY_SEED_DEMO: 'true' }).seed,
     ).toBe(true);
     expect(() => loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'yes' })).toThrow(/RELAY_SEED_DEMO/);
+  });
+
+  it('REQ-585: the trial refund showcase is seeded only with RELAY_SEED_DEMO=true, under any profile', () => {
+    const url = { DATABASE_URL: 'postgres://u:p@h:5432/d' };
+    expect(loadMigrateConfig(url).showcase).toBe(false);
+    expect(loadMigrateConfig({ ...url, RELAY_SEED_DEMO: '' }).showcase).toBe(false);
+    expect(loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'false' }).showcase).toBe(false);
+    expect(loadMigrateConfig({ ...url, RELAY_PROFILE: 'graded' }).showcase).toBe(false);
+    expect(loadMigrateConfig({ ...url, RELAY_PROFILE: 'production' }).showcase).toBe(false);
+    expect(
+      loadMigrateConfig({ ...url, RELAY_PROFILE: 'production', RELAY_SEED_DEMO: 'true' }),
+    ).toMatchObject({ seed: true, showcase: true });
   });
 
   it('REQ-201: the worker refuses NODE_ENV=production with no RELAY_PROFILE and agrees with the registry on OTEL_ENABLED', () => {
@@ -402,6 +454,24 @@ describe('worker config', () => {
       RELAY_SSRF_GUARD: 'false',
     });
     expect(off.ssrf.enabled).toBe(false);
+  });
+
+  it('REQ-585: NOTIFY_EMAIL_URL is unset by default, joins the SSRF allowlist, and must be a URL', () => {
+    expect(loadWorkerConfig(BASE).mockWorld.notifyEmailUrl).toBeNull();
+    expect(loadWorkerConfig({ ...BASE, NOTIFY_EMAIL_URL: '' }).mockWorld.notifyEmailUrl).toBeNull();
+    const prod = loadWorkerConfig({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      MOCK_WORLD_URL: 'http://mock-world:9210',
+      NOTIFY_EMAIL_URL: 'http://Chaos:9211',
+    });
+    expect(prod.mockWorld.notifyEmailUrl).toBe('http://Chaos:9211');
+    expect(prod.ssrf.allow).toEqual(['chaos:9211', 'mock-world:9210']);
+    for (const bad of ['not a url', 'http://chaos:9211/']) {
+      expect(errorFor({ ...BASE, NOTIFY_EMAIL_URL: bad }).variables, bad).toEqual([
+        'NOTIFY_EMAIL_URL',
+      ]);
+    }
   });
 
   it('REQ-268: a RELAY_SSRF_ALLOWLIST entry that is not host:port stops the worker', () => {
