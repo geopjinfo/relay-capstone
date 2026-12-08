@@ -14,8 +14,13 @@ afterEach(() => {
 });
 
 /** A gate on a free port over a fake Docker, with a clock the test moves. */
-async function gate(targets: Target[], over: Partial<DockerPort> = {}) {
-  const calls: { listed: string[]; killed: string[] } = { listed: [], killed: [] };
+async function gate(targets: Target[], over: Partial<DockerPort> = {}, restartAfterMs = 0) {
+  const calls: { listed: string[]; killed: string[]; started: string[] } = {
+    listed: [],
+    killed: [],
+    started: [],
+  };
+  const timers: { fn: () => void; ms: number }[] = [];
   const clock = { t: 1_000_000 };
   const docker: DockerPort = {
     listLabelled: (label) => {
@@ -26,12 +31,18 @@ async function gate(targets: Target[], over: Partial<DockerPort> = {}) {
       calls.killed.push(id);
       return Promise.resolve();
     },
+    start: (id) => {
+      calls.started.push(id);
+      return Promise.resolve();
+    },
     ...over,
   };
   const handle = createGate({
     docker,
     token: TOKEN,
     minGapMs: 30_000,
+    restartAfterMs,
+    later: (fn, ms) => timers.push({ fn, ms }),
     now: () => clock.t,
     log: pino({ level: 'silent' }),
   });
@@ -43,7 +54,7 @@ async function gate(targets: Target[], over: Partial<DockerPort> = {}) {
   const base = `http://127.0.0.1:${String(port)}`;
   const call = (method: string, path: string, token = TOKEN) =>
     fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${token}` } });
-  return { call, calls, clock };
+  return { call, calls, clock, timers };
 }
 
 describe('REQ-491: chaos gate', () => {
@@ -128,6 +139,51 @@ describe('REQ-491: chaos gate', () => {
     });
     expect((await g.call('POST', '/kill/abc123def456')).status).toBe(504);
     expect((await g.call('POST', '/kill/abc123def456')).status).toBe(429);
+  });
+
+  it('REQ-490: starts the container it killed again after the restart delay', async () => {
+    const g = await gate([WORKER], {}, 10_000);
+    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(200);
+    expect(g.timers.map((t) => t.ms)).toEqual([10_000]);
+    expect(g.calls.started).toEqual([]);
+    for (const t of g.timers) t.fn();
+    expect(g.calls.started).toEqual([WORKER.id]);
+  });
+
+  it('REQ-490: restarts nothing when the delay is 0 or the container was already gone', async () => {
+    const off = await gate([WORKER]);
+    expect((await off.call('POST', '/kill/abc123def456')).status).toBe(200);
+    expect(off.timers).toEqual([]);
+    const gone = await gate(
+      [WORKER],
+      { kill: () => Promise.reject(new DockerError('docker kill answered 404', 404)) },
+      10_000,
+    );
+    expect((await gone.call('POST', '/kill/abc123def456')).status).toBe(404);
+    expect(gone.timers).toEqual([]);
+  });
+
+  it('REQ-490: a kill that failed after Docker may have acted still gets its restart', async () => {
+    const g = await gate(
+      [WORKER],
+      { kill: () => Promise.reject(new DockerError('docker kill timed out', 504)) },
+      10_000,
+    );
+    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(504);
+    for (const t of g.timers) t.fn();
+    expect(g.calls.started).toEqual([WORKER.id]);
+  });
+
+  it('REQ-490: a failed restart is logged, not thrown', async () => {
+    const g = await gate(
+      [WORKER],
+      { start: () => Promise.reject(new DockerError('docker start answered 500', 502)) },
+      10_000,
+    );
+    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(200);
+    for (const t of g.timers) t.fn();
+    await new Promise((r) => setImmediate(r));
+    expect((await g.call('GET', '/health')).status).toBe(200);
   });
 
   it('REQ-491: answers nothing but health, the labelled list and kill', async () => {

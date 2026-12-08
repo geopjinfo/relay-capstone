@@ -3,6 +3,7 @@ import { useState, type JSX } from 'react';
 import type { AiCallAttempt, HttpCallAttempt, RedactedDefinition, Step } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
 import { AiAttempts, Tokens } from './ai-attempts.js';
+import { AiDecisionCard } from './ai-decision.js';
 import { AttemptCompare } from './attempt-compare.js';
 import { Duration } from './duration.js';
 import { FieldsView } from './fields-view.js';
@@ -164,9 +165,15 @@ function InputOutputJson(props: { step: Step }): JSX.Element {
  * One step in tabs (REQ-245): Overview (timing, keys, the gate or condition, the error), Input
  * and output as fields (REQ-360), Attempts (each send, and any two attempts compared as a JSON
  * diff), AI for a model step's calls and tokens, and the raw JSON in the Developer view. Tabs
- * that would be empty aren't shown. Keyed by the step, so a new step opens on Overview.
+ * that would be empty aren't shown. An `ai` step's AI tab opens with its decision card
+ * (REQ-370). Keyed by the step, so a new step opens on Overview.
  */
-export function StepInspector(props: { step: Step; definition: RedactedDefinition }): JSX.Element {
+export function StepInspector(props: {
+  step: Step;
+  definition: RedactedDefinition;
+  /** The run's steps, for where an AI decision led (REQ-370); just this one when left out. */
+  steps?: readonly Step[];
+}): JSX.Element {
   const { step } = props;
   const http = step.attempts.filter((a): a is HttpCallAttempt => a.kind === 'http_call');
   const ai = step.attempts.filter((a): a is AiCallAttempt => a.kind === 'ai_call');
@@ -243,10 +250,18 @@ export function StepInspector(props: { step: Step; definition: RedactedDefinitio
         )}
         {hasAi && (
           <Tabs.Panel value="ai" className="grid gap-2">
-            {step.tokens !== null && (
-              <p className="m-0 text-sm">
-                Tokens: <Tokens tokens={step.tokens} />
-              </p>
+            {step.type === 'ai' ? (
+              <AiDecisionCard
+                step={step}
+                definition={props.definition}
+                steps={props.steps ?? [step]}
+              />
+            ) : (
+              step.tokens !== null && (
+                <p className="m-0 text-sm">
+                  Tokens: <Tokens tokens={step.tokens} />
+                </p>
+              )
             )}
             {ai.length > 0 && (
               <TechnicalDetails about="model calls">

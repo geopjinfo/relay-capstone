@@ -274,9 +274,15 @@ export {
   ApprovalPolicy,
   ApprovalPolicyList,
   ApprovalPolicyParams,
+  ApprovalPreview,
+  ApprovalPreviewPerson,
+  ApprovalPreviewRequest,
+  APPROVAL_PREVIEW_EXCLUSIONS,
+  APPROVAL_PREVIEW_SOURCES,
   ApprovalVote,
   ApprovalVotes,
   MAX_APPROVAL_EXPIRY_SECONDS,
+  MAX_PREVIEW_PEOPLE,
   MAX_APPROVAL_REMINDERS,
   MAX_POLICY_APPROVERS,
   MIN_APPROVAL_EXPIRY_SECONDS,
@@ -313,6 +319,7 @@ export {
 export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
+  CompileQuestions,
   CompileRefusalResponse,
   CompileRequest,
 } from './compile.js';
@@ -389,7 +396,7 @@ export {
   EvalSchedule,
   EvalScheduleSave,
 } from './eval-suites.js';
-export { AiRunKey, RUN_KEY_SEAL_NAME } from './ai-run-keys.js';
+export { AiDefaultRoute, AiDefaultRouteWrite, AiRunKey, RUN_KEY_SEAL_NAME } from './ai-run-keys.js';
 export {
   AiSpend,
   AiSpendBreakdown,
@@ -425,9 +432,22 @@ export {
   WorkflowUiResponse,
 } from './builder.js';
 export {
+  BuilderLock,
+  BuilderLockRequest,
+  BuilderPresence,
+  BuilderViewer,
+} from './builder-presence.js';
+export {
+  CaptureBody,
+  CaptureParams,
+  CaptureReceipt,
   PinParams,
   PinRequest,
   Sample,
+  SampleCapture,
+  SampleCaptureCreateRequest,
+  SampleCaptureOpened,
+  SampleCaptureParams,
   SampleCreateRequest,
   SampleList,
   SampleParams,
@@ -619,11 +639,15 @@ export {
 } from './check-before-send.js';
 export {
   compileUndoHandler,
+  fromHandlerTemplate,
+  readUndoHandler,
   toHandlerTemplate,
   undoNodeIds,
   type UndoAction,
   type UndoHandlerDefinition,
+  type UndoHandlerInput,
   type UndoHandlerOptions,
+  type UndoHandlerRead,
   type UndoHandlerResult,
   type UndoSource,
 } from './undo-handler.js';
@@ -649,3 +673,46 @@ export {
   PendingApprovalSla,
   WorkflowApprovalStats,
 } from './approval-sla.js';
+export {
+  POSTURE_EVENT_DAYS,
+  POSTURE_EVENT_MAX,
+  POSTURE_HIGHLIGHT_DAYS,
+  POSTURE_KEY_ROTATION_DAYS,
+  POSTURE_KEY_UNUSED_DAYS,
+  POSTURE_SECRET_ROTATION_DAYS,
+  POSTURE_SEVERITIES,
+  POSTURE_TARGET_TYPES,
+  POSTURE_WARNING_CODES,
+  POSTURE_WORKFLOW_MAX,
+  AcceptRiskRequest,
+  PostureWarning,
+  SecurityAcceptance,
+  SecurityAcceptanceList,
+  SecurityPostureResponse,
+  type PostureSeverity,
+  type PostureWarningCode,
+} from './security-posture.js';
+export {
+  RISK_BOUNDS,
+  RISK_GUARD_CODES,
+  RISK_GUARDS,
+  RISK_LEVELS,
+  RISK_TOUCH_CODES,
+  RISK_TOUCHES,
+  RiskReason,
+  WorkflowRisk,
+  WorkflowRiskQuery,
+  type RiskGuard,
+  type RiskLevel,
+  type RiskTouch,
+} from './workflow-risk.js';
+export {
+  COMMENT_BODY_MAX,
+  COMMENT_ID,
+  StepComment,
+  StepCommentCreateRequest,
+  StepCommentListQuery,
+  StepThread,
+  StepThreadList,
+  StepThreadParams,
+} from './comments.js';

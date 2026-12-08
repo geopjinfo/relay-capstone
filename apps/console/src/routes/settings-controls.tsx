@@ -8,6 +8,11 @@ export const SETTINGS_CARD =
 export const SETTINGS_LABEL = 'grid min-w-0 max-w-72 gap-1 label-caps';
 export const SETTINGS_INPUT = 'min-w-0 font-sans text-sm tracking-normal normal-case';
 
+/** The api's own words for a refusal; anything else gets a plain line. */
+export function refusal(error: unknown, fallback: string): string {
+  return error instanceof ApiError && error.code !== null ? error.message : fallback;
+}
+
 export function isForbidden(error: unknown): boolean {
   return error instanceof ApiError && error.status === 403;
 }

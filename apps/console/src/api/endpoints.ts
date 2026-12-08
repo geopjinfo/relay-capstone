@@ -8,6 +8,7 @@ import type {
   CatalogResponse,
   ApiKey,
   ApiKeyList,
+  BuilderPresence,
   CreateApiKeyRequest,
   CreateWebhookRequest,
   DiscoveredWorkflow,
@@ -21,6 +22,9 @@ import type {
   ProjectUpdate,
   PutSecretRequest,
   Sample,
+  SampleCapture,
+  SampleCaptureCreateRequest,
+  SampleCaptureOpened,
   SampleCreateRequest,
   SampleList,
   Schedule,
@@ -56,6 +60,7 @@ import type {
   RunOverview,
   Stats,
   Step,
+  VersionDetail,
   VersionList,
   TriggerResponse,
   ValidateResponse,
@@ -65,6 +70,9 @@ import type {
   WorkflowList,
   WorkflowPage,
   WorkflowStats,
+  StepCommentCreateRequest,
+  StepThread,
+  StepThreadList,
 } from '@relay/contract';
 import type { ApiClient, ApiResponse } from './api-fetch.js';
 import { ApiError } from './api-fetch.js';
@@ -158,6 +166,21 @@ export async function listVersions(
 /** A version number, or the stored draft. */
 export type VersionRef = number | 'draft';
 
+/** One published version with its definition (REQ-221); its secret reads as the placeholder. */
+export async function getWorkflowVersion(
+  client: ApiClient,
+  workflowId: string,
+  version: number,
+  signal?: AbortSignal,
+): Promise<VersionDetail> {
+  return (
+    await client.request<VersionDetail>(
+      `/workflows/${seg(workflowId)}/versions/${String(version)}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
 /** The structural changes from one version, or the draft, to another (REQ-221). */
 export async function getWorkflowDiff(
   client: ApiClient,
@@ -188,6 +211,14 @@ export async function validateWorkflow(
       ...(signal ? { signal } : {}),
     })
   ).body;
+}
+
+/** Creates a workflow as a draft (REQ-030); the builder makes a source's undo handler this way. */
+export async function createWorkflow(
+  client: ApiClient,
+  definition: WorkflowDefinition,
+): Promise<Workflow> {
+  return (await client.request<Workflow>('/workflows', { method: 'POST', body: definition })).body;
 }
 
 /** Replaces the stored definition; a published workflow goes back to draft (D-024). */
@@ -301,6 +332,84 @@ export async function discardBuilderDraft(
     method: 'DELETE',
     ifMatch: revision,
   });
+}
+
+/** An open builder tab's heartbeat (REQ-330): who else is here and who holds the edit lock. */
+export async function putBuilderPresence(
+  client: ApiClient,
+  workflowId: string,
+): Promise<BuilderPresence> {
+  return (
+    await client.request<BuilderPresence>(`/workflows/${seg(workflowId)}/builder/presence`, {
+      method: 'PUT',
+    })
+  ).body;
+}
+
+/** Takes or extends the soft edit lock; someone else's stays theirs unless `takeOver`. */
+export async function putBuilderLock(
+  client: ApiClient,
+  workflowId: string,
+  takeOver: boolean,
+): Promise<BuilderPresence> {
+  return (
+    await client.request<BuilderPresence>(`/workflows/${seg(workflowId)}/builder/lock`, {
+      method: 'PUT',
+      body: takeOver ? { take_over: true } : {},
+    })
+  ).body;
+}
+
+/** The tab is closing: drop out of the list and let go of the lock. Outlives the page. */
+export async function leaveBuilder(client: ApiClient, workflowId: string): Promise<void> {
+  await client.request<null>(`/workflows/${seg(workflowId)}/builder/presence`, {
+    method: 'DELETE',
+    keepalive: true,
+  });
+}
+
+/** Review threads on one step of the saved workflow, resolved ones included (REQ-331). */
+export async function listStepComments(
+  client: ApiClient,
+  workflowId: string,
+  nodeId: string,
+  signal?: AbortSignal,
+): Promise<StepThreadList> {
+  return (
+    await client.request<StepThreadList>(
+      `/workflows/${seg(workflowId)}/comments?node_id=${encodeURIComponent(nodeId)}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+/** Starts a thread on a step, or replies to one with `thread_id`; answers the whole thread. */
+export async function addStepComment(
+  client: ApiClient,
+  workflowId: string,
+  body: StepCommentCreateRequest,
+): Promise<StepThread> {
+  return (
+    await client.request<StepThread>(`/workflows/${seg(workflowId)}/comments`, {
+      method: 'POST',
+      body,
+    })
+  ).body;
+}
+
+/** Resolves or reopens a thread. */
+export async function setStepThreadResolved(
+  client: ApiClient,
+  workflowId: string,
+  threadId: string,
+  resolved: boolean,
+): Promise<StepThread> {
+  return (
+    await client.request<StepThread>(
+      `/workflows/${seg(workflowId)}/comments/${seg(threadId)}/${resolved ? 'resolve' : 'reopen'}`,
+      { method: 'POST' },
+    )
+  ).body;
 }
 
 /** Publishes the stored draft as the next version (REQ-030, REQ-220). */
@@ -555,6 +664,35 @@ export async function createSample(
       method: 'POST',
       body,
     })
+  ).body;
+}
+
+/** Opens a single-use, ten-minute capture address (REQ-336); its token is in this answer only. */
+export async function openSampleCapture(
+  client: ApiClient,
+  workflowId: string,
+  body: SampleCaptureCreateRequest,
+): Promise<SampleCaptureOpened> {
+  return (
+    await client.request<SampleCaptureOpened>(`/workflows/${seg(workflowId)}/sample-captures`, {
+      method: 'POST',
+      body,
+    })
+  ).body;
+}
+
+/** A capture session's status: waiting, captured (with its sample) or expired. */
+export async function getSampleCapture(
+  client: ApiClient,
+  workflowId: string,
+  captureId: string,
+  signal?: AbortSignal,
+): Promise<SampleCapture> {
+  return (
+    await client.request<SampleCapture>(
+      `/workflows/${seg(workflowId)}/sample-captures/${seg(captureId)}`,
+      signal ? { signal } : {},
+    )
   ).body;
 }
 

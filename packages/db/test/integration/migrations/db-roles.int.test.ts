@@ -88,6 +88,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     audit_seals: ['SELECT'],
     // Bulk cancel and re-run (REQ-232): an action and its frozen runs are created, worked and
     // stopped; never deleted.
+    // Builder presence and its soft lock (REQ-330): heartbeats upsert, leaving deletes.
+    builder_locks: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    builder_presence: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     bulk_action_runs: ['INSERT', 'SELECT', 'UPDATE'],
     bulk_actions: ['INSERT', 'SELECT', 'UPDATE'],
     // Connections (REQ-460): versions are added, never rewritten; the connection row moves only
@@ -117,6 +120,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     run_event_cursors: ['INSERT', 'SELECT', 'UPDATE'],
     run_recoveries: ['INSERT', 'SELECT'],
     runs: ['INSERT', 'SELECT', 'UPDATE'],
+    // Sample capture sessions (REQ-336): opened, spent and swept; spending is a column grant.
+    sample_captures: ['DELETE', 'INSERT', 'SELECT'],
+    // Accepted security risks (REQ-602): revoking is a column grant (checked below).
+    security_acceptances: ['INSERT', 'SELECT'],
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).
     schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -162,6 +169,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_builder_drafts: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Builder samples and pins (REQ-334): test data the editor adds, edits and deletes.
     workflow_samples: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Review comments (REQ-331): written once; resolving is a column grant.
+    workflow_comments: ['INSERT', 'SELECT'],
     // Git links (REQ-504): a CLI deploy sets one, detaching removes it.
     workflow_git_sources: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
@@ -244,6 +253,29 @@ describe('database roles', () => {
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
   });
 
+  it('REQ-336: the api can spend a capture session but never change its token, owner or deadline', async () => {
+    for (const sql of [
+      `UPDATE sample_captures SET token_hash = '\\x00'`,
+      `UPDATE sample_captures SET workflow_id = 'wf_other'`,
+      `UPDATE sample_captures SET workspace_id = 'ws_other'`,
+      `UPDATE sample_captures SET expires_at = now() + interval '1 day'`,
+    ]) {
+      await denied('relay_api', sql);
+    }
+  });
+
+  it('REQ-331: the api can resolve a comment thread but never rewrite or delete a comment', async () => {
+    for (const sql of [
+      `UPDATE workflow_comments SET body = 'edited'`,
+      `UPDATE workflow_comments SET author = 'user:someone'`,
+      `UPDATE workflow_comments SET mention_user_ids = '{}'`,
+      `UPDATE workflow_comments SET workspace_id = 'ws_other'`,
+      `DELETE FROM workflow_comments`,
+    ]) {
+      await denied('relay_api', sql);
+    }
+  });
+
   it('REQ-461, REQ-462: the api can not rewrite which Slack account, Teams conversation or workspace a row is for', async () => {
     for (const sql of [
       `UPDATE slack_user_links SET slack_user_id = 'U9'`,
@@ -280,7 +312,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('ai_budgets', 'ai_run_keys', 'connections', 'eval_runs', 'integrations', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'ai_run_keys', 'connections', 'eval_runs', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -309,6 +341,8 @@ describe('database roles', () => {
       { table_name: 'project_grants', column_name: 'role', privilege_type: 'UPDATE' },
       { table_name: 'secrets', column_name: 'revoked_at', privilege_type: 'UPDATE' },
       { table_name: 'secrets', column_name: 'status', privilege_type: 'UPDATE' },
+      { table_name: 'security_acceptances', column_name: 'revoked_at', privilege_type: 'UPDATE' },
+      { table_name: 'security_acceptances', column_name: 'revoked_by', privilege_type: 'UPDATE' },
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },
@@ -440,6 +474,22 @@ describe('database roles', () => {
       const res = await c.query(`SELECT id FROM approvals WHERE id = 'apr_w3'`);
       expect(res.rowCount).toBe(1);
     });
+  });
+
+  it("REQ-285: the worker opens a child_run waitpoint with its request, but can't mark it received or rewrite its request", async () => {
+    const runId = await gateStep();
+    await allowed(
+      'relay_worker',
+      `INSERT INTO waitpoints (id, run_id, workspace_id, node_id, step_seq, event_name, match_key, deadline_at, kind, request)
+        VALUES ('wpt_c1', $1, 'ws_default', 'gate', 1, 'relay:child_run', 'wf_child', now() + interval '1 hour', 'child_run', '{"workflow_id":"wf_child","input":{}}')`,
+      [runId],
+    );
+    await denied(
+      'relay_worker',
+      `UPDATE waitpoints SET status = 'received', payload = '{}', settled_at = now() WHERE id = 'wpt_c1'`,
+    );
+    await denied('relay_worker', `UPDATE waitpoints SET request = '{}' WHERE id = 'wpt_c1'`);
+    await denied('relay_worker', `UPDATE waitpoints SET kind = 'event' WHERE id = 'wpt_c1'`);
   });
 
   it('REQ-284: the worker opens a pending waitpoint and may time it out or close it, but never mark it received', async () => {

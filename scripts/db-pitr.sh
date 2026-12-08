@@ -214,7 +214,14 @@ base_backup() {
   # damaged file, or one renamed to look newer, before decrypting it.
   printf '%s %s\n' "$(sha < "$tmp")" "$name" | enc > "$dir/$name.sha256.enc"
   mv "$tmp" "$file"
-  echo "$PROG: wrote $file ($(wc -c < "$file" | tr -d ' ') bytes)"
+  local bytes
+  bytes=$(wc -c < "$file" | tr -d ' ')
+  echo "$PROG: wrote $file ($bytes bytes)"
+  # System health shows the newest recorded backup (REQ-433); the base is good either way.
+  if ! docker compose exec -T postgres psql -U relay -d relay -v ON_ERROR_STOP=1 -qc \
+    "INSERT INTO backup_records (kind, bytes) VALUES ('pitr_base', $bytes)" > /dev/null; then
+    echo "$PROG: warning: couldn't record the base for System health" >&2
+  fi
 }
 
 # Decrypts the newest base taken before --to, every timeline history file, and the WAL from that

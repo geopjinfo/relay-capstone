@@ -7,6 +7,8 @@ import type { WorkflowDefinition } from '@relay/contract';
 export interface DraftedHandoff {
   readonly explanation: string;
   readonly warnings: readonly string[];
+  /** Choices the description left open, for the person to check (REQ-328). */
+  readonly questions: readonly string[];
   readonly recorded: string | null;
   /** Each drafted step, as stable JSON keyed by id, to tell when it has been edited. */
   readonly steps: ReadonlyMap<string, string>;

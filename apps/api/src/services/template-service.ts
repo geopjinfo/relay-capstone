@@ -45,8 +45,9 @@ function matches(t: StoredTemplate, query: TemplateListQuery): boolean {
     return false;
   if (query.q === undefined) return true;
   const needle = query.q.toLowerCase();
-  return [definition.name, definition.description ?? ''].some((s) =>
-    s.toLowerCase().includes(needle),
+  // A showcase card shows its story, so the search reads it too (REQ-507).
+  return [definition.name, definition.description ?? '', t.manifest.showcase?.story ?? ''].some(
+    (s) => s.toLowerCase().includes(needle),
   );
 }
 

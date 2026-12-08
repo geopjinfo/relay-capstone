@@ -53,7 +53,7 @@ export interface EvalRunner {
 }
 
 const MILLION = 1_000_000n;
-/** eval_results.output's cap, as JSON text (migration 0112). */
+/** eval_results.output's cap, as JSON text (migration 0094). */
 export const EVAL_OUTPUT_MAX_BYTES = 65_536;
 
 /** A Postgres CHECK violation or data exception: the row as given can never be stored. */

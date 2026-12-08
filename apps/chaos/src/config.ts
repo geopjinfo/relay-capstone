@@ -40,6 +40,14 @@ export const GATE_ENV_SCHEMA = z.object({
   DOCKER_SOCKET: z.string().min(1).default('/var/run/docker.sock'),
   // REQ-491: one kill per 30 s across every visitor; tests may shorten it, never below 1 s.
   CHAOS_KILL_GAP_MS: int(1_000, 3_600_000).default(30_000),
+  // REQ-490: a killed worker comes back after this, 0 for never.
+  CHAOS_RESTART_AFTER_MS: int(0, 3_600_000).default(10_000),
+});
+
+// A restart inside the gap means at most one worker is ever down because of the gate.
+const GATE_ENV = GATE_ENV_SCHEMA.refine((e) => e.CHAOS_RESTART_AFTER_MS < e.CHAOS_KILL_GAP_MS, {
+  error: 'must be below CHAOS_KILL_GAP_MS',
+  path: ['CHAOS_RESTART_AFTER_MS'],
 });
 
 export const CONTROLLER_ENV_SCHEMA = z.object({
@@ -50,6 +58,11 @@ export const CONTROLLER_ENV_SCHEMA = z.object({
   CHAOS_HOST: z.string().min(1).default('0.0.0.0'),
   CHAOS_PORT: int(1, 65_535).default(8_096),
   DATABASE_URL: z.url().refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL'),
+  // The demo's counters read its ledger (REQ-490).
+  MOCK_WORLD_URL: z.url({ protocol: /^https?$/ }).default('http://mock-world:9210'),
+  // How slowly the mock world answers, so a visitor can catch a step holding its lease. Below
+  // the worker's 5 s HTTP_TIMEOUT_MS, or every call would time out. 0 leaves it alone.
+  RELAY_DEMO_MOCK_LATENCY_MS: int(0, 4_000).default(0),
 });
 
 // One leaked token must not open both doors: the gate's token reaches Docker directly.
@@ -59,7 +72,7 @@ const CONTROLLER_ENV = CONTROLLER_ENV_SCHEMA.refine(
 );
 
 export function loadGateConfig(env: Env = process.env) {
-  return parse(GATE_ENV_SCHEMA, withFiles(env, ['CHAOS_GATE_TOKEN']));
+  return parse(GATE_ENV, withFiles(env, ['CHAOS_GATE_TOKEN']));
 }
 
 export function loadControllerConfig(env: Env = process.env) {

@@ -39,6 +39,7 @@ const recorded = (recordingsFile: string) =>
     recordingsFile,
     timeoutMs: 1_000,
     maxTokens: 64,
+    questions: false,
   }) as const;
 const direct = (baseUrl: string, recordTo: string) =>
   ({
@@ -48,6 +49,7 @@ const direct = (baseUrl: string, recordTo: string) =>
     apiKey: 'unused-key',
     timeoutMs: 1_000,
     maxTokens: 64,
+    questions: false,
     recordTo,
   }) as const;
 

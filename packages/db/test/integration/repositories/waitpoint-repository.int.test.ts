@@ -53,8 +53,16 @@ async function claimedRun(): Promise<Lease> {
   return c.c.lease;
 }
 
-/** The park checkpoint, shaped like the step service's (REQ-284). */
-function park(lease: Lease, opts: { id?: string; key?: string; timeoutMs?: number } = {}) {
+/** The park checkpoint, shaped like the step service's (REQ-284; REQ-285 with `child`). */
+function park(
+  lease: Lease,
+  opts: {
+    id?: string;
+    key?: string;
+    timeoutMs?: number;
+    child?: { workflowId: string; input: object };
+  } = {},
+) {
   const id = opts.id ?? wpt();
   return uow.transaction(async (r) => {
     await r.jobs.fence(lease);
@@ -72,6 +80,7 @@ function park(lease: Lease, opts: { id?: string; key?: string; timeoutMs?: numbe
       event: 'customer.reply',
       key: opts.key ?? 'ord_1',
       timeoutMs: opts.timeoutMs ?? 3_600_000,
+      ...(opts.child === undefined ? {} : { child: opts.child }),
     });
     await r.runs.advance(lease, { countStep: true });
     await r.jobs.release(lease, opts.timeoutMs ?? 3_600_000);
@@ -200,5 +209,95 @@ describe('waitpoint repository', () => {
     }));
     expect(after.w).toBeNull();
     expect(after.list.map((w) => [w.status, w.settledAt !== null])).toEqual([['closed', true]]);
+  });
+
+  it('REQ-285: a call_workflow park writes a child_run waitpoint with its request, which no event delivery or completion by id can settle', async () => {
+    const lease = await claimedRun();
+    const child = { workflowId: 'wf_child', input: { a: 1 } };
+    const { id } = await park(lease, { key: 'wf_child', child });
+    const row = await db.pool.query<{ kind: string; request: unknown }>(
+      'SELECT kind, request FROM waitpoints WHERE id = $1',
+      [id],
+    );
+    expect(row.rows).toEqual([
+      { kind: 'child_run', request: { workflow_id: 'wf_child', input: { a: 1 } } },
+    ]);
+    const delivered = await uow.transaction(async (r) => {
+      await r.jobs.lockForUpdate(lease.runId);
+      return {
+        ok: true,
+        ids: await r.waitpoints.pendingRunIds('relay:child_run', 'wf_child', 10),
+        received: await r.waitpoints.receiveForRun(lease.runId, 'relay:child_run', 'wf_child', {}),
+      };
+    });
+    expect(delivered.ids).toEqual([]);
+    expect(delivered.received).toBeNull();
+    expect((await complete(id, { status: 'succeeded' })).outcome).toEqual({
+      kind: 'not_pending',
+      exists: true,
+    });
+    // Only the child's end, keyed by the parent step, settles it, and only once.
+    const result = { run_id: 'run_c', status: 'succeeded', output: {}, error: null };
+    const told = () =>
+      uow.transaction(async (r) => {
+        await r.jobs.lockForUpdate(lease.runId);
+        return { ok: true, w: await r.waitpoints.receiveChildResult(lease.runId, 1, result) };
+      });
+    expect((await told()).w).toMatchObject({ id, kind: 'child_run', status: 'received' });
+    expect((await told()).w).toBeNull();
+  });
+
+  it('REQ-285: an event waitpoint never takes a child result, and a child_run row needs its request', async () => {
+    const lease = await claimedRun();
+    await park(lease);
+    const told = await uow.transaction(async (r) => ({
+      ok: true,
+      w: await r.waitpoints.receiveChildResult(lease.runId, 1, { status: 'succeeded' }),
+    }));
+    expect(told.w).toBeNull();
+    await expect(
+      db.pool.query(`UPDATE waitpoints SET kind = 'child_run' WHERE run_id = $1`, [lease.runId]),
+    ).rejects.toThrow(/waitpoints_request_check/);
+  });
+
+  it('REQ-285: a child run names its parent step once, only a call_workflow run has a parent, and nobody changes it later', async () => {
+    const parent = await insertQueuedRun(db.pool, { workflowId: wf });
+    const insert = (
+      trigger: string,
+      parentRunId: string | null,
+      stepSeq: number | null,
+      depth: number,
+    ) =>
+      db.pool.query(
+        `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, input,
+           parent_run_id, parent_step_seq, call_depth)
+         SELECT $1, w.id, w.definition, 'queued', $3, '{}', $4, $5, $6 FROM workflows w WHERE w.id = $2`,
+        [`run_c${String(++seq)}`, wf, trigger, parentRunId, stepSeq, depth],
+      );
+    await insert('call_workflow', parent, 1, 1);
+    await expect(insert('call_workflow', parent, 1, 1)).rejects.toThrow(/runs_parent_step_key/);
+    await expect(insert('call_workflow', null, null, 0)).rejects.toThrow(
+      /runs_call_workflow_check/,
+    );
+    await expect(insert('manual', parent, 2, 1)).rejects.toThrow(/runs_call_workflow_check/);
+    await expect(insert('call_workflow', parent, 2, 4)).rejects.toThrow(/call_depth/);
+    await expect(insert('call_workflow', parent, 2, 0)).rejects.toThrow(/runs_parent_check/);
+    // Fixed at insert: a worker that may update runs still can't repoint a child.
+    const other = await insertQueuedRun(db.pool, { workflowId: wf });
+    for (const change of [
+      `parent_run_id = '${other}'`,
+      'parent_step_seq = 9',
+      'call_depth = 2',
+      `trigger_type = 'manual', parent_run_id = NULL, parent_step_seq = NULL, call_depth = 0`,
+    ]) {
+      await expect(
+        db.pool.query(`UPDATE runs SET ${change} WHERE parent_run_id = $1`, [parent]),
+        change,
+      ).rejects.toThrow(/parent is fixed/);
+    }
+    await expect(
+      db.pool.query(`UPDATE runs SET trigger_type = 'call_workflow' WHERE id = $1`, [other]),
+    ).rejects.toThrow(/parent is fixed/);
+    await db.pool.query(`UPDATE runs SET status = 'running' WHERE parent_run_id = $1`, [parent]);
   });
 });

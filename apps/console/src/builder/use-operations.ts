@@ -1,42 +1,14 @@
 import { useQueries, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import type { Integration, IntegrationList, IntegrationOperation } from '@relay/contract';
+import type { IntegrationOperation } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
+import { queryKeys } from '../hooks/query-keys.js';
 import { pinIn, type OperationPin } from './call-operation.js';
 
 const seg = encodeURIComponent;
 
-// The integration reads' shared key layout: an operation nests under its integration, so
-// invalidating the integration covers it.
-const keys = {
-  list: ['integrations'] as const,
-  detail: (name: string) => ['integrations', name] as const,
-  operation: (p: OperationPin) =>
-    ['integrations', p.integration, 'operations', p.operation, p.version] as const,
-};
-
-/** Imported integrations, for the picker (REQ-494). */
-export function useIntegrationList(enabled = true): UseQueryResult<IntegrationList> {
-  const { client } = useApi();
-  return useQuery({
-    queryKey: keys.list,
-    enabled,
-    queryFn: async ({ signal }) =>
-      (await client.request<IntegrationList>('/integrations', { signal })).body,
-    staleTime: 60_000,
-  });
-}
-
-/** One integration's current version with its operation list. */
-export function useIntegrationDetail(name: string | null): UseQueryResult<Integration> {
-  const { client } = useApi();
-  return useQuery({
-    queryKey: keys.detail(name ?? ''),
-    enabled: name !== null && name !== '',
-    queryFn: async ({ signal }) =>
-      (await client.request<Integration>(`/integrations/${seg(name ?? '')}`, { signal })).body,
-    staleTime: 60_000,
-  });
-}
+// Under the integration's key, so invalidating the integration covers its operations too.
+const operationKey = (p: OperationPin) =>
+  queryKeys.integrationOperation(p.integration, p.operation, p.version);
 
 const operationPath = (p: OperationPin): string =>
   `/integrations/${seg(p.integration)}/operations/${seg(p.operation)}?version=${String(p.version)}`;
@@ -45,7 +17,7 @@ const operationPath = (p: OperationPin): string =>
 export function usePinnedOperation(pin: OperationPin | null): UseQueryResult<IntegrationOperation> {
   const { client } = useApi();
   return useQuery({
-    queryKey: pin === null ? ['integrations', '', 'operations'] : keys.operation(pin),
+    queryKey: pin === null ? ['integrations', '', 'operations'] : operationKey(pin),
     enabled: pin !== null,
     queryFn: async ({ signal }) => {
       if (pin === null) throw new Error('no operation is pinned');
@@ -63,7 +35,7 @@ export function useFetchOperation(): (pin: OperationPin) => Promise<IntegrationO
   const queryClient = useQueryClient();
   return (pin) =>
     queryClient.query({
-      queryKey: keys.operation(pin),
+      queryKey: operationKey(pin),
       queryFn: async ({ signal }) =>
         (await client.request<IntegrationOperation>(operationPath(pin), { signal })).body,
       staleTime: Infinity,
@@ -85,7 +57,7 @@ export function usePinnedServers(
   });
   const results = useQueries({
     queries: pins.map(({ pin }) => ({
-      queryKey: keys.operation(pin),
+      queryKey: operationKey(pin),
       queryFn: async ({ signal }: { signal: AbortSignal }) =>
         (await client.request<IntegrationOperation>(operationPath(pin), { signal })).body,
       staleTime: Infinity,

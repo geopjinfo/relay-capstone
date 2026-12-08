@@ -90,6 +90,7 @@ const CONTRACT_BROWSER_ENTRIES = [
   'settings-history',
   'settings-rollback',
   'setup',
+  'undo-handler',
   'webhook-events',
 ];
 const CONTRACT_BROWSER = CONTRACT_BROWSER_ENTRIES.map((entry) => `@relay/contract/${entry}`);

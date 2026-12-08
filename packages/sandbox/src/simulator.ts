@@ -131,6 +131,8 @@ export type SimulationEvent =
       /** What the step would have sent, exactly as built; secret references stay references. */
       readonly sent: readonly OutboundRequest[];
       readonly ai_calls?: readonly unknown[];
+      /** The route a routed AI step would call (REQ-416). */
+      readonly route?: string;
       readonly at_ms: number;
     }
   | {
@@ -558,6 +560,8 @@ export async function simulate(
   // An agent's loop is planned from its succeeded rows, and a tool call from its own approval.
   const history: StepHistoryEntry[] = [];
   let toolApproval: GateRow | null = null;
+  // A guarded ai step's approval, bound to its step like the worker's guard read (REQ-499).
+  let guardApproval: GateRow | null = null;
   const outputs: Record<string, { readonly output: unknown }> = {};
   const world = { sends: 0, refundedOrders: new Set<string>() };
   const ai = simulatedAiExecutor(input.ai);
@@ -620,6 +624,7 @@ export async function simulate(
         lastSensitiveStepSeq: lastSensitive,
         history,
         toolApproval,
+        guardApproval,
       });
       if (outcome.kind === 'finished') return end('succeeded');
       if (outcome.kind === 'cap_exceeded') {
@@ -646,7 +651,11 @@ export async function simulate(
       let result: StepResult;
       let attempt = 1;
       let sent: OutboundRequest[];
-      let extra: { readonly ai_calls?: readonly unknown[]; readonly pinned?: boolean };
+      let extra: {
+        readonly ai_calls?: readonly unknown[];
+        readonly pinned?: boolean;
+        readonly route?: string;
+      };
       for (;;) {
         sent = [];
         if (pinned) result = { kind: 'succeeded', output: pin, next: nextOf(planned) };
@@ -694,8 +703,11 @@ export async function simulate(
         const attempts =
           result.kind === 'succeeded' || result.kind === 'failed' ? result.attempts : undefined;
         const aiCalls = attempts?.filter((a) => a.kind === 'ai_call') ?? [];
+        // A routed step would call its route; the simulation answers in its place (REQ-416).
+        const route = node.type === 'ai' ? own(input.definition.ai_routes, node.id) : undefined;
         extra = {
           ...(aiCalls.length > 0 ? { ai_calls: aiCalls } : {}),
+          ...(route === undefined ? {} : { route }),
           ...(pinned ? { pinned: true } : {}),
         };
         if (result.kind !== 'failed') break;
@@ -781,6 +793,33 @@ export async function simulate(
           if (!push(failed)) return overBudget();
           return end('failed', { node_id: node.id, error });
         }
+      } else if (result.kind === 'wait_approval' && planned.nodeType === 'ai') {
+        // The input guard parked it before the model saw anything; approved, the step is planned
+        // again with the approval and goes on to call the model under the same step.
+        const decision = own(input.approvals, node.id) ?? 'approve';
+        const asked: SimulationEvent = {
+          type: 'approval',
+          node_id: node.id,
+          message: result.message,
+          decision,
+          at_ms: clock,
+        };
+        if (!push(asked)) return overBudget();
+        if (decision === 'reject') {
+          return end('cancelled', {
+            node_id: node.id,
+            error: { code: 'approval_rejected', message: `Approval "${node.id}" was rejected` },
+          });
+        }
+        guardApproval = {
+          approvalId: `sim_guard_${String(planned.stepSeq)}`,
+          runId: RUN_ID,
+          nodeId: node.id,
+          stepSeq: planned.stepSeq,
+          status: 'approved',
+        };
+        stepsExecuted = planned.stepSeq - 1;
+        continue;
       } else if (result.kind === 'wait_approval' && planned.nodeType === AGENT_TOOL_STEP) {
         // A tool call's approval binds to its own row; approved, the same call is planned again.
         const decision = own(input.approvals, node.id) ?? 'approve';
@@ -858,6 +897,7 @@ export async function simulate(
         output: result.output,
       });
       toolApproval = null;
+      guardApproval = null;
       currentNodeId = result.next;
       // An agent stays on its node until its last turn, so "up to here" means the whole loop.
       if (input.stopAfter === node.id && result.next !== node.id) {

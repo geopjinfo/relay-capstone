@@ -249,11 +249,11 @@ Prism-lite already sits here as an add-on under `AI_PROVIDER=prism`: the worker 
 
 | STRIDE | Threat | Control | Status |
 |---|---|---|---|
-| S | A visitor without a demo session presses Kill worker | The page needs the REQ-486 `demo` capability, which acts only on runs the session started | Planned (REQ-490, REQ-486) |
+| S | A visitor without a demo session presses Kill worker | The page needs the REQ-486 `demo` capability, which acts only on runs the session started | Built (REQ-490 part one, D-1600): the controller checks the `rdv_` token's hash against live visitors and the run against that visitor's own runs, and answers 404 for anyone else's; the edge sends only `/chaos/demo/*` to it |
 | T | The controller kills Postgres, the api or another host's containers | It reaches Docker only through a filtered proxy that allows `kill` on containers labelled `relay.chaos=allowed`, and nothing else | Built (REQ-491): the gate is the only process with the socket and checks the label itself (D-1453) |
-| R | A visitor says the demo showed a duplicate it didn't have | The counters read runs, kills and duplicates from the mock-world ledger, the same source as the drill's duplication check | Planned (REQ-490) |
+| R | A visitor says the demo showed a duplicate it didn't have | The counters read runs, kills and duplicates from the mock-world ledger, the same source as the drill's duplication check | Built (REQ-490 part one): `/demo/stats` counts the ledger by idempotency key |
 | I | The demo leaks runs from other visitors or real data | The demo runs Mock AI with no BYOK, seeded data only, a nightly reset, and a session that can't read runs it didn't start | Planned (REQ-486) |
-| D | Visitors kill workers in a loop so the demo never finishes a run | One kill per 30 s globally, and a rate-limited run pool | Partial (REQ-491): the gate allows one kill per 30 s; the rate-limited run pool is planned (REQ-490) |
+| D | Visitors kill workers in a loop so the demo never finishes a run | One kill per 30 s globally, and a rate-limited run pool | Built (REQ-491, REQ-486, REQ-490): the gate allows one kill per 30 s and starts the killed worker again after 10 s, and the trial caps runs per visitor and in total |
 | E | The kill switch ships in a production or graded image | `apps/chaos` is its own service under a demo-only compose profile; an image test proves it's absent from the production and graded images, and neither api nor worker has a route to it | Built (REQ-491): it runs only from `compose.demo.yaml`, and tests check the api, worker, core compose and Helm chart carry no trace of it |
 
 ### B15 Git flow and CI deploys (v2)
@@ -279,6 +279,7 @@ Prism-lite already sits here as an add-on under `AI_PROVIDER=prism`: the worker 
 | R | Nobody can say which visitor started or approved a run | Each run is linked to its visitor in `demo_runs`; starts and decisions are audited as the system with the request id, and decisions read `demo-approver` | Built (REQ-486); `demo.int.test.ts`, `demo-repository.int.test.ts` |
 | I | A visitor reads another visitor's runs or real data | A visitor reads and decides only runs linked to it, and any other id is the same 404; the demo runs Mock AI on seeded data, and once a visitor expires a sweep cancels and erases its runs | Built (REQ-486); `demo.int.test.ts`, `demo-repository.int.test.ts` |
 | D | Visitors flood the demo with runs or new tokens | Per-visitor starts an hour (429), a cap on queued and running demo runs (503 `queue_full`), and new visitors per address an hour (429); the counts can overshoot by the requests racing. The seeds' public webhook secrets would bypass all of it, so with the trial on the api answers every `/hooks` call 404 before any lookup | Built (REQ-486); `demo.int.test.ts`, `demo-repository.int.test.ts` |
+| T | A visitor recovers another visitor's run, or recovers past the trial's limits | The recover routes check the run is the visitor's (any other id is the same 404), use the platform's recovery rules unchanged, and hold a new child to the visitor's hourly start limit and the trial's pool cap | Built (REQ-585 part one, D-1602); `demo-recovery.int.test.ts` |
 | E | The demo api ships switched on in a real deployment | `RELAY_HOSTED_DEMO` is off by default, refused under graded, and the RUNBOOK keeps it to a separate demo deployment with Mock AI | Built (REQ-486); `demo.int.test.ts`, `demo-repository.int.test.ts` |
 
 ## 5. Abuse cases

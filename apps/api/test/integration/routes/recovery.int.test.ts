@@ -704,6 +704,21 @@ describe('failed-run recovery', () => {
     }
   });
 
+  it('REQ-416: route pins come from the source, so the child calls the route versions the source used', async () => {
+    const h = await startRecoveryApi({ env: environment });
+    try {
+      const { source } = await failedRecoverySource(h.tdb.pool);
+      await h.tdb.pool.query(`UPDATE runs SET route_pins = '{"smart":3}' WHERE id = $1`, [source]);
+      const result = await recover(source, h);
+      expect(result.statusCode, result.body).toBe(202);
+      const child = RecoveryChild.parse(result.json()).run_id;
+      const { rows } = await h.tdb.pool.query('SELECT route_pins FROM runs WHERE id = $1', [child]);
+      expect(rows).toEqual([{ route_pins: { smart: 3 } }]);
+    } finally {
+      await h.close();
+    }
+  });
+
   it('REQ-460: connection pins come from the source, and the child needs connection_refs', async () => {
     const h = await startRecoveryApi({ env: environment });
     try {

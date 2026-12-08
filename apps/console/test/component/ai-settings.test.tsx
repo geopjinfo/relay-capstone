@@ -69,6 +69,7 @@ function open(routes: Record<string, Responder>) {
       'GET /ops/flags': flags(ALL_ON),
       'GET /ai/connections': () => json(200, [connection]),
       'GET /ai/budgets': () => json(200, budgets),
+      'GET /ai/routes': () => json(200, []),
       'GET /workflows': () => json(200, []),
       ...routes,
     },

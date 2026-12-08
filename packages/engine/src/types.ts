@@ -31,11 +31,15 @@ export type StepErrorCode =
   | 'no_route_matched'
   | 'invalid_routing'
   | 'wait_timed_out'
+  | 'child_run_failed'
+  | 'child_run_refused'
+  | 'child_run_timed_out'
   | 'connection_disabled'
   | 'connection_unusable'
   | 'connection_token_failed'
   | 'connection_consent_required'
   | 'ai_input_flagged'
+  | 'ai_run_key_missing'
   | 'invalid_email'
   | 'recipient_not_allowed'
   | 'email_unavailable'
@@ -119,6 +123,8 @@ export type StepResult =
       readonly event: string;
       readonly key: string;
       readonly timeoutMs: number;
+      /** A call_workflow step: the run the api's router starts for this waitpoint (REQ-285). */
+      readonly child?: { readonly workflowId: string; readonly input: object };
     }
   | {
       readonly kind: 'failed';

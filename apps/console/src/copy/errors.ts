@@ -138,6 +138,13 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Open the step to see which rules matched, check the input that triggered the run, then re-run with clean input.',
     action: 'step',
   },
+  ai_run_key_missing: {
+    title:
+      "The AI step calls one of the workspace's AI routes, but the workspace has no run key Relay can use.",
+    safe: 'The model was not called and nothing was sent.',
+    next: 'Ask an admin to mint the run key under AI routes, then re-run.',
+    action: 'workflow',
+  },
   code_error: {
     title: "A code step's program failed or returned something its output schema does not allow.",
     safe: 'The code runs in a sandbox with no network, so it sent nothing.',
@@ -160,6 +167,24 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     title: 'A wait for an event ran out of time before the event arrived.',
     safe: 'Steps after the wait did not run.',
     next: 'Check that the sender posts the event with the same name and key, or set the step to continue on timeout, then re-run.',
+    action: 'step',
+  },
+  child_run_failed: {
+    title: 'A workflow this run called failed or was cancelled.',
+    safe: 'Steps after the call did not run. What the called run sent is on its own trace.',
+    next: 'Open the called run to see why it ended, fix it, then re-run, or set the step to continue when the called run fails.',
+    action: 'step',
+  },
+  child_run_refused: {
+    title: "A workflow this run called couldn't start.",
+    safe: 'No called run started, so it sent nothing.',
+    next: 'Publish the called workflow in this workspace, or point the step at one that is, then re-run.',
+    action: 'workflow',
+  },
+  child_run_timed_out: {
+    title: 'A workflow this run called did not end before the step timed out.',
+    safe: 'Steps after the call did not run, and the called run was cancelled.',
+    next: "Raise the step's timeout, or look at why the called run takes this long, then re-run.",
     action: 'step',
   },
   invalid_email: {

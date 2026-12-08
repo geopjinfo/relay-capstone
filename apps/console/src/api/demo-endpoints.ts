@@ -68,3 +68,25 @@ export async function decideDemoRun(
     })
   ).body;
 }
+
+/** The chaos demo's counters (REQ-490), from the mock world's ledger. */
+export interface ChaosStats {
+  readonly kills: number;
+  readonly executed: number;
+  readonly replayed: number;
+  readonly duplicates: number;
+}
+
+// The chaos demo's routes sit behind the demo edge on the same origin; a server without the
+// chaos demo answers 404 and the page leaves the panel out.
+export async function getChaosStats(client: ApiClient, signal?: AbortSignal): Promise<ChaosStats> {
+  return (
+    await client.request<ChaosStats>('/chaos/demo/stats', signal === undefined ? {} : { signal })
+  ).body;
+}
+
+export async function killDemoWorker(client: ApiClient, runId: string): Promise<void> {
+  await client.request<unknown>(`/chaos/demo/runs/${encodeURIComponent(runId)}/kill-worker`, {
+    method: 'POST',
+  });
+}

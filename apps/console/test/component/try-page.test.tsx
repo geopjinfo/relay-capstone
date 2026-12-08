@@ -83,8 +83,10 @@ describe('#/try (hosted trial)', () => {
     expect(join?.headers.get('authorization')).toBeNull();
     const list = calls.find((c) => c.path === '/demo/workflows');
     expect(list?.headers.get('authorization')).toBe(`Bearer ${TOKEN}`);
-    // Only the demo api is called: no platform route, no session probe.
-    expect(calls.every((c: Recorded) => c.path.startsWith('/demo/'))).toBe(true);
+    // Only the demo api and the chaos demo's probe are called: no platform route, no session probe.
+    expect(
+      calls.every((c: Recorded) => c.path.startsWith('/demo/') || c.path === '/chaos/demo/stats'),
+    ).toBe(true);
     expect(await axeViolations(container)).toEqual([]);
   });
 

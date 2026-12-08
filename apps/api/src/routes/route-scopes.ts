@@ -73,6 +73,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows/:workflowId/publish': on('workflows:publish', 'workflow'),
   'GET /workflows/:workflowId/builder': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/builder/ui': on('workflows:write', 'workflow'),
+  // Presence (REQ-330): a viewer may be seen; only someone who may edit takes the lock.
+  'PUT /workflows/:workflowId/builder/presence': on('workflows:read', 'workflow'),
+  'DELETE /workflows/:workflowId/builder/presence': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/builder/lock': on('workflows:write', 'workflow'),
   'GET /workflows/:workflowId/samples': on('workflows:read', 'workflow'),
   'POST /workflows/:workflowId/samples': on('workflows:write', 'workflow'),
   // A sample's data can be a copied run input, so reading it takes what reading the run takes.
@@ -81,6 +85,14 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'DELETE /workflows/:workflowId/samples/:sampleId': on('workflows:write', 'workflow'),
   'PUT /workflows/:workflowId/pins/:nodeId': on('workflows:write', 'workflow'),
   'DELETE /workflows/:workflowId/pins/:nodeId': on('workflows:write', 'workflow'),
+  // Sample capture sessions (REQ-336): opening one is a sample write; its status is a read.
+  'POST /workflows/:workflowId/sample-captures': on('workflows:write', 'workflow'),
+  'GET /workflows/:workflowId/sample-captures/:captureId': on('workflows:read', 'workflow'),
+  // Review comments (REQ-331): a reviewer who may only read can still comment and resolve.
+  'GET /workflows/:workflowId/comments': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/comments': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/comments/:threadId/resolve': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/comments/:threadId/reopen': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/builder/draft': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
   // Commit replaces the definition, so it takes the same action as PUT /workflows/{id}.
@@ -88,6 +100,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows/:workflowId/builder/draft/compile': on('workflows:write', 'workflow'),
   'DELETE /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
   'GET /workflows/:workflowId/versions': on('workflows:read', 'workflow'),
+  'GET /workflows/:workflowId/risk': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/versions/:version': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/diff': on('workflows:read', 'workflow'),
   'POST /workflows/:workflowId/versions/:version/rollback': on('workflows:publish', 'workflow'),
@@ -167,6 +180,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // Who approves a gate is as strong as the gate itself, so it takes what publishing takes.
   'GET /workflows/:workflowId/approval-policies': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/approval-policies/:nodeId': on('workflows:publish', 'workflow'),
+  // Lists members and their roles on the workflow, so the same right as setting the policy.
+  'POST /workflows/:workflowId/approval-policies/:nodeId/preview': on(
+    'workflows:publish',
+    'workflow',
+  ),
   // A retry policy changes what a published step does to the outside world, like publishing.
   'GET /workflows/:workflowId/retry-policies': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/retry-policies/:nodeId': on('workflows:publish', 'workflow'),
@@ -211,6 +229,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /audit-events': on('audit:read'),
   'GET /audit-events/verify': on('audit:read'),
   'GET /audit-events/export': on('audit:read'),
+  'GET /security/posture': on('audit:read'),
+  'GET /security/acceptances': on('audit:read'),
+  'POST /security/acceptances': on('settings:manage'),
+  'POST /security/acceptances/:acceptanceId/revoke': on('settings:manage'),
   'GET /ai/requests': on('ai:read'),
   'GET /ai/connections': on('provider_connections:manage'),
   'GET /ai/connections/:connectionId/models': on('provider_connections:manage'),
@@ -242,6 +264,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /ai/eval-runs/:id/cancel': on('workflows:write'),
   'GET /ai/run-key': on('ai:read'),
   'POST /ai/run-key': on('provider_connections:manage'),
+  'GET /ai/default-route': on('ai:read'),
+  'PUT /ai/default-route': on('provider_connections:manage'),
   'GET /ai/capture': on('ai:manage'),
   'PUT /ai/capture': on('ai:manage'),
   'GET /ai/requests/:requestId/content': on('ai:manage'),

@@ -180,7 +180,9 @@ else
         {
           id: 'tick',
           type: 'notify',
-          params: { channel: 'chat', to: '#gate', message: 'tick' },
+          // One message per occurrence: the duplication check groups by payload, so a fixed text
+          // would count two honest occurrences as one side effect sent twice.
+          params: { channel: 'chat', to: '#gate', message: 'tick {{trigger.body.scheduled_for}}' },
           next: null,
         },
       ],

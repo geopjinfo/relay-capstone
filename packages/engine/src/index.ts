@@ -85,7 +85,12 @@ export {
   type LintFinding,
   type LintOptions,
 } from './validate/lint-definition.js';
-export { approvalWitness, type ApprovalWarningCode } from './validate/graph.js';
+export {
+  approvalWitness,
+  buildGraph,
+  type ApprovalWarningCode,
+  type DefinitionGraph,
+} from './validate/graph.js';
 export {
   definitionSecretNames,
   FIXED_DESTINATION_TYPES,
@@ -191,7 +196,13 @@ export type {
   StepResult,
   TokenUsage,
 } from './types.js';
-export { aiExecutor, aiMessages, PROMPT_VERSION, type AiExecutorDeps } from './executors/ai.js';
+export {
+  aiExecutor,
+  aiMessages,
+  PROMPT_VERSION,
+  routeVersionOf,
+  type AiExecutorDeps,
+} from './executors/ai.js';
 export {
   modelFor,
   modelNotAllowed,
@@ -258,6 +269,30 @@ export {
   slackMessageExecutor,
 } from './executors/slack-message.js';
 export {
+  FIRST_PARTY_ORIGINS,
+  isFirstPartyNodeType,
+  type FirstPartyNodeType,
+} from './executors/first-party.js';
+export {
+  airtableFindRecordsExecutor,
+  airtableUpdateRecordExecutor,
+} from './executors/airtable-find-update.js';
+export {
+  NOTION_MATCH_TYPES,
+  notionQueryPagesExecutor,
+  notionUpdatePageExecutor,
+} from './executors/notion-query-update.js';
+export {
+  NOTION_PROPERTY_TYPES,
+  NOTION_VERSION,
+  notionCreatePageExecutor,
+} from './executors/notion-create-page.js';
+export {
+  AIRTABLE_BASE_ID,
+  AIRTABLE_FIELDS_MAX,
+  airtableCreateRecordExecutor,
+} from './executors/airtable-create-record.js';
+export {
   SHEETS_API_ORIGIN,
   SHEETS_CELL_MAX,
   SHEETS_COLUMN,
@@ -309,6 +344,15 @@ export {
   waitEventExecutor,
   type WaitpointOutcome,
 } from './executors/wait-event.js';
+export {
+  CALLED_WORKFLOW_ID,
+  CHILD_RUN_EVENT,
+  MAX_CALL_DEPTH,
+  callWorkflowExecutor,
+  resumeCallWorkflow,
+  runCallWorkflow,
+  type ChildRunResult,
+} from './executors/call-workflow.js';
 export { orderActionExecutor } from './executors/order-action.js';
 export {
   gateAllows,
@@ -332,7 +376,14 @@ export {
   type RetryPolicy,
 } from './retry/retry-policy.js';
 export { maxReclaimsError, reclaimBackoffMs, reclaimCapExceeded } from './reclaim/reclaim-cap.js';
-export type { AiProvider, AiRequest, AiResponse, ChatMessage } from './ports/ai-provider.js';
+export { ROUTE_VERSION_HEADER } from './ports/ai-provider.js';
+export type {
+  AiProvider,
+  AiRequest,
+  AiResponse,
+  AiRoute,
+  ChatMessage,
+} from './ports/ai-provider.js';
 export type { CodeRunner, CodeRunOutcome, CodeRunRequest, CodeSeed } from './ports/code-runner.js';
 export {
   type SecretCipher,

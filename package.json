@@ -22,6 +22,7 @@
     "test:browser": "vitest run --mode browser --project root:browser",
     "relay": "node --conditions=@relay/source --import tsx apps/cli/src/main.ts",
     "cli:bundle": "node scripts/cli-bundle.mjs",
+    "sdk:pack": "node scripts/sdk-pack.mjs",
     "eval:nl": "node --conditions=@relay/source --import tsx examples/nl-eval/run.ts",
     "eval:openapi": "node --conditions=@relay/source --import tsx examples/openapi-corpus/run.ts",
     "prism:eval:routing": "node --import tsx apps/prism-lite/src/eval-routing-main.ts",
