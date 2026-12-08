@@ -12,6 +12,7 @@ import {
   validApiKey,
 } from '../app/ai-settings.js';
 import { Button } from '../components/button.js';
+import { AiRoutes } from './ai-routes.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { Time } from '../components/time.js';
 import {
@@ -559,7 +560,7 @@ function Budgets({ writable }: { writable: boolean }): JSX.Element {
 }
 
 /**
- * Admin > AI providers and budgets (REQ-438 part one). Admin shows it only in production with
+ * Admin > AI providers, routes (REQ-415) and budgets (REQ-438 part one). Admin shows it only in production with
  * `RELAY_AI_GATEWAY` on; each half also needs its own api flag, and calls nothing without it.
  */
 export function AiSettingsPage(props: { boot: FlagsResponse; writable: boolean }): JSX.Element {
@@ -582,6 +583,19 @@ export function AiSettingsPage(props: { boot: FlagsResponse; writable: boolean }
           <Connections />
         ) : (
           <p className="m-0">Only admins and owners manage provider connections.</p>
+        )}
+      </section>
+      <section aria-labelledby="ai-routes-title" className="grid min-w-0 gap-2">
+        <h2 id="ai-routes-title" className="m-0">
+          Routes
+        </h2>
+        {flagOn(boot, 'RELAY_PROVIDER_CONNECTIONS') ? (
+          <AiRoutes writable={writable} />
+        ) : (
+          <p className="m-0">
+            Routes use provider connections, which are off. Enable{' '}
+            <code>RELAY_PROVIDER_CONNECTIONS</code> on the api, then restart it.
+          </p>
         )}
       </section>
       <section aria-labelledby="ai-budgets-title" className="grid min-w-0 gap-2">
