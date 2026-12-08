@@ -473,6 +473,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The landing page skip-link browser test (REQ-401, D-1556) waits for the fragment navigation after Enter instead of reading the URL once. Under the full browser suite on a busy host, Chromium reported the `#main` navigation after the key press had returned, so the hash read was empty about 1 run in 40. The assertions are unchanged.
 - The run page's step timeline no longer breaks words in its cells when a step is open beside it (REQ-398).
 - The traceability row for Teams interactive approvals (REQ-462) reads `done`: all three parts are on main.
 - The TrustDesk eval stack's own pg pool listens for errors, so `DROP DATABASE ... WITH (FORCE)` at teardown can't fail the run with an uncaught `57P01`, and the pool guard test now scans test support modules too, not only test files (D-1553).
