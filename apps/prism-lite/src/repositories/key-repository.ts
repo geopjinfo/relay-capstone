@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { z } from 'zod';
 import { RELAY_KEY_POLICY, type KeyPolicy, type VirtualKey } from '../domain/keys.js';
-import type { ExternalKeyRepository, ExternalKeyView, KeyStore } from '../services/ports.js';
+import type { ExternalKeyRepository, ExternalKeyView, KeyStore } from '../domain/ports.js';
 
 const FIND = `
 SELECT id, workspace_id, enabled, allowed_models, rpm_limit, monthly_budget_micros::text AS budget,

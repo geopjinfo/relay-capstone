@@ -7,7 +7,7 @@ import {
   toMessagesRequest,
 } from '../../src/clients/anthropic-messages.js';
 import { createConnectionClient } from '../../src/clients/connection-client.js';
-import type { ProviderApi, UpstreamCall, UpstreamResult } from '../../src/services/ports.js';
+import type { ProviderApi, UpstreamCall, UpstreamResult } from '../../src/domain/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
 import type {
   ConnectionRepository,

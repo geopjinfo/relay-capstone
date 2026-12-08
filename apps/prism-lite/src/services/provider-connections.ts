@@ -17,7 +17,7 @@ import type {
   SealedKey,
   StoredConnection,
 } from '../repositories/connection-repository.js';
-import type { ProviderApi, UpstreamCall, UpstreamResult } from './ports.js';
+import type { ProviderApi, UpstreamCall, UpstreamResult } from '../domain/ports.js';
 
 interface ConnectionDeps {
   readonly repo: ConnectionRepository;

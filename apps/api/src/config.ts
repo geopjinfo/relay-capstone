@@ -26,7 +26,10 @@ import {
   type OtlpExport,
   resolveSecretFiles,
 } from '@relay/clients';
-import { secureGatewayAdminUrl, type GatewayAdminSettings } from './lib/gateway-admin-client.js';
+import {
+  secureGatewayAdminUrl,
+  type GatewayAdminSettings,
+} from './adapters/gateway-admin-client.js';
 
 /** `10.0.0.5`, `10.0.0.0/8`, `::1` or `fd00::/8`. */
 function isAddressOrRange(entry: string): boolean {

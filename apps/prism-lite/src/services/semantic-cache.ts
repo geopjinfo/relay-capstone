@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { similarity, type Embedder } from '../domain/embedding/embedder.js';
 import type { SemanticEntry, SemanticScope, SemanticStore } from '../domain/cache/semantic.js';
-import type { GatewayLog } from './ports.js';
+import type { GatewayLog } from '../domain/ports.js';
 
 export interface SemanticCacheConfig {
   /** The lowest similarity served as a hit; picked on the calibration split (REQ-526). */

@@ -1561,10 +1561,11 @@ Decisions D-1691 and D-1692, measured in E-026.
 ### REQ-650 Layer rows block upward imports in every layered app (v2 Should, G14)
 Decision D-1310. Follows the 2026-12-05 standards audit.
 - In each layered app (api, worker, Prism-lite, TrustDesk), lint rejects an import from a layer above the file's own, types included: controllers from routes; services from routes, controllers or the runner; repositories from those or services; clients and data files from repositories or above; the domain from any layer or `lib/`.
-- `lib/` imports no layer and no data source or client by value (`@relay/db`, fastify, pg, kysely, undici, and `@relay/clients` apart from its pure crypto exports `sign`, `signingKey`, `totpAad` and `KeyUnavailableError`); types are allowed.
-- Files that broke a row when it landed are listed in `LAYER_BASELINE` in `eslint.config.js`, each with the row it may still break and its audit finding. A test fails when an entry no longer breaks its row, and another caps the list at its first length, so it only shrinks.
+- `lib/` imports no layer and no data source or client by value (`@relay/db`, fastify, pg, kysely, undici, and `@relay/clients` apart from its pure crypto exports `sign`, `signingKey`, `totpAad` and `KeyUnavailableError` and the AI gateway's zod wire schemas, D-1720), and no `adapters/` file by value; types are allowed.
+- Files that broke a row when it landed are listed in `LAYER_BASELINE` in `eslint.config.js`, each with the row it may still break and its audit finding. A test fails when an entry no longer breaks its row, and another caps the list, so it only shrinks; the cap is zero since D-1720.
 - In the console (D-1315), only the data layer imports `src/api/` by value: `src/api/`, `src/hooks/`, any `use-*.ts` hook file, the app shell in `src/app/` and `main.tsx`. Pages, components, the builder and the simulator reach the api through a hook; they may still import `ApiError` and types from `src/api/`, and components may call hooks.
 - The console imports the contract's index by type only, and may import its browser entry points (`@relay/contract/<entry>`, Zod Mini or plain TypeScript) by value with no inline lint disable (D-1316). Any other contract subpath fails lint.
+- Routes, controllers and services take an `adapters/` file as a type only; `main.ts` and the wiring build adapters (D-1720). `LAYER_BASELINE` is empty and capped at zero, so every file meets every row (D-1720).
 
 ### REQ-651 Comment rules checked on every lint run (v2 Should, G14)
 Decision D-1311. Follows the 2026-12-05 standards audit.

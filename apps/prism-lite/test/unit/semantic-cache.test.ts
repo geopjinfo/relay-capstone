@@ -14,7 +14,7 @@ import {
   type ChatRequest,
   type GatewayConfig,
 } from '../../src/services/gateway-service.js';
-import type { Upstream } from '../../src/services/ports.js';
+import type { Upstream } from '../../src/domain/ports.js';
 import {
   createSemanticCache,
   normalizePrompt,

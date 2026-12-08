@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as clients from '@relay/clients';
 import { describe, expect, it, vi } from 'vitest';
-import { createGatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
+import { createGatewayAdmin } from '../../../src/adapters/gateway-admin-client.js';
 
 describe('gateway route client (REQ-415 part three)', () => {
   it("REQ-415: calls the gateway's route admin for the workspace and maps each refusal", async () => {

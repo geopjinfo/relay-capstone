@@ -389,7 +389,7 @@ import { createAiRequestController } from './controllers/ai-request-controller.j
 import { createAiRequestService } from './services/ai-request-service.js';
 import { createAiCaptureService } from './services/ai-capture-service.js';
 import { createProviderKeyService } from './services/provider-key-service.js';
-import type { GatewayAdmin } from './lib/gateway-admin-client.js';
+import type { GatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
 

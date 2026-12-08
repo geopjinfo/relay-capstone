@@ -10,7 +10,7 @@ import {
   RouteList,
   RouteParams,
   RouteRetire,
-} from '../lib/gateway-admin-client.js';
+} from '../lib/gateway-schemas.js';
 import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';

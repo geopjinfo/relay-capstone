@@ -27,7 +27,7 @@ import type {
   Upstream,
   UpstreamFailure,
   UpstreamStreamResult,
-} from './ports.js';
+} from '../domain/ports.js';
 import type { RouteVersion } from '../provider-connection-dependencies.js';
 import type { SemanticEntry } from '../domain/cache/semantic.js';
 import type { SemanticCache, SemanticProbe } from './semantic-cache.js';

@@ -39,7 +39,7 @@ import {
   purgeDatabaseOf,
   type ApiConfig,
 } from './config.js';
-import { createGatewayAdmin } from './lib/gateway-admin-client.js';
+import { createGatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createOidcProvider } from './lib/oidc-client.js';
 import { createLocalKekSealer, createLocalSecretCipher, embedderFor } from '@relay/clients';
 import { createLogger } from './observability/logger.js';

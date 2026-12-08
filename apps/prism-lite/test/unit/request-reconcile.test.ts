@@ -6,7 +6,7 @@ import {
   type ChatRequest,
   type GatewayConfig,
 } from '../../src/services/gateway-service.js';
-import type { ResponseCache, Upstream } from '../../src/services/ports.js';
+import type { ResponseCache, Upstream } from '../../src/domain/ports.js';
 import {
   failed,
   fakeCache,

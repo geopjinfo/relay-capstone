@@ -14,7 +14,7 @@ import { createMeterRepository } from '../../src/repositories/meter-repository.j
 import { createRequestRepository } from '../../src/repositories/request-repository.js';
 import type { PrismFastify } from '../../src/routes/chat-routes.js';
 import { createGatewayService } from '../../src/services/gateway-service.js';
-import type { NewExternalKey } from '../../src/services/ports.js';
+import type { NewExternalKey } from '../../src/domain/ports.js';
 import { createExternalKeys, MAX_ACTIVE_EXTERNAL_KEYS } from '../../src/services/external-keys.js';
 import { ok } from '../support/fakes.js';
 import { migratePrism } from '../../src/migrate.js';

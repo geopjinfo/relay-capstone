@@ -13,7 +13,7 @@ import { createMeterRepository } from '../../src/repositories/meter-repository.j
 import { createRequestRepository } from '../../src/repositories/request-repository.js';
 import type { PrismFastify } from '../../src/routes/chat-routes.js';
 import { createGatewayService } from '../../src/services/gateway-service.js';
-import type { Catalog } from '../../src/services/ports.js';
+import type { Catalog } from '../../src/domain/ports.js';
 import { startMockProvider, type MockProvider } from '../support/mock-providers.js';
 import { createPrismDb, type PrismDb } from '../support/prism-db.js';
 
