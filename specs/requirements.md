@@ -1223,7 +1223,7 @@ Depends on REQ-237. Decision D-1140.
 - CSP stays `default-src 'self'`: the library positions cards through CSSOM (`el.style`), which the policy allows, but the build test still fails on `style=""` markup, `setAttribute('style')`, `cssText` and a runtime `<style>`, and no console source uses a `style` prop.
 
 ### REQ-354 Run playback on the graph (v2 Should, G7e, size L)
-Depends on REQ-249 and REQ-245. Decisions D-1586, D-1588. Built in parts. Part one, below, is replay and live on the run page's graph. Part two adds the retry badge, the approval halo, the single failure nudge and the accent trace. Part three, not built, makes one component shared with the simulator's playback.
+Depends on REQ-249 and REQ-245. Decisions D-1586, D-1588. Built in parts. Part one, below, is replay and live on the run page's graph. Part two adds the retry badge, the approval halo, the single failure nudge and the accent trace. Part three makes one playback bar shared with the simulator and the template Try it. Decision D-1750 covers part three.
 
 Part one:
 - On a signed-in run page with at least one step, the Graph section has a "Playback" toolbar above the graph. Its buttons are Live, First step, Previous step, Play (Pause while playing) and Next step, plus a "Step" number field from 1 to the run's step count, which says "of N". Every control is at least 24 by 24 CSS pixels (WCAG 2.5.8).
@@ -1240,6 +1240,12 @@ Part two:
 - An approval card whose latest step is `waiting` wears a halo: a still ring in the waiting colour, plus a pulse that runs three times and stops (WCAG 2.2.2). The halo goes when the step leaves `waiting`.
 - A card nudges once, a small side-to-side shake, when its latest step turns `failed`, including on first paint of a failed run. It doesn't nudge again while the step stays failed.
 - The motion preference (REQ-348) cuts the trace, the pulse and the nudge, and a hidden tab (REQ-356) pauses the trace and pulse and drops the nudge. The colours, ring, chips and words stay.
+
+Part three:
+- One playback toolbar, "Playback", serves the run page, the builder's Simulation panel (REQ-335) and the template gallery's Try it (REQ-342). It has First, Previous, Next and Last buttons named for what it plays ("First step" on a run, "First event" in a simulation), Play or Pause, and a number field labelled Step or Event with "of N". The run page adds Live in front.
+- The caller holds the position and the play state. The bar keeps only the field's half-typed text, and every caller gets the same field rules (a whole number in range moves; anything else waits; Enter or leaving the field clamps). Every caller plays at the same 700 ms pace through one timer hook.
+- Unavailable controls stay focusable with `aria-disabled` and a muted look. When the simulation is out of date, every control is unavailable and the field is read-only.
+- The bar lives outside the builder's chunk, so the template gallery still loads without it.
 
 ### REQ-251 Trigger, re-run and cancel from the console (v2 Must, G4b)
 - For a signed-in session only (D-411); a token tab keeps v1's run page, with Cancel run alone, and v1's read-only workflow page, their markup and calls unchanged.
@@ -2685,7 +2691,7 @@ Depends on REQ-333, REQ-315 and REQ-334. Decisions D-860, D-861.
 - The result is a list in words that say what would happen ("classify would succeed.", "refund_gate would be rejected (simulated decision).", "The run would be cancelled after 3 steps."), each step with its input and output. The path shows on the canvas cards (a rejected gate as cancelled), under a banner that says it is a simulation and nothing ran for real.
 - An edit after a simulation takes the path off the canvas and marks the result out of date.
 - The panel, its result and the canvas banner say "Simulation", and no copy claims anything about delivery or recovery.
-- Playback: Play, Pause, Previous, Next and "Show the end" step the result's events across the canvas cards one at a time ("Showing 2 of 5"), with the current result line marked. Play from the end starts over, moves on every 700 ms and stops at the last event, on Pause, or when an edit makes the result stale.
+- Playback: Play, Pause, First event, Previous event, Next event, Last event and an Event field (REQ-354's shared playback bar) step the result's events across the canvas cards one at a time ("Showing 2 of 5"), with the current result line marked. Play from the end starts over, moves on every 700 ms and stops at the last event, on Pause, or when an edit makes the result stale.
 - Pin: a step that succeeded with an object output, other than a condition, delay or approval, can be pinned from the result, and every later simulation sends it in `pins` until unpinned. Under `RELAY_PROFILE=production` pins are kept with `PUT` and `DELETE /workflows/{id}/pins/{nodeId}` and load with the builder; elsewhere, or when they don't load, they last while the page is open, and the panel says which.
 - Saved samples (production only): "Use a saved sample" lists the workflow's trigger samples, marking personal data, and fills the trigger body from the one picked. "Save as a sample" posts the current body with a name and the personal-data choice, checked by default. The graded profile calls none of the samples or pins routes.
 
@@ -2752,7 +2758,7 @@ Depends on REQ-341, REQ-335 and REQ-327. Decision D-1424.
 - Cards come in categories by how the workflow starts ("Start from a webhook", "Start by hand", "Run on a schedule", then any other trigger), each card showing the template's checked-in SVG thumbnail from `GET /templates/{id}/thumbnail`, its name, description, step count and trigger. The gallery's chunk never imports the lazy builder chunk.
 - Search (name or description, case ignored), a "Starts" filter and a "Uses step" filter (each offering only the triggers and step types the templates use) narrow the cards together, with a live count. When nothing matches, the page says so and offers Clear filters, which puts focus back on the search box.
 - A card whose trigger or step types are missing from this deployment's `GET /catalog` is disabled: its Preview button is `aria-disabled` and looks disabled, and the card states which types are missing. If the catalog can't be read, no card is disabled and the page says it couldn't check.
-- Preview opens a drawer with the template's plain-English narration (REQ-327), the fields a user can set, and Try it. Try it runs a named sample with `POST /templates/{id}/simulate` and plays the result back one event at a time. Play moves on every 700 ms and stops at the end; Previous, Next and Show the end move by hand; the drawer shows "Showing n of m" and describes each event with the builder's words (REQ-335), and a polite live line reads the current event. Closing the drawer cancels a try in flight, and focus returns to the card's Preview button. A failed try says why. Nothing is stored.
+- Preview opens a drawer with the template's plain-English narration (REQ-327), the fields a user can set, and Try it. Try it runs a named sample with `POST /templates/{id}/simulate` and plays the result back one event at a time. Play moves on every 700 ms and stops at the end; First event, Previous event, Next event, Last event and the Event field (REQ-354's shared playback bar) move by hand; the drawer shows "Showing n of m" and describes each event with the builder's words (REQ-335), and a polite live line reads the current event. Closing the drawer cancels a try in flight, and focus returns to the card's Preview button. A failed try says why. Nothing is stored.
 - Axe finds no violations on the gallery or the open drawer.
 - Each runnable card and the preview link to "Use this template" (REQ-343). Showcases lead the gallery (REQ-507).
 
