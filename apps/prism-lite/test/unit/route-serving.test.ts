@@ -344,4 +344,14 @@ describe('serving workspace routes (REQ-415 part two)', () => {
     // 15 tokens at a dollar per million, answered by the first, cheaper step.
     expect(both.meter.settles[0]?.actualMicros).toBe(15n);
   });
+
+  it('REQ-416: a run key calls any route of its own workspace by name, and nothing else', async () => {
+    const s = await setup({ allowed: ['@routes'] });
+    s.save([{ connection: 'a', model: 'vendor/smart' }]);
+    expect((await s.chat({ model: 'smart', messages })).status).toBe(200);
+    expect((await s.chat({ model: `${s.ids.a}/vendor/smart`, messages })).status).toBe(403);
+    expect((await s.chat({ model: 'other', messages })).status).toBe(403);
+    expect((await s.chat({ model: '@routes', messages })).status).toBe(403);
+    expect(s.calledWith()).toHaveLength(1);
+  });
 });
