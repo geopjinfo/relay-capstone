@@ -343,5 +343,30 @@ describe('start from plain English', () => {
       }
       expect(within(card(canvas, 'notify_support')).getByText('AI drafted')).toBeTruthy();
     });
+    expect(card(canvas, 'notify_support').getAttribute('aria-label')).toMatch(/, AI drafted/);
+    expect(card(canvas, 'notify_support').style.transform).toBe(placed);
+  });
+
+  it('REQ-328: a draft that arrives after the person has left the page does not pull them back', async () => {
+    let answer: (r: Response) => void = () => undefined;
+    const late = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const { calls, user } = open({ 'POST /workflows/compile': () => late });
+    await user.type(await field(), 'Triage tickets');
+    await user.click(screen.getByRole('button', { name: 'Draft it' }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.path === '/workflows/compile')).toBe(true);
+    });
+    act(() => {
+      window.location.hash = '#/approvals';
+    });
+    await pageHeading('Approvals');
+    await act(async () => {
+      answer(json(201, COMPILED));
+      await late;
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(window.location.hash).toBe('#/approvals');
   });
 });

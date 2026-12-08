@@ -55,7 +55,7 @@ export function handOff(workflowId: string, handoff: DraftedHandoff): void {
   held.set(workflowId, handoff);
 }
 
-/** The handoff for this workflow, until its note is dismissed. A pure read, so render can call it. */
+/** The handoff for this workflow, until the builder that reads it drops it. A pure read, for render. */
 export function heldHandoff(workflowId: string): DraftedHandoff | null {
   return held.get(workflowId) ?? null;
 }
