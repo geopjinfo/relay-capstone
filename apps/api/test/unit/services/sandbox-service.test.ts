@@ -2,7 +2,14 @@ import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { SimulationEvent } from '@relay/contract';
-import { loadCatalog, validateDefinition, type NodeType } from '@relay/engine';
+import {
+  EXTENSION_TYPES,
+  loadCatalog,
+  operationKey,
+  validateDefinition,
+  type NodeType,
+  type PinnedOperationRef,
+} from '@relay/engine';
 import { buildApi } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { createSandboxController } from '../../../src/controllers/sandbox-controller.js';
@@ -179,4 +186,63 @@ describe('sandbox service (REQ-333)', () => {
     );
     expect(response.status).toBe(200);
   });
+
+  it('REQ-494: pinned operations are read once each, capped, and reach the thread (D-1881)', async () => {
+    const op = {
+      method: 'GET' as const,
+      path: '/things/{id}',
+      servers: ['https://api.vendor.test'],
+      paramsCheck: { type: 'object' },
+      outputCheck: {},
+    };
+    const asked: (readonly PinnedOperationRef[])[] = [];
+    const service = createSandboxService({
+      catalog,
+      code: true,
+      // Every other extension type off, as a deploy with only the importer on would run.
+      omitNodeTypes: EXTENSION_TYPES.nodes.filter((t) => t !== 'call_operation'),
+      validation: { connections: true },
+      operationReads: (pins) => {
+        asked.push(pins);
+        return Promise.resolve(new Map([[operationKey('vendor', 1, 'op_0'), op]]));
+      },
+    });
+    const step = (i: number) => ({
+      id: `c${String(i)}`,
+      type: 'call_operation',
+      params: {
+        integration: 'vendor',
+        version: 1,
+        // The first two share a pin, so it's read once.
+        operation: `op_${String(Math.max(0, i - 1))}`,
+        method: 'GET',
+        path: { id: 'a/b' },
+      },
+      next: i === 32 ? null : `c${String(i + 1)}`,
+    });
+    const nodes = Array.from({ length: 33 }, (_, i) => step(i));
+    const res = await service.simulate(
+      {
+        definition: { ...definition, entry: 'c0', limits: { max_steps: 40 }, nodes },
+        http: { c0: { status: 200, body: { ok: true } } },
+      },
+      log,
+    );
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toHaveLength(30);
+    if (!res.ok) throw new Error(res.error.message);
+    expect(res.value[0]).toMatchObject({
+      node_id: 'c0',
+      status: 'succeeded',
+      output: { status: 200, body: { ok: true } },
+      sent: [{ method: 'GET', url: 'https://api.vendor.test/things/a%2Fb' }],
+    });
+    expect(res.value[1]).toMatchObject({ node_id: 'c1', status: 'succeeded' });
+    // The third step's pin was read and not found: it fails as not imported, as a run would.
+    expect(res.value[2]).toMatchObject({
+      node_id: 'c2',
+      status: 'failed',
+      error: { code: 'operation_unavailable' },
+    });
+  }, 20_000);
 });

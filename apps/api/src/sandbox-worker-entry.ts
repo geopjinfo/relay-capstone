@@ -3,6 +3,7 @@ import { SimulateRequest } from '@relay/contract';
 import { sandboxCodeRunner } from '@relay/code-sandbox';
 import {
   BRANCHES,
+  CALL_OPERATION_METHODS,
   EXTENSION_CATALOG_FILE,
   EXTENSION_TYPES,
   extensionFileWithout,
@@ -75,11 +76,35 @@ const Job = z.object({
     .object({ port: z.instanceof(MessagePort), maxCalls: z.int().min(1) })
     .nullable()
     .default(null),
+  operations: z
+    .array(
+      z.tuple([
+        z.string(),
+        z.object({
+          method: z.enum(CALL_OPERATION_METHODS),
+          path: z.string(),
+          servers: z.array(z.string()),
+          paramsCheck: z.record(z.string(), z.unknown()),
+          outputCheck: z.unknown(),
+        }),
+      ]),
+    )
+    .default([]),
 });
 
 // The API sends its request with a cloneable snapshot of the pack catalog.
-const { nodes, triggers, budget, stepCeiling, input, validation, code, omitNodeTypes, live } =
-  Job.parse(workerData);
+const {
+  nodes,
+  triggers,
+  budget,
+  stepCeiling,
+  input,
+  validation,
+  code,
+  omitNodeTypes,
+  live,
+  operations,
+} = Job.parse(workerData);
 function lookup<K, V>(specs: ReadonlyMap<K, V>, type: K): V {
   const spec = specs.get(type);
   if (spec === undefined) throw new Error(`Missing catalog spec for ${String(type)}`);
@@ -186,6 +211,7 @@ const result = await simulateRequest(catalog, input, {
           ),
           runner: sandboxCodeRunner,
           runCreatedAtMs: Date.now(),
+          operations: new Map(operations),
         },
       }
     : {}),

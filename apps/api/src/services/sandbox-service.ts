@@ -1,5 +1,12 @@
 import type { SimulateRequest } from '@relay/contract';
-import type { Catalog, ValidateOptions } from '@relay/engine';
+import {
+  operationKey,
+  pinnedOperationOf,
+  type Catalog,
+  type PinnedOperation,
+  type PinnedOperationRef,
+  type ValidateOptions,
+} from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import {
   DEFAULT_BUDGET,
@@ -18,6 +25,8 @@ export const SIMULATION_CONCURRENCY = 4;
 export const LIVE_SIMULATION_CONCURRENCY = 2;
 /** A live simulation's wall clock: room for a few gateway calls of up to 30 s each. */
 export const LIVE_BUDGET: SimulationBudget = { ...DEFAULT_BUDGET, maxMs: 120_000 };
+/** Pinned operations one simulation reads, as publish caps its own read (D-1517, D-1881). */
+export const MAX_SIMULATED_OPERATIONS = 30;
 
 export interface SandboxService {
   /** With `live`, ai steps call the real model through it (REQ-338). */
@@ -39,7 +48,28 @@ export function createSandboxService(deps: {
   /** Extension node types left out by flags; the thread loads the extension without them. */
   readonly omitNodeTypes?: readonly string[];
   readonly liveBudget?: SimulationBudget;
+  /**
+   * RELAY_OPENAPI_IMPORT: reads the operations call_operation steps pin, by `operationKey`, so
+   * the simulation sends what a run would (G12, D-1881).
+   */
+  readonly operationReads?: (
+    pins: readonly PinnedOperationRef[],
+  ) => Promise<ReadonlyMap<string, PinnedOperation>>;
 }): SandboxService {
+  /** The definition's pins, to read before the thread starts: it has no database. */
+  const pinsOf = (req: SimulateRequest): readonly PinnedOperationRef[] => {
+    if (deps.operationReads === undefined) return [];
+    const pins = new Map<string, PinnedOperationRef>();
+    for (const node of req.definition.nodes) {
+      const pin = pinnedOperationOf(node);
+      if (pin === null) continue;
+      // Past the cap a step fails as not imported, so one request can't read a whole catalog.
+      if (pins.size >= MAX_SIMULATED_OPERATIONS) break;
+      pins.set(operationKey(pin.integration, pin.version, pin.operation), pin);
+    }
+    return [...pins.values()];
+  };
+
   const limit = deps.concurrency ?? SIMULATION_CONCURRENCY;
   let running = 0;
   let runningLive = 0;
@@ -60,6 +90,12 @@ export function createSandboxService(deps: {
       running += 1;
       if (live !== undefined) runningLive += 1;
       try {
+        const pins = pinsOf(req);
+        // Awaited only with pins, so a plain request starts its thread on this tick.
+        const operations =
+          pins.length === 0 || deps.operationReads === undefined
+            ? []
+            : [...(await deps.operationReads(pins))];
         const result = await runSimulationWorker(
           deps.catalog,
           req,
@@ -72,6 +108,7 @@ export function createSandboxService(deps: {
           deps.code === true,
           deps.omitNodeTypes ?? [],
           live ?? null,
+          operations,
         );
         if (!result.ok) return result;
         const events = result.value;

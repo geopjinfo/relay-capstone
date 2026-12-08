@@ -5789,3 +5789,19 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** add `@lhci/cli` 0.16.1 (Lighthouse 13.6) as a root dev dependency, exact pin, as the coordinator approved. `test/browser/site-lighthouse.browser.test.ts` runs `lhci collect` once against the built page in the Playwright Chromium (`CHROME_PATH`) and fails below 0.95 in any of the four categories, naming the audits that cost points. It is a dev dependency only, so the images and `THIRD_PARTY_NOTICES.md` don't change.
 - **Why:** the G7h exit asks for Lighthouse 95+; running it inside `test:browser` puts it in ci:local and the GitHub check without a CI change. One run takes about 15 s.
 - **Numbers:** on 2026-12-08 the page scored 98 performance (LCP 0.9 s, CLS 0), 100 accessibility, 100 best practices and 100 SEO. Lighthouse's simulated throttling makes the performance score steady between runs, and the 3-point margin is the headroom.
+
+## D-1881 Simulations run imported operations from rows the api reads first
+- **Date:** 2026-12-08
+- **Decision:** the simulator runs a `call_operation` step with the engine's `callOperationExecutor` over its recording client, answered by the step's `http` fixture. The api reads each pinned operation (method, path, the version's servers, the two checks) through a new `IntegrationRepository.pinnedOperation` in one short transaction before it starts the simulation thread, at most 30 pins per request and each once, and passes them in the thread's job. A pin that wasn't read is missing to the executor, so the step fails `operation_unavailable` as a run would. Connection references in a simulated step's header become `[connection NAME]` before the executor sees them, for `call_operation` and `http_request` alike.
+- **Why:** the simulator had no `call_operation` path, so simulating an imported step ended `internal_error`; G12 needs a real spec's step simulated before it runs. The thread has no network and no database by design (REQ-333), so the read stays on the api side, bounded like publish's (D-1517). Without the mark an `http_request` header holding a connection reached the executor as an object and the step failed, which no run would do.
+- **Trade-off:** a step with no fixture gets the simulator's generic 200 `{}`, which many output checks refuse; the error says so, and a fixture fixes it. Synthesising an answer from the output schema would hide a real mismatch. Pins past 30 fail as not imported in the simulation while publish leaves them unchecked; a definition that large is rare and the step's message names the pin.
+
+## D-1882 The real-spec test reads the corpus cache and fetches once
+- **Date:** 2026-12-08
+- **Decision:** `test/e2e/real-spec-typed-step.e2e.test.ts` loads Stripe's and GitHub's specs with the corpus loader (`examples/openapi-corpus/load.ts`, moved out of `run.ts`): the per-user temp cache by SHA-256, else the pinned raw GitHub URL, refused unless the bytes hash to the pin. Only `servers` is rewritten, after the hash check, to point at a local vendor server. Stripe's GET customer runs as a read with no key; GitHub's create issue runs as a side effect and the vendor answers with GitHub's own `issue` example, so the output check meets the vendor's real shape.
+- **Why:** the specs are 8.3 MB and 14.5 MB, too big to commit, and a pinned commit plus a hash is as fixed as a copy. The cache makes reruns offline.
+- **Trade-off:** the first e2e run on a fresh machine or CI runner downloads about 23 MB from raw.githubusercontent.com and fails loudly if it can't; that's a network dependency in the e2e suite, accepted for G12's exit check.
+
+## D-1883 SQL sign-off: the simulation's pinned operation read
+- **Date:** 2026-12-08
+- **Decision:** PENDING cold review of `IntegrationRepository.pinnedOperation`.

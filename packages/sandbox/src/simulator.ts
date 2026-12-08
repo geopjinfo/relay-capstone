@@ -4,13 +4,18 @@ import {
   agentToolExecutor,
   AGENT_TOOL_STEP,
   approvalExecutor,
+  callOperationExecutor,
+  CheckCache,
   conditionExecutor,
   decideRetry,
   delayExecutor,
   httpRequestExecutor,
   isNodeType,
+  materializeConnections,
   materializeSecrets,
+  nodeConnectionRefs,
   nodeSecretRefs,
+  operationKey,
   nextOf,
   notifyExecutor,
   orderActionExecutor,
@@ -38,6 +43,7 @@ import {
   type NodeType,
   type OutboundRequest,
   type OutboundResponse,
+  type PinnedOperation,
   type PlannedStep,
   type RetryPolicy,
   type StepHistoryEntry,
@@ -143,6 +149,11 @@ export interface SimulatedCode {
   readonly runner: CodeRunner;
   /** A seeded step's clock, standing in for the run's created_at. */
   readonly runCreatedAtMs: number;
+  /**
+   * The operations call_operation steps pin, by `operationKey`, as the api read them (G12, D-1881).
+   * A pin missing here fails its step as not imported, as the worker's read would.
+   */
+  readonly operations?: ReadonlyMap<string, PinnedOperation>;
 }
 
 export type SimulationEvent =
@@ -520,6 +531,9 @@ function simulatedAttachmentClient(sent: { current: OutboundRequest[] }): SideEf
   };
 }
 
+/** The workspace a simulated call_operation step reads its pin in; the api already scoped it. */
+const SIMULATED_WORKSPACE = 'ws_simulated';
+
 /** The sender a simulated email shows; a worker uses its own RELAY_EMAIL_FROM. */
 export const SIMULATED_EMAIL_FROM = 'relay@simulated.invalid';
 
@@ -571,11 +585,20 @@ function simulatedEmailTransport(
  * and the builder sees which header would carry which secret. The worker resolves the same sites.
  */
 export const secretMark = (name: string): string => `[secret ${name}]`;
+/** What a connection's header shows in a simulation: which connection, never its credential. */
+export const connectionMark = (name: string): string => `[connection ${name}]`;
+
 function withSecretMarks(planned: PlannedStep): PlannedStep {
   const sites = nodeSecretRefs(planned.node);
-  if (sites.length === 0) return planned;
+  const refs = nodeConnectionRefs(planned.node);
+  if (sites.length === 0 && refs.length === 0) return planned;
   const marks = new Map(sites.map((s) => [s.name, secretMark(s.name)]));
-  return { ...planned, input: materializeSecrets(planned.input, sites, marks) };
+  const secrets =
+    sites.length === 0 ? planned.input : materializeSecrets(planned.input, sites, marks);
+  // Marked like a secret, so the step's request shows which connection its header would carry.
+  const headers = new Map(refs.map((r) => [r.header, connectionMark(r.name)]));
+  const input = refs.length === 0 ? secrets : materializeConnections(secrets, refs, headers);
+  return { ...planned, input };
 }
 
 /** A fixture map's own entry; a node id like `toString` must not read the prototype. */
@@ -679,6 +702,10 @@ export async function simulate(
   const callWorkflow = code?.extension.nodeTypes.includes('call_workflow') === true;
   // An email is a side effect, so the simulator records the would-send and sends nothing (REQ-626).
   const emailSent: { current: OutboundRequest[] } = { current: [] };
+  // The operation the api read for the pin, sent to the step's http fixture (G12, D-1881).
+  const callOperation = code?.extension.nodeTypes.includes('call_operation') === true;
+  const operations = code?.operations ?? new Map<string, PinnedOperation>();
+  const operationChecks = new CheckCache(8);
   const sendEmail =
     code?.extension.nodeTypes.includes('send_email') === true
       ? sendEmailExecutor({
@@ -797,6 +824,23 @@ export async function simulate(
           result = runWaitEvent(planned);
         } else if (node.type === 'call_workflow' && callWorkflow) {
           result = runCallWorkflow(planned);
+        } else if (node.type === 'call_operation' && callOperation) {
+          const fixture = own(input.http, node.id);
+          const client = honouringStatuses(recordingClient(sent, fixture, world, 'http_request'));
+          result = await callOperationExecutor({
+            client,
+            checks: operationChecks,
+            operations: {
+              get: (ref) =>
+                Promise.resolve(
+                  operations.get(operationKey(ref.integration, ref.version, ref.operation)) ?? null,
+                ),
+            },
+          }).execute(withSecretMarks(planned), {
+            attempt,
+            signal: AbortSignal.timeout(budget.maxMs),
+            workspaceId: SIMULATED_WORKSPACE,
+          });
         } else if (node.type === 'send_email' && sendEmail !== null) {
           emailSent.current = sent;
           result = await sendEmail.execute(withSecretMarks(planned), {
