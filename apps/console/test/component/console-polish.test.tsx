@@ -95,7 +95,8 @@ describe('console polish (#662)', () => {
       routes: { 'GET /runs/run_1': () => json(200, finished) },
     });
     await openRun('run_1');
-    const duration = screen.getByText('Duration', { selector: 'dt' }).nextElementSibling;
+    // The header's details can land a render after the heading when the machine is busy (#838).
+    const duration = (await screen.findByText('Duration', { selector: 'dt' })).nextElementSibling;
     expect(duration).toHaveTextContent('4.0 s');
     expect(duration).toHaveClass('tabular-nums');
     expect(duration?.querySelector('.font-mono')).toBeNull();

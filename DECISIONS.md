@@ -5695,3 +5695,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the console's Load examples and Remove untouched examples summaries show each example's name from `GET /examples` instead of its workflow or template id. The load waits for the list refresh before it shows its summary, so the new examples' names are there, matched by template id. The remove takes its names from the list as it stood when the member confirmed, since removed examples leave it. An id the list doesn't know, such as a template this deployment doesn't serve, shows as the id.
 - **Why:** ids like `example_wf_refund_once` mean nothing to someone who only saw the names in the list. Reading the names from the examples list adds no request; the templates list would, only for the unavailable ones.
 - **Trade-off:** the load summary appears after the list refetch instead of with the answer, a few hundred milliseconds later. The examples query key stays under `workflows`, so any workflows refresh also refetches `/examples`; that is what keeps the Example tags current with the list.
+
+## D-1871 Run header test waits for its Duration term
+- **Date:** 2026-12-08
+- **Decision:** the REQ-245 run header test in `console-polish.test.tsx` finds the `Duration` term with `findByText` after `openRun`, not `getByText`. The assertions on its value and classes are unchanged.
+- **Why:** `openRun` waits for the page heading only. Under coverage load the header's details can render a tick later, so the synchronous read failed once in 9316 tests (#838).
+- **Trade-off:** none; the test checks the same things and waits at most the shared async timeout.
+
