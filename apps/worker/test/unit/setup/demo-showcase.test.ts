@@ -76,6 +76,21 @@ describe('trial showcase seeds (REQ-509, D-1712)', () => {
     expect(JSON.stringify(incident)).not.toContain('api.github.com');
   });
 
+  it('REQ-486: a deploy whose private names carry a suffix points the incident showcase at its own mock host', () => {
+    const incident = showcaseSeeds(
+      TEMPLATES,
+      undefined,
+      'http://relay-trial-chaos-x1y2:9213',
+    ).workflows.find((w) => at(w, 'id') === 'wf_incident_rollback');
+    const nodes = at(incident, 'nodes');
+    const open = Array.isArray(nodes)
+      ? Array.from<unknown>(nodes).find((n) => at(n, 'id') === 'open_revert')
+      : undefined;
+    expect(at(open, 'params', 'url')).toBe(
+      'http://relay-trial-chaos-x1y2:9213/repos/example-org/shop/pulls',
+    );
+  });
+
   it('REQ-509: the default secret is random and never the redacted placeholder', () => {
     const one = showcaseSeeds(TEMPLATES).workflows.map((w) => at(w, 'trigger', 'secret'));
     const two = showcaseSeeds(TEMPLATES).workflows.map((w) => at(w, 'trigger', 'secret'));

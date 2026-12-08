@@ -977,3 +977,44 @@ export function loadMigrateConfig(
 export function loadMigrateConfigFromProcess(): MigrateConfig {
   return loadMigrateConfig(process.env);
 }
+
+/**
+ * Read only when RELAY_SEED_DEMO=showcase (D-1715), so graded and production migrate still read
+ * nothing past MIGRATE_ENV_SCHEMA: where the incident showcase's GitHub calls go. The demo
+ * overlay's alias by default; a host whose private names carry a suffix (Render) sets it.
+ */
+export const SHOWCASE_ENV_SCHEMA = z.object({
+  RELAY_DEMO_GITHUB_URL: z.preprocess(
+    unsetIfEmpty,
+    z
+      .url({ protocol: /^https?$/ })
+      .refine((v) => {
+        const u = URL.parse(v);
+        return (
+          u !== null &&
+          u.pathname === '/' &&
+          u.search === '' &&
+          u.hash === '' &&
+          u.username === '' &&
+          u.password === ''
+        );
+      }, 'scheme, host and port only')
+      .default('http://mock-github:9213'),
+  ),
+});
+
+export function loadShowcaseConfig(env: Readonly<Record<string, string | undefined>>): {
+  readonly githubUrl: string;
+} {
+  const parsed = SHOWCASE_ENV_SCHEMA.safeParse(env);
+  if (!parsed.success)
+    throw new ConfigError(
+      ['RELAY_DEMO_GITHUB_URL'],
+      'invalid migrate config\n  RELAY_DEMO_GITHUB_URL: an http(s) URL with scheme, host and port only',
+    );
+  return { githubUrl: new URL(parsed.data.RELAY_DEMO_GITHUB_URL).origin };
+}
+
+export function loadShowcaseConfigFromProcess(): { readonly githubUrl: string } {
+  return loadShowcaseConfig(process.env);
+}

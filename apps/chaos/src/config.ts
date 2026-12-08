@@ -53,7 +53,8 @@ const GATE_ENV = GATE_ENV_SCHEMA.refine((e) => e.CHAOS_RESTART_AFTER_MS < e.CHAO
 export const CONTROLLER_ENV_SCHEMA = z.object({
   LOG_LEVEL: level,
   RELAY_CHAOS_TOKEN: token,
-  CHAOS_GATE_TOKEN: token,
+  // Unset on a host with no Docker socket (the Render trial, D-1714): no gate, so no kill route.
+  CHAOS_GATE_TOKEN: token.optional(),
   CHAOS_GATE_URL: z.url({ protocol: /^https?$/ }).default('http://chaos-gate:8097'),
   CHAOS_HOST: z.string().min(1).default('0.0.0.0'),
   CHAOS_PORT: int(1, 65_535).default(8_096),

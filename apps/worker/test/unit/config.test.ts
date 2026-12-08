@@ -5,6 +5,7 @@ import {
   loadWorkerConfig,
   MIGRATE_ENV_SCHEMA,
   loadMigrateConfig,
+  loadShowcaseConfig,
   WORKER_ENV_SCHEMA,
 } from '../../src/config.js';
 
@@ -338,6 +339,29 @@ describe('worker config', () => {
     expect(
       loadMigrateConfig({ ...url, RELAY_PROFILE: 'production', RELAY_SEED_DEMO: 'true' }),
     ).toMatchObject({ seed: true, showcase: false });
+  });
+
+  it('REQ-486: where the showcase GitHub calls go is read apart from the migrate env, with the demo alias by default', () => {
+    expect(loadShowcaseConfig({})).toEqual({ githubUrl: 'http://mock-github:9213' });
+    expect(loadShowcaseConfig({ RELAY_DEMO_GITHUB_URL: '' })).toEqual({
+      githubUrl: 'http://mock-github:9213',
+    });
+    expect(
+      loadShowcaseConfig({ RELAY_DEMO_GITHUB_URL: 'http://relay-trial-chaos-x1y2:9213/' }),
+    ).toEqual({ githubUrl: 'http://relay-trial-chaos-x1y2:9213' });
+    for (const bad of [
+      'ftp://h:1',
+      'not a url',
+      'http://h:9213/repos',
+      'http://h:9213?x=1',
+      'http://u:p@h:9213',
+      'http://:p@h:9213',
+    ])
+      expect(() => loadShowcaseConfig({ RELAY_DEMO_GITHUB_URL: bad }), bad).toThrow(
+        /RELAY_DEMO_GITHUB_URL/,
+      );
+    // Not one of the migrate step's own variables (REQ-276): graded and production never read it.
+    expect(Object.keys(MIGRATE_ENV_SCHEMA.shape)).not.toContain('RELAY_DEMO_GITHUB_URL');
   });
 
   it('REQ-509: the showcases need RELAY_SEED_DEMO=showcase, which only the chaos demo sets, and it seeds the pack too', () => {
