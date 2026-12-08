@@ -124,7 +124,7 @@ function StepRow(props: {
       : (models.data ?? []);
   return (
     <li>
-      <fieldset className="m-0 grid gap-2 rounded-sm border border-border p-3">
+      <fieldset className="m-0 grid gap-2 rounded-control border border-border p-3">
         <legend className="px-1 font-medium">Step {n}</legend>
         <label className={SETTINGS_LABEL}>
           Connection
