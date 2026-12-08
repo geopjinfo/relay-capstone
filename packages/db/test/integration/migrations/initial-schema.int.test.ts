@@ -125,6 +125,7 @@ describe('initial migration', () => {
       '0084_check_first_recovery',
       '0085_approval_reminders',
       '0087_ai_run_keys',
+      '0088_approval_assignees',
     ]);
   });
 

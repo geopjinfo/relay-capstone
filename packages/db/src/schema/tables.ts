@@ -783,6 +783,7 @@ export interface ApprovalPoliciesTable {
   escalate_after_seconds: ColumnType<number | null, number | null | undefined, never>;
   escalation_user_ids: ColumnType<string[], string[] | undefined, never>;
   remind_every_seconds: ColumnType<number | null, number | null | undefined, never>;
+  assignee_input_path: ColumnType<string | null, string | null | undefined, never>;
 }
 
 /** One reminder or escalation notice the api sent for a waiting gate (REQ-488 part two). */

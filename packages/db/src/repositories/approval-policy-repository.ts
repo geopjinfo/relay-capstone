@@ -22,6 +22,8 @@ export interface ApprovalPolicy {
   readonly escalationUserIds: readonly string[];
   /** Seconds between reminders while the gate waits; null sends none (REQ-488 part two). */
   readonly remindEverySeconds: number | null;
+  /** A dot path into the run's input holding the assignee's email; null for none (part three). */
+  readonly assigneeInputPath: string | null;
 }
 
 export interface NewApprovalPolicy {
@@ -32,6 +34,7 @@ export interface NewApprovalPolicy {
   readonly escalateAfterSeconds: number | null;
   readonly escalationUserIds: readonly string[];
   readonly remindEverySeconds: number | null;
+  readonly assigneeInputPath: string | null;
 }
 
 /** A pending gate past its policy's wait, in the sweep's keyset order (REQ-287 part three). */
@@ -120,6 +123,11 @@ export interface ApprovalPolicyRepository {
     kind: ApprovalNoticeKind,
     number: number,
   ): Promise<string | undefined>;
+  /**
+   * The workspace member whose email the gate's run input holds at `path` (REQ-488 part three),
+   * matched without case; null when the value is missing, not text, or nobody active here has it.
+   */
+  assigneeOf(approvalId: string, path: string): Promise<string | null>;
   /** The gate's run as it stands, for the notice's body; null when the gate is gone. */
   noticeRun(approvalId: string): Promise<NoticeRun | null>;
 }
@@ -137,6 +145,7 @@ const COLUMNS = [
   'escalate_after_seconds',
   'escalation_user_ids',
   'remind_every_seconds',
+  'assignee_input_path',
 ] as const;
 
 interface PolicyRow {
@@ -152,6 +161,7 @@ interface PolicyRow {
   escalate_after_seconds: number | null;
   escalation_user_ids: string[];
   remind_every_seconds: number | null;
+  assignee_input_path: string | null;
 }
 
 // jsonb comes back parsed; the CHECK keeps it an object, so anything else is a broken row.
@@ -175,6 +185,7 @@ const toPolicy = (row: PolicyRow): ApprovalPolicy => ({
   escalateAfterSeconds: row.escalate_after_seconds,
   escalationUserIds: row.escalation_user_ids,
   remindEverySeconds: row.remind_every_seconds,
+  assigneeInputPath: row.assignee_input_path,
 });
 
 /**
@@ -255,6 +266,7 @@ export function createApprovalPolicyRepository(
           'escalate_after_seconds',
           'escalation_user_ids',
           'remind_every_seconds',
+          'assignee_input_path',
         ])
         .expression(
           db
@@ -277,6 +289,7 @@ export function createApprovalPolicyRepository(
               ),
               sql<string[]>`${[...policy.escalationUserIds]}::text[]`.as('escalation_user_ids'),
               sql<number | null>`${policy.remindEverySeconds}::integer`.as('remind_every_seconds'),
+              sql<string | null>`${policy.assigneeInputPath}::text`.as('assignee_input_path'),
             ])
             .where(
               sql<number>`coalesce((${policies()
@@ -462,6 +475,31 @@ export function createApprovalPolicyRepository(
         .returning('id')
         .executeTakeFirst();
       return row?.id;
+    },
+
+    async assigneeOf(approvalId, path) {
+      // #>> walks the path as keys (and array indexes); nothing in the input is evaluated.
+      const row = await db
+        .selectFrom('approvals as a')
+        .innerJoin('runs as r', 'r.id', 'a.run_id')
+        .innerJoin('users as u', (join) =>
+          join.on(
+            sql<boolean>`lower(u.email) = lower(r.input #>> string_to_array(${path}::text, '.'))`,
+          ),
+        )
+        .innerJoin('workspace_memberships as m', (join) =>
+          join.onRef('m.user_id', '=', 'u.id').on('m.workspace_id', '=', ws),
+        )
+        .select('u.id')
+        .where('a.workspace_id', '=', ws)
+        .where('a.id', '=', approvalId)
+        .where('u.disabled_at', 'is', null)
+        // Only a JSON string names someone; a number or object never matches by its text.
+        .where(
+          sql<boolean>`jsonb_typeof(r.input #> string_to_array(${path}::text, '.')) = 'string'`,
+        )
+        .executeTakeFirst();
+      return row?.id ?? null;
     },
 
     async noticeRun(approvalId) {
