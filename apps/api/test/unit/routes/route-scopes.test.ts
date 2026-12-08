@@ -19,6 +19,7 @@ import { mintApiKey } from '../../../src/lib/api-key.js';
 import { catalogFilesFor } from '../../../src/lib/catalog-files.js';
 import { templateStoreOf } from '../../../src/lib/template-store.js';
 import { createGatewayAdmin, type GatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
+import type { ProviderConnectionAudit } from '../../../src/lib/provider-connection-audit.js';
 import {
   NO_KEY,
   ROUTE_PERMISSIONS,
@@ -51,6 +52,7 @@ async function platformRoutesFor(
   env: Record<string, string>,
   auth: Pick<ApiDeps, 'sessions' | 'access' | 'apiKeys'> = {},
   gateway?: GatewayAdmin,
+  connectionAudit?: ProviderConnectionAudit,
 ): Promise<{
   routes: string[];
   inject: RelayFastify['inject'];
@@ -83,6 +85,7 @@ async function platformRoutesFor(
     // The real file: production derives the builder catalog from it (REQ-311).
     catalogFiles: catalogFilesFor(packFile, extension !== null),
     flags: { profile: config.profile, flags: [...config.flags] },
+    ...(connectionAudit === undefined ? {} : { providerConnectionAudit: connectionAudit }),
     ...(config.secrets === null
       ? {}
       : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
@@ -432,11 +435,17 @@ describe('route scopes', () => {
       .fn<GatewayAdmin['connection']>()
       .mockResolvedValue({ kind: 'ok', body: summary });
     const gateway: GatewayAdmin = { connection, listRequests: vi.fn(), ...captureStubs() };
-    const disabled = await platformRoutesFor(env, auth, gateway);
+    // The pool never connects, so the audit row (REQ-424) is a stand-in here.
+    const audit = {
+      record: vi.fn<ProviderConnectionAudit['record']>().mockResolvedValue(true),
+      outcomeUnknown: vi.fn<ProviderConnectionAudit['outcomeUnknown']>(),
+    };
+    const disabled = await platformRoutesFor(env, auth, gateway, audit);
     const enabled = await platformRoutesFor(
       { ...env, RELAY_PROVIDER_CONNECTIONS: 'true' },
       auth,
       gateway,
+      audit,
     );
     const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
     const request = {
@@ -463,6 +472,10 @@ describe('route scopes', () => {
       expect(connection).toHaveBeenCalledWith(workspaceId, {
         operation: 'register',
         input: request.payload,
+      });
+      expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ actorType: 'user' }), {
+        operation: 'register',
+        connection: summary,
       });
       connection.mockResolvedValueOnce({ kind: 'ok', body: { ...summary, apiKey: key } });
       const unsafe = await enabled.inject(request);
