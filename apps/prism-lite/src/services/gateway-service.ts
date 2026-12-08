@@ -41,6 +41,8 @@ export interface ChatRequest {
   /** Relay's x-prism-timeout-ms: what's left of the caller's deadline. */
   readonly deadlineMs: number | undefined;
   readonly idempotencyKey: string | undefined;
+  /** Relay's `x-relay-call-phase`: which of the step's calls this is (REQ-570). */
+  readonly callPhase?: CallPhase;
   readonly traceId: string | undefined;
   readonly otelTraceId: string | undefined;
   /** The caller's `x-prism-cache: allow`: this call may be answered from the cache (REQ-280). */
@@ -85,6 +87,8 @@ export interface GatewayConfig {
   readonly holdGraceMs: number;
   /** PRISM_CACHE_TTL_SECONDS in ms; 0 (the default) turns the exact-match cache off (REQ-280). */
   readonly cacheTtlMs?: number;
+  /** PRISM_ANSWER_REPLAY: a step's retry gets its finished answer back (REQ-570). Off by default. */
+  readonly answerReplay?: boolean;
   /** Longest gap between a stream's events once the first is in (REQ-523). */
   readonly streamIdleMs?: number;
   /** Longest a whole stream may take. */
@@ -163,6 +167,27 @@ function canonical(value: unknown): string {
 
 function cacheKey(keyId: string, alias: string, maxTokens: number, body: ChatBody): string {
   return createHash('sha256').update(canonical({ keyId, alias, maxTokens, body })).digest('hex');
+}
+
+export type CallPhase = 'first' | 'repair';
+
+/** How long a finished answer waits for its step's retry (REQ-570). */
+export const REPLAY_TTL_MS = 24 * 60 * 60 * 1_000;
+
+// The `replay` tag keeps these hashes apart from cache entries in the same table, and the phase
+// keeps a repair call from ever getting the first call's answer back.
+function replayKey(
+  key: VirtualKey,
+  stepKey: string,
+  phase: CallPhase,
+  alias: string,
+  maxTokens: number,
+  body: ChatBody,
+): string {
+  const scope = { replay: 1, keyId: key.id, workspaceId: key.workspaceId ?? null };
+  return createHash('sha256')
+    .update(canonical({ ...scope, stepKey, phase, alias, maxTokens, body }))
+    .digest('hex');
 }
 
 // How long a read of the capture toggle is reused, so a call doesn't pay a query for it.
@@ -396,20 +421,28 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   }
 
   /** Like the log row, a lost cache write never turns a paid answer into an error. */
-  async function store(entry: CachedReply, ttlMs: number): Promise<void> {
+  async function store(
+    entry: CachedReply,
+    ttlMs: number,
+    kind: 'cache' | 'replay' = 'cache',
+  ): Promise<void> {
     try {
       await deps.cache?.put(entry, ttlMs);
     } catch (err) {
-      deps.log.warn({ err, cache_entry: entry.entryHash.slice(0, 12) }, 'cache write failed');
+      deps.log.warn({ err, cache_entry: entry.entryHash.slice(0, 12) }, `${kind} write failed`);
     }
   }
 
   /** A failed read is a miss: the cache is an optimisation and must never turn into an outage. */
-  async function lookup(entryHash: string, keyId: string): Promise<CachedReply | undefined> {
+  async function lookup(
+    entryHash: string,
+    keyId: string,
+    kind: 'cache' | 'replay' = 'cache',
+  ): Promise<CachedReply | undefined> {
     try {
       return await deps.cache?.get(entryHash, keyId);
     } catch (err) {
-      deps.log.warn({ err, cache_entry: entryHash.slice(0, 12) }, 'cache read failed');
+      deps.log.warn({ err, cache_entry: entryHash.slice(0, 12) }, `${kind} read failed`);
       return undefined;
     }
   }
@@ -546,6 +579,36 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       req.body['temperature'] === 0
         ? cacheKey(key.id, alias, maxTokens, req.body)
         : undefined;
+    // A step's own finished answer, before the cache: workspace keys take part too (REQ-570).
+    const replayHash =
+      config.answerReplay === true &&
+      deps.cache !== undefined &&
+      req.stream !== true &&
+      req.idempotencyKey !== undefined &&
+      req.callPhase !== undefined
+        ? replayKey(key, req.idempotencyKey, req.callPhase, alias, maxTokens, req.body)
+        : undefined;
+    if (replayHash !== undefined) {
+      const stored = await lookup(replayHash, key.id, 'replay');
+      if (stored !== undefined) {
+        row.provider = stored.provider;
+        row.model = stored.model;
+        row.promptTokens = stored.promptTokens;
+        row.completionTokens = stored.completionTokens;
+        deps.log.info(
+          { request_id: reservationId, idempotency_key: req.idempotencyKey, phase: req.callPhase },
+          'answer replayed',
+        );
+        return {
+          status: 200,
+          headers: {
+            ...prismHeaders({ provider: stored.provider, model: stored.model }, false, 0n, 'miss'),
+            'x-prism-replay': 'true',
+          },
+          body: stored.body,
+        };
+      }
+    }
     if (cacheHash !== undefined) {
       row.cache = 'miss';
       const hit = await lookup(cacheHash, key.id);
@@ -672,20 +735,23 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
             row.completionTokens = usage?.completion ?? null;
             row.costMicros = charged;
             row.fallback = i > 0;
-            if (cacheHash !== undefined) {
-              await store(
-                {
-                  entryHash: cacheHash,
-                  keyId: key.id,
-                  provider: target.provider,
-                  model: target.model,
-                  body: result.body,
-                  promptTokens: usage?.prompt ?? null,
-                  completionTokens: usage?.completion ?? null,
-                },
-                ttlMs,
-              );
-            }
+            const answer = {
+              keyId: key.id,
+              provider: target.provider,
+              model: target.model,
+              body: result.body,
+              promptTokens: usage?.prompt ?? null,
+              completionTokens: usage?.completion ?? null,
+            };
+            // Both writes at once, so a gateway with both on doesn't pay two round trips here.
+            await Promise.all([
+              replayHash === undefined
+                ? undefined
+                : store({ ...answer, entryHash: replayHash }, REPLAY_TTL_MS, 'replay'),
+              cacheHash === undefined
+                ? undefined
+                : store({ ...answer, entryHash: cacheHash }, ttlMs),
+            ]);
             return {
               status: 200,
               headers: {

@@ -96,6 +96,8 @@ export const SUCCESS_STATUS = {
   exportAudit: 200,
   listDecisions: 200,
   exportDecisions: 200,
+  approvalSla: 200,
+  approvalStats: 200,
   simulate: 200,
   listTemplates: 200,
   getTemplate: 200,

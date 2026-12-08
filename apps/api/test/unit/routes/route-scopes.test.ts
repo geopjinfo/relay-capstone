@@ -1125,6 +1125,8 @@ describe('route scopes', () => {
       'GET /approvals': 'approvals:read',
       'GET /approvals/decisions': 'approvals:read',
       'GET /approvals/decisions/export': 'approvals:read',
+      'GET /approvals/sla': 'approvals:read',
+      'GET /approvals/stats': 'approvals:read',
       'GET /approvals/:approvalId': 'approvals:read',
       'POST /approvals/email-links/preview': 'approvals:read',
       'POST /approvals/email-links/confirm': 'approvals:read',

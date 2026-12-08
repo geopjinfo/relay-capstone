@@ -58,6 +58,12 @@ export {
   type RevokeOutcome,
 } from './repositories/api-key-repository.js';
 export {
+  createApprovalSlaRepository,
+  type ApprovalSlaRepository,
+  type PendingGateSla,
+  type WorkflowDecisionStats,
+} from './repositories/approval-sla-repository.js';
+export {
   createApprovalPolicyRepository,
   MAX_GATE_REMINDERS,
   type ApprovalNoticeKind,

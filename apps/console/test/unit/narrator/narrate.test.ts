@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkflowDefinition } from '@relay/contract';
-import { narrate, narrationText, plainText } from '../../../src/narrator/narrate.js';
+import { narrate, narrationText, plainText, stepSentence } from '../../../src/narrator/narrate.js';
 import { SEEDS } from '../../support/fixtures.js';
 
 function seed(id: string): WorkflowDefinition {
@@ -217,5 +217,27 @@ describe('REQ-327: narrator', () => {
   it('REQ-327: zero-width and other hidden characters are stripped too', () => {
     expect(plainText('a\u061cb\u200bc\u2060d\ufeffe')).toBe('a b c d e');
     expect(plainText(`${'x'.repeat(78)}\u{1f600}\u{1f600}\u{1f600}`)).toBe(`${'x'.repeat(78)}…`);
+  });
+});
+
+describe('REQ-494: imported operation narration', () => {
+  it('REQ-494: names the method, operation, integration and pinned version', () => {
+    const step = {
+      id: 'charge',
+      type: 'call_operation',
+      params: { integration: 'stripe', version: 3, operation: 'PostCharges', method: 'POST' },
+      next: null,
+    };
+    expect(stepSentence(step)).toBe('Calls POST PostCharges on stripe version 3.');
+  });
+
+  it('REQ-494: a half-picked step says what is missing and hides control characters', () => {
+    const step = {
+      id: 'c',
+      type: 'call_operation',
+      params: { integration: 'git\u202ehub' },
+      next: null,
+    };
+    expect(stepSentence(step)).toBe('Calls (no operation) on git hub.');
   });
 });
