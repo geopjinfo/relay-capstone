@@ -34,6 +34,7 @@ function spendTotals(t: SpendTotals) {
     completion_tokens: t.completionTokens,
     cost_micros: t.costMicros,
     unpriced_calls: t.unpricedCalls,
+    cache_hits: t.cacheHits,
   };
 }
 

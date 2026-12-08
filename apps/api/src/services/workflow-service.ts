@@ -401,6 +401,8 @@ export function createWorkflowService(deps: {
   readonly guardsField?: boolean;
   /** RELAY_PROVIDER_CONNECTIONS: a definition may carry an `ai_routes` block (REQ-416). */
   readonly aiRoutes?: boolean;
+  /** RELAY_AI_CACHE: a definition may set `ai_cache` (REQ-422). */
+  readonly aiCache?: boolean;
   /**
    * Masking a new workflow gets when its definition has no `redaction` block of its own; production
    * sets the built-in patterns (REQ-571). An explicit block, even an empty one, is kept as sent.
@@ -449,7 +451,8 @@ export function createWorkflowService(deps: {
           },
         ])
       : undefined;
-  // Graded never takes ai_routes (REQ-416): refused as v1 refused any unknown key.
+  // Graded never takes ai_routes (REQ-416) or ai_cache (REQ-422): refused as v1 refused any
+  // unknown key.
   const aiRoutesRefused = (definition: WorkflowDefinition) =>
     deps.guardsField === false && definition.ai_routes !== undefined
       ? fail('invalid_request', 'ai_routes is accepted under the production profile only', [
@@ -459,7 +462,15 @@ export function createWorkflowService(deps: {
             message: 'not accepted under the graded profile',
           },
         ])
-      : undefined;
+      : deps.guardsField === false && definition.ai_cache !== undefined
+        ? fail('invalid_request', 'ai_cache is accepted under the production profile only', [
+            {
+              code: 'invalid_request',
+              path: 'body.ai_cache',
+              message: 'not accepted under the graded profile',
+            },
+          ])
+        : undefined;
 
   const redactionRefused = (definition: WorkflowDefinition) =>
     deps.redaction === false && definition.redaction !== undefined
@@ -492,6 +503,7 @@ export function createWorkflowService(deps: {
     failureRouting: deps.failureRouting === true,
     aiInputGuard: deps.aiInputGuard === true,
     aiRoutes: deps.aiRoutes === true,
+    aiCache: deps.aiCache === true,
     agentNode: deps.agentNode === true,
     mcpTools: deps.mcpConnections !== undefined,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.

@@ -1105,6 +1105,7 @@ export function wireApi(w: Wiring): WiredApi {
     failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
     aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
     aiRoutes: flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS'),
+    aiCache: flagOn(flags.flags, 'RELAY_AI_CACHE'),
     agentNode: flagOn(flags.flags, 'RELAY_AGENT_NODE'),
     // The config refuses RELAY_MCP_CLIENT without RELAY_CONNECTIONS (REQ-470). Publish derives its
     // own from the connection read below; this one lets the simulator accept such a definition.

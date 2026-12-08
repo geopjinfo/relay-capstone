@@ -47,6 +47,8 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `ai_routes` is needed by a run whose snapshot declares `ai_routes` and guards
  * RELAY_PROVIDER_CONNECTIONS: an older worker would call the model it was configured with
  * instead of the node's route (REQ-416, D-1640).
+ * `ai_cache` is needed by a run whose snapshot sets `ai_cache` and guards RELAY_AI_CACHE: an older
+ * worker can't read the snapshot (REQ-422). A worker declares it only when it calls the gateway.
  * `retry_policies` is never required by a run; like `enforced_limits` it guards the api's start
  * with RELAY_RETRY_POLICIES on, so every live worker reads a run's pinned node retry policy and no
  * run retries by whichever worker happened to claim it (REQ-584).
@@ -98,6 +100,7 @@ export const ENGINE_FEATURES = [
   'call_workflow_step',
   'sheets_find_update_steps',
   'retrieve_step',
+  'ai_cache',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -158,7 +161,7 @@ export function requiredFeatures(run: {
   readonly priorityCredit?: boolean;
   readonly snapshot?: Pick<
     WorkflowDefinition,
-    'on_failure' | 'trigger' | 'guards' | 'ai_routes'
+    'on_failure' | 'trigger' | 'guards' | 'ai_routes' | 'ai_cache'
   > & {
     readonly nodes?: readonly {
       readonly type: string;
@@ -176,6 +179,7 @@ export function requiredFeatures(run: {
   if (run.snapshot?.ai_routes !== undefined && Object.keys(run.snapshot.ai_routes).length > 0) {
     needs.push('ai_routes');
   }
+  if (run.snapshot?.ai_cache === true) needs.push('ai_cache');
   if (
     run.snapshot?.on_failure !== undefined ||
     run.snapshot?.trigger.type === FAILURE_TRIGGER ||

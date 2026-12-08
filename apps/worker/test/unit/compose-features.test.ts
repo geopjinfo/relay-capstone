@@ -107,6 +107,13 @@ describe('declared engine features', () => {
     expect(declaredFeatures({ secrets: true, enforceLimits: false })).not.toContain('ai_routes');
   });
 
+  it('REQ-422: ai_cache is declared only by a worker that calls the gateway', () => {
+    expect(declaredFeatures({ secrets: false, enforceLimits: false, aiCache: true })).toContain(
+      'ai_cache',
+    );
+    expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain('ai_cache');
+  });
+
   it('REQ-499: every worker declares ai_input_guard, since every ai executor applies the guard', () => {
     for (const secrets of [false, true]) {
       expect(declaredFeatures({ secrets, enforceLimits: false })).toContain('ai_input_guard');

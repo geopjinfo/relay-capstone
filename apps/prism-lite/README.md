@@ -47,7 +47,7 @@ The pack keys are `showcase` keys: same-target retries with backoff, streaming a
 
 The admin routes exist only when `PRISM_ADMIN_TOKEN` is set. The `/admin/workspaces/…` routes also need `PRISM_PROVIDER_CONNECTIONS=true` under `RELAY_PROFILE=production`, so the showcase stack doesn't serve them.
 
-**Request headers.** `x-prism-timeout-ms` caps the whole call; `x-prism-cache: allow` opts a temperature-0 call into the exact-match cache; `x-prism-route-version` pins a workspace route version; `idempotency-key` and `x-relay-call-phase` are Relay's step key and attempt kind, used for answer replay and the log, never to dedupe; `x-relay-trace-id` and `traceparent` land in the log.
+**Request headers.** `x-prism-timeout-ms` caps the whole call; `x-prism-cache: allow` opts a temperature-0 call into the exact-match cache (never a call marked `x-relay-call-phase: repair`), and `x-prism-cache-scope` keeps entries apart per tenant under one key; `x-prism-route-version` pins a workspace route version; `idempotency-key` and `x-relay-call-phase` are Relay's step key and attempt kind, used for answer replay and the log, never to dedupe; `x-relay-trace-id` and `traceparent` land in the log.
 
 **Response headers** on every 200: `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd` and `x-prism-cache` (`hit` or `miss`). Also `x-prism-route-reason` after an `auto` decision, `x-prism-route-version` on a workspace route and `x-prism-replay: true` on a replayed answer. A stream's `x-prism-cost-usd` is the hold; the charge comes in the closing `prism.usage` event.
 

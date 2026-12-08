@@ -152,6 +152,7 @@ describe('initial migration', () => {
       '0111_ai_health_drift',
       '0112_approval_receipts',
       '0113_integration_marks',
+      '0114_ai_ledger_cache_hits',
     ]);
   });
 

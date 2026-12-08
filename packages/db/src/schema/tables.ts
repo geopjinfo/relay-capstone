@@ -450,6 +450,8 @@ export interface AiCostLedgerTable {
   cost_micros: ColumnType<string | null, number | bigint | string | null, never>;
   cost_source: 'provider' | 'price_table' | 'unpriced';
   price_id: ColumnType<string | null, number | bigint | string | null, never>;
+  /** Answered from the gateway's exact-match cache (REQ-422). */
+  cache_hit: ColumnType<boolean, boolean | undefined, never>;
   created_at: ColumnType<Date, never, never>;
 }
 
