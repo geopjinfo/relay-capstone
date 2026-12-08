@@ -567,6 +567,14 @@ export {
   SettingsRollback,
 } from './settings-rollback.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
+export {
+  EXAMPLE_TEMPLATES,
+  ExampleKeptReason,
+  ExampleList,
+  ExampleLoadResponse,
+  ExampleRemoveResponse,
+  ExampleWorkflow,
+} from './examples.js';
 export { TemplateManifest } from './template-manifest.js';
 export {
   TemplateDetail,

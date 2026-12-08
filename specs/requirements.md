@@ -3097,6 +3097,15 @@ Depends on REQ-220 and REQ-221. Decision D-1700. Each deployment serves one work
 - A credential held as a value is refused with 422 `promotion_refused`, each place in `details` by path, without the value: a credential header (as REQ-045 matches it) at any depth of a node's params, an agent tool's request headers included, that is not a `$secret` or `$connection` reference; a credential-named query key with a fixed value in a `query` map or a url (a template filled from run data passes); and userinfo in a url. Other literals, such as a password in a request body or code, travel as the version history shows them. An unknown workflow or version is 404, and no `RELAY_ENVIRONMENT` is 409 `environment_not_set`.
 - Each export is audited as `promotion_exported` on the workflow with the version, environment and hash. Under graded, or without the flag, the routes don't exist and the graded OpenAPI document is unchanged.
 
+### REQ-346 Example workflows loader (v2 Could, G14, size S)
+
+Depends on REQ-341. Decision D-1801. Never in the graded profile (B5).
+
+- With the production profile and `RELAY_EXAMPLES` on (off by default, forced off under graded), `POST /examples` (`workflows:write`) instantiates the showcase templates `wf_refund_once`, `wf_triage_guarded` and `wf_incident_rollback` as drafts with ids `example_<template>` and tags each one as an example. A webhook example gets a random secret, shown once in the answer. A template already loaded in the workspace is listed in `skipped`, and one this deployment doesn't serve (a flag it needs is off) in `unavailable`. `RELAY_EXAMPLES` without `RELAY_TEMPLATES` fails startup.
+- `GET /examples` (`workflows:read`) lists the tagged examples, oldest first, with name and status.
+- `DELETE /examples` (`workflows:publish`) removes, in one call, every example that is still the untouched draft it was loaded as, with its cascaded child rows, and audits each as `deleted`. An example that was published (or has a version), has a run, or whose definition or builder draft changed is kept and listed with `published`, `has_runs` or `edited`. A workflow that isn't a tagged example is never deleted.
+- Migration 0121 adds `workflow_examples` (one row per template and workspace, workspace RLS, api SELECT and INSERT only) and `relay_remove_example`, an owner function the api may execute; the api role keeps no DELETE on workflows.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)

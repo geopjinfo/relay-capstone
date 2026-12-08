@@ -550,6 +550,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_EXAMPLES',
+    description:
+      'Example workflows: /examples loads the showcase templates as drafts tagged Example and removes the ones still untouched in one call; needs RELAY_TEMPLATES (REQ-346)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -614,6 +623,7 @@ export const FLAG_NAMES = [
   'RELAY_PROMPT_REGISTRY',
   'RELAY_KNOWLEDGE_BASE',
   'RELAY_PROMOTIONS',
+  'RELAY_EXAMPLES',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

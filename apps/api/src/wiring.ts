@@ -257,6 +257,9 @@ import { createWorkflowReviewController } from './controllers/workflow-review-co
 import { workflowReviewRoutes } from './routes/workflow-review-routes.js';
 import { createGitSourceController } from './controllers/git-source-controller.js';
 import { gitSourceRoutes } from './routes/git-source-routes.js';
+import { createExampleService } from './services/example-service.js';
+import { createExampleController } from './controllers/example-controller.js';
+import { exampleRoutes } from './routes/example-routes.js';
 import { createPromotionService } from './services/promotion-service.js';
 import { createPromotionController } from './controllers/promotion-controller.js';
 import { promotionRoutes } from './routes/promotion-routes.js';
@@ -1683,6 +1686,19 @@ export function wireApi(w: Wiring): WiredApi {
       enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
     },
   });
+  const templateService =
+    templateStore === undefined
+      ? undefined
+      : createTemplateService({
+          store: templateStore,
+          sandbox,
+          workflows,
+          flagOn: (name) => flagOn(flags.flags, name),
+        });
+  const examplesOn = production && flagOn(flags.flags, 'RELAY_EXAMPLES');
+  if (examplesOn && templateService === undefined) {
+    throw new Error('RELAY_EXAMPLES loads templates, so it needs RELAY_TEMPLATES on');
+  }
   const workflowController = createWorkflowController(workflows);
   const statsController = createStatsController(
     createStatsService({ uow, maxWindowDays: STATS_MAX_WINDOW_DAYS }),
@@ -2170,17 +2186,14 @@ export function wireApi(w: Wiring): WiredApi {
       // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
       ...authoringRoutes,
       sandboxRoutes(createSandboxController(sandbox)),
-      ...(templateStore !== undefined
+      ...(templateService !== undefined
+        ? [templateRoutes(createTemplateController(templateService))]
+        : []),
+      // Example workflows (REQ-346): production with RELAY_EXAMPLES (and so RELAY_TEMPLATES) only.
+      ...(examplesOn && templateService !== undefined
         ? [
-            templateRoutes(
-              createTemplateController(
-                createTemplateService({
-                  store: templateStore,
-                  sandbox,
-                  workflows,
-                  flagOn: (name) => flagOn(flags.flags, name),
-                }),
-              ),
+            exampleRoutes(
+              createExampleController(createExampleService({ uow, templates: templateService })),
             ),
           ]
         : []),
