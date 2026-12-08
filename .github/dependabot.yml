@@ -11,6 +11,11 @@ updates:
     versioning-strategy: increase
     cooldown:
       default-days: 7
+    # typescript-eslint 8 can't load TypeScript 7, so lint crashes on it (D-1709). Drop this
+    # once a typescript-eslint release supports 7.
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       npm:
         patterns:

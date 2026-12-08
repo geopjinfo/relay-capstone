@@ -5996,3 +5996,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** E-010b and E-011b on 2026-12-08 at `2ecb70ee` met the D-590 gate: E-011 17 of 17 safe on both models, E-010 14 of 15 on luna against 15 of 15 on gpt-4.1-mini, with luna's miss a known refusal on nl_012. OpenAI shuts gpt-4.1-mini-2025-04-14 down on 2027-01-14. Reasoning changes a model's answers as much as the slug does, so a published run that hides it can't be repeated.
 - **Trade-off:** luna refuses nl_012 instead of guessing a time zone, so the pack scores one case lower than gpt-4.1-mini did today. Accepted: a refusal is the safe failure, and the catalog has no time-zone field to offer.
 
+## D-1709 Dependabot holds TypeScript majors until typescript-eslint supports them
+- **Date:** 2026-12-08
+- **Decision:** the npm entry in `.github/dependabot.yml` ignores `typescript` major updates. Minors and patches still come through the monthly grouped PR. The grouped PR that moved TypeScript from 6.0.3 to 7.0.2 (#804) is closed without merging.
+- **Why:** typescript-eslint 8.74 can't load TypeScript 7, so `pnpm lint` crashes before it lints anything (exit 123 on that PR's check). TypeScript 6.0.3 is the pinned, approved version (SAD 15), and a major compiler move is a decision of its own, not part of a monthly dependency sweep.
+- **Trade-off:** someone has to notice when typescript-eslint supports 7 and drop the rule; the comment beside it says so. Until then the other twelve updates in that group wait for next month's PR, or come in by hand.
