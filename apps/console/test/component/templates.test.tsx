@@ -262,9 +262,9 @@ describe('REQ-342: template gallery', () => {
     const before = Number(
       /Showing (\d)/.exec(within(dialog).getByText(/Showing/).textContent)?.[1],
     );
-    await user.click(within(dialog).getByRole('button', { name: 'Next' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Next event' }));
     expect(within(dialog).getByText(`Showing ${String(before + 1)} of 6`)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Show the end' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Last event' }));
     // The live line reads the current event, not only the counter.
     expect(within(dialog).getAllByText('The run would succeed after 4 steps.')).toHaveLength(2);
     expect(within(dialog).getByText('Showing 6 of 6')).toBeInTheDocument();
@@ -275,7 +275,7 @@ describe('REQ-342: template gallery', () => {
       .map((li) => li.textContent);
     expect(lines.at(0)).toBe('classify would succeed.');
     expect(lines.at(-1)).toBe('The run would succeed after 4 steps.');
-    await user.click(within(dialog).getByRole('button', { name: 'Previous' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Previous event' }));
     expect(within(dialog).getByText('Showing 5 of 6')).toBeInTheDocument();
     expect(await axeViolations(dialog)).toEqual([]);
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));

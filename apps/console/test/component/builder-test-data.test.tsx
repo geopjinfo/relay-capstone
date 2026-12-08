@@ -84,11 +84,11 @@ describe('builder test playback, pins and samples', () => {
   it('REQ-335: playback steps the simulated path across the canvas cards', async () => {
     const { panel, canvas, user } = await openBuilder();
     await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
-    const playback = await within(panel).findByRole('group', { name: 'Playback' });
+    const playback = await within(panel).findByRole('toolbar', { name: 'Playback' });
     expect(within(playback).getByText('Showing 4 of 4')).toBeInTheDocument();
     expect(statusOf(canvas, 'refund_gate')).toBe('cancelled');
-    await user.click(within(playback).getByRole('button', { name: 'Previous' }));
-    await user.click(within(playback).getByRole('button', { name: 'Previous' }));
+    await user.click(within(playback).getByRole('button', { name: 'Previous event' }));
+    await user.click(within(playback).getByRole('button', { name: 'Previous event' }));
     expect(within(playback).getByText('Showing 2 of 4')).toBeInTheDocument();
     expect(statusOf(canvas, 'route')).toBe('succeeded');
     expect(statusOf(canvas, 'refund_gate')).toBe('not_reached');
@@ -96,11 +96,11 @@ describe('builder test playback, pins and samples', () => {
       'aria-current',
       'step',
     );
-    await user.click(within(playback).getByRole('button', { name: 'Next' }));
+    await user.click(within(playback).getByRole('button', { name: 'Next event' }));
     expect(within(playback).getByText('Showing 3 of 4')).toBeInTheDocument();
     expect(statusOf(canvas, 'refund_gate')).toBe('cancelled');
-    await user.click(within(playback).getByRole('button', { name: 'Previous' }));
-    await user.click(within(playback).getByRole('button', { name: 'Show the end' }));
+    await user.click(within(playback).getByRole('button', { name: 'Previous event' }));
+    await user.click(within(playback).getByRole('button', { name: 'Last event' }));
     expect(statusOf(canvas, 'refund_gate')).toBe('cancelled');
     // Play from the end starts over and moves on by itself until paused.
     await user.click(within(playback).getByRole('button', { name: 'Play' }));
@@ -115,7 +115,7 @@ describe('builder test playback, pins and samples', () => {
   it('REQ-335: an edit stops playback, and Undo does not set it moving again', async () => {
     const { panel, canvas, user } = await openBuilder();
     await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
-    const playback = await within(panel).findByRole('group', { name: 'Playback' });
+    const playback = await within(panel).findByRole('toolbar', { name: 'Playback' });
     await user.click(within(playback).getByRole('button', { name: 'Play' }));
     canvas.querySelector<HTMLElement>('[data-id="notify_support"]')?.focus();
     await user.keyboard('{Enter}');
@@ -129,6 +129,28 @@ describe('builder test playback, pins and samples', () => {
     expect(within(playback).getByRole('button', { name: 'Play' })).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 900));
     expect(within(playback).getByText(/^Showing \d of 4$/).textContent).toBe(held);
+  });
+
+  it('REQ-354: the simulator uses the shared bar: its Event field moves, and a stale result makes it inert', async () => {
+    const { panel, canvas, user } = await openBuilder();
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    const playback = await within(panel).findByRole('toolbar', { name: 'Playback' });
+    const field = within(playback).getByRole('spinbutton', { name: /Event/ });
+    await user.clear(field);
+    await user.keyboard('2');
+    expect(within(playback).getByText('Showing 2 of 4')).toBeInTheDocument();
+    canvas.querySelector<HTMLElement>('[data-id="notify_support"]')?.focus();
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Delete step' }));
+    await within(panel).findByText(/Your draft changed after this simulation/);
+    for (const name of ['First event', 'Previous event', 'Play', 'Next event', 'Last event'])
+      expect(within(playback).getByRole('button', { name })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+    expect(within(playback).getByRole('spinbutton', { name: /Event/ })).toHaveAttribute('readonly');
+    await user.click(within(playback).getByRole('button', { name: 'First event' }));
+    expect(within(playback).getByText('Showing 2 of 4')).toBeInTheDocument();
   });
 
   it('REQ-335: when saved pins do not load, pins stay on the page and the panel says so', async () => {
