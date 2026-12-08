@@ -227,8 +227,10 @@ describe('gateway keys API (REQ-423 part two)', () => {
       (await h.app.inject({ method: 'GET', url: '/ai/gateway-keys', headers: editor })).statusCode,
     ).toBe(403);
 
+    // The gateway stamps the revoke now; an older stamp is a repeat and writes no row.
+    const revokedAt = new Date().toISOString();
     gw.reply = (_req, res) => {
-      json(res, 200, view('2026-12-08T11:00:00.000Z'));
+      json(res, 200, view(revokedAt));
     };
     gw.calls.length = 0;
     const revoked = await h.app.inject({
@@ -237,7 +239,7 @@ describe('gateway keys API (REQ-423 part two)', () => {
       headers: admin,
     });
     expect(revoked.statusCode, revoked.body).toBe(200);
-    expect(GatewayKey.parse(revoked.json()).revoked_at).toBe('2026-12-08T11:00:00.000Z');
+    expect(GatewayKey.parse(revoked.json()).revoked_at).toBe(revokedAt);
     expect(gw.calls.map((c) => [c.method, c.url])).toEqual([
       ['POST', `/admin/workspaces/${DEFAULT_WORKSPACE_ID}/gateway-keys/${KEY_ID}/revoke`],
     ]);
