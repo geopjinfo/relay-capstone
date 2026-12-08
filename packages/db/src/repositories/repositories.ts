@@ -61,6 +61,7 @@ import {
   createSampleCaptureRepository,
   type SampleCaptureRepository,
 } from './sample-capture-repository.js';
+import { createTestCaseRepository, type TestCaseRepository } from './test-case-repository.js';
 import { createWaitpointRepository, type WaitpointRepository } from './waitpoint-repository.js';
 import { createChildRunRepository, type ChildRunRepository } from './child-run-repository.js';
 
@@ -111,6 +112,7 @@ export interface Repositories {
   readonly samples: SampleRepository;
   /** Sample capture sessions (REQ-336); the worker never calls it. */
   readonly sampleCaptures: SampleCaptureRepository;
+  readonly testCases: TestCaseRepository;
   /** wait_event waitpoints (REQ-284): the worker opens and settles them, delivery receives them. */
   readonly waitpoints: WaitpointRepository;
   readonly childRuns: ChildRunRepository;
@@ -155,6 +157,7 @@ export function createRepositories(
     builderPresence: createBuilderPresenceRepository(executor, scope),
     samples: createSampleRepository(executor, scope),
     sampleCaptures: createSampleCaptureRepository(executor, scope),
+    testCases: createTestCaseRepository(executor, scope),
     waitpoints: createWaitpointRepository(executor, scope),
     childRuns: createChildRunRepository(executor, scope),
   };
