@@ -234,6 +234,7 @@ import { createStatsService } from './services/stats-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createDemoService } from './services/demo-service.js';
 import { createTriggerService, type TriggerService } from './services/trigger-service.js';
+import { pinnedOperationReads } from './services/operation-reads.js';
 import { createWorkflowService } from './services/workflow-service.js';
 import { deriveCatalog, outputFieldsOf } from './lib/catalog-schema.js';
 import { CATALOG_UI } from './lib/catalog-ui.js';
@@ -854,6 +855,19 @@ export function wireApi(w: Wiring): WiredApi {
     catalog: w.catalog,
     ...(w.extension?.nodeTypes.includes('code') === true
       ? { extension: w.extension, codeCheck: compileCodeStep }
+      : {}),
+    // The extension lists call_operation only with RELAY_OPENAPI_IMPORT on (REQ-494, D-1517).
+    ...(w.extension?.nodeTypes.includes('call_operation') === true
+      ? {
+          operationReads: pinnedOperationReads(
+            createUnitOfWork(
+              w.db,
+              (ex) => ({ integrations: createIntegrationRepository(ex, DEFAULT_SCOPE) }),
+              hooks,
+            ),
+            w.logger,
+          ),
+        }
       : {}),
     pageKey: toWorkflowPageKey,
     ...eventsDep,
