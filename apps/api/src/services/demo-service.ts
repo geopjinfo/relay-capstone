@@ -224,20 +224,35 @@ export function createDemoService(deps: {
       if (recovery === null) return fail('not_found', 'This demo does not offer recovery');
       if (!(await owns(visitorId, runId)).ok) return runNotFound();
       if (operation.kind === 'confirm') {
-        // A child is a new run in the shared pool, held to the same cap as a start.
-        const active = await uow.transaction(async (r) => ({
-          ok: true,
-          n: await r.demo.activeRuns(settings.visitorSeconds),
-        }));
-        if (active.n >= settings.activeRuns) {
-          return {
-            ok: false,
-            error: {
-              code: 'queue_full',
-              message: 'The demo is busy; try again in a minute',
-              retryAfterSeconds: 60,
-            },
-          };
+        // Only a confirmation that would make a new child meets the trial's limits: an existing
+        // child or a refusal answers as the platform route does (REQ-581).
+        const plan = await recovery.recover(runId, { kind: 'preview' });
+        if (plan.ok && plan.value.plan.outcome === 'eligible') {
+          const room = await uow.transaction(async (r) => ({
+            ok: true,
+            starts: await r.demo.startsSince(visitorId, HOUR),
+            active: await r.demo.activeRuns(settings.visitorSeconds),
+          }));
+          // A child is a run the visitor starts, so it counts against the hourly limit too.
+          if (room.starts >= settings.startsPerHour) {
+            return {
+              ok: false,
+              error: limited(
+                `A demo visitor can start ${String(settings.startsPerHour)} runs an hour`,
+                HOUR,
+              ),
+            };
+          }
+          if (room.active >= settings.activeRuns) {
+            return {
+              ok: false,
+              error: {
+                code: 'queue_full',
+                message: 'The demo is busy; try again in a minute',
+                retryAfterSeconds: 60,
+              },
+            };
+          }
         }
       }
       const result = await recovery.recover(runId, operation);

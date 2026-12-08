@@ -3,6 +3,7 @@ import {
   DemoRunList,
   DemoVisitor,
   ErrorBody,
+  ProductionRunResponse,
   RecoveryChild,
   RecoveryCreated,
   RecoveryPreview,
@@ -68,6 +69,7 @@ beforeAll(async () => {
       RELAY_RECOVERY: 'true',
       RELAY_HOSTED_DEMO: 'true',
       RELAY_DEMO_ACTIVE_RUNS: '30',
+      RELAY_DEMO_STARTS_PER_HOUR: '2',
     },
   });
   await h.seed();
@@ -86,6 +88,7 @@ describe('/demo/runs/{runId}/recover (production, trial and recovery on)', () =>
     expect(seen.headers['cache-control']).toBe('no-store');
     const plan = RecoveryPreview.parse(JSON.parse(seen.body));
     expect(plan.outcome).toBe('eligible');
+    expect(plan.outcome === 'eligible' ? plan.impact : undefined).toBeDefined();
     expect(await childrenOf(source)).toBe(0);
 
     const made = await recover(v, source);
@@ -111,6 +114,36 @@ describe('/demo/runs/{runId}/recover (production, trial and recovery on)', () =>
       headers: bearer(v),
     });
     expect(read.statusCode, read.body).toBe(200);
+    const childRun = ProductionRunResponse.parse(JSON.parse(read.body));
+    expect(childRun).toMatchObject({ recovery_of: source });
+    expect(childRun.steps[0]).toMatchObject({ carried_from: { run_id: source, step_seq: 1 } });
+  });
+
+  it('REQ-585: two confirmations at once make one child, linked once', async () => {
+    const v = await visitor();
+    const source = await failedRunOf(v);
+    const [a, b] = await Promise.all([recover(v, source), recover(v, source)]);
+    expect([a.statusCode, b.statusCode].sort()).toEqual([200, 202]);
+    const ids = [a, b].map((r) => RecoveryChild.parse(JSON.parse(r.body)).run_id);
+    expect(ids[0]).toBe(ids[1]);
+    expect(await childrenOf(source)).toBe(1);
+    const links = await h.tdb.pool.query('SELECT 1 FROM demo_runs WHERE run_id = $1', [ids[0]]);
+    expect(links.rowCount).toBe(1);
+  });
+
+  it('REQ-585: a new child counts against the hourly start limit; an existing one does not', async () => {
+    const v = await visitor();
+    const first = await failedRunOf(v);
+    const made = await recover(v, first);
+    expect(made.statusCode, made.body).toBe(202);
+    // The source and its child are this visitor's two starts this hour: the limit is met.
+    const again = await recover(v, first);
+    expect(again.statusCode, again.body).toBe(200);
+    const second = await failedRunOf(v);
+    const res = await recover(v, second);
+    expect(res.statusCode, res.body).toBe(429);
+    expect(errorOf(res.body).code).toBe('rate_limited');
+    expect(await childrenOf(second)).toBe(0);
   });
 
   it('REQ-585: another visitor, a lapsed token or the platform credential recovers nothing', async () => {
@@ -121,12 +154,14 @@ describe('/demo/runs/{runId}/recover (production, trial and recovery on)', () =>
       expect(res.statusCode, res.body).toBe(404);
       expect(errorOf(res.body).code).toBe('not_found');
     }
-    const lapsed = await h.app.inject({
-      method: 'POST',
-      url: `/demo/runs/${source}/recover`,
-      headers: { authorization: `Bearer rdv_${'A'.repeat(43)}`, ...JSON_TYPE },
-      payload: JSON.stringify({ confirm: true }),
-    });
+    const missing = await recover(owner, 'run_00000000-0000-4000-8000-000000000000');
+    expect(missing.statusCode).toBe(404);
+    await h.tdb.pool.query(
+      `UPDATE demo_visitors SET created_at = now() - interval '2 days',
+         expires_at = now() - interval '1 second' WHERE id = $1`,
+      [owner.visitor_id],
+    );
+    const lapsed = await recover(owner, source);
     expect(lapsed.statusCode).toBe(401);
     expect(await childrenOf(source)).toBe(0);
   });
@@ -151,6 +186,19 @@ describe('/demo/runs/{runId}/recover (production, trial and recovery on)', () =>
   });
 
   it('REQ-585: a full trial pool refuses a new child with 503 and Retry-After', async () => {
+    const before = await visitor();
+    const earlySource = await failedRunOf(before);
+    const earlyMade = await recover(before, earlySource);
+    expect(earlyMade.statusCode, earlyMade.body).toBe(202);
+    const early = {
+      v: before,
+      source: earlySource,
+      child: RecoveryCreated.parse(JSON.parse(earlyMade.body)).run_id,
+    };
+    await h.tdb.pool.query(
+      "UPDATE runs SET status = 'cancelled', finished_at = now() WHERE id = $1",
+      [early.child],
+    );
     const v = await visitor();
     const source = await failedRunOf(v);
     const filler = await visitor();
@@ -173,6 +221,14 @@ describe('/demo/runs/{runId}/recover (production, trial and recovery on)', () =>
       expect(errorOf(res.body).code).toBe('queue_full');
       expect(res.headers['retry-after']).toBe('60');
       expect(await childrenOf(source)).toBe(0);
+      // Only a new child meets the cap: an existing one and a refusal answer as the platform's.
+      const kept = await recover(early.v, early.source);
+      expect(kept.statusCode, kept.body).toBe(200);
+      expect(RecoveryChild.parse(JSON.parse(kept.body)).run_id).toBe(early.child);
+      const done = await visitor();
+      const finished = await failedRunOf(done);
+      await h.tdb.pool.query("UPDATE runs SET status = 'succeeded' WHERE id = $1", [finished]);
+      expect((await recover(done, finished)).statusCode).toBe(409);
     } finally {
       await h.tdb.pool.query(
         "UPDATE runs SET status = 'failed', finished_at = now() WHERE id = ANY($1)",

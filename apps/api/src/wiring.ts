@@ -2139,7 +2139,7 @@ function demoRoutesFor(
     recovery: deps.recovery,
     settings: w.demo,
   });
-  return [demoRoutes(createDemoController(service))];
+  return [demoRoutes(createDemoController(service), { recovery: deps.recovery !== null })];
 }
 
 /**

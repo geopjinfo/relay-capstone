@@ -2791,8 +2791,8 @@ Part one (D-1602, D-1603) lets a visitor recover their own runs:
 - `POST /demo/runs/{runId}/recover` with `{"confirm": true}` recovers it through the same service, recorded as the system with the request id. The answers are the platform route's: 202 with the new child, 200 with an existing one, 409 with the refusal reason, 400 for a missing confirmation.
 - The child is linked to the visitor in `demo_runs`, once, however many times the request is retried. The visitor can then read it on `/demo/runs` and `/demo/runs/{id}`, and the trial sweep ends it with the visitor.
 - Another visitor's run, or a missing one, answers the same 404 as the other trial routes. A lapsed token answers 401.
-- A new child counts against the trial's pool of queued and running runs. A full pool answers 503 `queue_full` with `Retry-After: 60` and creates no child.
-- Without `RELAY_RECOVERY`, both routes answer 404.
+- A new child counts as one of the visitor's starts for the hourly limit (429 `rate_limited`) and against the trial's pool of queued and running runs (503 `queue_full` with `Retry-After: 60`); either refusal creates no child. An existing child and a refusal answer as the platform route does, whatever the limits.
+- Without `RELAY_RECOVERY`, the routes don't exist and both answer 404 before reading a body.
 - `GET /demo/runs/{runId}` answers in the production run shape, so a recovered child's carried steps keep `carried_from`. The graded OpenAPI document is unchanged.
 
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)

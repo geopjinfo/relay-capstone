@@ -41,7 +41,11 @@ const noVisitor = toErrorResult({
  * Outside the platform hook: the platform never accepts a visitor token, and these routes accept
  * nothing else. Every route but `POST /demo/visitors` needs one.
  */
-export function demoRoutes(controller: DemoController): RouteRegistrar {
+/** `recovery`: whether RELAY_RECOVERY is on, so the recover routes exist at all (REQ-585). */
+export function demoRoutes(
+  controller: DemoController,
+  opts: { recovery: boolean } = { recovery: false },
+): RouteRegistrar {
   const visitors = new WeakMap<FastifyRequest, string>();
   const visitorOf = (req: FastifyRequest): string => {
     const id = visitors.get(req);
@@ -199,55 +203,57 @@ export function demoRoutes(controller: DemoController): RouteRegistrar {
         );
       }
       // Recovery of the visitor's own failed runs (REQ-585), only with RELAY_RECOVERY on;
-      // without it both answer 404, as any route the demo doesn't offer.
-      demo.get(
-        '/demo/runs/:runId/recover',
-        {
-          schema: {
-            tags,
-            description:
-              "What recovering one of this visitor's failed runs would carry, run again and ask again.",
-            params: DemoRunParams,
-            response: { 200: RecoveryPreview, 400: ErrorBody, 404: ErrorBody, ...visitorOnly },
-          },
-        },
-        async (req, reply) => {
-          void reply.header('Cache-Control', 'no-store');
-          return sendResult(
-            reply,
-            await controller.recoveryPreview(visitorOf(req), req.params.runId, req.log),
-          );
-        },
-      );
-      demo.post(
-        '/demo/runs/:runId/recover',
-        {
-          // The body is `{"confirm": true}` and nothing more.
-          bodyLimit: 1_024,
-          schema: {
-            tags,
-            description:
-              "Recover one of this visitor's failed runs; the new run is the visitor's too.",
-            params: DemoRunParams,
-            body: RecoverRequest,
-            response: {
-              200: RecoveryChild,
-              202: RecoveryCreated,
-              400: ErrorBody,
-              404: ErrorBody,
-              409: RecoveryConflict,
-              415: ErrorBody,
-              429: ErrorBody,
-              ...visitorOnly,
+      // without it neither route exists, so both answer 404 before reading a body.
+      if (opts.recovery) {
+        demo.get(
+          '/demo/runs/:runId/recover',
+          {
+            schema: {
+              tags,
+              description:
+                "What recovering one of this visitor's failed runs would carry, run again and ask again.",
+              params: DemoRunParams,
+              response: { 200: RecoveryPreview, 400: ErrorBody, 404: ErrorBody, ...visitorOnly },
             },
           },
-        },
-        async (req, reply) =>
-          sendResult(
-            reply,
-            await controller.recover(visitorOf(req), req.params.runId, req.log, sourceOf(req)),
-          ),
-      );
+          async (req, reply) => {
+            void reply.header('Cache-Control', 'no-store');
+            return sendResult(
+              reply,
+              await controller.recoveryPreview(visitorOf(req), req.params.runId, req.log),
+            );
+          },
+        );
+        demo.post(
+          '/demo/runs/:runId/recover',
+          {
+            // The body is `{"confirm": true}` and nothing more.
+            bodyLimit: 1_024,
+            schema: {
+              tags,
+              description:
+                "Recover one of this visitor's failed runs; the new run is the visitor's too.",
+              params: DemoRunParams,
+              body: RecoverRequest,
+              response: {
+                200: RecoveryChild,
+                202: RecoveryCreated,
+                400: ErrorBody,
+                404: ErrorBody,
+                409: RecoveryConflict,
+                415: ErrorBody,
+                429: ErrorBody,
+                ...visitorOnly,
+              },
+            },
+          },
+          async (req, reply) =>
+            sendResult(
+              reply,
+              await controller.recover(visitorOf(req), req.params.runId, req.log, sourceOf(req)),
+            ),
+        );
+      }
       done();
     });
   };
