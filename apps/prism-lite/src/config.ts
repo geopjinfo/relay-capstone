@@ -79,6 +79,13 @@ export const PRISM_ENV_SCHEMA = z.object({
   PRISM_EMBED_VOCAB_PATH: z.string().min(1).default(`${MINILM_DIR}/vocab.txt`),
   PRISM_EMBED_VOCAB_SHA256: sha256.optional(),
   PRISM_EMBED_MAX_TOKENS: int(8, 512).default(256),
+  // REQ-524: the lowest similarity served from the semantic cache; unset or '', the cache is off.
+  // It is picked on the calibration split by the paraphrase eval (REQ-526), never by hand.
+  PRISM_SEMANTIC_CACHE_THRESHOLD: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.coerce.number().gt(0).lte(1).optional(),
+  ),
+  PRISM_SEMANTIC_CACHE_CANDIDATES: int(1, 1_000).default(200),
 });
 
 /**
@@ -135,6 +142,17 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
           maxTokens: e.PRISM_EMBED_MAX_TOKENS,
         }
       : undefined;
+  const threshold = e.PRISM_SEMANTIC_CACHE_THRESHOLD;
+  if (threshold !== undefined && embedder === undefined) {
+    throw new ConfigError(['PRISM_SEMANTIC_CACHE_THRESHOLD'], 'needs PRISM_EMBEDDER=onnx');
+  }
+  if (threshold !== undefined && e.PRISM_CACHE_TTL_SECONDS === 0) {
+    throw new ConfigError(['PRISM_SEMANTIC_CACHE_THRESHOLD'], 'needs PRISM_CACHE_TTL_SECONDS');
+  }
+  const semanticCache =
+    threshold === undefined
+      ? undefined
+      : { threshold, candidates: e.PRISM_SEMANTIC_CACHE_CANDIDATES };
   const adminToken = e.PRISM_ADMIN_TOKEN === '' ? undefined : e.PRISM_ADMIN_TOKEN;
   if (e.PRISM_EXTERNAL_KEYS === 'true' && providerConnections === undefined) {
     throw new ConfigError(
@@ -173,6 +191,7 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
     opsConsole: adminToken !== undefined && e.RELAY_PROFILE !== 'production',
     packDir,
     embedder,
+    semanticCache,
     demoKey:
       e.PRISM_DEMO_KEY === undefined || e.PRISM_DEMO_KEY === ''
         ? undefined

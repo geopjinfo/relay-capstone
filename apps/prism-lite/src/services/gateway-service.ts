@@ -29,6 +29,7 @@ import type {
   UpstreamStreamResult,
 } from './ports.js';
 import type { RouteVersion } from '../provider-connection-dependencies.js';
+import type { SemanticCache, SemanticProbe } from './semantic-cache.js';
 import type { ProviderConnections } from './provider-connections.js';
 
 export interface ChatRequest {
@@ -132,6 +133,8 @@ export interface GatewayDeps {
   readonly streamer?: StreamingUpstream;
   readonly requests: RequestLog;
   readonly cache?: ResponseCache;
+  /** The semantic cache (REQ-524); absent, no call is ever served from it. */
+  readonly semantic?: SemanticCache;
   /** Prompt capture (REQ-419); absent, nothing is ever captured. */
   readonly capture?: CaptureStore;
   /** The loaded pack; absent, the built-in chains and prices. */
@@ -642,6 +645,25 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         };
       }
     }
+    // Showcase keys that opted in only, never Relay traffic (REQ-524), and only deterministic
+    // calls, as for the exact-match cache.
+    const semanticQuery =
+      deps.semantic !== undefined &&
+      ttlMs > 0 &&
+      !viaConnection &&
+      key.policy.origin === 'showcase' &&
+      key.policy.semanticCache &&
+      req.stream !== true &&
+      req.body['temperature'] === 0
+        ? deps.semantic.query({
+            keyId: key.id,
+            alias,
+            maxTokens,
+            messages: req.messages,
+            body: req.body,
+          })
+        : undefined;
+    let semanticProbe: SemanticProbe | undefined;
     // Relay keys stay one pass whatever the row says: Relay owns their retries (REQ-128).
     const retries =
       workspaceId === undefined && key.policy.origin === 'showcase' ? key.policy.maxRetries : 0;
@@ -688,6 +710,27 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     let charged = 0n;
     let handedOver = false;
     try {
+      // After admission, so a key out of requests or budget is refused before any embedding; a
+      // hit settles its hold at 0 in the finally below.
+      if (deps.semantic !== undefined && semanticQuery !== undefined) {
+        row.cache = 'miss';
+        const found = await deps.semantic.find(semanticQuery, reservationId);
+        semanticProbe = found.probe;
+        if (found.hit !== undefined) {
+          const hit = found.hit.entry;
+          row.provider = hit.provider;
+          row.model = hit.model;
+          row.promptTokens = hit.promptTokens;
+          row.completionTokens = hit.completionTokens;
+          row.cacheHit = true;
+          row.cache = 'hit';
+          return {
+            status: 200,
+            headers: prismHeaders({ provider: hit.provider, model: hit.model }, false, 0n, 'hit'),
+            body: hit.body,
+          };
+        }
+      }
       const body = { ...req.body, max_tokens: maxTokens };
       if (req.stream === true) {
         const reply = await openStream(req, row, chain, body, budgetMs, started, hold, retries);
@@ -775,6 +818,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
               cacheHash === undefined
                 ? undefined
                 : store({ ...answer, entryHash: cacheHash }, ttlMs),
+              semanticProbe === undefined
+                ? undefined
+                : deps.semantic?.keep(semanticProbe, answer, ttlMs),
             ]);
             return {
               status: 200,

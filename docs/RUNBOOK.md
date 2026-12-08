@@ -430,6 +430,8 @@ The semantic cache (REQ-524) compares prompts by vectors from a local model (REQ
 
 If the gateway exits with `embedding model refused`, the message names the file, its sha256 and the one expected: the file is missing, changed or a different model. Don't change the expected hash to match a new file. A new model is a new release tag and a new D-entry, because the cache threshold was picked on the old one (REQ-526).
 
+To turn on the semantic cache (REQ-524), also set `PRISM_CACHE_TTL_SECONDS` and `PRISM_SEMANTIC_CACHE_THRESHOLD`, taking the threshold from the paraphrase eval's chosen point (REQ-526), never by hand. Only showcase keys with `semantic_cache` on take part. Each lookup logs `semantic cache hit` or `semantic cache miss` with `similarity` and `lookup_ms`; a `lookup_ms` above a few milliseconds means the embedding is slowing the gateway, so raise it with the owners before widening use. To empty the cache, `DELETE FROM prism.semantic_cache` as the owner; entries also expire with the TTL.
+
 ## Local login
 
 Production can sign people in to the console with email, password and a TOTP code (REQ-211). Set `RELAY_LOCAL_LOGIN=true` on the api under `RELAY_PROFILE=production`. Sessions default to a 12-hour lifetime and a 30-minute idle timeout. Configure the policy under **Settings → Admin → Security**. The cookie is `__Host-` and `Secure`, so the console must be served over HTTPS, or from `http://localhost`, which browsers treat as secure.
