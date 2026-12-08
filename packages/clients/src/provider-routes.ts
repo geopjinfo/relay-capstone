@@ -113,3 +113,48 @@ export const RouteTestResult = z.discriminatedUnion('ok', [
   }),
 ]);
 export type RouteTestResult = z.infer<typeof RouteTestResult>;
+
+/** Bounds on a simulator's model call through a route (REQ-338), so one can't hold a large body. */
+export const ROUTE_COMPLETE_MAX_MESSAGES = 32;
+export const ROUTE_COMPLETE_MAX_CHARS = 65_536;
+export const ROUTE_COMPLETE_MAX_TOKENS = 4_096;
+
+/** One chat completion through a route as the workspace's run key (REQ-338). */
+export const RouteCompleteRequest = z.strictObject({
+  messages: z
+    .array(
+      z.strictObject({
+        role: z.enum(['system', 'user', 'assistant']),
+        content: z.string().max(ROUTE_COMPLETE_MAX_CHARS),
+      }),
+    )
+    .min(1)
+    .max(ROUTE_COMPLETE_MAX_MESSAGES),
+  maxTokens: z.int().min(1).max(ROUTE_COMPLETE_MAX_TOKENS),
+  temperature: z.number().min(0).max(2),
+});
+export type RouteCompleteRequest = z.infer<typeof RouteCompleteRequest>;
+
+/** Its answer: the model's text and usage, or the gateway's error, as the route test reports. */
+export const RouteCompleteResult = z.discriminatedUnion('ok', [
+  z.strictObject({
+    alias: RouteAlias,
+    ok: z.literal(true),
+    status: z.int().min(200).max(299),
+    latencyMs: z.int().min(0),
+    connectionId: z.string().max(200).nullable(),
+    model: z.string().max(200).nullable(),
+    fallback: z.boolean(),
+    text: z.string().max(ROUTE_COMPLETE_MAX_CHARS),
+    finishReason: z.string().max(100).nullable(),
+    usage: z.strictObject({ prompt: z.int().min(0), completion: z.int().min(0) }),
+  }),
+  z.strictObject({
+    alias: RouteAlias,
+    ok: z.literal(false),
+    status: z.int().min(400).max(599),
+    latencyMs: z.int().min(0),
+    error: z.strictObject({ code: z.string().max(100), message: z.string().max(500) }),
+  }),
+]);
+export type RouteCompleteResult = z.infer<typeof RouteCompleteResult>;

@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import { ANY_ROUTE, type VirtualKey } from '../domain/keys.js';
 import {
+  ROUTE_COMPLETE_MAX_CHARS,
   ROUTE_TEST_ANSWER_CHARS,
+  type RouteCompleteRequest,
+  type RouteCompleteResult,
   type RouteTestResult,
 } from '../provider-connection-dependencies.js';
 import type { ChatReply, ChatRequest } from './gateway-service.js';
@@ -14,10 +17,20 @@ export const TEST_DEADLINE_MS = 30_000;
 
 export type RouteTestOutcome =
   RouteTestResult | { readonly kind: 'run_key_missing' } | { readonly kind: 'not_found' };
+export type RouteCompleteOutcome =
+  RouteCompleteResult | { readonly kind: 'run_key_missing' } | { readonly kind: 'not_found' };
 
 const Answer = z.object({
   model: z.string().optional(),
-  choices: z.array(z.object({ message: z.object({ content: z.string().nullable() }) })).min(1),
+  choices: z
+    .array(
+      z.object({
+        message: z.object({ content: z.string().nullable() }),
+        finish_reason: z.string().nullable().optional(),
+      }),
+    )
+    .min(1),
+  usage: z.object({ prompt_tokens: z.int().min(0), completion_tokens: z.int().min(0) }).optional(),
 });
 const Failure = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 
@@ -50,67 +63,120 @@ export function createRouteTester(deps: {
   readonly gateway: { chat(req: ChatRequest, as?: VirtualKey): Promise<ChatReply> };
   readonly now: () => number;
 }) {
-  return {
-    async test(workspaceId: string, alias: string): Promise<RouteTestOutcome> {
-      const key = await deps.keys.findById(runKeyId(workspaceId));
-      // Anything else under that id (an operator's key, a disabled one) is not the key runs use.
-      if (!isRunKey(key, workspaceId)) return { kind: 'run_key_missing' };
-      const route = await deps.routes.find(workspaceId, alias);
-      if (route === undefined || route.retired) return { kind: 'not_found' };
-      const messages = [{ role: 'user', content: TEST_PROMPT }];
-      const started = deps.now();
-      const reply = await deps.gateway.chat(
-        {
-          apiKey: undefined,
-          model: alias,
-          messages,
-          maxTokens: TEST_MAX_TOKENS,
-          // The upstream body is built from this, as the chat controller builds it (D-237).
-          body: { temperature: 0, messages },
-          deadlineMs: TEST_DEADLINE_MS,
-          idempotencyKey: undefined,
-          traceId: undefined,
-          otelTraceId: undefined,
-        },
-        key,
-      );
-      const latencyMs = Math.max(0, Math.round(deps.now() - started));
-      const body = reply.status === 200 ? Answer.safeParse(reply.body) : undefined;
-      if (body?.success === true) {
-        const provider = reply.headers['x-prism-provider'];
-        return {
-          alias,
-          ok: true,
-          status: reply.status,
-          latencyMs,
-          connectionId: provider === undefined ? null : cut(provider),
-          model: body.data.model === undefined ? null : cut(body.data.model),
-          fallback: reply.headers['x-prism-fallback'] === 'true',
-          answer: cut(body.data.choices[0]?.message.content ?? ''),
-        };
-      }
-      if (body !== undefined) {
-        return {
-          alias,
-          ok: false,
-          status: 502,
-          latencyMs,
-          error: {
-            code: 'internal',
-            message: 'the route answered in a shape the test cannot read',
-          },
-        };
-      }
-      const failure = Failure.safeParse(reply.body);
+  /** The run key, the live route and one call through it; the reply as the gateway gave it. */
+  async function send(
+    workspaceId: string,
+    alias: string,
+    messages: readonly { readonly role: string; readonly content: string }[],
+    maxTokens: number,
+    temperature: number,
+  ) {
+    const key = await deps.keys.findById(runKeyId(workspaceId));
+    // Anything else under that id (an operator's key, a disabled one) is not the key runs use.
+    if (!isRunKey(key, workspaceId)) return { kind: 'run_key_missing' } as const;
+    const route = await deps.routes.find(workspaceId, alias);
+    if (route === undefined || route.retired) return { kind: 'not_found' } as const;
+    const started = deps.now();
+    const reply = await deps.gateway.chat(
+      {
+        apiKey: undefined,
+        model: alias,
+        messages,
+        maxTokens,
+        // The upstream body is built from this, as the chat controller builds it (D-237).
+        body: { temperature, messages },
+        deadlineMs: TEST_DEADLINE_MS,
+        idempotencyKey: undefined,
+        traceId: undefined,
+        otelTraceId: undefined,
+      },
+      key,
+    );
+    const latencyMs = Math.max(0, Math.round(deps.now() - started));
+    const answer = reply.status === 200 ? Answer.safeParse(reply.body) : undefined;
+    return { kind: 'sent', reply, latencyMs, answer } as const;
+  }
+
+  function failed(
+    alias: string,
+    sent: { readonly reply: ChatReply; readonly latencyMs: number; readonly answer: unknown },
+  ) {
+    if (sent.answer !== undefined) {
       return {
         alias,
         ok: false,
-        status: reply.status,
-        latencyMs,
-        error: failure.success
-          ? failure.data.error
-          : { code: 'internal', message: 'the gateway gave no reason' },
-      };
+        status: 502,
+        latencyMs: sent.latencyMs,
+        error: { code: 'internal', message: 'the route answered in a shape Relay cannot read' },
+      } as const;
+    }
+    const failure = Failure.safeParse(sent.reply.body);
+    return {
+      alias,
+      ok: false,
+      status: sent.reply.status,
+      latencyMs: sent.latencyMs,
+      error: failure.success
+        ? failure.data.error
+        : { code: 'internal', message: 'the gateway gave no reason' },
+    } as const;
+  }
+
+  return {
+    async test(workspaceId: string, alias: string): Promise<RouteTestOutcome> {
+      const messages = [{ role: 'user', content: TEST_PROMPT }];
+      const sent = await send(workspaceId, alias, messages, TEST_MAX_TOKENS, 0);
+      if (sent.kind !== 'sent') return sent;
+      if (sent.answer?.success === true) {
+        const provider = sent.reply.headers['x-prism-provider'];
+        return {
+          alias,
+          ok: true,
+          status: sent.reply.status,
+          latencyMs: sent.latencyMs,
+          connectionId: provider === undefined ? null : cut(provider),
+          model: sent.answer.data.model === undefined ? null : cut(sent.answer.data.model),
+          fallback: sent.reply.headers['x-prism-fallback'] === 'true',
+          answer: cut(sent.answer.data.choices[0]?.message.content ?? ''),
+        };
+      }
+      return failed(alias, sent);
+    },
+
+    /**
+     * One simulator model call through a route (REQ-338): the caller's messages, the same key,
+     * limits, metering and log as a run's call. The whole answer comes back, up to the cap.
+     */
+    async complete(
+      workspaceId: string,
+      alias: string,
+      req: RouteCompleteRequest,
+    ): Promise<RouteCompleteOutcome> {
+      const sent = await send(workspaceId, alias, req.messages, req.maxTokens, req.temperature);
+      if (sent.kind !== 'sent') return sent;
+      const data = sent.answer?.success === true ? sent.answer.data : undefined;
+      const text = data?.choices[0]?.message.content ?? '';
+      if (data !== undefined && Array.from(text).length <= ROUTE_COMPLETE_MAX_CHARS) {
+        const provider = sent.reply.headers['x-prism-provider'];
+        return {
+          alias,
+          ok: true,
+          status: sent.reply.status,
+          latencyMs: sent.latencyMs,
+          connectionId: provider === undefined ? null : cut(provider),
+          model: data.model === undefined ? null : cut(data.model),
+          fallback: sent.reply.headers['x-prism-fallback'] === 'true',
+          text,
+          finishReason: data.choices[0]?.finish_reason ?? null,
+          usage: {
+            prompt: data.usage?.prompt_tokens ?? 0,
+            completion: data.usage?.completion_tokens ?? 0,
+          },
+        };
+      }
+      // An answer longer than the cap is refused rather than cut: a cut JSON answer would read as
+      // the model's own malformed reply and send the simulator into a repair it didn't earn.
+      return failed(alias, { ...sent, answer: data === undefined ? sent.answer : {} });
     },
   };
 }

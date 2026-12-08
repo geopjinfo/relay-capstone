@@ -148,5 +148,10 @@ export {
   RouteStepChange,
   RouteTestResult,
   ROUTE_TEST_ANSWER_CHARS,
+  RouteCompleteRequest,
+  RouteCompleteResult,
+  ROUTE_COMPLETE_MAX_CHARS,
+  ROUTE_COMPLETE_MAX_MESSAGES,
+  ROUTE_COMPLETE_MAX_TOKENS,
   RouteVersion,
 } from './provider-routes.js';

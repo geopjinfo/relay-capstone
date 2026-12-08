@@ -6,6 +6,9 @@ import {
   RouteInput,
   RouteParams,
   RouteRetire,
+  RouteCompleteRequest,
+  ROUTE_COMPLETE_MAX_CHARS,
+  type RouteCompleteResult,
   type RouteTestResult,
   type RouteVersion,
 } from '../provider-connection-dependencies.js';
@@ -39,6 +42,12 @@ interface RouteTesting {
     workspaceId: string,
     alias: string,
   ): Promise<RouteTestResult | { kind: 'run_key_missing' } | { kind: 'not_found' }>;
+  /** One simulator model call through a route as the run key (REQ-338). */
+  complete(
+    workspaceId: string,
+    alias: string,
+    req: RouteCompleteRequest,
+  ): Promise<RouteCompleteResult | { kind: 'run_key_missing' } | { kind: 'not_found' }>;
 }
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
@@ -170,6 +179,33 @@ export function workspaceRouteRoutes(
           if (!scope.success || !params.success)
             return reply.code(400).send(error('invalid_request', 'invalid route'));
           const out = await tester.test(scope.data, params.data.alias);
+          if ('kind' in out && out.kind === 'not_found') {
+            return reply.code(404).send(error('not_found', 'route not found'));
+          }
+          if ('kind' in out) {
+            return reply
+              .code(409)
+              .send(error('run_key_missing', 'the workspace has no run key; mint one first'));
+          }
+          return reply.send(out);
+        },
+      );
+      // The same answers as the test, with the caller's messages and the model's whole reply.
+      routes.post<{ Params: { workspaceId: string; alias: string } }>(
+        `${base}/:alias/complete`,
+        // Every message at the cap, JSON-escaped, with room for the envelope.
+        { bodyLimit: 2 * ROUTE_COMPLETE_MAX_CHARS * 6 + 4_096 },
+        async (req, reply) => {
+          const scope = Workspace.safeParse(req.params.workspaceId);
+          const params = RouteParams.safeParse({ alias: req.params.alias });
+          if (!scope.success || !params.success)
+            return reply.code(400).send(error('invalid_request', 'invalid route'));
+          const body = RouteCompleteRequest.safeParse(req.body);
+          if (!body.success) return reply.code(400).send(error('invalid_request', 'invalid body'));
+          const total = body.data.messages.reduce((n, m) => n + m.content.length, 0);
+          if (total > ROUTE_COMPLETE_MAX_CHARS)
+            return reply.code(400).send(error('invalid_request', 'messages are too long'));
+          const out = await tester.complete(scope.data, params.data.alias, body.data);
           if ('kind' in out && out.kind === 'not_found') {
             return reply.code(404).send(error('not_found', 'route not found'));
           }
