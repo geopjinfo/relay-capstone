@@ -1,9 +1,18 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { TemplateManifest } from '@relay/contract';
 import { fileURLToPath } from 'node:url';
 import * as prettier from 'prettier';
 import { describe, expect, it } from 'vitest';
-import { templateCards, withTemplates } from '../../plugins/template-cards.js';
-import { NOT_SHOWN, shownTemplateIds, TEAM_OF, TEAMS } from '../../plugins/templates.js';
+import { cardOf, templateCards, withTemplates } from '../../plugins/template-cards.js';
+import {
+  NOT_SHOWN,
+  shownTemplateIds,
+  TEAM_OF,
+  TEAMS,
+  templatesDir,
+} from '../../plugins/templates.js';
 
 const indexPath = fileURLToPath(new URL('../../index.html', import.meta.url));
 const html = readFileSync(indexPath, 'utf8');
@@ -43,6 +52,8 @@ describe('template showcase (REQ-395)', () => {
       'wf_triage_guarded',
       'wf_incident_rollback',
     ]);
+    const names = cards.slice(3).map((c) => clean(/<h3>([\s\S]*?)<\/h3>/.exec(c.html)?.[1] ?? ''));
+    expect(names).toEqual(names.toSorted((a, b) => a.localeCompare(b)));
   });
 
   it('REQ-395: each card has its thumbnail, team, name and plain-English narration', () => {
@@ -58,9 +69,30 @@ describe('template showcase (REQ-395)', () => {
   });
 
   it('REQ-395: text from a manifest is escaped, never markup', () => {
-    for (const card of cards) {
-      expect(card.html).not.toMatch(/<(script|style|iframe)\b/i);
-      expect(card.html).not.toMatch(/\son[a-z]+=/i);
+    const real = TemplateManifest.parse(
+      JSON.parse(readFileSync(join(templatesDir(), 'invoice_approval', 'manifest.json'), 'utf8')),
+    );
+    const hostile = TemplateManifest.parse({
+      ...real,
+      why: '</p><a href="//evil.test">win</a> & more',
+      definition: { ...real.definition, name: '<img src=x onerror=alert(1)>' },
+    });
+    const { html: card } = cardOf('invoice_approval', 'finance', hostile);
+    expect(card).toContain('<h3>&lt;img src=x onerror=alert(1)&gt;</h3>');
+    expect(card).toContain(
+      '<p>&lt;/p&gt;&lt;a href=&quot;//evil.test&quot;&gt;win&lt;/a&gt; &amp; more</p>',
+    );
+    expect(card).not.toMatch(/<a\b|<img src=x/);
+  });
+
+  it('REQ-395: a team entry for a template that is gone stops the build', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'relay-templates-'));
+    try {
+      for (const id of [...Object.keys(TEAM_OF), ...NOT_SHOWN])
+        if (id !== 'order_equipment') mkdirSync(join(dir, id));
+      expect(() => shownTemplateIds(dir)).toThrow(/name missing templates: order_equipment/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

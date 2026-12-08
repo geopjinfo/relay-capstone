@@ -870,6 +870,9 @@ code {
 }
 
 .template-card summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
   cursor: pointer;
 }
 

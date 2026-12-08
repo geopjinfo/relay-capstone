@@ -10,7 +10,7 @@ export const siteConfig: UserConfig = {
   // Absolute URLs for previews and search come from RELAY_SITE_URL at build time (REQ-400).
   // "Try it" links to a hosted trial only when RELAY_SITE_TRY_URL names one (REQ-486).
   // Off unless RELAY_SITE_ANALYTICS=on: the links then carry a same-origin ping (REQ-403).
-  // The template cards come from templates/*/manifest.json at build time (REQ-395).
+  // The template cards are recorded into index.html (D-1758); this ships their thumbnails.
   plugins: [tryLink(tryUrl()), templateShowcase(), seo(siteUrl()), analytics(siteAnalytics())],
   // Fonts and tokens come from the console's stylesheets, so the two never drift (D-580).
   server: { fs: { allow: ['..', '../../node_modules'] } },

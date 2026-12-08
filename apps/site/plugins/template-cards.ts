@@ -41,7 +41,9 @@ export function templateCards(dir: string = templatesDir()): TemplateCard[] {
       const manifest = TemplateManifest.parse(
         JSON.parse(readFileSync(join(dir, id, 'manifest.json'), 'utf8')),
       );
-      return { id, manifest, team: TEAM_OF[id] ?? 'ops' };
+      const team = TEAM_OF[id];
+      if (team === undefined) throw new Error(`template ${id} has no team`);
+      return { id, manifest, team };
     })
     .toSorted(
       (a, b) =>
@@ -49,21 +51,24 @@ export function templateCards(dir: string = templatesDir()): TemplateCard[] {
         a.manifest.definition.name.localeCompare(b.manifest.definition.name),
     );
 
-  return shown.map(({ id, manifest, team }) => {
-    const { definition } = manifest;
-    const story = narrate(definition);
-    const blurb = manifest.showcase?.story ?? manifest.why ?? definition.description ?? '';
-    const html = [
-      `<li class="template-card" data-team="${team}">`,
-      `<img src="/templates/${id}.svg" alt="" width="336" height="268" loading="lazy" />`,
-      `<p class="template-team">${TEAM_LABEL[team]}</p>`,
-      `<h3>${escape(definition.name)}</h3>`,
-      blurb === '' ? '' : `<p>${escape(blurb)}</p>`,
-      `<details><summary>How it runs</summary><p>${escape(story.start)}</p>${stepsHtml(story.steps)}</details>`,
-      `</li>`,
-    ].join('');
-    return { id, team, html };
-  });
+  return shown.map(({ id, manifest, team }) => cardOf(id, team, manifest));
+}
+
+/** One card's markup; every manifest string is escaped. */
+export function cardOf(id: string, team: Team, manifest: TemplateManifest): TemplateCard {
+  const { definition } = manifest;
+  const story = narrate(definition);
+  const blurb = manifest.showcase?.story ?? manifest.why ?? definition.description ?? '';
+  const html = [
+    `<li class="template-card" data-team="${team}">`,
+    `<img src="/templates/${escape(id)}.svg" alt="" width="336" height="268" loading="lazy" />`,
+    `<p class="template-team">${TEAM_LABEL[team]}</p>`,
+    `<h3>${escape(definition.name)}</h3>`,
+    blurb === '' ? '' : `<p>${escape(blurb)}</p>`,
+    `<details><summary>How it runs</summary><p>${escape(story.start)}</p>${stepsHtml(story.steps)}</details>`,
+    `</li>`,
+  ].join('');
+  return { id, team, html };
 }
 
 const START = '<!-- template-showcase:start -->';
