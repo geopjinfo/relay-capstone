@@ -197,6 +197,7 @@ export {
   createHealthRepository,
   type HealthRepository,
   type HealthSnapshot,
+  type LastBackup,
   type HealthWorker,
 } from './repositories/health-repository.js';
 export {

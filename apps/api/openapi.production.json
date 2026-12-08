@@ -33396,7 +33396,8 @@
                               "queue",
                               "retention",
                               "migrations",
-                              "workers"
+                              "workers",
+                              "backup"
                             ]
                           },
                           "status": { "type": "string", "enum": ["ok", "warn", "fail", "off"] },
