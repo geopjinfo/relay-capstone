@@ -371,4 +371,12 @@ describe('describe into a builder draft (REQ-562)', () => {
     const res = await describeInto(rec, 'wf_desc_rec', '0');
     expect(DescribedDraftResponse.parse(res.json()).recorded).toBe(RECORDED);
   });
+
+  it('REQ-562: the longest description the contract takes fits the body limit, even fully escaped', async () => {
+    await published(on, 'wf_desc_long');
+    answer = () => COMPILED;
+    // A control character is escaped as six bytes in JSON, the most any character takes.
+    const res = await describeInto(on, 'wf_desc_long', '0', `Tell${'\u0001'.repeat(3_989)}support`);
+    expect(res.statusCode).toBe(200);
+  });
 });

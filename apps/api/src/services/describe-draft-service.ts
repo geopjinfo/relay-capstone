@@ -139,6 +139,10 @@ export function keepTriggerSettings(
   compiled: Trigger,
 ): { readonly trigger: Trigger; readonly dropped: readonly string[] } {
   if (stored.type === compiled.type) return { trigger: { ...stored, ...compiled }, dropped: [] };
-  const dropped = Object.keys(stored).filter((k) => k !== 'type' && k !== 'secret');
-  return { trigger: compiled, dropped };
+  // Priority means the same on every trigger type, so it survives a type change.
+  const { priority } = stored;
+  const dropped = Object.keys(stored).filter(
+    (k) => k !== 'type' && k !== 'secret' && k !== 'priority',
+  );
+  return { trigger: priority === undefined ? compiled : { ...compiled, priority }, dropped };
 }

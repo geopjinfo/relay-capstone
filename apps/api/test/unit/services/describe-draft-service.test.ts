@@ -34,4 +34,12 @@ describe('keepTriggerSettings (REQ-562)', () => {
       dropped: ['cron', 'timezone'],
     });
   });
+
+  it('REQ-562: priority applies to every trigger type, so it survives a type change', () => {
+    const stored = { type: 'manual', priority: 'high' };
+    expect(keepTriggerSettings(stored, { type: 'webhook', secret: 'whsec_new' })).toEqual({
+      trigger: { type: 'webhook', secret: 'whsec_new', priority: 'high' },
+      dropped: [],
+    });
+  });
 });
