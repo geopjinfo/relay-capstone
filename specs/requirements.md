@@ -4296,6 +4296,12 @@ Part two, the weekly digest (D-1742):
 - `GET /ai/insights/digests` (`runs:read`) lists the newest 12 digests, newest first, each with its id, week, creation time and the insights as stored. A stored digest that no longer fits the insights shape is a 500, not a guess.
 - The table takes only inserts from the api: no digest is changed or deleted, and another workspace's digests are never read.
 
+Part four, the panel on the usage page (D-1743):
+
+- With `RELAY_AI_INSIGHTS` on as well as `RELAY_COST_LEDGER`, read from the flags the shell already fetched, `#/ai/usage` shows a "Last week" section above the month's forecast. It reads `GET /ai/insights` once and shows the summary, the week's spend against the week before with the change, and each suggestion as one sentence with a link to where its setting lives: the workflow for repair calls and a cheaper model, AI providers and budgets in Settings for a budget. Nothing on the panel changes a setting. A week with no suggestions says so.
+- Below it, "Past weeks" lists the stored digests from `GET /ai/insights/digests`: each week, its spend, the change and how many suggestions it had. No digest yet says the first one comes after a whole week.
+- A failed read shows a line and a retry for that part only, and leaves the rest of the page in place. With the flag off the panel makes no call. The panel passes axe.
+
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 
 Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change with an `ai_` action and checking `ai:manage`. Decisions D-1261 onward.

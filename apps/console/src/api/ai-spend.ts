@@ -1,4 +1,10 @@
-import type { AiSpend, AiSpendBreakdown, AiSpendForecast } from '@relay/contract';
+import type {
+  AiInsightDigestList,
+  AiInsights,
+  AiSpend,
+  AiSpendBreakdown,
+  AiSpendForecast,
+} from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
 
 /**
@@ -32,4 +38,18 @@ export async function getAiSpendForecast(
 ): Promise<AiSpendForecast> {
   const path = '/stats/ai-spend/forecast';
   return (await client.request<AiSpendForecast>(path, { signal, cookieOnly: true })).body;
+}
+
+/** Last week's AI spend insights (REQ-599). */
+export async function getAiInsights(client: ApiClient, signal: AbortSignal): Promise<AiInsights> {
+  return (await client.request<AiInsights>('/ai/insights', { signal, cookieOnly: true })).body;
+}
+
+/** The stored weekly digests, newest first (REQ-599 part two). */
+export async function getAiInsightDigests(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<AiInsightDigestList> {
+  const path = '/ai/insights/digests';
+  return (await client.request<AiInsightDigestList>(path, { signal, cookieOnly: true })).body;
 }

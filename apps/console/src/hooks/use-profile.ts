@@ -55,6 +55,14 @@ export function costLedgerEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** Spend insights need the ledger too; the api serves them only with both on (REQ-599). */
+export function aiInsightsEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    costLedgerEnabled(boot) &&
+    boot?.flags.some(({ name, value }) => name === 'RELAY_AI_INSIGHTS' && value) === true
+  );
+}
+
 /** The builder can describe a draft only in production with `NL_COMPILER_ENABLED` on (REQ-562). */
 export function nlCompilerEnabled(boot: FlagsResponse | undefined): boolean {
   return (
