@@ -237,3 +237,19 @@ describe('Notion badge (REQ-473)', () => {
     ).toEqual({ support: 'not_honoured', source: 'vendor', by: 'Notion' });
   });
 });
+
+describe('Airtable find and update badges (REQ-473)', () => {
+  it('REQ-473: a find is a read with no badge, and an update says what Airtable keeps', () => {
+    const auth = { authorization: { $connection: 'pat' } };
+    expect(
+      stepIdempotency({ type: 'airtable_find_records', params: { auth } }, new Map()),
+    ).toBeNull();
+    expect(
+      stepIdempotency({ type: 'airtable_update_record', params: { auth } }, new Map()),
+    ).toEqual({
+      support: 'not_honoured',
+      source: 'vendor',
+      by: 'Airtable',
+    });
+  });
+});

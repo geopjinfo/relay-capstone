@@ -14,6 +14,12 @@ import {
   AIRTABLE_NAME_MAX,
   badTableName,
 } from '../executors/airtable-create-record.js';
+import {
+  AIRTABLE_FIND_MAX,
+  AIRTABLE_MATCH_MAX,
+  AIRTABLE_RECORD_ID,
+  badMatchName,
+} from '../executors/airtable-find-update.js';
 import { badName, isFirstPartyNodeType } from '../executors/first-party.js';
 import { NOTION_ID, propertiesShapeProblem } from '../executors/notion-create-page.js';
 import {
@@ -870,6 +876,10 @@ const FIRST_PARTY_CREDENTIAL: Readonly<Record<string, string>> = {
     'airtable_create_record sends one credential, as auth.authorization from a bearer connection holding a personal access token',
   notion_create_page:
     'notion_create_page sends one credential, as auth.authorization from a bearer or OAuth2 connection holding a Notion integration token',
+  airtable_find_records:
+    'airtable_find_records sends one credential, as auth.authorization from a bearer connection holding a personal access token',
+  airtable_update_record:
+    'airtable_update_record sends one credential, as auth.authorization from a bearer connection holding a personal access token',
 };
 
 // First-party steps send one credential, always as Authorization (REQ-487, D-1535, D-1536): the
@@ -930,6 +940,54 @@ function checkAirtableRecord(node: NodeDef, base: string, issues: IssueList): vo
         `${base}.params.fields`,
         `${name.slice(0, 40)} is not an Airtable field name`,
       );
+}
+
+// The match's names go inside formula braces, so they are checked now; values may be templates,
+// checked again once they render (REQ-473 part three, D-1539).
+function checkAirtableMatch(node: NodeDef, base: string, issues: IssueList): void {
+  const match = node.params?.['match'];
+  if (!isJsonObject(match)) return;
+  const names = Object.keys(match);
+  if (names.length === 0 || names.length > AIRTABLE_MATCH_MAX)
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.match`,
+      `match names 1 to ${String(AIRTABLE_MATCH_MAX)} fields`,
+    );
+  for (const [name, value] of Object.entries(match)) {
+    if (badMatchName(name))
+      issues.error(
+        'invalid_param_type',
+        `${base}.params.match`,
+        `${name.slice(0, 40)} is not a field name a formula can hold (no braces)`,
+      );
+    else if (typeof value === 'object' && value !== null)
+      issues.error(
+        'invalid_param_type',
+        `${base}.params.match.${name}`,
+        'a match value is text, a number, true/false or a template',
+      );
+  }
+  const limit = node.params?.['limit'];
+  if (
+    typeof limit === 'number' &&
+    (!Number.isInteger(limit) || limit < 1 || limit > AIRTABLE_FIND_MAX)
+  )
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.limit`,
+      `limit is a whole number from 1 to ${String(AIRTABLE_FIND_MAX)}`,
+    );
+}
+
+function checkAirtableRecordId(node: NodeDef, base: string, issues: IssueList): void {
+  const id = node.params?.['record_id'];
+  if (typeof id === 'string' && !id.includes('{{') && !AIRTABLE_RECORD_ID.test(id.trim()))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.record_id`,
+      'record_id is not an Airtable record id (rec and 14 letters or digits)',
+    );
 }
 
 // A Notion page's literal id and its property shorthand are checked now (REQ-473, D-1538); values
@@ -1379,7 +1437,14 @@ export function validateDefinition(
         checkPinnedOperation(node, base, options, issues);
       }
       if (isFirstPartyNodeType(spec.type)) checkFirstPartyAuth(node, base, options, issues);
-      if (spec.type === 'airtable_create_record') checkAirtableRecord(node, base, issues);
+      if (
+        spec.type === 'airtable_create_record' ||
+        spec.type === 'airtable_update_record' ||
+        spec.type === 'airtable_find_records'
+      )
+        checkAirtableRecord(node, base, issues);
+      if (spec.type === 'airtable_find_records') checkAirtableMatch(node, base, issues);
+      if (spec.type === 'airtable_update_record') checkAirtableRecordId(node, base, issues);
       if (spec.type === 'notion_create_page') checkNotionPage(node, base, issues);
       if (spec.type === 'sheets_append_row') checkSheetsColumns(node, base, issues);
     } else {

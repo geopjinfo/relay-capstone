@@ -1085,6 +1085,7 @@ describe('route scopes', () => {
       'POST /workflows/:workflowId/schedule/pause': 'workflows:write',
       'POST /workflows/:workflowId/schedule/resume': 'workflows:write',
       'GET /workflows/:workflowId/versions': 'workflows:read',
+      'GET /workflows/:workflowId/risk': 'workflows:read',
       'GET /workflows/:workflowId/versions/:version': 'workflows:read',
       'GET /workflows/:workflowId/diff': 'workflows:read',
       'GET /workflows/:workflowId/schedule': 'workflows:read',

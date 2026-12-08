@@ -60,6 +60,8 @@ import {
   sheetsAppendRowExecutor,
   airtableCreateRecordExecutor,
   notionCreatePageExecutor,
+  airtableFindRecordsExecutor,
+  airtableUpdateRecordExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -407,6 +409,12 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('notion_create_page') === true
       ? { notion_create_page: notionCreatePageExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('airtable_find_records') === true
+      ? { airtable_find_records: airtableFindRecordsExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('airtable_update_record') === true
+      ? { airtable_update_record: airtableUpdateRecordExecutor({ client }) }
       : {}),
   };
 }

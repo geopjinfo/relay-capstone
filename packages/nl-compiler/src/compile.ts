@@ -1,7 +1,13 @@
 import type { AiProvider, ChatMessage } from '@relay/engine';
 import { asActive, type CatalogInput } from './active-catalog.js';
 import { catalogDigest } from './digest.js';
-import { conversation, PROMPT_VERSION } from './prompt.js';
+import {
+  conversation,
+  PROMPT_VERSION,
+  PROMPT_VERSION_QUESTIONS,
+  promptVersion,
+  type PromptOptions,
+} from './prompt.js';
 import {
   judge,
   secretsIn,
@@ -36,19 +42,25 @@ export interface CompileDeps {
   readonly timeoutMs: number;
   readonly identity: DraftIdentity;
   readonly maxRepairs?: number;
+  /** Ask for clarifying questions (REQ-328); off keeps the v1 prompt byte for byte. */
+  readonly questions?: boolean;
 }
 
-export { PROMPT_VERSION };
+export { PROMPT_VERSION, PROMPT_VERSION_QUESTIONS, promptVersion, type PromptOptions };
 
 /**
  * What a compile sends, with placeholders where the description and a rejected answer go, so a
  * published eval run can hash the exact wording it measured (REQ-563).
  */
-export function promptTemplate(catalog: CatalogInput): ChatMessage[] {
+export function promptTemplate(catalog: CatalogInput, options: PromptOptions = {}): ChatMessage[] {
   const active = asActive(catalog);
-  return conversation(catalogDigest(active), active, '{{description}}', [
-    { answer: '{{answer}}', issues: [] },
-  ]);
+  return conversation(
+    catalogDigest(active),
+    active,
+    '{{description}}',
+    [{ answer: '{{answer}}', issues: [] }],
+    options,
+  );
 }
 
 /**
@@ -60,12 +72,13 @@ export async function compile(description: string, deps: CompileDeps): Promise<C
   const digest = catalogDigest(active);
   const secrets = secretsIn(description);
   const maxRepairs = deps.maxRepairs ?? MAX_REPAIRS;
+  const questions = deps.questions === true;
   const turns: { answer: string; issues: readonly CompileIssue[] }[] = [];
   for (let attempt = 1; ; attempt++) {
     const response = await deps.ai.complete(
       {
         model: deps.model,
-        messages: conversation(digest, active, description, turns),
+        messages: conversation(digest, active, description, turns, { questions }),
         temperature: 0,
         maxTokens: deps.maxTokens,
         deadlineMs: deps.timeoutMs,
@@ -76,6 +89,7 @@ export async function compile(description: string, deps: CompileDeps): Promise<C
       catalog: active,
       identity: deps.identity,
       secrets,
+      questions,
     });
     if (judged.ok) return { ...judged.candidate, attempts: attempt };
     if (attempt > maxRepairs) return { kind: 'failed', errors: judged.issues, attempts: attempt };
