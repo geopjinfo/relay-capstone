@@ -236,6 +236,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /security/acceptances/:acceptanceId/revoke': on('settings:manage'),
   'GET /ai/requests': on('ai:read'),
   'GET /ai/connections': on('provider_connections:manage'),
+  'GET /ai/connections/health': on('provider_connections:manage'),
   'GET /ai/connections/:connectionId/models': on('provider_connections:manage'),
   'POST /ai/connections': on('provider_connections:manage'),
   'POST /ai/connections/:connectionId/test': on('provider_connections:manage'),

@@ -151,3 +151,45 @@ export function checkConnectionDraft(draft: {
 export function validApiKey(key: string): boolean {
   return /^[!-~]{8,4096}$/.test(key);
 }
+
+/** The parts of a connection's health a card shows (REQ-421). */
+interface HealthView {
+  readonly state: 'closed' | 'open' | 'half_open';
+  readonly consecutiveFailures: number;
+  readonly retryInMs: number | null;
+  readonly window: {
+    readonly calls: number;
+    readonly failures: number;
+    readonly errorRate: number | null;
+    readonly p95Ms: number | null;
+  };
+}
+
+const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
+
+function percentText(rate: number): string {
+  const percent = Math.round(rate * 100);
+  return percent === 0 && rate > 0 ? '<1%' : `${String(percent)}%`;
+}
+
+/** One line on a connection's card: the breaker first, then the last 5 minutes. */
+export function connectionHealthText(health: HealthView | undefined, breaker: boolean): string {
+  if (health === undefined) return 'No calls since the gateway started';
+  if (health.state === 'open') {
+    const after = `after ${plural(health.consecutiveFailures, 'failure', 'failures')} in a row`;
+    // The cool-down can end between the gateway's answer and this render.
+    if (health.retryInMs === null || health.retryInMs <= 0)
+      return `Skipped ${after}; the next call will try it again`;
+    const seconds = Math.ceil(health.retryInMs / 1_000);
+    return `Skipped for ${plural(seconds, 'second', 'seconds')} ${after}`;
+  }
+  if (health.state === 'half_open') return "Trying one call to see if it's back";
+  const { calls, failures, errorRate, p95Ms } = health.window;
+  const recent =
+    calls === 0
+      ? 'No calls in the last 5 minutes'
+      : `${plural(calls, 'call', 'calls')}, ${String(failures)} failed (${percentText(errorRate ?? 0)})${p95Ms === null ? '' : `, p95 ${String(p95Ms)} ms`}`;
+  return !breaker && health.consecutiveFailures > 0
+    ? `${recent}. ${plural(health.consecutiveFailures, 'failure', 'failures')} in a row; the breaker is off`
+    : recent;
+}

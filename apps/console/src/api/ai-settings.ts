@@ -205,3 +205,36 @@ export async function listConnectionModels(
     )
   ).body.models;
 }
+
+/**
+ * Each connection's breaker and last 5 minutes, as `GET /ai/connections/health` answers it
+ * (REQ-421), restated from packages/clients like the connection itself.
+ */
+export interface ConnectionHealth {
+  connectionId: string;
+  state: 'closed' | 'open' | 'half_open';
+  consecutiveFailures: number;
+  retryInMs: number | null;
+  window: {
+    calls: number;
+    failures: number;
+    errorRate: number | null;
+    p50Ms: number | null;
+    p95Ms: number | null;
+  };
+}
+
+export interface ConnectionHealthList {
+  breaker: boolean;
+  windowMs: number;
+  connections: ConnectionHealth[];
+}
+
+export async function getConnectionHealth(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<ConnectionHealthList> {
+  return (
+    await client.request<ConnectionHealthList>('/ai/connections/health', { ...SESSION, signal })
+  ).body;
+}
