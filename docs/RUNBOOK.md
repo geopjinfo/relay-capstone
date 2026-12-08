@@ -1070,6 +1070,10 @@ When Redis is down or slow, each check counts in Postgres instead, so limits sta
 
 With `RELAY_EVENT_STREAM` on too (REQ-587a), one api replica holds `relay:events:leader` and publishes the run feed on `relay:events:feed`; `GET relay:events:leader` names it. The others answer `GET /events` from what they heard. A rising `relay_adapter_fallbacks_total{port="event_bus"}` means replicas read Postgres instead: expected for a moment after a restart or a lease handover, worth checking if it climbs steadily, since then no replica is publishing (look for `event feed tail failed` warnings) or messages are being lost. Give Redis a password or ACL user and keep it on a private network: whoever can publish on `relay:events:feed` can show streams a fake run event, or stall them until they reconnect.
 
+### Scale benchmark
+
+`pnpm bench:scale` (REQ-588) measures a whole stack per arm: it brings up the `relay-bench` project on the core ports (5432, 8080, 8081, 9210), so stop the dev stack first, and it takes 25 to 40 minutes for the default 1, 3 and 10 workers on both adapter sets. Build the images first (`docker compose build`). `--streams 0` measures throughput alone; the default also holds 5,000 event streams. Add `--out file.json` and record the run in EXPERIMENTS.md next to E-024. Every arm, including one that fails, removes its stack unless `--keep` is given, and a failed arm is listed with its reason.
+
 ## Queue admission
 
 Under `RELAY_PROFILE=production`, `RELAY_QUEUE_ADMISSION` is on by default (REQ-261, D-400). While `RELAY_MAX_READY_JOBS` (10,000) or more jobs are `ready` and due, a manual trigger, webhook or re-run gets 503 `queue_full` with `Retry-After: 30` and starts nothing. Idempotency-Key and webhook-id replays still answer, and schedules still fire.

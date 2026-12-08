@@ -334,6 +334,44 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Also found:** a schema that refers to itself twice (a tree node with `parent` and `children`) gives a run-time check of 108 KB and about 3,570 nested types once written out. The check builder reuses one object per def and depth, so its node budget counts each part once, but the stored JSON repeats every shared part at each place it appears, and the size doubles with each level of the grammar's depth. `compileCheck` takes 550 to 650 ms on it. Steps don't compile checks at run time yet, so nothing is slow today, but REQ-494 will. Stripe's 15.4 MB output is mostly something else: each operation lists the shared defs it reaches, 11.2 MB across 510 operations, against 1.9 MB of output checks and 1.6 MB of defs. It's tracked as a follow-up to bound the written-out size.
 - **Decision:** D-1297: JSON up to 16 MB, YAML kept at 5 MB, output up to 24 MB, body limit 32 MiB, one import at a time per api process on a 192 MB heap.
 
+## E-024 Scale benchmark: Postgres against Redis adapters at 1, 3 and 10 workers (REQ-588)
+
+- **Question:** How far does one host go at 1, 3 and 10 workers, does moving rate limits and the run feed to Redis (REQ-587) change that, where does NOTIFY's commit lock start to bite, and can two apis hold 5,000 live event streams while runs flow?
+- **Setup:** `feature/scale-benchmark` at 77d63678 (REQ-587 and REQ-587a included), images from that tree. `pnpm bench:scale` starts a fresh `relay-bench` stack per arm: 2 apis and N workers under the production profile (rate limits, admission and API keys on, quotas raised to 1,000,000), `WORKER_CONCURRENCY=4`, `DATABASE_POOL_MAX=5`, Postgres 16.16 with default settings, Valkey 9.0.8 for the redis arms, the pack's mock world adding 200 ms to every call. Offered load steps through 5, 10, 15 and 20 runs/s per worker, 30 s each, with `pnpm load --scenario 5` across both apis. NOTIFY lock waiters sampled every 100 ms from `pg_stat_activity`; host CPU from `/proc/stat` over the load. Docker 29.9 on a 4 vCPU (Xeon 2.3 GHz), 16 GB Linux cloud container that also runs the load generator.
+- **Command:** `pnpm bench:scale --streams 0 --out nostream.json` (throughput alone), then `pnpm bench:scale --out 5k.json` (the same with 5,000 `GET /events` streams held, 250 keys of 20, half on each api). 25 to 40 minutes each.
+- **Result, throughput alone:**
+
+  | Adapters | Workers | Sustained | Peak completed | Start p95 at sustained | NOTIFY lock waits | Host CPU | Duplicates |
+  |---|---|---|---|---|---|---|---|
+  | postgres | 1 | 15 runs/s | 17.3 runs/s | 12 ms | 0% of samples | 23% | 0 of 1,500 |
+  | redis | 1 | 15 runs/s | 17.0 runs/s | 12 ms | 0.1%, max 1 | 26% | 0 of 1,500 |
+  | postgres | 3 | 45 runs/s | 47.1 runs/s | 22 ms | 0.5%, max 5 | 59% | 0 of 4,500 |
+  | redis | 3 | 45 runs/s | 46.0 runs/s | 613 ms | 0.2%, max 1 | 62% | 0 of 4,500 |
+  | postgres | 10 | 50 runs/s | 81.1 runs/s | 637 ms | 76.7%, max 19 | 97% | 0 of 9,549 |
+  | redis | 10 | 50 runs/s | 85.1 runs/s | 268 ms | 67.4%, max 19 | 95% | 0 of 10,177 |
+
+- **Result, with 5,000 streams held:**
+
+  | Adapters | Workers | Sustained | Peak completed | Streams held at the end | NOTIFY lock waits | Redis fallbacks | Host CPU | Duplicates |
+  |---|---|---|---|---|---|---|---|---|
+  | postgres | 1 | 15 runs/s | 16.2 runs/s | 5,000 | 0.3%, max 7 | 0 | 54% | 0 |
+  | redis | 1 | 15 runs/s | 16.3 runs/s | 5,000 | 0.5%, max 8 | 0 | 54% | 0 |
+  | postgres | 3 | 15 runs/s | 22.9 runs/s | 5,000 | 3.0%, max 12 | 0 | 81% | 0 |
+  | redis | 3 | 15 runs/s | 23.6 runs/s | 5,000 | 2.9%, max 19 | 44 | 78% | 0 |
+  | postgres | 10 | none | none measured | 0 | 6.2%, max 17 | 0 | 38% | 0 of 2,188 sends; runs unfinished |
+  | redis | 10 | none | 19.6 runs/s | 2,500 | 18.3%, max 17 | 51 | 77% | 0 of 2,432 |
+
+  - Sustained is the highest offered rate before the first stage whose own runs' start p95 passed 2 s or that admitted under 99% of what it was offered. Without streams, every 10-worker stage from 100 runs/s on was answered partly with 503, so 50 is sustained even though 81 to 85 runs/s completed. Host CPU is averaged over the load and the wait for its runs to finish, so an arm whose runs never finished (postgres, 10 workers, streams) understates the CPU under load.
+  - Every stream carried every run event in the workspace, about 3 per run: 22.5 million frames to the client in each 1-worker arm.
+  - In both 10-worker arms with streams, requests started failing to connect (`fetch failed`) from the first stage. By the 200 runs/s stage every postgres request failed, and half the redis ones did (3,000 of 6,000, with 2,310 more answered 503). In the postgres arm both apis dropped every stream and all 2,088 admitted runs read back as unfinished, so its duplication check covers only the 2,188 sends the mock world saw. In the redis arm exactly one api's 2,500 streams survived. An earlier full run at 9adc96b2 (same setup, before the CPU column) ended the same way for both 10-worker arms: 0 streams held and no completions read back. A one-stage re-run at 100 runs/s held all 5,000 streams, so the trigger is load over time, but the cause is not established.
+- **Reading it:**
+  - This host runs out of CPU before Postgres runs out of anything: 95 to 97% busy at 10 workers, with 40 slots that could otherwise complete about 170 runs/s against a 200 ms upstream (E-013's rule). One worker's 4 slots completed 17 runs/s and three workers' 12 completed 47, both in line with E-013.
+  - Redis adapters made no measurable throughput difference on one host. Rate limit checks and a single change feed poll are a small share of the work here; peak completions differ by 0.1 to 4 runs/s either way, from one run per arm. The redis arm's 613 ms start p95 at 3 workers came at 45 runs/s, within 2 runs/s of that arm's ceiling, where a small difference in the stage moves p95 a lot. The 44 to 51 Redis fallbacks all came in the arms where the host was saturated, and each fell back to Postgres as designed.
+  - NOTIFY's commit lock had waiters in under 1% of samples at up to 47 runs/s without streams, and in two thirds or more at 80+ runs/s, with up to 19 backends waiting at once. It tracks CPU saturation at least as much as rate: with streams, 3 workers at about 23 runs/s already showed 3%, and the redis 10-worker arm 18% at under 20 runs/s, both on a host 77 to 81% busy. A saturated host stretches every lock holder's commit, so this host can't separate the two; a bigger one should.
+  - Event streams, not the queue, were the first limit with consoles open: every run event is serialised and written once per matching stream, so 5,000 workspace-wide streams halved the 3-worker throughput (47 to 23 runs/s peak, 45 to 15 sustained). Trigger p99 at 15 runs/s was already 1.0 to 1.1 s against 30 to 38 ms without streams, and reached 9.8 s at the peak.
+  - `duplication_check.py` passed in every arm, about 45,000 sends in total, with no side effect sent twice. In the postgres 10-worker arm with streams that covers only what the mock world received, since its runs never read back as finished.
+- **Decision:** keep `RELAY_ADAPTERS=postgres` as the default; REQ-587's adapters stay available for multi-host deployments but bought nothing here. Replace ADR-0008's estimated triggers with these: look at NOTIFY wake-ups once lock waiters show in more than 10% of samples at a steady load on a host that isn't CPU-bound, and plan api capacity for live streams by frames per second (streams times run events): two apis on this 4 vCPU host kept up with about 225,000 frames/s (15 runs/s, 3 events per run, 5,000 streams), already with trigger p99 near 1 s. Follow-ups: serialise each event once for all streams, find why the apis stopped answering at 10 workers with 5,000 streams, and have `pnpm load` record 503 error codes. The JSON outputs are kept with the project files, outside the repo.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.
