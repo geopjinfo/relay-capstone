@@ -40,6 +40,11 @@ const ERRORS = {
 export function evalSuiteRoutes(
   controller: EvalSuiteController,
   runs: EvalRunController,
+  /**
+   * The workspace eval runs are stored and worked in; a start's route is checked there, so the
+   * route checked is the route the worker calls.
+   */
+  runWorkspaceId: string,
 ): RouteRegistrar {
   return (app) => {
     app.get(
@@ -120,7 +125,7 @@ export function evalSuiteRoutes(
         schema: {
           tags: ['ai'],
           description:
-            'Queues an eval run of the newest version, or of `version`, and answers 202. A workspace has at most 3 runs queued or running; a fourth is 409 eval_run_limit_reached. Each start is an audit event.',
+            "Queues an eval run of the newest version, or of `version`, and answers 202. With `route` the run calls that live route of the workspace's gateway instead of the suite's model, at `route_version` or at the version its first answer comes from; a route that isn't live, or a version it doesn't have, is 400 on body.route or body.route_version. A workspace has at most 3 runs queued or running; a fourth is 409 eval_run_limit_reached. Each start is an audit event.",
           params: EvalSuiteParams,
           body: EvalRunStart,
           response: {
@@ -134,7 +139,10 @@ export function evalSuiteRoutes(
         },
       },
       async (req, reply) =>
-        sendResult(reply, await runs.start(req.params.name, req.body.version, auditSourceFor(req))),
+        sendResult(
+          reply,
+          await runs.start(req.params.name, req.body, runWorkspaceId, auditSourceFor(req)),
+        ),
     );
     app.get(
       '/ai/eval-suites/:name/schedule',

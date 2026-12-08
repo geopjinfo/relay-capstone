@@ -12314,6 +12314,10 @@ export interface paths {
                 finished_at: string | null;
                 id: string;
                 model: string | null;
+                /** @description The route the run calls instead of a model; null for none */
+                route: string | null;
+                /** @description The route version every case calls; null until the first answer pins one */
+                route_version: number | null;
                 /** @description The schedule occurrence the run fired for; null when started by hand */
                 scheduled_for: string | null;
                 started_at: string | null;
@@ -13074,6 +13078,10 @@ export interface paths {
                 output: unknown;
                 prompt_tokens: number;
               }[];
+              /** @description The route the run calls instead of a model; null for none */
+              route: string | null;
+              /** @description The route version every case calls; null until the first answer pins one */
+              route_version: number | null;
               /** @description The schedule occurrence the run fired for; null when started by hand */
               scheduled_for: string | null;
               started_at: string | null;
@@ -13959,6 +13967,10 @@ export interface paths {
               finished_at: string | null;
               id: string;
               model: string | null;
+              /** @description The route the run calls instead of a model; null for none */
+              route: string | null;
+              /** @description The route version every case calls; null until the first answer pins one */
+              route_version: number | null;
               /** @description The schedule occurrence the run fired for; null when started by hand */
               scheduled_for: string | null;
               started_at: string | null;
@@ -14932,6 +14944,10 @@ export interface paths {
                 finished_at: string | null;
                 id: string;
                 model: string | null;
+                /** @description The route the run calls instead of a model; null for none */
+                route: string | null;
+                /** @description The route version every case calls; null until the first answer pins one */
+                route_version: number | null;
                 /** @description The schedule occurrence the run fired for; null when started by hand */
                 scheduled_for: string | null;
                 started_at: string | null;
@@ -14984,6 +15000,10 @@ export interface paths {
                 finished_at: string | null;
                 id: string;
                 model: string | null;
+                /** @description The route the run calls instead of a model; null for none */
+                route: string | null;
+                /** @description The route version every case calls; null until the first answer pins one */
+                route_version: number | null;
                 /** @description The schedule occurrence the run fired for; null when started by hand */
                 scheduled_for: string | null;
                 started_at: string | null;
@@ -18784,7 +18804,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Queues an eval run of the newest version, or of `version`, and answers 202. A workspace has at most 3 runs queued or running; a fourth is 409 eval_run_limit_reached. Each start is an audit event. */
+    /** @description Queues an eval run of the newest version, or of `version`, and answers 202. With `route` the run calls that live route of the workspace's gateway instead of the suite's model, at `route_version` or at the version its first answer comes from; a route that isn't live, or a version it doesn't have, is 400 on body.route or body.route_version. A workspace has at most 3 runs queued or running; a fourth is 409 eval_run_limit_reached. Each start is an audit event. */
     post: {
       parameters: {
         query?: never;
@@ -18798,6 +18818,10 @@ export interface paths {
       requestBody: {
         content: {
           'application/json': {
+            /** @description A live route of the workspace's gateway to call instead of the suite's model */
+            route?: string;
+            /** @description The route's version to call; left out, the first answer pins one */
+            route_version?: number;
             version?: number;
           };
         };
@@ -18821,6 +18845,10 @@ export interface paths {
               finished_at: string | null;
               id: string;
               model: string | null;
+              /** @description The route the run calls instead of a model; null for none */
+              route: string | null;
+              /** @description The route version every case calls; null until the first answer pins one */
+              route_version: number | null;
               /** @description The schedule occurrence the run fired for; null when started by hand */
               scheduled_for: string | null;
               started_at: string | null;

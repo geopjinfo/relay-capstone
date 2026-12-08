@@ -1715,7 +1715,19 @@ export function wireApi(w: Wiring): WiredApi {
             ? [
                 evalSuiteRoutes(
                   createEvalSuiteController(createEvalSuiteService({ uow })),
-                  createEvalRunController(createEvalRunService({ uow })),
+                  createEvalRunController(
+                    createEvalRunService({
+                      uow,
+                      // A run calls a route only where the gateway serves them (REQ-500 part three).
+                      ...(w.aiGateway !== undefined &&
+                      flagOn(flags.flags, 'RELAY_AI_GATEWAY') &&
+                      flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS')
+                        ? { routes: routeService(w, w.aiGateway, hooks) }
+                        : {}),
+                    }),
+                  ),
+                  // The eval repositories above are on DEFAULT_SCOPE, so runs live there.
+                  DEFAULT_SCOPE.workspaceId,
                 ),
               ]
             : []),

@@ -483,6 +483,10 @@ export interface EvalRunsTable {
   finished_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   /** The occurrence a scheduled run fired for (REQ-500); null for a run started by hand. */
   scheduled_for: ColumnType<Date | null, Date | string | null | undefined, never>;
+  /** The gateway route the run calls instead of a model (REQ-500 part three); null for none. */
+  route: ColumnType<string | null, string | null | undefined, never>;
+  /** The route version it calls: picked at start, or pinned on the first answer. */
+  route_version: ColumnType<number | null, number | null | undefined, number>;
 }
 
 /** A suite's cron schedule (REQ-500 part two, migration 0098). */

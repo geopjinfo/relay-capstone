@@ -29,6 +29,20 @@ export interface AiEvalsSearch {
   run?: string | undefined;
 }
 
+/**
+ * What a run calls: its route and pinned version (REQ-500 part three), else its model. A route
+ * with no version yet is pinned by its first answer.
+ */
+export function runTarget(
+  r: Pick<EvalRun, 'model' | 'route' | 'route_version'>,
+  fallback: string,
+): string {
+  if (r.route === null) return r.model ?? fallback;
+  return r.route_version === null
+    ? `route ${r.route}`
+    : `route ${r.route} v${String(r.route_version)}`;
+}
+
 /** The address of a suite, or of one of its runs. */
 export function evalsHref(suite?: string, run?: string): string {
   const query = new URLSearchParams();
@@ -229,7 +243,7 @@ function SuitePanel(props: {
                 <td role="cell" className="tabular-nums">
                   {r.suite_version}
                 </td>
-                <td role="cell">{r.model ?? 'default'}</td>
+                <td role="cell">{runTarget(r, 'default')}</td>
                 <td role="cell">{STATE_LABEL[r.state]}</td>
                 <td role="cell">
                   <Time value={r.created_at} />
@@ -398,7 +412,7 @@ function CompareRuns(props: { suite: string; id: string; createdAt: string }): J
           {others.map((r) => (
             <option key={r.id} value={r.id}>
               {new Date(r.created_at).toLocaleString()}, version {r.suite_version},{' '}
-              {r.model ?? 'default model'} ({r.id})
+              {runTarget(r, 'default model')} ({r.id})
             </option>
           ))}
         </select>

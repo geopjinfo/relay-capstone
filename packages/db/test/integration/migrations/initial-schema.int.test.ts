@@ -138,6 +138,7 @@ describe('initial migration', () => {
       '0097_subworkflows',
       '0098_eval_schedules',
       '0099_workflow_reviews',
+      '0100_eval_run_routes',
     ]);
   });
 

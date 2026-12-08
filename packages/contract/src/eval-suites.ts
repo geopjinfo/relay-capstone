@@ -138,9 +138,21 @@ export const EvalSuiteVersionParams = z.strictObject({
   version: QueryInt.pipe(z.int().min(1).max(1000)),
 });
 
+// The gateway's route alias rule, as AiDefaultRoute names it.
+const RouteName = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
+
 /** `POST /ai/eval-suites/{name}/runs`: which version to run; the newest when left out. */
 export const EvalRunStart = z.strictObject({
   version: z.int().min(1).max(1000).optional(),
+  route: RouteName.optional().describe(
+    "A live route of the workspace's gateway to call instead of the suite's model",
+  ),
+  route_version: z
+    .int()
+    .min(1)
+    .max(9999)
+    .optional()
+    .describe("The route's version to call; left out, the first answer pins one"),
 });
 
 export const EvalRunState = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']);
@@ -160,6 +172,12 @@ export const EvalRun = z.strictObject({
   scheduled_for: Timestamp.nullable().describe(
     'The schedule occurrence the run fired for; null when started by hand',
   ),
+  route: RouteName.nullable().describe('The route the run calls instead of a model; null for none'),
+  route_version: z
+    .int()
+    .min(1)
+    .nullable()
+    .describe('The route version every case calls; null until the first answer pins one'),
 });
 
 const Micros = z.string().regex(/^\d{1,30}$/);
