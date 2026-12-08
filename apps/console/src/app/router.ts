@@ -34,6 +34,7 @@ export type Route =
   | { name: 'template_use'; templateId: string }
   /** Start a workflow from plain English (REQ-328); a signed-in session only. */
   | { name: 'describe' }
+  | { name: 'new_workflow' }
   | { name: 'support_desk' }
   | { name: 'settings'; page: SettingsPageId }
   | { name: 'not_found'; hash: string };
@@ -148,6 +149,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return '#/templates';
     case 'describe':
       return '#/describe';
+    case 'new_workflow':
+      return '#/new';
     case 'template_use':
       return `#/templates/${encodeURIComponent(route.templateId)}/use`;
     case 'support_desk':

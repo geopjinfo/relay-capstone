@@ -89,6 +89,9 @@ export function routeOf(
     case '/describe':
       if (signedIn) return { name: 'describe' };
       break;
+    case '/new':
+      if (signedIn) return { name: 'new_workflow' };
+      break;
     case '/sign-in':
       return { name: 'sign_in', error: text(search['error']) ?? null };
     case null:

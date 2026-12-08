@@ -213,6 +213,14 @@ export async function validateWorkflow(
   ).body;
 }
 
+/** Stores a new workflow as a draft; nothing is published (REQ-519). */
+export async function createWorkflow(
+  client: ApiClient,
+  definition: WorkflowDefinition,
+): Promise<Workflow> {
+  return (await client.request<Workflow>('/workflows', { method: 'POST', body: definition })).body;
+}
+
 /** Replaces the stored definition; a published workflow goes back to draft (D-024). */
 export async function updateWorkflow(
   client: ApiClient,
