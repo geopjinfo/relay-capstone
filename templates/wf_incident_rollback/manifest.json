@@ -148,7 +148,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["open_revert", "status_rolled_back"]
     },
     {
       "name": "Rollback declined",
@@ -173,7 +174,8 @@
           "rollback_gate": "reject"
         }
       },
-      "expected_status": "cancelled"
+      "expected_status": "cancelled",
+      "sends": []
     },
     {
       "name": "No rollback needed",
@@ -195,7 +197,39 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["status_watch"]
+    },
+    {
+      "name": "GitHub refuses the revert",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "alert": "Checkout error rate 14% (threshold 2%) since 10:42 UTC.",
+            "last_pr": "812",
+            "deployed_at": "10:40 UTC"
+          }
+        },
+        "ai": {
+          "summarize": {
+            "answer": {
+              "severity": "sev1",
+              "roll_back": "yes",
+              "summary": "Checkout errors jumped two minutes after #812 deployed."
+            }
+          }
+        },
+        "http": {
+          "open_revert": {
+            "status": 422,
+            "body": {
+              "message": "Reference does not exist"
+            }
+          }
+        }
+      },
+      "expected_status": "failed",
+      "sends": ["open_revert"]
     }
   ],
   "showcase": {

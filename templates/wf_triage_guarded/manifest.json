@@ -152,7 +152,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["issue_refund", "notify_customer"]
     },
     {
       "name": "Unsure goes to a person",
@@ -174,7 +175,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["to_human"]
     },
     {
       "name": "Try an injection",
@@ -190,7 +192,31 @@
           "classify": "reject"
         }
       },
-      "expected_status": "cancelled"
+      "expected_status": "cancelled",
+      "sends": []
+    },
+    {
+      "name": "Order service refuses the refund",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "message": "Please refund my order, the speaker arrived cracked.",
+            "order_id": "ord_9999",
+            "customer_email": "buyer@example.test"
+          }
+        },
+        "ai": {
+          "classify": {
+            "answer": {
+              "category": "refund_request",
+              "confidence": "high",
+              "summary": "Speaker arrived cracked; customer wants a refund."
+            }
+          }
+        }
+      },
+      "expected_status": "failed",
+      "sends": ["issue_refund"]
     }
   ],
   "showcase": {

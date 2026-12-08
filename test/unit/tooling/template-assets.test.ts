@@ -247,6 +247,52 @@ describe('template assets', () => {
     }
   });
 
+  it('REQ-507: each showcase sample tries the sends it names, and a vendor refusal fails the run', async () => {
+    const raw: unknown = JSON.parse(
+      readFileSync(new URL('../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+    );
+    const catalog = loadCatalog(raw);
+    for (const { manifest } of readTemplates()) {
+      if (manifest.showcase === undefined) continue;
+      // A GET reads; every other call is a send.
+      const vendor = manifest.definition.nodes.filter(
+        (n) =>
+          n.type === 'order_action' ||
+          (n.type === 'http_request' && n.params?.['method'] !== 'GET'),
+      );
+      const sending = new Set([
+        ...vendor.map((n) => n.id),
+        ...manifest.definition.nodes.filter((n) => n.type === 'notify').map((n) => n.id),
+      ]);
+      const failed: string[] = [];
+      for (const { name, fixtures, sends: named, expected_status } of manifest.samples) {
+        const result = await simulateRequest(
+          catalog,
+          { ...fixtures, definition: manifest.definition },
+          simulationFor(manifest),
+        );
+        if (!result.ok)
+          throw new Error(`${manifest.id} / ${name}: refused (${result.refusal.code})`);
+        // A refused send fails its step; it still counts as tried.
+        const sends = result.events.flatMap((e) =>
+          e.type === 'step' &&
+          (e.status === 'succeeded' || e.status === 'failed') &&
+          sending.has(e.node_id)
+            ? [e.node_id]
+            : [],
+        );
+        expect(sends, `${manifest.id} / ${name}`).toEqual(named);
+        if (expected_status === 'failed') failed.push(...sends);
+      }
+      if (vendor.length > 0) {
+        expect(
+          failed.some((id) => vendor.some((n) => n.id === id)),
+          `${manifest.id} has no sample where the vendor refuses`,
+        ).toBe(true);
+      }
+    }
+  });
+
   it('REQ-507: a credential header may be a $secret reference, and that needs RELAY_SECRETS', () => {
     const withHeader = (value: unknown) => ({
       ...manifest,

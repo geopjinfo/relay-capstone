@@ -140,7 +140,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["issue_refund", "email_customer"]
     },
     {
       "name": "Over the limit, manager approves",
@@ -162,7 +163,8 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["issue_refund", "email_customer"]
     },
     {
       "name": "Refund rejected at the gate",
@@ -187,7 +189,8 @@
           "agent_gate": "reject"
         }
       },
-      "expected_status": "cancelled"
+      "expected_status": "cancelled",
+      "sends": []
     },
     {
       "name": "Outside the policy",
@@ -209,7 +212,31 @@
           }
         }
       },
-      "expected_status": "succeeded"
+      "expected_status": "succeeded",
+      "sends": ["explain_decline"]
+    },
+    {
+      "name": "Order service refuses the refund",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "message": "The headphones I got last week stopped charging. Please refund me.",
+            "order_id": "ord_9999",
+            "amount_usd": 89,
+            "customer_email": "buyer@example.test"
+          }
+        },
+        "ai": {
+          "check_policy": {
+            "answer": {
+              "in_policy": "yes",
+              "reason": "Faulty item reported 6 days after delivery."
+            }
+          }
+        }
+      },
+      "expected_status": "failed",
+      "sends": ["issue_refund"]
     }
   ],
   "showcase": {
