@@ -91,6 +91,7 @@ services:
       RELAY_DEMO_MOCK_LATENCY_MS: "3000"
     depends_on:
       postgres: { condition: service_healthy }
+      mock-world: { condition: service_started }
       chaos-gate: { condition: service_healthy }
     networks: [default, chaos]
 

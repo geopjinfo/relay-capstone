@@ -150,17 +150,28 @@ describe('REQ-491: chaos gate', () => {
     expect(g.calls.started).toEqual([WORKER.id]);
   });
 
-  it('REQ-490: restarts nothing when the delay is 0 or the kill failed', async () => {
+  it('REQ-490: restarts nothing when the delay is 0 or the container was already gone', async () => {
     const off = await gate([WORKER]);
     expect((await off.call('POST', '/kill/abc123def456')).status).toBe(200);
     expect(off.timers).toEqual([]);
-    const failed = await gate(
+    const gone = await gate(
+      [WORKER],
+      { kill: () => Promise.reject(new DockerError('docker kill answered 404', 404)) },
+      10_000,
+    );
+    expect((await gone.call('POST', '/kill/abc123def456')).status).toBe(404);
+    expect(gone.timers).toEqual([]);
+  });
+
+  it('REQ-490: a kill that failed after Docker may have acted still gets its restart', async () => {
+    const g = await gate(
       [WORKER],
       { kill: () => Promise.reject(new DockerError('docker kill timed out', 504)) },
       10_000,
     );
-    expect((await failed.call('POST', '/kill/abc123def456')).status).toBe(504);
-    expect(failed.timers).toEqual([]);
+    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(504);
+    for (const t of g.timers) t.fn();
+    expect(g.calls.started).toEqual([WORKER.id]);
   });
 
   it('REQ-490: a failed restart is logged, not thrown', async () => {

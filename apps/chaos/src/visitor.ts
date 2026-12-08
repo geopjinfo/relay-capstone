@@ -50,7 +50,9 @@ export function ledgerTally() {
     },
     add(entries: readonly LedgerEntry[]): void {
       for (const e of entries) {
-        lastSeq = Math.max(lastSeq, e.seq);
+        // A read that overlaps another can hand back entries already counted.
+        if (e.seq <= lastSeq) continue;
+        lastSeq = e.seq;
         if (e.replayed) {
           replayed += 1;
           continue;
@@ -70,6 +72,32 @@ export function ledgerTally() {
   };
 }
 
+/** The caller's address: the edge appends it to `x-forwarded-for`, so the last hop is it. */
+export function clientOf(req: IncomingMessage): string {
+  const hops = String(req.headers['x-forwarded-for'] ?? '').split(',');
+  const last = hops[hops.length - 1]?.trim() ?? '';
+  return last !== '' ? last : (req.socket.remoteAddress ?? '');
+}
+
+/**
+ * A fixed window per client address, so random tokens can't keep the controller's small database
+ * pool busy. The map is dropped each window, so it never holds more than one window's callers.
+ */
+export function visitorLimiter(perWindow = 60, windowMs = 60_000, now: () => number = Date.now) {
+  let windowStart = now();
+  let seen = new Map<string, number>();
+  return (client: string): boolean => {
+    const t = now();
+    if (t - windowStart >= windowMs) {
+      windowStart = t;
+      seen = new Map();
+    }
+    const n = (seen.get(client) ?? 0) + 1;
+    seen.set(client, n);
+    return n <= perWindow;
+  };
+}
+
 export interface VisitorOptions {
   /** Whether this token belongs to a live visitor who started this run. */
   readonly ownsRun: (tokenHash: Buffer, runId: string) => Promise<boolean>;
@@ -79,6 +107,8 @@ export interface VisitorOptions {
   readonly gate: GateClient;
   readonly ledger: () => Promise<LedgerCounts>;
   readonly log: Logger;
+  /** False when this caller has made too many requests; defaults to 60 a minute per address. */
+  readonly allow?: (client: string) => boolean;
 }
 
 const tokenHashOf = (header: string | undefined): Buffer | null => {
@@ -93,21 +123,31 @@ const tokenHashOf = (header: string | undefined): Buffer | null => {
  */
 export function createVisitorRoutes(opts: VisitorOptions) {
   let kills = 0;
+  const allow = opts.allow ?? visitorLimiter();
   return async function handle(
     req: IncomingMessage,
     res: ServerResponse,
     path: string,
   ): Promise<void> {
+    if (!allow(clientOf(req))) {
+      send(res, 429, { error: 'rate_limited' }, { 'retry-after': '60' });
+      return;
+    }
     const hash = tokenHashOf(req.headers.authorization);
-    if (hash === null) {
+    let live: boolean;
+    try {
+      live = hash !== null && (await opts.isVisitor(hash));
+    } catch (err) {
+      opts.log.error({ err }, 'visitor check failed');
+      send(res, 503, { error: 'unavailable' });
+      return;
+    }
+    // A lapsed token is told to start again, not that its run is gone.
+    if (hash === null || !live) {
       send(res, 401, { error: 'unauthorized' });
       return;
     }
     if (req.method === 'GET' && path === '/demo/stats') {
-      if (!(await opts.isVisitor(hash))) {
-        send(res, 401, { error: 'unauthorized' });
-        return;
-      }
       let counts: LedgerCounts;
       try {
         counts = await opts.ledger();
@@ -125,12 +165,19 @@ export function createVisitorRoutes(opts: VisitorOptions) {
       return;
     }
     const runId = match[1];
-    if (!(await opts.ownsRun(hash, runId))) {
-      // The same answer for another visitor's run, a missing one and a lapsed token's run.
-      send(res, 404, { error: 'not_found' });
+    let owner: string | null;
+    try {
+      if (!(await opts.ownsRun(hash, runId))) {
+        // The same answer for another visitor's run and a missing one.
+        send(res, 404, { error: 'not_found' });
+        return;
+      }
+      owner = await opts.leaseOwnerOf(runId);
+    } catch (err) {
+      opts.log.error({ err, run_id: runId }, 'visitor run check failed');
+      send(res, 503, { error: 'unavailable' });
       return;
     }
-    const owner = await opts.leaseOwnerOf(runId);
     if (owner === null) {
       send(res, 409, { error: 'not_leased' });
       return;
@@ -193,9 +240,17 @@ export function ledgerOverHttp(
   let tally = ledgerTally();
   let readAt = Number.NEGATIVE_INFINITY;
   let builtAt = Number.NEGATIVE_INFINITY;
-  return async () => {
+  // One read at a time: callers that arrive during a read share it.
+  let inFlight: Promise<LedgerCounts> | null = null;
+  return () => {
+    if (now() - readAt < maxAgeMs) return Promise.resolve(tally.counts());
+    inFlight ??= read().finally(() => {
+      inFlight = null;
+    });
+    return inFlight;
+  };
+  async function read(): Promise<LedgerCounts> {
     const t = now();
-    if (t - readAt < maxAgeMs) return tally.counts();
     const fresh = t - builtAt >= rebuildMs;
     const since = fresh ? 0 : tally.lastSeq;
     const res = await fetch(`${baseUrl}/admin/ledger?since=${String(since)}`, {
@@ -213,7 +268,7 @@ export function ledgerOverHttp(
     tally.add(entries.filter(isEntry));
     readAt = t;
     return tally.counts();
-  };
+  }
 }
 
 /**

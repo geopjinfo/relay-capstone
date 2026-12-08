@@ -4,10 +4,13 @@ import { pino } from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createController, type GateClient } from '../../src/controller.js';
 import {
+  clientOf,
   countLedger,
   createVisitorRoutes,
   holdMockLatency,
   ledgerOverHttp,
+  ledgerTally,
+  visitorLimiter,
   visitorQueries,
   type LedgerEntry,
 } from '../../src/visitor.js';
@@ -41,6 +44,8 @@ async function demo(opts: {
   owner?: string | null;
   answer?: Awaited<ReturnType<GateClient['kill']>>;
   ledgerFails?: boolean;
+  dbFails?: boolean;
+  allow?: (client: string) => boolean;
 }) {
   const killed: string[] = [];
   const owns = new Map([[hashOf(VISITOR).toString('hex'), RUN]]);
@@ -52,7 +57,11 @@ async function demo(opts: {
     visitor: createVisitorRoutes({
       isVisitor: (hash) =>
         Promise.resolve(owns.has(hash.toString('hex')) || hash.equals(hashOf(OTHER))),
-      ownsRun: (hash, runId) => Promise.resolve(owns.get(hash.toString('hex')) === runId),
+      ownsRun: (hash, runId) =>
+        opts.dbFails === true
+          ? Promise.reject(new Error('pool exhausted'))
+          : Promise.resolve(owns.get(hash.toString('hex')) === runId),
+      ...(opts.allow === undefined ? {} : { allow: opts.allow }),
       leaseOwnerOf: () =>
         Promise.resolve(opts.owner === undefined ? 'abc123def456:7:9f3a' : opts.owner),
       gate: {
@@ -116,6 +125,66 @@ describe('REQ-490: the chaos demo visitor routes', () => {
     expect(await stats.json()).toMatchObject({ kills: 0 });
   });
 
+  it('REQ-490: a lapsed token is told to start again, not that its run is gone', async () => {
+    const d = await demo({});
+    const lapsed = `rdv_${'L'.repeat(43)}`;
+    expect((await d.call(`/demo/runs/${RUN}/kill-worker`, lapsed)).status).toBe(401);
+    expect((await d.call('/demo/stats', lapsed, 'GET')).status).toBe(401);
+    expect(d.killed).toEqual([]);
+  });
+
+  it('REQ-490: a database failure answers 503, not a gate failure', async () => {
+    const d = await demo({ dbFails: true });
+    const res = await d.call(`/demo/runs/${RUN}/kill-worker`);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'unavailable' });
+  });
+
+  it('REQ-490: a caller over its request budget gets 429 before any token check', async () => {
+    let checked = 0;
+    const d = await demo({
+      allow: () => {
+        checked += 1;
+        return checked <= 1;
+      },
+    });
+    expect((await d.call('/demo/stats', VISITOR, 'GET')).status).toBe(200);
+    const res = await d.call('/demo/stats', VISITOR, 'GET');
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('60');
+  });
+
+  it('REQ-490: the limiter counts per address and resets each window', () => {
+    let now = 0;
+    const allow = visitorLimiter(2, 60_000, () => now);
+    expect([allow('203.0.113.7'), allow('203.0.113.7'), allow('203.0.113.7')]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(allow('198.51.100.1')).toBe(true);
+    now = 60_000;
+    expect(allow('203.0.113.7')).toBe(true);
+  });
+
+  it('REQ-490: the limiter keys on the address the edge appended, not one the caller sent', async () => {
+    const seen: string[] = [];
+    const d = await demo({
+      allow: (client) => {
+        seen.push(client);
+        return true;
+      },
+    });
+    await d.call('/demo/stats', VISITOR, 'GET');
+    expect(seen).toEqual(['127.0.0.1']);
+    const base = await listen((req, res) => {
+      seen.push(clientOf(req));
+      res.end();
+    });
+    await fetch(base, { headers: { 'x-forwarded-for': '1.2.3.4, 203.0.113.7' } });
+    expect(seen.at(-1)).toBe('203.0.113.7');
+  });
+
   it('REQ-490: an unreadable ledger answers 503, not a gate failure', async () => {
     const d = await demo({ ledgerFails: true });
     const res = await d.call('/demo/stats', VISITOR, 'GET');
@@ -174,6 +243,29 @@ describe('REQ-490: the demo counters', () => {
     now = 6_000;
     expect(await read()).toEqual({ executed: 2, replayed: 1, duplicates: 1 });
     expect(asked).toEqual(['0', '1']);
+  });
+
+  it('REQ-490: two reads at once share one fetch and count each entry once', async () => {
+    let fetches = 0;
+    const base = await listen((_req, res) => {
+      fetches += 1;
+      setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ entries: [entry(1, 'run_a:3'), entry(2, 'run_b:3')] }));
+      }, 20);
+    });
+    const read = ledgerOverHttp(base, 5_000, 1_000);
+    const [a, b] = await Promise.all([read(), read()]);
+    expect(fetches).toBe(1);
+    expect(a).toEqual({ executed: 2, replayed: 0, duplicates: 0 });
+    expect(b).toEqual(a);
+  });
+
+  it('REQ-490: an entry handed back twice is counted once', () => {
+    const tally = ledgerTally();
+    tally.add([entry(1, 'run_a:3'), entry(2, 'run_b:3')]);
+    tally.add([entry(2, 'run_b:3'), entry(3, 'run_c:3')]);
+    expect(tally.counts()).toEqual({ executed: 3, replayed: 0, duplicates: 0 });
   });
 
   it('REQ-490: reads the whole ledger again after the rebuild window, so a restart is seen', async () => {

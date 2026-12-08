@@ -69,11 +69,17 @@ export function createGate(opts: GateOptions) {
       await opts.docker.kill(only.id);
     } catch (err) {
       // A timeout or 5xx may come after the signal landed, so only a container that was gone
-      // gives the slot back.
+      // gives the slot back, and anything else still gets its restart (a running one is a 304).
       if (err instanceof DockerError && err.status === 404) lastKill = previous;
+      else restartLater(only);
       throw err;
     }
     opts.log.warn({ container: only.name }, 'chaos gate killed a container');
+    restartLater(only);
+    send(res, 200, { killed: only.name });
+  }
+
+  function restartLater(only: { id: string; name: string }): void {
     const restartAfterMs = opts.restartAfterMs ?? 0;
     if (restartAfterMs > 0)
       later(() => {
@@ -86,7 +92,6 @@ export function createGate(opts: GateOptions) {
           },
         );
       }, restartAfterMs);
-    send(res, 200, { killed: only.name });
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
