@@ -1393,7 +1393,7 @@ RELAY_OTLP_PRESET_REGION=eu            # Datadog: its site (datadoghq.eu, us3.da
 | `honeycomb` | `https://api.honeycomb.io` or `https://api.eu1.honeycomb.io` | `x-honeycomb-team` |
 | `grafana` | `RELAY_OTLP_PRESET_ENDPOINT` | `Authorization: Basic base64(instance:token)` |
 
-Extra `OTEL_EXPORTER_OTLP_HEADERS` still go out (a Honeycomb Classic `x-honeycomb-dataset`), but one that repeats the preset's own header is refused, as is a preset variable it doesn't read. Keep `RELAY_OTLP_PRESET_KEY` in the secret store too.
+Extra `OTEL_EXPORTER_OTLP_HEADERS` still go out (a Honeycomb Classic `x-honeycomb-dataset`), but one that repeats the preset's own header is refused, as is a preset variable it doesn't read. The SDK still adds `OTEL_EXPORTER_OTLP_TRACES_HEADERS` from the environment on its own, so remove any left over from an internal collector before pointing a preset at a vendor. Keep `RELAY_OTLP_PRESET_KEY` in the secret store too.
 
 Treat `OTEL_EXPORTER_OTLP_HEADERS` as a secret: put it in the secret store the deployment uses, not in compose files. It is never logged, and a malformed value stops the process at start naming the variable without quoting it. A sampler arg with a sampler that isn't a ratio one is refused too, and these checks run even with tracing off, so remove stray `OTEL_*` lines rather than leaving them half set.
 

@@ -52,6 +52,34 @@ describe('OTLP export presets (REQ-474)', () => {
     ).toBe('https://otlp.datadoghq.eu');
   });
 
+  it.each([
+    'us3.datadoghq.com',
+    'us5.datadoghq.com',
+    'ap1.datadoghq.com',
+    'ap2.datadoghq.com',
+    'uk1.datadoghq.com',
+  ])('REQ-474: datadog site %s maps to otlp.<site>', (site) => {
+    expect(
+      load({
+        RELAY_OTLP_PRESET: 'datadog',
+        RELAY_OTLP_PRESET_KEY: KEY,
+        RELAY_OTLP_PRESET_REGION: site,
+      }).config?.endpoint,
+    ).toBe(`https://otlp.${site}`);
+  });
+
+  it('REQ-474: the timeout and sampler still apply under a preset', () => {
+    expect(
+      load({
+        RELAY_OTLP_PRESET: 'datadog',
+        RELAY_OTLP_PRESET_KEY: KEY,
+        OTEL_EXPORTER_OTLP_TIMEOUT: '5000',
+        OTEL_TRACES_SAMPLER: 'parentbased_traceidratio',
+        OTEL_TRACES_SAMPLER_ARG: '0.1',
+      }).config,
+    ).toMatchObject({ timeoutMs: 5_000, sampler: 'parentbased_traceidratio', samplerArg: 0.1 });
+  });
+
   it('REQ-474: honeycomb picks the US or EU host and sends x-honeycomb-team', () => {
     expect(
       load({ RELAY_OTLP_PRESET: 'honeycomb', RELAY_OTLP_PRESET_KEY: KEY }).config,
@@ -166,6 +194,37 @@ describe('OTLP export presets (REQ-474)', () => {
       },
       'OTEL_EXPORTER_OTLP_HEADERS: sets dd-api-key, which RELAY_OTLP_PRESET sets; leave it out',
     ],
+    [
+      {
+        RELAY_OTLP_PRESET: 'honeycomb',
+        RELAY_OTLP_PRESET_KEY: KEY,
+        RELAY_OTLP_PRESET_REGION: 'constructor',
+      },
+      'RELAY_OTLP_PRESET_REGION: must be us or eu',
+    ],
+    ...[
+      ['https://u:p@otlp-gateway-prod-us-east-0.grafana.net/otlp', 'must not carry credentials'],
+      [
+        'https://otlp-gateway-prod-us-east-0.grafana.net/otlp?x=1',
+        'must not carry a query or fragment',
+      ],
+      [
+        'https://otlp-gateway-prod-us-east-0.grafana.net/otlp#x',
+        'must not carry a query or fragment',
+      ],
+      [
+        'https://otlp-gateway-prod-us-east-0.grafana.net/otlp/v1/traces',
+        'must be the base URL, without /v1/traces',
+      ],
+    ].map(([endpoint = '', message = '']) => [
+      {
+        RELAY_OTLP_PRESET: 'grafana',
+        RELAY_OTLP_PRESET_KEY: KEY,
+        RELAY_OTLP_PRESET_INSTANCE: '1',
+        RELAY_OTLP_PRESET_ENDPOINT: endpoint,
+      },
+      `RELAY_OTLP_PRESET_ENDPOINT: ${message}`,
+    ]),
     [{ RELAY_OTLP_PRESET: 'newrelic' }, 'RELAY_OTLP_PRESET: '],
   ])('REQ-474: refuses a half or mixed preset at boot (%o)', (env, issue) => {
     const res = load(env);
@@ -174,7 +233,7 @@ describe('OTLP export presets (REQ-474)', () => {
   });
 
   it('REQ-474: a bad key is refused without quoting it', () => {
-    for (const bad of ['has space', 'a,b', 'x'.repeat(513), 'tab\tin']) {
+    for (const bad of ['has space', ' lead', 'a,b', 'x'.repeat(513), 'tab\tin']) {
       const res = load({ RELAY_OTLP_PRESET: 'datadog', RELAY_OTLP_PRESET_KEY: bad });
       expect(res.issues[0]).toMatch(/^RELAY_OTLP_PRESET_KEY: /);
       expect(res.text).not.toContain(bad);

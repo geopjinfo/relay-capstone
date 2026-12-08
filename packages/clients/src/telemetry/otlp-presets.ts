@@ -35,7 +35,7 @@ export const OTLP_PRESET_ENV_SHAPE = {
   // The backend's ingest secret: Datadog API key, Honeycomb ingest key, Grafana access token.
   RELAY_OTLP_PRESET_KEY: unsetIfEmpty(
     z.string().transform((v, ctx) => {
-      if (KEY.test(v.trim())) return v.trim();
+      if (KEY.test(v)) return v;
       ctx.issues.push({
         code: 'custom',
         input: '[redacted]',
@@ -90,7 +90,8 @@ const READS: Record<OtlpPreset, readonly (typeof FIELDS)[number][]> = {
 
 const isDatadogSite = (v: string): v is (typeof DATADOG_SITES)[number] =>
   DATADOG_SITES.some((site) => site === v);
-const isHoneycombRegion = (v: string): v is HoneycombRegion => v in HONEYCOMB_HOSTS;
+// Not `in`: that also matches `constructor` and the other Object.prototype names.
+const isHoneycombRegion = (v: string): v is HoneycombRegion => v === 'us' || v === 'eu';
 
 /** Grafana Cloud's OTLP gateways live under grafana.net and only take https. */
 function grafanaEndpointIssue(raw: string): string | null {
@@ -99,6 +100,8 @@ function grafanaEndpointIssue(raw: string): string | null {
   if (!url.hostname.endsWith('.grafana.net')) return 'must be a Grafana Cloud host (*.grafana.net)';
   if (url.username !== '' || url.password !== '') return 'must not carry credentials';
   if (url.search !== '' || url.hash !== '') return 'must not carry a query or fragment';
+  // The exporter appends /v1/traces itself; a pasted full URL would 404 with nobody told.
+  if (/\/v1\/traces\/*$/.test(url.pathname)) return 'must be the base URL, without /v1/traces';
   return null;
 }
 
