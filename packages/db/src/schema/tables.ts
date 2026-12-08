@@ -640,6 +640,20 @@ export interface WorkflowSamplesTable {
   expires_at: ColumnType<Date, Date | string, Date | string>;
 }
 
+/** Sample capture sessions (REQ-336): single-use, ten-minute URLs that write a trigger sample. */
+export interface SampleCapturesTable {
+  workspace_id: string;
+  workflow_id: string;
+  id: string;
+  token_hash: Buffer;
+  name: string;
+  created_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  expires_at: ColumnType<Date, Date | string, Date | string>;
+  used_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  sample_id: string | null;
+}
+
 /** One row per live worker process and what it declares (REQ-223b, D-313). */
 export interface WorkerPresenceTable {
   owner: string;
@@ -921,6 +935,7 @@ export interface Database {
   workflow_ui: WorkflowUiTable;
   workflow_builder_drafts: WorkflowBuilderDraftsTable;
   workflow_samples: WorkflowSamplesTable;
+  sample_captures: SampleCapturesTable;
   rate_limit_buckets: RateLimitBucketsTable;
   bulk_actions: BulkActionsTable;
   bulk_action_runs: BulkActionRunsTable;

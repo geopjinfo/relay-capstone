@@ -746,6 +746,8 @@ Not built in v1: `workflow_versions` (REQ-102, Good To Have; the snapshot gives 
 
 **`workflow_samples` (v2, REQ-334, D-535).** The builder's test data: primary key (`workspace_id`, `workflow_id`, `id`), FK to the workflow `ON DELETE CASCADE`; `kind` (`trigger` for a named trigger body, `pin` for a step's pinned output, with `node_id` set exactly for pins and a partial unique index for one pin per step), `name`, `data` jsonb, `contains_personal_data`, `source_run_id` (a plain id, so erasing a run never waits on it), `created_by`, `created_at`, `updated_at`, `expires_at` (30 days after the last save). Reads skip expired rows and writes purge them. The api role may select, insert, update and delete; the worker has no grant, so no run can read a pin. RLS on `workspace_id`.
 
+**`sample_captures` (v2, REQ-336, D-1620).** Capture sessions: primary key (`workspace_id`, `workflow_id`, `id`), FK to the workflow `ON DELETE CASCADE`; `token_hash` (SHA-256 of the URL token, unique; the token itself is never stored), `name` for the sample it writes, `created_by`, `created_at`, `expires_at` (ten minutes on), and `used_at` with `sample_id`, set together in the transaction that writes the sample. The api role may select, insert and delete, and update only `used_at` and `sample_id`; the worker has no grant. RLS on `workspace_id`.
+
 ### Tenancy (v2, REQ-210 and REQ-448)
 
 Migration `0003_tenancy.sql` adds the hierarchy George chose (D1): organization, then workspace, then project (a folder), then workflow ([D-282](../../DECISIONS.md)). It is expand only. v2 ships with one organization (`org_default`) and one workspace (`ws_default`), and every existing row lands in that workspace.

@@ -874,6 +874,16 @@ GitHub, Stripe, Zendesk and Intercom sign their webhooks their own way and can't
 - **Rotate** as for Standard Webhooks: put the new secret as the next version, move the vendor, then revoke the old version.
 - **Templates.** `templates/github_issue_triage`, `stripe_dispute_review` and `zendesk_ticket_triage` are ready-made workflows for these schemes (REQ-469 part two). For GitHub, subscribe the webhook to Issues events only. For Stripe, send `charge.dispute.created`. For Zendesk, make a ticket trigger with the condition "Ticket is Created" that notifies the webhook with the JSON body `{"ticket": {"id": "{{ticket.id}}", "subject": "{{ticket.title}}", "description": "{{ticket.description}}"}}`; without the condition every ticket update is triaged again.
 
+## Sample capture
+
+A builder user can catch one real request as a trigger sample without starting a run (REQ-336, D-1620). Turn on `RELAY_SAMPLE_CAPTURE=true` on the api (production only), after migration 0098.
+
+- **Use.** `POST /workflows/{id}/sample-captures` with `{"name": "From Shopify"}` answers `path`, `/capture/<token>`, once. Point the sender at `https://<api host><path>` within ten minutes; its first JSON request is kept as the sample, and `GET /workflows/{id}/sample-captures/{captureId}` turns `captured`. Then point the sender back at `/hooks/{id}`.
+- **404 at the capture address.** The ten minutes passed, the address was already used, or it was copied wrong; Relay can't tell you which, by design. Open a new session.
+- **409 `sample_limit_reached`.** The workflow has 50 samples and pins; delete one and resend to the same address (it wasn't used).
+- **429.** Capture addresses count against the same per-address limit as `/hooks` (`hook_ip`); a sender behind a proxy needs `RELAY_TRUSTED_PROXIES` set, or every sender shares one address.
+- **Logs.** The request line shows `/capture/[Redacted]`; the token is in no log, trace or table. A token found elsewhere (a chat paste) is spent by sending it any JSON object.
+
 ## OIDC sign-in
 
 People sign in at the console, `https://<api host>/console/`. With either sign-in flag on, a tab that holds no token shows the sign-in page: "Sign in with SSO" when OIDC is on, the email, password and code form when local login is on, and "Use an API token instead" for the demo token or an API key. With both flags off, and always under graded, the console shows the token prompt, as v1 did.

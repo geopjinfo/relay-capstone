@@ -234,6 +234,9 @@ import { builderRoutes } from './routes/builder-routes.js';
 import { sampleRoutes } from './routes/sample-routes.js';
 import { createSampleController } from './controllers/sample-controller.js';
 import { createSampleService } from './services/sample-service.js';
+import { captureRoutes, sampleCaptureRoutes } from './routes/sample-capture-routes.js';
+import { createSampleCaptureController } from './controllers/sample-capture-controller.js';
+import { createSampleCaptureService } from './services/sample-capture-service.js';
 import { scheduleRoutes } from './routes/schedule-routes.js';
 import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
@@ -1317,6 +1320,11 @@ export function wireApi(w: Wiring): WiredApi {
           hooks,
         )
       : undefined;
+  // Sample capture sessions (REQ-336): the builder's routes and the public URL, both behind the flag.
+  const sampleCaptures =
+    production && w.catalogFiles !== undefined && flagOn(flags.flags, 'RELAY_SAMPLE_CAPTURE')
+      ? createSampleCaptureController(createSampleCaptureService({ uow }))
+      : undefined;
   // Node retry policies (REQ-584): the routes exist only with the flag; workers read the pins.
   const retryUow = production && flagOn(flags.flags, 'RELAY_RETRY_POLICIES') ? uow : undefined;
   const authoringRoutes =
@@ -1330,6 +1338,7 @@ export function wireApi(w: Wiring): WiredApi {
             ),
           ),
           sampleRoutes(createSampleController(createSampleService({ uow }))),
+          ...(sampleCaptures === undefined ? [] : [sampleCaptureRoutes(sampleCaptures)]),
           workflowDiscoveryRoutes(workflowController),
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),
@@ -1476,6 +1485,9 @@ export function wireApi(w: Wiring): WiredApi {
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,
+      ...(sampleCaptures === undefined
+        ? []
+        : [captureRoutes(sampleCaptures, { limiter: rateLimiter ?? null, ...eventsDep })]),
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),

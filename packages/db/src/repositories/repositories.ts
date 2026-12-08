@@ -29,6 +29,10 @@ import {
   type BuilderDraftRepository,
 } from './builder-draft-repository.js';
 import { createSampleRepository, type SampleRepository } from './sample-repository.js';
+import {
+  createSampleCaptureRepository,
+  type SampleCaptureRepository,
+} from './sample-capture-repository.js';
 import { createWaitpointRepository, type WaitpointRepository } from './waitpoint-repository.js';
 
 /** The repositories one transaction can use; each is built on that transaction. */
@@ -62,6 +66,8 @@ export interface Repositories {
   readonly workflowUi: WorkflowUiRepository;
   readonly builderDrafts: BuilderDraftRepository;
   readonly samples: SampleRepository;
+  /** Sample capture sessions (REQ-336); the worker never calls it. */
+  readonly sampleCaptures: SampleCaptureRepository;
   /** wait_event waitpoints (REQ-284): the worker opens and settles them, delivery receives them. */
   readonly waitpoints: WaitpointRepository;
 }
@@ -94,6 +100,7 @@ export function createRepositories(
     workflowUi: createWorkflowUiRepository(executor, scope),
     builderDrafts: createBuilderDraftRepository(executor, scope),
     samples: createSampleRepository(executor, scope),
+    sampleCaptures: createSampleCaptureRepository(executor, scope),
     waitpoints: createWaitpointRepository(executor, scope),
   };
 }
