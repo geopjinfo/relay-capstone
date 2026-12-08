@@ -220,10 +220,18 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     action: 'workflow',
   },
   invalid_params: {
-    title: "The values for an imported operation didn't match what its spec allows.",
+    title:
+      "The values for an imported operation or a knowledge base search didn't fit what the step allows.",
     safe: 'Nothing was sent.',
     next: 'Fix the values in the workflow, or in the data that fills them, then re-run.',
     action: 'step',
+  },
+  knowledge_base_unavailable: {
+    title:
+      'The knowledge base this step searches is missing, or was filled with another embedding model.',
+    safe: 'Nothing was sent.',
+    next: 'Make the base again or upload its documents under the current model, then re-run.',
+    action: 'workflow',
   },
   output_mismatch: {
     title: 'An imported operation answered, but not in the shape its spec describes.',

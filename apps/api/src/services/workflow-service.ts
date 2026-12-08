@@ -24,6 +24,7 @@ import {
   nextFireAfter,
   operationKey,
   pinnedOperationOf,
+  retrieveKnowledgeBaseOf,
   lintDefinition,
   resolvePromptRefs,
   MAX_CODE_SOURCE_BYTES,
@@ -400,6 +401,11 @@ export function createWorkflowService(deps: {
   readonly operationReads?: (
     pins: readonly PinnedOperationRef[],
   ) => Promise<ReadonlyMap<string, PublishOperation | null>>;
+  /**
+   * RELAY_KNOWLEDGE_BASE: whether each knowledge base retrieve nodes name exists in the
+   * workspace (REQ-475, D-1665). Publish refuses a missing one.
+   */
+  readonly knowledgeBaseReads?: (names: readonly string[]) => Promise<ReadonlyMap<string, boolean>>;
 }): WorkflowService {
   const { uow, catalog } = deps;
   const guardsRefused = (definition: WorkflowDefinition) =>
@@ -469,7 +475,8 @@ export function createWorkflowService(deps: {
    */
   const optionsFor = async (def: StoredDefinition): Promise<ValidateOptions> => {
     const base = await codeOptionsFor(def);
-    const withMcp = await mcpOptionsFor(def, base);
+    const withKb = await knowledgeOptionsFor(def, base);
+    const withMcp = await mcpOptionsFor(def, withKb);
     const reads = deps.operationReads;
     if (reads === undefined || def === UNREAD || def === null) return withMcp;
     const pins = new Map<string, PinnedOperationRef>();
@@ -490,6 +497,22 @@ export function createWorkflowService(deps: {
       operationChecks.get(op.outputCheck);
     }
     return { ...withMcp, operations, operationChecks };
+  };
+
+  /** The knowledge bases retrieve nodes name, read before publish's transaction (REQ-475). */
+  const knowledgeOptionsFor = async (
+    def: StoredDefinition,
+    base: ValidateOptions,
+  ): Promise<ValidateOptions> => {
+    const reads = deps.knowledgeBaseReads;
+    if (reads === undefined || def === UNREAD || def === null) return base;
+    const names = new Set<string>();
+    for (const node of def.nodes) {
+      const kb = retrieveKnowledgeBaseOf(node);
+      if (kb !== null) names.add(kb);
+    }
+    if (names.size === 0) return base;
+    return { ...base, knowledgeBases: await reads([...names]) };
   };
 
   /** The MCP connections agent nodes name, read before publish's transaction (REQ-286). */

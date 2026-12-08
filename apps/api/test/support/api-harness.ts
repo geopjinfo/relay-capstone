@@ -166,21 +166,18 @@ export async function startApi(
       ? null
       : createPool(purgeDatabase, { onIdleClientError: () => undefined });
   const purgeDb = purgePool === null ? undefined : createDb(purgePool);
-  // As main.ts does: types no worker runs under these flags stay out (REQ-494, REQ-285).
+  // As main.ts does: extension types no worker runs under these flags are left out (REQ-494, REQ-285).
+  const omitNodeTypes = omittedNodeTypes(config.flags);
   const catalogs = loadCatalogs(catalogJson, {
     extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
-    omitNodeTypes: omittedNodeTypes(config.flags),
+    omitNodeTypes,
   });
   const wired = wireApi({
     db,
     catalog: catalogs.pack,
     extension: catalogs.extension,
     stepCeiling: config.stepCeiling,
-    catalogFiles: catalogFilesFor(
-      catalogJson,
-      catalogs.extension !== null,
-      omittedNodeTypes(config.flags),
-    ),
+    catalogFiles: catalogFilesFor(catalogJson, catalogs.extension !== null, omitNodeTypes),
     // As main.ts does: the checked-in templates, with RELAY_TEMPLATES on (REQ-341).
     ...(config.profile === 'production' && flagOn(config.flags, 'RELAY_TEMPLATES')
       ? { templates: loadTemplates(new URL('../../../../templates/', import.meta.url)) }

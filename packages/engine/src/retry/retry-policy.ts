@@ -91,6 +91,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   operation_unavailable: 'permanent',
   invalid_params: 'permanent',
   output_mismatch: 'permanent',
+  // REQ-475: a missing base or one filled by another model needs a person, not another try.
+  knowledge_base_unavailable: 'permanent',
   upstream_timeout: 'caller',
   upstream_network: 'caller',
   upstream_http: 'caller',

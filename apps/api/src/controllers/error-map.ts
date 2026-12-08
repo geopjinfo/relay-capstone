@@ -38,6 +38,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_connection_ref: 422,
   invalid_operation: 422,
   invalid_prompt_ref: 422,
+  invalid_knowledge_base: 422,
   workflow_already_exists: 409,
   workflow_changed: 409,
   workflow_not_published: 409,
@@ -217,6 +218,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     "Publish: a call_operation pins an operation the workspace hasn't imported, names another method than the operation's, or has literal values that fail the operation's params check (REQ-494, production profile)",
   invalid_prompt_ref:
     'Publish: an ai or agent prompt is a malformed {"$prompt": "<sha256>"} reference, or names a hash no prompt in the workspace has (REQ-282, production profile)',
+  invalid_knowledge_base:
+    'Publish: a retrieve step names a knowledge base the workspace does not have (REQ-475, production profile)',
   connection_check_refused:
     'Connection check: the connection is disabled, its type has no header to send, or the url is not on an allowed origin (REQ-460, production profile)',
   connection_consent_refused:

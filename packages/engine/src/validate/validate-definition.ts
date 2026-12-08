@@ -7,6 +7,7 @@ import { agentTurnSchema } from '../executors/agent.js';
 import { readAgentParams, type AgentTool } from '../executors/agent-params.js';
 import { sendEmailParamProblems } from '../executors/send-email-params.js';
 import { CheckCache, paramsProblem } from '../executors/call-operation.js';
+import { KNOWLEDGE_BASE_NAME, retrieveParamsProblem } from '../executors/retrieve.js';
 import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
 import {
   AIRTABLE_BASE_ID,
@@ -99,6 +100,7 @@ export type PublishErrorCode =
   | 'invalid_redaction'
   | 'invalid_connection_ref'
   | 'invalid_operation'
+  | 'invalid_knowledge_base'
   | 'invalid_guards'
   | 'invalid_ai_routes'
   | 'invalid_prompt_ref';
@@ -838,6 +840,41 @@ const hasTemplate = (value: unknown): boolean =>
 // REQ-494 (D-1517): the pinned operation must be in the workspace with the method the node
 // names, and values with no template must already pass its params check, so a step that can
 // only fail is caught at publish. A templated value is checked when the step runs.
+/** The knowledge base a retrieve node names, when it is a literal name. */
+export function retrieveKnowledgeBaseOf(node: NodeDef): string | null {
+  if (node.type !== 'retrieve') return null;
+  const kb = node.params?.['knowledge_base'];
+  return typeof kb === 'string' && KNOWLEDGE_BASE_NAME.test(kb) ? kb : null;
+}
+
+// The executor's own checks on the literal values; a templated query is checked when it renders.
+function checkRetrieve(
+  node: NodeDef,
+  base: string,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  const params = node.params ?? {};
+  const query = params['query'];
+  const literal = hasTemplate(query) ? { ...params, query: 'x' } : params;
+  const problem = retrieveParamsProblem(literal);
+  if (problem !== null) {
+    // A missing or blank param, or one of the wrong JSON type, already has its own error.
+    const value = params[problem.param];
+    const typed = problem.param === 'top_k' ? typeof value === 'number' : typeof value === 'string';
+    if (typed && !(typeof value === 'string' && value.trim() === ''))
+      issues.error('invalid_param_type', `${base}.params.${problem.param}`, problem.message);
+    return;
+  }
+  const kb = retrieveKnowledgeBaseOf(node);
+  if (kb !== null && options.knowledgeBases?.get(kb) === false)
+    issues.error(
+      'invalid_knowledge_base',
+      `${base}.params.knowledge_base`,
+      `knowledge base ${kb} does not exist in this workspace; make it at /knowledge-bases first`,
+    );
+}
+
 function checkPinnedOperation(
   node: NodeDef,
   base: string,
@@ -1426,6 +1463,12 @@ export interface ValidateOptions {
    * checked, so a caller that read nothing (graded, the flag off) changes nothing.
    */
   readonly operations?: ReadonlyMap<string, PublishOperation | null>;
+  /**
+   * REQ-475 (D-1665): whether each knowledge base a retrieve node names exists in the workspace,
+   * read before validation. A name that is missing from the map is not checked, so a caller that
+   * read nothing (graded, the flag off, the simulator) changes nothing.
+   */
+  readonly knowledgeBases?: ReadonlyMap<string, boolean>;
   /** Compiled params checks, shared across publishes; a new cache per call without it. */
   readonly operationChecks?: CheckCache;
   /** RELAY_SECRETS: `{"$secret": "NAME"}` is a reference to check (REQ-223), and a webhook may be signed (REQ-224). */
@@ -1615,6 +1658,7 @@ export function validateDefinition(
         checkSheetsColumns(node, base, issues);
       if (spec.type === 'sheets_find_rows' || spec.type === 'sheets_update_row')
         checkSheetsFindUpdate(node, base, issues);
+      if (spec.type === 'retrieve') checkRetrieve(node, base, options, issues);
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);
     }

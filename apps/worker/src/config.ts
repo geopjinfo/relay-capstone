@@ -3,6 +3,9 @@ import { hostname } from 'node:os';
 import { z } from 'zod';
 import {
   allowKey,
+  EMBEDDINGS_ENV_SHAPE,
+  embeddingsSettings,
+  type EmbeddingsEnv,
   loadLocalKeks,
   type LocalKeks,
   OTLP_ENV_SHAPE,
@@ -301,6 +304,8 @@ export const WORKER_ENV_SCHEMA = z
         (entries) => entries.every(isHostPort),
         'must be comma-separated host:port pairs, e.g. billing.internal:8443 or [fd00::5]:443',
       ),
+    // Knowledge base embeddings (REQ-475): read only while RELAY_KNOWLEDGE_BASE is on.
+    ...EMBEDDINGS_ENV_SHAPE,
   })
   .superRefine((env, ctx) => {
     const issue = (path: string, message: string): void => {
@@ -414,6 +419,7 @@ function floatingOpenRouterModel(model: string): boolean {
 }
 
 export type LogLevel = z.infer<typeof WORKER_ENV_SCHEMA>['LOG_LEVEL'];
+type WorkerEnv = z.infer<typeof WORKER_ENV_SCHEMA>;
 
 export interface WorkerConfig {
   readonly nodeEnv: 'development' | 'test' | 'production';
@@ -498,6 +504,11 @@ export interface WorkerConfig {
     readonly appPassword: string;
     readonly tenantId: string;
   } | null;
+  /**
+   * Set only when RELAY_KNOWLEDGE_BASE is on: how a retrieve step embeds its query (REQ-475). The
+   * model must be the api's, which filled the bases. The key is never logged.
+   */
+  readonly embeddings: EmbeddingsEnv | null;
   /** REQ-626: send_email's transport, sender and recipient domains. */
   readonly email: {
     readonly transport: 'none' | 'resend' | 'smtp';
@@ -563,7 +574,13 @@ export function loadWorkerConfig(
   // ORDER_ACTION_TOKEN_FILE (REQ-276, D-409).
   const files = resolveSecretFiles(
     rawEnv,
-    ['AI_API_KEY', 'ORDER_ACTION_TOKEN', 'RELAY_APPROVAL_LINK_SECRET', 'RELAY_TEAMS_APP_PASSWORD'],
+    [
+      'AI_API_KEY',
+      'ORDER_ACTION_TOKEN',
+      'RELAY_APPROVAL_LINK_SECRET',
+      'RELAY_TEAMS_APP_PASSWORD',
+      'EMBEDDINGS_API_KEY',
+    ],
     readFile,
   );
   const env = files.env;
@@ -695,6 +712,10 @@ export function loadWorkerConfig(
     parsed.data.AI_PROVIDER === 'prism' &&
     !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
       ? [{ path: 'AI_PROVIDER', message: 'prism needs RELAY_AI_GATEWAY=true under production' }]
+      : []),
+    // Stray EMBEDDINGS_* values are inert with the flag off, as on the api.
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE')
+      ? embeddingIssuesOf(parsed.data)
       : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
@@ -832,7 +853,19 @@ export function loadWorkerConfig(
             tenantId: e.RELAY_TEAMS_TENANT_ID.toLowerCase(),
           }
         : null,
+    embeddings: flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE') ? embeddingsOf(e) : null,
   });
+}
+
+/** Knowledge base embeddings (REQ-475): checked only with the flag on, as the api checks them. */
+function embeddingIssuesOf(e: WorkerEnv): { path: string; message: string }[] {
+  const res = embeddingsSettings(e);
+  return res.ok ? [] : res.issues;
+}
+
+function embeddingsOf(e: WorkerEnv): EmbeddingsEnv | null {
+  const res = embeddingsSettings(e);
+  return res.ok ? res.env : null;
 }
 
 /**

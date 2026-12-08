@@ -506,6 +506,7 @@ export {
   type WorkerGrant,
 } from './repositories/connection-grant-repository.js';
 export { createOperationReader } from './repositories/operation-reader.js';
+export { createKnowledgeReader, type KnowledgeReader } from './repositories/knowledge-reader.js';
 export {
   createConnectionReader,
   createConnectionRepository,

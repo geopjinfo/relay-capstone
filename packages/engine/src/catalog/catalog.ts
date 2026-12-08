@@ -94,6 +94,7 @@ export const EXTENSION_NODE_TYPES = Object.freeze([
   'call_workflow',
   'sheets_find_rows',
   'sheets_update_row',
+  'retrieve',
 ] as const);
 export type ExtensionNodeType = (typeof EXTENSION_NODE_TYPES)[number];
 

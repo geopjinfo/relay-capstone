@@ -18,6 +18,7 @@ import {
   signedHeaders,
   signingKey,
   signApprovalLink,
+  embedderFor,
   ResendTransport,
   SmtpTransport,
 } from '@relay/clients';
@@ -28,6 +29,7 @@ import {
   createRepositories,
   createConnectionReader,
   createOperationReader,
+  createKnowledgeReader,
   createConnectionGrantRepository,
   createConnectionTokenRepository,
   createAiRunKeyRepository,
@@ -92,6 +94,9 @@ import {
   type StepType,
   type EmailTransport,
   type OperationSource,
+  type Embedder,
+  type KnowledgeSource,
+  retrieveExecutor,
   type McpCaller,
   type SideEffectClient,
 } from '@relay/engine';
@@ -327,14 +332,40 @@ export function declaredFeatures(on: {
 }
 
 /**
+ * With RELAY_KNOWLEDGE_BASE on, why the worker can't run retrieve steps, or null when it can
+ * (REQ-475). It runs before compose, so a worker that would refuse never announces retrieve_step
+ * or claims a run. A failed check names its error, never a missing table it didn't see.
+ */
+export async function knowledgeTablesProblem(
+  config: Pick<WorkerConfig, 'database'>,
+): Promise<string | null> {
+  const pool = createPool({ ...config.database, max: 1 }, { onIdleClientError: () => undefined });
+  try {
+    return (await createKnowledgeReader(createDb(pool)).available())
+      ? null
+      : 'RELAY_KNOWLEDGE_BASE is on but the knowledge base tables are missing: the server needs pgvector 0.8 or later and migration 0105 (RUNBOOK, Knowledge bases)';
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    return `RELAY_KNOWLEDGE_BASE is on but the knowledge base tables could not be checked: ${detail}`;
+  } finally {
+    await pool.end();
+  }
+}
+
+/**
  * The extension types this worker can run, so it registers and declares only those: call_operation
- * needs the operation reader, which RELAY_OPENAPI_IMPORT builds (REQ-494).
+ * needs the operation reader, which RELAY_OPENAPI_IMPORT builds (REQ-494), and retrieve the
+ * knowledge reader and an embedder, which RELAY_KNOWLEDGE_BASE builds (REQ-475).
  */
 export function runnableExtensionTypes(
   types: readonly string[],
-  can: { readonly operations: boolean },
+  can: { readonly operations: boolean; readonly knowledge?: boolean },
 ): string[] {
-  return types.filter((type) => type !== 'call_operation' || can.operations);
+  return types.filter(
+    (type) =>
+      (type !== 'call_operation' || can.operations) &&
+      (type !== 'retrieve' || can.knowledge === true),
+  );
 }
 
 // Shared with the test stacks so they run this wiring; only order_action gets the token (REQ-545).
@@ -355,6 +386,8 @@ export function workerExecutors(
     readonly operations?: OperationSource;
     /** Sends agent MCP tool calls; present only with RELAY_MCP_CLIENT on (REQ-470). */
     readonly mcp?: McpCaller;
+    /** Knowledge bases and the query embedder (REQ-475); retrieve is registered only with them. */
+    readonly knowledge?: { readonly source: KnowledgeSource; readonly embedder: Embedder };
   },
 ): ExecutorRegistry {
   const { client } = deps;
@@ -422,6 +455,15 @@ export function workerExecutors(
     ...(deps.extensionNodeTypes?.includes('call_operation') === true &&
     deps.operations !== undefined
       ? { call_operation: callOperationExecutor({ client, operations: deps.operations }) }
+      : {}),
+    // REQ-475: the embedder is operator config, like the AI provider, not a workflow-set URL.
+    ...(deps.extensionNodeTypes?.includes('retrieve') === true && deps.knowledge !== undefined
+      ? {
+          retrieve: retrieveExecutor({
+            knowledge: deps.knowledge.source,
+            embedder: deps.knowledge.embedder,
+          }),
+        }
       : {}),
     // REQ-487: the same guarded client as http_request; the resolver opens the bot token. A run
     // with a connection pin needs connection_refs, so a worker without connections never claims one.
@@ -531,8 +573,14 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const operations = flagOn(config.flags, 'RELAY_OPENAPI_IMPORT')
     ? createOperationReader(db)
     : null;
+  // REQ-475: retrieve runs only where a query can be embedded and the bases read.
+  const knowledge =
+    config.embeddings === null
+      ? null
+      : { source: createKnowledgeReader(db), embedder: embedderFor(config.embeddings) };
   const extensionNodeTypes = runnableExtensionTypes(catalogs.extension?.nodeTypes ?? [], {
     operations: operations !== null,
+    knowledge: knowledge !== null,
   });
   const retry = workerRetryPolicy(config);
   // REQ-268: with the guard on, every workflow-driven call goes through one checking dispatcher.
@@ -566,6 +614,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     provider,
     extensionNodeTypes,
     ...(operations === null ? {} : { operations }),
+    ...(knowledge === null ? {} : { knowledge }),
   });
 
   // REQ-460: with connections on (which the config ties to the store), `{"$connection": ...}`

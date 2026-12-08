@@ -1,6 +1,6 @@
 // The worker's entrypoint: config, then the object graph from compose.ts, then signals.
 import { weakDatabaseCredential } from '@relay/db';
-import { composeWorker } from './compose.js';
+import { composeWorker, knowledgeTablesProblem } from './compose.js';
 import {
   ConfigError,
   loadWorkerConfigFromProcess,
@@ -27,6 +27,16 @@ function loadConfig(): WorkerConfig {
 }
 
 const config = loadConfig();
+
+// REQ-475: checked before compose, so a worker that can't search never announces retrieve_step
+// or claims a run. The api refuses the same way.
+if (config.embeddings !== null) {
+  const problem = await knowledgeTablesProblem(config);
+  if (problem !== null) {
+    process.stderr.write(`${problem}\n`);
+    process.exit(1);
+  }
+}
 
 // A file a variable names (AI_RECORDINGS_FILE, AI_RECORD_TO) is checked while composing: report it
 // like any other config error.
