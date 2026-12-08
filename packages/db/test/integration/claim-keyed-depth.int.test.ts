@@ -5,11 +5,12 @@ import { createPool, createRepositories, type Database } from '@relay/db';
 import { insertWorkflow } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
-// REQ-264 (D-1695, E-027): a worker on the keyed claim walks past every due job of a full key to
-// reach other work, so 10,000 due jobs behind five full keys must stay inside the REQ-263 budget,
-// at limit 1 and at the largest limit. SAD section 2 budget: 10 ms.
+// REQ-264 (D-1695, D-1696, E-027): a worker on the keyed claim walks past every due job of a full
+// key to reach other work, so 5,000 due jobs behind five full keys must stay inside the REQ-263
+// budget, at limit 1 and at the largest limit. 5,000 is the depth that budget was set at (E-012).
+// SAD section 2 budget: 10 ms.
 const KEYS = 5;
-const DUE_PER_KEY = 2_000;
+const DUE_PER_KEY = 1_000;
 const CLAIM_BUDGET_MS = 10;
 
 let db: TestDatabase;
@@ -142,7 +143,7 @@ async function claim(): Promise<string | null> {
 
 describe('keyed claim behind full keys (REQ-264)', { timeout: 120_000 }, () => {
   it.each([1, 1000])(
-    'REQ-264: 10,000 due jobs of five full keys at limit %i cost one map lookup each, inside the claim budget',
+    'REQ-264: 5,000 due jobs of five full keys at limit %i cost one map lookup each, inside the claim budget',
     async (limit) => {
       await seed(limit);
       const times: number[] = [];

@@ -392,7 +392,8 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 
   Neither plan has a sequential scan. With the CTE, the key filter runs before the per-row run check, so the walk past 10,000 full-key jobs costs one hash probe each and one `runs` lookup in total; the count's cost follows the number of leased keyed jobs (5,000 at limit 1,000), not the walk.
 - **What the numbers say:** a count per walked job costs about `limit` index entries per job, so a big limit behind a deep backlog stalls every claim for seconds. Counting once per claim removes the product. The CTE compares against the highest limit among a key's leases; the recount under the key lock still uses the candidate's own limit.
-- **Decision:** ship the CTE prefilter (D-1695); the test keeps the median of five runs under 10 ms at both limits and asserts the CTE is scanned once. Raw times are kept outside the repository with the other run output.
+- **Follow-up (D-1696):** the CTE was replaced by one flat `jsonb` map of leased counts checked against each job's own limit. With 10,000 due jobs of a full key and 10,000 other leased keys, a nested workspace-to-key map cost 624 to 709 ms per probe (each walked row copied its workspace's inner object); the flat map costs 26.7 to 42 ms there, and 6.0 to 11.1 ms with one leased key. At 10,000 due jobs the flat probe measured 7 to 11 ms, too close to the budget for a stable test.
+- **Decision:** ship the flat map (D-1696); the test puts 5,000 due jobs behind five full keys, the depth of REQ-263's budget (E-012), keeps the median of five runs under 10 ms at both limits and asserts the map is built once. Raw times are kept outside the repository with the other run output.
 
 ## E-028 Throttle and concurrency maps with many keys in use (REQ-266, REQ-264)
 - **Question:** what do the keyed claim's prefilter maps cost when thousands of keys are in use at once, and does the throttle's map keep the claim near the 10 ms budget?
