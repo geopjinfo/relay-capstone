@@ -86,6 +86,7 @@ import {
 import {
   DatabaseFailureError,
   DEFAULT_REDACTION,
+  EXTENSION_TYPES,
   PRESENCE_FRESH_SECONDS,
   type Catalog,
   type ExtensionCatalog,
@@ -1473,6 +1474,7 @@ export function wireApi(w: Wiring): WiredApi {
   const sandbox = createSandboxService({
     catalog: w.catalog,
     code: w.extension?.nodeTypes.includes('code') === true,
+    omitNodeTypes: EXTENSION_TYPES.nodes.filter((t) => w.extension?.nodeTypes.includes(t) !== true),
     ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
     // The simulator doesn't play a guard, so it refuses guarded definitions (REQ-344).
     validation: {

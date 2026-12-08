@@ -4,6 +4,8 @@ import { sandboxCodeRunner } from '@relay/code-sandbox';
 import {
   BRANCHES,
   EXTENSION_CATALOG_FILE,
+  EXTENSION_TYPES,
+  extensionFileWithout,
   loadExtensionCatalog,
   NODE_TYPES,
   PARAM_TYPES,
@@ -62,10 +64,12 @@ const Job = z.object({
     }),
   ),
   code: z.boolean().default(false),
+  omitNodeTypes: z.array(z.string()).default([]),
 });
 
 // The API sends its request with a cloneable snapshot of the pack catalog.
-const { nodes, triggers, budget, stepCeiling, input, validation, code } = Job.parse(workerData);
+const { nodes, triggers, budget, stepCeiling, input, validation, code, omitNodeTypes } =
+  Job.parse(workerData);
 function lookup<K, V>(specs: ReadonlyMap<K, V>, type: K): V {
   const spec = specs.get(type);
   if (spec === undefined) throw new Error(`Missing catalog spec for ${String(type)}`);
@@ -94,7 +98,14 @@ const result = await simulateRequest(catalog, input, {
   ...(code
     ? {
         code: {
-          extension: loadExtensionCatalog(EXTENSION_CATALOG_FILE),
+          // Less the types the api's flags leave out, so a step publish refuses never simulates.
+          extension: loadExtensionCatalog(
+            extensionFileWithout(EXTENSION_CATALOG_FILE, omitNodeTypes),
+            {
+              ...EXTENSION_TYPES,
+              nodes: EXTENSION_TYPES.nodes.filter((t) => !omitNodeTypes.includes(t)),
+            },
+          ),
           runner: sandboxCodeRunner,
           runCreatedAtMs: Date.now(),
         },
