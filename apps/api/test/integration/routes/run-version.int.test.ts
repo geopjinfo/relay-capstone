@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ProductionRunResponse, Run, TriggerResponse } from '@relay/contract';
+import { ProductionRunResponse, RerunResponse, Run, TriggerResponse } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
@@ -76,12 +76,29 @@ describe('run version (REQ-374)', () => {
     });
   });
 
+  it('REQ-374: a re-run of the original version keeps that version after a newer publish', async () => {
+    await publish(prod, 'wf_rv_rerun', 'one', true);
+    const runId = await trigger(prod, 'wf_rv_rerun');
+    await sql`UPDATE runs SET status = 'failed', finished_at = now() WHERE id = ${runId}`.execute(
+      prod.db,
+    );
+    await publish(prod, 'wf_rv_rerun', 'two', false);
+    const res = await send(prod, 'POST', `/runs/${runId}/rerun`, { confirm: true });
+    expect(res.statusCode, res.body).toBe(202);
+    const again = RerunResponse.parse(JSON.parse(res.body)).run_id;
+    expect(ProductionRunResponse.parse(await read(prod, again))).toMatchObject({
+      workflow_version: 1,
+    });
+  });
+
   it('REQ-374: a run from before versions has no workflow_version rather than a made-up one', async () => {
     await publish(prod, 'wf_rv_old', 'old', true);
     const runId = await trigger(prod, 'wf_rv_old');
     await sql`UPDATE runs SET workflow_version = NULL WHERE id = ${runId}`.execute(prod.db);
-    const run = ProductionRunResponse.parse(await read(prod, runId));
-    expect(run).not.toHaveProperty('workflow_version');
+    for (const summary of [false, true]) {
+      const run = ProductionRunResponse.parse(await read(prod, runId, summary));
+      expect(run).not.toHaveProperty('workflow_version');
+    }
   });
 
   it('REQ-374: the graded profile answers the v1 run shape, without workflow_version', async () => {
