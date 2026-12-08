@@ -7,7 +7,7 @@ import { eventIdOf, toMessage } from './event-stream-service.js';
 /** The deriver's cursor name in run_event_cursors. */
 export const WEBHOOK_CONSUMER = 'webhooks';
 
-function deliveryIdOf(endpointId: string, eventId: string): string {
+export function deliveryIdOf(endpointId: string, eventId: string): string {
   const hash = createHash('sha256').update(`${endpointId}:${eventId}`).digest('hex');
   return `msg_${hash.slice(0, 24)}`;
 }

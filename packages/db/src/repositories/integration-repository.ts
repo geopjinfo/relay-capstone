@@ -156,6 +156,12 @@ export interface IntegrationRepository {
     operationId: string,
     version?: number,
   ): Promise<IntegrationOperationRecord | null>;
+  /** A pinned operation's method and checks only, for publish (REQ-494, D-1517); null when missing. */
+  operationChecks(
+    name: string,
+    operationId: string,
+    version: number,
+  ): Promise<{ method: string; paramsCheck: unknown; outputCheck: unknown } | null>;
   /** The integration's current version number; null when there is no such integration. */
   currentVersion(name: string): Promise<number | null>;
   /**
@@ -390,6 +396,20 @@ export function createIntegrationRepository(
           createdAt: r.created_at,
         })),
       };
+    },
+
+    async operationChecks(name, operationId, version) {
+      const row = await db
+        .selectFrom('integration_operations')
+        .select(['method', 'params_check', 'output_check'])
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .where('version', '=', version)
+        .where('operation_id', '=', operationId)
+        .executeTakeFirst();
+      return row === undefined
+        ? null
+        : { method: row.method, paramsCheck: row.params_check, outputCheck: row.output_check };
     },
 
     async operation(name, operationId, version) {

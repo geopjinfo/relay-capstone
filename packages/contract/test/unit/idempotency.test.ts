@@ -118,4 +118,78 @@ describe('idempotency support badge (REQ-480)', () => {
     expect(isIdempotencySupport('honoured')).toBe(true);
     expect(isIdempotencySupport('yes')).toBe(false);
   });
+
+  describe('call_operation (REQ-494)', () => {
+    const op = (method: string, auth?: Record<string, unknown>) => ({
+      type: 'call_operation',
+      params: {
+        integration: 'Pay',
+        version: 1,
+        operation: 'create',
+        method,
+        ...(auth ? { auth } : {}),
+      },
+    });
+
+    it('REQ-494: a read method sends no key, so it gets no badge', () => {
+      for (const method of ['GET', 'HEAD', 'OPTIONS'])
+        expect(
+          stepIdempotency({ ...op(method), server: 'https://api.stripe.com/v1' }, none),
+        ).toBeNull();
+    });
+
+    it("REQ-494: the pinned operation's server, not any url param, decides the vendor preset", () => {
+      expect(stepIdempotency({ ...op('POST'), server: 'https://api.stripe.com/v1' }, none)).toEqual(
+        {
+          support: 'honoured',
+          source: 'vendor',
+          by: 'Stripe',
+        },
+      );
+      const withUrl = {
+        type: 'call_operation',
+        params: { ...op('POST').params, url: 'https://api.stripe.com' },
+      };
+      expect(stepIdempotency(withUrl, none)).toEqual({
+        support: 'unknown',
+        source: 'default',
+        by: null,
+      });
+    });
+
+    it('REQ-494: without a preset, the auth connections decide, the weakest first', () => {
+      const declared = new Map<string, IdempotencySupport>([
+        ['pay', 'honoured'],
+        ['legacy', 'not_honoured'],
+      ]);
+      expect(
+        stepIdempotency(
+          {
+            ...op('POST', { Authorization: { $connection: 'pay' } }),
+            server: 'https://pay.example.test',
+          },
+          declared,
+        ),
+      ).toEqual({ support: 'honoured', source: 'connection', by: 'pay' });
+      expect(
+        stepIdempotency(
+          op('PATCH', {
+            Authorization: { $connection: 'pay' },
+            'X-Key': { $connection: 'legacy' },
+          }),
+          declared,
+        ),
+      ).toEqual({ support: 'not_honoured', source: 'connection', by: 'legacy' });
+      // A connection in `header` is not a credential there, so it never counts.
+      expect(
+        stepIdempotency(
+          {
+            type: 'call_operation',
+            params: { method: 'POST', header: { A: { $connection: 'pay' } } },
+          },
+          declared,
+        ),
+      ).toEqual({ support: 'unknown', source: 'default', by: null });
+    });
+  });
 });

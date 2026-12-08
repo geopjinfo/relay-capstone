@@ -86,4 +86,8 @@ export const queryKeys = {
   template: (id: string) => ['templates', id] as const,
   aiConnections: () => ['ai', 'connections'] as const,
   aiBudgets: () => ['ai', 'budgets'] as const,
+  integrations: () => ['integrations'] as const,
+  integration: (name: string) => ['integrations', name] as const,
+  integrationDiff: (name: string, from: number | null, to: number | null) =>
+    ['integrations', name, 'diff', from, to] as const,
 };
