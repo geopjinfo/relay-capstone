@@ -476,6 +476,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The builder's simulator and `relay test` play a workflow's AI input guard instead of refusing it (REQ-344, D-1651): `block` fails a flagged AI step, and `require_approval` waits for the step's approval fixture, then calls the model under the same step. A guarded definition is refused only where publish would refuse it, with `RELAY_AI_INPUT_GUARD` off.
 - The run page's step timeline no longer breaks words in its cells when a step is open beside it (REQ-398).
 - The traceability row for Teams interactive approvals (REQ-462) reads `done`: all three parts are on main.
 - The TrustDesk eval stack's own pg pool listens for errors, so `DROP DATABASE ... WITH (FORCE)` at teardown can't fail the run with an uncaught `57P01`, and the pool guard test now scans test support modules too, not only test files (D-1553).

@@ -12,8 +12,7 @@ export function packCatalog(): Catalog {
 /**
  * Every optional v2 check on, as a production api with all features enabled would run them: a
  * definition that passes here may still be refused by a server with a feature off, which
- * `relay validate` and `relay deploy` ask the server about. The AI input guard stays off: the
- * simulator doesn't play a guard, so a guarded definition is refused rather than run unguarded.
+ * `relay validate` and `relay deploy` ask the server about.
  */
 const ALL_FEATURES: ValidateOptions = {
   secrets: true,
@@ -21,6 +20,7 @@ const ALL_FEATURES: ValidateOptions = {
   workflowUsage: true,
   schedules: true,
   failureRouting: true,
+  aiInputGuard: true,
   priority: true,
   enforcedLimits: ['timeout_seconds', 'max_ai_tokens'],
 };
