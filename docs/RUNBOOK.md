@@ -1143,7 +1143,7 @@ Support triage is left out of `RELAY_DEMO_WORKFLOWS`: the mock model answers in 
 
 **Render.**
 1. New > Blueprint, pick the repository, and set the Blueprint path to `deploy/hosted-trial/render.yaml`. The worker's pre-deploy migration needs a paid instance type, as does the private service.
-2. Render asks for `RELAY_TRUSTED_PROXIES`: the address range its proxy reaches the api from. Without the right range every visitor counts against one address and the trial closes after ten visitors an hour. Deploy once, start the trial from two networks, and read the `remote_address` of `POST /demo/visitors` in the api log: if both show the same private address, set that range (for example `10.0.0.0/8`) and redeploy.
+2. Render asks for `RELAY_TRUSTED_PROXIES`: the address range its proxy reaches the api from. Without the right range every visitor counts against one address and the trial closes after ten visitors an hour. Deploy once, start the trial from two networks, and read the `req.remoteAddress` of `POST /demo/visitors` in the api log: if both show the same private address, set that range (for example `10.0.0.0/8`) and redeploy.
 3. Read the generated `RELAY_DEMO_TOKEN` in the api's environment: it is the operator's credential for the platform routes. Visitors never need it.
 4. Check it as in step 5 above, against the api's `onrender.com` address, and open `/console/#/try`.
 
@@ -1177,7 +1177,7 @@ Support triage is left out of `RELAY_DEMO_WORKFLOWS`: the mock model answers in 
 2. Wait for every service to go live. The api's pre-deploy step retries for up to five minutes while the worker's migration makes the tables; its log ends with `Stored GITHUB_TOKEN version 1.`, or `Kept GITHUB_TOKEN: …` on later deploys.
 3. Open `https://<edge>.onrender.com/ready` (200), then `/console/#/try`: start the trial, run each showcase's sample, and on the refund showcase take email down and Recover the failed run.
 4. Set the site's `RELAY_SITE_URL` to the site's own `https://<site>.onrender.com` and `RELAY_SITE_TRY_URL` to `https://<edge>.onrender.com/console/#/try`, then deploy the site again (both are build arguments). The hero now shows "Try it".
-5. Check visitors are counted apart: start the trial from two networks and read the `remote_address` of `POST /demo/visitors` in the api log. The edge sends the api and the controller only the visitor's address, read right to left past Render's proxy. If both show the same address, Render's proxy isn't in the edge's trusted ranges (private ranges by default): set `RELAY_EDGE_TRUSTED_PROXIES` on the edge to its ranges, separated by spaces, and redeploy the edge.
+5. Check visitors are counted apart: start the trial from two networks and read the `req.remoteAddress` of `POST /demo/visitors` in the api log. The edge sends the api and the controller only the visitor's address, read right to left past Render's proxy. If both show the same address, Render's proxy isn't in the edge's trusted ranges (private ranges by default): set `RELAY_EDGE_TRUSTED_PROXIES` on the edge to its ranges, separated by spaces, and redeploy the edge.
 6. `RELAY_DEMO_TOKEN` in the api's environment is the operator's credential for the platform routes. The controller's operator routes aren't reachable from outside.
 
 To move the mock GitHub or change the token after the first deploy, start from a fresh database: the seeds and the stored token are insert-if-absent (D-1715).
@@ -1193,7 +1193,7 @@ To move the mock GitHub or change the token after the first deploy, start from a
    - Caddy: the site block in `proxy/Caddyfile`, then `caddy reload`.
    - Traefik on the host: `proxy/traefik.yml` in its file provider's directory.
    - A proxy that runs in a container (Traefik, Caddy, nginx proxy manager): it can't reach the host's loopback. Set `RELAY_VPS_PROXY_NETWORK` to its Docker network and `RELAY_VPS_DOMAIN` to the domain in the env file, and run `deploy.sh up` again. The edge joins that network as `relay-trial-edge:8088`, with Traefik labels for the domain.
-4. Open `https://trial.example.com/console/#/try`, start the trial and run the showcases. Then check that visitors are counted apart, as for Render: from two networks, the api log's `remote_address` for `POST /demo/visitors` must differ (`deploy.sh logs | grep demo/visitors`). The same address twice means the proxy isn't appending the visitor to `X-Forwarded-For`.
+4. Open `https://trial.example.com/console/#/try`, start the trial and run the showcases. Then check that visitors are counted apart, as for Render: from two networks, the api log's `req.remoteAddress` for `POST /demo/visitors` must differ (`deploy.sh logs | grep demo/visitors`). The same address twice means the proxy isn't appending the visitor to `X-Forwarded-For`.
 5. Optional landing page: set `RELAY_VPS_SITE_URL` (the site's own https origin) and `RELAY_VPS_TRY_URL` (`https://trial.example.com/console/#/try`) in the env file, run `deploy.sh up`, and point the site's domain at `127.0.0.1:18085` the same way.
 
 `deploy.sh status` shows the services and the edge's `/ready`; `deploy.sh down` stops the trial and keeps the database. To update, `git pull` and `deploy.sh up`. To start over, `deploy.sh down` and `docker volume rm relay-trial_pgdata`.
