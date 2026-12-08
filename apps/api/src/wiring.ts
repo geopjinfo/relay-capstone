@@ -2691,6 +2691,11 @@ export function wireApi(w: Wiring): WiredApi {
             uow: recoveryUow ?? uow,
             pageKey: toRunPageKey,
             runLinks: production && flagOn(flags.flags, 'RELAY_SUBWORKFLOWS'),
+            // The same rule the retries card explains (REQ-386), so the list and card agree.
+            retryCap: {
+              workerMaxAttempts: retryPolicy(w.retryRule ?? WORKER_RETRY_DEFAULTS).maxAttempts,
+              nodePolicies: retryUow !== undefined,
+            },
           }),
         ),
         production,

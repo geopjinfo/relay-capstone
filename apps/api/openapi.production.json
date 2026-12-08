@@ -246972,6 +246972,12 @@
                                     "maximum": 9007199254740991,
                                     "description": "Attempts of this step that have failed so far"
                                   },
+                                  "max_attempts": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991,
+                                    "description": "Attempts the step gets in all: its node policy pinned at run start, else the worker rule (REQ-369)"
+                                  },
                                   "next_attempt_at": {
                                     "type": "string",
                                     "format": "date-time",
@@ -246983,6 +246989,7 @@
                                   "node_id",
                                   "step_seq",
                                   "failed_attempts",
+                                  "max_attempts",
                                   "next_attempt_at"
                                 ],
                                 "additionalProperties": false

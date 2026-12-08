@@ -249,6 +249,7 @@ function toRunSummary(r: RunListRow): ProductionRunSummary | RunList['runs'][num
             node_id: r.retry.nodeId,
             step_seq: r.retry.stepSeq,
             failed_attempts: r.retry.failedAttempts,
+            max_attempts: r.retry.maxAttempts,
             next_attempt_at: iso(r.retry.nextAttemptAt),
           },
   };

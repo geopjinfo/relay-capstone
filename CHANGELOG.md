@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- A run waiting to retry shows its attempt cap (REQ-369 part two, D-1875): each production `GET /runs` row's `retry` carries `max_attempts`, the node policy the run pinned or else the worker rule, and the runs list badge reads "attempt 3 of 5". The graded document is unchanged.
 - GitHub CI uploads the console screenshots its browser run takes (`console-shots`, REQ-398, D-1859), so the landing page's proof screens can be checked against what the seeded console renders.
 - Landing page exit checks (G7h, D-1858): a browser test reads the page with JavaScript off, with motion on and reduced, and fails if any section, the demo transcript or a template card can't be read; a unit test runs every string on the page, its title and its Open Graph copy through the console's claims check.
 - G7b exit checks in the builder browser suite (REQ-332 part three, D-1737): the expense approval and support triage seeds built from blank by keyboard alone in the Simple view and matched with the pack seeds step for step; no CSP violation while dragging a card, using Tidy, or copying and pasting a step; and a 200-step workflow panned and zoomed at about 60 fps, with the frame after letting go of a pan held under 200 ms.

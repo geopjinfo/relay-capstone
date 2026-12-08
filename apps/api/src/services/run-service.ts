@@ -8,6 +8,7 @@ import type {
   RunPageKey,
   RunRepository,
   RecoveryRepository,
+  RetryPolicyRepository,
   RunState,
   OpenRetry,
   RunSummary,
@@ -37,9 +38,14 @@ export interface RunTrace {
   readonly childRuns?: readonly ChildRunView[];
 }
 
+/** An open retry with the attempts its step gets in all (REQ-369 part two). */
+export interface RunListRetry extends OpenRetry {
+  readonly maxAttempts: number;
+}
+
 /** A run list row; `retry` is read only when the request asks (production, REQ-369). */
 export interface RunListRow extends RunSummary {
-  readonly retry?: OpenRetry | null;
+  readonly retry?: RunListRetry | null;
 }
 
 /** One page of the run list, newest first (REQ-030, SAD 13.1.8). */
@@ -98,6 +104,8 @@ export interface RunRepositories {
   readonly steps: Pick<StepRepository, 'listForRun' | 'listSummariesForRun' | 'getForRun'>;
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
   readonly recovery?: Pick<RecoveryRepository, 'existing'>;
+  /** Read only with node retry policies on (RELAY_RETRY_POLICIES), for a retry's cap. */
+  readonly retryPolicies?: Pick<RetryPolicyRepository, 'pinnedFor'>;
   readonly workflows: Pick<WorkflowRepository, 'get'>;
   readonly childRuns?: Pick<ChildRunRepository, 'parentOf' | 'childrenOf'>;
   readonly audit: Pick<AuditRepository, 'append'>;
@@ -119,6 +127,11 @@ export function createRunService(deps: {
   /** `toRunPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
   readonly pageKey: (createdAt: string, id: string) => RunPageKey | null;
   /** Production with RELAY_SUBWORKFLOWS: a run's trace links its parent and child runs (REQ-285). */
+  /**
+   * How many attempts a waiting step gets in all (REQ-369 part two): the worker's own rule, and
+   * whether node policies (RELAY_RETRY_POLICIES) can override it, as the retries card reads them.
+   */
+  readonly retryCap?: { readonly workerMaxAttempts: number; readonly nodePolicies: boolean };
   readonly runLinks?: boolean;
 }): RunService {
   return {
@@ -204,8 +217,23 @@ export function createRunService(deps: {
         const retries = await repos.runs.openRetries(
           page.runs.filter((r) => r.status === 'running').map((r) => r.id),
         );
+        const capped = new Map<string, RunListRetry>();
+        for (const [runId, open] of retries) {
+          // One read per waiting run on the page, and only with node policies on.
+          let pinned: { readonly maxAttempts: number } | null = null;
+          if (deps.retryCap?.nodePolicies === true) {
+            // Falling back to the worker rule here would show a cap the retries card contradicts.
+            if (repos.retryPolicies === undefined)
+              throw new Error('run service has node retry policies on but no policy repository');
+            pinned = await repos.retryPolicies.pinnedFor(runId, open.nodeId);
+          }
+          const maxAttempts = pinned?.maxAttempts ?? deps.retryCap?.workerMaxAttempts;
+          if (maxAttempts === undefined)
+            throw new Error('run service lists retries without a retry cap');
+          capped.set(runId, { ...open, maxAttempts });
+        }
         return ok({
-          runs: page.runs.map((r) => ({ ...r, retry: retries.get(r.id) ?? null })),
+          runs: page.runs.map((r) => ({ ...r, retry: capped.get(r.id) ?? null })),
           nextCursor: page.next === null ? null : encodeRunCursor(page.next),
         });
       });
