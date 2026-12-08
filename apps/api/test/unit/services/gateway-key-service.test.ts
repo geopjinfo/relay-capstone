@@ -33,7 +33,11 @@ const view = (revoked: boolean) => ({
   revoked_at: revoked ? '2026-12-08T11:00:00.000Z' : null,
 });
 
-function harness(answer: GatewayKeyAnswer, auditFails = false) {
+function harness(
+  answer: GatewayKeyAnswer,
+  auditFails = false,
+  now = Date.parse('2026-12-08T11:00:00.500Z'),
+) {
   const rows: NewAuditEvent[] = [];
   const lines: string[] = [];
   const workspaces: string[] = [];
@@ -62,6 +66,7 @@ function harness(answer: GatewayKeyAnswer, auditFails = false) {
       return uow;
     },
     logger,
+    now: () => now,
   });
   return { service, gatewayKey, rows, lines, workspaces };
 }
@@ -159,6 +164,31 @@ describe('gateway key service (REQ-423 part two)', () => {
     });
     const log = h.lines.join('');
     expect(log).toContain('gateway key change unaudited');
+    expect(log).toContain(KEY_ID);
+    expect(log).not.toContain(key);
+  });
+
+  it('REQ-423: revoking a key that was already revoked earlier answers it again with no second audit row', async () => {
+    // The gateway keeps the first revoke time; an hour later the answer is the same key, so
+    // nothing changed and the audit log must not show a second revocation.
+    const later = harness(
+      { kind: 'ok', body: view(true) },
+      false,
+      Date.parse('2026-12-08T12:00:00Z'),
+    );
+    expect(await later.service.revoke(WS, KEY_ID, SOURCE)).toEqual({ ok: true, value: view(true) });
+    expect(later.rows).toEqual([]);
+  });
+
+  it('REQ-423: a mint answer that fails the shape check logs the minted key id when it has one, never the key', async () => {
+    const key = `prism_${randomBytes(32).toString('base64url')}`;
+    const odd = harness({ kind: 'ok', body: { ...view(false), key, extra: true } });
+    expect(await odd.service.mint(WS, INPUT, SOURCE)).toMatchObject({
+      ok: false,
+      error: { code: 'internal_error' },
+    });
+    const log = odd.lines.join('');
+    expect(log).toContain('gateway key change outcome unknown');
     expect(log).toContain(KEY_ID);
     expect(log).not.toContain(key);
   });

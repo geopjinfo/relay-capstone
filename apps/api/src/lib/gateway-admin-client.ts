@@ -327,10 +327,9 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
           },
         );
       } catch (err) {
-        return {
-          kind: 'unavailable',
-          reason: err instanceof UpstreamError ? err.code : 'unreachable',
-        };
+        // A transport failure is an outcome; anything else is a bug and keeps its stack.
+        if (err instanceof UpstreamError) return { kind: 'unavailable', reason: err.code };
+        throw new Error('gateway key request failed', { cause: err });
       }
       if (response.tooLarge) return { kind: 'unavailable', reason: 'response_too_large' };
       if (response.unparsedJson) return { kind: 'unavailable', reason: 'unparsed_json' };

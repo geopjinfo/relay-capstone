@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   GatewayKey,
   type GatewayKeyInput,
@@ -26,29 +27,33 @@ export interface GatewayKeyService {
 
 // The same words as any other internal error, so the reply doesn't say which service failed.
 const UNAVAILABLE = 'Internal error';
+const REVOKE_SKEW_MS = 60_000;
+const KeyIdOnly = z.looseObject({ id: GatewayKey.shape.id });
 
 export function createGatewayKeyService(deps: {
   readonly gateway: Pick<GatewayAdmin, 'gatewayKey'>;
   /** Per workspace, so each audit row lands in the workspace whose key changed. */
   readonly uow: (workspaceId: string) => UnitOfWork<{ readonly audit: AuditRepository }>;
   readonly logger: Logger;
+  readonly now?: () => number;
 }): GatewayKeyService {
   const log = deps.logger;
+  const now = deps.now ?? Date.now;
 
   /**
    * A mint or revoke whose answer is lost may still have landed at the gateway with no audit row
    * behind it, so that case gets its own line for an operator to reconcile against the list.
    */
-  function unavailable<T>(request: GatewayKeyRequest, reason: string): Result<T> {
+  function unavailable<T>(request: GatewayKeyRequest, reason: string, body?: unknown): Result<T> {
     if (request.operation === 'list') {
       log.warn({ reason }, 'gateway key request unavailable');
     } else {
+      // A mint whose answer failed its shape check may still name the key the gateway minted.
+      const minted = request.operation === 'mint' ? KeyIdOnly.safeParse(body) : undefined;
+      const keyId =
+        request.operation === 'revoke' ? request.keyId : minted?.success ? minted.data.id : null;
       log.error(
-        {
-          reason,
-          operation: request.operation,
-          ...(request.operation === 'revoke' ? { key_id: request.keyId } : {}),
-        },
+        { reason, operation: request.operation, ...(keyId === null ? {} : { key_id: keyId }) },
         'gateway key change outcome unknown',
       );
     }
@@ -65,7 +70,9 @@ export function createGatewayKeyService(deps: {
       case 'ok': {
         // The gateway is a separate service; an answer we can't vouch for never reaches the caller.
         const parsed = shape.safeParse(answer.body);
-        return parsed.success ? ok(parsed.data) : unavailable(request, 'unexpected_shape');
+        return parsed.success
+          ? ok(parsed.data)
+          : unavailable(request, 'unexpected_shape', answer.body);
       }
       case 'unknown_route':
         return fail('invalid_request', "A route isn't served by this workspace's connections");
@@ -133,8 +140,13 @@ export function createGatewayKeyService(deps: {
       );
     },
     async revoke(workspaceId, keyId, source) {
+      const asked = now();
       const res = await ask(workspaceId, { operation: 'revoke', keyId }, GatewayKey);
       if (!res.ok) return res;
+      // The gateway keeps the first revoke time, so an older one means this call changed
+      // nothing and gets no second row. A minute of slack covers clock skew between the two.
+      const revokedAt = res.value.revoked_at === null ? NaN : Date.parse(res.value.revoked_at);
+      if (revokedAt < asked - REVOKE_SKEW_MS) return res;
       return audited(
         workspaceId,
         source,

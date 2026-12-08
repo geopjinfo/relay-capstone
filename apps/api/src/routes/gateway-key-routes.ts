@@ -20,7 +20,6 @@ const errors = {
   403: ErrorBody,
   404: ErrorBody,
   500: ErrorBody,
-  503: ErrorBody,
 };
 
 /** The session's workspace, or the 403 already sent: gateway keys belong to a signed-in admin. */
