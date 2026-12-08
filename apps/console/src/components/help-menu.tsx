@@ -5,6 +5,8 @@ import { hrefFor } from '../app/router.js';
 import { openShortcutHelp } from '../app/shortcut-help.js';
 import { GLOSSARY } from '../copy/copy.js';
 import { showGettingStarted } from '../getting-started/checklist.js';
+import { useAnnounce } from '../app/announcer.js';
+import { showHintsAgain } from '../help/hints.js';
 import { buttonClass } from './button.js';
 import { ConceptText } from './concept-help.js';
 
@@ -19,6 +21,7 @@ const README = 'https://github.com/geopjinfo/relay-capstone/blob/main/README.md'
 export function HelpMenu(): JSX.Element {
   const [glossary, setGlossary] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const announce = useAnnounce();
   return (
     <>
       <Menu.Root modal={false}>
@@ -52,6 +55,15 @@ export function HelpMenu(): JSX.Element {
               >
                 Getting started
               </Menu.LinkItem>
+              <Menu.Item
+                className={ITEM}
+                onClick={() => {
+                  showHintsAgain();
+                  announce('hints', 'Tips will show again on each page.');
+                }}
+              >
+                Show tips again
+              </Menu.Item>
               <Menu.LinkItem className={ITEM} href="/docs" target="_blank" rel="noreferrer">
                 API reference
                 <span className="visually-hidden"> (opens in a new tab)</span>

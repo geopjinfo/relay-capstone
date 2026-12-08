@@ -23,6 +23,7 @@ import { StatusChip } from '../components/status-chip.js';
 import { useApproval, useApprovalInbox, useInboxDecision } from '../hooks/use-approval-inbox.js';
 import type { DecisionOutcome } from '../hooks/use-approvals.js';
 import { outcomeText } from './approvals-page.js';
+import { ContextualHint } from '../components/contextual-hint.js';
 
 export const pageHref = (filter: ApprovalFilter): string =>
   `#/approvals${stringifySearch({ ...approvalFilterSearch(filter) })}`;
@@ -296,6 +297,7 @@ export function ApprovalsInbox(props: {
         </h1>
         <ConceptHelp term="Approval" />
       </div>
+      <ContextualHint screen="approvals" heading={() => heading.current} />
       <p role="status" className="m-0 mb-2 text-sm">
         {message}
       </p>

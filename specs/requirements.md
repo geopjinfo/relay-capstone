@@ -1807,6 +1807,13 @@ Decision D-1484.
 - The signed-in top bar has a "Help" menu: Glossary (a dialog listing every term with its sentence and example, closing back to Help), Keyboard shortcuts (the same list `?` opens, REQ-254), API reference (`/docs`) and the README, both in a new tab. The menu loads after the first paint, like the user menu. A token tab has no Help menu.
 - Hints come from the same glossary as the teaching empty states (REQ-366), so the words never disagree.
 
+### REQ-367 Contextual hints (v2 Could, G7f, size M)
+Depends on REQ-364. Decision D-1755.
+- The Workflows, Runs and Approvals pages and the builder each have one tip, shown under the page heading in a signed-in session until it is dismissed: a "Tip" note with one sentence from the copy catalogue and a "Got it" button. A screen never shows more than one, nothing opens over the page, and there is no tour.
+- "Got it" hides that screen's tip for good in this browser (`relay.hints.<screen>`) and puts focus on the page heading. Another tab follows. A blocked or full storage hides it for this page only.
+- Help has "Show tips again", which brings every tip back and says so through the polite announcer.
+- The tips pass the REQ-307 voice check, say only what the screen does, and a token tab never shows one.
+
 ### REQ-366 Teaching empty states (v2 Must, G7f, size S)
 - The signed-in workflows list, runs list (no filters) and approvals inbox (pending and decided tabs) each show a teaching empty state when they have nothing to list: a title, one sentence on the concept, one action and one link.
 - The concept sentence is the glossary entry for the screen's term (Workflow, Run, Approval), so the empty state and the glossary can't say different things.
