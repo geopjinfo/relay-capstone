@@ -5548,3 +5548,15 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `IdCell` takes an optional copy label. The context hash's button is "Copy context hash" and each receipt's is "Copy receipt hash, link N". The receipt chain shows the decider as the member's email when the workspace roster has it, with the user id as its hover. Only an admin or owner asks for the roster (it is theirs alone, REQ-435); anyone else sees the user id as before.
 - **Why:** follow-ups from the review of D-1813 (#784). A copy button named after a 64-character hash reads every digit aloud. A user id tells a reader nothing about who decided.
 - **Trade-off:** editors, approvers and viewers still see a user id. A member who left the workspace is not on the roster, so their id shows too.
+
+## D-1850 The AI step health panel follows the serving version, not the draft
+- **Date:** 2026-12-08
+- **Decision:** on a production api the workflow page always asks `GET /workflows/{id}/ai-health`. The panel shows when the draft has an `ai` step or the answer lists any node; with neither it stays hidden. A draft without `ai` steps shows nothing while the read is pending or after it fails.
+- **Why:** follow-up from the REQ-376 review (#769). The api reads the serving version's nodes, so a workflow whose draft dropped its `ai` steps hid a panel the api had data for.
+- **Trade-off:** every production workflow page makes one more read, capped and not retried, even for a workflow that never had an `ai` step.
+
+## D-1851 Drift day marks keep the flagged count, and day edges are pinned by a test
+- **Date:** 2026-12-08
+- **Decision:** `ai_health_drift_days.flags` keeps meaning the number of nodes the rule flagged on the judged day, recorded now or earlier; the RUNBOOK says so, and `ai_health_drifts` is the count of what was recorded. An integration test pins the UTC day edges: a run at 00:00:00.000 belongs to that day, one at 23:59:59.999 the day before is the baseline's, and the next 00:00:00.000 is not the judged day's.
+- **Why:** follow-ups from the REQ-376 part two review (#778). Writing the recorded count would need a second write after the insert in the judging transaction for a number nothing reads; documenting it costs nothing. The day edges were correct but untested.
+- **Trade-off:** a day judged again counts its flags again in the mark. The rest of #778 (a daily per-node rollup, Slack and Teams one-line summaries, an enum spread rule) is larger and stays open.
