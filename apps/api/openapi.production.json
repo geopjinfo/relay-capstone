@@ -112405,7 +112405,7 @@
                     },
                     "enough": {
                       "type": "boolean",
-                      "description": "Whether can_decide reaches required_approvals, so the gate can ever pass"
+                      "description": "Whether can_decide reaches required_approvals, so the gate can ever pass; true when truncated, since more people might decide than were counted"
                     },
                     "truncated": { "type": "boolean" }
                   },

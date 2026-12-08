@@ -13,7 +13,7 @@ import { fail, ok, type Result } from './result.js';
 export interface ApprovalPreviewRepositories {
   readonly workflows: Pick<WorkflowRepository, 'get'>;
   readonly policies: Pick<ApprovalPolicyRepository, 'listCurrent'>;
-  readonly members: Pick<MembersRepository, 'statuses' | 'memberByEmail'>;
+  readonly members: Pick<MembersRepository, 'statuses' | 'mightDecide' | 'memberByEmail'>;
   readonly access: Pick<AccessRepository, 'accessOf'>;
 }
 
@@ -127,8 +127,12 @@ export function createApprovalPreviewService(deps: {
             if (!sources.has(id)) sources.set(id, 'escalation');
         }
         const ids = restricted ? [...sources.keys()] : null;
-        // One past the cap tells a full page from a cut one.
-        const rows = await members.statuses(ids, deps.maxPeople + 1);
+        // One past the cap tells a full page from a cut one. Unrestricted, only members who
+        // might decide are read, so the cap never spends itself on viewers.
+        const rows =
+          ids === null
+            ? await members.mightDecide(workflowId, deps.maxPeople + 1)
+            : await members.statuses(ids, deps.maxPeople + 1);
         const truncated = rows.length > deps.maxPeople;
         const byId = new Map<string, MemberStatus>(
           rows.slice(0, deps.maxPeople).map((r) => [r.user_id, r]),
@@ -191,7 +195,8 @@ export function createApprovalPreviewService(deps: {
           assignee,
           people,
           canDecide,
-          enough: canDecide >= requiredApprovals,
+          // Past the cap there are more people who might decide than were counted.
+          enough: canDecide >= requiredApprovals || truncated,
           truncated,
         });
       }),

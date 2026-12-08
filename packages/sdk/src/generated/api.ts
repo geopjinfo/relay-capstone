@@ -116975,7 +116975,7 @@ export interface paths {
               } | null;
               /** @description How many of `people` outside escalation could decide before any escalation */
               can_decide: number;
-              /** @description Whether can_decide reaches required_approvals, so the gate can ever pass */
+              /** @description Whether can_decide reaches required_approvals, so the gate can ever pass; true when truncated, since more people might decide than were counted */
               enough: boolean;
               node_id: string;
               /** @description Who would be asked, by source, then email */

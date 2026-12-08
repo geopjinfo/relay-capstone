@@ -270,7 +270,10 @@ export const ApprovalPreview = z.strictObject({
     .describe('How many of `people` outside escalation could decide before any escalation'),
   enough: z
     .boolean()
-    .describe('Whether can_decide reaches required_approvals, so the gate can ever pass'),
+    .describe(
+      'Whether can_decide reaches required_approvals, so the gate can ever pass; true when ' +
+        'truncated, since more people might decide than were counted',
+    ),
   truncated: z.boolean(),
 });
 export type ApprovalPreview = z.infer<typeof ApprovalPreview>;

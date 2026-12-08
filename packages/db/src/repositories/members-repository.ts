@@ -16,10 +16,16 @@ export interface MembersRepository {
   member(userId: string): Promise<Member | undefined>;
   memberByEmail(email: string): Promise<Member | undefined>;
   /**
-   * Members with whether their account is disabled, by email: those of `userIds`, or every member
-   * when null. At most `limit` rows.
+   * The members among `userIds` with whether their account is disabled, ordered by email. At
+   * most `limit` rows.
    */
-  statuses(userIds: readonly string[] | null, limit: number): Promise<MemberStatus[]>;
+  statuses(userIds: readonly string[], limit: number): Promise<MemberStatus[]>;
+  /**
+   * Active members who might decide approvals on `workflowId`: an approver role or above, or a
+   * grant on that workflow. Project caps can still lower some of them. Ordered by email, at most
+   * `limit` rows.
+   */
+  mightDecide(workflowId: string, limit: number): Promise<MemberStatus[]>;
   ownerCount(): Promise<number>;
   changeRole(userId: string, role: Role): Promise<void>;
   add(userId: string, role: Role): Promise<boolean>;
@@ -39,6 +45,17 @@ export function createMembersRepository(
       .innerJoin('users as u', 'u.id', 'm.user_id')
       .select(['m.user_id', 'u.email', 'm.role'])
       .where('m.workspace_id', '=', workspaceId);
+  const statusRows = () =>
+    db
+      .selectFrom('workspace_memberships as m')
+      .innerJoin('users as u', 'u.id', 'm.user_id')
+      .select([
+        'm.user_id',
+        'u.email',
+        'm.role',
+        sql<boolean>`u.disabled_at IS NOT NULL`.as('disabled'),
+      ])
+      .where('m.workspace_id', '=', workspaceId);
   const invites = () => db.selectFrom('workspace_invites').where('workspace_id', '=', workspaceId);
   const columns = ['id', 'email', 'role', 'expires_at'] as const;
 
@@ -51,20 +68,34 @@ export function createMembersRepository(
         .where(sql<string>`lower(u.email)`, '=', email)
         .executeTakeFirst(),
     async statuses(userIds, limit) {
-      if (userIds !== null && userIds.length === 0) return [];
-      let q = db
-        .selectFrom('workspace_memberships as m')
-        .innerJoin('users as u', 'u.id', 'm.user_id')
-        .select([
-          'm.user_id',
-          'u.email',
-          'm.role',
-          sql<boolean>`u.disabled_at IS NOT NULL`.as('disabled'),
-        ])
-        .where('m.workspace_id', '=', workspaceId);
-      if (userIds !== null) q = q.where('m.user_id', 'in', [...userIds]);
-      return q.orderBy('u.email').orderBy('m.user_id').limit(limit).execute();
+      if (userIds.length === 0) return [];
+      return statusRows()
+        .where('m.user_id', 'in', [...userIds])
+        .orderBy('u.email')
+        .orderBy('m.user_id')
+        .limit(limit)
+        .execute();
     },
+    mightDecide: (workflowId, limit) =>
+      statusRows()
+        .where('u.disabled_at', 'is', null)
+        .where((eb) =>
+          eb.or([
+            eb('m.role', 'in', ['approver', 'editor', 'admin', 'owner']),
+            eb.exists(
+              eb
+                .selectFrom('workflow_grants as g')
+                .select('g.user_id')
+                .whereRef('g.user_id', '=', 'm.user_id')
+                .where('g.workspace_id', '=', workspaceId)
+                .where('g.workflow_id', '=', workflowId),
+            ),
+          ]),
+        )
+        .orderBy('u.email')
+        .orderBy('m.user_id')
+        .limit(limit)
+        .execute(),
     async ownerCount() {
       const count = await db
         .selectFrom('workspace_memberships')
