@@ -84,6 +84,20 @@ describe('call_workflow in the simulator (REQ-285)', () => {
     });
   });
 
+  it('REQ-285: a succeeded child carries no error, as the router sends none', async () => {
+    const result = await simulateRequest(
+      catalogs.pack,
+      request({
+        children: {
+          provision: { status: 'succeeded', error: { code: 'stray', message: 'ignored' } },
+        },
+      }),
+      options,
+    );
+    if (!result.ok) throw new Error(result.refusal.message);
+    expect(result.events[1]).toMatchObject({ output: { status: 'succeeded', error: null } });
+  });
+
   it('REQ-285: with no fixture the child succeeds with an empty output', async () => {
     const result = await simulateRequest(catalogs.pack, request({}), options);
     if (!result.ok) throw new Error(result.refusal.message);

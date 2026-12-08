@@ -364,9 +364,13 @@ describe('template content', () => {
     return template.manifest;
   };
 
-  it.each(CATALOGUE)('REQ-344: %s says why Relay', (id) => {
-    expect(find(id).why, id).toEqual(expect.any(String));
-  });
+  // The workflows T19 calls ship beside it.
+  it.each([...CATALOGUE, 'provision_accounts', 'order_equipment'])(
+    'REQ-344: %s says why Relay',
+    (id) => {
+      expect(find(id).why, id).toEqual(expect.any(String));
+    },
+  );
 
   // Every shipped template, catalogue or not: the gallery's tests-pass badge rests on these.
   const SHIPPED = readTemplates().map(({ directory }) => directory);

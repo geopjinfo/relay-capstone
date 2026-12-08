@@ -128,9 +128,10 @@ function childResult(seq: number, child: SimulatedChild | undefined): Record<str
     run_id: status === 'refused' ? null : `sim_child_${String(seq)}`,
     status,
     output: ended ? (child?.output ?? {}) : null,
-    error:
-      child?.error ??
-      (ended ? null : { code: `child_${status}`, message: `the called run ended ${status}` }),
+    // The router sends no error for a child that succeeded, whatever the fixture says.
+    error: ended
+      ? null
+      : (child?.error ?? { code: `child_${status}`, message: `the called run ended ${status}` }),
   };
 }
 

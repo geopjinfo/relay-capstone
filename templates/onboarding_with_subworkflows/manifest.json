@@ -72,7 +72,7 @@
       }
     ]
   },
-  "why": "Each called workflow is its own small graph with its own run, trace and step cap, and the run waits for it without holding a worker. A call starts at most one run per step, even when the run resumes after a crash. If provisioning fails or doesn't end within the hour, the run fails and its called run is cancelled. A rejected or failed equipment order still emails the manager.",
+  "why": "Each called workflow is its own small graph with its own run, trace and step cap, and the run waits for it without holding a worker. A call starts at most one run per step, even when the run resumes after a crash. If provisioning fails or doesn't end within the hour, the run fails and its called run is cancelled. A rejected or failed equipment order still emails the manager; a wait that times out fails the run.",
   "fields": [
     { "label": "Accounts workflow id", "pointer": "/nodes/0/params/workflow_id" },
     { "label": "Wait for accounts (seconds)", "pointer": "/nodes/0/params/timeout_seconds" },

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ProductionRunResponse, TriggerResponse } from '@relay/contract';
 import { sql } from 'kysely';
+import { createChildRunRepository } from '@relay/db';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 import { worker } from '../../support/pause.js';
 
@@ -186,6 +187,34 @@ describe('child-run router (REQ-285)', () => {
     const down = await read(child.id);
     expect(down.parent_run).toEqual({ run_id: parent, step_seq: 1 });
     expect(down.child_runs).toBeUndefined();
+  });
+
+  it('REQ-285: the links stay in their workspace, and an api without the flag, or graded, answers none', async () => {
+    const parent = await parked();
+    await router().pass();
+    const [child] = await childOf(parent);
+    if (child === undefined) throw new Error('no child');
+    const elsewhere = createChildRunRepository(h.db, { workspaceId: 'ws_elsewhere' });
+    expect(await elsewhere.childrenOf(parent)).toEqual([]);
+    expect(await elsewhere.parentOf(child.id)).toBeNull();
+    for (const env of [{ RELAY_PROFILE: 'production', RELAY_EXT_CATALOG: 'true' }, {}]) {
+      const other = await startApi({ env, database: h.tdb });
+      try {
+        for (const runId of [parent, child.id]) {
+          const res = await other.app.inject({
+            method: 'GET',
+            url: `/runs/${runId}`,
+            headers: AUTH,
+          });
+          expect(res.statusCode, res.body).toBe(200);
+          const body: unknown = JSON.parse(res.body);
+          expect(body).not.toHaveProperty('parent_run');
+          expect(body).not.toHaveProperty('child_runs');
+        }
+      } finally {
+        await other.close();
+      }
+    }
   });
 
   it('REQ-285: a failed child delivers its error, and an output past the cap arrives null and marked', async () => {
