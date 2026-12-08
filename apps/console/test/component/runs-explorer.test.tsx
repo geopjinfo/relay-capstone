@@ -79,7 +79,7 @@ describe('runs list v2', () => {
     expect(screen.getByRole('textbox', { name: 'Run ID starts with' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Created' })).toHaveValue('');
     expect(screen.getByRole('combobox', { name: 'Sort' })).toHaveValue('newest');
-    expect(screen.getByText('Pick a time range to see counts.')).toBeInTheDocument();
+    expect(within(filters()).getByText(/^Counts need a time range\./)).toBeInTheDocument();
     expect(paths(calls).filter((p) => p.startsWith('/runs'))).toEqual(['/runs']);
     expect(paths(calls).some((p) => p.startsWith('/stats'))).toBe(false);
     const [first] = bodyRows();
@@ -186,6 +186,23 @@ describe('runs list v2', () => {
     ).toBeInTheDocument();
     expect(window.location.hash).toBe('#/runs?range=24h');
     expect(paths(calls)).toContain(`/runs?createdFrom=${enc(DAY_AGO)}`);
+  });
+
+  it('REQ-246: with no range, one press counts the last 24 hours (#662)', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/runs',
+      routes: {
+        'GET /runs': () => json(200, page([fast, slow])),
+        [`GET /runs?createdFrom=${enc(DAY_AGO)}`]: () => json(200, page([fast, slow])),
+        [`GET /stats?from=${enc(DAY_AGO)}`]: () => json(200, stats(DAY_AGO)),
+      },
+    });
+    await screen.findByRole('table');
+    await user.click(within(filters()).getByRole('button', { name: 'Count the last 24 hours' }));
+    expect(await within(filters()).findByRole('checkbox', { name: 'failed, 3' })).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Created' })).toHaveValue('24h');
+    expect(window.location.hash).toBe('#/runs?range=24h');
   });
 
   it('REQ-246: one workflow’s list leaves the counts out, since /stats counts every workflow', async () => {

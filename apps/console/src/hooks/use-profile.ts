@@ -55,6 +55,14 @@ export function costLedgerEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** The api serves spend flags only in production with `RELAY_SPEND_ANOMALIES` on (REQ-598). */
+export function spendAnomaliesEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_SPEND_ANOMALIES' && value)
+  );
+}
+
 /** The builder can describe a draft only in production with `NL_COMPILER_ENABLED` on (REQ-562). */
 export function nlCompilerEnabled(boot: FlagsResponse | undefined): boolean {
   return (
@@ -122,6 +130,19 @@ export function useAiUsageNav(signedIn: boolean): boolean {
 }
 
 /**
+ * Whether spend flags apply here, for a caller that must not read "not known yet" as "off"
+ * (REQ-598): the overview's all-clear waits for the flags, and a failed flags read is no
+ * all-clear either. Read from the cache like the nav, so a token tab asks nothing.
+ */
+export function useSpendAnomaliesGate(signedIn: boolean): 'off' | 'unknown' | 'failed' | 'on' {
+  const boot = useCachedBootFlags();
+  const status = useCachedBootFlagsStatus();
+  if (!signedIn) return 'off';
+  if (boot === undefined) return status === 'error' ? 'failed' : 'unknown';
+  return spendAnomaliesEnabled(boot) ? 'on' : 'off';
+}
+
+/**
  * Whether the shell shows the AI request log's nav link. It reads the flags the signed-in
  * shell's badge already fetched, straight from the cache: no observer, so a token tab asks
  * nothing and a cleared cache stays empty. Kept here, in the first load, so the page's own code
@@ -142,6 +163,18 @@ export function useRecoveryAction(signedIn: boolean): boolean {
     signedIn &&
     boot?.profile === 'production' &&
     boot.flags.some(({ name, value }) => name === 'RELAY_RECOVERY' && value)
+  );
+}
+
+function useCachedBootFlagsStatus(): string | undefined {
+  const queryClient = useQueryClient();
+  const subscribe = useCallback(
+    (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
+    [queryClient],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => queryClient.getQueryState(queryKeys.flags())?.status,
   );
 }
 

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { EnvironmentBadge } from '../../src/components/app-shell.js';
 import { BUTTON_VARIANTS } from '../../src/components/button.js';
 import { json } from '../support/fake-api.js';
-import { runOf } from '../support/fixtures.js';
+import { runOf, stepOf } from '../support/fixtures.js';
 import { openRun, renderConsole, renderSignedIn } from '../support/render.js';
 
 const css = readFileSync(
@@ -81,5 +81,38 @@ describe('console polish (#662)', () => {
     expect(main).not.toHaveClass('mx-auto');
     expect(title).toHaveClass('m-0');
     expect(title.parentElement).toHaveClass('mb-4', 'items-center');
+  });
+
+  it('REQ-245: the run header’s duration is sans like its neighbours, and the graph gets the width until a step opens', async () => {
+    const finished = runOf('wf_slow_fulfillment', {
+      status: 'succeeded',
+      duration_ms: 4_000,
+      finished_at: '2026-11-27T10:00:04.000Z',
+      steps: [stepOf({ step_seq: 1, node_id: 'create_shipment', type: 'order_action' })],
+    });
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: { 'GET /runs/run_1': () => json(200, finished) },
+    });
+    await openRun('run_1');
+    const duration = screen.getByText('Duration', { selector: 'dt' }).nextElementSibling;
+    expect(duration).toHaveTextContent('4.0 s');
+    expect(duration).toHaveClass('tabular-nums');
+    expect(duration?.querySelector('.font-mono')).toBeNull();
+    const graph = await screen.findByRole('group', { name: 'Run graph' });
+    expect(graph).toHaveClass('h-[28rem]');
+    const columns = screen.getByRole('heading', { name: 'Graph' }).closest('section')
+      ?.parentElement?.parentElement;
+    expect(columns?.className).not.toMatch(/xl:grid-cols/);
+  });
+
+  it('REQ-246: the saved view name field sizes to the facet column, not to 20 characters', async () => {
+    renderSignedIn({
+      hash: '#/runs',
+      routes: { 'GET /runs': () => json(200, { runs: [], next_cursor: null }) },
+    });
+    const name = await screen.findByRole('textbox', { name: 'View name' });
+    expect(name).toHaveAttribute('size', '1');
+    expect(name).toHaveClass('min-w-0', 'flex-1');
   });
 });
