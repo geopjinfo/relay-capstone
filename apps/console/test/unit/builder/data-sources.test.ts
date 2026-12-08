@@ -8,7 +8,7 @@ import {
   sampleText,
 } from '../../../src/builder/data-sources.js';
 import { readRef } from '../../../src/builder/template-parts.js';
-import { definitionOf } from '../../support/definitions.js';
+import { definitionOf, type Row } from '../../support/definitions.js';
 import { workflowFor } from '../../support/fixtures.js';
 
 function node(type: string, output: Record<string, unknown> | null, param?: string): CatalogNode {
@@ -229,9 +229,9 @@ describe('Data picker sources (REQ-319)', () => {
   });
 
   it("REQ-326: a key press in one step of 200 walks no links and rebuilds only that step's fields", () => {
-    const rows = Array.from({ length: 200 }, (_, i): [string, string, string | null] => [
+    const rows = Array.from({ length: 200 }, (_, i): Row => [
       `s${String(i + 1)}`,
-      'ai',
+      'notify',
       i + 1 < 200 ? `s${String(i + 2)}` : null,
     ]);
     const schema = { type: 'object', properties: { label: { type: 'string' } } };
