@@ -60,7 +60,8 @@ let installed = '';
 
 beforeAll(() => {
   const out = tempDir('relay-sdk-pack-');
-  pack(out);
+  const packed = pack(out);
+  if (packed.status !== 0) throw new Error(`sdk:pack failed: ${packed.stderr}`);
   const name = readdirSync(out).find((n) => n.endsWith('.tgz'));
   if (name === undefined) throw new Error('sdk:pack wrote no tarball');
   tarball = join(out, name);
@@ -210,7 +211,9 @@ describe('@relay/sdk tarball (REQ-503)', () => {
     expect(readdirSync(crowded)).toEqual(['keep.txt']);
 
     const notAFolder = join(crowded, 'keep.txt');
-    expect(pack(notAFolder).stderr).toContain('exists and is not a folder');
+    const onFile = pack(notAFolder);
+    expect(onFile.status).toBe(1);
+    expect(onFile.stderr).toContain('exists and is not a folder');
     expect(readFileSync(notAFolder, 'utf8')).toBe('mine');
 
     const earlier = tempDir('relay-sdk-earlier-');
