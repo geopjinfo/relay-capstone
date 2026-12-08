@@ -273,5 +273,42 @@ export const EXTENSION_CATALOG_FILE: {
       notes:
         'Sheets appends after the last row of the table on the tab. Columns left out stay empty. A refused token is refreshed once for an OAuth2 connection; a 403 means the connection has no access to the spreadsheet.',
     }),
+    Object.freeze({
+      type: 'airtable_create_record',
+      description:
+        'Creates one record in an Airtable table, with the personal access token a bearer connection holds (REQ-473). A side effect: Airtable does not dedupe, so a send cut off by a crash can create the record twice.',
+      side_effect: true,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: a bearer connection holding a personal access token with data.records:write, which allows https://api.airtable.com; needs RELAY_CONNECTIONS',
+        }),
+        base_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the base's id, app followed by 14 letters or digits",
+        }),
+        table: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the table's id (tbl…) or name; an id keeps working after a rename",
+        }),
+        fields: Object.freeze({
+          type: 'object',
+          required: true,
+          templatable: true,
+          description:
+            'the record, keyed by field name or id: {"Email": "{{trigger.body.email}}", "Score": 42}. Values must fit their field types as they are',
+        }),
+      }),
+      output: Object.freeze({ record_id: 'string', created_time: 'string' }),
+      notes:
+        'Airtable checks each value against its field: a value that does not fit fails the step (422) rather than being converted. A 429 is retried after the backoff; Airtable allows 5 requests a second per base.',
+    }),
   ]),
 });
