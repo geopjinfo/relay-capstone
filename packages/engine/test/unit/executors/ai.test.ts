@@ -374,6 +374,23 @@ describe('ai executor call phase (REQ-570)', () => {
   });
 });
 
+describe('ai executor cache opt-in (REQ-422)', () => {
+  it('REQ-422: an opted-in run allows the cache on the first call only, never on the repair', async () => {
+    const provider = new FakeAiProvider({ mode: 'malformed', malformedCalls: 1 });
+    await aiExecutor({ provider, ...config }).execute(aiStep(), { ...ctx, aiCache: true });
+    expect(provider.calls.map((c) => [c.callPhase, c.cacheAllowed])).toEqual([
+      ['first', true],
+      ['repair', undefined],
+    ]);
+  });
+
+  it('REQ-422: a run that did not opt in never allows the cache', async () => {
+    const provider = new FakeAiProvider({ mode: 'canned' });
+    await aiExecutor({ provider, ...config }).execute(aiStep(), ctx);
+    expect(provider.calls[0] !== undefined && 'cacheAllowed' in provider.calls[0]).toBe(false);
+  });
+});
+
 describe('ai executor under max_ai_tokens (REQ-234)', () => {
   const capped = (aiTokensLeft: number) => ({ ...ctx, aiTokensLeft });
 

@@ -218,6 +218,8 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
             stepKey,
             callPhase: n === 1 ? 'first' : 'repair',
             ...(ctx.traceId === undefined ? {} : { traceId: ctx.traceId }),
+            // A repair asks for a new answer, so serving it a kept one would defeat it (REQ-422).
+            ...(n === 1 && ctx.aiCache === true ? { cacheAllowed: true } : {}),
           },
           ctx.signal,
         );

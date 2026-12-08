@@ -293869,6 +293869,7 @@
                         },
                         "additionalProperties": false
                       },
+                      "cache": { "type": "boolean", "enum": [true] },
                       "retired": { "type": "boolean" },
                       "createdAt": {
                         "type": "string",
@@ -294718,6 +294719,7 @@
                             },
                             "additionalProperties": false
                           },
+                          "cache": { "type": "boolean", "enum": [true] },
                           "retired": { "type": "boolean" },
                           "createdAt": {
                             "type": "string",
@@ -295695,6 +295697,7 @@
                     },
                     "additionalProperties": false
                   },
+                  "cache": { "type": "boolean" },
                   "expectedVersion": {
                     "type": "integer",
                     "minimum": 0,
@@ -295797,6 +295800,7 @@
                           },
                           "additionalProperties": false
                         },
+                        "cache": { "type": "boolean", "enum": [true] },
                         "retired": { "type": "boolean" },
                         "createdAt": {
                           "type": "string",
@@ -297468,6 +297472,7 @@
                           },
                           "additionalProperties": false
                         },
+                        "cache": { "type": "boolean", "enum": [true] },
                         "retired": { "type": "boolean" },
                         "createdAt": {
                           "type": "string",

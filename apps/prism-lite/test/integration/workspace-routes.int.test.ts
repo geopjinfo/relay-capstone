@@ -170,4 +170,34 @@ describe('workspace routes in Postgres (REQ-415)', () => {
       await db.drop();
     }
   });
+
+  it('REQ-422: a version keeps its cache choice, a retirement keeps none, and older rows read as off', async () => {
+    const db = await createPrismDb();
+    try {
+      const repo = createRouteRepository(db.pool);
+      const cached = await repo.add('ws_c', 'smart', [step()], 0, undefined, true);
+      expect(cached).toMatchObject({ route: { version: 1, cache: true } });
+      expect((await repo.find('ws_c', 'smart', 1))?.cache).toBe(true);
+      const plain = await repo.add('ws_c', 'smart', [step()], 1);
+      expect(plain.kind === 'ok' ? plain.route : undefined).not.toHaveProperty('cache');
+      const retired = await repo.add('ws_c', 'smart', [], 2, undefined, true);
+      expect(retired.kind === 'ok' ? retired.route : undefined).not.toHaveProperty('cache');
+      const stored = await db.pool.query<{ version: number; cache: boolean }>(
+        `SELECT version, cache FROM prism.workspace_routes
+          WHERE workspace_id = 'ws_c' ORDER BY version`,
+      );
+      expect(stored.rows).toEqual([
+        { version: 1, cache: true },
+        { version: 2, cache: false },
+        { version: 3, cache: false },
+      ]);
+      const column = await db.pool.query<{ column_default: string; is_nullable: string }>(
+        `SELECT column_default, is_nullable FROM information_schema.columns
+          WHERE table_schema = 'prism' AND table_name = 'workspace_routes' AND column_name = 'cache'`,
+      );
+      expect(column.rows).toEqual([{ column_default: 'false', is_nullable: 'NO' }]);
+    } finally {
+      await db.drop();
+    }
+  });
 });

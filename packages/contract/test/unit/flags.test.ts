@@ -447,6 +447,20 @@ describe('profile and flag registry', () => {
     const api = resolveProfile({ RELAY_PROFILE: 'production' }, 'api');
     expect(api.ok && api.flags.some((f) => f.name === 'RELAY_AI_STRUCTURED_OUTPUT')).toBe(false);
   });
+
+  it('REQ-422: RELAY_AI_EXACT_CACHE is a worker-only v2 flag, off in both profiles and refused under graded', () => {
+    expect(FLAG_REGISTRY.find((f) => f.name === 'RELAY_AI_EXACT_CACHE')).toMatchObject({
+      graded: 'forced_off',
+      defaults: { graded: false, production: false },
+      readBy: ['worker'],
+    });
+    expect(resolveProfile({ RELAY_AI_EXACT_CACHE: 'true' }, 'worker').ok).toBe(false);
+    const on = resolveProfile(
+      { RELAY_PROFILE: 'production', RELAY_AI_EXACT_CACHE: 'true' },
+      'worker',
+    );
+    expect(on.ok && flagOn(on.flags, 'RELAY_AI_EXACT_CACHE')).toBe(true);
+  });
 });
 
 it('REQ-548: the desk is opt-in under production and cannot be enabled under graded', () => {

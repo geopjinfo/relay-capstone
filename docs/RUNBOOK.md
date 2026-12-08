@@ -559,6 +559,18 @@ Turn on `RELAY_SANDBOX_LIVE_AI` (production only, with `RELAY_AI_GATEWAY` and `R
 - A live simulation stops at 120 s. At most 2 run at once per api process; the rest get 429. A gateway call already sent when one stops still finishes (up to 35 s) and is billed.
 - **`invalid_request` with "over the live model's limits".** The rendered prompt is over 65,536 characters; nothing was sent.
 
+### Exact-match cache on a route
+
+A route version can let the gateway keep its answers and serve them again for an identical call (REQ-422, D-1618). Three things must all be on, and any one off turns it off:
+
+1. Apply Prism migration `0025_route_cache` before deploying the gateway. It adds `prism.workspace_routes.cache` (`boolean NOT NULL DEFAULT false`, catalog-only, no rewrite), and with provider connections on the gateway refuses to start without it. Upgrade the Relay api before the gateway: an older api's strict parse refuses a route that carries `cache`.
+2. On the gateway, set `PRISM_CACHE_TTL_SECONDS` above 0 (entries live that long). Save the route with `"cache": true` (`POST /ai/routes/{alias}` on the api, or the gateway's admin route API). The choice belongs to that version: a later save without it, or a retirement, turns it off, and a new version starts with an empty cache. Until the console's route editor has the toggle (REQ-422 part two), a save from the editor turns it off.
+3. On the workers, set `RELAY_AI_EXACT_CACHE=true` with `AI_CACHE_WORKFLOWS` listing the workflow ids (comma-separated) whose `ai` steps may be answered from the cache. Production only, and it needs `RELAY_AI_GATEWAY=true`. The first call of each `ai` step in those workflows then sends `x-prism-cache: allow`.
+
+The gateway serves a hit only for a temperature-0, non-streamed first call with the same workspace, key, route version, `max_tokens`, messages and output schema. It never serves a repair call or an external key's call. A hit answers `x-prism-cache: hit` with `x-prism-cost-usd: 0.000000`, takes no budget hold or rate slot, and is logged with `cache` = `hit`. Agent steps never ask.
+
+Turning it off: remove `RELAY_AI_EXACT_CACHE` and `AI_CACHE_WORKFLOWS` and restart the workers, or save the route without `cache`. To drop kept answers at once, `DELETE FROM prism.cache` as the owner; they also expire with the TTL. An answer kept while a prompt or a provider was wrong is served until then, so purge after fixing either.
+
 ## AI cost ledger
 
 With `RELAY_COST_LEDGER=true` on the workers (production profile only), every model call an `ai` step makes is booked in `ai_cost_ledger` with its tokens and its cost in micro-dollars (REQ-281, D-1349). Mixed fleets book only the calls the flagged workers ran, so turn it on for every worker at once.

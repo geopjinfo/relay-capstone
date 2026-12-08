@@ -29,6 +29,11 @@ export interface AiRequest {
   /** The run's `trace_id`, sent beside `stepKey` under the same config (REQ-419). */
   readonly traceId?: string;
   /**
+   * This call may be answered from the gateway's exact-match cache (REQ-422). Set only on a first
+   * call; a provider sends it only with its step headers on.
+   */
+  readonly cacheAllowed?: boolean;
+  /**
    * A workspace route to call instead of `model` (REQ-416): the gateway gets the route name as
    * the model and the workspace's run key as the bearer, and `version` when the run pinned one.
    */

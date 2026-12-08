@@ -497,6 +497,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_AI_EXACT_CACHE',
+    description:
+      'ai steps of the workflows AI_CACHE_WORKFLOWS names send x-prism-cache: allow on their first call, so a gateway route saved with the cache on may answer an identical temperature-0 call from its exact-match cache; never a repair call (REQ-422)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['worker'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_SAMPLE_CAPTURE',
     description:
       'Sample capture sessions: a builder user opens a single-use, ten-minute /capture/{token} URL whose one request becomes a trigger sample and starts no run; /hooks is unchanged (REQ-336)',
@@ -653,6 +662,7 @@ export const FLAG_NAMES = [
   'RELAY_DRAFT_REVIEW',
   'RELAY_HOSTED_DEMO',
   'RELAY_AI_NODE_MODELS',
+  'RELAY_AI_EXACT_CACHE',
   'RELAY_SAMPLE_CAPTURE',
   'RELAY_EVAL_SUITES',
   'RELAY_SUBWORKFLOWS',

@@ -16,7 +16,7 @@ import type { UpstreamCall, UpstreamResult } from '../../src/domain/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
 import { ROUTE_COMPLETE_MAX_CHARS } from '@relay/clients';
 import { createRouteTester, TEST_DEADLINE_MS, TEST_PROMPT } from '../../src/services/route-test.js';
-import { ANY_ROUTE, type VirtualKey } from '../../src/domain/keys.js';
+import { ANY_ROUTE, EXTERNAL_KEY_POLICY, type VirtualKey } from '../../src/domain/keys.js';
 import {
   fakeCache,
   fakeKeys,
@@ -84,6 +84,8 @@ async function setup(
     health?: ConnectionHealth;
     log?: pino.Logger;
     admission?: Parameters<typeof fakeMeter>[0];
+    cacheTtlMs?: number;
+    external?: boolean;
   } = {},
 ) {
   const rows: StoredConnection[] = [];
@@ -137,8 +139,9 @@ async function setup(
     await connections.setEnabled(workspace, ids[name], true);
   }
   const versions: clients.RouteVersion[] = [];
-  const save = (steps: Step[], retired = false) => {
+  const save = (steps: Step[], retired = false, cache = false) => {
     versions.push({
+      ...(cache ? { cache: true as const } : {}),
       alias: 'smart',
       version: versions.length + 1,
       steps: steps.map((s) => ({
@@ -152,6 +155,7 @@ async function setup(
     });
   };
   const meter = fakeMeter(opts.admission);
+  const cache = fakeCache();
   const requests = memoryLog();
   const gateway = createGatewayService(
     {
@@ -160,10 +164,11 @@ async function setup(
       defaultMaxTokens: 100,
       holdGraceMs: 30_000,
       answerReplay: opts.answerReplay ?? false,
+      ...(opts.cacheTtlMs === undefined ? {} : { cacheTtlMs: opts.cacheTtlMs }),
     },
     {
       connections,
-      cache: fakeCache(),
+      cache,
       routes: {
         find: (ws, alias, version) =>
           Promise.resolve(
@@ -181,11 +186,13 @@ async function setup(
       newId: randomUUID,
       now: () => 0,
       ...(opts.health === undefined ? {} : { health: opts.health }),
+      ...(opts.external === true ? { externalKeys: true } : {}),
       keys: fakeKeys({
         [KEY]: {
           ...VKEY,
           workspaceId: opts.keyWorkspace ?? workspace,
           allowedModels: opts.allowed ?? ['smart', `${ids.a}/vendor/smart`],
+          ...(opts.external === true ? { policy: EXTERNAL_KEY_POLICY } : {}),
         },
       }),
     },
@@ -202,7 +209,19 @@ async function setup(
       model: call.target.model,
       timeoutMs: call.timeoutMs,
     }));
-  return { chat, complete, calledWith, connections, gateway, ids, meter, requests, rows, save };
+  return {
+    cache,
+    chat,
+    complete,
+    calledWith,
+    connections,
+    gateway,
+    ids,
+    meter,
+    requests,
+    rows,
+    save,
+  };
 }
 
 describe('serving workspace routes (REQ-415 part two)', () => {
@@ -744,5 +763,92 @@ describe('testing a route from Admin (REQ-426 part one)', () => {
       status: 502,
       error: { code: 'answer_too_large' },
     });
+  });
+});
+
+describe('the exact-match cache on a workspace route (REQ-422)', () => {
+  const TTL = 60_000;
+  const call = { model: 'smart', messages, temperature: 0 };
+  const allow = { 'x-prism-cache': 'allow' };
+
+  it('REQ-422: a route version saved with the cache on answers an identical call from the cache, at no cost', async () => {
+    const s = await setup({ cacheTtlMs: TTL });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    const first = await s.chat(call, allow);
+    expect(first.status).toBe(200);
+    expect(first.headers['x-prism-cache']).toBe('miss');
+    const again = await s.chat(call, allow);
+    expect(again.status).toBe(200);
+    expect(again.headers['x-prism-cache']).toBe('hit');
+    expect(again.headers['x-prism-cost-usd']).toBe('0.000000');
+    // A repair call pins the version its first call got, so a hit names it too.
+    expect(again.headers['x-prism-route-version']).toBe('1');
+    expect(again.body).toEqual(first.body);
+    expect(s.calledWith()).toHaveLength(1);
+    expect(s.meter.admits).toHaveLength(1);
+    expect(s.requests.rows.map((r) => r.cacheHit)).toEqual([false, true]);
+    expect(s.cache.puts.map((p) => p.ttlMs)).toEqual([TTL]);
+  });
+
+  it('REQ-422: a route saved without the cache never reads or writes it, even when the caller allows it', async () => {
+    const s = await setup({ cacheTtlMs: TTL });
+    s.save([{ connection: 'a', model: 'vendor/smart' }]);
+    await s.chat(call, allow);
+    const again = await s.chat(call, allow);
+    expect(again.headers['x-prism-cache']).toBe('miss');
+    expect(s.calledWith()).toHaveLength(2);
+    expect(s.cache.gets).toHaveLength(0);
+    expect(s.cache.puts).toHaveLength(0);
+  });
+
+  it('REQ-422: a repair call, temperature above 0, no opt-in or no TTL is never served from the cache', async () => {
+    const cases: [string, Record<string, unknown>, Record<string, string>, number][] = [
+      [
+        'repair',
+        call,
+        { ...allow, 'idempotency-key': 'run_r1:2', 'x-relay-call-phase': 'repair' },
+        TTL,
+      ],
+      ['temperature', { ...call, temperature: 0.2 }, allow, TTL],
+      ['no opt-in', call, {}, TTL],
+      ['no ttl', call, allow, 0],
+    ];
+    for (const [name, body, headers, ttl] of cases) {
+      const s = await setup({ cacheTtlMs: ttl });
+      s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+      await s.chat(body, headers);
+      await s.chat(body, headers);
+      expect(s.calledWith(), name).toHaveLength(2);
+      expect(s.cache.gets, name).toHaveLength(0);
+      expect(s.cache.puts, name).toHaveLength(0);
+    }
+  });
+
+  it("REQ-422: an external key's call through a cached route is never cached (D-1610)", async () => {
+    const s = await setup({ cacheTtlMs: TTL, external: true });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    expect((await s.chat(call, allow)).status).toBe(200);
+    await s.chat(call, allow);
+    expect(s.calledWith()).toHaveLength(2);
+    expect(s.cache.gets).toHaveLength(0);
+    expect(s.cache.puts).toHaveLength(0);
+  });
+
+  it('REQ-422: a new route version starts cold, and a different prompt or max_tokens is a different entry', async () => {
+    const s = await setup({ cacheTtlMs: TTL });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    await s.chat(call, allow);
+    s.save([{ connection: 'b', model: 'vendor/smart' }], false, true);
+    const next = await s.chat(call, allow);
+    expect(next.headers['x-prism-cache']).toBe('miss');
+    expect(next.headers['x-prism-route-version']).toBe('2');
+    // The old version's entry is still there for a caller that pins it.
+    const pinned = await s.chat(call, { ...allow, 'x-prism-route-version': '1' });
+    expect(pinned.headers['x-prism-cache']).toBe('hit');
+    const other = await s.chat({ ...call, messages: [{ role: 'user', content: 'bye' }] }, allow);
+    expect(other.headers['x-prism-cache']).toBe('miss');
+    const shorter = await s.chat({ ...call, max_tokens: 50 }, allow);
+    expect(shorter.headers['x-prism-cache']).toBe('miss');
+    expect(s.calledWith().map((c) => c.who)).toEqual(['a', 'b', 'b', 'b']);
   });
 });

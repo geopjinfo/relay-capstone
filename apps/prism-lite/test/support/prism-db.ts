@@ -78,4 +78,7 @@ export const UNDO_0022 = `
 `;
 
 /** Takes 0024 back out, so a test can re-run an earlier migration (checkOrder refuses gaps). */
+/** Takes 0025 back out, so a test can undo 0024 under it without leaving a later migration run. */
+export const UNDO_0025 = `ALTER TABLE prism.workspace_routes DROP COLUMN cache; DELETE FROM prism.pgmigrations WHERE name = '0025_route_cache';`;
+
 export const UNDO_0024 = `ALTER TABLE prism.workspace_routes DROP COLUMN requires; DELETE FROM prism.pgmigrations WHERE name = '0024_route_requirements';`;

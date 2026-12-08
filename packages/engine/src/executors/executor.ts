@@ -30,6 +30,8 @@ export interface ExecutionContext {
    * node the snapshot's `ai_routes` names; never stored, logged or traced.
    */
   readonly aiRoute?: AiRoute;
+  /** The run's workflow opted its ai steps into the gateway's exact-match cache (REQ-422). */
+  readonly aiCache?: boolean;
   /**
    * The run's workspace: where a call_operation step reads its pinned operation (REQ-494) and a
    * retrieve step its knowledge base (REQ-475).

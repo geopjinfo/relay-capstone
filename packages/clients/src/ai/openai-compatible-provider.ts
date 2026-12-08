@@ -174,6 +174,10 @@ function stepHeaders(req: AiRequest): Record<string, string> {
       ? {}
       : { 'x-relay-call-phase': req.callPhase }),
     ...(req.traceId === undefined ? {} : { 'x-relay-trace-id': req.traceId }),
+    // Never on a repair, whatever the request says: it asks for a new answer (REQ-422).
+    ...(req.cacheAllowed === true && req.callPhase !== 'repair'
+      ? { 'x-prism-cache': 'allow' }
+      : {}),
   };
 }
 

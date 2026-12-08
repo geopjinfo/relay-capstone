@@ -690,6 +690,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
         }
       : {}),
     ...(config.ai.nodeModels === null ? {} : { nodeModels: config.ai.nodeModels }),
+    ...(config.ai.cacheWorkflows === null ? {} : { aiCacheWorkflows: config.ai.cacheWorkflows }),
   });
   const features = declaredFeatures({
     ...(config.profile === 'production'

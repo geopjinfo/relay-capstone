@@ -997,6 +997,39 @@ describe('worker per-node model choice (REQ-289)', () => {
   });
 });
 
+describe('worker exact-match cache opt-in (REQ-422)', () => {
+  const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+  const GATEWAY = { ...PROD, RELAY_AI_GATEWAY: 'true', AI_PROVIDER: 'prism' };
+  const ON = { ...GATEWAY, RELAY_AI_EXACT_CACHE: 'true', AI_CACHE_WORKFLOWS: ' wf_a , wf_b,' };
+
+  it('REQ-422: the workflow list loads as a set, and is null with the flag off', () => {
+    expect(loadWorkerConfig(ON).ai.cacheWorkflows).toEqual(new Set(['wf_a', 'wf_b']));
+    expect(loadWorkerConfig(GATEWAY).ai.cacheWorkflows).toBeNull();
+    expect(loadWorkerConfig(BASE).ai.cacheWorkflows).toBeNull();
+  });
+
+  it('REQ-422: the list needs the flag, the flag needs the list and the gateway, and graded refuses the flag', () => {
+    expect(errorFor({ ...GATEWAY, AI_CACHE_WORKFLOWS: 'wf_a' }).message).toContain(
+      'AI_CACHE_WORKFLOWS: needs RELAY_AI_EXACT_CACHE=true',
+    );
+    expect(errorFor({ ...GATEWAY, RELAY_AI_EXACT_CACHE: 'true' }).message).toContain(
+      'AI_CACHE_WORKFLOWS: is required with RELAY_AI_EXACT_CACHE=true',
+    );
+    expect(
+      errorFor({ ...PROD, RELAY_AI_EXACT_CACHE: 'true', AI_CACHE_WORKFLOWS: 'wf_a' }).message,
+    ).toContain('RELAY_AI_EXACT_CACHE: needs RELAY_AI_GATEWAY=true');
+    expect(errorFor({ ...ON, AI_CACHE_WORKFLOWS: ' , ' }).variables).toContain(
+      'AI_CACHE_WORKFLOWS',
+    );
+    expect(errorFor({ ...ON, AI_CACHE_WORKFLOWS: 'wf a' }).variables).toContain(
+      'AI_CACHE_WORKFLOWS',
+    );
+    expect(
+      errorFor({ ...BASE, RELAY_AI_EXACT_CACHE: 'true', AI_CACHE_WORKFLOWS: 'wf_a' }).variables,
+    ).toContain('RELAY_AI_EXACT_CACHE');
+  });
+});
+
 describe('email approval links (REQ-464)', () => {
   const READY = {
     ...BASE,

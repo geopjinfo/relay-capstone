@@ -184,6 +184,22 @@ function cacheKey(keyId: string, alias: string, maxTokens: number, body: ChatBod
   return createHash('sha256').update(canonical({ keyId, alias, maxTokens, body })).digest('hex');
 }
 
+// The `route` tag and the version keep a route's entries apart from alias entries and from its
+// own other versions, so saving a new version starts it cold (REQ-422). The body carries the
+// messages and the output schema.
+function routeCacheKey(
+  key: VirtualKey,
+  alias: string,
+  routeVersion: number | undefined,
+  maxTokens: number,
+  body: ChatBody,
+): string {
+  const scope = { route: 1, keyId: key.id, workspaceId: key.workspaceId ?? null, routeVersion };
+  return createHash('sha256')
+    .update(canonical({ ...scope, alias, maxTokens, body }))
+    .digest('hex');
+}
+
 /**
  * What a call says about its connection (REQ-421): a refusal made here, or a timeout the caller's
  * own deadline cut short, says nothing about the provider.
@@ -637,6 +653,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
     let legs: readonly Leg[] | undefined;
     let routeVersion: number | undefined;
+    let routeCache = false;
     if (workspaceId === undefined) {
       legs = chainFor(alias, deps.catalog?.routes)?.map((target) => ({
         target,
@@ -654,6 +671,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         throw new PrismError('model_not_allowed', `route ${alias}${which} is not live`);
       }
       routeVersion = route.version;
+      routeCache = route.cache === true;
       legs = await routeLegs(workspaceId, route, schema !== undefined, reservationId);
       if (legs.length === 0) {
         throw new PrismError('upstream_unavailable', `route ${alias} has no usable step`);
@@ -695,17 +713,23 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     const viaConnection = workspaceId !== undefined;
     const maxTokens = req.maxTokens ?? config.defaultMaxTokens;
     // Only a caller that opted in, and only deterministic calls: an answer at temperature above 0
-    // is a sample, and serving it twice would hide that (REQ-280).
+    // is a sample, and serving it twice would hide that (REQ-280). Through a workspace's
+    // connections, only a route version saved with the cache on, never a repair call, and never
+    // an external key's call (REQ-422, D-1610).
     const ttlMs = config.cacheTtlMs ?? 0;
-    const cacheHash =
-      !viaConnection &&
+    const cacheable =
       deps.cache !== undefined &&
       ttlMs > 0 &&
       req.cacheAllowed === true &&
       req.stream !== true &&
-      req.body['temperature'] === 0
-        ? cacheKey(key.id, alias, maxTokens, req.body)
-        : undefined;
+      req.callPhase !== 'repair' &&
+      req.body['temperature'] === 0 &&
+      (!viaConnection || (routeCache && key.policy.origin !== 'external'));
+    const cacheHash = !cacheable
+      ? undefined
+      : viaConnection
+        ? routeCacheKey(key, alias, routeVersion, maxTokens, req.body)
+        : cacheKey(key.id, alias, maxTokens, req.body);
     // A step's own finished answer, before the cache: workspace keys take part too (REQ-570).
     const replayHash =
       config.answerReplay === true &&
@@ -753,7 +777,13 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         row.cache = 'hit';
         return {
           status: 200,
-          headers: prismHeaders({ provider: hit.provider, model: hit.model }, false, 0n, 'hit'),
+          headers: {
+            ...prismHeaders({ provider: hit.provider, model: hit.model }, false, 0n, 'hit'),
+            // A repair call pins the version its first call got, so name it on a hit too.
+            ...(hit.routeVersion === undefined
+              ? {}
+              : { 'x-prism-route-version': String(hit.routeVersion) }),
+          },
           body: hit.body,
         };
       }
@@ -1015,7 +1045,14 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
                   ),
               cacheHash === undefined
                 ? undefined
-                : store({ ...answer, entryHash: cacheHash }, ttlMs),
+                : store(
+                    {
+                      ...answer,
+                      entryHash: cacheHash,
+                      ...(routeVersion === undefined ? {} : { routeVersion }),
+                    },
+                    ttlMs,
+                  ),
               semanticProbe === undefined
                 ? undefined
                 : deps.semantic?.keep(semanticProbe, answer, ttlMs),

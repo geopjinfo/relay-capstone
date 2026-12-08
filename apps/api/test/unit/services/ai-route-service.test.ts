@@ -83,12 +83,24 @@ describe('ai route service (REQ-415 part three)', () => {
           retired: false,
           steps: 1,
           requires: null,
+          cache: false,
           changes: { changed: 1 },
         },
       }),
     ]);
     // The row is written in the route's own workspace, so two workspaces' routes stay apart.
     expect(h.scopes).toEqual([WS]);
+  });
+
+  it('REQ-422: a save with the cache on goes to the gateway as sent, and its audit row says so', async () => {
+    const h = harness({
+      kind: 'ok',
+      body: { ...SAVED, route: { ...SAVED.route, cache: true } },
+    });
+    const input = { steps: [step], cache: true };
+    expect((await h.service.save(WS, 'smart', input, SOURCE)).ok).toBe(true);
+    expect(h.route).toHaveBeenCalledWith(WS, { operation: 'save', alias: 'smart', input });
+    expect(h.rows[0]?.summary).toMatchObject({ version: 2, cache: true });
   });
 
   it('REQ-415: retiring is audited as a change to a retired version', async () => {

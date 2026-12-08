@@ -27,7 +27,7 @@ export interface RouteRepository {
   /**
    * Adds the next version. With `expectedVersion`, only when that is still the latest (0 for a
    * route that doesn't exist yet). Empty steps retire the route, which must exist; a retired
-   * version keeps no requirements.
+   * version keeps no requirements and no cache.
    */
   add(
     workspaceId: string,
@@ -35,12 +35,13 @@ export interface RouteRepository {
     steps: readonly RouteStep[],
     expectedVersion: number | undefined,
     requires?: RouteRequires,
+    cache?: boolean,
   ): Promise<AddOutcome>;
 }
 
 const UTC = (column: string) =>
   `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
-const COLUMNS = `alias, version, chain AS steps, requires, retired, ${UTC('created_at')} AS "createdAt"`;
+const COLUMNS = `alias, version, chain AS steps, requires, cache, retired, ${UTC('created_at')} AS "createdAt"`;
 
 // Stored chains were checked on the way in; parsed again so a bad row never reaches a caller.
 const Row = z.object({
@@ -48,12 +49,13 @@ const Row = z.object({
   version: z.number().int(),
   steps: z.array(RouteStep),
   requires: RouteRequires.nullable(),
+  cache: z.boolean(),
   retired: z.boolean(),
   createdAt: z.string(),
 });
 function parse(row: unknown): RouteVersion {
-  const { requires, ...rest } = Row.parse(row);
-  return requires === null ? rest : { ...rest, requires };
+  const { requires, cache, ...rest } = Row.parse(row);
+  return { ...rest, ...(requires === null ? {} : { requires }), ...(cache ? { cache } : {}) };
 }
 
 // Stored only when it asks for something, so "no requirements" has one shape: null.
@@ -88,7 +90,7 @@ export function createRouteRepository(pool: pg.Pool): RouteRepository {
       const row: unknown = res.rows[0];
       return row === undefined ? undefined : parse(row);
     },
-    async add(workspaceId, alias, steps, expectedVersion, requires) {
+    async add(workspaceId, alias, steps, expectedVersion, requires, cache) {
       const client = await pool.connect();
       let discard = false;
       try {
@@ -127,14 +129,15 @@ export function createRouteRepository(pool: pg.Pool): RouteRepository {
           } else {
             const inserted = await client.query(
               `INSERT INTO prism.workspace_routes
-                 (workspace_id, alias, version, chain, requires, retired)
-               VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6) RETURNING ${COLUMNS}`,
+                 (workspace_id, alias, version, chain, requires, cache, retired)
+               VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7) RETURNING ${COLUMNS}`,
               [
                 workspaceId,
                 alias,
                 current + 1,
                 JSON.stringify(steps),
                 steps.length === 0 ? null : stored(requires),
+                steps.length > 0 && cache === true,
                 steps.length === 0,
               ],
             );

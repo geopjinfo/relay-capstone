@@ -69,7 +69,7 @@ function memoryRepo(): RouteRepository & { rows: clients.RouteVersion[] } {
           ? latest(alias)
           : rows.find((r) => r.alias === alias && r.version === version),
       ),
-    add: (_ws, alias, steps, expectedVersion): Promise<AddOutcome> => {
+    add: (_ws, alias, steps, expectedVersion, _requires, cache): Promise<AddOutcome> => {
       const previous = latest(alias) ?? null;
       const current = previous?.version ?? 0;
       if (expectedVersion !== undefined && expectedVersion !== current)
@@ -83,6 +83,7 @@ function memoryRepo(): RouteRepository & { rows: clients.RouteVersion[] } {
         alias,
         version: current + 1,
         steps: [...steps],
+        ...(steps.length > 0 && cache === true ? { cache: true as const } : {}),
         retired: steps.length === 0,
         createdAt: '2026-12-07T23:00:00.000000Z',
       };
@@ -184,6 +185,25 @@ describe('workspace routes (REQ-415 part one)', () => {
         route: { version: 3, retired: false },
       },
     );
+  });
+
+  it('REQ-422: a save keeps the cache choice on its version, and a retirement or a plain save turns it off', async () => {
+    const { routes, repo } = service();
+    const cached = await routes.save(workspace, 'smart', {
+      steps: [step(connA, 'smart')],
+      cache: true,
+    });
+    expect(cached).toMatchObject({ route: { version: 1, cache: true } });
+    const plain = await routes.save(workspace, 'smart', {
+      steps: [step(connA, 'smart')],
+      cache: false,
+    });
+    expect(plain).toMatchObject({ route: { version: 2 } });
+    await routes.retire(workspace, 'smart', {});
+    expect(repo.rows.map((r) => r.cache ?? false)).toEqual([true, false, false]);
+    expect(
+      clients.RouteInput.safeParse({ steps: [step(connA, 'smart')], cache: 'yes' }).success,
+    ).toBe(false);
   });
 
   it('REQ-415: route names and steps are checked before anything is stored', () => {

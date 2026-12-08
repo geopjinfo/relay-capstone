@@ -211,6 +211,24 @@ export const WORKER_ENV_SCHEMA = z
         })
         .optional(),
     ),
+    // REQ-422: workflows whose ai steps may be answered from the gateway's exact-match cache.
+    AI_CACHE_WORKFLOWS: z.preprocess(
+      blankIsUnset,
+      z
+        .string()
+        .transform((v) =>
+          v
+            .split(',')
+            .map((w) => w.trim())
+            .filter((w) => w !== ''),
+        )
+        .refine((list) => list.length > 0, 'must name at least one workflow id')
+        .refine(
+          (list) => list.every((w) => /^[^\s,/]{1,100}$/.test(w)),
+          'must be comma-separated workflow ids, e.g. wf_triage,wf_summarise',
+        )
+        .optional(),
+    ),
     OTEL_ENABLED: bool.default(false),
     // REQ-377: prompts and answers on ai.complete spans, the GenAI instrumentations' own switch.
     OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: bool.default(false),
@@ -489,6 +507,8 @@ export interface WorkerConfig {
     readonly structuredOutput: boolean;
     /** RELAY_AI_GATEWAY: send the step key and trace id with each call (REQ-419). */
     readonly stepHeaders: boolean;
+    /** RELAY_AI_EXACT_CACHE: workflows whose ai steps may hit the gateway cache (REQ-422); null when off. */
+    readonly cacheWorkflows: ReadonlySet<string> | null;
     /** RELAY_AI_NODE_MODELS: per-node choices and their allowlist (REQ-289); null when off. */
     readonly nodeModels: NodeModels | null;
   };
@@ -692,6 +712,26 @@ export function loadWorkerConfig(
     parsed.data.AI_MODEL_ALLOWLIST === undefined
       ? [{ path: 'AI_MODEL_ALLOWLIST', message: 'is required with RELAY_AI_NODE_MODELS=true' }]
       : []),
+    // REQ-422: the list does nothing without the flag, and the flag does nothing without a list.
+    ...(parsed.success &&
+    profile.ok &&
+    !flagOn(profile.flags, 'RELAY_AI_EXACT_CACHE') &&
+    parsed.data.AI_CACHE_WORKFLOWS !== undefined
+      ? [{ path: 'AI_CACHE_WORKFLOWS', message: 'needs RELAY_AI_EXACT_CACHE=true' }]
+      : []),
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_EXACT_CACHE') &&
+    parsed.data.AI_CACHE_WORKFLOWS === undefined
+      ? [{ path: 'AI_CACHE_WORKFLOWS', message: 'is required with RELAY_AI_EXACT_CACHE=true' }]
+      : []),
+    // REQ-422: only the gateway reads x-prism-cache, and it reaches the gateway only as a step header.
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_EXACT_CACHE') &&
+    !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
+      ? [{ path: 'RELAY_AI_EXACT_CACHE', message: 'needs RELAY_AI_GATEWAY=true' }]
+      : []),
     // ADR-0006: the flag and the provider label must agree, so a half-set pair fails loudly.
     ...(parsed.success &&
     profile.ok &&
@@ -833,6 +873,9 @@ export function loadWorkerConfig(
       seed: e.AI_SEED ?? null,
       structuredOutput: flagOn(profile.flags, 'RELAY_AI_STRUCTURED_OUTPUT'),
       stepHeaders: flagOn(profile.flags, 'RELAY_AI_GATEWAY'),
+      cacheWorkflows: flagOn(profile.flags, 'RELAY_AI_EXACT_CACHE')
+        ? new Set(e.AI_CACHE_WORKFLOWS ?? [])
+        : null,
       nodeModels: flagOn(profile.flags, 'RELAY_AI_NODE_MODELS')
         ? {
             byNode: e.AI_NODE_MODELS ?? new Map<string, string>(),

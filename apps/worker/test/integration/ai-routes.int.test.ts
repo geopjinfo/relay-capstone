@@ -83,7 +83,11 @@ function service(
   provider: AiProvider,
   cipher: SecretCipher = createLocalSecretCipher(KEK),
   withRunKeys = true,
-  extra: { readonly nodeModels?: NodeModels; readonly aiBudgets?: AiBudgetHolds } = {},
+  extra: {
+    readonly nodeModels?: NodeModels;
+    readonly aiBudgets?: AiBudgetHolds;
+    readonly aiCacheWorkflows?: ReadonlySet<string>;
+  } = {},
 ) {
   return createStepService({
     uow,
@@ -103,6 +107,7 @@ function service(
     ...(withRunKeys ? { runKeys: resolver(cipher) } : {}),
     ...(extra.nodeModels === undefined ? {} : { nodeModels: extra.nodeModels }),
     ...(extra.aiBudgets === undefined ? {} : { aiBudgets: extra.aiBudgets, costLedger: true }),
+    ...(extra.aiCacheWorkflows === undefined ? {} : { aiCacheWorkflows: extra.aiCacheWorkflows }),
   });
 }
 
@@ -260,6 +265,27 @@ describe('routed ai steps (REQ-416 part three)', () => {
     expect(run).toMatchObject({ status: 'succeeded', route_pins: { smart: 3 } });
     // The key goes out on the call only: no run or step row keeps it.
     expect(run?.stored).not.toContain(RUN_KEY);
+  });
+
+  it('REQ-422: only the workflows AI_CACHE_WORKFLOWS names allow the cache on their ai calls', async () => {
+    await storeRunKey(1);
+    const def = routed();
+    const listed = new Gateway('3');
+    const runId = await trigger(def);
+    await service(listed, undefined, true, { aiCacheWorkflows: new Set([def.id]) }).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    expect(listed.requests.length).toBeGreaterThan(0);
+    expect(listed.requests.every((r) => r.cacheAllowed === true)).toBe(true);
+    const other = new Gateway('3');
+    const otherRun = await trigger(routed());
+    await service(other, undefined, true, { aiCacheWorkflows: new Set([def.id]) }).runHandler(
+      await claim(otherRun),
+      ctx(),
+    );
+    expect(other.requests.length).toBeGreaterThan(0);
+    expect(other.requests.some((r) => 'cacheAllowed' in r)).toBe(false);
   });
 
   it('REQ-416: a run that already pinned a version keeps sending it, whatever the gateway answers', async () => {

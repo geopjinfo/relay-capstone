@@ -198,6 +198,7 @@ export function createAiRouteService(deps: {
       steps: change.route.steps.length,
       // Each version's row carries its own rule, so the one before shows what a save changed.
       requires: change.route.requires ?? null,
+      cache: change.route.cache === true,
       changes: counts,
       ...gateSummary(verdict),
     };

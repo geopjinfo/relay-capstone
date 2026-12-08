@@ -103,12 +103,13 @@ export async function createPrismPool(
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'INSERT')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.workspace_routes'), 'SELECT')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.workspace_routes'), 'INSERT')
-        -- 0024: routes are read only with connections on, and every read selects requires.
-        AND EXISTS (
-          SELECT 1 FROM pg_catalog.pg_attribute
+        -- 0024 and 0025: routes are read only with connections on, and every read selects
+        -- requires and cache.
+        AND (
+          SELECT count(*) FROM pg_catalog.pg_attribute
           WHERE attrelid = pg_catalog.to_regclass('prism.workspace_routes')
-            AND attname = 'requires' AND attnum > 0 AND NOT attisdropped
-        )
+            AND attname IN ('requires', 'cache') AND attnum > 0 AND NOT attisdropped
+        ) = 2
         AND pg_catalog.has_function_privilege(
           pg_catalog.to_regprocedure('prism.set_run_key(text,text,integer,bigint)'), 'EXECUTE'
         )
@@ -161,7 +162,7 @@ export async function createPrismPool(
     }
     if (!check.provider_grants_ready) {
       throw new Error(
-        'With provider connections on, Prism needs migrations 0018_workspace_routes, 0019_run_keys and 0024_route_requirements, and prism_gateway needs the provider connection, credential and route table grants and EXECUTE on prism.set_run_key, with no direct write on prism.keys (RUNBOOK)',
+        'With provider connections on, Prism needs migrations 0018_workspace_routes, 0019_run_keys, 0024_route_requirements and 0025_route_cache, and prism_gateway needs the provider connection, credential and route table grants and EXECUTE on prism.set_run_key, with no direct write on prism.keys (RUNBOOK)',
       );
     }
     if (!check.external_grants_ready) {

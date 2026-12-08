@@ -519,6 +519,26 @@ describe('OpenAiCompatibleProvider step link (REQ-419)', () => {
     expect(seen.map((h) => h['idempotency-key'])).toEqual(['run_7:3', 'run_7:3', undefined]);
   });
 
+  it('REQ-422: a first call that allows the cache sends x-prism-cache: allow, a repair or step headers off never does', async () => {
+    const on = provider(undefined, { stepHeaders: true });
+    const off = provider(undefined, {});
+    const seen: (string | undefined)[] = [];
+    for (const pool of [on.pool, on.pool, on.pool, off.pool]) {
+      pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply((opts) => {
+        const headers = Object.fromEntries(
+          Object.entries(opts.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]),
+        );
+        seen.push(headers['x-prism-cache']);
+        return { statusCode: 200, data: completion, responseOptions: json };
+      });
+    }
+    await on.ai.complete({ ...linked, callPhase: 'first', cacheAllowed: true }, signal);
+    await on.ai.complete({ ...linked, callPhase: 'repair', cacheAllowed: true }, signal);
+    await on.ai.complete({ ...linked, callPhase: 'first' }, signal);
+    await off.ai.complete({ ...linked, callPhase: 'first', cacheAllowed: true }, signal);
+    expect(seen).toEqual(['allow', undefined, undefined, undefined]);
+  });
+
   it('REQ-570: with step headers off the phase is never sent', async () => {
     const { pool, ai } = provider(undefined, {});
     let seen: Record<string, string> = {};
