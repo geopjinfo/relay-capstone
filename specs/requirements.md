@@ -3000,6 +3000,12 @@ Builds on part one. Decision D-1704. The soft lock (REQ-330) and the comment and
 - `GET` on the same path (`workflows:read`) lists them oldest first. Each comment is audited as `review_commented` without its text.
 - Migration 0103 adds `workflow_review_comments` (composite key to the review and its workspace, never updated or deleted, workspace RLS); migration 0104 adds a partial index on `audit_events` for workflow edits and publishes.
 
+### REQ-381 Publish requests (v2 Could, G14, size M)
+
+Covered by REQ-591 with REQ-221 and REQ-212's validate route, closed with D-1800. The worst-case estimate in the request is REQ-373's, shown in the publish dialog.
+
+- With `publish_requires_review` on, an editor's publish is held (`review_required`) and the editor asks for a review of the stored draft (REQ-591). The reviewer reads the structural diff from the last published version to the draft (`GET /workflows/{id}/diff?from={n}&to=draft`) and publish's checks on it (`POST /workflows/validate`), then approves; the requester can't approve their own request, and nothing of this touches the run approvals tables.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)
