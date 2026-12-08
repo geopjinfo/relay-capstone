@@ -48,7 +48,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # High or critical advisories in production dependencies fail the check (REQ-276, D-408).
       - run: pnpm audit:prod
-      # Type-aware ESLint over the whole repo outgrew Node's default heap and died with an OOM (D-1471).
+      # Type-aware ESLint runs once per workspace (D-1708); the heap is headroom on top (D-1471).
       - run: pnpm lint
         env:
           NODE_OPTIONS: --max-old-space-size=6144
