@@ -18,11 +18,12 @@ describe.each(['api', 'worker'])('apps/%s/Dockerfile', (app) => {
   const froms = lines.filter((l) => l.startsWith('FROM '));
   const runtime = lines.slice(lines.lastIndexOf(froms.at(-1) ?? ''));
 
-  it('REQ-091: is multi-stage on a Node 22 base pinned by exact version and digest', () => {
+  it('REQ-091: is multi-stage on the .node-version base pinned by exact version and digest', () => {
+    // REQ-277: the image runs the Node the checks run on, so a bump moves both or neither.
+    const version = read('.node-version').trim();
     expect(froms.length).toBeGreaterThanOrEqual(2);
-    expect(lines).toContainEqual(
-      expect.stringMatching(/^ARG NODE_IMAGE=node:22\.\d+\.\d+-slim@sha256:[0-9a-f]{64}$/),
-    );
+    const pinned = `^ARG NODE_IMAGE=node:${version.replaceAll('.', '\\.')}-slim@sha256:[0-9a-f]{64}$`;
+    expect(lines).toContainEqual(expect.stringMatching(new RegExp(pinned)));
     for (const from of froms) expect(from).toMatch(/^FROM \$\{NODE_IMAGE\}( AS \w+)?$/);
   });
 

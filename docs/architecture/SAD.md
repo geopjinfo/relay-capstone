@@ -207,7 +207,7 @@ These are the system-level rules the rest of this doc follows. Code-level princi
 |---|---|
 | Pack contract is fixed | Routes, definition shape, `X-Relay-Secret`, the six run statuses and the error shape come from [API_CONTRACT.md](../../pack/docs/API_CONTRACT.md). `pack/` is never edited |
 | Solo, fixed scope | Few services, no framework we'd have to learn mid-build, cut order from the capstone plan |
-| Node 22 + TypeScript strict, pnpm workspaces | See [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md). Built-ins (`node:crypto`, `node:http`, `--env-file`, `AbortSignal.timeout`) preferred over packages |
+| Node 26 + TypeScript strict, pnpm workspaces | See [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md). Built-ins (`node:crypto`, `node:http`, `--env-file`, `AbortSignal.timeout`) preferred over packages |
 | Postgres 16 only, no broker (D-002) | The queue is a table claimed with `SKIP LOCKED`. Step commit and job state change in one transaction |
 | Offline on mocks | Graded tests never touch the network or a real model. The mock world and mock LLM come from `pack/scripts` |
 | Add-ons outside the engine, off by default (D-001, D-011) | No add-on code in `packages/engine`. Each add-on has an env flag or a compose profile |
@@ -1608,7 +1608,7 @@ Also built: `relay_db_pool_connections{state}` (13.1.5) and `relay_runner_errors
 
 ## 13. Configuration and deployment
 
-Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-file` locally, no dotenv). A bad or missing value stops the process with a message naming the variable. The typed config is passed down; the engine never reads env.
+Config is parsed once at startup with Zod, from `process.env` (Node's `--env-file` locally, no dotenv). A bad or missing value stops the process with a message naming the variable. The typed config is passed down; the engine never reads env.
 
 **Env schema (normative).** This table is the one list of variables. Each app's `config.ts` builds its Zod schema from the rows it reads, and nothing reads a variable that isn't here. Integers use `z.coerce.number().int()`, booleans accept only `true` or `false`, and URLs use `z.string().url()`. "Required" means the process won't start without it. Every default is the one `config.ts` ships.
 
@@ -2136,13 +2136,13 @@ The graded target is core `docker compose up` on a fresh clone. Anything beyond 
 | Rule | Why |
 |---|---|
 | Multi-stage. The build stage runs `pnpm install --frozen-lockfile` and `pnpm build`, then `pnpm deploy --filter <app> --prod <dir>` copies the app with production dependencies only; the runtime stage copies that directory | No dev dependencies, compiler or TypeScript sources in the image |
-| Base image pinned to an exact Node 22 version tag or a digest. Variant and tag-vs-digest open (section 17) | The same image on every build |
+| Base image pinned to an exact Node version tag (`.node-version`) or a digest. Variant and tag-vs-digest open (section 17) | The same image on every build |
 | Runs as the image's non-root `node` user | Least privilege (section 11) |
 | `CMD ["node", "dist/main.js"]` in exec form | `node` receives SIGTERM directly, so the drain in 13.1.4 runs |
 | `HEALTHCHECK` with `node -e` and the built-in `fetch` against `/health` (api) or the metrics listener (worker) | Slim images may not have `curl` |
 | No secrets in any layer: `.dockerignore` excludes `.env`, and config arrives as env at run time | gitleaks scans the repo, not images |
 | `NODE_ENV=production` | Config refuses the `change-me` token outside development (section 13) |
-| (REQ-091): base image `node:22-slim` or a distroless Node 22 image, pinned by digest | Smaller attack surface; the same bytes on every build |
+| (REQ-091): base image `node:<.node-version>-slim` or a distroless Node image, pinned by digest | Smaller attack surface; the same bytes on every build |
 | Compose runs api and worker with `read_only: true` (plus a `tmpfs` for `/tmp` if needed), `cap_drop: [ALL]` and `init: true` | Nothing can write the image filesystem or use Linux capabilities; `init` passes signals to Node and reaps children |
 
 The kill drill targets the container directly: `docker kill --signal=KILL relay-worker-1`. With `init: true`, a plain `docker compose stop` still delivers SIGTERM to Node, so the drain runs.
@@ -2371,10 +2371,10 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 
 | Package or tool | Version | Purpose | Status |
 |---|---|---|---|
-| Node.js | 22.23.5 (22 LTS) | Runtime | approved; `.node-version` and `engines` in package.json pin it exactly (D-038) |
+| Node.js | 26.14.0 (26 LTS) | Runtime | approved; `.node-version` and `engines` in package.json pin it exactly (D-038); moved from 22.23.5 by REQ-277 (D-1707) |
 | pnpm | 9.15.0 | Workspaces | provided (`packageManager`) |
 | typescript | 6.0.3 | Compiler | approved |
-| @types/node | 22.20.7 | Node types | approved |
+| @types/node | 26.6.11 | Node types | approved; follows the runtime major (D-1707) |
 | tsx | 4.23.15 | Run TS in dev and scripts, watch mode | approved |
 | vitest | 5.1.2 | Test runner, all workspaces | approved |
 | @vitest/coverage-v8 | 5.1.2 | Coverage; must equal the vitest version | approved |
@@ -2548,7 +2548,7 @@ Proposal: pin each action to its full commit SHA with the tag in a comment (sect
 | mock-world, mock-llm | python:3.12.16-slim pinned by digest + `pack/scripts` (D-173) | in use |
 | jaeger (addons) | jaegertracing/jaeger:2.23.0 pinned by digest (D-173); v1 reached end of support on 2025-12-31 | in use |
 | mailpit (email) | axllent/mailpit:v1.33.1 pinned by digest (D-1203) | in use |
-| api, worker | node:22.23.5-slim pinned by digest, `apps/<app>/Dockerfile` (D-172) | images built; compose services in T-REPO-07 |
+| api, worker | node:26.14.0-slim pinned by digest, `apps/<app>/Dockerfile` (D-172, D-1707) | images built; compose services in T-REPO-07 |
 | console static (if separate) | TBD | open decision (5.9) |
 | prism-lite, mock-llm-beta (addons) | TBD | not yet written |
 
@@ -2558,7 +2558,7 @@ Python 3.9+ standard library only, no install: `mock_world.py`, `mock_provider.p
 
 ### Gaps: needed by the scope, not in the first dependency request
 
-Each was a **candidate, needs decision**. Rows whose lean starts with **Approved** are in the approved request and pinned in the tables above; the rest still need a decision. The default answer is no new dependency where Node 22 or an existing package covers it.
+Each was a **candidate, needs decision**. Rows whose lean starts with **Approved** are in the approved request and pinned in the tables above; the rest still need a decision. The default answer is no new dependency where Node 26 or an existing package covers it.
 
 | Candidate | Needed for | Lean | Why |
 |---|---|---|---|
@@ -2601,7 +2601,7 @@ Each was a **candidate, needs decision**. Rows whose lean starts with **Approved
 
 - No ORM, no Redis, no job library (pg-boss, BullMQ). The queue is our own `SKIP LOCKED` table, which is the graded design.
 - No axios or got. undici covers it.
-- No dotenv. Node 22 has `--env-file`.
+- No dotenv. Node has `--env-file`.
 
 ## 16. Architecture decisions
 
@@ -2707,7 +2707,7 @@ Not graded. Each has a lean or is waiting on George.
 | List bounds | No cap, or a hard maximum page size on `GET /runs` | Maximum 200, a 400 above it; `GET /approvals?status=pending` stays a plain list (13.1.5, REQ-077) | Runs API work | built | - |
 | Index for unfiltered run history | None, or `runs (created_at desc, id)` | `runs (created_at desc, id desc)` (D-171) | Runs API work | decided | - |
 | Readiness endpoint | `/health` only, or also `/ready` checking the database | Decided: `/ready` runs `select 1` within 1 s: 200, 503 `database_unavailable`, or 503 `draining` once the drain starts; no auth. `/health` stays liveness (REQ-069) | Api scaffolding | decided ([D-092](../../DECISIONS.md)) | - |
-| Node base image | `node:22` variant (slim, alpine) and tag-vs-digest pinning | `node:22.23.5-slim` pinned by digest (D-172); compose adds `read_only`, `cap_drop: [ALL]`, `init: true` (13.1.6, REQ-091) | Before api/worker go in compose | decided | - |
+| Node base image | `node:22` variant (slim, alpine) and tag-vs-digest pinning | `node:26.14.0-slim` pinned by digest (D-172, D-1707); compose adds `read_only`, `cap_drop: [ALL]`, `init: true` (13.1.6, REQ-091) | Before api/worker go in compose | decided | - |
 | Security headers | Hand-set in an `onSend` hook, or `@fastify/helmet` (needs George's OK); CSP for `/console/` | Decided: hand-set; `nosniff` and `no-referrer` on every response, the REQ-083 CSP on `/console/`, a policy of its own on `/docs` (5.9, REQ-083) | Console serving work | decided ([D-136](../../DECISIONS.md)) | - |
 | Rate limiting | None, `@fastify/rate-limit` on `/hooks` only (needs George's OK), or on every route | Decided: a Postgres fixed-window limiter, `/hooks` per IP and per workflow, platform routes per API key, 429 `rate_limited`, off under graded (REQ-260) | Webhook work | decided | D-302 |
 | Dependency policy | Lockfile + frozen install only, or also `save-exact`, `pnpm audit --prod` in CI, Renovate or Dependabot, `pnpm.onlyBuiltDependencies` | `save-exact` is set and installs are frozen. `pnpm.onlyBuiltDependencies` allows only `esbuild` (REQ-205). CI runs `pnpm audit:prod` (high and above fails) and Dependabot opens monthly grouped update PRs (13.1.7, REQ-090, D-1734) | Scaffolding PR | decided ([D-1734](../../DECISIONS.md)) | - |

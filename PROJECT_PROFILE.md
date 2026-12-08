@@ -9,7 +9,7 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 ## Stack
 | Layer | Choice | Version (pin on first install) |
 |---|---|---|
-| Runtime | Node.js | 22.23.5 (22 LTS) |
+| Runtime | Node.js | 26.14.0 (26 LTS, D-1707) |
 | Language | TypeScript, `strict` | 6.0.3 |
 | Package manager | pnpm workspaces | 9.15.0 |
 | API | Fastify + Zod + @fastify/swagger | |

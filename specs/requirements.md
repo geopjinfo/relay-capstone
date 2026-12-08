@@ -1690,6 +1690,17 @@ Part two, the last backup (D-1633):
 - `GET /ops/health` adds a seventh check, `backup`, last in the list: `off` with no recorded backup, `ok` when the newest is at most 26 hours old on the database clock, and `warn` when it is older. Its details are `kind`, `finished_at`, `age_hours` and `bytes`, or `last_backup: null`.
 - The Health panel's "Last backup" shows the newest backup's kind, time and size, and a stale one links to Backup and restore like any other warning. An api without the check, or with odd details, still reads "not recorded".
 
+### REQ-277 Runtime upgrade to Node 26 LTS (v2 Should, G5)
+
+Decision D-1707. Postgres stays where it is (16, the pgvector image): nothing in v2 needs `uuidv7()`, which is what Postgres 18 would add.
+
+- `.node-version` and `engines.node` name the same exact Node 26 release, and `.npmrc` keeps `engine-strict=true`, so an install on another Node fails.
+- Every app image (api, worker, Prism-lite, chaos, site, TrustDesk) builds and runs on one `node:<.node-version>-slim` base pinned by digest.
+- Node 26 ships without Corepack. Each image build, and the relay-preview Action, installs one pinned Corepack from npm (`--ignore-scripts`) before enabling it, so pnpm still comes from `packageManager`.
+- The relay-preview Action sets up the same Node release as `.node-version`; the CI jobs read `.node-version`.
+- `@types/node` follows the runtime's major version.
+- The full graded suite, the kill -9 drill and the two-worker drill pass on the new images with 0 duplicates.
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)

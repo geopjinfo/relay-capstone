@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { UpstreamError } from '@relay/engine';
-import { MockAgent } from 'undici';
+import { Headers, MockAgent } from 'undici';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ResendTransport } from '../../src/email/resend-transport.js';

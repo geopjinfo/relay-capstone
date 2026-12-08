@@ -63,7 +63,7 @@ Each step has a detailed section below: [API documentation](#api-documentation) 
 
 ## Setup
 
-You need Docker with Compose. For the checks and host runs, also Node 22.23.5 (`.node-version`), pnpm 9.15 and Python 3.
+You need Docker with Compose. For the checks and host runs, also Node 26.14.0 (`.node-version`), pnpm 9.15 (through Corepack 0.37.0, which Node 26 no longer bundles: `npm install --global --ignore-scripts corepack@0.37.0 && corepack enable`) and Python 3.
 
 ```bash
 cp .env.example .env
