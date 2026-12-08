@@ -80,6 +80,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     audit_seals: ['SELECT'],
     // Bulk cancel and re-run (REQ-232): an action and its frozen runs are created, worked and
     // stopped; never deleted.
+    // Builder presence and its soft lock (REQ-330): heartbeats upsert, leaving deletes.
+    builder_locks: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    builder_presence: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     bulk_action_runs: ['INSERT', 'SELECT', 'UPDATE'],
     bulk_actions: ['INSERT', 'SELECT', 'UPDATE'],
     // Connections (REQ-460): versions are added, never rewritten; the connection row moves only

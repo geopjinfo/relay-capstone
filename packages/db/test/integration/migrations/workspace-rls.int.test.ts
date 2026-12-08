@@ -97,6 +97,9 @@ const TENANT_TABLES = [
   'ai_run_keys',
   // Sample capture sessions (REQ-336).
   'sample_captures',
+  // Builder presence and its soft lock (REQ-330).
+  'builder_presence',
+  'builder_locks',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -285,6 +288,18 @@ beforeAll(async () => {
   await db.pool.query(
     `INSERT INTO workflow_builder_drafts (workspace_id, workflow_id, definition, ui, base_sha256)
      VALUES ('ws_default', $1, '{}', '{}', repeat('0', 64)), ('ws_other', $2, '{}', '{}', repeat('0', 64))`,
+    [homeWf, otherWf],
+  );
+  // And a presence row and a lock in each (REQ-330).
+  await db.pool.query(
+    `INSERT INTO builder_presence (workspace_id, workflow_id, principal, label)
+     VALUES ('ws_default', $1, 'user:home', 'home'), ('ws_other', $2, 'user:other', 'other')`,
+    [homeWf, otherWf],
+  );
+  await db.pool.query(
+    `INSERT INTO builder_locks (workspace_id, workflow_id, holder, holder_label, expires_at)
+     VALUES ('ws_default', $1, 'user:home', 'home', now() + interval '30 seconds'),
+            ('ws_other', $2, 'user:other', 'other', now() + interval '30 seconds')`,
     [homeWf, otherWf],
   );
   // A home workflow with no runs, so it may be written and moved; the api can write workflows.

@@ -400,6 +400,12 @@ export {
   WorkflowUiResponse,
 } from './builder.js';
 export {
+  BuilderLock,
+  BuilderLockRequest,
+  BuilderPresence,
+  BuilderViewer,
+} from './builder-presence.js';
+export {
   CaptureBody,
   CaptureParams,
   CaptureReceipt,

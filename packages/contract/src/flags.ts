@@ -132,6 +132,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_BUILDER_PRESENCE',
+    description:
+      'Builder presence: avatars of who else has a workflow open and a soft edit lock that warns a second editor and can be taken over; saves never read it (REQ-330)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_SECRETS',
     description:
       'The secrets store: per-workspace values sealed under a data key wrapped by RELAY_SECRETS_KEK, managed at /secrets (REQ-223)',
@@ -485,6 +494,7 @@ export const FLAG_NAMES = [
   'RELAY_OIDC_LOGIN',
   'RELAY_SSRF_GUARD',
   'RELAY_LIVE_EDIT',
+  'RELAY_BUILDER_PRESENCE',
   'RELAY_SECRETS',
   'RELAY_SCHEDULES',
   'RELAY_TRIGGER_IDEMPOTENCY',

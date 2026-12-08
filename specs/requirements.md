@@ -2556,6 +2556,17 @@ Decision D-1489.
 - Restore is one undo step. It selects the restored step, moves focus to its actions heading, and says where it went back ("Restored b, after a.", or that nothing leads to it yet). The draft already having a step with that id, or the version having two, refuses the restore with a reason.
 - With nothing published the section says there is no version to compare with.
 
+### REQ-330 Presence and soft lock, api part (v2 Could, G7b, size M)
+Decision D-1622. Behind `RELAY_BUILDER_PRESENCE` (production off, refused under graded).
+- Migration `0091_builder_presence` adds `builder_presence` (one row per workflow and principal: `label`, `editing`, `seen_at`) and `builder_locks` (one row per workflow: `holder`, `holder_label`, `expires_at`, `taken_from`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
+- `PUT /workflows/{id}/builder/presence` (workflows:read) is an open tab's heartbeat. It answers `{viewers, lock, taken_from_you, heartbeat_seconds}`: everyone seen in the last 30 seconds by label (a user's email, `API key <name>`, or `Demo token`), each with `editing` and `you`, and the lock with its holder's label, `yours` and `expires_at`. Principal ids are never sent.
+- `PUT /workflows/{id}/builder/lock` (workflows:write) with `{take_over?}` takes a free or expired lock, or extends the caller's own, for 30 seconds. A lock someone else holds stays theirs unless `take_over` is true; the answer is 200 either way and says who holds it. Of several callers claiming a free lock at once, exactly one gets it.
+- After a take-over, the old holder's next heartbeat says `taken_from_you: true`, once; later heartbeats say false. A lock that simply expired and was claimed again says false.
+- Leaving and claiming take the lock row before the presence row, so a tab's leave racing its own claim never deadlocks.
+- `DELETE /workflows/{id}/builder/presence` (workflows:read) drops the caller from the list and lets go of its lock (204).
+- The lock is soft: saves, draft commits and publishes never read either table.
+- An unknown workflow is 404 and writes nothing; without the flag, or under graded, none of the routes exist.
+
 ### REQ-326 Large flows, part one (v2 Should, G7b)
 - An edit that changes no card (a step's settings, most of the time) leaves the canvas's graph the same object, so nothing is laid out or redrawn, and cards dragged by hand keep their places. An edit that changes any card, including a check result that changes a card's count pill, still lays the whole canvas out again and puts dragged cards back, as before.
 - In the builder the canvas is one Tab stop (a roving tabindex): the trigger card at first, then the last card focused while it is still drawn, else the step selected in the Steps list. The arrow keys move focus between cards in reading order (top to bottom, then left to right), Home and End to the first and last. On a selected card the arrow keys still move the card (REQ-315).

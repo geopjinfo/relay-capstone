@@ -33,6 +33,10 @@ import {
   createBuilderDraftRepository,
   type BuilderDraftRepository,
 } from './builder-draft-repository.js';
+import {
+  createBuilderPresenceRepository,
+  type BuilderPresenceRepository,
+} from './builder-presence-repository.js';
 import { createSampleRepository, type SampleRepository } from './sample-repository.js';
 import {
   createSampleCaptureRepository,
@@ -73,6 +77,8 @@ export interface Repositories {
   /** The api's Git links (REQ-504); the worker never calls it. */
   readonly workflowGitSources: WorkflowGitSourceRepository;
   readonly builderDrafts: BuilderDraftRepository;
+  /** Who has the builder open and the soft edit lock (REQ-330); the worker never calls it. */
+  readonly builderPresence: BuilderPresenceRepository;
   readonly samples: SampleRepository;
   /** Sample capture sessions (REQ-336); the worker never calls it. */
   readonly sampleCaptures: SampleCaptureRepository;
@@ -109,6 +115,7 @@ export function createRepositories(
     workflowUi: createWorkflowUiRepository(executor, scope),
     workflowGitSources: createWorkflowGitSourceRepository(executor, scope),
     builderDrafts: createBuilderDraftRepository(executor, scope),
+    builderPresence: createBuilderPresenceRepository(executor, scope),
     samples: createSampleRepository(executor, scope),
     sampleCaptures: createSampleCaptureRepository(executor, scope),
     waitpoints: createWaitpointRepository(executor, scope),

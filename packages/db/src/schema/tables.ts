@@ -685,6 +685,27 @@ export interface SampleCapturesTable {
   sample_id: string | null;
 }
 
+/** Who has a workflow's builder open (REQ-330); a row older than 30 s counts as gone. */
+export interface BuilderPresenceTable {
+  workspace_id: string;
+  workflow_id: string;
+  principal: string;
+  label: string;
+  editing: Defaulted<boolean>;
+  seen_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** The builder's soft edit lock (REQ-330): one row per workflow, live until `expires_at`. */
+export interface BuilderLocksTable {
+  workspace_id: string;
+  workflow_id: string;
+  holder: string;
+  holder_label: string;
+  expires_at: ColumnType<Date, Date | string, Date | string>;
+  taken_from: string | null;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
 /** One row per live worker process and what it declares (REQ-223b, D-313). */
 export interface WorkerPresenceTable {
   owner: string;
@@ -999,6 +1020,8 @@ export interface Database {
   workflow_builder_drafts: WorkflowBuilderDraftsTable;
   workflow_samples: WorkflowSamplesTable;
   sample_captures: SampleCapturesTable;
+  builder_presence: BuilderPresenceTable;
+  builder_locks: BuilderLocksTable;
   rate_limit_buckets: RateLimitBucketsTable;
   bulk_actions: BulkActionsTable;
   bulk_action_runs: BulkActionRunsTable;
