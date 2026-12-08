@@ -1189,11 +1189,14 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     // An aborted attempt commits nothing: its dispatching row stays open for a re-send.
     if (isAborted(ctx)) return { done: true, aborted: true };
     // A reclaimed dispatching row can already have been sent by its previous lease holder.
-    // The HTTP adapters positively identify these two local refusals without a send record.
+    // The HTTP adapters positively identify these local refusals without a send record, and a
+    // connection that was never made (refused, or a name that didn't resolve; D-1604, ADR-0009).
     const refusedBeforeSend =
       result.kind === 'failed' &&
       result.attempts === undefined &&
-      (result.error.code === 'destination_blocked' || result.error.code === 'invalid_request');
+      (result.error.code === 'destination_blocked' ||
+        result.error.code === 'invalid_request' ||
+        result.notSent === true);
     const proved =
       planned.isSideEffect &&
       open?.status !== 'dispatching' &&

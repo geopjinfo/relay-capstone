@@ -404,6 +404,24 @@ describe('worker config', () => {
     expect(off.ssrf.enabled).toBe(false);
   });
 
+  it('REQ-585: NOTIFY_EMAIL_URL is unset by default, joins the SSRF allowlist, and must be a URL', () => {
+    expect(loadWorkerConfig(BASE).mockWorld.notifyEmailUrl).toBeNull();
+    expect(loadWorkerConfig({ ...BASE, NOTIFY_EMAIL_URL: '' }).mockWorld.notifyEmailUrl).toBeNull();
+    const prod = loadWorkerConfig({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      MOCK_WORLD_URL: 'http://mock-world:9210',
+      NOTIFY_EMAIL_URL: 'http://Chaos:9211',
+    });
+    expect(prod.mockWorld.notifyEmailUrl).toBe('http://Chaos:9211');
+    expect(prod.ssrf.allow).toEqual(['chaos:9211', 'mock-world:9210']);
+    for (const bad of ['not a url', 'http://chaos:9211/']) {
+      expect(errorFor({ ...BASE, NOTIFY_EMAIL_URL: bad }).variables, bad).toEqual([
+        'NOTIFY_EMAIL_URL',
+      ]);
+    }
+  });
+
   it('REQ-268: a RELAY_SSRF_ALLOWLIST entry that is not host:port stops the worker', () => {
     for (const bad of [
       'billing.internal',

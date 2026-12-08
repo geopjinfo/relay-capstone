@@ -2963,6 +2963,13 @@ Part one (D-1602, D-1603) lets a visitor recover their own runs:
 - Without `RELAY_RECOVERY`, the routes don't exist and both answer 404 before reading a body.
 - `GET /demo/runs/{runId}` answers in the production run shape, so a recovered child's carried steps keep `carried_from`. The graded OpenAPI document is unchanged.
 
+Part two (D-1604, D-1605) lets the email outage leave proof that nothing was sent:
+- A side-effect send whose connection was never made (the port refused it, or the name did not resolve, `ECONNREFUSED`, `ENOTFOUND` or `EAI_AGAIN`) still fails `upstream_network`, transient, and is retried as before. It adds no send record and counts as proof of no effect for that attempt (ADR-0009), on every node that sends through the HTTP client.
+- A dropped connection, a reset, an unreachable route, a TLS failure or a timeout is not proof. With several addresses, every one must have refused.
+- The proof follows the existing rules: it holds only for a fresh dispatch (never after a reclaim), and an earlier attempt that may have sent keeps the step's outcome unknown, so recovery still refuses it.
+- A vendor step with no idempotency key (REQ-487) retries a never-made connection too, since nothing was posted.
+- `NOTIFY_EMAIL_URL` sends `notify` email to another host than `MOCK_WORLD_URL`, with the same wire body, and joins the SSRF allowlist. Unset, email goes to the mock world as before; graded leaves it unset.
+
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
 
 Depends on REQ-267 and REQ-432. Decision D-682.

@@ -133,4 +133,6 @@ export type StepResult =
       /** Tokens spent before the failure still count toward the run total (REQ-014). */
       readonly tokens?: TokenUsage;
       readonly attempts?: readonly AttemptRecord[];
+      /** No connection was made, so nothing was sent: proof of no effect (REQ-585, D-1604). */
+      readonly notSent?: true;
     };
