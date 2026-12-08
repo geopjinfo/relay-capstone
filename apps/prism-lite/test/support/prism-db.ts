@@ -59,6 +59,12 @@ export async function awayFromMinuteEdge(): Promise<void> {
 }
 
 /** Takes 0022 back out, so a test can re-run an earlier migration (checkOrder refuses gaps). */
+// Undoes 0023_semantic_cache, so a test can undo 0022 under it without leaving a later migration run.
+export const UNDO_0023 = `
+  DROP TABLE prism.semantic_cache;
+  DELETE FROM prism.pgmigrations WHERE name = '0023_semantic_cache';
+`;
+
 export const UNDO_0022 = `
   DROP FUNCTION prism.mint_external_key(text, text, text, text, text[], integer, bigint);
   DROP FUNCTION prism.revoke_external_key(text, text);
