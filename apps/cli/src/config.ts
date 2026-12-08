@@ -8,6 +8,11 @@ const CLI_ENV_SCHEMA = z.object({
   RELAY_URL: z.url().optional(),
   RELAY_TOKEN: z.string().min(1).optional(),
   XDG_CONFIG_HOME: z.string().min(1).optional(),
+  // Read by `relay preview-comment` only, in the job that posts the pull request comment.
+  GITHUB_TOKEN: z.string().min(1).optional(),
+  GITHUB_REPOSITORY: z.string().min(1).optional(),
+  GITHUB_API_URL: z.url().optional(),
+  GITHUB_STEP_SUMMARY: z.string().min(1).optional(),
 });
 
 /** What `relay login` saves (REQ-502). */
@@ -23,6 +28,13 @@ export interface CliConfig {
   readonly loginFile: string;
   /** Why the file there was ignored, when it isn't a saved login. */
   readonly loginProblem?: string;
+  /** The GitHub Actions environment, for `relay preview-comment`. */
+  readonly github?: {
+    readonly token?: string;
+    readonly repository?: string;
+    readonly apiUrl?: string;
+    readonly summaryFile?: string;
+  };
 }
 
 export function loginFilePath(xdgConfigHome: string | undefined): string {
@@ -66,6 +78,13 @@ export function loadCliConfig(
     };
   }
   const { RELAY_URL, RELAY_TOKEN, XDG_CONFIG_HOME } = parsed.data;
+  const g = parsed.data;
+  const github = {
+    ...(g.GITHUB_TOKEN === undefined ? {} : { token: g.GITHUB_TOKEN }),
+    ...(g.GITHUB_REPOSITORY === undefined ? {} : { repository: g.GITHUB_REPOSITORY }),
+    ...(g.GITHUB_API_URL === undefined ? {} : { apiUrl: g.GITHUB_API_URL }),
+    ...(g.GITHUB_STEP_SUMMARY === undefined ? {} : { summaryFile: g.GITHUB_STEP_SUMMARY }),
+  };
   const loginFile = loginFilePath(XDG_CONFIG_HOME);
   const read = readLogin(loginFile);
   // A broken file must not block logout, login or a run with env credentials.
@@ -79,6 +98,7 @@ export function loadCliConfig(
       ...(token === undefined ? {} : { token }),
       loginFile,
       ...(typeof read === 'string' ? { loginProblem: read } : {}),
+      github,
     },
   };
 }

@@ -3240,6 +3240,15 @@ Depends on REQ-502, REQ-504 and REQ-327. Decision D-1596. Part two is the `relay
 - Pull request text is untrusted. Paths and case names go on one line inside `<code>` with every character except letters, digits, space, `/` and `-` written as an entity (Markdown is still parsed between inline tags), every other value sits in a fenced block whose fence is longer than any backtick run in it, and control and bidi characters become spaces, so no content can close a fence, add a heading, mention someone or inject markup. The comment stays under GitHub's limit (60,000 characters); workflows that don't fit are named at the end.
 - `--base` must name a commit; a value that is empty, starts with `-` or isn't a commit in the checkout is a usage error (exit 2).
 
+### REQ-505 PR previews, part two: the `relay-preview` Action (v2 Should, G12, size M)
+
+Decision D-1597.
+
+- `relay preview --report <file>` also writes the result as data (`version`, the base commit, one entry per workflow).
+- `relay preview-comment <report.json> --head-sha <commit> (--pr <n> | --head <owner:branch>)` reads `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_API_URL` and `GITHUB_STEP_SUMMARY`. It refuses a file over 8 MiB or one that isn't a preview report (a strict schema with bounded sizes), renders the comment itself, and appends it to the job summary. It posts only to the one open pull request whose head is still the previewed commit, editing the earlier comment that starts with `<!-- relay-preview -->` and was written by `--author` (default `github-actions[bot]`) and creating one when there is none; a comment by anyone else is never touched. A GitHub refusal, a moved head or no single matching pull request exits 1 with nothing posted; bad options exit 2. Each GitHub call times out after 15 s.
+- `.github/actions/relay-preview` is a composite Action with `mode: preview` or `mode: comment`. It builds the CLI from its own commit (frozen lockfile, install scripts off) and pins every action it uses by commit. Event values reach its scripts through `env`, never inline in `run`.
+- `examples/github-actions/relay-preview.yml` runs on `pull_request` with `contents: read`, checks out with full history and no persisted credentials, previews, and keeps the report as an artifact even when the preview fails. `relay-preview-comment.yml` runs on `workflow_run` with `actions: read` and `pull-requests: write`, never checks out the pull request, downloads that run's artifact and posts it. Both pin the Action by commit.
+
 ### REQ-504 Workflows kept in Git, part one: the api's Git link (v2 Should, G12, size M)
 
 Depends on REQ-502 and REQ-221. Decisions D-1499 (D-GIT in the v2 plan: Git-managed workflows are read-only in the console, with a link to the file). Part two is the CLI: `relay/relay.config.json`, `relay pull --all` and `relay deploy` sending the commit and setting the link.

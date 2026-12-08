@@ -270,6 +270,30 @@ async function reportFile(
   };
 }
 
+/** Past this many lines a list says how many it left out; the comment can't show more anyway. */
+const MAX_LINES = 1_000;
+const MAX_LINE_CHARS = 2_000;
+const capLine = (line: string): string =>
+  line.length <= MAX_LINE_CHARS
+    ? line
+    : `${Array.from(line)
+        .slice(0, MAX_LINE_CHARS - 3)
+        .join('')}...`;
+const capLines = (lines: readonly string[]): readonly string[] =>
+  (lines.length <= MAX_LINES
+    ? lines
+    : [...lines.slice(0, MAX_LINES - 1), `... ${String(lines.length - MAX_LINES + 1)} more lines`]
+  ).map(capLine);
+
+function capped(r: FileReport): FileReport {
+  return {
+    ...r,
+    problems: capLines(r.problems),
+    diff: capLines(r.diff),
+    cases: r.cases.map((c) => ({ ...c, lines: capLines(c.lines) })),
+  };
+}
+
 const errorName = (err: unknown): string => (err instanceof Error ? err.name : 'error');
 
 /** A job log line: JSON-quoted, so a path can't add a line or start a workflow command. */
@@ -282,7 +306,12 @@ const logged = (s: string): string => JSON.stringify(s);
  */
 export async function previewCommand(
   io: { readonly out: (line: string) => void },
-  opts: { readonly base: string; readonly out: string | undefined; readonly cwd: string },
+  opts: {
+    readonly base: string;
+    readonly out: string | undefined;
+    readonly json?: string | undefined;
+    readonly cwd: string;
+  },
   catalog: Catalog = packCatalog(),
 ): Promise<ExitCode> {
   if (opts.base === '' || opts.base.startsWith('-')) {
@@ -320,7 +349,7 @@ export async function previewCommand(
   const reports: FileReport[] = [];
   for (const [path, change] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
     try {
-      reports.push(await reportFile(catalog, roots.root, commit, path, change));
+      reports.push(capped(await reportFile(catalog, roots.root, commit, path, change)));
     } catch (err) {
       if (err instanceof UsageError) throw err;
       // A definition nested deep enough to exhaust the stack, say: one file fails, not the run.
@@ -337,6 +366,10 @@ export async function previewCommand(
     }
   }
   const markdown = renderPreview({ base: commit, reports });
+  // For a comment posted by a job that never checks out the pull request (D-1597).
+  if (opts.json !== undefined) {
+    writeFileSync(opts.json, `${JSON.stringify({ version: 1, base: commit, reports })}\n`);
+  }
   if (opts.out === undefined) io.out(markdown);
   else {
     writeFileSync(opts.out, `${markdown}\n`);

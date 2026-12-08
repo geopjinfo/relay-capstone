@@ -22,7 +22,7 @@ export interface FileReport {
   readonly narration: { readonly before: string | null; readonly after: string | null };
   readonly cases: readonly CaseResult[];
   /** Cases past the cap, or every case of an invalid definition. */
-  readonly notRun?: readonly string[];
+  readonly notRun?: readonly string[] | undefined;
 }
 
 // Pull request content is untrusted: control and bidi characters could disguise a line.

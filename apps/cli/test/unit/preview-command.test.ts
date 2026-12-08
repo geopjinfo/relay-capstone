@@ -10,6 +10,7 @@ import {
   PREVIEW_MARKER,
   renderPreview,
 } from '../../src/preview-markdown.js';
+import { PreviewReport } from '../../src/preview-report.js';
 import { run } from '../support/fake-api.js';
 
 const seeds: unknown = JSON.parse(
@@ -194,6 +195,24 @@ describe('relay preview', () => {
     write(root, 'relay/tests/wf_old/one.json', {});
     const { md } = await preview(root, base);
     expect(md).toContain(`Not run (the definition is invalid): ${inCode('one.json')}`);
+  });
+
+  it('REQ-505: --report writes the same result as data that preview-comment accepts', async () => {
+    const { root, base } = repo();
+    write(root, 'relay/workflows/wf_expense_approval.json', raised);
+    write(root, 'relay/tests/wf_expense_approval/large.json', big);
+    const dir = mkdtempSync(join(tmpdir(), 'relay-505-report-'));
+    const res = await run(
+      ['preview', '--base', base, '--out', join(dir, 'p.md'), '--report', join(dir, 'p.json')],
+      noServer,
+      { cwd: root },
+    );
+    expect(res.code).toBe(EXIT.ok);
+    const parsed = PreviewReport.parse(JSON.parse(readFileSync(join(dir, 'p.json'), 'utf8')));
+    expect(parsed.base).toBe(base);
+    expect(parsed.reports.map((r) => [r.path, r.verdict, r.cases.map((c) => c.status)])).toEqual([
+      ['relay/workflows/wf_expense_approval.json', 'valid', ['passed']],
+    ]);
   });
 
   it('REQ-505: a base that is not a commit, or looks like an option, is a usage error', async () => {

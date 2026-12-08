@@ -1,0 +1,59 @@
+name: relay-preview
+description: >-
+  Preview what a pull request does to the Relay workflows kept in Git, and post that preview as
+  one comment that each push edits.
+inputs:
+  mode:
+    description: >-
+      `preview` in the pull_request job (no secrets, read-only token), or `comment` in the
+      workflow_run job that holds the write token and never checks out the pull request.
+    required: true
+  base:
+    description: The commit to compare with, in preview mode.
+    default: ${{ github.event.pull_request.base.sha }}
+  report:
+    description: The report file preview mode writes and comment mode reads.
+    default: relay-preview.json
+  github-token:
+    description: The token comment mode posts with.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      with:
+        version: 9.15.0
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version: 22
+    # The CLI comes from this action's own pinned commit, never from the pull request.
+    - name: Build the relay CLI
+      shell: bash
+      working-directory: ${{ github.action_path }}/../../..
+      run: |
+        pnpm install --frozen-lockfile --ignore-scripts
+        pnpm cli:bundle "$RUNNER_TEMP/relay-cli"
+    - name: Preview the workflow changes
+      if: inputs.mode == 'preview'
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+        REPORT: ${{ inputs.report }}
+      run: |
+        status=0
+        node "$RUNNER_TEMP/relay-cli/relay.mjs" preview --base "$BASE" \
+          --out "$RUNNER_TEMP/relay-preview.md" --report "$REPORT" || status=$?
+        cat "$RUNNER_TEMP/relay-preview.md" >> "$GITHUB_STEP_SUMMARY"
+        exit "$status"
+    - name: Post the preview comment
+      if: inputs.mode == 'comment'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        REPORT: ${{ inputs.report }}
+        HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+        HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      run: |
+        node "$RUNNER_TEMP/relay-cli/relay.mjs" preview-comment "$REPORT" \
+          --head-sha "$HEAD_SHA" --head "$HEAD_OWNER:$HEAD_BRANCH"
