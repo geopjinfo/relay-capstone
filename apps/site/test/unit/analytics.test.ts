@@ -53,9 +53,13 @@ describe('site analytics switch (REQ-403)', () => {
     expect(off).not.toMatch(/\/hit\//);
   });
 
-  it('REQ-403: on, each call to action pings a same-origin path and the page still has no script', () => {
+  it('REQ-403: on, each call to action pings a same-origin path and analytics adds no script', () => {
     expect(pings(on).sort()).toEqual(CTAS.map((cta) => `/hit/cta/${cta}`).sort());
-    expect(on).not.toMatch(/<script\b/);
+    // The page's own demo bundle (REQ-392) is the only script, the same with analytics on or off.
+    const scripts = (html: string): string[] =>
+      [...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0].replace(/-[\w-]+\.js/, '.js'));
+    expect(scripts(on)).toEqual(scripts(off));
+    expect(on).not.toMatch(/<script\b[^>]*>[^<]+<\/script>/);
     expect(on).not.toMatch(/\son[a-z]+=/);
     expect(on).not.toMatch(/cookie|localStorage|sessionStorage/i);
   });

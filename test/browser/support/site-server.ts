@@ -13,8 +13,11 @@ const SITE = fileURLToPath(new URL('../../../apps/site/', import.meta.url));
 const TYPES: Record<string, string> = {
   '.html': 'text/html',
   '.css': 'text/css',
+  '.js': 'text/javascript',
   '.woff2': 'font/woff2',
   '.png': 'image/png',
+  '.avif': 'image/avif',
+  '.webp': 'image/webp',
 };
 
 export interface SiteServer {

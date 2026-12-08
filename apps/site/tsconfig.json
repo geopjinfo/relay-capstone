@@ -9,13 +9,26 @@
     "types": ["node"],
     "tsBuildInfoFile": "node_modules/.cache/tsconfig.tsbuildinfo"
   },
-  "include": ["vite.config.ts", "plugins", "analytics", "test", "../console/src/copy/copy.ts"],
+  "include": [
+    "vite.config.ts",
+    "plugins",
+    "src",
+    "analytics",
+    "test",
+    "../console/src/copy/copy.ts"
+  ],
   "references": [
     {
       "path": "../api"
     },
     {
       "path": "../../packages/contract"
+    },
+    {
+      "path": "../../packages/engine"
+    },
+    {
+      "path": "../../packages/sandbox"
     }
   ]
 }

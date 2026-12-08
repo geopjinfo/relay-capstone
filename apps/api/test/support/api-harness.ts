@@ -1,6 +1,7 @@
 import type { EventBus, RateLimitBuckets } from '@relay/platform';
 import { readFileSync } from 'node:fs';
 import type { ApprovalExpirySweeper } from '../../src/services/approval-expiry-service.js';
+import type { ApprovalReminderSweeper } from '../../src/services/approval-reminder-service.js';
 import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
 import type { Kysely } from 'kysely';
 import { pino } from 'pino';
@@ -19,7 +20,7 @@ import { flagOn } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import type { SlackResponder } from '../../src/routes/slack-interaction-routes.js';
 import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js';
-import { loadApiConfig } from '../../src/config.js';
+import { loadApiConfig, purgeDatabaseOf } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
 import { loadTemplates } from '../../src/lib/template-store.js';
 import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
@@ -31,6 +32,7 @@ import type { CompileFn } from '../../src/services/compile-service.js';
 import type { ScheduleService } from '../../src/services/schedule-service.js';
 import type { BulkProcessor } from '../../src/services/bulk-action-service.js';
 import type { RetentionJob } from '../../src/services/retention-service.js';
+import type { DemoSweep } from '../../src/services/demo-sweep-service.js';
 import type {
   ConnectionProbe,
   ConnectionTokenProbe,
@@ -41,6 +43,7 @@ import type { SpecImporter } from '../../src/openapi-import-worker.js';
 import type { SpecFetcher } from '../../src/services/integration-service.js';
 import {
   wireApi,
+  wireDemoSweep,
   wireRetentionJob,
   type EventStreamTuning,
   type WiredApi,
@@ -73,8 +76,12 @@ export interface ApiHarness {
   readonly bulkProcessor?: BulkProcessor;
   /** Production with RELAY_APPROVAL_POLICIES: tests call sweep() themselves; nothing starts it. */
   readonly approvalExpiry?: ApprovalExpirySweeper;
+  /** Production with RELAY_APPROVAL_POLICIES and RELAY_WEBHOOKS: tests call sweep() themselves. */
+  readonly approvalReminders?: ApprovalReminderSweeper;
   /** The retention job main.ts would start with RELAY_RETENTION on (REQ-267); tests pass it by hand. */
   readonly retentionJob?: RetentionJob;
+  /** The hosted trial's sweep (REQ-486), built as main.ts does but never started. */
+  readonly demoSweep?: DemoSweep;
   close(): Promise<void>;
 }
 
@@ -146,7 +153,7 @@ export async function startApi(
     log: pino({ level: 'silent' }),
   });
   // As main.ts does: its own pool, acting as relay_purge (REQ-218).
-  const purgeDatabase = config.retention?.purgeDatabase ?? null;
+  const purgeDatabase = purgeDatabaseOf(config);
   const purgePool =
     purgeDatabase === null
       ? null
@@ -258,14 +265,28 @@ export async function startApi(
           metrics,
           retention: config.retention,
         });
+  const demoSweep =
+    config.demo === null || purgeDb === undefined
+      ? undefined
+      : wireDemoSweep({
+          db,
+          purgeDb,
+          logger: opts.logger ?? pino({ level: 'silent' }),
+          metrics,
+          everyMs: config.demo.sweepMs,
+        });
   return {
     app,
     tdb,
     db,
     metrics,
+    ...(demoSweep === undefined ? {} : { demoSweep }),
     ...(wired.scheduler === undefined ? {} : { scheduler: wired.scheduler }),
     ...(wired.bulkProcessor === undefined ? {} : { bulkProcessor: wired.bulkProcessor }),
     ...(wired.approvalExpiry === undefined ? {} : { approvalExpiry: wired.approvalExpiry }),
+    ...(wired.approvalReminders === undefined
+      ? {}
+      : { approvalReminders: wired.approvalReminders }),
     ...(wired.failureRouter === undefined ? {} : { failureRouter: wired.failureRouter }),
     ...(retentionJob === undefined ? {} : { retentionJob }),
     seed: async () => {

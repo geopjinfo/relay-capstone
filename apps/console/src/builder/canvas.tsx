@@ -36,6 +36,7 @@ import {
   type StepNode,
 } from './graph-model.js';
 import { layoutGraph, withLanes } from './layout.js';
+import { DraftedContext } from './drafted-steps.js';
 import { FoldContext, StepCard, StepHrefContext, type FoldControls } from './step-card.js';
 
 const NODE_TYPES: NodeTypes = { step: StepCard };
@@ -133,6 +134,8 @@ export interface CanvasProps {
   readonly selected?: ReadonlySet<string>;
   /** The workflow a failed run starts (REQ-238 `on_failure`), shown as a card, never an edge. */
   readonly onFailure?: string;
+  /** Steps a description just drafted (REQ-562): their cards fade in, staggered. */
+  readonly arriving?: ReadonlySet<string>;
 }
 
 function placed(
@@ -298,6 +301,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const categoryOf = useContext(CategoryContext);
   const badges = useContext(IdempotencyContext);
   const testRun = useContext(TestRunContext);
+  const drafted = useContext(DraftedContext);
   const initial = useMemo(
     () => placed(laid.nodes, stepHref, editing, categoryOf, badges, testRun),
     [laid, stepHref, editing, categoryOf, badges, testRun],
@@ -330,10 +334,34 @@ export function Canvas(props: CanvasProps): JSX.Element {
       : (nodes.find((n) => n.selected === true && drawnIds.has(n.id))?.id ?? TRIGGER_ID);
   // Two steps, so moving the stop gives React Flow two changed cards, not two hundred.
   const untabbed = useMemo(() => (editing ? offTabOrder(nodes) : nodes), [nodes, editing]);
-  const shownNodes = useMemo(
-    () => (editing ? withTabStop(untabbed, stop) : untabbed),
-    [untabbed, stop, editing],
+  // Marked after the layout, so a step losing its mark doesn't move cards placed by hand; its own
+  // memo, so moving the tab stop still changes two cards, not every marked one.
+  const marked = useMemo(
+    () =>
+      drafted.size === 0
+        ? untabbed
+        : untabbed.map((node) =>
+            node.data.kind === 'step' && drafted.has(node.id)
+              ? { ...node, ariaLabel: `${node.ariaLabel ?? node.id}, AI drafted` }
+              : node,
+          ),
+    [untabbed, drafted],
   );
+  const { arriving } = props;
+  const shownNodes = useMemo(() => {
+    const shown = editing ? withTabStop(marked, stop) : marked;
+    if (arriving === undefined || arriving.size === 0) return shown;
+    // Order of arrival is the drawn order, so the fade reads top to bottom.
+    let n = 0;
+    return shown.map((node) =>
+      arriving.has(node.id)
+        ? {
+            ...node,
+            className: `${node.className ?? ''} describe-arrive describe-arrive-${String(Math.min(n++, 7))}`,
+          }
+        : node,
+    );
+  }, [marked, stop, editing, arriving]);
   const cardOf = (target: EventTarget): HTMLElement | null =>
     target instanceof HTMLElement ? target.closest<HTMLElement>('.react-flow__node') : null;
 

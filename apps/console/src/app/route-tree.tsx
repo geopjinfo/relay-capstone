@@ -12,6 +12,7 @@ import { ApprovalsPage } from '../routes/approvals-page.js';
 import { RunDetailPage } from '../routes/run-detail-page.js';
 import { RunsPage } from '../routes/runs-page.js';
 import { WorkflowsPage } from '../routes/workflows-page.js';
+import { version } from './current-route.js';
 import { hrefFor } from './router.js';
 import {
   approvalFilterSearch,
@@ -405,6 +406,47 @@ const integrationsRoute = createRoute({
   },
 });
 
+const IntegrationChangesPage = lazy(async () => {
+  const module = await import('../routes/integration-changes-page.js');
+  return { default: module.IntegrationChangesPage };
+});
+
+/** Kept as text, as every search param is here; the page reads whole numbers from it. */
+export interface IntegrationChangesSearch {
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
+/** `#/integrations/{name}/changes?from=&to=`: a re-import diff (REQ-495), a signed-in session only. */
+const integrationChangesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'integrations/$integration/changes',
+  validateSearch: (search: Record<string, unknown>): IntegrationChangesSearch => ({
+    from: text(search['from']),
+    to: text(search['to']),
+  }),
+  component: function IntegrationChangesRoute(): JSX.Element {
+    const { integration } = integrationChangesRoute.useParams();
+    const { from, to } = integrationChangesRoute.useSearch();
+    const navigate = integrationChangesRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <IntegrationChangesPage
+          key={integration}
+          integration={integration}
+          from={version(from)}
+          to={version(to)}
+          onVersions={(older, newer) => {
+            void navigate({ search: { from: String(older), to: String(newer) } });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
 const TemplatesPage = lazy(async () => {
   const module = await import('../routes/templates-page.js');
   return { default: module.TemplatesPage };
@@ -441,6 +483,26 @@ const templateUseRoute = createRoute({
     return (
       <Suspense fallback={<Loading />}>
         <UseTemplatePage key={templateId} templateId={templateId} />
+      </Suspense>
+    );
+  },
+});
+
+const DescribeStartPage = lazy(async () => {
+  const module = await import('../routes/describe-start-page.js');
+  return { default: module.DescribeStartPage };
+});
+
+/** `#/describe`: start a workflow from plain English (REQ-328), a signed-in session only. */
+const describeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'describe',
+  component: function DescribeRoute(): JSX.Element {
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <DescribeStartPage />
       </Suspense>
     );
   },
@@ -682,8 +744,10 @@ export const routeTree = rootRoute.addChildren([
   aiRequestsRoute,
   aiUsageRoute,
   integrationsRoute,
+  integrationChangesRoute,
   templatesRoute,
   templateUseRoute,
+  describeRoute,
   settingsRoute,
   adminRoute,
   adminSectionRoute,

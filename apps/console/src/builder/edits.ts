@@ -284,6 +284,22 @@ export function deleteSteps(
   });
 }
 
+/** Every param of one step replaced at once, as one edit (REQ-494: picking an operation). */
+export function setParams(
+  definition: WorkflowDefinition,
+  id: string,
+  params: Readonly<Record<string, unknown>>,
+): EditResult {
+  const repeated = refuseRepeated(definition, [id]);
+  if (repeated !== null) return repeated;
+  if (!definition.nodes.some((n) => n.id === id))
+    return fail('unknown_node', `There's no step ${id}.`);
+  return done({
+    ...definition,
+    nodes: definition.nodes.map((n) => (n.id === id ? { ...n, params: { ...params } } : n)),
+  });
+}
+
 /**
  * One param of one step set to `value`, or removed when it's undefined (REQ-318). Values aren't
  * checked here: the form checks what it can and publish has the last word.

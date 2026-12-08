@@ -66,14 +66,45 @@ async function ids(query: string): Promise<string[]> {
 describe('template APIs (REQ-341)', () => {
   it('REQ-341: lists the checked-in templates in id order, narrowed by text, trigger and step type', async () => {
     expect(await ids('')).toEqual([
+      'content_moderation',
+      'damaged_item_replacement',
+      'deploy_approval',
+      'discount_approval',
+      'incident_alert_triage',
+      'invoice_approval',
+      'lead_qualification',
+      'new_hire_onboarding',
+      'order_fraud_hold',
+      'refund_risk_check',
+      'scheduled_health_check',
+      'signup_enrichment',
+      'support_agent_guardrails',
       'wf_expense_approval',
       'wf_runaway',
       'wf_slow_fulfillment',
       'wf_support_triage',
     ]);
-    expect(await ids('?q=TRIAGE')).toEqual(['wf_support_triage']);
-    expect(await ids('?trigger=webhook')).toEqual(['wf_expense_approval', 'wf_support_triage']);
-    expect(await ids('?uses=delay&trigger=manual')).toEqual(['wf_runaway', 'wf_slow_fulfillment']);
+    expect(await ids('?q=TRIAGE')).toEqual(['incident_alert_triage', 'wf_support_triage']);
+    expect(await ids('?trigger=webhook')).toEqual([
+      'content_moderation',
+      'damaged_item_replacement',
+      'deploy_approval',
+      'discount_approval',
+      'incident_alert_triage',
+      'invoice_approval',
+      'lead_qualification',
+      'order_fraud_hold',
+      'refund_risk_check',
+      'signup_enrichment',
+      'support_agent_guardrails',
+      'wf_expense_approval',
+      'wf_support_triage',
+    ]);
+    expect(await ids('?uses=delay&trigger=manual')).toEqual([
+      'new_hire_onboarding',
+      'wf_runaway',
+      'wf_slow_fulfillment',
+    ]);
     expect(await ids('?q=nothing-like-this')).toEqual([]);
     expect(await ids('?trigger=on_failure')).toEqual([]);
     const bad = await call(prod, 'GET', '/templates?trigger=Not%20a%20type');
@@ -88,6 +119,20 @@ describe('template APIs (REQ-341)', () => {
         { name: 'Refund declined', expected_status: 'cancelled' },
       ],
     });
+  });
+
+  it("REQ-344: answers each template's why line, null when it has none", async () => {
+    const list = TemplateList.parse((await call(prod, 'GET', '/templates')).json());
+    const why = new Map(list.templates.map((t) => [t.id, t.why]));
+    expect(why.get('wf_support_triage')).toContain('idempotency key');
+    expect(why.get('invoice_approval')).toContain("model's reading");
+    // Only the vendor templates have no why line, and they list only with their flags on (D-1581).
+    const vendorList = TemplateList.parse((await call(vendor, 'GET', '/templates')).json());
+    expect(vendorList.templates.find((t) => t.id === 'github_issue_triage')?.why).toBeNull();
+    const detail = TemplateDetail.parse(
+      (await call(prod, 'GET', '/templates/deploy_approval')).json(),
+    );
+    expect(detail.why).toBe(why.get('deploy_approval'));
   });
 
   it('REQ-341: gets one template with its definition, secrets as placeholders, and its thumbnail', async () => {
@@ -260,5 +305,41 @@ describe('template APIs (REQ-341)', () => {
     expect((await call(vendor, 'GET', `/templates/${id}`)).statusCode).toBe(200);
     const made = await call(vendor, 'POST', `/templates/${id}/instantiate`, {});
     expect(made.statusCode, made.body).toBe(201);
+  });
+});
+
+// REQ-344: the templates that need a v2 capability simulate through the api once it is on.
+describe('templates that need v2 capabilities', () => {
+  let full: ApiHarness;
+  beforeAll(async () => {
+    full = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_TEMPLATES: 'true',
+        RELAY_EXT_CATALOG: 'true',
+        RELAY_SCHEDULES: 'true',
+        RELAY_AGENT_NODE: 'true',
+      },
+    });
+  });
+  afterAll(async () => {
+    await full.close();
+  });
+
+  it.each([
+    ['wait_for_photo', 'No reply in three days goes to support', 'succeeded'],
+    ['wait_for_photo', 'Reply describes damage and a replacement ships', 'succeeded'],
+    ['scheduled_health_check', 'Degraded service posts to ops', 'succeeded'],
+    ['scheduled_health_check', "Endpoint that doesn't answer fails the run", 'failed'],
+    ['research_agent', 'Researched reply approved and sent', 'succeeded'],
+    ['research_agent', 'Knowledge base down fails the run', 'failed'],
+  ] as const)('REQ-344: %s simulates "%s" to %s', async (id, sample, status) => {
+    const res = await call(full, 'POST', `/templates/${id}/simulate`, { sample });
+    expect(res.statusCode, res.body).toBe(200);
+    const events = res.body
+      .trim()
+      .split('\n')
+      .map((line) => SimulationEvent.parse(JSON.parse(line)));
+    expect(events.at(-1)).toMatchObject({ type: 'end', status });
   });
 });

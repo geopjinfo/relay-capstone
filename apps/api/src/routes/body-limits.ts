@@ -10,6 +10,11 @@ export const EMPTY_BODY_BYTES = 1_024;
 export const BUILDER_UI_BODY_BYTES = 512 * 1_024;
 /** A builder draft (REQ-314): a definition, up to 1 MiB as on PUT /workflows, plus its layout. */
 export const BUILDER_DRAFT_BODY_BYTES = 1_536 * 1_024;
+/**
+ * A description to compile into a builder draft (REQ-562): 4,000 characters, each up to 6 bytes
+ * once JSON-escaped (`\uXXXX`), plus the wrapper, so any valid one fits.
+ */
+export const DESCRIBE_BODY_BYTES = 25 * 1_024;
 /** A builder sample or pin (REQ-334): the contract caps the data at 256 KiB. */
 export const SAMPLE_BODY_BYTES = 320 * 1_024;
 /** A wait_event delivery (REQ-284): the contract caps the payload at 64 KiB, plus name and key. */

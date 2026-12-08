@@ -102,7 +102,9 @@ describe('check:bundle', () => {
     expect(isGroupChunk('builder-Ab12cd34.js', 'builder')).toBe(true);
     // A package's own src/graph/ isn't console source.
     expect(lazyGroupOf('/w/node_modules/some-lib/src/graph/index.js')).toBeNull();
-    expect(LAZY_GROUPS.map((g) => g.name)).toEqual(['builder', 'support-desk', 'charts']);
+    // REQ-486: the hosted trial page is its own lazy chunk too.
+    expect(lazyGroupOf('/w/apps/console/src/routes/try/try-page.tsx')).toBe('try');
+    expect(LAZY_GROUPS.map((g) => g.name)).toEqual(['builder', 'support-desk', 'try', 'charts']);
     expect(
       initialFiles('/nowhere', '<script type="module" src="https://cdn.example/x.js"></script>'),
     ).toEqual({

@@ -21,7 +21,7 @@ it('REQ-238: the failure source read projects routing columns and holds the work
     expect(queries).toEqual([
       {
         sql:
-          'select "trigger_type", "definition_snapshot", "error", "finished_at" ' +
+          'select "trigger_type", "definition_snapshot", "error", "finished_at", "input" ' +
           'from "runs" where "id" = $1 and "workspace_id" = $2 for key share',
         parameters: ['run_a', 'ws_a'],
       },

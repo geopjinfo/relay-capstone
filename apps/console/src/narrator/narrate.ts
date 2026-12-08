@@ -156,6 +156,14 @@ export function stepSentence(node: Node, names: StepNames = {}): string {
       return `Emails ${value(p['to'])}${p['subject'] === undefined ? '' : ` with the subject ${value(p['subject'])}`}.`;
     case 'http_request':
       return `Sends a ${typeof p['method'] === 'string' ? clean(p['method']) : 'HTTP'} request to ${value(p['url'])}.`;
+    case 'call_operation': {
+      const op = typeof p['operation'] === 'string' ? clean(p['operation']) : '(no operation)';
+      const from =
+        typeof p['integration'] === 'string' ? clean(p['integration']) : '(no integration)';
+      const method = typeof p['method'] === 'string' ? `${clean(p['method'])} ` : '';
+      const version = typeof p['version'] === 'number' ? ` version ${String(p['version'])}` : '';
+      return `Calls ${method}${op} on ${from}${version}.`;
+    }
     case 'order_action': {
       const order = `the order named by ${value(p['order_id'])}`;
       const action = p['action'];

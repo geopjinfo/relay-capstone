@@ -36,6 +36,7 @@
     {
       "path": "./apps/trustdesk"
     },
+    { "path": "./apps/mcp-server" },
     {
       "path": "./apps/chaos"
     },
@@ -79,6 +80,7 @@
     {
       "path": "./apps/trustdesk/test"
     },
+    { "path": "./apps/mcp-server/test" },
     {
       "path": "./apps/chaos/test"
     },

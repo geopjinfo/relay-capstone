@@ -1,0 +1,127 @@
+{
+  "id": "discount_approval",
+  "definition": {
+    "id": "discount_approval",
+    "name": "Deal-desk discount approval",
+    "description": "A new quote: discounts over the limit wait for a deal-desk approval before the quote is marked approved in the CRM, and the rep gets an email once it is. A rejection ends the run without an email.",
+    "trigger": { "type": "webhook", "secret": "[Redacted]" },
+    "entry": "over_limit",
+    "limits": { "max_steps": 10, "timeout_seconds": 86400, "max_ai_tokens": 0 },
+    "nodes": [
+      {
+        "id": "over_limit",
+        "type": "condition",
+        "params": { "left": "{{trigger.body.discount_pct}}", "op": "greater_than", "right": "20" },
+        "on_true": "discount_gate",
+        "on_false": "approve_quote"
+      },
+      {
+        "id": "discount_gate",
+        "type": "approval",
+        "params": {
+          "message": "Approve a {{trigger.body.discount_pct}}% discount for {{trigger.body.account}} (quote {{trigger.body.quote_id}})? Rep's reason: {{trigger.body.justification}}"
+        },
+        "next": "approve_quote"
+      },
+      {
+        "id": "approve_quote",
+        "type": "http_request",
+        "params": {
+          "method": "PUT",
+          "url": "https://crm.example.test/quotes/{{trigger.body.quote_id}}",
+          "headers": { "Authorization": "[Redacted]", "Content-Type": "application/json" },
+          "body": { "status": "approved", "discount_pct": "{{trigger.body.discount_pct}}" }
+        },
+        "next": "email_rep"
+      },
+      {
+        "id": "email_rep",
+        "type": "notify",
+        "params": {
+          "channel": "email",
+          "to": "{{trigger.body.rep_email}}",
+          "subject": "Quote {{trigger.body.quote_id}} approved",
+          "message": "Your {{trigger.body.discount_pct}}% discount for {{trigger.body.account}} is approved."
+        },
+        "next": null
+      }
+    ]
+  },
+  "why": "A discount over the limit can't reach the CRM without a recorded approval, and the audit trail keeps who approved which discount. No AI decides anything here.",
+  "fields": [
+    { "label": "Webhook secret", "pointer": "/trigger/secret" },
+    { "label": "Discount limit (percent)", "pointer": "/nodes/0/params/right" },
+    { "label": "CRM quote URL", "pointer": "/nodes/2/params/url" },
+    { "label": "CRM Authorization header", "pointer": "/nodes/2/params/headers/Authorization" }
+  ],
+  "samples": [
+    {
+      "name": "Large discount approved",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "quote_id": "q_881",
+            "account": "Contoso",
+            "discount_pct": 25,
+            "rep_email": "sam@example.test",
+            "justification": "3-year commit"
+          }
+        },
+        "http": { "approve_quote": { "status": 200, "body": { "id": "q_881" } } }
+      },
+      "expected_status": "succeeded",
+      "sends": ["approve_quote", "email_rep"]
+    },
+    {
+      "name": "Large discount rejected",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "quote_id": "q_881",
+            "account": "Contoso",
+            "discount_pct": 25,
+            "rep_email": "sam@example.test",
+            "justification": "3-year commit"
+          }
+        },
+        "approvals": { "discount_gate": "reject" }
+      },
+      "expected_status": "cancelled",
+      "sends": []
+    },
+    {
+      "name": "Small discount goes straight through",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "quote_id": "q_882",
+            "account": "Fabrikam",
+            "discount_pct": 10,
+            "rep_email": "sam@example.test",
+            "justification": "Annual prepay"
+          }
+        },
+        "http": { "approve_quote": { "status": 200, "body": { "id": "q_882" } } }
+      },
+      "expected_status": "succeeded",
+      "sends": ["approve_quote", "email_rep"]
+    },
+    {
+      "name": "CRM refuses the quote",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "quote_id": "q_883",
+            "account": "Fabrikam",
+            "discount_pct": 10,
+            "rep_email": "sam@example.test",
+            "justification": "Annual prepay"
+          }
+        },
+        "http": { "approve_quote": { "status": 404, "body": { "error": "no such quote" } } }
+      },
+      "expected_status": "failed",
+      "sends": ["approve_quote"]
+    }
+  ]
+}

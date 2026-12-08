@@ -1,0 +1,89 @@
+# Render Blueprint for the hosted trial (REQ-486 part four, D-1459). Create it with New >
+# Blueprint and the Blueprint path deploy/hosted-trial/render.yaml. A trial is its own
+# deployment: sample data, the simulated AI, no provider keys and no real connections.
+services:
+  # The trial api and console. Every visitor shares this one workspace, so never point it at a
+  # database that holds anything else.
+  - type: web
+    name: relay-trial-api
+    runtime: docker
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /ready
+    envVars:
+      - key: RELAY_PROFILE
+        value: production
+      - key: RELAY_HOSTED_DEMO
+        value: "true"
+      # Support triage needs a model that answers in JSON; the mock model answers in prose, so
+      # its classify step fails. Add wf_support_triage once the worker replays recordings.
+      - key: RELAY_DEMO_WORKFLOWS
+        value: wf_expense_approval,wf_slow_fulfillment
+      - key: PORT
+        value: "8080"
+      - key: RELAY_API_PORT
+        value: "8080"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: relay-trial-db
+          property: connectionString
+      # The sweep erases expired visitors' runs through it (D-1457).
+      - key: DATABASE_PURGE_URL
+        fromDatabase:
+          name: relay-trial-db
+          property: connectionString
+      # The operator's own credential for the platform routes; read it from the dashboard.
+      - key: RELAY_DEMO_TOKEN
+        generateValue: true
+      # The addresses Render's proxy reaches the api from, so each visitor counts on its own
+      # address; asked for at creation (RUNBOOK, Hosted trial).
+      - key: RELAY_TRUSTED_PROXIES
+        sync: false
+
+  # Runs the steps. Migrates and loads the pack's workflows before each deploy.
+  - type: worker
+    name: relay-trial-worker
+    runtime: docker
+    dockerfilePath: ./apps/worker/Dockerfile
+    dockerContext: .
+    preDeployCommand: node dist/migrate.js
+    # The stand-ins' address is only known at deploy time, so the URLs are built here.
+    dockerCommand: >-
+      sh -c 'export AI_BASE_URL="http://$MOCKS_HOST:9001/v1" MOCK_WORLD_URL="http://$MOCKS_HOST:9210"
+      WORKER_LOOPBACK_TARGET="$MOCKS_HOST:9210"; exec node dist/main.js'
+    envVars:
+      - key: RELAY_PROFILE
+        value: production
+      # The pack's demo workflows, public webhook secrets and all; the trial api answers
+      # /hooks 404, so those secrets open nothing (D-1457).
+      - key: RELAY_SEED_DEMO
+        value: "true"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: relay-trial-db
+          property: connectionString
+      - key: AI_PROVIDER
+        value: mock
+      - key: AI_MODEL
+        value: alpha-small
+      # The mock model's placeholder key; it checks none.
+      - key: AI_API_KEY
+        value: mock-key
+      - key: MOCKS_HOST
+        fromService:
+          name: relay-trial-mocks
+          type: pserv
+          property: host
+
+  # The pack's mock world and mock model, reachable only on the private network.
+  - type: pserv
+    name: relay-trial-mocks
+    runtime: docker
+    dockerfilePath: ./deploy/hosted-trial/mocks.Dockerfile
+    dockerContext: .
+
+databases:
+  - name: relay-trial-db
+    postgresMajorVersion: "16"
+    # Private network only: nothing outside the Blueprint connects to it.
+    ipAllowList: []
