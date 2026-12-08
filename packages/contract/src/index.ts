@@ -698,3 +698,15 @@ export {
   StepThreadList,
   StepThreadParams,
 } from './comments.js';
+export {
+  KbDocument,
+  KbDocumentList,
+  KbDocumentParams,
+  KbDocumentUpload,
+  KNOWLEDGE_BASE_LIMITS,
+  KnowledgeBase,
+  KnowledgeBaseCreate,
+  KnowledgeBaseList,
+  KnowledgeBaseName,
+  KnowledgeBaseParams,
+} from './knowledge-bases.js';

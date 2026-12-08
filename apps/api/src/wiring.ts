@@ -22,6 +22,7 @@ import {
   createApiKeyRepository,
   createAuditReadRepository,
   createAuditRepository,
+  createKnowledgeBaseRepository,
   createApprovalPolicyRepository,
   createApprovalRepository,
   createAiRunKeyRepository,
@@ -89,6 +90,7 @@ import {
   DEFAULT_REDACTION,
   PRESENCE_FRESH_SECONDS,
   type Catalog,
+  type Embedder,
   type ExtensionCatalog,
   type McpConnectionView,
   type SecretCipher,
@@ -115,6 +117,9 @@ import { aiBudgetRoutes } from './routes/ai-budget-routes.js';
 import { createEvalRunController } from './controllers/eval-run-controller.js';
 import { createEvalSuiteController } from './controllers/eval-suite-controller.js';
 import { evalSuiteRoutes } from './routes/eval-suite-routes.js';
+import { knowledgeBaseRoutes } from './routes/knowledge-base-routes.js';
+import { createKnowledgeBaseController } from './controllers/knowledge-base-controller.js';
+import { createKnowledgeBaseService } from './services/knowledge-base-service.js';
 import { createEvalRunService } from './services/eval-run-service.js';
 import { createEvalSuiteService } from './services/eval-suite-service.js';
 import { createAiSpendForecastController } from './controllers/ai-spend-forecast-controller.js';
@@ -415,6 +420,8 @@ export interface Wiring {
   /** How PUT /integrations fetches a spec URL; defaults to the SSRF guard with no allowlist. */
   readonly specFetcher?: SpecFetcher;
   readonly state: DrainState;
+  /** Set when RELAY_KNOWLEDGE_BASE is on: embeds uploaded documents (REQ-475). */
+  readonly embedder?: Embedder;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
     ApiMetrics,
@@ -908,6 +915,22 @@ export function createConnectionCodeExchange(
       };
     }
   };
+}
+
+function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
+  if (w.embedder === undefined)
+    throw new Error('RELAY_KNOWLEDGE_BASE is on but the api was wired without an embedder');
+  return createKnowledgeBaseService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        knowledgeBases: createKnowledgeBaseRepository(ex, DEFAULT_SCOPE),
+        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+    embedder: w.embedder,
+  });
 }
 
 export function wireApi(w: Wiring): WiredApi {
@@ -1613,6 +1636,9 @@ export function wireApi(w: Wiring): WiredApi {
             : []),
           ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
             ? [aiBudgetRoutes(createAiBudgetController(createAiBudgetService({ uow })))]
+            : []),
+          ...(flagOn(flags.flags, 'RELAY_KNOWLEDGE_BASE')
+            ? [knowledgeBaseRoutes(createKnowledgeBaseController(knowledgeBaseServiceOf(w, hooks)))]
             : []),
           ...(flagOn(flags.flags, 'RELAY_EVAL_SUITES')
             ? [

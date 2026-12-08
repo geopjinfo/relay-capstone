@@ -14,7 +14,9 @@ import {
   createPool,
   createRunEventRepository,
   createUnitOfWork,
+  createKnowledgeBaseRepository,
   createWorkerPresenceRepository,
+  DEFAULT_SCOPE,
   pendingApprovalCount,
   type RunEvent,
   weakDatabaseCredential,
@@ -39,7 +41,7 @@ import {
 } from './config.js';
 import { createGatewayAdmin } from './lib/gateway-admin-client.js';
 import { createOidcProvider } from './lib/oidc-client.js';
-import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
+import { createLocalKekSealer, createLocalSecretCipher, embedderFor } from '@relay/clients';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -161,6 +163,17 @@ if (refusals.length > 0) {
   await pool.end();
   process.exit(1);
 }
+// Knowledge bases (REQ-475) need migration 0096's tables, which it skips without pgvector.
+if (
+  config.embeddings !== null &&
+  !(await createKnowledgeBaseRepository(db, DEFAULT_SCOPE).available())
+) {
+  logger.error(
+    'RELAY_KNOWLEDGE_BASE is on but the knowledge base tables are missing: run Postgres with pgvector and migrate (RUNBOOK, Knowledge bases)',
+  );
+  await pool.end();
+  process.exit(1);
+}
 const state: DrainState = { draining: false };
 const metrics = createApiMetrics({
   pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
@@ -205,6 +218,7 @@ const redisFeed =
 const fanOut: { bus: RedisEventBus<RunEvent> | null } = { bus: null };
 const wired = wireApi({
   db,
+  ...(config.embeddings === null ? {} : { embedder: embedderFor(config.embeddings) }),
   catalog,
   extension: catalogs.extension,
   stepCeiling: config.stepCeiling,

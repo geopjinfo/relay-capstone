@@ -83,6 +83,10 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_eval_case: 422,
   eval_run_limit_reached: 409,
   eval_run_finished: 409,
+  knowledge_base_exists: 409,
+  knowledge_base_limit_reached: 409,
+  embedding_model_mismatch: 409,
+  embedding_upstream_failed: 502,
   key_rotation_in_progress: 409,
   key_limit_reached: 409,
   invalid_route_step: 400,
@@ -225,6 +229,14 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   eval_run_limit_reached:
     'Eval run: the workspace already has 3 eval runs queued or running (REQ-283, production profile)',
   eval_run_finished: 'Eval run: the run has already finished (REQ-283, production profile)',
+  knowledge_base_exists:
+    'Knowledge base: the workspace already has a base with this name (REQ-475, production profile)',
+  knowledge_base_limit_reached:
+    'Knowledge base: the workspace already keeps 50 bases (REQ-475, production profile)',
+  embedding_model_mismatch:
+    "Knowledge base: the base was made with another embedding model than the api's EMBEDDINGS_MODEL, and vectors from two models don't compare; make a new base (REQ-475, production profile)",
+  embedding_upstream_failed:
+    'Knowledge base: the embeddings provider failed or timed out; nothing was stored (REQ-475, production profile)',
   key_rotation_in_progress:
     'Provider key rotation: the connection already has two active keys; revoke one before adding another (REQ-412, production profile)',
   key_limit_reached:

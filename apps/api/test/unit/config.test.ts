@@ -944,6 +944,57 @@ describe('email approval links config (REQ-464)', () => {
   });
 });
 
+describe('knowledge base embeddings config (REQ-475)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_KNOWLEDGE_BASE: 'true',
+  };
+  const OPENAI = {
+    ...READY,
+    EMBEDDINGS_PROVIDER: 'openai',
+    EMBEDDINGS_BASE_URL: 'https://embeddings.example.com/v1',
+    EMBEDDINGS_MODEL: 'text-embedding-3-small',
+    EMBEDDINGS_API_KEY: 'placeholder-key',
+  };
+
+  it('REQ-475: the flag reads the mock embedder by default, and nothing while it is off', () => {
+    expect(loadApiConfig(READY).embeddings).toMatchObject({
+      EMBEDDINGS_PROVIDER: 'mock',
+      EMBEDDINGS_SEND_DIMENSIONS: true,
+      EMBEDDINGS_TIMEOUT_MS: 30_000,
+    });
+    expect(loadApiConfig({ ...READY, RELAY_KNOWLEDGE_BASE: 'false' }).embeddings).toBeNull();
+    // Off, stray embedding variables are not checked.
+    expect(
+      loadApiConfig({ ...READY, RELAY_KNOWLEDGE_BASE: 'false', EMBEDDINGS_MODEL: 'm' }).embeddings,
+    ).toBeNull();
+  });
+
+  it('REQ-475: openai needs its base URL, model and key; mock refuses them; graded refuses the flag', () => {
+    expect(
+      loadApiConfig({ ...OPENAI, EMBEDDINGS_SEND_DIMENSIONS: 'false' }).embeddings,
+    ).toMatchObject({
+      EMBEDDINGS_PROVIDER: 'openai',
+      EMBEDDINGS_MODEL: 'text-embedding-3-small',
+      EMBEDDINGS_SEND_DIMENSIONS: false,
+    });
+    const without = (name: keyof typeof OPENAI) =>
+      errorFor(Object.fromEntries(Object.entries(OPENAI).filter(([k]) => k !== name))).variables;
+    expect(without('EMBEDDINGS_API_KEY')).toEqual(['EMBEDDINGS_API_KEY']);
+    expect(without('EMBEDDINGS_MODEL')).toEqual(['EMBEDDINGS_MODEL']);
+    expect(without('EMBEDDINGS_BASE_URL')).toEqual(['EMBEDDINGS_BASE_URL']);
+    expect(errorFor({ ...READY, EMBEDDINGS_MODEL: 'm' }).variables).toEqual(['EMBEDDINGS_MODEL']);
+    expect(errorFor({ ...OPENAI, EMBEDDINGS_TIMEOUT_MS: '10' }).variables).toEqual([
+      'EMBEDDINGS_TIMEOUT_MS',
+    ]);
+    expect(errorFor({ ...READY, RELAY_PROFILE: 'graded' }).variables).toContain(
+      'RELAY_KNOWLEDGE_BASE',
+    );
+  });
+});
+
 describe('teams approvals config (REQ-462)', () => {
   const kek = Buffer.alloc(32, 8).toString('base64');
   const APP = '0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0';

@@ -3134,6 +3134,17 @@ Depends on nothing new. Parts two (embeddings and document upload, D-1664) and t
 - On a database made under a libc that reported no collation version (a volume from the old Alpine image) and now served by one that reports a version, `migrate` rebuilds the database's indexes once before migrating and records the version (refusing up front, with the commands to run, when its login isn't a superuser), so text indexes built under the old sort order can't miss rows.
 - `pnpm db:pitr` takes the Postgres image from the compose `postgres` service and runs recovery with `gosu` on the Debian image (still `su-exec` on Alpine).
 
+### REQ-475 Retrieval step, part two: embeddings and document upload (v2 Could, G10, size M)
+
+Depends on part one. Decision D-1664.
+
+- The v2 flag `RELAY_KNOWLEDGE_BASE` (off by default, refused under `graded`, production only) adds `/knowledge-bases`. The api refuses to start with it on when migration 0096 skipped the tables.
+- `EMBEDDINGS_PROVIDER` picks the embedding model: `mock` (the default) works offline, hashing each word into one of 1,536 dimensions so texts sharing words point the same way; `openai` calls any OpenAI-compatible `/v1/embeddings` with `EMBEDDINGS_BASE_URL`, `EMBEDDINGS_MODEL` and `EMBEDDINGS_API_KEY` (or `_FILE`), asking for 1,536 dimensions unless `EMBEDDINGS_SEND_DIMENSIONS=false`, 64 texts per request, each request bounded by `EMBEDDINGS_TIMEOUT_MS`. A reply short of one 1,536-long vector per text is refused whole. Missing or stray variables refuse start while the flag is on.
+- `POST /knowledge-bases` makes an empty base (name as for part one) recording the api's model; a taken name is 409 `knowledge_base_exists`, and a workspace keeps at most 50 (409 `knowledge_base_limit_reached`). `GET` lists and reads them; `DELETE /knowledge-bases/{name}` removes one with all its documents and chunks.
+- `POST /knowledge-bases/{name}/documents` takes `{title, source?, text}`: plain text up to 1 MiB, not blank, with no NUL or unpaired surrogate. It splits the text into chunks of about 800 tokens (3,200 characters) cut at the strongest break near the end, each overlapping the one before by 400 characters, embeds them outside any transaction within 120 s, then stores the document and every chunk in one transaction (201). A provider error or timeout is 502 `embedding_upstream_failed` and stores nothing; a base made with another model is 409 `embedding_model_mismatch`, checked again inside the transaction.
+- `GET /knowledge-bases/{name}/documents` lists documents without their text, newest first, at most 200; `DELETE /knowledge-bases/{name}/documents/{id}` removes one and its chunks.
+- Readers of workflows (`workflows:read`) read bases and documents; editors (`workflows:write`) make, fill and empty them. Each change is an audit event naming the base and document, never the text.
+
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
 Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decisions D-1460 (part one: recorded vendor answers and the forgery corpus) and D-1461 (part two: the drills on the production profile). Teams (REQ-462) joins the suite when it lands.

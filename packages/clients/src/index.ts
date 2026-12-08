@@ -10,6 +10,12 @@ export {
   type OpenAiEmbedderConfig,
 } from './ai/openai-embedder.js';
 export {
+  EMBEDDINGS_ENV_SHAPE,
+  embedderFor,
+  embeddingsIssues,
+  type EmbeddingsEnv,
+} from './ai/embeddings-env.js';
+export {
   parseRecordings,
   RECORDED_META,
   RecordedAiProvider,

@@ -93,6 +93,10 @@ export const API_ERROR_CODES = [
   'invalid_eval_case',
   'eval_run_limit_reached',
   'eval_run_finished',
+  'knowledge_base_exists',
+  'knowledge_base_limit_reached',
+  'embedding_model_mismatch',
+  'embedding_upstream_failed',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -147,6 +151,10 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'invalid_eval_case',
   'eval_run_limit_reached',
   'eval_run_finished',
+  'knowledge_base_exists',
+  'knowledge_base_limit_reached',
+  'embedding_model_mismatch',
+  'embedding_upstream_failed',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

@@ -2,7 +2,7 @@ import type { EventBus, RateLimitBuckets } from '@relay/platform';
 import { readFileSync } from 'node:fs';
 import type { ApprovalExpirySweeper } from '../../src/services/approval-expiry-service.js';
 import type { ApprovalReminderSweeper } from '../../src/services/approval-reminder-service.js';
-import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
+import { createLocalKekSealer, createLocalSecretCipher, embedderFor } from '@relay/clients';
 import type { Kysely } from 'kysely';
 import { pino } from 'pino';
 import {
@@ -15,7 +15,7 @@ import {
   type Database,
   type RunEvent,
 } from '@relay/db';
-import { loadCatalogs } from '@relay/engine';
+import { loadCatalogs, type Embedder } from '@relay/engine';
 import { flagOn } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import type { SlackResponder } from '../../src/routes/slack-interaction-routes.js';
@@ -101,6 +101,8 @@ export async function startApi(
   opts: {
     readonly logger?: Logger;
     readonly compile?: CompileFn;
+    /** Replaces the configured embedder (REQ-475). */
+    readonly embedder?: Embedder;
     readonly connectionProbe?: ConnectionProbe;
     readonly connectionTokenProbe?: ConnectionTokenProbe;
     readonly mcpToolsProbe?: McpToolsProbe;
@@ -195,6 +197,11 @@ export async function startApi(
     instance: config.instance,
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
+    ...(opts.embedder !== undefined
+      ? { embedder: opts.embedder }
+      : config.embeddings === null
+        ? {}
+        : { embedder: embedderFor(config.embeddings) }),
     ...(opts.connectionProbe === undefined ? {} : { connectionProbe: opts.connectionProbe }),
     ...(opts.mcpToolsProbe === undefined ? {} : { mcpToolsProbe: opts.mcpToolsProbe }),
     ...(opts.connectionTokenProbe === undefined
