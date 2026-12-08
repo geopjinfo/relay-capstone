@@ -3647,13 +3647,13 @@ Part one, the suite store (D-1671):
 - The v2 flag `RELAY_EVAL_SUITES` (off by default, refused under `graded`, hidden from graded `/ops/flags`, production only) adds `GET /ai/eval-suites` (the newest version of each suite, without its cases, by name, at most 100), `GET /ai/eval-suites/{name}` (the newest version in full), `GET /ai/eval-suites/{name}/versions` (every version without cases, newest first, at most 200), `GET /ai/eval-suites/{name}/versions/{version}` (one version in full) and `POST /ai/eval-suites/{name}`. With the flag off those routes don't exist.
 - A suite name is 1 to 64 lowercase letters, digits, `_`, `.` and `-`, starting with a letter or digit. A save's body is `{"expectedVersion", "prompt", "output_schema", "model", "cases"}`:
   - `prompt`: 1 byte to 32 KiB of UTF-8, the same template an `ai` node takes. Each case's `input` fills `{{input.…}}`.
-  - `output_schema`: a JSON object of at most 16 KiB that compiles the way an `ai` node's does. Anything else is 422 `invalid_output_schema`.
+  - `output_schema`: a JSON object (else 400) of at most 16 KiB that compiles the way an `ai` node's does. A larger schema, or one that doesn't compile, is 422 `invalid_output_schema`.
   - `model`: null for the worker's default model, or a model name of 1 to 200 characters.
   - `cases`: 1 to 200 cases, each `{"id", "input", "expected"}`. A case id is 1 to 64 characters from the name alphabet and is unique within the suite. `input` is a JSON object of at most 8 KiB. `expected` holds 1 to 20 fields, each a string, number, boolean or null. Every expected field must be a property `output_schema` declares, and a value outside that property's `enum` can never pass. Either one is 422 `invalid_eval_case`, naming `cases.N.expected.field`.
-  - The whole body is at most 1 MiB. A malformed body is 400 and stores nothing.
+  - The whole body is at most 1 MiB (413 past that). A malformed body, or a string or key holding NUL or an unpaired surrogate, is 400 and stores nothing.
 - A save stores version `expectedVersion + 1` and answers 201. Use `expectedVersion` 0 for a new suite. If another save landed first, the answer is 409 `eval_suite_version_conflict`, with the latest version in its details. A save equal to the newest version answers that version with 200 and stores nothing. Versions never change and are never deleted. A workspace holds at most 100 suites, and a 101st name is 409 `eval_suite_limit_reached`. A suite holds at most 1000 versions, and a save past that is 409 `eval_suite_version_limit_reached`. Migration `0111_eval_suites.sql` holds the same checks.
 - Reading takes `workflows:read`, and saving takes `workflows:write`, so an API key can keep suites beside its workflow definitions. Each stored version is audited as `eval_suite_saved` with its name, version, model and case count, never its prompt or cases.
-- An unknown name or version is 404. Under `graded`, the routes and the graded OpenAPI document are unchanged.
+- An unknown name, or a version from 1 to 1000 the suite doesn't have, is 404; a version outside that range is 400. Under `graded`, the routes and the graded OpenAPI document are unchanged.
 
 ### REQ-284 `wait_event` step (v2 Should, G6, GR, size M)
 

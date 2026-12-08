@@ -19,6 +19,32 @@ export const EvalSuiteName = z
 
 const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
 
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/**
+ * Whether a string or key anywhere in `value` holds NUL or an unpaired surrogate. Postgres refuses
+ * both in jsonb and turns a surrogate in text into U+FFFD, so the next equal save would no longer
+ * look equal.
+ */
+function holdsUnstorable(value: unknown): boolean {
+  const bad = (s: string): boolean => s.includes('\u0000') || LONE_SURROGATE.test(s);
+  const stack: unknown[] = [value];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    if (typeof next === 'string') {
+      if (bad(next)) return true;
+    } else if (Array.isArray(next)) {
+      const items: unknown[] = next;
+      for (const item of items) stack.push(item);
+    } else if (typeof next === 'object' && next !== null) {
+      for (const [key, v] of Object.entries(next)) {
+        if (bad(key)) return true;
+        stack.push(v);
+      }
+    }
+  }
+  return false;
+}
+
 const ExpectedValue = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
 export const EvalCase = z.strictObject({
@@ -55,7 +81,7 @@ export const EvalSuiteSave = z
       .refine((p) => utf8Bytes(p) <= EVAL_SUITE_LIMITS.promptBytes, 'at most 32 KiB')
       .describe("The template an ai node takes; a case's input fills {{input.…}}"),
     output_schema: JsonObject.describe(
-      "JSON Schema the answer must match, compiled the way an ai node's is; at most 16 KiB",
+      "JSON Schema the answer must match, compiled the way an ai node's is; over 16 KiB is 422 invalid_output_schema",
     ),
     model: z
       .string()
@@ -76,8 +102,12 @@ export const EvalSuiteSave = z
         ctx.addIssue({ code: 'custom', path: ['cases', i, 'input'], message: 'at most 8 KiB' });
       }
     });
-    if (utf8Bytes(JSON.stringify(body.output_schema)) > EVAL_SUITE_LIMITS.outputSchemaBytes) {
-      ctx.addIssue({ code: 'custom', path: ['output_schema'], message: 'at most 16 KiB' });
+    if (holdsUnstorable(body)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [],
+        message: 'a NUL character or an unpaired surrogate can not be stored',
+      });
     }
   });
 

@@ -18,6 +18,8 @@ export type { EvalSuite, EvalSuiteSummary, NewEvalSuite } from '@relay/db';
 export const EVAL_SUITE_LIMIT = 100;
 export const EVAL_SUITE_VERSION_LIMIT = 1000;
 const VERSIONS_LISTED = 200;
+/** Bounds what one compile of a caller's schema can cost. */
+const OUTPUT_SCHEMA_MAX_BYTES = 16 * 1024;
 
 export interface EvalSuiteRepos {
   readonly evalSuites: EvalSuiteRepository;
@@ -134,6 +136,13 @@ export function createEvalSuiteService(deps: {
     },
 
     async save(name, expectedVersion, suite, source) {
+      const schemaBytes = Buffer.byteLength(JSON.stringify(suite.outputSchema), 'utf8');
+      if (schemaBytes > OUTPUT_SCHEMA_MAX_BYTES) {
+        const message = `output_schema is ${String(schemaBytes)} bytes; at most ${String(OUTPUT_SCHEMA_MAX_BYTES)}`;
+        return fail('invalid_output_schema', message, [
+          { code: 'invalid_output_schema', path: 'output_schema', message },
+        ]);
+      }
       const compiled = compileOutputSchema(suite.outputSchema);
       if (!compiled.ok) {
         return fail('invalid_output_schema', `output_schema does not compile: ${compiled.reason}`, [

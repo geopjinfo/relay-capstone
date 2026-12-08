@@ -208,6 +208,13 @@ describe('eval suites (REQ-283)', () => {
     );
     expect(res.statusCode, res.body).toBe(422);
     expect(ErrorBody.parse(res.json()).error.code).toBe('invalid_output_schema');
+    const big = await save(
+      'big-schema',
+      body({ output_schema: { ...SCHEMA, description: 'x'.repeat(16 * 1024) } }),
+    );
+    expect(big.statusCode, big.body).toBe(422);
+    expect(ErrorBody.parse(big.json()).error.code).toBe('invalid_output_schema');
+    expect((await get('/ai/eval-suites/big-schema')).statusCode).toBe(404);
   });
 
   it('REQ-283: malformed bodies and names are 400 and store nothing', async () => {
@@ -231,12 +238,29 @@ describe('eval suites (REQ-283)', () => {
       body({ cases: [{ id: 'a', input: {}, expected: {} }] }),
       body({ cases: [{ id: 'a', input: {}, expected: { category: ['bug'] } }] }),
       body({ expectedVersion: -1 }),
+      body({
+        cases: [
+          {
+            id: 'a',
+            input: {},
+            expected: Object.fromEntries(
+              Array.from({ length: 21 }, (_, i) => [`f${String(i)}`, 1]),
+            ),
+          },
+        ],
+      }),
+      body({ prompt: 'Lone \ud800 surrogate' }),
+      body({ cases: [{ id: 'a', input: { ['k\udc00']: 1 }, expected: { urgent: true } }] }),
+      body({ cases: [{ id: 'a', input: { s: 'nul\u0000' }, expected: { urgent: true } }] }),
       { ...body(), extra: true },
     ]) {
       const res = await save('malformed', bad);
       expect(res.statusCode, res.body).toBe(400);
     }
     expect((await save('Not_Lower', body())).statusCode).toBe(400);
+    expect((await get('/ai/eval-suites/triage/versions/0')).statusCode).toBe(400);
+    const huge = await save('huge', body({ prompt: 'x'.repeat(1024 * 1024) }));
+    expect(huge.statusCode).toBe(413);
     expect((await save('-dash', body())).statusCode).toBe(400);
     expect((await get('/ai/eval-suites/malformed')).statusCode).toBe(404);
   });
@@ -298,23 +322,35 @@ describe('eval suites (REQ-283)', () => {
     ]);
   });
 
-  it('REQ-283: a workspace keeps at most 100 suites; a 101st name is 409 eval_suite_limit_reached', async () => {
-    const { rows } = await prod.tdb.pool.query<{ n: string }>(
-      `SELECT count(DISTINCT name)::text AS n FROM eval_suites WHERE workspace_id = 'ws_default'`,
+  it('REQ-283: two saves of the same new suite at once store one version; the other is 409', async () => {
+    const both = await Promise.all([
+      save('together', body({ model: 'a' })),
+      save('together', body({ model: 'b' })),
+    ]);
+    expect(both.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+    const versions = EvalSuiteVersions.parse(
+      (await get('/ai/eval-suites/together/versions')).json(),
     );
-    const have = Number(rows[0]?.n ?? '0');
-    // Filled in SQL: a hundred saves through the api would only test the same path again.
-    await prod.tdb.pool.query(
-      `INSERT INTO eval_suites (workspace_id, name, version, prompt, output_schema, cases)
-       SELECT 'ws_default', 'fill-' || g, 1, 'p', '{"type":"object"}', '[{"id":"a","input":{},"expected":{"x":1}}]'
-       FROM generate_series(1, $1::int) g`,
-      [100 - have],
-    );
-    const res = await save('one-too-many', body());
-    expect(res.statusCode, res.body).toBe(409);
-    expect(ErrorBody.parse(res.json()).error.code).toBe('eval_suite_limit_reached');
-    // A new version of a suite the workspace already keeps still saves.
-    expect((await save('triage', body({ expectedVersion: 2 }))).statusCode).toBe(201);
+    expect(versions.versions).toHaveLength(1);
+  });
+
+  it('REQ-283: the table refuses what the api refuses, so no other path can store it', async () => {
+    const insert = (
+      version: number,
+      name = 'direct',
+      cases = '[{"id":"a","input":{},"expected":{"x":1}}]',
+    ) =>
+      prod.tdb.pool.query(
+        `INSERT INTO eval_suites (workspace_id, name, version, prompt, output_schema, cases)
+         VALUES ('ws_default', $1, $2, 'p', '{}', $3::jsonb)`,
+        [name, version, cases],
+      );
+    await expect(insert(0)).rejects.toThrow(/check constraint/);
+    await expect(insert(1001)).rejects.toThrow(/check constraint/);
+    await expect(insert(1, 'Bad Name')).rejects.toThrow(/check constraint/);
+    await expect(insert(1, 'direct', '[]')).rejects.toThrow(/check constraint/);
+    // The generated case_count refuses a non-array before the check runs.
+    await expect(insert(1, 'direct', '{}')).rejects.toThrow(/non-array/);
   });
 
   it('REQ-283: a suite keeps at most 1000 versions; the next save is 409 eval_suite_version_limit_reached', async () => {
@@ -327,6 +363,29 @@ describe('eval suites (REQ-283)', () => {
     const res = await save('race', body({ expectedVersion: 1000 }));
     expect(res.statusCode, res.body).toBe(409);
     expect(ErrorBody.parse(res.json()).error.code).toBe('eval_suite_version_limit_reached');
+  });
+
+  it('REQ-283: a workspace keeps at most 100 suites; a 101st name is 409 eval_suite_limit_reached', async () => {
+    const { rows } = await prod.tdb.pool.query<{ n: string }>(
+      `SELECT count(DISTINCT name)::text AS n FROM eval_suites WHERE workspace_id = 'ws_default'`,
+    );
+    const have = Number(rows[0]?.n ?? '0');
+    // Filled in SQL: a hundred saves through the api would only test the same path again.
+    await prod.tdb.pool.query(
+      `INSERT INTO eval_suites (workspace_id, name, version, prompt, output_schema, cases)
+       SELECT 'ws_default', 'fill-' || g, 1, 'p', '{"type":"object"}', '[{"id":"a","input":{},"expected":{"x":1}}]'
+       FROM generate_series(1, $1::int) g`,
+      [100 - have],
+    );
+    // One slot left: two new names at once take it once.
+    await prod.tdb.pool.query(`DELETE FROM eval_suites WHERE name = 'fill-1'`);
+    const both = await Promise.all([save('last-a', body()), save('last-b', body())]);
+    expect(both.map((r) => r.statusCode).sort()).toEqual([201, 409]);
+    const res = await save('one-too-many', body());
+    expect(res.statusCode, res.body).toBe(409);
+    expect(ErrorBody.parse(res.json()).error.code).toBe('eval_suite_limit_reached');
+    // A new version of a suite the workspace already keeps still saves.
+    expect((await save('triage', body({ expectedVersion: 2 }))).statusCode).toBe(201);
   });
 
   it('REQ-283: with the flag off, and under graded, the routes do not exist', async () => {

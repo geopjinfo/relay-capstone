@@ -11801,7 +11801,7 @@ export interface paths {
             expectedVersion: number;
             /** @description The model to run on; null for the worker's default */
             model: string | null;
-            /** @description JSON Schema the answer must match, compiled the way an ai node's is; at most 16 KiB */
+            /** @description JSON Schema the answer must match, compiled the way an ai node's is; over 16 KiB is 422 invalid_output_schema */
             output_schema: {
               [key: string]: unknown;
             };
