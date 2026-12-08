@@ -617,7 +617,7 @@ function RouteEditor(props: {
           >
             <option value="">Any region</option>
             <option value="eu">EU only</option>
-            <option value="us">US only</option>
+            <option value="us">United States only</option>
           </select>
         </label>
         <label className="flex items-center gap-2 text-sm">
