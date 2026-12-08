@@ -35,6 +35,8 @@ ops/observability/*
 compose.pitr.yaml
 compose.prism.yaml
 compose.faults.yaml
+compose.demo.yaml
+compose.bench.yaml
 Dockerfile
 *.Dockerfile
 .dockerignore

@@ -24,6 +24,12 @@ import type { InputChecker } from '../lib/input-check.js';
 import { RATE_LIMITED, type RateVerdict } from '../lib/rate-limiter.js';
 import { secretEquals } from '../lib/secret-compare.js';
 import { verifySignature, type SignedRequest } from '../lib/standard-webhooks.js';
+import {
+  hasVendorHeaders,
+  isVendorScheme,
+  REQUIRED_HEADER,
+  verifyVendorSignature,
+} from '../lib/vendor-signatures.js';
 import type { Logger } from '../observability/logger.js';
 import { startRunTrace, type RunTrace } from '../observability/tracing.js';
 import { recordAudit } from './audit.js';
@@ -91,6 +97,17 @@ export interface TriggerService {
     log: Logger,
     /** The Standard Webhooks headers and raw body; checked when the trigger names a signing secret (REQ-224). */
     signed?: SignedRequest,
+  ): Promise<Result<QueuedRun>>;
+  /**
+   * An inbound email posted to the workflow's webhook (REQ-468): the same checks as `webhook`,
+   * with the provider's message id as the trigger key, so a retried post replays the first run.
+   */
+  inboundEmail(
+    workflowId: string,
+    secret: string | undefined,
+    body: Readonly<Record<string, unknown>>,
+    log: Logger,
+    key: string | undefined,
   ): Promise<Result<QueuedRun>>;
   /**
    * One schedule occurrence (REQ-233), inside the scheduler's fire transaction: the serving
@@ -168,6 +185,9 @@ function checkWebhook(
   if (wf === null || trigger?.type !== 'webhook' || trigger.secret === undefined) {
     return noWebhook(workflowId);
   }
+  // A vendor can't add X-Relay-Secret, so its signature, checked by the caller and never skipped,
+  // is the credential instead (REQ-469, D-1540).
+  if (trigger.signing_secret !== undefined && isVendorScheme(trigger.signature_scheme)) return null;
   if (secret === undefined || secret === '') {
     return { code: 'webhook_secret_missing', message: 'X-Relay-Secret header is required' };
   }
@@ -184,9 +204,15 @@ function checkWebhook(
  * would refuse the run during a rolling deploy.
  */
 function runSnapshot(def: TriggerTarget['definition']): TriggerTarget['definition'] {
-  if (def.usage === undefined) return def;
+  if (def.usage === undefined && def.trigger.signature_scheme === undefined) return def;
   const rest = { ...def };
   delete rest.usage;
+  // Likewise the signature scheme (REQ-469): only the api reads it, before the run exists.
+  if (def.trigger.signature_scheme !== undefined) {
+    const trigger = { ...def.trigger };
+    delete trigger.signature_scheme;
+    rest.trigger = trigger;
+  }
   return rest;
 }
 
@@ -227,6 +253,12 @@ async function within<T>(trace: RunTrace, fn: (t: RunTrace) => Promise<T>): Prom
   }
 }
 
+/** A verified signature's trigger key; `anyBody` when the key is the vendor's own event id. */
+interface SignedKey {
+  readonly key: string;
+  readonly anyBody: boolean;
+}
+
 export function createTriggerService(deps: {
   readonly uow: UnitOfWork<TriggerRepositories>;
   readonly runId?: () => string;
@@ -245,8 +277,9 @@ export function createTriggerService(deps: {
   /** RELAY_WORKFLOW_USAGE: check the body against the serving version's input_schema (REQ-622). */
   readonly inputCheck?: InputChecker;
   /**
-   * The per-workflow hook limit (REQ-260), asked only once X-Relay-Secret is right, so only
-   * a sender who knows the secret uses it up. Absent: unlimited, as in v1.
+   * The per-workflow hook limit (REQ-260), asked only once the credential is right (X-Relay-Secret,
+   * or a vendor's signature), so only a sender who knows the secret uses it up. Absent: unlimited,
+   * as in v1.
    */
   readonly admitWebhook?: (workflowId: string) => Promise<RateVerdict>;
   /**
@@ -271,19 +304,68 @@ export function createTriggerService(deps: {
   async function checkSignature(
     repos: TriggerRepositories,
     name: string,
+    scheme: string | undefined,
     signed: SignedRequest | undefined,
     log: Logger,
-  ): Promise<Result<string>> {
-    if (
-      signed === undefined ||
-      signed.signature === undefined ||
-      signed.id === undefined ||
-      signed.timestamp === undefined
-    )
-      return fail(
-        'webhook_signature_missing',
-        'webhook-id, webhook-timestamp and webhook-signature are required',
+  ): Promise<Result<SignedKey>> {
+    const vendor = isVendorScheme(scheme) ? scheme : null;
+    if (vendor === null) {
+      if (
+        signed === undefined ||
+        signed.signature === undefined ||
+        signed.id === undefined ||
+        signed.timestamp === undefined
+      )
+        return fail(
+          'webhook_signature_missing',
+          'webhook-id, webhook-timestamp and webhook-signature are required',
+        );
+    } else if (signed === undefined || !hasVendorHeaders(vendor, signed.vendor ?? {})) {
+      return fail('webhook_signature_missing', `${REQUIRED_HEADER[vendor]} is required`);
+    }
+    const values = await signingValues(repos, name, log);
+    if (!values.ok) return values;
+    if (vendor !== null) {
+      const checked = verifyVendorSignature(
+        vendor,
+        signed.vendor ?? {},
+        signed.rawBody,
+        values.value,
+        nowSeconds(),
       );
+      if (checked.ok)
+        return ok({ key: `${vendor}:${checked.deliveryId}`, anyBody: checked.byEventId });
+      return fail(
+        'webhook_signature_invalid',
+        checked.reason === 'stale'
+          ? 'the signed timestamp is more than 5 minutes from now'
+          : 'webhook signature does not verify',
+      );
+    }
+    const checked = verifySignature(signed, values.value, nowSeconds());
+    if (checked.ok) return ok({ key: `webhook-id:${checked.id}`, anyBody: false });
+    if (checked.reason === 'bad_secret')
+      log.error(
+        { signing_secret: name },
+        'webhook signing secret is not a whsec_ key of 24 to 64 bytes',
+      );
+    return fail(
+      'webhook_signature_invalid',
+      checked.reason === 'stale'
+        ? 'webhook-timestamp is more than 5 minutes from now'
+        : 'webhook signature does not verify',
+    );
+  }
+
+  /**
+   * The two newest active versions of a signing secret, opened. Fails closed: a trigger that
+   * names a signing secret is never accepted unsigned, even with the store off.
+   */
+  async function signingValues(
+    repos: TriggerRepositories,
+    name: string,
+    log: Logger,
+  ): Promise<Result<string[]>> {
     const { cipher, workspaceId: ws } = deps;
     if (
       deps.secrets !== true ||
@@ -300,13 +382,14 @@ export function createTriggerService(deps: {
       log.error({ signing_secret: name }, 'webhook signing secret has no active version');
       return fail('webhook_signature_invalid', 'webhook signature does not verify');
     }
-    let values: string[];
     let dataKey: Buffer | null = null;
     try {
       dataKey = await cipher.unwrap(ws, key);
       const k = dataKey;
-      values = versions.map((v) =>
-        cipher.open(k, { workspaceId: ws, name, version: v.version }, v.ciphertext),
+      return ok(
+        versions.map((v) =>
+          cipher.open(k, { workspaceId: ws, name, version: v.version }, v.ciphertext),
+        ),
       );
     } catch (err) {
       if (err instanceof SecretsUnavailableError) {
@@ -317,19 +400,6 @@ export function createTriggerService(deps: {
     } finally {
       dataKey?.fill(0);
     }
-    const checked = verifySignature(signed, values, nowSeconds());
-    if (checked.ok) return ok(checked.id);
-    if (checked.reason === 'bad_secret')
-      log.error(
-        { signing_secret: name },
-        'webhook signing secret is not a whsec_ key of 24 to 64 bytes',
-      );
-    return fail(
-      'webhook_signature_invalid',
-      checked.reason === 'stale'
-        ? 'webhook-timestamp is more than 5 minutes from now'
-        : 'webhook signature does not verify',
-    );
   }
   const runId = deps.runId ?? newRunId;
   const runTrace = deps.runTrace ?? startRunTrace;
@@ -539,6 +609,11 @@ export function createTriggerService(deps: {
     source: AuditSource | null,
     idempotencyKey?: string,
     signed?: SignedRequest,
+    /**
+     * The key alone names the request (REQ-468): an inbound email's message id is the provider's
+     * own, so a retry replays even if the parsed body differs, say after a deploy changed a cap.
+     */
+    keyOnly = false,
   ): Promise<Result<QueuedRun>> =>
     within(runTrace(workflowId), (trace) =>
       deps.uow.transaction(async (repos) => {
@@ -548,14 +623,22 @@ export function createTriggerService(deps: {
           return { ok: false, error: refused };
         }
         if (wf === null) return fail('not_found', `Workflow ${workflowId} not found`);
-        // A signed webhook (REQ-224): verified after X-Relay-Secret, before anything is claimed.
-        // With dedupe on, its verified webhook-id is the trigger key, so a redelivery replays.
+        // A signed webhook (REQ-224, REQ-469): verified before anything is claimed. With dedupe on,
+        // its verified delivery id is the trigger key, so a redelivery replays.
         let key = idempotencyKey;
-        const { signing_secret: signingSecret, dedupe } = wf.definition.trigger;
+        let anyBody = keyOnly;
+        const {
+          signing_secret: signingSecret,
+          signature_scheme: scheme,
+          dedupe,
+        } = wf.definition.trigger;
         if (triggerType === 'webhook' && signingSecret !== undefined) {
-          const verified = await checkSignature(repos, signingSecret, signed, log);
+          const verified = await checkSignature(repos, signingSecret, scheme, signed, log);
           if (!verified.ok) return verified;
-          if (dedupe === true) key = `webhook-id:${verified.value}`;
+          if (dedupe === true) {
+            key = verified.value.key;
+            anyBody = verified.value.anyBody;
+          }
         }
         const id = runId();
         // The key is claimed before the run exists, so a concurrent request with the same key
@@ -572,7 +655,7 @@ export function createTriggerService(deps: {
             windowSeconds: TRIGGER_KEY_WINDOW_SECONDS,
           });
           if (claim.kind === 'existing') {
-            if (!claim.requestSha256.equals(digest)) {
+            if (!anyBody && !claim.requestSha256.equals(digest)) {
               return fail(
                 'idempotency_key_reused',
                 'Idempotency-Key was already used with a different request body',
@@ -731,36 +814,63 @@ export function createTriggerService(deps: {
       }),
     manual: (workflowId, input, log, source, idempotencyKey) =>
       trigger(workflowId, 'manual', input, checkManual, log, source, idempotencyKey),
-    webhook: async (workflowId, secret, body, log, signed) => {
-      // The limit is asked outside the trigger's transaction, so a request waiting for the
-      // limiter's connection never holds one the run insert needs. A short read checks
-      // X-Relay-Secret first, and its refusal is the answer: junk costs one read, never the
-      // limit or a second transaction. The signature, when there is one, is checked later.
-      if (deps.admitWebhook !== undefined) {
-        const read = await deps.uow.transaction(async (repos) => ({
-          ok: true,
-          target: await repos.workflows.getTriggerTarget(workflowId),
-        }));
-        const refused = checkWebhook(read.target, workflowId, secret);
-        if (refused !== null) return { ok: false, error: refused };
-        const verdict = await deps.admitWebhook(workflowId);
-        if (!verdict.allowed) {
-          return {
-            ok: false,
-            error: { ...RATE_LIMITED, retryAfterSeconds: verdict.retryAfterSeconds },
-          };
-        }
-      }
-      return trigger(
-        workflowId,
-        'webhook',
-        body,
-        (wf) => checkWebhook(wf, workflowId, secret),
-        log,
-        null,
-        undefined,
-        signed,
-      );
-    },
+    webhook: (workflowId, secret, body, log, signed) =>
+      hook(workflowId, secret, body, log, signed, undefined),
+    inboundEmail: (workflowId, secret, body, log, key) =>
+      hook(workflowId, secret, body, log, undefined, key),
   };
+
+  async function hook(
+    workflowId: string,
+    secret: string | undefined,
+    body: Readonly<Record<string, unknown>>,
+    log: Logger,
+    signed: SignedRequest | undefined,
+    key: string | undefined,
+  ): Promise<Result<QueuedRun>> {
+    // The limit is asked outside the trigger's transaction, so a request waiting for the
+    // limiter's connection never holds one the run insert needs. A short read checks the
+    // credential first, and its refusal is the answer: junk costs one read, never the limit
+    // or a second transaction. That's X-Relay-Secret, or for a vendor scheme, which has no
+    // such header, the vendor's signature (REQ-469). A Standard Webhooks signature is checked
+    // later, after the relay secret already proved the caller.
+    if (deps.admitWebhook !== undefined) {
+      const read = await deps.uow.transaction(async (repos): Promise<Result<null>> => {
+        const target = await repos.workflows.getTriggerTarget(workflowId);
+        const refused = checkWebhook(target, workflowId, secret);
+        if (refused !== null) return { ok: false, error: refused };
+        const t = target?.definition.trigger;
+        if (t?.signing_secret !== undefined && isVendorScheme(t.signature_scheme)) {
+          const verified = await checkSignature(
+            repos,
+            t.signing_secret,
+            t.signature_scheme,
+            signed,
+            log,
+          );
+          if (!verified.ok) return verified;
+        }
+        return ok(null);
+      });
+      if (!read.ok) return read;
+      const verdict = await deps.admitWebhook(workflowId);
+      if (!verdict.allowed) {
+        return {
+          ok: false,
+          error: { ...RATE_LIMITED, retryAfterSeconds: verdict.retryAfterSeconds },
+        };
+      }
+    }
+    return trigger(
+      workflowId,
+      'webhook',
+      body,
+      (wf) => checkWebhook(wf, workflowId, secret),
+      log,
+      null,
+      key,
+      signed,
+      key !== undefined,
+    );
+  }
 }

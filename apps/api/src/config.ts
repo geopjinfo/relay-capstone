@@ -157,6 +157,7 @@ export const API_ENV_SCHEMA = z
       .default('groups'),
     // Slack interactive approvals (REQ-461); required and used only with RELAY_SLACK_APPROVALS on.
     RELAY_SLACK_SIGNING_SECRET: z.string().min(16).max(256).optional(),
+    RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
     RELAY_PUBLIC_URL: z.url().optional(),
     // Teams interactive approvals (REQ-462): the bot's Entra app registration, and the one Entra
@@ -359,6 +360,8 @@ export interface ApiConfig {
   readonly publicUrl: string | null;
   /** Set only when RELAY_SLACK_APPROVALS is on (REQ-461). The secret is never logged. */
   readonly slack: { readonly signingSecret: string; readonly publicUrl: string } | null;
+  /** Set only when RELAY_EMAIL_APPROVALS is on (REQ-464). The secret is never logged. */
+  readonly emailApprovals: { readonly linkSecret: string } | null;
   /** Set only when RELAY_TEAMS_APPROVALS is on (REQ-462). The password is never logged. */
   readonly teams: TeamsSettings | null;
   readonly nlCompilerEnabled: boolean;
@@ -449,6 +452,7 @@ export const API_SECRET_FILES = [
   'AI_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
   'RELAY_SLACK_SIGNING_SECRET',
+  'RELAY_APPROVAL_LINK_SECRET',
   'RELAY_TEAMS_APP_PASSWORD',
   // The URL can carry the Redis password.
   'RELAY_REDIS_URL',
@@ -582,6 +586,12 @@ export function loadApiConfig(
     !flagOn(profile.flags, 'RELAY_COST_LEDGER')
       ? [{ path: 'RELAY_AI_BUDGETS', message: 'needs RELAY_COST_LEDGER=true' }]
       : []),
+    // An MCP server's credential and allowlist live in a connection (REQ-470).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_MCP_CLIENT') &&
+    !flagOn(profile.flags, 'RELAY_CONNECTIONS')
+      ? [{ path: 'RELAY_MCP_CLIENT', message: 'needs RELAY_CONNECTIONS=true' }]
+      : []),
     // OAuth2 consent sends the provider back to it (REQ-466); a bad one would refuse every consent.
     ...(parsed.success &&
     profile.ok &&
@@ -594,6 +604,9 @@ export function loadApiConfig(
       : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SLACK_APPROVALS')
       ? slackIssues(parsed.data, profile.flags)
+      : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS')
+      ? emailApprovalIssues(parsed.data, profile.flags)
       : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_TEAMS_APPROVALS')
       ? teamsIssues(parsed.data, profile.flags, flagOn(profile.flags, 'RELAY_SLACK_APPROVALS'))
@@ -681,6 +694,9 @@ export function loadApiConfig(
       ...(env['RELAY_RATE_WINDOW_SECONDS'] === undefined
         ? {}
         : { windowOverride: e.RELAY_RATE_WINDOW_SECONDS }),
+      ...(env['RELAY_MAX_READY_JOBS'] === undefined
+        ? {}
+        : { maxReadyJobsOverride: e.RELAY_MAX_READY_JOBS }),
       overrides: Object.fromEntries(
         Object.values(RUNTIME_SETTINGS)
           .filter(
@@ -753,6 +769,10 @@ export function loadApiConfig(
             // The console route is appended to it, so one trailing slash or none reads the same.
             publicUrl: e.RELAY_PUBLIC_URL.replace(/\/+$/, ''),
           }
+        : null,
+    emailApprovals:
+      flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS') && e.RELAY_APPROVAL_LINK_SECRET !== undefined
+        ? { linkSecret: e.RELAY_APPROVAL_LINK_SECRET }
         : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
     compilerAi: compilerAiOf(e),
@@ -854,6 +874,27 @@ const PUBLIC_URL_ISSUE = {
 /** https, or http on a loopback host only, for a provider or callback on the same machine. */
 function secureOrLoopback(url: URL): boolean {
   return url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK.has(url.hostname));
+}
+
+/** Email approval links (REQ-464) are confirmed by a signed-in person, checked by a shared secret. */
+function emailApprovalIssues(
+  e: ApiEnv,
+  flags: readonly ResolvedFlag[],
+): { path: string; message: string }[] {
+  const issues: { path: string; message: string }[] = [];
+  if (e.RELAY_APPROVAL_LINK_SECRET === undefined) {
+    issues.push({
+      path: 'RELAY_APPROVAL_LINK_SECRET',
+      message: 'is required when RELAY_EMAIL_APPROVALS=true',
+    });
+  }
+  if (!flagOn(flags, 'RELAY_LOCAL_LOGIN') && !flagOn(flags, 'RELAY_OIDC_LOGIN')) {
+    issues.push({
+      path: 'RELAY_EMAIL_APPROVALS',
+      message: 'needs RELAY_LOCAL_LOGIN=true or RELAY_OIDC_LOGIN=true',
+    });
+  }
+  return issues;
 }
 
 /**

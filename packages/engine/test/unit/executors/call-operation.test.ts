@@ -363,6 +363,29 @@ describe('call_operation (REQ-494 part three)', () => {
     expect(client.requests).toEqual([]);
   });
 
+  it('REQ-494: a header named twice in different case and a stored check that does not compile fail before sending', async () => {
+    const loose = new FakeOperations({
+      'files@1#search': { ...lookup, paramsCheck: { type: 'object' } },
+      'files@1#broken': { ...lookup, paramsCheck: { type: 'no-such-type' } },
+    });
+    const client = new FakeSideEffectClient();
+    const exec = callOperationExecutor({ client, operations: loose });
+    const search = { integration: 'files', version: 1, operation: 'search', method: 'GET' };
+    const messages = [];
+    for (const params of [
+      { ...search, path: { name: 'a' }, header: { 'X-Tag': 'a', 'x-tag': 'b' } },
+      { ...search, operation: 'broken', path: { name: 'a' } },
+    ]) {
+      const r = await exec.execute(planned(params), ctx);
+      messages.push(r.kind === 'failed' ? `${r.error.code}: ${r.error.message}` : r.kind);
+    }
+    expect(messages).toEqual([
+      'invalid_params: files v1 search: header names the same header twice',
+      "operation_unavailable: files v1 broken: its stored checks can't be compiled",
+    ]);
+    expect(client.requests).toEqual([]);
+  });
+
   it('REQ-494: a stored operation the reader refuses fails permanent without a send', async () => {
     const broken: OperationSource = {
       get: () => Promise.reject(new Error('stored params_check is not an object')),

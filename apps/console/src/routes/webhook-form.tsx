@@ -1,7 +1,13 @@
-import type { CreateWebhookRequest, Webhook, WebhookKind } from '@relay/contract';
+import type {
+  CreateWebhookRequest,
+  TeamsConversation,
+  Webhook,
+  WebhookKind,
+} from '@relay/contract';
 import { isMailtoUrl, WebhookEventType } from '@relay/contract/webhook-events';
 import { useId, useState, type JSX, type Ref, type SubmitEvent } from 'react';
 import { Button } from '../components/button.js';
+import { useTeamsConversations } from '../hooks/use-webhooks.js';
 import { SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
 
 const KIND_OPTIONS = [
@@ -10,14 +16,22 @@ const KIND_OPTIONS = [
   ['teams', 'Teams message'],
   ['email', 'Email'],
 ] as const satisfies readonly (readonly [WebhookKind, string])[];
+const TEAMS_BOT_OPTION = ['teams_bot', 'Teams (Relay bot)'] as const;
 
 const isKind = (value: unknown): value is WebhookKind =>
-  KIND_OPTIONS.some(([kind]) => kind === value);
+  value === TEAMS_BOT_OPTION[0] || KIND_OPTIONS.some(([kind]) => kind === value);
+
+const CONVERSATION_TYPES = {
+  channel: 'channel',
+  groupChat: 'group chat',
+  personal: 'personal chat',
+} as const satisfies Record<TeamsConversation['conversation_type'], string>;
 
 // One plain address, by the api's own rule (REQ-463).
 const isEmailAddress = (value: string): boolean => isMailtoUrl(`mailto:${value}`);
 
-const isChat = (kind: WebhookKind): boolean => kind === 'slack' || kind === 'teams';
+const isChat = (kind: WebhookKind): boolean =>
+  kind === 'slack' || kind === 'teams' || kind === 'teams_bot';
 
 function isEndpointUrl(value: string): boolean {
   try {
@@ -45,6 +59,11 @@ export function WebhookForm({
   // The kind can't change on an edit; on a create it decides what the destination field asks for.
   const [chosenKind, setChosenKind] = useState<WebhookKind>(webhook?.kind ?? 'standard');
   const email = chosenKind === 'email';
+  // Only a create picks a conversation; the bot kind is offered once the api lists where it is.
+  const conversations = useTeamsConversations(webhook === undefined);
+  // Kept once loaded, so a failed refetch can't swap the picker back to a free URL mid-form.
+  const botOffered = webhook === undefined && conversations.data !== undefined;
+  const picking = botOffered && chosenKind === 'teams_bot';
   const hintId = useId();
   function submit(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -61,6 +80,10 @@ export function WebhookForm({
       return;
     if (kind === 'email' && !isEmailAddress(url.trim())) {
       setInvalid('Enter one email address, with no name or second address.');
+      return;
+    }
+    if (picking && url === '') {
+      setInvalid('Choose the Teams conversation to post to.');
       return;
     }
     if (kind !== 'email' && !isEndpointUrl(url)) {
@@ -105,7 +128,7 @@ export function WebhookForm({
               setInvalid('');
             }}
           >
-            {KIND_OPTIONS.map(([kind, label]) => (
+            {[...KIND_OPTIONS, ...(botOffered ? [TEAMS_BOT_OPTION] : [])].map(([kind, label]) => (
               <option key={kind} value={kind}>
                 {label}
               </option>
@@ -113,25 +136,53 @@ export function WebhookForm({
           </select>
         </label>
       )}
-      <label className={SETTINGS_LABEL}>
-        {email ? 'Email address' : 'Endpoint URL'}
-        <input
-          key={email ? 'email' : 'url'}
-          className={SETTINGS_INPUT}
-          name="url"
-          // Checked on submit with the api's rule, so the message names what is wrong.
-          type={email ? 'text' : 'url'}
-          inputMode={email ? 'email' : undefined}
-          maxLength={email ? 254 : 2048}
-          required
-          defaultValue={email ? webhook?.url.replace(/^mailto:/, '') : webhook?.url}
-          aria-describedby={webhook !== undefined && isChat(webhook.kind) ? hintId : undefined}
-        />
-      </label>
+      {picking ? (
+        <>
+          <label className={SETTINGS_LABEL}>
+            Teams conversation
+            <select
+              className={SETTINGS_INPUT}
+              name="url"
+              defaultValue=""
+              aria-describedby={conversations.data.length === 0 ? hintId : undefined}
+            >
+              <option value="">Choose a conversation</option>
+              {conversations.data.map((c) => (
+                <option key={c.conversation_id} value={c.bot_url}>
+                  {c.name} ({CONVERSATION_TYPES[c.conversation_type]})
+                </option>
+              ))}
+            </select>
+          </label>
+          {conversations.data.length === 0 && (
+            <p id={hintId} className="m-0 text-sm">
+              The Relay bot isn’t in any Teams conversation yet. Add its app to a team or chat in
+              Teams, then come back.
+            </p>
+          )}
+        </>
+      ) : (
+        <label className={SETTINGS_LABEL}>
+          {email ? 'Email address' : 'Endpoint URL'}
+          <input
+            key={email ? 'email' : 'url'}
+            className={SETTINGS_INPUT}
+            name="url"
+            // Checked on submit with the api's rule, so the message names what is wrong.
+            type={email ? 'text' : 'url'}
+            inputMode={email ? 'email' : undefined}
+            maxLength={email ? 254 : 2048}
+            required
+            defaultValue={email ? webhook?.url.replace(/^mailto:/, '') : webhook?.url}
+            aria-describedby={webhook !== undefined && isChat(webhook.kind) ? hintId : undefined}
+          />
+        </label>
+      )}
       {webhook !== undefined && isChat(webhook.kind) && (
         <p id={hintId} className="m-0 text-sm">
-          The saved URL stays hidden because it works as a password for the channel. Leave it as
-          shown to keep it, or paste a new one.
+          {webhook.kind === 'teams_bot'
+            ? 'The saved conversation address stays hidden. Leave it as shown to keep it; to post to another conversation, create a new endpoint.'
+            : 'The saved URL stays hidden because it works as a password for the channel. Leave it as shown to keep it, or paste a new one.'}
         </p>
       )}
       <label className={SETTINGS_LABEL}>

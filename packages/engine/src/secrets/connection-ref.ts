@@ -1,5 +1,6 @@
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import type { SecretRef } from '../ports/secret-cipher.js';
+import { agentMcpConnections } from '../executors/agent-params.js';
 import { SECRET_NAME_PATTERN } from './secret-ref.js';
 
 /** The key a definition uses to point at a connection: `{"$connection": "CRM"}` (REQ-460). */
@@ -84,9 +85,19 @@ export function nodeConnectionRefs(node: NodeDef): readonly ConnectionRefSite[] 
   });
 }
 
-/** Every connection a definition references, sorted and once each; what a trigger pins. */
+/**
+ * Every connection a definition references, sorted and once each; what a trigger pins. An agent's
+ * MCP tools name their connection too (REQ-470), so a run calls the server version it pinned.
+ */
 export function definitionConnectionNames(def: WorkflowDefinition): readonly string[] {
-  return [...new Set(def.nodes.flatMap((n) => nodeConnectionRefs(n).map((r) => r.name)))].sort();
+  return [
+    ...new Set(
+      def.nodes.flatMap((n) => [
+        ...nodeConnectionRefs(n).map((r) => r.name),
+        ...(n.type === 'agent' ? agentMcpConnections(n.params ?? {}) : []),
+      ]),
+    ),
+  ].sort();
 }
 
 /**

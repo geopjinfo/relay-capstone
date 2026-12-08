@@ -92,6 +92,22 @@ export interface NewIntegrationVersion {
   readonly operations: readonly NewIntegrationOperation[];
 }
 
+/** One operation of a version as a diff reads it; `schemas` only when it may have changed. */
+export interface IntegrationDiffOperationRecord extends IntegrationOperationSummaryRecord {
+  readonly schemas: { readonly params: unknown; readonly output: unknown } | null;
+  /** The operation's security alternatives as stored (REQ-494); JSON comes back unparsed. */
+  readonly security: unknown;
+}
+
+export interface IntegrationDiffSideRecord {
+  /** False for a version imported before security schemes were kept, whose security is unknown. */
+  readonly authKnown: boolean;
+  /** Every operation of the version, in spec order. */
+  readonly operations: readonly IntegrationDiffOperationRecord[];
+  /** The defs the loaded schemas reach. */
+  readonly defs: ReadonlyMap<string, unknown>;
+}
+
 /** How many versions a detail read lists; older ones stay stored for steps that named them. */
 export const INTEGRATION_VERSIONS_LISTED = 50;
 
@@ -135,6 +151,20 @@ export interface IntegrationRepository {
     operationId: string,
     version: number,
   ): Promise<{ method: string; paramsCheck: unknown; outputCheck: unknown } | null>;
+  /** The integration's current version number; null when there is no such integration. */
+  currentVersion(name: string): Promise<number | null>;
+  /**
+   * Both versions' operations for a diff (REQ-495). Schemas are loaded only for operations kept
+   * in both whose stored schemas, endpoint or reached defs differ; null when a version is missing.
+   */
+  diffSides(
+    name: string,
+    from: number,
+    to: number,
+  ): Promise<{
+    readonly before: IntegrationDiffSideRecord;
+    readonly after: IntegrationDiffSideRecord;
+  } | null>;
 }
 
 const json = (value: unknown): string => JSON.stringify(value);
@@ -426,6 +456,136 @@ export function createIntegrationRepository(
         outputCheck: op.output_check,
         defs: new Map(defs.map((d) => [d.def_name, d.schema])),
       };
+    },
+
+    async currentVersion(name) {
+      const row = await db
+        .selectFrom('integrations')
+        .select('current_version')
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .executeTakeFirst();
+      return row?.current_version ?? null;
+    },
+
+    async diffSides(name, from, to) {
+      const found = await db
+        .selectFrom('integration_versions')
+        .select(['version', sql<boolean>`auth_schemes IS NOT NULL`.as('auth_known')])
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .where('version', 'in', [from, to])
+        .execute();
+      if (found.length !== new Set([from, to]).size) return null;
+
+      // Defs whose stored schema differs or that only one version has. jsonb compares by value,
+      // so key order in what was stored doesn't matter.
+      const changedDefs = new Set(
+        (
+          await sql<{ def_name: string }>`
+            SELECT coalesce(a.def_name, b.def_name) AS def_name
+            FROM (SELECT def_name, schema FROM integration_defs
+                  WHERE workspace_id = ${ws} AND name = ${name} AND version = ${from}) a
+            FULL JOIN (SELECT def_name, schema FROM integration_defs
+                       WHERE workspace_id = ${ws} AND name = ${name} AND version = ${to}) b
+              ON a.def_name = b.def_name
+            WHERE a.schema IS DISTINCT FROM b.schema`.execute(db)
+        ).rows.map((r) => r.def_name),
+      );
+
+      // md5 of jsonb's canonical text stands in for the schemas, so unchanged operations never
+      // leave the database.
+      const listed = await db
+        .selectFrom('integration_operations')
+        .select([
+          'version',
+          'operation_id',
+          'title',
+          'description',
+          'method',
+          'path',
+          'tags',
+          'security',
+          'def_names',
+          sql<string>`md5(params_schema::text) || md5(output_schema::text)`.as('shape'),
+        ])
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .where('version', 'in', [from, to])
+        .orderBy('version')
+        .orderBy('seq')
+        .execute();
+      const fromRows = listed.filter((r) => r.version === from);
+      const toRows = listed.filter((r) => r.version === to);
+      const fromById = new Map(fromRows.map((r) => [r.operation_id, r]));
+      const candidates = new Set<string>();
+      for (const r of toRows) {
+        const was = fromById.get(r.operation_id);
+        if (was === undefined) continue;
+        if (
+          was.shape !== r.shape ||
+          was.method !== r.method ||
+          was.path !== r.path ||
+          JSON.stringify(was.security) !== JSON.stringify(r.security) ||
+          was.def_names.some((d) => changedDefs.has(d)) ||
+          r.def_names.some((d) => changedDefs.has(d))
+        )
+          candidates.add(r.operation_id);
+      }
+
+      const schemas = new Map<string, { params: unknown; output: unknown }>();
+      if (candidates.size > 0) {
+        const rows = await db
+          .selectFrom('integration_operations')
+          .select(['version', 'operation_id', 'params_schema', 'output_schema'])
+          .where('workspace_id', '=', ws)
+          .where('name', '=', name)
+          .where('version', 'in', [from, to])
+          .where('operation_id', 'in', [...candidates])
+          .execute();
+        for (const r of rows)
+          schemas.set(`${String(r.version)}:${r.operation_id}`, {
+            params: r.params_schema,
+            output: r.output_schema,
+          });
+      }
+
+      const side = async (
+        version: number,
+        rows: typeof listed,
+      ): Promise<IntegrationDiffSideRecord> => {
+        const reached = new Set<string>();
+        for (const r of rows)
+          if (candidates.has(r.operation_id)) for (const d of r.def_names) reached.add(d);
+        const defs =
+          reached.size === 0
+            ? []
+            : await db
+                .selectFrom('integration_defs')
+                .select(['def_name', 'schema'])
+                .where('workspace_id', '=', ws)
+                .where('name', '=', name)
+                .where('version', '=', version)
+                .where('def_name', 'in', [...reached])
+                .execute();
+        return {
+          authKnown: found.find((f) => f.version === version)?.auth_known ?? false,
+          operations: rows.map((r) => ({
+            id: r.operation_id,
+            name: r.title,
+            description: r.description,
+            method: r.method,
+            path: r.path,
+            tags: r.tags,
+            security: r.security,
+            schemas: candidates.has(r.operation_id)
+              ? (schemas.get(`${String(version)}:${r.operation_id}`) ?? null)
+              : null,
+          })),
+          defs: new Map(defs.map((d) => [d.def_name, d.schema])),
+        };
+      };
+      return { before: await side(from, fromRows), after: await side(to, toRows) };
     },
   };
 }

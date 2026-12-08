@@ -73,6 +73,12 @@ export {
   type RetryPolicyVersion,
 } from './repositories/retry-policy-repository.js';
 export {
+  createWorkflowGitSourceRepository,
+  type GitSource,
+  type NewGitSource,
+  type WorkflowGitSourceRepository,
+} from './repositories/workflow-git-source-repository.js';
+export {
   createApprovalRepository,
   type Approval,
   type ApprovalRepository,
@@ -91,6 +97,7 @@ export {
   type DecisionLogPage,
   type GateApproval,
   type NewApproval,
+  type PendingGate,
   pendingApprovalCount,
 } from './repositories/approval-repository.js';
 export {
@@ -390,6 +397,8 @@ export {
   createIntegrationRepository,
   INTEGRATION_VERSIONS_LISTED,
   type IntegrationDetailRecord,
+  type IntegrationDiffOperationRecord,
+  type IntegrationDiffSideRecord,
   type IntegrationOperationRecord,
   type IntegrationOperationSummaryRecord,
   type IntegrationRepository,
