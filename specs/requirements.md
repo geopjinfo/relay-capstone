@@ -2365,6 +2365,13 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 
 Not in part one (D-1160): flows that start from a template and from plain English join this suite with the gallery (REQ-342) and the describe flow (REQ-328).
 
+### REQ-515 Zoom, fit and minimap (v2 Should, G7b, size S)
+Decision D-1483.
+- With focus anywhere in a canvas (a card or the canvas toolbar), in the builder and in the read-only graph: `=` or `+` zooms in, `-` zooms out, `0` goes back to actual size (100%) and `F` fits the whole workflow. A key with Ctrl, Cmd or Alt, a key typed in a text field and a key another handler already took are left alone, and the keys don't move focus.
+- Ctrl (or a trackpad pinch) with the mouse wheel zooms the canvas; a plain wheel still scrolls the page.
+- The Zoom in, Zoom out and Fit buttons name their keys (`aria-keyshortcuts`), and each card's help text lists every key. After a key or a button, a polite live region says the new zoom ("Zoom 120%"), read again when it repeats.
+- In the builder, clicking a spot on the minimap centres the canvas there at the same zoom; dragging inside it still pans. On a canvas narrower than 30rem the minimap hides, so it never sits over the toolbar or the attribution link.
+- Zooms, fits and map pans take the "base" motion token (160 ms) and are instant when motion is reduced (REQ-348).
 
 ### REQ-324 JSON developer view (v2 Should, G7b, size S)
 Decision D-1482.
@@ -2676,6 +2683,16 @@ Depends on REQ-460. Promoted to Must by REQ-487. Decision D-1462. Part two adds 
 - An mcp connection's token is never a header value: an HTTP step that names one is refused, and a connection check of one is refused before anything is sent.
 - The database checks accept the new type on both connection tables (migration 0079).
 
+### REQ-470 MCP client, part two (a): the client and the connection check (v2 Must, G10, size S)
+
+Depends on REQ-470 part one. Decision D-1463.
+
+- An MCP client speaks the Streamable HTTP transport, negotiating the protocol version with the server (the 2026-07-28 stateless revision or the earlier `initialize` handshake), and is opened for one operation and closed after it, ending a 2025-11-25 session with a DELETE.
+- Every request goes through undici on the SSRF-guarded dispatcher, with one deadline for the whole exchange; a redirect is never followed; each answer is read under a byte cap and the call fails past it, never truncated.
+- Failures are typed by the request that broke the exchange: a timeout, 429, 5xx or lost connection is transient; a blocked destination, any other HTTP status, a redirect, an answer past the cap, a JSON-RPC error or an answer that isn't MCP is permanent. The optional GET stream's status never decides it. Messages name the status or a printable, cut error text, never the token or what was sent.
+- A tool call sends its arguments and a `_meta` map (the step's key, so a server that dedupes can), and a result the tool marks `isError` comes back as a result, not an exception.
+- `POST /connections/{name}/check` on an mcp connection lists the server's tools at the connection's own url with its sealed token: `ok` when every allowlisted tool is listed, otherwise `failing` with `tools not listed: <names>`, `HTTP <status>` or the transport's code. A check at any other url is refused before anything is sent.
+
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
 Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decisions D-1460 (part one: recorded vendor answers and the forgery corpus) and D-1461 (part two: the drills on the production profile). Teams (REQ-462) joins the suite when it lands.
@@ -2759,6 +2776,15 @@ Part three, first piece (linking Teams accounts):
 - Signed-in sessions only (API keys and the demo token get 403), any workspace role, behind `RELAY_TEAMS_APPROVALS`: `POST /teams/links/preview` `{code}` shows the tenant, object id and display name (plain text) a code is for and when it ends, without spending it. `POST /teams/links` `{code, tenant_id, aad_object_id}` spends it for the caller and answers 201 with the link, only when the account sent is the one the code is for; another account is 422 `teams_link_invalid` and leaves the code unspent. An unknown, spent or expired code is 422 `teams_link_invalid`. `GET /teams/links` lists the caller's links and `DELETE /teams/links/{tenantId}/{aadObjectId}` removes one of theirs (404 otherwise).
 - Linking an account already linked to someone else moves it, and the trail records `teams_unlinked` for the earlier person with `moved_to`. Links and removals are audited as `auth` `teams_linked` and `teams_unlinked`. A membership removed leaves the link, which grants nothing without a role.
 - The press handling that offers codes and decides as the linked person, and the console's link page, follow in the next pieces.
+
+Part three, second piece (presses):
+
+- The approval card's buttons are Adaptive Card `Action.Execute` (Universal Actions) with verbs `relay.approve` and `relay.reject`, and the card has a refresh action, verb `relay.refresh`, that Teams invokes when the card is viewed (on its own in conversations of up to 60 people; larger ones get a "Refresh card" option). Every action carries `{r: run id, n: gate node, t: the card's line, at most 500 characters}`, and Teams adds the reason box's text.
+- A press reaches `POST /integrations/teams/messages` as an `invoke` activity named `adaptiveCard/action`, with the token, tenant and service URL checks of part one. It needs the presser's Entra object id and data of the card's shape (400 otherwise); a verb that isn't Relay's, or any other invoke, is answered 200 with no body and does nothing.
+- The answer is the card Teams shows the presser in place of the pressed one: `{statusCode: 200, type: "application/vnd.microsoft.card.adaptive", value: <card>}`. While the gate waits the card keeps its buttons and adds a note; once it has ended the card shows where it ended and has none.
+- An unlinked presser gets the card with a "Link your account" button to `<RELAY_PUBLIC_URL>/console/#/link/teams/<code>`, a fresh one-time code for their account. A linked person who isn't a member, must still enrol TOTP, or lacks `approvals:decide` on the workflow gets a refusal note, and nothing is decided. Reject needs a reason in the box (at most 1,000 characters kept), which becomes the decision comment.
+- A linked person who may decide decides through the approval service as themselves, recorded `decided_via: teams` with their role, with the console's policy checks: an N-of-M vote keeps the buttons and says so, a repeat vote is refused, a gate with a form is sent to the console, and a press on an approval already decided shows where it ended.
+- A refresh only reads: it answers the current state to anyone in the tenant, offers no link and decides nothing. The line shown is the one the card sent back, or a line naming the run, workflow and gate.
 
 ### REQ-463 Email node and channel, part one: email notification channels (v2 Must, G10, size M)
 
@@ -2885,7 +2911,7 @@ Part three (fetch by URL, same flag and scopes):
 
 ### REQ-494 Imported operations in the builder (v2 Must, G10, size M)
 
-Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1510, D-1511, D-1512 and D-1513. Built in parts: part one keeps what the builder needs from the spec, and part two stores and serves it. Part three adds the `call_operation` step that runs a pinned operation (D-1510). Part four adds the builder's operation picker, form, connection choice, badge and narration.
+Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1510 to D-1515. Built in parts: part one keeps what the builder needs from the spec, and part two stores and serves it. Part three adds the `call_operation` step that runs a pinned operation (D-1510): first the engine and worker (D-1514), then connection credentials, the publish check and the idempotency badge. Part four adds the builder's operation picker, form, connection choice, badge and narration.
 
 Part one (`packages/openapi-import`):
 
@@ -2902,6 +2928,17 @@ Part two (api, same flag and scopes as REQ-493, D-1512):
 - `?version=N` on the operation read returns that version's operation, as a step that pins one will; a version or operation that isn't there is 404, and anything but a whole number from 1 is 400.
 - Putting the same text again adds a new version, with its audit row, when the current version's auth is unknown, so an admin can record it without changing the spec. Otherwise the same text still stores nothing.
 - The builder searches the operations the detail lists (at most 2,000) by name, id, path and tag in the console, so there is no search route.
+
+Part three, engine and worker (extension catalog, production with `RELAY_OPENAPI_IMPORT`, D-1514):
+
+- A `call_operation` node names `integration`, `version`, `operation` and the operation's `method` as written, with templatable `path`, `query`, `header` and `body`. A whole-string `{{path}}` in those four keeps its value's type, as in a code step's input (D-955), because the check is typed.
+- The worker reads the pinned operation in the run's workspace when the step runs: its method, path, the version's servers and the two checks. Migration 0080 lets the worker role read only those columns, and nothing else of an import. A missing operation, or one whose method isn't the step's, fails `operation_unavailable` for good; a database failure while reading it hands the lease back with backoff, so the run retries (no retry policy needed), and a stored row the worker can't read fails `operation_unavailable` for good. TRACE is never sent.
+- `{path, query, header, body}` must pass the operation's params check, with header names lowercased, or the step fails `invalid_params` and nothing is sent. So does a body on GET or HEAD, an empty path value, `.` or `..`, a non-scalar path, query or header value (a list of scalars in `query` goes out as one pair per item), and a header Relay sets itself (`Host`, `Connection`, `Content-Length`, `Content-Type`, `Transfer-Encoding`, `Idempotency-Key`).
+- The call goes to the first server that is an absolute http or https URL with no `{variable}`, query or fragment, or fails `invalid_url`; path values are percent-encoded. It uses the worker's client, so the SSRF guard, timeout and response cap apply. GET, HEAD and OPTIONS are reads with no step key; any other method is a side effect with the `{run_id}:{step_seq}` key and the dispatching checkpoint. The client now sends PATCH, HEAD and OPTIONS.
+- A 2xx body must pass the output check, or the step fails `output_mismatch` with the send recorded; a 2xx with an empty body is not checked. The output is `{status, body}`. A non-2xx fails as an `http_request` does.
+- Compiled checks are cached by their content, 64 at most, so a large one compiles once per worker.
+- A run with a `call_operation` node needs `call_operation_step`. A worker declares it, and registers the step, only with `RELAY_OPENAPI_IMPORT` on; with that flag on the api starts only when every live worker declares it, and without it the api's catalog has no `call_operation`, so publish refuses one.
+- Credential headers in `header` are redacted in stored step inputs and in served definitions, and restored on a PUT only for the same pinned operation, as `headers` are (REQ-045).
 
 ### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
 Depends on REQ-448. Decision D-1194.

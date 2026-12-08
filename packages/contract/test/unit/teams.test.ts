@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { parseTeamsBotUrl, teamsBotUrl, teamsServiceUrl } from '../../src/teams.js';
+import {
+  parseTeamsBotUrl,
+  TeamsCardData,
+  teamsBotUrl,
+  teamsLineCard,
+  teamsPendingCard,
+  teamsServiceUrl,
+} from '../../src/teams.js';
 
 const SERVICE = 'https://smba.trafficmanager.net/emea/';
 const CHANNEL = '19:general@thread.tacv2';
@@ -52,5 +59,49 @@ describe('Teams service URLs (REQ-462)', () => {
     ]) {
       expect(parseTeamsBotUrl(bad), bad).toBeNull();
     }
+  });
+});
+
+describe('Teams approval cards (REQ-462)', () => {
+  it('REQ-462: a pending card carries a note and a link button when given, and its line capped at 500', () => {
+    const long = 'x'.repeat(600);
+    const c = teamsPendingCard(
+      long,
+      { r: 'run_1', n: 'gate' },
+      {
+        note: 'Link first.',
+        linkUrl: 'https://relay.example.com/console/#/link/teams/abc',
+      },
+    );
+    expect(c.body).toEqual([
+      { type: 'TextBlock', text: long, wrap: true },
+      { type: 'TextBlock', text: 'Link first.', wrap: true, color: 'attention' },
+      expect.objectContaining({ type: 'Input.Text', id: 'reason' }),
+    ]);
+    const data = { r: 'run_1', n: 'gate', t: 'x'.repeat(500) };
+    expect(c.refresh).toEqual({ action: { type: 'Action.Execute', verb: 'relay.refresh', data } });
+    expect(c.actions).toEqual([
+      {
+        type: 'Action.OpenUrl',
+        title: 'Link your account',
+        url: 'https://relay.example.com/console/#/link/teams/abc',
+      },
+      { type: 'Action.Execute', title: 'Approve', verb: 'relay.approve', style: 'positive', data },
+      { type: 'Action.Execute', title: 'Reject', verb: 'relay.reject', style: 'destructive', data },
+    ]);
+    expect(TeamsCardData.safeParse(data).success).toBe(true);
+  });
+
+  it('REQ-462: a line card has no actions and no refresh', () => {
+    const c = teamsLineCard('one', 'two');
+    expect(c).toEqual({
+      $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+      type: 'AdaptiveCard',
+      version: '1.4',
+      body: [
+        { type: 'TextBlock', text: 'one', wrap: true },
+        { type: 'TextBlock', text: 'two', wrap: true },
+      ],
+    });
   });
 });

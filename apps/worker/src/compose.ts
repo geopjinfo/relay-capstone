@@ -25,6 +25,7 @@ import {
   createPool,
   createRepositories,
   createConnectionReader,
+  createOperationReader,
   createConnectionGrantRepository,
   createConnectionTokenRepository,
   createSecretReader,
@@ -50,6 +51,7 @@ import {
   agentExecutor,
   agentToolExecutor,
   aiExecutor,
+  callOperationExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -68,6 +70,7 @@ import {
   waitEventExecutor,
   type AiProvider,
   type EmailTransport,
+  type OperationSource,
   type SideEffectClient,
 } from '@relay/engine';
 import { ConfigError, type WorkerConfig } from './config.js';
@@ -268,6 +271,17 @@ export function declaredFeatures(on: {
   ];
 }
 
+/**
+ * The extension types this worker can run, so it registers and declares only those: call_operation
+ * needs the operation reader, which RELAY_OPENAPI_IMPORT builds (REQ-494).
+ */
+export function runnableExtensionTypes(
+  types: readonly string[],
+  can: { readonly operations: boolean },
+): string[] {
+  return types.filter((type) => type !== 'call_operation' || can.operations);
+}
+
 // Shared with the test stacks so they run this wiring; only order_action gets the token (REQ-545).
 export function workerExecutors(
   config: Pick<WorkerConfig, 'mockWorld' | 'ai' | 'email'>,
@@ -282,6 +296,8 @@ export function workerExecutors(
     readonly provider: AiProvider;
     /** The extension catalog's node types; empty under graded. */
     readonly extensionNodeTypes?: readonly string[];
+    /** Reads pinned imported operations (REQ-494); call_operation is registered only with it. */
+    readonly operations?: OperationSource;
   },
 ): ExecutorRegistry {
   const { client } = deps;
@@ -334,6 +350,10 @@ export function workerExecutors(
               : { attachmentClient: deps.attachmentClient }),
           }),
         }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('call_operation') === true &&
+    deps.operations !== undefined
+      ? { call_operation: callOperationExecutor({ client, operations: deps.operations }) }
       : {}),
   };
 }
@@ -390,6 +410,14 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   });
   const catalog = catalogs.pack;
   logger.info({ extension_catalog: catalogs.extension?.nodeTypes ?? null }, 'node catalogs loaded');
+  // REQ-494: call_operation runs only where imported operations can be read; elsewhere the worker
+  // neither registers it nor declares its feature, so it never claims such a run.
+  const operations = flagOn(config.flags, 'RELAY_OPENAPI_IMPORT')
+    ? createOperationReader(db)
+    : null;
+  const extensionNodeTypes = runnableExtensionTypes(catalogs.extension?.nodeTypes ?? [], {
+    operations: operations !== null,
+  });
   const retry = workerRetryPolicy(config);
   // REQ-268: with the guard on, every workflow-driven call goes through one checking dispatcher.
   // The AI provider keeps its own: its base URL is operator config, not something a workflow sets.
@@ -412,7 +440,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     client,
     attachmentClient,
     provider,
-    extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
+    extensionNodeTypes,
+    ...(operations === null ? {} : { operations }),
   });
 
   // REQ-460: with connections on (which the config ties to the store), `{"$connection": ...}`
@@ -482,7 +511,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     connections: connections !== null,
     enforceLimits: config.enforceLimits,
     retryPolicies: config.retryPolicies,
-    extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
+    extensionNodeTypes,
   });
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its

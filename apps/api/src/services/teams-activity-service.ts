@@ -14,7 +14,11 @@ export interface TeamsActivityDeps {
 }
 
 export interface TeamsActivityService {
-  receive(event: TeamsEvent, log: Logger, source: AuditSource): Promise<void>;
+  receive(
+    event: Exclude<TeamsEvent, { kind: 'press' }>,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<void>;
 }
 
 /**
