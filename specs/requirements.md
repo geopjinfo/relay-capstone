@@ -3484,6 +3484,18 @@ Depends on REQ-477, whose kill -9 harness it reuses. Decision D-1590. Experiment
 - A failed Stripe round still deletes the customers it made, and a last sweep after the workers stop deletes any customer the drill made that a round missed. A round whose crashed worker sent another run's key fails, so a run an earlier failure left open can't blur the counts.
 - `STRIPE_DRILL_TARGET=stand-in` points the Stripe half at a committed loopback stand-in that keeps answers per key as Stripe documents, to check the drill without a sandbox; any value but `stripe` or `stand-in` is refused, so a typo can't send the key elsewhere.
 
+### REQ-592 Vendor duplicate drills, part one: kill -9 at the send for Resend, Slack and GitHub (v2 Must, G14, size M)
+
+Builds on REQ-483's kill -9 harness. Decision D-1730. Experiment E-027. REQ-594 publishes the numbers.
+
+- `pnpm drill:vendors` runs the REQ-483 kill -9 drill against three vendors a workflow really calls: Resend email (`POST /emails`), Slack (`chat.postMessage`) and GitHub issues (`POST /repos/{owner}/{repo}/issues`). Each round starts a one-step workflow, the worker SIGKILLs itself right after the send returned and before the checkpoint, and another worker finishes the run with the same step key `{run_id}:1`.
+- The drill counts on each vendor's own API, never on Relay's records: Resend's email list by subject, Slack's channel history since the round started, GitHub's issues with the drill's label. Each send carries a random tag, so a round counts only its own effects.
+- Expected counts: Resend honours `Idempotency-Key`, so 0 duplicates per kill. Slack and GitHub ignore it, so exactly 1 duplicate per kill. The report states what was measured, and the published proof shows the Slack and GitHub duplicates as they are.
+- Keys come from local env only: `RESEND_TEST_KEY` (`re_`), `SLACK_TEST_BOT_TOKEN` (`xoxb-`) with `SLACK_TEST_CHANNEL`, and `GITHUB_DRILL_TOKEN` with `GITHUB_DRILL_REPO` (`owner/name`). A vendor whose key is missing is skipped with a line naming the variable to set; the others still run. A key of the wrong shape is refused before anything starts. `ci.yml`, `ci:local`, the graded suite and `pnpm test` never load the drill or read these keys.
+- `RELAY_DRILL_TARGET=stand-in` (or `<VENDOR>_DRILL_TARGET` per vendor) points a vendor at a committed loopback stand-in that answers like the vendor's documented API: the Resend one keeps answers per key, the Slack and GitHub ones don't. Any other value is refused, so a typo can't send a key elsewhere. The e2e suite runs all three stand-ins on every PR.
+- The report written to `RELAY_DRILL_OUT` holds the date, commit, `dirty` and `complete` flags, rounds, and per vendor its target, kills, effects and duplicates, or the skip line. It never holds a key. Slack messages the drill posted are deleted and GitHub issues it opened are closed, also when a round fails.
+- `pnpm drill:real-api` now runs only its own file (`test/drills/real-api.drill.ts`), so the two drills don't load each other's keys.
+
 ### REQ-471 Relay as an MCP server (v2 Should, G10, size S)
 
 Depends on REQ-130..135 (the add-on design, addons.md §4) and REQ-212 (API keys). Decision D-1591. REQ-136's run-scoped token is superseded by a scoped API key and is not built.
