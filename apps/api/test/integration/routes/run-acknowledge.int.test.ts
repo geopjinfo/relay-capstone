@@ -145,7 +145,9 @@ describe('run acknowledgement (REQ-372)', () => {
     expect(after).toContain(cancelled);
     // The plain list is unchanged: the filter is opt-in.
     const all = await send(prod, 'GET', '/runs?status=failed&limit=200');
-    expect(ProductionRunList.parse(JSON.parse(all.body)).runs.map((r) => r.run_id)).toContain(failed);
+    expect(ProductionRunList.parse(JSON.parse(all.body)).runs.map((r) => r.run_id)).toContain(
+      failed,
+    );
   });
 
   it('REQ-372: the acknowledgement is one audit row and never changes the run', async () => {
