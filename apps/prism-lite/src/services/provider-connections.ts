@@ -261,6 +261,7 @@ export function createProviderConnections({
 
       const target: Target = {
         provider: row.id,
+        vendor: row.provider,
         model,
         price: {
           inputPerMillion: BigInt(price.inputPerMillion),

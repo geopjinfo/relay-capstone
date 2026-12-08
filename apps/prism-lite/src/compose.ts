@@ -7,6 +7,7 @@ import { createUpstreamClient } from './clients/upstream-client.js';
 import type { PrismConfig } from './config.js';
 import { loadConsoleAssets } from './console-assets.js';
 import { createConnectionHealth, HEALTH_WINDOW_MS } from './domain/connection-health.js';
+import type { GatewayTracer } from './domain/tracing.js';
 import { createAdminController } from './controllers/admin-controller.js';
 import { createChatController } from './controllers/chat-controller.js';
 import { createLocalSecretCipher } from './provider-connection-dependencies.js';
@@ -38,6 +39,8 @@ export interface ComposeOptions {
    * test provider on loopback (REQ-427). main.ts never sets it, so production allows none.
    */
   readonly connectionAllow?: readonly string[];
+  /** Spans for each chat call and upstream attempt (REQ-425); main.ts passes one when OTEL is on. */
+  readonly tracer?: GatewayTracer;
 }
 
 export interface ComposedGateway {
@@ -126,6 +129,7 @@ export async function composeGateway(
     keys: createKeyRepository(pool),
     ...(connections === undefined ? {} : { connections: connections.service }),
     ...(health === undefined ? {} : { health }),
+    ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
     ...(routeRepo === undefined ? {} : { routes: routeRepo }),
     meter,
     upstream,
@@ -141,6 +145,7 @@ export async function composeGateway(
   const app = buildApp({
     logger,
     chat: createChatController(gateway),
+    ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
     ...(connections === undefined
       ? {}
       : { connections: { ...connections, ...(health === undefined ? {} : { health }) } }),

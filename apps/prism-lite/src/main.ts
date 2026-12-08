@@ -2,6 +2,7 @@ import { ConfigError, loadPrismConfig, type PrismConfig } from './config.js';
 import { composeGateway } from './compose.js';
 import { createPrismPool } from './database.js';
 import { createLogger } from './logger.js';
+import { startTracing } from './observability/tracing.js';
 import { createKeyRepository } from './repositories/key-repository.js';
 
 // Composition root: config -> data sources -> services -> routes.
@@ -29,7 +30,8 @@ if (config.profile === 'production' && (await keys.hasShowcaseKeys())) {
   await pool.end();
   process.exit(1);
 }
-const gateway = await composeGateway(config, { pool, logger });
+const tracing = startTracing({ ...config.tracing, serviceName: 'prism-lite' });
+const gateway = await composeGateway(config, { pool, logger, tracer: tracing.tracer });
 
 let draining = false;
 async function shutdown(signal: string): Promise<void> {
@@ -49,6 +51,8 @@ async function shutdown(signal: string): Promise<void> {
     await gateway.app.close();
     await gateway.stop();
     await pool.end();
+    const flush = await tracing.shutdown();
+    if (flush !== 'flushed') logger.warn({ flush }, 'trace flush incomplete');
   } catch (err) {
     logger.error({ err }, 'shutdown failed');
     process.exit(1);
