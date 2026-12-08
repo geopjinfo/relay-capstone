@@ -270,6 +270,36 @@ describe('eval runner', () => {
     expect(repo.finished).toEqual([{ state: 'succeeded' }]);
   });
 
+  it('REQ-283: cost rounds each call up to the micro-dollar and prefers the provider charge', async () => {
+    const one = run().cases[0] ?? fail();
+    const repo = fakeRepo([run({ cases: [one, { ...one, id: 'charged' }] })], {
+      // 100 prompt tokens at 3 micros/M is 0.0003 micros: rounds up to 1.
+      'mock-1': { inputPerMillionMicros: 3n, outputPerMillionMicros: 0n },
+    });
+    let n = 0;
+    const { p } = provider(() => {
+      n += 1;
+      const r = reply('{"category":"billing"}');
+      return n === 1 ? r : { ...r, meta: { 'x-prism-cost-usd': '0.000250' } };
+    });
+    await createEvalRunner(deps(repo, p)).pass();
+    expect(repo.recorded.map((r) => r.costMicros)).toEqual([1n, 250n]);
+  });
+
+  it('REQ-283: an answer too large to store is an error case, so the run still finishes', async () => {
+    const repo = fakeRepo([run({ cases: [run().cases[0] ?? fail()] })]);
+    const { p } = provider(() =>
+      reply(JSON.stringify({ category: 'billing', pad: 'x'.repeat(70_000) })),
+    );
+    await createEvalRunner(deps(repo, p)).pass();
+    expect(repo.recorded[0]).toMatchObject({
+      outcome: 'error',
+      errorCode: 'eval_output_unstorable',
+      output: null,
+    });
+    expect(repo.finished).toEqual([{ state: 'succeeded' }]);
+  });
+
   it('REQ-283: nothing due is a pass that claimed nothing', async () => {
     const { p } = provider(() => reply('{}'));
     expect(await createEvalRunner(deps(fakeRepo([]), p)).pass()).toBe(0);

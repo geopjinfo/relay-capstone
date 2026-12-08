@@ -40,6 +40,19 @@ export interface EvalRunner {
 }
 
 const MILLION = 1_000_000n;
+/** eval_results.output's cap, as JSON text (migration 0112). */
+export const EVAL_OUTPUT_MAX_BYTES = 65_536;
+
+/** A Postgres error with one of these SQLSTATEs: a CHECK, or text jsonb can't hold. */
+function isPgError(err: unknown, codes: readonly string[]): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    typeof err.code === 'string' &&
+    codes.includes(err.code)
+  );
+}
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -150,6 +163,31 @@ function resultOf(
 export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
   const clock = deps.clock ?? Date.now;
 
+  /**
+   * Stores a result; an answer the table can't hold (over 64 KiB, or a NUL that jsonb refuses) is
+   * stored as an error case instead, so one reply can't fail every reclaim of the run.
+   */
+  async function recordStorable(id: string, result: NewEvalResult): Promise<boolean> {
+    const text = result.output === null ? '' : JSON.stringify(result.output);
+    const storable =
+      Buffer.byteLength(text, 'utf8') <= EVAL_OUTPUT_MAX_BYTES && !text.includes('\\u0000');
+    const unstorable: NewEvalResult = {
+      ...result,
+      outcome: 'error',
+      output: null,
+      mismatched: [],
+      errorCode: 'eval_output_unstorable',
+    };
+    if (!storable) return deps.repo.record(id, deps.owner, unstorable);
+    try {
+      return await deps.repo.record(id, deps.owner, result);
+    } catch (err) {
+      // jsonb's own text form can outgrow the JSON we measured; the CHECK is the last word.
+      if (!isPgError(err, ['23514', '22P05'])) throw err;
+      return deps.repo.record(id, deps.owner, unstorable);
+    }
+  }
+
   async function work(run: ClaimedEvalRun): Promise<void> {
     const model = run.model ?? deps.ai.model;
     const refusal = modelRefusal(model, deps.ai);
@@ -175,8 +213,10 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
     const signal = AbortSignal.any([deps.shutdown, lost.signal]);
     // A function, not the property: the checker would narrow `aborted` across the awaits.
     const stopped = (): boolean => signal.aborted;
+    // Kept so the hand-back waits for it: a late extension would undo the release.
+    let beat: Promise<void> = Promise.resolve();
     const timer = setInterval(() => {
-      deps.repo.heartbeat(run.id, deps.owner, deps.leaseSeconds).then(
+      beat = deps.repo.heartbeat(run.id, deps.owner, deps.leaseSeconds).then(
         (held) => {
           if (!held) lost.abort();
         },
@@ -251,7 +291,7 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
             latencyMs,
           };
         }
-        if (!(await deps.repo.record(run.id, deps.owner, result))) {
+        if (!(await recordStorable(run.id, result))) {
           lost.abort();
           break;
         }
@@ -262,6 +302,7 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
 
     if (deps.shutdown.aborted) {
       // Handed back so another worker picks it up now, not after the lease runs out.
+      await beat;
       await deps.repo.release(run.id, deps.owner);
       return;
     }

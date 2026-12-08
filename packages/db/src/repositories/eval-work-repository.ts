@@ -87,7 +87,7 @@ function readCase(v: unknown): EvalCase {
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
 
 export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkRepository {
-  return {
+  const repo: EvalWorkRepository = {
     async claim(owner, leaseSeconds) {
       const res = await sql<{
         id: string;
@@ -123,17 +123,28 @@ export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkReposito
                             AND s.version = l.suite_version`.execute(db);
       const row = res.rows[0];
       if (row === undefined) return null;
-      if (!isObject(row.output_schema))
-        throw new Error('eval suite output_schema is not an object');
-      if (!Array.isArray(row.cases)) throw new Error('eval suite cases is not an array');
-      const cases: readonly unknown[] = row.cases;
+      let cases: EvalCase[];
+      try {
+        if (!isObject(row.output_schema)) throw new Error('output_schema is not an object');
+        if (!Array.isArray(row.cases)) throw new Error('cases is not an array');
+        const raw: readonly unknown[] = row.cases;
+        cases = raw.map(readCase);
+      } catch (err) {
+        // A broken suite row would fail every claim of this run; end it rather than loop.
+        await repo.finish(row.id, owner, {
+          state: 'failed',
+          code: 'eval_suite_unreadable',
+          message: `the suite version can't be read: ${err instanceof Error ? err.message : String(err)}`,
+        });
+        return null;
+      }
       return {
         id: row.id,
         workspaceId: row.workspace_id,
         model: row.model,
         prompt: row.prompt,
-        outputSchema: row.output_schema,
-        cases: cases.map(readCase),
+        outputSchema: isObject(row.output_schema) ? row.output_schema : {},
+        cases,
         done: new Set(row.done),
       };
     },
@@ -226,4 +237,5 @@ export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkReposito
         : { inputPerMillionMicros: BigInt(row.input), outputPerMillionMicros: BigInt(row.output) };
     },
   };
+  return repo;
 }

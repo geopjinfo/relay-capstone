@@ -74,12 +74,12 @@ function deps(owner: string, provider: AiProvider, shutdown?: AbortSignal): Eval
   };
 }
 
-async function queueRun(model: string | null = null): Promise<string> {
+async function queueRun(model: string | null = null, version = 1): Promise<string> {
   const id = `evr_${randomUUID()}`;
   await db.pool.query(
     `INSERT INTO eval_runs (id, workspace_id, suite_name, suite_version, model, cases_total)
-     VALUES ($1, $2, 'triage', 1, $3, $4)`,
-    [id, WS, model, CASES.length],
+     VALUES ($1, $2, 'triage', $3, $4, $5)`,
+    [id, WS, version, model, CASES.length],
   );
   return id;
 }
@@ -263,5 +263,44 @@ describe('eval runs on the worker', () => {
     expect(await repo.finish(id, 'worker-a', { state: 'succeeded' })).toBe(false);
     expect(await results(id)).toEqual([]);
     expect(await runRow(id)).toMatchObject({ state: 'running', lease_owner: 'worker-b' });
+  });
+
+  it('REQ-283: an answer whose stored form breaks the size CHECK is kept as an error case', async () => {
+    const id = await queueRun();
+    // 30,000 numbers is about 60 KB as JSON but about 90 KB in jsonb's spaced text form.
+    const padded: AiProvider = {
+      complete: () =>
+        Promise.resolve({
+          ...answer('billing'),
+          text: JSON.stringify({
+            category: 'billing',
+            pad: Array.from({ length: 30_000 }, () => 1),
+          }),
+        }),
+    };
+    await createEvalRunner(deps('worker-a', padded)).pass();
+    expect(await runRow(id)).toMatchObject({ state: 'succeeded' });
+    const rows = await db.pool.query<{ outcome: string; error_code: string }>(
+      'SELECT outcome, error_code FROM eval_results WHERE run_id = $1',
+      [id],
+    );
+    expect(rows.rows).toHaveLength(CASES.length);
+    expect(rows.rows.every((r) => r.error_code === 'eval_output_unstorable')).toBe(true);
+  });
+
+  it('REQ-283: a suite version that cannot be read fails its run instead of looping', async () => {
+    await db.pool.query(
+      `INSERT INTO eval_suites (workspace_id, name, version, prompt, output_schema, model, cases)
+       VALUES ($1, 'triage', 2, 'Classify: {{trigger.body.subject}}', $2, NULL, '[{"x":1}]')
+       ON CONFLICT DO NOTHING`,
+      [WS, JSON.stringify(SCHEMA)],
+    );
+    const id = await queueRun(null, 2);
+    expect(await repo.claim('worker-a', 30)).toBeNull();
+    expect(await runRow(id)).toMatchObject({
+      state: 'failed',
+      error_code: 'eval_suite_unreadable',
+      lease_owner: null,
+    });
   });
 });
