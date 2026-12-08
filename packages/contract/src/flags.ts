@@ -541,6 +541,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_PROMOTIONS',
+    description:
+      'Promotion between deployments: export a published version with its secret and connection names, then preview and publish it in a later environment (REQ-590)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -604,6 +613,7 @@ export const FLAG_NAMES = [
   'RELAY_SPEND_ANOMALIES',
   'RELAY_PROMPT_REGISTRY',
   'RELAY_KNOWLEDGE_BASE',
+  'RELAY_PROMOTIONS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

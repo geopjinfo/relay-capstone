@@ -788,3 +788,12 @@ export {
   KnowledgeBaseName,
   KnowledgeBaseParams,
 } from './knowledge-bases.js';
+export {
+  ENVIRONMENTS,
+  Environment,
+  EnvironmentResponse,
+  isLaterEnvironment,
+  PROMOTION_FORMAT,
+  PromotedDefinition,
+  PromotionBundle,
+} from './promotions.js';

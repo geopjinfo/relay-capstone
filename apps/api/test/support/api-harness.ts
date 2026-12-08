@@ -219,6 +219,7 @@ export async function startApi(
       ? {}
       : { connectionCodeExchange: opts.connectionCodeExchange }),
     publicUrl: config.publicUrl,
+    environment: config.environment,
     demo: config.demo,
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
     ...(opts.specFetcher === undefined ? {} : { specFetcher: opts.specFetcher }),

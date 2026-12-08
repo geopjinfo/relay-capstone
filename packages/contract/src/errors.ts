@@ -107,6 +107,8 @@ export const API_ERROR_CODES = [
   'knowledge_base_limit_reached',
   'embedding_model_mismatch',
   'embedding_upstream_failed',
+  'environment_not_set',
+  'promotion_refused',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -178,6 +180,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'knowledge_base_limit_reached',
   'embedding_model_mismatch',
   'embedding_upstream_failed',
+  'environment_not_set',
+  'promotion_refused',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

@@ -97,6 +97,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   knowledge_base_limit_reached: 409,
   embedding_model_mismatch: 409,
   embedding_upstream_failed: 502,
+  environment_not_set: 409,
+  promotion_refused: 422,
   key_rotation_in_progress: 409,
   key_limit_reached: 409,
   invalid_route_step: 400,
@@ -267,6 +269,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     "Knowledge base: the base was made with another embedding model than the api's EMBEDDINGS_MODEL, and vectors from two models don't compare; make a new base (REQ-475, production profile)",
   embedding_upstream_failed:
     'Knowledge base: the embeddings provider failed or timed out; nothing was stored (REQ-475, production profile)',
+  environment_not_set:
+    'Promotion: this deployment has no RELAY_ENVIRONMENT, so there is no release path to place a promotion on (REQ-590, production profile)',
+  promotion_refused:
+    'Promotion export: the version holds a credential that must not leave its deployment (a credential header holding a value at any depth, a credential query key, or userinfo in a url); details name each place (REQ-590, production profile)',
   key_rotation_in_progress:
     'Provider key rotation: the connection already has two active keys; revoke one before adding another (REQ-412, production profile)',
   key_limit_reached:

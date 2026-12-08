@@ -713,6 +713,16 @@ With `RELAY_DRAFT_REVIEW=true` (production profile only) members can ask for a r
 - **Migration 0104 on a large audit trail.** It indexes workflow edits in `audit_events`, which is partitioned, so `CONCURRENTLY` can't build it on the parent. Prebuild it as in [Indexes on a large table](#indexes-on-a-large-table), one partition at a time; until the parent index exists, approves read the audit trail without it.
 - **Who did what.** `review_requested`, `review_approved`, `review_changes_requested`, `review_withdrawn` and `review_commented` audit rows sit on the workflow. Comment text stays in the comment row, not the audit trail.
 
+## Promoting between environments
+
+Each deployment serves one workspace, so dev, staging and prod are separate deployments (REQ-590, D-1700). Set `RELAY_ENVIRONMENT` to `dev`, `staging` or `prod` on each api and turn on `RELAY_PROMOTIONS` (production profile only).
+
+- **Export.** `POST /workflows/{id}/versions/{version}/export` on the source deployment answers a `relay.promotion/1` bundle. Keep it as a file. It holds no webhook secret and no credential headers or url credentials, only the secret and connection names the target needs under `needs`. Other literals in the definition, such as a password in a request body, travel as the version history shows them, so keep those in secrets too.
+- **422 `promotion_refused`.** A credential header such as `Authorization` (an agent tool's too) holds a value, a url carries a key such as `api_key=` or a password, or a `query` map does. `details` names each place. Store it as a secret, reference it as `{"$secret": "NAME"}` in a header, publish, and export the new version.
+- **409 `environment_not_set`.** The api has no `RELAY_ENVIRONMENT`.
+- **Who exported what.** A `promotion_exported` audit row on the workflow names the version, environment and hash.
+- Workflows kept in Git promote through their branch instead: deploy the same file to each environment.
+
 ## Rolling out a feature the worker must support
 
 Some v2 features change what a run needs from the worker that runs it: secret references (`secret_refs`, turned on by `RELAY_SECRETS`), connection references (`connection_refs`, turned on by `RELAY_CONNECTIONS`), extension steps (`code_step`, `match_input_step`, `wait_event_step`, `send_email_step` and `call_workflow_step`, turned on by `RELAY_EXT_CATALOG`: a worker declares each one its extension catalog lists, and a run whose definition holds that node needs it; a worker that lists `send_email` also declares `send_email_rich`, which a run needs when a `send_email` has `html` or `attachments`), and the input guard (`ai_input_guard`, turned on by `RELAY_AI_INPUT_GUARD`: every worker of this version declares it, and a run whose definition has `guards.ai_input` needs it; `require_approval` also needs `ai_input_guard_approval`), and routed AI steps (`ai_routes`, turned on by `RELAY_PROVIDER_CONNECTIONS`: declared only by workers with `AI_PROVIDER=prism` and secrets on, and needed by a run whose definition has `ai_routes`). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.

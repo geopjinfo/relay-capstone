@@ -11,6 +11,8 @@ export interface HttpResult<T> {
 
 /** Success statuses, the only place besides error-map.ts that knows HTTP statuses. */
 export const SUCCESS_STATUS = {
+  getEnvironment: 200,
+  exportPromotion: 200,
   ready: 200,
   flags: 200,
   securityPosture: 200,

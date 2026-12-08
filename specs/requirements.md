@@ -3049,6 +3049,16 @@ Builds on part one. Decision D-1704. The soft lock (REQ-330) and the comment and
 - `GET` on the same path (`workflows:read`) lists them oldest first. Each comment is audited as `review_commented` without its text.
 - Migration 0103 adds `workflow_review_comments` (composite key to the review and its workspace, never updated or deleted, workspace RLS); migration 0104 adds a partial index on `audit_events` for workflow edits and publishes.
 
+### REQ-590 Environments and promotion, part one (v2 Should, G14, size M)
+
+Depends on REQ-220 and REQ-221. Decision D-1700. Each deployment serves one workspace (D1), so environments are deployments: a version moves between them as a bundle, not through a shared database. Part two previews and publishes the bundle on the target.
+
+- With the production profile, `RELAY_ENVIRONMENT` (`dev`, `staging` or `prod`) names the deployment's place on the release path. Any other value fails startup naming the variable; under graded the value is checked, then ignored.
+- With `RELAY_PROMOTIONS` on (production only, off by default), `GET /environment` (`workflows:read`) answers `{"environment": ...}`, null when unset.
+- `POST /workflows/{workflowId}/versions/{version}/export` (`workflows:read`) answers a `relay.promotion/1` bundle: the source environment, workflow, version, time and exporter; the version's definition without the trigger's webhook `secret`; the sha256 of that definition as canonical JSON; and the secret and connection names it references, the trigger's `signing_secret` name included.
+- A credential held as a value is refused with 422 `promotion_refused`, each place in `details` by path, without the value: a credential header (as REQ-045 matches it) at any depth of a node's params, an agent tool's request headers included, that is not a `$secret` or `$connection` reference; a credential-named query key with a fixed value in a `query` map or a url (a template filled from run data passes); and userinfo in a url. Other literals, such as a password in a request body or code, travel as the version history shows them. An unknown workflow or version is 404, and no `RELAY_ENVIRONMENT` is 409 `environment_not_set`.
+- Each export is audited as `promotion_exported` on the workflow with the version, environment and hash. Under graded, or without the flag, the routes don't exist and the graded OpenAPI document is unchanged.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)
