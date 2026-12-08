@@ -3184,6 +3184,12 @@ Decision D-1701. The target deployment previews a part-one bundle and publishes 
 - Both refuse, without writes: a bundle for another workflow (400 `invalid_request`); a definition whose sha256 doesn't match the bundle's, a bundle from the same or a later environment than this one (dev, then staging, then prod), or a credential held as a value (422 `promotion_refused`, each place in `details`); no `RELAY_ENVIRONMENT` (409 `environment_not_set`). Publish also refuses a secret or connection name missing here (422 `promotion_refused`, each name in `details`), a serving version other than `expected_version` (409 `workflow_changed`), a new webhook workflow without `webhook_secret` (400 `invalid_request` on `body.webhook_secret`) and a workflow managed in Git (409 `workflow_managed_in_git`, even with a `Relay-Git-Commit` header: a promotion is never a Git deploy).
 - An update keeps the target's stored webhook secret unless `webhook_secret` replaces it. Each publish is audited as `promotion_published` with the source and target environments, source version, exporter, hash and new version, next to the usual `created` or `updated` and `published` rows.
 
+### REQ-381 Publish requests (v2 Could, G14, size M)
+
+Covered by REQ-591 with REQ-221 and REQ-212's validate route, closed with D-1800. The worst-case estimate in the request is REQ-373's, shown in the publish dialog.
+
+- With `publish_requires_review` on, an editor's publish is held (`review_required`) and the editor asks for a review of the stored draft (REQ-591). The reviewer reads the structural diff from the last published version to the draft (`GET /workflows/{id}/diff?from={n}&to=draft`) and publish's checks on it (`POST /workflows/validate`), then approves; the requester can't approve their own request, and nothing of this touches the run approvals tables.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)
