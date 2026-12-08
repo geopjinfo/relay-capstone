@@ -98,6 +98,9 @@ import {
   draftedSteps,
   dropHandoff,
   heldHandoff,
+  markedSteps,
+  printOf,
+  stepPrint,
   stepsOf,
 } from './drafted-steps.js';
 import { addedSteps, useDescribeReview } from './use-describe.js';
@@ -213,6 +216,7 @@ export function BuilderEditor(props: {
           groups: [],
           groupOf: {},
           knownGroups: new Set(),
+          drafted: {},
         }
       : seedFromUi(props.layout.ui, layoutGraph(buildGraph(props.definition))),
   );
@@ -380,6 +384,14 @@ export function BuilderEditor(props: {
   // REQ-328: a workflow the describe page just drafted carries the compiler's words and marks.
   const [fromDescription] = useState(() => heldHandoff(props.workflowId));
   const [noteOpen, setNoteOpen] = useState(fromDescription !== null);
+  // Fingerprints of the marked steps: the stored ones, plus the compiler's on a handoff. They
+  // are saved in the layout sidecar, so the marks outlast this visit (REQ-328 part three).
+  const [prints, setPrints] = useState<Readonly<Record<string, string>>>(() => {
+    if (fromDescription === null) return seed.drafted;
+    const handed: Record<string, string> = { ...seed.drafted };
+    for (const [id, json] of fromDescription.steps) handed[id] = printOf(json);
+    return handed;
+  });
   // Read once into state, then dropped, so a later visit in this page load shows no note or marks.
   useEffect(() => {
     dropHandoff(props.workflowId);
@@ -388,10 +400,7 @@ export function BuilderEditor(props: {
   // Joined to a string first, so an edit that leaves the marks alone keeps the same set and the
   // canvas doesn't lay itself out again (a card moved by hand stays put).
   const draftedKey = useMemo(() => {
-    const marks =
-      fromDescription === null
-        ? new Set<string>()
-        : draftedSteps(fromDescription.steps, definition);
+    const marks = markedSteps(prints, definition);
     if (described !== null) {
       // In a describe review, the steps the description wrote or changed.
       const before = stepsOf(described.previous.nodes);
@@ -401,7 +410,7 @@ export function BuilderEditor(props: {
       }
     }
     return [...marks].sort().join('\n');
-  }, [fromDescription, described, definition]);
+  }, [prints, described, definition]);
   const drafted = useMemo(
     () => new Set(draftedKey === '' ? [] : draftedKey.split('\n')),
     [draftedKey],
@@ -436,11 +445,13 @@ export function BuilderEditor(props: {
         notes,
         groups,
         groupOf,
+        prints,
       ]),
-    [graph, names, branchNames, pinned, notes, groups, groupOf],
+    [graph, names, branchNames, pinned, notes, groups, groupOf, prints],
   );
-  // Compared, not counted, so opening (and StrictMode's second run) saves nothing.
-  const lastLayout = useRef(layoutKey);
+  // Compared, not counted, so opening (and StrictMode's second run) saves nothing, except a
+  // handoff from the describe page, whose marks are saved at once (REQ-328 part three).
+  const lastLayout = useRef(fromDescription === null ? layoutKey : '');
   useEffect(() => {
     if (lastLayout.current === layoutKey) return;
     lastLayout.current = layoutKey;
@@ -453,13 +464,14 @@ export function BuilderEditor(props: {
       groups,
       groupOf,
       knownGroups: knownGroups.current,
+      drafted: prints,
     };
     // Built when the save runs, from the definition as it is then.
     saveLayout((stored) => {
       const at = shownNow.current;
       return uiFor(stored, at, seed, layoutGraph(buildGraph(at)));
     });
-  }, [layoutKey, names, branchNames, pinned, notes, groups, groupOf, saveLayout]);
+  }, [layoutKey, names, branchNames, pinned, notes, groups, groupOf, prints, saveLayout]);
   // Under 768 px the Steps list is the editor and the canvas waits behind a button (REQ-317).
   const [showCanvas, setShowCanvas] = useState(false);
   const canvasId = useId();
@@ -856,6 +868,12 @@ export function BuilderEditor(props: {
           onKeep={() => {
             void review.keep(definition).then((kept) => {
               if (kept === null) return;
+              // The kept review's marks are stored like a handoff's (REQ-328 part three).
+              const keptMarks = definition.nodes.filter((n) => drafted.has(n.id));
+              setPrints((p) => ({
+                ...p,
+                ...Object.fromEntries(keptMarks.map((n) => [n.id, stepPrint(n)])),
+              }));
               setSaved(kept.definition);
               setStatus('Kept. The workflow now has what the editor shows.');
               toHeading();

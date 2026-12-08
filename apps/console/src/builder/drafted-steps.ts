@@ -17,7 +17,8 @@ export interface DraftedHandoff {
 /** The steps the canvas marks "AI drafted". */
 export const DraftedContext = createContext<ReadonlySet<string>>(new Set());
 
-// Held in memory for one page load: the mark is a hint, not a record, so a reload drops it.
+// The handoff is held in memory for one page load; in production its marks then live in the
+// layout sidecar as fingerprints, so a later visit still shows them (REQ-328 part three).
 const held = new Map<string, DraftedHandoff>();
 
 /** JSON with object keys sorted, so the same step reads the same whatever order it was built in. */
@@ -30,6 +31,35 @@ export function stableJson(value: unknown): string {
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(',')}}`;
   }
   return value === undefined ? 'null' : JSON.stringify(value);
+}
+
+const FNV_OFFSET = 0xcbf29ce484222325n;
+const FNV_PRIME = 0x100000001b3n;
+const MASK = 0xffffffffffffffffn;
+const utf8 = new TextEncoder();
+
+/**
+ * A step's fingerprint for the layout sidecar (REQ-328 part three): FNV-1a 64 over its stable
+ * JSON. Not a security check: a collision only keeps a mark on an edited step.
+ */
+export function printOf(stepJson: string): string {
+  let h = FNV_OFFSET;
+  for (const byte of utf8.encode(stepJson)) h = ((h ^ BigInt(byte)) * FNV_PRIME) & MASK;
+  return h.toString(16).padStart(16, '0');
+}
+
+export const stepPrint = (step: unknown): string => printOf(stableJson(step));
+
+/** The shown steps whose fingerprint is still the one stored for them. */
+export function markedSteps(
+  prints: Readonly<Record<string, string>>,
+  shown: WorkflowDefinition,
+): Set<string> {
+  return new Set(
+    shown.nodes
+      .filter((n) => Object.hasOwn(prints, n.id) && prints[n.id] === stepPrint(n))
+      .map((n) => n.id),
+  );
 }
 
 /** Each step of a definition, as the api sent it, as stable JSON keyed by id. */

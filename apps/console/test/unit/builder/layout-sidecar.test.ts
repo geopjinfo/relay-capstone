@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { WorkflowUi } from '@relay/contract';
+import { WorkflowUi } from '@relay/contract';
 import { buildGraph, TRIGGER_ID } from '../../../src/builder/graph-model.js';
 import { layoutGraph } from '../../../src/builder/layout.js';
 import { EMPTY_UI, seedFromUi, uiFor } from '../../../src/builder/layout-sidecar.js';
 import { workflowFor } from '../../support/fixtures.js';
 import { layoutTooLarge } from '../../../src/builder/use-layout-save.js';
+import { stepPrint } from '../../../src/builder/drafted-steps.js';
 
 const definition = workflowFor('wf_support_triage').definition;
 const laid = layoutGraph(buildGraph(definition));
@@ -57,6 +58,7 @@ describe('the builder layout sidecar (REQ-326 part three)', () => {
         groups: base.groups,
         groupOf: { classify: 'g1' },
         knownGroups: new Set(['g1']),
+        drafted: {},
       },
       laid,
     );
@@ -94,6 +96,7 @@ describe('the builder layout sidecar (REQ-326 part three)', () => {
         groups: [],
         groupOf: {},
         knownGroups: new Set(),
+        drafted: {},
       },
       laid,
     );
@@ -143,6 +146,7 @@ describe('groups through a conflict (REQ-326 part four)', () => {
         groups: [],
         groupOf: { notify_support: '' },
         knownGroups: new Set(['g1']),
+        drafted: {},
       },
       laid,
     );
@@ -150,5 +154,44 @@ describe('groups through a conflict (REQ-326 part four)', () => {
     expect(ui.nodes['route']?.group_id).toBe('theirs');
     expect(ui.nodes['classify']?.group_id).toBeUndefined();
     expect(ui.nodes['notify_support']?.group_id).toBeUndefined();
+  });
+});
+
+describe('"AI drafted" marks in the layout sidecar (REQ-328 part three)', () => {
+  const step = (id: string) => {
+    const n = definition.nodes.find((x) => x.id === id);
+    if (n === undefined) throw new Error(`no step ${id}`);
+    return n;
+  };
+  const seedWith = (drafted: Record<string, string>) => ({
+    ...seedFromUi(EMPTY_UI, laid),
+    drafted,
+  });
+
+  it("REQ-328: a mark is stored as the step's fingerprint and read back into the seed", () => {
+    const print = stepPrint(step('classify'));
+    const ui = uiFor(EMPTY_UI, definition, seedWith({ classify: print }), laid);
+    expect(ui.nodes['classify']?.drafted).toBe(print);
+    expect(ui.nodes['route']?.drafted).toBeUndefined();
+    expect(WorkflowUi.parse(ui)).toEqual(ui);
+    expect(seedFromUi(ui, laid).drafted).toEqual({ classify: print });
+  });
+
+  it('REQ-328: a mark whose step changed since it was drafted is dropped on save', () => {
+    const edited = {
+      ...definition,
+      nodes: definition.nodes.map((n) =>
+        n.id === 'classify' ? { ...n, params: { ...n.params, prompt: 'changed' } } : n,
+      ),
+    };
+    const ui = uiFor(EMPTY_UI, edited, seedWith({ classify: stepPrint(step('classify')) }), laid);
+    expect(ui.nodes['classify']?.drafted).toBeUndefined();
+  });
+
+  it('REQ-328: a mark another tab stored is kept while its step is unchanged', () => {
+    const print = stepPrint(step('route'));
+    const base: WorkflowUi = { ...EMPTY_UI, nodes: { route: { x: 0, y: 0, drafted: print } } };
+    const ui = uiFor(base, definition, seedWith({}), laid);
+    expect(ui.nodes['route']?.drafted).toBe(print);
   });
 });

@@ -7,11 +7,13 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   COMPILE_DESCRIPTION_MAX,
+  WorkflowUiRequest,
   type CatalogNode,
+  type WorkflowUi,
   type TemplateSummary,
   type ValidateResponse,
 } from '@relay/contract';
-import { dropHandoff } from '../../src/builder/drafted-steps.js';
+import { dropHandoff, stepPrint } from '../../src/builder/drafted-steps.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
@@ -391,5 +393,55 @@ describe('start from plain English', () => {
     await again.user.click(screen.getByRole('button', { name: 'Draft it' }));
     const plain = await screen.findByRole('region', { name: 'Drafted from your description' });
     expect(within(plain).queryByRole('heading', { name: 'Questions to check' })).toBeNull();
+  });
+
+  it('REQ-328: in production the marks are saved in the layout and a later visit still shows them, without the note', async () => {
+    const EMPTY: WorkflowUi = { schema: 1, nodes: {}, notes: [], groups: [] };
+    const SAVE = `PUT /workflows/${WF}/builder/ui`;
+    let stored = EMPTY;
+    const sidecar: Record<string, Responder> = {
+      [`GET /workflows/${WF}/builder`]: () =>
+        json(200, { workflow: drafted, ui: stored, revision: 1, updated_at: null }),
+      [SAVE]: (req) => {
+        stored = WorkflowUiRequest.parse(JSON.parse(req.body ?? '{}')).ui;
+        return json(200, { ui: stored, revision: 2, updated_at: '2026-12-08T11:00:00Z' });
+      },
+    };
+    const { user, calls, unmount } = open({
+      'POST /workflows/compile': () => json(201, COMPILED),
+      ...sidecar,
+    });
+    await user.type(await field(), 'Triage tickets');
+    await user.click(screen.getByRole('button', { name: 'Draft it' }));
+    const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+    await within(canvas).findAllByText('AI drafted');
+    await waitFor(
+      () => {
+        expect(calls.filter((c) => `${c.method} ${c.path}` === SAVE)).toHaveLength(1);
+      },
+      { timeout: 3_000 },
+    );
+    for (const step of drafted.definition.nodes)
+      expect(stored.nodes[step.id]?.drafted).toBe(stepPrint(step));
+    unmount();
+
+    renderSignedIn({
+      hash: `#/workflows/${WF}/builder`,
+      routes: {
+        'GET /ops/flags': () => flags('production', true),
+        [`GET /workflows/${WF}`]: () => json(200, drafted),
+        'GET /catalog': () => json(200, { nodes: [], triggers: [] }),
+        'POST /workflows/validate': () => json(200, CLEAN),
+        [`GET /workflows/${WF}/builder/draft`]: () =>
+          json(200, { draft: null, commit_unpublishes: false }),
+        ...sidecar,
+      },
+    });
+    const again = await screen.findByRole('group', { name: 'Builder canvas' });
+    await within(again).findByText('refund_gate');
+    expect(await within(again).findAllByText('AI drafted')).toHaveLength(
+      drafted.definition.nodes.length,
+    );
+    expect(screen.queryByRole('region', { name: 'Drafted from your description' })).toBeNull();
   });
 });
