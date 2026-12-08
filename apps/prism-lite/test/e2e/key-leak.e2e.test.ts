@@ -84,9 +84,12 @@ function spawnGateway(env: Record<string, string>): Promise<Gateway> {
       resolve({
         url: match[1],
         output: () => out,
+        // SIGTERM lets it flush its log; SIGKILL only if it hangs.
         stop: async () => {
-          child.kill('SIGKILL');
+          child.kill('SIGTERM');
+          const hung = setTimeout(() => child.kill('SIGKILL'), 10_000);
           await exited;
+          clearTimeout(hung);
         },
       });
     };
@@ -132,6 +135,7 @@ let provider: TlsProvider;
 let gateway: Gateway;
 let sink: Awaited<ReturnType<typeof startSpanSink>>;
 let worker: WorkerProcess | undefined;
+let password = '';
 /** Undone last first, so each step's own cleanup runs even if a later step never started. */
 const cleanups: (() => Promise<unknown>)[] = [];
 const apiLog: string[] = [];
@@ -254,10 +258,23 @@ async function openRunKey(generation: number): Promise<string> {
   return cipher.open(dataKey, ref, stored.ciphertext);
 }
 
-/** The forms a secret could take in a haystack: as is, hex (a bytea's text) and base64. */
+/**
+ * The forms a secret could take in a haystack: as is, hex (a `bytea`'s text) and base64 or
+ * base64url at each of the three byte offsets it could start at inside a larger encoded value,
+ * keeping only the characters that depend on the secret alone.
+ */
 function formsOf(secret: string): string[] {
   const bytes = Buffer.from(secret, 'utf8');
-  return [secret, bytes.toString('hex'), bytes.toString('base64'), bytes.toString('base64url')];
+  const forms = [secret, bytes.toString('hex')];
+  for (const pad of [0, 1, 2]) {
+    const start = Math.ceil((8 * pad) / 6);
+    const end = Math.floor((8 * (pad + bytes.length)) / 6);
+    const shifted = Buffer.concat([Buffer.alloc(pad), bytes]);
+    for (const encoding of ['base64', 'base64url'] as const) {
+      forms.push(shifted.toString(encoding).slice(start, end));
+    }
+  }
+  return forms;
 }
 
 beforeAll(async () => {
@@ -270,7 +287,7 @@ beforeAll(async () => {
   tdb = await createTestDatabase();
   cleanups.push(() => tdb.drop());
   await migratePrism({ databaseUrl: tdb.url });
-  const password = randomBytes(12).toString('hex');
+  password = randomBytes(12).toString('hex');
   await tdb.pool.query(`ALTER ROLE prism_gateway LOGIN PASSWORD '${password}'`);
   // The login is cluster-wide, as in the database-role test.
   cleanups.push(() => tdb.pool.query('ALTER ROLE prism_gateway NOLOGIN PASSWORD NULL'));
@@ -325,7 +342,15 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await worker?.kill();
-  for (const undo of cleanups.reverse()) await undo();
+  let first: Error | undefined;
+  for (const undo of cleanups.reverse()) {
+    try {
+      await undo();
+    } catch (err) {
+      first ??= err instanceof Error ? err : new Error('cleanup failed', { cause: err });
+    }
+  }
+  if (first !== undefined) throw first;
 }, 60_000);
 
 it('REQ-427: no provider key, run key or token reaches a log, span, api answer or database row', async () => {
@@ -419,8 +444,11 @@ it('REQ-427: no provider key, run key or token reaches a log, span, api answer o
   const ran = worker;
   worker = undefined;
   expect(await ran.stop()).toBe(0);
+  await ran.drained();
+  // Its log is read once it has closed, so pino's async buffer is in it.
+  await gateway.stop();
 
-  const workerLog = ran.lines.map((line) => JSON.stringify(line)).join('\n');
+  const workerLog = [...ran.lines.map((line) => JSON.stringify(line)), ...ran.stderr].join('\n');
   const spans = Buffer.concat(sink.bodies).toString('latin1');
   const haystacks = {
     gateway: gateway.output(),
@@ -430,12 +458,20 @@ it('REQ-427: no provider key, run key or token reaches a log, span, api answer o
     answers: answers.join('\n'),
     database: await dumpRows(),
   };
-  // Markers: each haystack holds what this scenario must have put there.
+  // Markers: each haystack holds what this scenario must have put there, from both runs.
+  expect(haystacks.gateway).toContain('"logLevel":"trace"');
   expect(haystacks.gateway).toContain(connectionId);
-  expect(haystacks.gateway).toContain(ROUTE);
+  expect(haystacks.gateway).toMatch(
+    /"route":"leak-route"[^\n]*"outcome":"ok"|"outcome":"ok"[^\n]*"route":"leak-route"/,
+  );
+  expect(haystacks.gateway).toMatch(
+    /"route":"leak-route"[^\n]*"outcome":"unavailable"|"outcome":"unavailable"[^\n]*"route":"leak-route"/,
+  );
   expect(haystacks.api).toContain('/ai/connections');
-  expect(haystacks.worker).toContain(ok.run_id);
-  expect(haystacks.spans).toContain(ok.run_id);
+  for (const run of [ok, echoed]) {
+    expect(haystacks.worker).toContain(run.run_id);
+    expect(haystacks.spans).toContain(run.run_id);
+  }
   expect(haystacks.answers).toContain(connectionId);
   expect(haystacks.database).toContain(MARKER);
   expect(haystacks.database).toContain(previous.keyFingerprint);
@@ -452,6 +488,7 @@ it('REQ-427: no provider key, run key or token reaches a log, span, api answer o
     builtInKey: BUILT_IN_KEY,
     relayKek: RELAY_KEK,
     prismKek: PRISM_KEK,
+    gatewayLoginPassword: password,
     ...Object.fromEntries(sessionTokens.map((t, i) => [`session${String(i)}`, t])),
   };
   const found: string[] = [];

@@ -53,7 +53,8 @@ export async function startTlsProvider(answer: string): Promise<TlsProvider> {
       '-addext',
       'subjectAltName=DNS:localhost',
     ],
-    { stdio: 'ignore' },
+    // Piped, so a missing or too old openssl (needs 1.1.1 for -addext) says why it failed.
+    { stdio: 'pipe' },
   );
   const accepted = new Set<string>();
   const prompts: string[] = [];
