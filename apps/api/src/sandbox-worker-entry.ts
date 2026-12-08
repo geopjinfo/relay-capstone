@@ -32,10 +32,11 @@ const Job = z.object({
     workflowUsage: z.boolean().default(false),
     schedules: z.boolean().default(false),
     priority: z.boolean().default(false),
-    // Publish's other flags, so a definition publish accepts also simulates (REQ-344). The AI
-    // input guard stays off: the simulator doesn't play a guard's approval, so it refuses guards.
+    // Publish's other flags, so a definition publish accepts also simulates (REQ-344). The
+    // simulator plays the input guard, block and require_approval alike.
     connections: z.boolean().default(false),
     failureRouting: z.boolean().default(false),
+    aiInputGuard: z.boolean().default(false),
     agentNode: z.boolean().default(false),
     enforcedLimits: z.array(z.enum(['max_ai_tokens', 'timeout_seconds'])).default([]),
   }),
