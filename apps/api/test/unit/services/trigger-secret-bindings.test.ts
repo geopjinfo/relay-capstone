@@ -6,6 +6,7 @@ import {
   createTriggerService,
   type TriggerRepositories,
 } from '../../../src/services/trigger-service.js';
+import { requestDigest } from '../../../src/lib/canonical-json.js';
 import { fakeAudit, TEST_SOURCE } from '../../support/audit-fakes.js';
 
 const log = pino({ level: 'silent' });
@@ -72,14 +73,20 @@ function setup(opts: {
   readonly versions?: Readonly<Record<string, number>>;
   readonly original?: RunState;
   readonly flag?: boolean;
+  /** An Idempotency-Key claim already holding this request digest. */
+  readonly claimed?: Buffer;
 }) {
   const created: NewRun[] = [];
   const asked: string[][] = [];
   const audit = fakeAudit();
   const versions = opts.versions ?? { STRIPE_KEY: 2, STRIPE_KEY_ACME: 7, STRIPE_KEY_GLOBEX: 3 };
-  const repos: TriggerRepositories = {
+  const repos: TriggerRepositories & {
+    runs: { findChildRunId: () => Promise<null>; findFailureHandlerRunId: () => Promise<null> };
+  } = {
     workflows: { getTriggerTarget: () => Promise.resolve(workflow) },
     runs: {
+      findChildRunId: () => Promise.resolve(null),
+      findFailureHandlerRunId: () => Promise.resolve(null),
       load: () => Promise.resolve(opts.original ?? stub),
       createQueued: (run) => {
         created.push(run);
@@ -87,6 +94,14 @@ function setup(opts: {
       },
     },
     jobs: { enqueue: () => Promise.resolve() },
+    triggerKeys: {
+      claim: () =>
+        Promise.resolve(
+          opts.claimed === undefined
+            ? { kind: 'claimed' as const }
+            : { kind: 'existing' as const, runId: 'run_first', requestSha256: opts.claimed },
+        ),
+    },
     secrets: {
       currentVersions: (names) => {
         asked.push([...names]);
@@ -108,7 +123,7 @@ function setup(opts: {
     secrets: true,
     ...(opts.flag === false ? {} : { secretBindings: true }),
   });
-  return { service, created, asked, audit };
+  return { service, created, asked, audit, repos };
 }
 
 const acme: TenantBindings = {
@@ -202,5 +217,80 @@ describe('per-tenant secret bindings at trigger', () => {
     const res = await f.service.rerun('run_old', { version: 'current' }, log, keyOf('key_a'));
     expect(res).toMatchObject({ ok: false, error: { code: 'forbidden' } });
     expect(f.created).toHaveLength(0);
+  });
+
+  it('REQ-384: another tenant reusing an Idempotency-Key with the same body is refused, not handed the first tenant’s run', async () => {
+    const acmeDigest = requestDigest({ input: { order: 1 }, tenant: 'acme' });
+    const globexCall = setup({
+      bindings: [acme, globex],
+      tenants: { key_g: 'globex' },
+      claimed: acmeDigest,
+    });
+    const res = await globexCall.service.manual('wf_pay', { order: 1 }, log, keyOf('key_g'), 'k1');
+    expect(res).toMatchObject({ ok: false, error: { code: 'idempotency_key_reused' } });
+    const acmeRetry = setup({
+      bindings: [acme, globex],
+      tenants: { key_a: 'acme' },
+      claimed: acmeDigest,
+    });
+    expect(
+      await acmeRetry.service.manual('wf_pay', { order: 1 }, log, keyOf('key_a'), 'k1'),
+    ).toEqual({ ok: true, value: { runId: 'run_first', replayed: true } });
+  });
+
+  it('REQ-384: a sub-workflow child and a failure handler keep their source run’s tenant', async () => {
+    const parent: RunState = {
+      ...stub,
+      secretBinding: { tenant: 'acme', aliases: { STRIPE_KEY: 'STRIPE_KEY_ACME' } },
+    };
+    const child = setup({ bindings: [acme, globex], original: parent });
+    const res = await child.service.childIn(
+      child.repos,
+      { parentRunId: 'run_old', stepSeq: 2, workflowId: 'wf_pay', input: {}, depth: 1 },
+      log,
+    );
+    expect(res.ok).toBe(true);
+    expect(child.created[0]?.secretBinding).toEqual({
+      tenant: 'acme',
+      aliases: { STRIPE_KEY: 'STRIPE_KEY_ACME' },
+    });
+
+    const handlerTarget = setup({ bindings: [acme, globex], original: parent });
+    const failed = await handlerTarget.service.failureIn(
+      handlerTarget.repos,
+      {
+        runId: 'run_old',
+        workflowId: 'wf_pay',
+        handlerId: 'wf_pay',
+        errorCode: 'upstream_error',
+        nodeId: 'charge',
+        failedAt: new Date(0),
+        input: {},
+        succeeded: [],
+      },
+      log,
+    );
+    // wf_pay has no on_failure trigger, so the handler is refused; the tenant read must not throw.
+    expect(failed).toMatchObject({ ok: false, error: { code: 'workflow_not_published' } });
+  });
+
+  it('REQ-384: a child of an untenanted run sends the shared secret, as an untenanted trigger does', async () => {
+    const child = setup({ bindings: [acme], original: stub });
+    const res = await child.service.childIn(
+      child.repos,
+      { parentRunId: 'run_old', stepSeq: 2, workflowId: 'wf_pay', input: {}, depth: 1 },
+      log,
+    );
+    expect(res.ok).toBe(true);
+    expect(child.created[0]?.secretPins).toEqual({ STRIPE_KEY: 2 });
+    expect(child.created[0]).not.toHaveProperty('secretBinding');
+  });
+
+  it('REQ-384: a tenant key re-running an untenanted run makes the new run that tenant’s', async () => {
+    const f = setup({ bindings: [acme], tenants: { key_a: 'acme' } });
+    const res = await f.service.rerun('run_old', { version: 'current' }, log, keyOf('key_a'));
+    expect(res.ok).toBe(true);
+    expect(f.created[0]?.secretBinding?.tenant).toBe('acme');
+    expect(f.created[0]?.secretPins).toEqual({ STRIPE_KEY: 7 });
   });
 });

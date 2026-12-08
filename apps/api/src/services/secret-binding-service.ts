@@ -11,7 +11,7 @@ import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
 export interface SecretBindingRepositories {
-  readonly workflows: Pick<WorkflowRepository, 'get' | 'getForUpdate'>;
+  readonly workflows: Pick<WorkflowRepository, 'get'>;
   readonly secretBindings: WorkflowSecretBindingRepository;
   readonly secrets: Pick<SecretRepository, 'currentVersions'>;
   readonly audit: Pick<AuditRepository, 'append'>;
@@ -53,7 +53,7 @@ export function createSecretBindingService(deps: {
     put: (workflowId, tenant, bindings, actor, source) =>
       uow.transaction(async (repos) => {
         // The workflow row first, as every definition write takes it, then the bindings.
-        if ((await repos.workflows.getForUpdate(workflowId)) === null) return missing(workflowId);
+        if (!(await repos.secretBindings.lockWorkflow(workflowId))) return missing(workflowId);
         const targets = [...new Set(Object.values(bindings))];
         const current = await repos.secrets.currentVersions(targets);
         const absent = targets.filter((n) => !current.has(n)).sort();

@@ -99,6 +99,8 @@ const TENANT_TABLES = [
   'teams_link_codes',
   // Which workflows a Git repository manages (REQ-504).
   'workflow_git_sources',
+  // Each tenant's secret bindings per workflow (REQ-384).
+  'workflow_secret_bindings',
   // Review comments on steps (REQ-331).
   'workflow_comments',
   // Hosted-trial visitors and the runs they started (REQ-486).
@@ -597,6 +599,13 @@ beforeAll(async () => {
      VALUES ('ws_default', $1, 'https://example.com/r', 'relay/workflows/a.json', 'main', $3, 'usr_x'),
             ('ws_other', $2, 'https://example.com/r', 'relay/workflows/b.json', 'main', $3, 'usr_x')`,
     [homeWf, otherWf, 'a'.repeat(40)],
+  );
+  // A tenant binding in each workspace (REQ-384).
+  await db.pool.query(
+    `INSERT INTO workflow_secret_bindings (workspace_id, workflow_id, tenant, name, bound_to, updated_by)
+     VALUES ('ws_default', $1, 'acme', 'KEY', 'KEY_ACME', 'usr_x'),
+            ('ws_other', $2, 'acme', 'KEY', 'KEY_ACME', 'usr_x')`,
+    [homeWf, otherWf],
   );
   // A live hold in each workspace (REQ-417 part two).
   await db.pool.query(

@@ -230,7 +230,7 @@ describe('per-tenant secret bindings (production, RELAY_SECRET_BINDINGS)', () =>
 });
 
 describe('per-tenant secret bindings off', () => {
-  it('REQ-384: with the flag off the routes don’t exist, a key can’t carry a tenant, and runs record no binding', async () => {
+  it('REQ-384: with the flag off the routes don’t exist and a key can’t carry a tenant', async () => {
     const h = await startApi({
       env: {
         RELAY_PROFILE: 'production',

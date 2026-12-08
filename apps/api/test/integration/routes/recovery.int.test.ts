@@ -719,6 +719,58 @@ describe('failed-run recovery', () => {
     }
   });
 
+  it('REQ-384: a key for another tenant can’t recover a tenant’s run; the tenant’s own key can', async () => {
+    const h = await startRecoveryApi({
+      env: {
+        ...environment,
+        RELAY_SECRETS: 'true',
+        RELAY_SECRETS_KEK: Buffer.alloc(32, 6).toString('base64'),
+        RELAY_SECRET_BINDINGS: 'true',
+      },
+    });
+    try {
+      await h.tdb.pool.query(
+        "UPDATE worker_presence SET features = features || ARRAY['secret_refs', 'secret_bindings']",
+      );
+      const { source } = await failedRecoverySource(h.tdb.pool);
+      await h.tdb.pool.query(
+        `UPDATE runs SET secret_binding = '{"tenant":"acme","aliases":{}}' WHERE id = $1`,
+        [source],
+      );
+      const keys = createApiKeyRepository(h.db, DEFAULT_SCOPE);
+      const headersFor = async (tenant: string) => {
+        const minted = mintApiKey('test');
+        await keys.create({
+          id: `key_recovery_${tenant}`,
+          name: tenant,
+          prefix: minted.prefix,
+          secretSha256: minted.secretSha256,
+          scopes: ['runs:read', 'runs:write'],
+          createdByUserId: null,
+          expiresAt: null,
+          tenant,
+        });
+        return { authorization: `Bearer ${minted.key}` };
+      };
+      const other = await h.app.inject({
+        method: 'POST',
+        url: `/runs/${source}/recover`,
+        headers: await headersFor('globex'),
+        payload: { confirm: true },
+      });
+      expect(other.statusCode, other.body).toBe(404);
+      const own = await h.app.inject({
+        method: 'POST',
+        url: `/runs/${source}/recover`,
+        headers: await headersFor('acme'),
+        payload: { confirm: true },
+      });
+      expect(own.statusCode, own.body).toBe(202);
+    } finally {
+      await h.close();
+    }
+  });
+
   it('REQ-384: a tenant’s secret binding comes from the source, and the child needs secret_bindings', async () => {
     const h = await startRecoveryApi({ env: environment });
     try {

@@ -630,9 +630,10 @@ With `RELAY_SECRET_BINDINGS=true` (production profile only, needs `RELAY_SECRETS
 - **Bind it.** `PUT /workflows/{id}/secret-bindings/acme` with `{"bindings": {"STRIPE_KEY": "STRIPE_KEY_ACME"}}`: the whole map for that tenant. The definition keeps `{"$secret": "STRIPE_KEY"}`; a run that acme's key starts sends `STRIPE_KEY_ACME` at the version the trigger pinned. `{"bindings": {}}` removes the tenant's bindings. Admins only (`secrets:manage`); no API key can change bindings.
 - **Read them.** `GET /workflows/{id}/secret-bindings` lists each tenant's map, names only.
 - **Trigger 422 `secret_missing` naming a tenant.** Some tenant binds that name on this workflow and the calling key's tenant doesn't. Bind it for this tenant too. A tenant never falls back to the shared secret once anyone binds the name.
-- **Who sends the shared secret.** Untenanted keys, signed-in people, webhooks, schedules, failure handlers and sub-workflow children: none of them has a tenant, so they pin the definition's own secret as before.
-- **Re-runs and recovery.** A re-run keeps the original run's tenant and pins today's version of its bound secret; a key for another tenant gets 403. A recovered run copies the binding with the pins.
-- **Rolling out.** Every worker with `RELAY_SECRETS` declares `secret_bindings` from this release on, and the api refuses to start with the flag on while a live worker lacks it. A run that bound a secret is never claimed by an older worker.
+- **Who sends the shared secret.** Untenanted keys, signed-in people, webhooks and schedules: none of them has a tenant, so they pin the definition's own secret as before. A failure handler and a sub-workflow child keep the tenant of the run that started them.
+- **Re-runs and recovery.** A re-run keeps the original run's tenant and pins today's version of its bound secret; a key for another tenant gets 403. A recovered run copies the binding with the pins; a key for another tenant gets 404.
+- **422 `idempotency_key_reused` from a tenant key.** Another tenant already used that Idempotency-Key on this workflow. Keys are per workflow, not per tenant, so prefix them with the tenant.
+- **Rolling out.** Every worker with `RELAY_SECRETS` declares `secret_bindings` from this release on, and the api refuses to start with the flag on while a live worker lacks it. A run that bound a secret is never claimed by an older worker. Finish rolling out the api before giving keys a tenant: an older api replica ignores the tenant and pins the shared secret.
 
 ## Connections
 

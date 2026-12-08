@@ -5,16 +5,7 @@
 -- secret_pins. Names only, never a value. Nothing writes any of it with RELAY_SECRET_BINDINGS off.
 SET lock_timeout = '5s';
 
--- Nullable with no default: no rewrite. NOT VALID skips the scan; every existing row is NULL.
-ALTER TABLE api_keys ADD COLUMN tenant text,
-  ADD CONSTRAINT api_keys_tenant_check
-    CHECK (tenant IS NULL OR tenant ~ '^[a-z0-9][a-z0-9_-]{0,63}$') NOT VALID;
-
--- {"tenant": "...", "aliases": {"NAME": "BOUND_NAME"}}, or NULL for every other run.
-ALTER TABLE runs ADD COLUMN secret_binding jsonb,
-  ADD CONSTRAINT runs_secret_binding_check
-    CHECK (secret_binding IS NULL OR jsonb_typeof(secret_binding) = 'object') NOT VALID;
-
+-- The new table first, and runs last, so the busiest table's ACCESS EXCLUSIVE is held the least.
 CREATE TABLE workflow_secret_bindings (
   workspace_id text NOT NULL,
   workflow_id  text NOT NULL,
@@ -29,7 +20,8 @@ CREATE TABLE workflow_secret_bindings (
   FOREIGN KEY (workflow_id, workspace_id) REFERENCES workflows (id, workspace_id) ON DELETE CASCADE
 );
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON workflow_secret_bindings TO relay_api;
+-- A tenant's map is replaced by delete and insert; nothing updates a row in place.
+GRANT SELECT, INSERT, DELETE ON workflow_secret_bindings TO relay_api;
 
 ALTER TABLE workflow_secret_bindings ENABLE ROW LEVEL SECURITY;
 CREATE POLICY workflow_secret_bindings_api ON workflow_secret_bindings FOR ALL TO relay_api
@@ -38,3 +30,13 @@ CREATE POLICY workflow_secret_bindings_api_workspace ON workflow_secret_bindings
   FOR ALL TO relay_api
   USING (workspace_id = current_setting('relay.workspace_id', true))
   WITH CHECK (workspace_id = current_setting('relay.workspace_id', true));
+
+-- Nullable with no default: no rewrite. NOT VALID skips the scan; every existing row is NULL.
+ALTER TABLE api_keys ADD COLUMN tenant text,
+  ADD CONSTRAINT api_keys_tenant_check
+    CHECK (tenant IS NULL OR tenant ~ '^[a-z0-9][a-z0-9_-]{0,63}$') NOT VALID;
+
+-- {"tenant": "...", "aliases": {"NAME": "BOUND_NAME"}}, or NULL for every other run.
+ALTER TABLE runs ADD COLUMN secret_binding jsonb,
+  ADD CONSTRAINT runs_secret_binding_check
+    CHECK (secret_binding IS NULL OR jsonb_typeof(secret_binding) = 'object') NOT VALID;

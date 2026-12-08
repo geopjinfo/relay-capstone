@@ -506,9 +506,13 @@ export function createTriggerService(deps: {
     const current = await repos.secrets.currentVersions([...new Set(names.map(stored))]);
     const missing = [...new Set(names.map(stored).filter((n) => !current.has(n)))];
     if (missing.length > 0) {
+      const what =
+        Object.keys(aliases).length > 0
+          ? `tenant ${tenant ?? ''} sends`
+          : 'the workflow references';
       return fail(
         'secret_missing',
-        `the workflow references ${missing.join(', ')}, which ${missing.length === 1 ? 'has' : 'have'} no active version`,
+        `${what} ${missing.join(', ')}, which ${missing.length === 1 ? 'has' : 'have'} no active version`,
       );
     }
     return ok({
@@ -518,14 +522,21 @@ export function createTriggerService(deps: {
   }
 
   /**
-   * The tenant a run is for (REQ-384): the calling API key's, or for a re-run the original's.
-   * A key of one tenant can't re-run another tenant's run. Null with the flag off, so nothing
-   * here runs in graded.
+   * The tenant a run is for (REQ-384): the calling API key's, or for a re-run, a failure handler
+   * or a sub-workflow child, its source run's. A key of one tenant can't re-run another tenant's
+   * run. Null with the flag off, so nothing here runs in graded.
    */
+  /** A source run's tenant, for its handler or child (REQ-384); null with the flag off. */
+  async function tenantOfRun(repos: TriggerRepositories, runId: string): Promise<string | null> {
+    if (deps.secretBindings !== true) return null;
+    if (repos.runs.load === undefined) throw new Error('run loads are not wired');
+    return (await repos.runs.load(runId))?.secretBinding?.tenant ?? null;
+  }
+
   async function tenantFor(
     repos: TriggerRepositories,
     source: AuditSource | null,
-    rerunTenant: string | null | undefined,
+    inheritedTenant: string | null | undefined,
   ): Promise<Result<string | null>> {
     if (deps.secretBindings !== true) return ok(null);
     let caller: string | null = null;
@@ -533,13 +544,13 @@ export function createTriggerService(deps: {
       if (repos.apiKeys === undefined) throw new Error('api keys are not wired');
       caller = await repos.apiKeys.tenantOf(source.actorId);
     }
-    if (rerunTenant != null && caller !== null && caller !== rerunTenant) {
+    if (inheritedTenant != null && caller !== null && caller !== inheritedTenant) {
       return fail(
         'forbidden',
-        `a key for tenant ${caller} can't re-run a run for tenant ${rerunTenant}`,
+        `a key for tenant ${caller} can't re-run a run for tenant ${inheritedTenant}`,
       );
     }
-    return ok(rerunTenant ?? caller);
+    return ok(inheritedTenant ?? caller);
   }
 
   /**
@@ -634,15 +645,15 @@ export function createTriggerService(deps: {
       readonly bulkActionId?: string;
       /** A re-run whose caller acknowledged repeats (REQ-482), for the audit row. */
       readonly acknowledgedRepeats?: boolean;
-      /** A re-run keeps the original's tenant (REQ-384). */
-      readonly rerunTenant?: string | null;
+      /** A re-run, a handler or a child keeps its source run's tenant (REQ-384). */
+      readonly inheritedTenant?: string | null;
     },
   ): Promise<Result<QueuedRun>> {
     if (wf.status !== 'published' || wf.version === null) {
       return fail('workflow_not_published', `Workflow ${wf.id} is not published`);
     }
     // The serving version, not the draft a live edit may have stored since (REQ-220).
-    const tenant = await tenantFor(repos, extra.source, extra.rerunTenant);
+    const tenant = await tenantFor(repos, extra.source, extra.inheritedTenant);
     if (!tenant.ok) return tenant;
     const pins = await pinSecrets(repos, wf, tenant.value);
     if (!pins.ok) return pins;
@@ -772,7 +783,16 @@ export function createTriggerService(deps: {
         // with the transaction, so the key stays free (D-317).
         if (key !== undefined) {
           if (repos.triggerKeys === undefined) throw new Error('trigger keys are not wired');
-          const digest = requestDigest(input);
+          // A tenant key's request names its tenant too (REQ-384), so another tenant reusing the
+          // same key and body is refused instead of handed a run that spent the first one's secret.
+          const keyTenant =
+            deps.secretBindings === true &&
+            source?.actorType === 'api_key' &&
+            source.actorId !== null &&
+            repos.apiKeys !== undefined
+              ? await repos.apiKeys.tenantOf(source.actorId)
+              : null;
+          const digest = requestDigest(keyTenant === null ? input : { input, tenant: keyTenant });
           const claim = await repos.triggerKeys.claim({
             workflowId,
             key,
@@ -865,7 +885,7 @@ export function createTriggerService(deps: {
         pinVersion: options.version === 'original',
         ...(options.bulkActionId === undefined ? {} : { bulkActionId: options.bulkActionId }),
         ...(options.acknowledgedRepeats === true ? { acknowledgedRepeats: true } : {}),
-        rerunTenant: original.secretBinding?.tenant ?? null,
+        inheritedTenant: original.secretBinding?.tenant ?? null,
       }),
     );
     if (!res.ok) return res;
@@ -938,6 +958,7 @@ export function createTriggerService(deps: {
         return queueIn(repos, wf, runId(), FAILURE_TRIGGER, input, trace, log, {
           source: FAILURE_ROUTER_SOURCE,
           failureOf: failed.runId,
+          inheritedTenant: await tenantOfRun(repos, failed.runId),
         });
       }),
     childIn: (repos, call, log) =>
@@ -967,6 +988,7 @@ export function createTriggerService(deps: {
         return queueIn(repos, wf, runId(), 'call_workflow', call.input, trace, log, {
           source: CHILD_RUN_SOURCE,
           parent: { runId: call.parentRunId, stepSeq: call.stepSeq, depth: call.depth },
+          inheritedTenant: await tenantOfRun(repos, call.parentRunId),
         });
       }),
     manual: (workflowId, input, log, source, idempotencyKey) =>

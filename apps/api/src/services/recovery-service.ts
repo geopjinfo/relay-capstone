@@ -35,6 +35,11 @@ interface RecoveryDeps {
   readonly admission?: { readonly maxReadyJobs: number; readonly onRefused: () => void };
   /** RELAY_CONNECTIONS: each connection's declared support, for the preview's badges (REQ-582). */
   readonly declarations?: () => Promise<ReadonlyMap<string, IdempotencySupport>>;
+  /**
+   * RELAY_SECRET_BINDINGS (REQ-384): the calling key's tenant, read before the recovery
+   * transaction. A key for another tenant can't recover a tenant's run, as it can't re-run one.
+   */
+  readonly callerTenant?: (actor: AuditSource) => Promise<string | null>;
 }
 
 const ok = <T>(value: T) => ({ ok: true, value }) as const;
@@ -80,6 +85,8 @@ export function createRecoveryService(deps: RecoveryDeps) {
     // Read in its own transaction, before the source lock, as the re-run preview does (REQ-482).
     const declared =
       operation.kind === 'confirm' ? null : ((await deps.declarations?.()) ?? new Map());
+    const caller =
+      operation.kind === 'confirm' ? ((await deps.callerTenant?.(operation.actor)) ?? null) : null;
     const result = await deps.uow.transaction<RecoveryResult>(async (repos) => {
       // Job first. Existing approval rows are only read after the run is known terminal.
       const job = operation.kind === 'confirm' ? await repos.jobs.lockForUpdate(runId) : null;
@@ -88,6 +95,9 @@ export function createRecoveryService(deps: RecoveryDeps) {
         operation.kind === 'confirm' ? { forUpdate: true } : { keyShare: true },
       );
       if (run === null) return { ok: false };
+      // Answered as not found, so the key learns nothing about the other tenant's run.
+      const tenant = run.secretBinding?.tenant;
+      if (caller !== null && tenant !== undefined && caller !== tenant) return { ok: false };
       const existing = await repos.recovery.existing(run.id);
       if (existing !== null) {
         const plan: Plan =

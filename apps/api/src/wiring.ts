@@ -734,6 +734,8 @@ export function wireDemoSweep(w: {
 export function changeFeedRepositories(opts: {
   readonly secrets: boolean;
   readonly connections?: boolean;
+  /** RELAY_SECRET_BINDINGS (REQ-384): a handler run keeps its failed run's tenant. */
+  readonly secretBindings?: boolean;
 }) {
   return (ex: Kysely<Database>) => ({
     ...createRepositories(ex),
@@ -747,6 +749,12 @@ export function changeFeedRepositories(opts: {
         ...(opts.secrets ? { secrets: createSecretRepository(ex, scope) } : {}),
         ...(opts.connections === true
           ? { connections: createConnectionRepository(ex, scope) }
+          : {}),
+        ...(opts.secretBindings === true
+          ? {
+              apiKeys: createApiKeyRepository(ex, scope),
+              secretBindings: createWorkflowSecretBindingRepository(ex, scope),
+            }
           : {}),
       };
     },
@@ -2073,6 +2081,24 @@ export function wireApi(w: Wiring): WiredApi {
           extension: w.extension ?? null,
           stepCeiling: w.stepCeiling ?? DEFAULT_STEP_CEILING,
           ...(declarations === undefined ? {} : { declarations }),
+          ...(secretBindingsOn
+            ? {
+                // Its own short transaction, so the workspace RLS setting applies to the read.
+                callerTenant: async (actor) => {
+                  const keyId = actor.actorType === 'api_key' ? actor.actorId : null;
+                  if (keyId === null) return null;
+                  const read = await createUnitOfWork(
+                    w.db,
+                    (ex) => ({ apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE) }),
+                    hooks,
+                  ).transaction(async ({ apiKeys }) => ({
+                    ok: true,
+                    tenant: await apiKeys.tenantOf(keyId),
+                  }));
+                  return read.tenant;
+                },
+              }
+            : {}),
           ...(priorityOn
             ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }
             : {}),

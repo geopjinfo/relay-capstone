@@ -11,11 +11,17 @@ export interface TenantBindings {
 }
 
 export interface WorkflowSecretBindingRepository {
+  /**
+   * Locks the workflow row FOR NO KEY UPDATE, so concurrent writes of its bindings queue while
+   * triggers, which take KEY SHARE through the runs foreign key, keep inserting runs. False when
+   * there is no such workflow in the workspace.
+   */
+  lockWorkflow(workflowId: string): Promise<boolean>;
   /** Every tenant's bindings on the workflow, by tenant then name. */
   list(workflowId: string): Promise<TenantBindings[]>;
   /**
    * Replaces one tenant's whole map; an empty map removes it. Returns the map it replaced, empty
-   * when there was none. The caller holds the workflow row's lock (workflows first).
+   * when there was none. The caller holds `lockWorkflow` (workflows first).
    */
   replace(
     workflowId: string,
@@ -32,6 +38,17 @@ export function createWorkflowSecretBindingRepository(
 ): WorkflowSecretBindingRepository {
   const ws = scope.workspaceId;
   return {
+    async lockWorkflow(workflowId) {
+      const row = await db
+        .selectFrom('workflows')
+        .select('id')
+        .where('id', '=', workflowId)
+        .where('workspace_id', '=', ws)
+        .forNoKeyUpdate()
+        .executeTakeFirst();
+      return row !== undefined;
+    },
+
     async list(workflowId) {
       const rows = await db
         .selectFrom('workflow_secret_bindings')
