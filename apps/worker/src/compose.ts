@@ -21,7 +21,7 @@ import {
   ResendTransport,
   SmtpTransport,
 } from '@relay/clients';
-import { flagOn } from '@relay/contract';
+import { EVAL_SUITE_LIMITS, flagOn } from '@relay/contract';
 import {
   createDb,
   createPool,
@@ -76,6 +76,7 @@ import {
   recoveryCeilingFeature,
   UpstreamError,
   waitEventExecutor,
+  nextFireAfter,
   type AiProvider,
   type NodeSpec,
   type StepType,
@@ -766,6 +767,8 @@ function startWebhooks(
 
 /** An eval run's lease; the heartbeat extends it every third of that while a case is out. */
 export const EVAL_LEASE_SECONDS = 60;
+/** Due eval schedules one pass fires before it claims a run. */
+export const EVAL_FIRES_PER_PASS = 10;
 
 /** The eval runner (REQ-283 part two), with RELAY_EVAL_SUITES on. One run at a time per worker. */
 function startEvalRuns(
@@ -793,6 +796,11 @@ function startEvalRuns(
     heartbeatMs: (EVAL_LEASE_SECONDS * 1_000) / 3,
     shutdown: abort.signal,
     log,
+    schedules: {
+      max: EVAL_FIRES_PER_PASS,
+      activeLimit: EVAL_SUITE_LIMITS.activeRuns,
+      nextAfter: nextFireAfter,
+    },
   });
   const loop = startWebhookLoop({
     pass: () => runner.pass(),

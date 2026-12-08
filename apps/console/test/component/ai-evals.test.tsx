@@ -47,6 +47,7 @@ const run = (over: Partial<EvalRun> = {}): EvalRun => ({
   created_at: AT,
   started_at: AT,
   finished_at: AT,
+  scheduled_for: null,
   ...over,
 });
 const detail = (over: Partial<EvalRunDetail> = {}): EvalRunDetail => ({
@@ -169,6 +170,64 @@ describe('REQ-283: AI evals page', () => {
     expect(within(table).getByRole('link', { name: 'triage' })).toHaveAttribute(
       'href',
       '#/ai/evals?suite=triage',
+    );
+  });
+
+  it('REQ-500: a suite shows its schedule, and a scheduled run says so', async () => {
+    renderSignedIn({
+      hash: '#/ai/evals?suite=triage',
+      routes: {
+        ...ON,
+        'GET /ai/eval-suites/triage/schedule': () =>
+          json(200, {
+            suite: 'triage',
+            cron: '30 6 * * 1',
+            timezone: 'Asia/Dubai',
+            paused: false,
+            next_fire_at: '2026-12-14T02:30:00.000Z',
+            last_fired_at: null,
+            last_run_id: null,
+            created_by: 'usr_1',
+            updated_at: AT,
+          }),
+        'GET /ai/eval-runs?suite=triage': () =>
+          json(200, { runs: [run({ scheduled_for: '2026-12-07T02:30:00.000Z' })] }),
+      },
+    });
+    const line = await screen.findByText(/^Scheduled/);
+    expect(line).toHaveTextContent('Scheduled 30 6 * * 1 (Asia/Dubai), next');
+    const runs = await screen.findByRole('table', { name: 'Runs, newest first' });
+    expect(within(runs).getByText('by schedule')).toBeInTheDocument();
+  });
+
+  it('REQ-500: a suite with no schedule says so', async () => {
+    renderSignedIn({ hash: '#/ai/evals?suite=triage', routes: ON });
+    expect(await screen.findByText('Not scheduled.')).toBeInTheDocument();
+    const runs = await screen.findByRole('table', { name: 'Runs, newest first' });
+    expect(within(runs).queryByText('by schedule')).not.toBeInTheDocument();
+  });
+
+  it('REQ-500: a paused schedule reads as paused', async () => {
+    renderSignedIn({
+      hash: '#/ai/evals?suite=triage',
+      routes: {
+        ...ON,
+        'GET /ai/eval-suites/triage/schedule': () =>
+          json(200, {
+            suite: 'triage',
+            cron: '0 * * * *',
+            timezone: 'UTC',
+            paused: true,
+            next_fire_at: null,
+            last_fired_at: null,
+            last_run_id: null,
+            created_by: null,
+            updated_at: AT,
+          }),
+      },
+    });
+    expect(await screen.findByText(/^Scheduled/)).toHaveTextContent(
+      'Scheduled 0 * * * * (UTC), paused.',
     );
   });
 
@@ -354,6 +413,7 @@ describe('REQ-283: AI evals page', () => {
   it('REQ-283: the page passes axe with a run open', async () => {
     renderSignedIn({ hash: `#/ai/evals?suite=triage&run=${RUN_ID}`, routes: ON });
     await screen.findByRole('table', { name: 'Cases' });
+    await screen.findByText('Not scheduled.');
     expect(await axeViolations(document.body)).toEqual([]);
   });
 });

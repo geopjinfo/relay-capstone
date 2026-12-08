@@ -6,6 +6,9 @@ import {
   EvalRunListQuery,
   EvalRunParams,
   EvalRunStart,
+  EvalSchedule,
+  EvalScheduleSave,
+  NoBody,
   EvalSuite,
   EvalSuiteList,
   EvalSuiteParams,
@@ -130,6 +133,54 @@ export function evalSuiteRoutes(
       },
       async (req, reply) =>
         sendResult(reply, await runs.start(req.params.name, req.body.version, auditSourceFor(req))),
+    );
+    app.get(
+      '/ai/eval-suites/:name/schedule',
+      {
+        schema: {
+          tags: ['ai'],
+          description: "An eval suite's schedule (REQ-500); 404 when it has none.",
+          params: EvalSuiteParams,
+          response: { 200: EvalSchedule, 404: ErrorBody, ...ERRORS },
+        },
+      },
+      async (req, reply) => sendResult(reply, await runs.schedule(req.params.name)),
+    );
+    app.put(
+      '/ai/eval-suites/:name/schedule',
+      {
+        schema: {
+          tags: ['ai'],
+          description:
+            "Sets an eval suite's cron schedule (201 new, 200 replaced). Each occurrence queues a run of the newest version, unless a run of the suite is still queued or running, or the workspace is at its 3 active runs; either way that occurrence is skipped. A save starts again from now; paused has no next occurrence. Each save is an audit event.",
+          params: EvalSuiteParams,
+          body: EvalScheduleSave,
+          response: {
+            200: EvalSchedule,
+            201: EvalSchedule,
+            404: ErrorBody,
+            413: ErrorBody,
+            415: ErrorBody,
+            422: ErrorBody,
+            ...ERRORS,
+          },
+        },
+      },
+      async (req, reply) =>
+        sendResult(reply, await runs.setSchedule(req.params.name, req.body, auditSourceFor(req))),
+    );
+    app.delete(
+      '/ai/eval-suites/:name/schedule',
+      {
+        schema: {
+          tags: ['ai'],
+          description: "Removes an eval suite's schedule; runs it queued stay. Audited.",
+          params: EvalSuiteParams,
+          response: { 204: NoBody, 404: ErrorBody, ...ERRORS },
+        },
+      },
+      async (req, reply) =>
+        sendResult(reply, await runs.removeSchedule(req.params.name, auditSourceFor(req))),
     );
     app.get(
       '/ai/eval-runs',

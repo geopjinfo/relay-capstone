@@ -1202,6 +1202,10 @@ describe('route scopes', () => {
       'GET /ai/eval-suites/:name/versions/:version': 'workflows:read',
       'POST /ai/eval-suites/:name': 'workflows:write',
       'POST /ai/eval-suites/:name/runs': 'workflows:write',
+      // REQ-500: a suite's schedule reads like the suite and saves like it.
+      'GET /ai/eval-suites/:name/schedule': 'workflows:read',
+      'PUT /ai/eval-suites/:name/schedule': 'workflows:write',
+      'DELETE /ai/eval-suites/:name/schedule': 'workflows:write',
       'GET /ai/eval-runs': 'workflows:read',
       'GET /ai/eval-runs/:id': 'workflows:read',
       'POST /ai/eval-runs/:id/cancel': 'workflows:write',

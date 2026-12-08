@@ -1,4 +1,10 @@
-import type { ClaimedEvalRun, EvalWorkRepository, ModelPrice, NewEvalResult } from '@relay/db';
+import type {
+  ClaimedEvalRun,
+  EvalWorkRepository,
+  FireOptions,
+  ModelPrice,
+  NewEvalResult,
+} from '@relay/db';
 import {
   aiExecutor,
   renderTemplate,
@@ -32,10 +38,15 @@ export interface EvalRunnerDeps {
   readonly shutdown: AbortSignal;
   readonly log: Logger;
   readonly clock?: () => number;
+  /** Eval schedules (REQ-500 part two): fired at the top of each pass, before the claim. */
+  readonly schedules?: FireOptions;
 }
 
 export interface EvalRunner {
-  /** Claims one due run and works it to the end, or until the lease is lost; 1 if one was claimed. */
+  /**
+   * Fires due eval schedules, then claims one due run and works it to the end, or until the
+   * lease is lost; 1 if one was claimed.
+   */
   pass(): Promise<number>;
 }
 
@@ -313,9 +324,40 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
     await deps.repo.finish(run.id, deps.owner, { state: 'succeeded' });
   }
 
+  async function fire(options: FireOptions): Promise<void> {
+    try {
+      const { fired, failed } = await deps.repo.fireDue(options);
+      for (const f of failed) {
+        // Rolled back: the schedule stays due and is tried again next pass.
+        deps.log.error(
+          { err: f.error, workspace_id: f.workspaceId, suite: f.suiteName },
+          'eval schedule fire failed',
+        );
+      }
+      for (const f of fired) {
+        const fields = {
+          workspace_id: f.workspaceId,
+          suite: f.suiteName,
+          occurrence: f.occurrence.toISOString(),
+          outcome: f.outcome,
+          eval_run_id: f.runId,
+          next_fire_at: f.next?.toISOString() ?? null,
+        };
+        if (f.outcome === 'queued') deps.log.info(fields, 'eval schedule fired');
+        else if (f.outcome === 'bad_cron')
+          deps.log.error(fields, 'eval schedule stopped: bad cron');
+        else deps.log.warn(fields, 'eval schedule occurrence skipped');
+      }
+    } catch (err) {
+      // A failed fire rolls back and is retried next pass; queued runs still get worked.
+      deps.log.error({ err }, 'eval schedules fire failed');
+    }
+  }
+
   return {
     async pass() {
       if (deps.shutdown.aborted) return 0;
+      if (deps.schedules !== undefined) await fire(deps.schedules);
       const run = await deps.repo.claim(deps.owner, deps.leaseSeconds);
       if (run === null) return 0;
       deps.log.info(

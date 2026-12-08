@@ -470,6 +470,23 @@ export interface EvalRunsTable {
   created_at: ColumnType<Date, Date | string | undefined, never>;
   started_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   finished_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  /** The occurrence a scheduled run fired for (REQ-500); null for a run started by hand. */
+  scheduled_for: ColumnType<Date | null, Date | string | null | undefined, never>;
+}
+
+/** A suite's cron schedule (REQ-500 part two, migration 0113). */
+export interface EvalSchedulesTable {
+  workspace_id: string;
+  suite_name: string;
+  cron: string;
+  timezone: string;
+  next_fire_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  paused_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  last_fired_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  last_run_id: ColumnType<string | null, string | null | undefined, string | null>;
+  created_by: ColumnType<string | null, string | null | undefined, never>;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
 export type EvalRunState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
@@ -1016,6 +1033,7 @@ export interface Database {
   eval_suites: EvalSuitesTable;
   eval_runs: EvalRunsTable;
   eval_results: EvalResultsTable;
+  eval_schedules: EvalSchedulesTable;
   ai_run_keys: AiRunKeysTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;

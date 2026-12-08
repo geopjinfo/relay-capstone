@@ -2,10 +2,11 @@ import type {
   EvalRun,
   EvalRunDetail,
   EvalRunList,
+  EvalSchedule,
   EvalSuite,
   EvalSuiteList,
 } from '@relay/contract';
-import type { ApiClient } from './api-fetch.js';
+import { ApiError, type ApiClient } from './api-fetch.js';
 
 // Eval suites and runs (REQ-283) are a signed-in session's only, so no bearer token is sent.
 const SESSION = { cookieOnly: true } as const;
@@ -54,4 +55,19 @@ export async function startEvalRun(client: ApiClient, suite: string): Promise<Ev
 export async function cancelEvalRun(client: ApiClient, id: string): Promise<EvalRun> {
   const path = `/ai/eval-runs/${encodeURIComponent(id)}/cancel`;
   return (await client.request<EvalRun>(path, { ...SESSION, method: 'POST' })).body;
+}
+
+/** The suite's cron schedule (REQ-500), or null when it has none. */
+export async function getEvalSchedule(
+  client: ApiClient,
+  suite: string,
+  signal: AbortSignal,
+): Promise<EvalSchedule | null> {
+  const path = `/ai/eval-suites/${encodeURIComponent(suite)}/schedule`;
+  try {
+    return (await client.request<EvalSchedule>(path, { ...SESSION, signal })).body;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null;
+    throw err;
+  }
 }

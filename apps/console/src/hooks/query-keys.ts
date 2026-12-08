@@ -85,6 +85,7 @@ export const queryKeys = {
   evalSuite: (name: string) => ['ai', 'evals', 'suites', name] as const,
   evalRuns: (suite: string) => ['ai', 'evals', 'runs', suite] as const,
   evalRun: (id: string) => ['ai', 'evals', 'run', id] as const,
+  evalSchedule: (suite: string) => ['ai', 'evals', 'schedule', suite] as const,
   organization: () => ['organization'] as const,
   templates: () => ['templates'] as const,
   template: (id: string) => ['templates', id] as const,

@@ -326,9 +326,17 @@ export {
   type AiBudgetScope,
 } from './repositories/ai-budget-repository.js';
 export {
+  createEvalScheduleRepository,
+  type EvalScheduleRepository,
+  type EvalScheduleRow,
+} from './repositories/eval-schedule-repository.js';
+export {
   createEvalWorkRepository,
   type ClaimedEvalRun,
+  type EvalFire,
+  type EvalFireError,
   type EvalWorkRepository,
+  type FireOptions,
   type ModelPrice,
   type NewEvalResult,
 } from './repositories/eval-work-repository.js';

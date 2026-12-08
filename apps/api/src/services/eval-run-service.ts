@@ -4,23 +4,28 @@ import type {
   EvalResult,
   EvalRun,
   EvalRunRepository,
+  EvalScheduleRepository,
+  EvalScheduleRow,
   EvalSuite,
   EvalSuiteRepository,
   UnitOfWork,
 } from '@relay/db';
+import { canonicalTimeZone, checkCron, nextFireAfter } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
-export type { EvalResult, EvalRun } from '@relay/db';
+export type { EvalResult, EvalRun, EvalScheduleRow } from '@relay/db';
 
 /** Runs a workspace may have queued or running at once, and runs one list shows. */
+// EVAL_SUITE_LIMITS.activeRuns in the contract; the worker's schedule fire holds the same cap.
 export const EVAL_RUN_ACTIVE_LIMIT = 3;
 const RUNS_LISTED = 100;
 
 export interface EvalRunRepos {
   readonly evalSuites: EvalSuiteRepository;
   readonly evalRuns: EvalRunRepository;
+  readonly evalSchedules: EvalScheduleRepository;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
 
@@ -58,6 +63,19 @@ export interface EvalRunService {
   list(suite: string | undefined): Promise<Result<readonly EvalRun[]>>;
   get(id: string): Promise<Result<EvalRunView>>;
   cancel(id: string, source: AuditSource): Promise<Result<EvalRun>>;
+  /** A suite's schedule (REQ-500 part two, D-1676). */
+  schedule(name: string): Promise<Result<EvalScheduleRow>>;
+  /** Saves it, starting again from now; `created` when the suite had none. */
+  setSchedule(
+    name: string,
+    spec: {
+      readonly cron: string;
+      readonly timezone?: string | undefined;
+      readonly paused?: boolean | undefined;
+    },
+    source: AuditSource,
+  ): Promise<Result<{ readonly row: EvalScheduleRow; readonly created: boolean }>>;
+  removeSchedule(name: string, source: AuditSource): Promise<Result<null>>;
 }
 
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
@@ -201,6 +219,75 @@ export function createEvalRunService(deps: {
           return ok({ run, summary: summarize(suite, results), results });
         },
       );
+    },
+
+    async schedule(name) {
+      return deps.uow.transaction(async ({ evalSchedules }): Promise<Result<EvalScheduleRow>> => {
+        const row = await evalSchedules.get(name);
+        return row === null ? fail('not_found', `eval suite ${name} has no schedule`) : ok(row);
+      });
+    },
+
+    async setSchedule(name, spec, source) {
+      const zone = spec.timezone ?? 'UTC';
+      const problem = checkCron(spec.cron, zone);
+      if (problem !== null) {
+        return fail('invalid_eval_schedule', problem.message, [
+          { code: 'invalid_eval_schedule', path: problem.field, message: problem.message },
+        ]);
+      }
+      const cron = spec.cron.trim();
+      const timezone = canonicalTimeZone(zone);
+      const paused = spec.paused === true;
+      return deps.uow.transaction(
+        async ({
+          evalSuites,
+          evalSchedules,
+          audit,
+        }): Promise<Result<{ readonly row: EvalScheduleRow; readonly created: boolean }>> => {
+          if ((await evalSuites.latest(name)) === null) {
+            return fail('not_found', `eval suite ${name} not found`);
+          }
+          // From the database clock; a paused schedule has no next occurrence until resumed.
+          const next = paused ? null : nextFireAfter(cron, timezone, await evalSchedules.now());
+          const saved = await evalSchedules.put(
+            name,
+            { cron, timezone, paused },
+            next,
+            source.actorId,
+          );
+          await recordAudit(audit, source, {
+            area: 'platform',
+            action: 'eval_schedule_saved',
+            targetType: 'eval_suite',
+            targetId: name,
+            summary: {
+              suite: name,
+              cron,
+              timezone,
+              paused,
+              next_fire_at: next?.toISOString() ?? null,
+            },
+          });
+          return ok(saved);
+        },
+      );
+    },
+
+    async removeSchedule(name, source) {
+      return deps.uow.transaction(async ({ evalSchedules, audit }): Promise<Result<null>> => {
+        if (!(await evalSchedules.remove(name))) {
+          return fail('not_found', `eval suite ${name} has no schedule`);
+        }
+        await recordAudit(audit, source, {
+          area: 'platform',
+          action: 'eval_schedule_removed',
+          targetType: 'eval_suite',
+          targetId: name,
+          summary: { suite: name },
+        });
+        return ok(null);
+      });
     },
 
     async cancel(id, source) {

@@ -129,6 +129,7 @@ describe('initial migration', () => {
       '0088_approval_assignees',
       '0111_eval_suites',
       '0112_eval_runs',
+      '0113_eval_schedules',
     ]);
   });
 

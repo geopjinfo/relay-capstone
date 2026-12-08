@@ -5,6 +5,10 @@ import { createAuditRepository, type AuditRepository } from './audit-repository.
 import { createBulkActionRepository, type BulkActionRepository } from './bulk-action-repository.js';
 import { createAiBudgetRepository, type AiBudgetRepository } from './ai-budget-repository.js';
 import { createEvalRunRepository, type EvalRunRepository } from './eval-run-repository.js';
+import {
+  createEvalScheduleRepository,
+  type EvalScheduleRepository,
+} from './eval-schedule-repository.js';
 import { createEvalSuiteRepository, type EvalSuiteRepository } from './eval-suite-repository.js';
 import { createAiRunKeyRepository, type AiRunKeyRepository } from './ai-run-key-repository.js';
 import { createCostLedgerRepository, type CostLedgerRepository } from './cost-ledger-repository.js';
@@ -44,6 +48,7 @@ export interface Repositories {
   readonly aiBudgets: AiBudgetRepository;
   readonly evalSuites: EvalSuiteRepository;
   readonly evalRuns: EvalRunRepository;
+  readonly evalSchedules: EvalScheduleRepository;
   readonly aiRunKeys: AiRunKeyRepository;
   readonly approvals: ApprovalRepository;
   /** The api's audit writer (REQ-215); the worker never appends. */
@@ -90,6 +95,7 @@ export function createRepositories(
     aiBudgets: createAiBudgetRepository(executor, scope),
     evalSuites: createEvalSuiteRepository(executor, scope),
     evalRuns: createEvalRunRepository(executor, scope),
+    evalSchedules: createEvalScheduleRepository(executor, scope),
     aiRunKeys: createAiRunKeyRepository(executor, scope),
     approvals: createApprovalRepository(executor, scope),
     audit: createAuditRepository(executor, scope),

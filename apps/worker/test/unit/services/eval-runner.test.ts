@@ -46,7 +46,10 @@ interface FakeRepo extends EvalWorkRepository {
   readonly recorded: NewEvalResult[];
   readonly finished: unknown[];
   readonly released: string[];
+  /** The order fireDue and claim were called in. */
+  readonly calls: string[];
   held: boolean;
+  fireError: Error | null;
 }
 
 function fakeRepo(claims: ClaimedEvalRun[], prices: Record<string, ModelPrice> = {}): FakeRepo {
@@ -54,8 +57,19 @@ function fakeRepo(claims: ClaimedEvalRun[], prices: Record<string, ModelPrice> =
     recorded: [],
     finished: [],
     released: [],
+    calls: [],
     held: true,
-    claim: () => Promise.resolve(claims.shift() ?? null),
+    fireError: null,
+    claim: () => {
+      repo.calls.push('claim');
+      return Promise.resolve(claims.shift() ?? null);
+    },
+    fireDue: () => {
+      repo.calls.push('fire');
+      return repo.fireError === null
+        ? Promise.resolve({ fired: [], failed: [] })
+        : Promise.reject(repo.fireError);
+    },
     heartbeat: () => Promise.resolve(repo.held),
     record: (_id, _owner, r) => {
       if (!repo.held) return Promise.resolve(false);
@@ -298,6 +312,30 @@ describe('eval runner', () => {
       output: null,
     });
     expect(repo.finished).toEqual([{ state: 'succeeded' }]);
+  });
+
+  it('REQ-500: a pass fires due schedules before it claims, so a fired run can be claimed at once', async () => {
+    const repo = fakeRepo([]);
+    const { p } = provider(() => reply('{}'));
+    const schedules = { max: 10, activeLimit: 3, nextAfter: () => null };
+    await createEvalRunner(deps(repo, p, { schedules })).pass();
+    expect(repo.calls).toEqual(['fire', 'claim']);
+  });
+
+  it('REQ-500: a failed fire is logged and the pass still claims queued runs', async () => {
+    const repo = fakeRepo([run()]);
+    repo.fireError = new Error('connection reset');
+    const { p } = provider(() => reply('{"category":"billing"}'));
+    const schedules = { max: 10, activeLimit: 3, nextAfter: () => null };
+    expect(await createEvalRunner(deps(repo, p, { schedules })).pass()).toBe(1);
+    expect(repo.calls).toEqual(['fire', 'claim']);
+  });
+
+  it('REQ-500: without schedules the pass only claims', async () => {
+    const repo = fakeRepo([]);
+    const { p } = provider(() => reply('{}'));
+    await createEvalRunner(deps(repo, p)).pass();
+    expect(repo.calls).toEqual(['claim']);
   });
 
   it('REQ-283: nothing due is a pass that claimed nothing', async () => {

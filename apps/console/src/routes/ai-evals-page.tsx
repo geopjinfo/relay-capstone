@@ -10,6 +10,7 @@ import {
   useEvalRun,
   useEvalRunActions,
   useEvalRuns,
+  useEvalSchedule,
   useEvalSuite,
   useEvalSuites,
 } from '../hooks/use-evals.js';
@@ -126,6 +127,31 @@ function SuiteList(props: { selected: string | undefined }): JSX.Element {
   );
 }
 
+/** The suite's cron schedule, read only: it is saved through the api (REQ-500). */
+function ScheduleLine(props: { suite: string }): JSX.Element | null {
+  const schedule = useEvalSchedule(props.suite);
+  if (schedule.isPending) return null;
+  if (schedule.isError) {
+    return <p className="m-0 text-sm text-fg-muted">The schedule couldn’t be read.</p>;
+  }
+  const s = schedule.data;
+  if (s === null) return <p className="m-0 text-sm text-fg-muted">Not scheduled.</p>;
+  return (
+    <p className="m-0 text-sm text-fg-muted">
+      Scheduled <code>{s.cron}</code> ({s.timezone})
+      {s.paused ? (
+        ', paused.'
+      ) : s.next_fire_at === null ? (
+        ', with no further run.'
+      ) : (
+        <>
+          , next <Time value={s.next_fire_at} />.
+        </>
+      )}
+    </p>
+  );
+}
+
 function SuitePanel(props: {
   name: string;
   run: string | undefined;
@@ -147,6 +173,7 @@ function SuitePanel(props: {
             Version {suite.data.version}, {count(suite.data.case_count)} cases, model{' '}
             {suite.data.model ?? 'the workers’ default'}.
           </p>
+          <ScheduleLine suite={props.name} />
           <details>
             <summary>Prompt</summary>
             <pre className="whitespace-pre-wrap text-xs">{suite.data.prompt}</pre>
@@ -199,6 +226,7 @@ function SuitePanel(props: {
                 <td role="cell">{STATE_LABEL[r.state]}</td>
                 <td role="cell">
                   <Time value={r.created_at} />
+                  {r.scheduled_for !== null && <span className="text-fg-muted"> by schedule</span>}
                 </td>
               </tr>
             ))}
