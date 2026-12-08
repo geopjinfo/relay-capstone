@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useState, type JSX } from 'react';
 import { monogram } from './integration-vendor.js';
 
 /** Where an integration's mark files are served, same-origin, for each theme. */
@@ -27,16 +27,33 @@ export function IntegrationMark(props: {
   const { name, files } = props;
   const size = SIZES[props.size ?? 'sm'];
   const alt = props.labelled === true ? name : '';
+  // A file that won't load (removed since the list was read, or a tab the server won't serve it
+  // to) falls back to the monogram rather than a broken-image icon.
+  // Keyed by URL, so a new upload (a new hash in the URL) gets its own try.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const failed = () => {
+    if (files !== undefined && files !== null) setFailedUrl(files.light);
+  };
   const badge = `inline-flex shrink-0 items-center justify-center overflow-hidden rounded-control border border-border bg-surface ${size}`;
-  if (files !== undefined && files !== null) {
+  if (files !== undefined && files !== null && failedUrl !== files.light) {
     return (
       <span className={`${badge} p-px`} data-mark="file">
         {files.dark === null ? (
-          <img src={files.light} alt={alt} className="size-full object-contain" />
+          <img src={files.light} alt={alt} className="size-full object-contain" onError={failed} />
         ) : (
           <>
-            <img src={files.light} alt={alt} className="mark-light size-full object-contain" />
-            <img src={files.dark} alt={alt} className="mark-dark size-full object-contain" />
+            <img
+              src={files.light}
+              alt={alt}
+              className="mark-light size-full object-contain"
+              onError={failed}
+            />
+            <img
+              src={files.dark}
+              alt={alt}
+              className="mark-dark size-full object-contain"
+              onError={failed}
+            />
           </>
         )}
       </span>
