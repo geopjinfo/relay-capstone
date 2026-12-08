@@ -16,11 +16,10 @@ export function useSecretBindings(workflowId: string) {
   const save = useMutation({
     mutationFn: (input: { tenant: string; bindings: Record<string, string> }) =>
       putSecretBindings(client, workflowId, input.tenant, { bindings: input.bindings }),
-    onSuccess: async () => {
-      await Promise.all([
-        cache.invalidateQueries({ queryKey }),
-        cache.invalidateQueries({ queryKey: queryKeys.audit() }),
-      ]);
+    // The PUT answers every tenant's map, so the list needs no second read.
+    onSuccess: async (tenants) => {
+      cache.setQueryData(queryKey, tenants);
+      await cache.invalidateQueries({ queryKey: queryKeys.audit() });
     },
   });
   return { bindings, save };

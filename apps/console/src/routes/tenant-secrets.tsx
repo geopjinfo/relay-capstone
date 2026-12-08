@@ -41,6 +41,8 @@ export function TenantSecrets(props: { workflow: Workflow }): JSX.Element {
   const [removing, setRemoving] = useState<string | null>(null);
   // The listed tenant whose map the form holds, so leaving that name drops its picks.
   const [loadedFrom, setLoadedFrom] = useState<string | null>(null);
+  // Unsaved picks per listed tenant, so a typo in its name and back doesn't reload the server's map.
+  const [drafts, setDrafts] = useState<Readonly<Record<string, Bindings>>>({});
   const tenantInput = useRef<HTMLInputElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -80,6 +82,7 @@ export function TenantSecrets(props: { workflow: Workflow }): JSX.Element {
         onSuccess: () => {
           // A fresh form, so the next tenant never inherits this one's picks.
           load('', {}, null);
+          setDrafts({});
           setSaved(
             Object.keys(chosen).length === 0
               ? `Removed the bindings for ${label}.`
@@ -190,9 +193,14 @@ export function TenantSecrets(props: { workflow: Workflow }): JSX.Element {
               // Typing a listed tenant starts from its map, so a save never drops a binding
               // nobody looked at.
               const existing = find(value.trim());
+              if (existing !== undefined && existing.tenant === loadedFrom) {
+                setTenant(value);
+                return;
+              }
+              const kept = loadedFrom === null ? drafts : { ...drafts, [loadedFrom]: map };
+              setDrafts(kept);
               if (existing !== undefined) {
-                if (existing.tenant === loadedFrom) setTenant(value);
-                else load(value, existing.bindings, existing.tenant);
+                load(value, kept[existing.tenant] ?? existing.bindings, existing.tenant);
               } else if (loadedFrom !== null) load(value, {}, null);
               else setTenant(value);
             }}

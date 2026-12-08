@@ -171,9 +171,12 @@ export function WorkflowDetailPage(props: {
           </section>
           <Suspense fallback={<Loading />}>
             <WorkflowOperations workflow={masked(workflow.data)} compare={props.compare ?? null} />
-            <AuditHistory targetType="workflow" targetId={workflow.data.id} />
           </Suspense>
           <TenantSecretsSection workflow={workflow.data} />
+          {/* Its own boundary, so the tenant secrets can sit above the history (REQ-384). */}
+          <Suspense fallback={<Loading />}>
+            <AuditHistory targetType="workflow" targetId={workflow.data.id} />
+          </Suspense>
         </>
       )}
     </section>
