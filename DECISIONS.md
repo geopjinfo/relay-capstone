@@ -5796,3 +5796,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** #744. Setting a param and then clearing it leaves `params: {}` on a step that was stored without params. The engine runs both the same, but the comparison called it a change, so Save as a test case stayed closed until a publish.
 - **Trade-off:** publishing such a draft publishes the stored definition, without the `{}`; nothing reads the difference.
 
+
+## D-1739 A failed flags read is not asked again when another page mounts
+- **Date:** 2026-12-08
+- **Decision:** the console's boot flags query (`useBootFlagsQuery`) sets `retryOnMount: false` beside its `retry: false`. A page that mounts after the read failed gets the cached failure. The pages that need the flags (New workflow, Describe it) already show it with a Try again that calls `refetch()`, which still reads again.
+- **Why:** issue #845. The hook was documented as asked once per session and never retried, but TanStack Query's `retryOnMount` defaults to true, so any reader mounting after a failure fired `/ops/flags` again. Under load more of the shell mounts after the 503 lands, which made the REQ-241 "no retry" test see two calls. A test that opens `#/new` after the failure reproduced it every time: three calls before the change, one after.
+- **Trade-off:** a page opened after a brief flags outage shows the failure until someone presses Try again or the session restarts, instead of quietly asking again. The badge stays a hint, and an explicit retry is what the REQ-241 rule asks for.
