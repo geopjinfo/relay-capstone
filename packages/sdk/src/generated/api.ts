@@ -60048,7 +60048,10 @@ export interface paths {
             events?: {
               [key: string]:
                 | {
-                    payload?: unknown;
+                    /** @description Becomes the wait_event step output payload */
+                    payload?: {
+                      [key: string]: unknown;
+                    };
                   }
                 | 'timeout';
             };

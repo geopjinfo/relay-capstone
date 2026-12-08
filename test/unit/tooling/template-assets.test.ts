@@ -463,6 +463,37 @@ describe('template content', () => {
     }
   });
 
+  it('REQ-344: a manifest must declare the flags its schedule trigger and extension steps need', () => {
+    const scheduled = {
+      ...manifest,
+      definition: { ...manifest.definition, trigger: { type: 'schedule', cron: '0 * * * *' } },
+    };
+    expect(TemplateManifest.safeParse(scheduled).success).toBe(false);
+    expect(
+      TemplateManifest.safeParse({ ...scheduled, requires: ['RELAY_SCHEDULES'] }).success,
+    ).toBe(true);
+    const waiting = {
+      ...manifest,
+      definition: {
+        ...manifest.definition,
+        nodes: [
+          {
+            id: 'step',
+            type: 'wait_event',
+            params: { event: 'x', key: 'k', timeout_seconds: 60 },
+            next: null,
+          },
+        ],
+      },
+    };
+    const missing = TemplateManifest.safeParse(waiting);
+    expect(missing.success).toBe(false);
+    if (!missing.success) expect(missing.error.issues[0]?.message).toContain('RELAY_EXT_CATALOG');
+    expect(
+      TemplateManifest.safeParse({ ...waiting, requires: ['RELAY_EXT_CATALOG'] }).success,
+    ).toBe(true);
+  });
+
   it('REQ-344: a sample can only name sends that are nodes of its template', () => {
     const named = (sends: string[]) =>
       TemplateManifest.safeParse({

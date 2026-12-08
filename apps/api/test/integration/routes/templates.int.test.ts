@@ -305,7 +305,7 @@ describe('templates that need v2 capabilities', () => {
 
   it.each([
     ['wait_for_photo', 'No reply in three days goes to support', 'succeeded'],
-    ['wait_for_photo', 'Photo shows damage and a replacement ships', 'succeeded'],
+    ['wait_for_photo', 'Reply describes damage and a replacement ships', 'succeeded'],
     ['scheduled_health_check', 'Degraded service posts to ops', 'succeeded'],
     ['scheduled_health_check', "Endpoint that doesn't answer fails the run", 'failed'],
   ] as const)('REQ-344: %s simulates "%s" to %s', async (id, sample, status) => {

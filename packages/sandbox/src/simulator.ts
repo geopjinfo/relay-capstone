@@ -80,7 +80,10 @@ export interface SimulationInput {
   readonly http?: Readonly<Record<string, { readonly status: number; readonly body?: unknown }>>;
   /** Per approval node; approve when not given. */
   readonly approvals?: Readonly<Record<string, 'approve' | 'reject'>>;
-  /** Per wait_event node: the event's payload, or a timeout; received with `{}` when not given. */
+  /**
+   * Per wait_event node: the event's payload (null when the entry has none, as a delivery without
+   * one), or a timeout; a node with no entry receives `{}`.
+   */
   readonly events?: Readonly<Record<string, { readonly payload?: unknown } | 'timeout'>>;
   /** Per node: an output used in place of running it (REQ-334 pins). Ignored on branching nodes. */
   readonly pins?: Readonly<Record<string, unknown>>;
@@ -679,7 +682,7 @@ export async function simulate(
           result = resumeWaitEvent(planned, { status: 'timed_out', event, key });
         } else {
           // The simulated sender answers at once, so a received event costs no simulated time.
-          const payload = fixture?.payload ?? {};
+          const payload = fixture === undefined ? {} : (fixture.payload ?? null);
           result = resumeWaitEvent(planned, {
             status: 'received',
             event,

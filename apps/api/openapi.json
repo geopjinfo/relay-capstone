@@ -2549,7 +2549,13 @@
                       "anyOf": [
                         {
                           "type": "object",
-                          "properties": { "payload": {} },
+                          "properties": {
+                            "payload": {
+                              "description": "Becomes the wait_event step output payload",
+                              "type": "object",
+                              "additionalProperties": true
+                            }
+                          },
                           "additionalProperties": false
                         },
                         { "type": "string", "enum": ["timeout"] }

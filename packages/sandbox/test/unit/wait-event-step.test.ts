@@ -80,6 +80,21 @@ describe('wait_event in the simulator (REQ-284, REQ-344)', () => {
     expect(result.events[1]).toMatchObject({ output: { received: true, payload: {} } });
   });
 
+  it('REQ-344: an entry without a payload delivers null, as a delivery without one does', async () => {
+    const result = await simulateRequest(
+      catalogs.pack,
+      request({ events: { reply: {} } }),
+      options,
+    );
+    if (!result.ok) throw new Error(result.refusal.message);
+    expect(result.events[1]).toMatchObject({ output: { received: true, payload: null } });
+  });
+
+  it('REQ-344: a fixture payload must be a JSON object, as POST /wait-events takes', () => {
+    expect(() => request({ events: { reply: { payload: 'text' } } })).toThrow();
+    expect(() => request({ events: { reply: { payload: [1] } } })).toThrow();
+  });
+
   it('REQ-344: a timeout fails the run after the wait, or continues when the node says so', async () => {
     const failed = await simulateRequest(
       catalogs.pack,

@@ -3,7 +3,7 @@
   "definition": {
     "id": "scheduled_health_check",
     "name": "Scheduled health check",
-    "description": "Every five minutes: call a service's health endpoint and post to the ops channel when it reports anything but ok. If the endpoint doesn't answer, the run fails and shows in the failed runs list.",
+    "description": "Every five minutes: call a service's health endpoint, which must answer JSON with a status field, and post to the ops channel when that status is anything but ok. If the endpoint doesn't answer, or answers without a status, the run fails and shows in the failed runs list.",
     "trigger": { "type": "schedule", "cron": "*/5 * * * *" },
     "entry": "check",
     "limits": { "max_steps": 5, "timeout_seconds": 120, "max_ai_tokens": 0 },
@@ -27,13 +27,13 @@
         "params": {
           "channel": "chat",
           "to": "#ops",
-          "message": "Health check: status.example.test reports {{nodes.check.output.body.status}}."
+          "message": "Health check: the service reports {{nodes.check.output.body.status}}."
         },
         "next": null
       }
     ]
   },
-  "why": "Each five-minute slot fires once across all workers, and each check is its own run with its own history. A down endpoint fails the run instead of passing quietly.",
+  "why": "Each five-minute slot starts at most one run, however many api replicas run, and each check keeps its own history. A down endpoint fails the run instead of passing quietly.",
   "fields": [
     { "label": "Schedule (cron)", "pointer": "/trigger/cron" },
     { "label": "Health URL", "pointer": "/nodes/0/params/url" },
