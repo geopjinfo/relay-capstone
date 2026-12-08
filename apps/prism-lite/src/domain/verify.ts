@@ -73,7 +73,9 @@ const cell = (text: string): string => text.replaceAll('|', '\\|').replaceAll(/\
 export function renderVerification(run: VerifyRun): string {
   const verdict = verdictOf(run.checks);
   const lines = [
-    '<!-- doc: written by pnpm prism:verify; rerun it rather than editing by hand -->',
+    // The repo's doc header, dated by the run; the page is regenerated, never edited by hand.
+    `<!-- doc: vetted ${run.startedAt.slice(0, 10)} -->`,
+    '<!-- written by pnpm prism:verify; rerun it rather than editing by hand -->',
     '# Prism verification',
     '',
     `Run on ${run.startedAt} against ${run.gatewayUrl}, commit \`${run.commit}\`${run.dirty ? ' with uncommitted changes' : ''}.`,

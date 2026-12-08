@@ -134,6 +134,7 @@ describe('REQ-532: prism verification', () => {
     expect(written).toHaveLength(1);
     expect(written[0]?.path).toMatch(/docs\/showcases\/prism-verification\.md$/);
     const page = written[0]?.text ?? '';
+    expect(page.split('\n')[0]).toBe('<!-- doc: vetted 2026-12-08 -->');
     expect(page).toContain('commit `c0ffee`');
     expect(page).toContain('Verdict: **incomplete**');
     expect(page).toContain(
