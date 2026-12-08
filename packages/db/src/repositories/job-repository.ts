@@ -158,20 +158,23 @@ const claimableRun = (features: readonly string[]) => sql<boolean>`(
 
 /**
  * The keyed claim's prefilter (REQ-264): every key's leased jobs, counted once per claim from
- * the partial index into one jsonb map of workspace to key to count. The probes read it as an
- * InitPlan, so walking past thousands of a full key's due jobs costs one map lookup each instead
- * of a count each (E-027); a join to the counts let the planner rescan them per walked job. A
- * slot is any leased job of the key, expired or not: renew fences on version and owner, not on
- * expiry, so an expired lease can still come back until someone reclaims it.
+ * the partial index into one flat jsonb map, read by the probes as an InitPlan, so walking past
+ * thousands of a full key's due jobs costs one map lookup each instead of a count each (E-027);
+ * a join to the counts let the planner rescan them per walked job. Flat, because `->` on a nested
+ * map copies the whole inner object for every walked job, which with 10,000 leased keys cost over
+ * half a second per claim. The entry name leads with the workspace id's length, so no workspace
+ * and key pair can spell another's. A slot is any leased job of the key, expired or not: renew
+ * fences on version and owner, not on expiry, so an expired lease can still come back until
+ * someone reclaims it.
  */
 const keyLoad = sql`key_load AS (
-  SELECT coalesce(jsonb_object_agg(workspace_id, keys), '{}'::jsonb) AS leased
-    FROM (SELECT workspace_id, jsonb_object_agg(concurrency_key, n) AS keys
-            FROM (SELECT workspace_id, concurrency_key, count(*) AS n
-                    FROM jobs
-                   WHERE state = 'leased' AND concurrency_key IS NOT NULL
-                   GROUP BY workspace_id, concurrency_key) per_key
-           GROUP BY workspace_id) per_workspace
+  SELECT coalesce(jsonb_object_agg(
+           length(workspace_id) || ':' || workspace_id || ':' || concurrency_key, n),
+           '{}'::jsonb) AS leased
+    FROM (SELECT workspace_id, concurrency_key, count(*) AS n
+            FROM jobs
+           WHERE state = 'leased' AND concurrency_key IS NOT NULL
+           GROUP BY workspace_id, concurrency_key) per_key
 )`;
 
 /**
@@ -181,7 +184,8 @@ const keyLoad = sql`key_load AS (
  * count, which lets a full key's expired job be reclaimed, handing its slot over.
  */
 const keyHasRoom = (self: 'ready' | 'leased') => sql<boolean>`(j.concurrency_key IS NULL
-  OR coalesce(((SELECT leased FROM key_load) -> j.workspace_id ->> j.concurrency_key)::bigint, 0)
+  OR coalesce(((SELECT leased FROM key_load)
+               ->> (length(j.workspace_id) || ':' || j.workspace_id || ':' || j.concurrency_key))::bigint, 0)
      - ${self === 'leased' ? sql`1` : sql`0`} < j.concurrency_limit)`;
 
 export function createJobRepository(
