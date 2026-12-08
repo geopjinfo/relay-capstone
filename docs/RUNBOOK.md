@@ -142,6 +142,7 @@ First raise `keda.maxReplicas` within the REQ-642 Postgres connection budget. If
 **Act.**
 - If they're real decisions, then decide them in the console or with `POST /approvals/<id>/approve` or `/reject`. A double click is safe: the second gets 409.
 - If one run loops through its gate, then cancel it with `POST /runs/<run_id>/cancel`. Its pending approval goes `closed`, not `rejected`.
+- If the named approvers are away, then give the gate backup approvers: `PUT /workflows/<id>/approval-policies/<node>` with `escalate_after_seconds` and `escalation_user_ids` (REQ-488). Only runs started after that version follow it; a backup approver who tries early gets 403 "until it escalates", and their decisions are audited with `escalated: true`.
 - Never `UPDATE approvals` by hand. Only the decision API sets `approved` or `rejected` (D-006); a hand-edited row is a gate bypass.
 
 ## Prism budget exhausted (add-on)

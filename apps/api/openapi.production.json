@@ -103081,6 +103081,18 @@
                               { "type": "null" }
                             ],
                             "description": "Seconds a gate waits after it opens; past that the system rejects it and the run ends cancelled with reason approval_expired. Null waits for good."
+                          },
+                          "escalate_after_seconds": {
+                            "anyOf": [
+                              { "type": "integer", "minimum": 60, "maximum": 2592000 },
+                              { "type": "null" }
+                            ],
+                            "description": "Seconds a gate waits after it opens before escalation_user_ids may decide it too (REQ-488); shorter than expires_after_seconds when both are set. Null never escalates."
+                          },
+                          "escalation_user_ids": {
+                            "type": "array",
+                            "items": { "type": "string" },
+                            "description": "Empty when the gate never escalates"
                           }
                         },
                         "required": [
@@ -103092,7 +103104,9 @@
                           "created_by",
                           "created_at",
                           "form_schema",
-                          "expires_after_seconds"
+                          "expires_after_seconds",
+                          "escalate_after_seconds",
+                          "escalation_user_ids"
                         ],
                         "additionalProperties": false
                       },
@@ -103872,6 +103886,21 @@
                       { "type": "null" }
                     ],
                     "description": "Seconds a gate waits after it opens; past that the system rejects it and the run ends cancelled with reason approval_expired. Null waits for good."
+                  },
+                  "escalate_after_seconds": {
+                    "default": null,
+                    "anyOf": [
+                      { "type": "integer", "minimum": 60, "maximum": 2592000 },
+                      { "type": "null" }
+                    ],
+                    "description": "Seconds a gate waits after it opens before escalation_user_ids may decide it too (REQ-488); shorter than expires_after_seconds when both are set. Null never escalates."
+                  },
+                  "escalation_user_ids": {
+                    "default": [],
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1, "maxLength": 100 },
+                    "description": "Backup approvers who join approver_user_ids once the gate escalates"
                   }
                 },
                 "required": ["version", "required_approvals"],
@@ -103939,6 +103968,18 @@
                         { "type": "null" }
                       ],
                       "description": "Seconds a gate waits after it opens; past that the system rejects it and the run ends cancelled with reason approval_expired. Null waits for good."
+                    },
+                    "escalate_after_seconds": {
+                      "anyOf": [
+                        { "type": "integer", "minimum": 60, "maximum": 2592000 },
+                        { "type": "null" }
+                      ],
+                      "description": "Seconds a gate waits after it opens before escalation_user_ids may decide it too (REQ-488); shorter than expires_after_seconds when both are set. Null never escalates."
+                    },
+                    "escalation_user_ids": {
+                      "type": "array",
+                      "items": { "type": "string" },
+                      "description": "Empty when the gate never escalates"
                     }
                   },
                   "required": [
@@ -103950,7 +103991,9 @@
                     "created_by",
                     "created_at",
                     "form_schema",
-                    "expires_after_seconds"
+                    "expires_after_seconds",
+                    "escalate_after_seconds",
+                    "escalation_user_ids"
                   ],
                   "additionalProperties": false
                 }
