@@ -95,6 +95,28 @@ describe('AI insights (REQ-599)', () => {
     ]);
   });
 
+  it('REQ-599: a saving rounds the dearer cost down and the cheaper one up, so it is never overstated', () => {
+    // 1,000,001 prompt tokens: 3,000,004.000001 micros on big (down to 3,000,004), 150,000.15 on small (up to 150,001).
+    const out = computeInsights({
+      asOf: AS_OF,
+      week: week({
+        weekMicros: '3000003',
+        workflows: [
+          wf('wf_odd', { weekMicros: '3000003', topModel: 'big', promptTokens: 1_000_001 }),
+        ],
+        prices: [
+          { ...BIG, inputPerMillionMicros: '3000001' },
+          { ...SMALL, inputPerMillionMicros: '150000' },
+        ],
+      }),
+      budgets: [],
+      openAnomalies: null,
+    });
+    expect(out.suggestions).toEqual([
+      expect.objectContaining({ kind: 'cheaper_model', savingMicros: 2_850_003n }),
+    ]);
+  });
+
   it('REQ-599: budgets and open flags lead, savings follow dearest first, and the list is capped', () => {
     const budgets: InsightBudget[] = [
       { scope: 'workspace', workflowId: '', status: 'will_hit', hitOn: '2026-12-20' },

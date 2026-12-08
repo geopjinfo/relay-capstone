@@ -4177,7 +4177,7 @@ Part one, the computed insights (D-1741):
   - `budget_change` for each monthly budget the REQ-429 forecast says is reached or will be, with its day, linking to `#/ai/usage`;
   - `review_anomalies` with the count of unacknowledged REQ-598 flags (only with `RELAY_SPEND_ANOMALIES` on; `open_anomalies` is null otherwise), linking to `#/ai/usage`;
   - `cap_repair_calls` when a workflow's repair spend is at least $1 and a fifth of its week, with that spend as the saving;
-  - `cheaper_model` when the week's tokens of a workflow, priced at the current `ai_prices` row of a model the workspace already ran that week, cost at least $1 less than at its top model's, the largest such saving, with token costs rounded up so a saving is never overstated.
+  - `cheaper_model` when the week's tokens of a workflow, priced at the current `ai_prices` row of a model the workspace already ran that week, cost at least $1 less than at its top model's, the largest such saving, with the dearer cost rounded down and the cheaper one up so a saving is never overstated.
   Each workflow suggestion links to `#/workflows/{id}`.
 - `summary.text` is written from those facts by a fixed template, and `summary.source` is `template`. Amounts read as dollars to the cent.
 - With the flag off, and always under graded, the route is 404 and the graded OpenAPI document is unchanged.

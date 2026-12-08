@@ -67,13 +67,14 @@ export function insightWeek(asOf: Date): { from: string; end: string; to: string
   };
 }
 
-/** Micro-dollars at a price per million tokens, rounded up so a saving is never overstated. */
-const tokenCost = (tokens: number, perMillion: bigint): bigint =>
-  (BigInt(tokens) * perMillion + MILLION - 1n) / MILLION;
+/** Micro-dollars at a price per million tokens, before rounding: tokens times the price. */
+const scaledCost = (w: AiInsightWorkflow, p: AiInsightPrice): bigint =>
+  BigInt(w.promptTokens) * BigInt(p.inputPerMillionMicros) +
+  BigInt(w.completionTokens) * BigInt(p.outputPerMillionMicros);
 
-const costAt = (w: AiInsightWorkflow, p: AiInsightPrice): bigint =>
-  tokenCost(w.promptTokens, BigInt(p.inputPerMillionMicros)) +
-  tokenCost(w.completionTokens, BigInt(p.outputPerMillionMicros));
+/** The dearer cost rounded down, the cheaper rounded up, so a saving is never overstated. */
+const savingOf = (w: AiInsightWorkflow, from: AiInsightPrice, to: AiInsightPrice): bigint =>
+  scaledCost(w, from) / MILLION - (scaledCost(w, to) + MILLION - 1n) / MILLION;
 
 /** Integer percent, rounded half away from zero, so the template and the check agree. */
 export function changePct(week: bigint, prior: bigint): number | null {
@@ -106,7 +107,7 @@ function suggest(
     // Only a model the workspace already runs: it is priced, and someone chose it before.
     let best: { model: string; saving: bigint } | undefined;
     for (const p of week.prices) {
-      const s = costAt(w, top) - costAt(w, p);
+      const s = savingOf(w, top, p);
       if (
         p.model !== top.model &&
         s >= SAVING_FLOOR_MICROS &&
