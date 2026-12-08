@@ -481,6 +481,18 @@ On main `2eabe436`, 2026-12-08. All 13 G4b requirements are merged (REQ-245 to R
 |---|---|
 | Each screen's Playwright flow and axe pass (REQ-256) | `pnpm test:browser` under CPU load: 18 files, 295 tests passed. That includes axe on every console route in light and dark with zero WCAG 2.2 AA violations, reflow at 320 px, and the admin, settings, builder, live and transition flows |
 | The v1 console complaints closed, with before and after screenshots | A cold reviewer compared the v1 screenshots (2026-11-27) with fresh ones from the seeded production console at 1280 and 1920 px. Pass on all five: a header bar, a capped content width, distinct button variants, a two-row run header, and truncated ids in mono with a copy button. Follow-ups: #642 (short cells break mid-word at 1280 px) and #662 (polish) |
+### G9 Admin and settings
+
+On main `85a75469`, 2026-12-08. All 26 G9 requirements are merged (REQ-430 to REQ-452 and REQ-600 to REQ-602).
+
+| Exit check | Result |
+|---|---|
+| Fresh production install: wizard to first run (REQ-431, REQ-447) | `console-admin.browser.test.ts`: on an unseeded production api with `RELAY_SETUP_WIZARD`, an owner names the workspace, confirms sign-in, passes the invite step and lands in the builder; a reload opens the console, not the wizard. Run once more choosing "Start with a showcase": the starter published (200), the manual trigger answered 202, a worker ran it to `succeeded` in 2 steps, and the run page showed it. `setup.int.test.ts`: setup survives an api restart, concurrent completion makes one draft, and each step is audited |
+| Every setting changed by admin and refused for editor, each audited with a diff (REQ-430, REQ-446, REQ-447) | Every writable runtime setting (`hook_ip`, `hook_workflow`, `api_key`, `session_idle_minutes`, `session_absolute_hours`, `require_totp_for_admins`) at workspace and org level: an editor gets 403 on both, an admin gets 200, and the audit row names the admin with `{"value": {"before": null, "after": ...}}`. `profile` and `rate_window_seconds` are boot settings and read-only. In the browser, an admin changes retention, a limit and a security setting with one audit row each, and an editor sees every writable section refused while the api refuses the write |
+| Export/import round-trip (REQ-445) | `settings-import.int.test.ts`: a dry run returns the diff and writes nothing; apply writes every change in one transaction, audited as imported; re-importing what export gives back yields no changes. A stale version is a 409 with nothing applied |
+| Graded admin area read-only (REQ-447) | `console-admin.browser.test.ts`: under the graded profile every admin section renders with no form, input or select, and the admin write routes answer 404 |
+
+Settings and admin suites together: 7 files, 86 tests passed, plus `console-admin.browser.test.ts` with 6 passed.
 
 ## 11. Published proof gate run (REQ-484)
 
