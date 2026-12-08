@@ -232,7 +232,12 @@ describe('airtable_find_records step', () => {
       );
     expect(matchProblem({ Tags: ['a'] })).toBe('match.Tags is not text, a number or true/false');
     expect(matchProblem({ Name: 'Ada', Score: 0, Big: 12.5, Done: true })).toBeNull();
-    expect(matchFormula({ Score: 0, Done: true })).toBe('AND({Score}=0,{Done}=TRUE())');
+    expect(
+      matchFormula([
+        ['Score', 0],
+        ['Done', true],
+      ]),
+    ).toBe('AND({Score}=0,{Done}=TRUE())');
   });
 
   it('REQ-473: an answer without records or a record id fails, and malformed records are skipped', async () => {
