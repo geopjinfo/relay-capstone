@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { filesOf, parseClaimsData, testFilesByReq, type TestsProof } from './claims.js';
+import { format, resolveConfig } from 'prettier';
 import { renderProofMarkdown, renderProofPage } from './render.js';
 
 // `pnpm proof:update` (REQ-594): runs the test files behind every tests proof, records each
@@ -53,7 +54,7 @@ function render(): void {
   writeFileSync(join(repo, PROOF_MD), renderProofMarkdown(data, byReq));
 }
 
-function main(): void {
+async function main(): Promise<void> {
   // --render-only rewrites the page and docs/proof.md after a wording change, keeping results.
   if (process.argv.includes('--render-only')) {
     render();
@@ -112,11 +113,16 @@ function main(): void {
   if (typeof claimsRaw !== 'object' || claimsRaw === null)
     throw new Error(`${CLAIMS} is not an object`);
   const next = { ...claimsRaw, proofs: updated };
-  writeFileSync(join(repo, CLAIMS), `${JSON.stringify(next, null, 2)}\n`);
+  // Format as prettier would, so a recorded run never fails the lint stage.
+  const filepath = join(repo, CLAIMS);
+  writeFileSync(
+    filepath,
+    await format(JSON.stringify(next), { ...(await resolveConfig(filepath)), filepath }),
+  );
   render();
   process.stdout.write(`recorded ${String(proofs.length)} test proofs at ${commit}, ${date}\n`);
 }
 
 // Run only as a script, so a test can import the names above without starting a run.
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href)
-  main();
+  await main();

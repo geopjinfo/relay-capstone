@@ -4,210 +4,140 @@
       "id": "promise",
       "where": "site",
       "claim": "Every run finishes, and you can show how.",
-      "proofs": [
-        "tests-durable",
-        "tests-trace",
-        "gate-duplicates"
-      ]
+      "proofs": ["tests-durable", "tests-trace", "gate-duplicates"]
     },
     {
       "id": "finishes",
       "where": "site",
       "claim": "If a worker stops, another one picks the run up at the step it reached and retries what failed.",
-      "proofs": [
-        "tests-durable",
-        "tests-retries",
-        "gate-duplicates"
-      ]
+      "proofs": ["tests-durable", "tests-retries", "gate-duplicates"]
     },
     {
       "id": "once",
       "where": "site",
       "claim": "A step that changes something carries its step key on every try, so a service that honours the key acts on it at most once.",
-      "proofs": [
-        "tests-step-key",
-        "gate-duplicates",
-        "drill-ignores-key",
-        "drill-stripe"
-      ]
+      "proofs": ["tests-step-key", "gate-duplicates", "drill-ignores-key", "drill-stripe"]
     },
     {
       "id": "decide",
       "where": "site",
       "claim": "An approval step stops the run until someone decides, and the decision is recorded with who, when and what they saw.",
-      "proofs": [
-        "tests-approvals"
-      ]
+      "proofs": ["tests-approvals"]
     },
     {
       "id": "ai-bounds",
       "where": "site",
       "claim": "The AI can only choose from the options you set, and a bad answer fails the step.",
-      "proofs": [
-        "tests-ai-schema",
-        "tests-injection"
-      ]
+      "proofs": ["tests-ai-schema", "tests-injection"]
     },
     {
       "id": "show-how",
       "where": "site",
       "claim": "Each run keeps a step trace you can read back.",
-      "proofs": [
-        "tests-trace"
-      ]
+      "proofs": ["tests-trace"]
     },
     {
       "id": "how-build",
       "where": "site",
       "claim": "The builder checks the workflow as you edit and lists what to fix before you publish.",
-      "proofs": [
-        "tests-builder"
-      ]
+      "proofs": ["tests-builder"]
     },
     {
       "id": "how-test",
       "where": "site",
       "claim": "The simulator walks the path with simulated AI and approval answers, and sends nothing.",
-      "proofs": [
-        "tests-simulator"
-      ]
+      "proofs": ["tests-simulator"]
     },
     {
       "id": "how-approve",
       "where": "site",
       "claim": "Each run waits at its approval step, and an approver can answer from a phone with a second tap to approve.",
-      "proofs": [
-        "tests-mobile-approval",
-        "tests-approvals"
-      ]
+      "proofs": ["tests-mobile-approval", "tests-approvals"]
     },
     {
       "id": "audience-ops",
       "where": "site",
       "claim": "The Simple view shows plain words, and every decision is recorded with who made it.",
-      "proofs": [
-        "tests-simple-view",
-        "tests-approvals"
-      ]
+      "proofs": ["tests-simple-view", "tests-approvals"]
     },
     {
       "id": "audience-dev",
       "where": "site",
       "claim": "A REST API with an OpenAPI document, a typed client and a CLI, signed webhooks, and OpenTelemetry traces and Prometheus metrics for every run and step.",
-      "proofs": [
-        "tests-developer"
-      ]
+      "proofs": ["tests-developer"]
     },
     {
       "id": "trust-audit",
       "where": "site",
       "claim": "Security events are written to an audit log no role can edit, sealed per workspace in a hash chain you can verify.",
-      "proofs": [
-        "tests-audit",
-        "threat-model"
-      ],
+      "proofs": ["tests-audit", "threat-model"],
       "security": true
     },
     {
       "id": "trust-roles",
       "where": "site",
       "claim": "Each role gets only its rights, checked on every request; a worker can open an approval but never pass one.",
-      "proofs": [
-        "tests-roles",
-        "threat-model"
-      ],
+      "proofs": ["tests-roles", "threat-model"],
       "security": true
     },
     {
       "id": "trust-secrets",
       "where": "site",
       "claim": "Secrets are sealed with AES-256-GCM under a wrapped workspace key, and logs redact credentials.",
-      "proofs": [
-        "tests-secrets",
-        "threat-model"
-      ],
+      "proofs": ["tests-secrets", "threat-model"],
       "security": true
     },
     {
       "id": "trust-ssrf",
       "where": "site",
       "claim": "Outbound calls refuse private, loopback and cloud metadata addresses before a byte is sent.",
-      "proofs": [
-        "tests-ssrf",
-        "threat-model"
-      ],
+      "proofs": ["tests-ssrf", "threat-model"],
       "security": true
     },
     {
       "id": "trust-self-hosted",
       "where": "site",
       "claim": "Relay runs with Docker Compose on your own servers.",
-      "proofs": [
-        "gate-duplicates",
-        "tests-self-host",
-        "threat-model"
-      ],
+      "proofs": ["gate-duplicates", "tests-self-host", "threat-model"],
       "security": true
     },
     {
       "id": "trust-postgres",
       "where": "site",
       "claim": "Runs, approvals, traces and the audit log stay in your Postgres, with no other store.",
-      "proofs": [
-        "tests-one-store",
-        "gate-duplicates",
-        "threat-model"
-      ],
+      "proofs": ["tests-one-store", "gate-duplicates", "threat-model"],
       "security": true
     },
     {
       "id": "faq-crash",
       "where": "site",
       "claim": "After a crash the run picks up where it stopped, and a mid-send step goes again with the same key.",
-      "proofs": [
-        "tests-durable",
-        "tests-step-key",
-        "gate-duplicates",
-        "drill-ignores-key"
-      ]
+      "proofs": ["tests-durable", "tests-step-key", "gate-duplicates", "drill-ignores-key"]
     },
     {
       "id": "faq-ai",
       "where": "site",
       "claim": "Relay checks each AI answer against the schema, and webhook text can't add an option or skip an approval.",
-      "proofs": [
-        "tests-ai-schema",
-        "tests-injection"
-      ]
+      "proofs": ["tests-ai-schema", "tests-injection"]
     },
     {
       "id": "faq-data",
       "where": "site",
       "claim": "Relay sends data only to the services your steps call and the AI provider you configure.",
-      "proofs": [
-        "tests-ssrf",
-        "tests-telemetry-off",
-        "threat-model"
-      ],
+      "proofs": ["tests-ssrf", "tests-telemetry-off", "threat-model"],
       "security": true
     },
     {
       "id": "faq-self-host",
       "where": "site",
       "claim": "Clone, set a strong token and run docker compose up, with a mock AI provider so nothing leaves your machine.",
-      "proofs": [
-        "tests-self-host",
-        "gate-duplicates"
-      ]
+      "proofs": ["tests-self-host", "gate-duplicates"]
     },
     {
       "id": "readme-stats",
       "where": "readme",
       "claim": "0 duplicate effects after a live kill -9 drill, 28 of 28 pack smoke checks, 53 of 53 Must Haves with a test, 87 s from a fresh clone to a green smoke test.",
-      "proofs": [
-        "verification-v1",
-        "gate-duplicates"
-      ]
+      "proofs": ["verification-v1", "gate-duplicates"]
     },
     {
       "id": "readme-intro",
@@ -242,10 +172,7 @@
       "id": "tests-durable",
       "kind": "tests",
       "what": "Kill, reclaim and resume tests",
-      "reqs": [
-        "REQ-007",
-        "REQ-008"
-      ],
+      "reqs": ["REQ-007", "REQ-008"],
       "result": "147 of 147 tests passed in 8 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -254,9 +181,7 @@
       "id": "tests-step-key",
       "kind": "tests",
       "what": "Step key and replay tests",
-      "reqs": [
-        "REQ-009"
-      ],
+      "reqs": ["REQ-009"],
       "result": "90 of 90 tests passed in 8 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -265,9 +190,7 @@
       "id": "tests-retries",
       "kind": "tests",
       "what": "Retry and timeout tests",
-      "reqs": [
-        "REQ-012"
-      ],
+      "reqs": ["REQ-012"],
       "result": "73 of 73 tests passed in 3 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -276,11 +199,7 @@
       "id": "tests-approvals",
       "kind": "tests",
       "what": "Approval gate tests",
-      "reqs": [
-        "REQ-016",
-        "REQ-017",
-        "REQ-214"
-      ],
+      "reqs": ["REQ-016", "REQ-017", "REQ-214"],
       "result": "155 of 155 tests passed in 10 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -289,9 +208,7 @@
       "id": "tests-ai-schema",
       "kind": "tests",
       "what": "AI schema tests",
-      "reqs": [
-        "REQ-013"
-      ],
+      "reqs": ["REQ-013"],
       "result": "28 of 28 tests passed in 2 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -300,9 +217,7 @@
       "id": "tests-step-cap",
       "kind": "tests",
       "what": "Step cap tests",
-      "reqs": [
-        "REQ-019"
-      ],
+      "reqs": ["REQ-019"],
       "result": "85 of 85 tests passed in 3 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -311,9 +226,7 @@
       "id": "tests-injection",
       "kind": "tests",
       "what": "Prompt-injection tests",
-      "reqs": [
-        "REQ-018"
-      ],
+      "reqs": ["REQ-018"],
       "result": "58 of 58 tests passed in 5 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -322,10 +235,7 @@
       "id": "tests-trace",
       "kind": "tests",
       "what": "Run trace tests",
-      "reqs": [
-        "REQ-022",
-        "REQ-031"
-      ],
+      "reqs": ["REQ-022", "REQ-031"],
       "result": "28 of 28 tests passed in 2 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -334,9 +244,7 @@
       "id": "tests-audit",
       "kind": "tests",
       "what": "Audit log tests",
-      "reqs": [
-        "REQ-215"
-      ],
+      "reqs": ["REQ-215"],
       "result": "111 of 111 tests passed in 11 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -345,10 +253,7 @@
       "id": "tests-roles",
       "kind": "tests",
       "what": "Role and permission tests",
-      "reqs": [
-        "REQ-213",
-        "REQ-017"
-      ],
+      "reqs": ["REQ-213", "REQ-017"],
       "result": "212 of 212 tests passed in 14 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -357,10 +262,7 @@
       "id": "tests-secrets",
       "kind": "tests",
       "what": "Secrets store and redaction tests",
-      "reqs": [
-        "REQ-223",
-        "REQ-021"
-      ],
+      "reqs": ["REQ-223", "REQ-021"],
       "result": "231 of 231 tests passed in 13 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -369,9 +271,7 @@
       "id": "tests-ssrf",
       "kind": "tests",
       "what": "SSRF guard tests",
-      "reqs": [
-        "REQ-268"
-      ],
+      "reqs": ["REQ-268"],
       "result": "100 of 100 tests passed in 5 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -380,10 +280,7 @@
       "id": "tests-self-host",
       "kind": "tests",
       "what": "Compose gate tests",
-      "reqs": [
-        "REQ-200",
-        "REQ-026"
-      ],
+      "reqs": ["REQ-200", "REQ-026"],
       "result": "15 of 15 tests passed in 2 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -392,9 +289,7 @@
       "id": "tests-one-store",
       "kind": "tests",
       "what": "Landing trust and one-store compose tests",
-      "reqs": [
-        "REQ-397"
-      ],
+      "reqs": ["REQ-397"],
       "result": "5 of 5 tests passed in 2 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -403,10 +298,7 @@
       "id": "tests-builder",
       "kind": "tests",
       "what": "Builder check and step picker tests",
-      "reqs": [
-        "REQ-323",
-        "REQ-513"
-      ],
+      "reqs": ["REQ-323", "REQ-513"],
       "result": "28 of 28 tests passed in 4 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -415,9 +307,7 @@
       "id": "tests-simulator",
       "kind": "tests",
       "what": "Simulator tests",
-      "reqs": [
-        "REQ-335"
-      ],
+      "reqs": ["REQ-335"],
       "result": "58 of 58 tests passed in 4 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -426,9 +316,7 @@
       "id": "tests-mobile-approval",
       "kind": "tests",
       "what": "Mobile approval tests",
-      "reqs": [
-        "REQ-363"
-      ],
+      "reqs": ["REQ-363"],
       "result": "59 of 59 tests passed in 2 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -437,9 +325,7 @@
       "id": "tests-simple-view",
       "kind": "tests",
       "what": "Simple view tests",
-      "reqs": [
-        "REQ-359"
-      ],
+      "reqs": ["REQ-359"],
       "result": "42 of 42 tests passed in 5 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -448,13 +334,7 @@
       "id": "tests-developer",
       "kind": "tests",
       "what": "API, client, CLI, webhook signature, tracing and metrics tests",
-      "reqs": [
-        "REQ-228",
-        "REQ-224",
-        "REQ-027",
-        "REQ-061",
-        "REQ-274"
-      ],
+      "reqs": ["REQ-228", "REQ-224", "REQ-027", "REQ-061", "REQ-274"],
       "result": "265 of 265 tests passed in 28 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
@@ -463,9 +343,7 @@
       "id": "tests-telemetry-off",
       "kind": "tests",
       "what": "Logging, metrics and telemetry default tests (tracing off unless configured)",
-      "reqs": [
-        "REQ-027"
-      ],
+      "reqs": ["REQ-027"],
       "result": "37 of 37 tests passed in 7 files",
       "date": "2026-12-08",
       "commit": "30c3ef85"
