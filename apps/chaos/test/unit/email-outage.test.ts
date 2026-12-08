@@ -170,7 +170,7 @@ describe('REQ-585: the demo email relay', () => {
     servers.push(squatter);
     await new Promise<void>((r) => squatter.listen(port, '127.0.0.1', r));
     await new Promise((r) => setTimeout(r, 250));
-    expect(relay.downUntil()).not.toBeNull();
+    expect(relay.downUntil() ?? 0).toBeGreaterThan(Date.now());
     squatter.close();
     await new Promise((r) => setTimeout(r, 1_300));
     expect(relay.downUntil()).toBeNull();

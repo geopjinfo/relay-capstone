@@ -53,6 +53,7 @@ export function emailRelay(opts: EmailRelayOptions) {
   let downUntil: number | null = null;
   let reopen: NodeJS.Timeout | null = null;
   let stopped = false;
+  let outages = 0;
   // Port 0 picks one on the first listen; every reopen takes that same port again.
   let port = opts.port;
 
@@ -127,6 +128,8 @@ export function emailRelay(opts: EmailRelayOptions) {
       }
       lastStart = t;
       downUntil = t + opts.outageMs;
+      // A listen from an earlier outage that resolves after this one began closes again.
+      const outageNo = ++outages;
       // A reopen still retrying from the last outage gives way to this one's timer.
       if (reopen !== null) clearTimeout(reopen);
       close();
@@ -135,10 +138,16 @@ export function emailRelay(opts: EmailRelayOptions) {
         if (stopped) return;
         listen().then(
           () => {
+            if (stopped || outageNo !== outages) {
+              close();
+              return;
+            }
             downUntil = null;
           },
           (err: unknown) => {
+            if (stopped || outageNo !== outages) return;
             // Email stays down, and says so, until the port can be taken again.
+            downUntil = Math.max(downUntil ?? 0, now() + 1_000);
             opts.log.error({ err }, 'email relay could not listen again; retrying in 1 s');
             reopen = setTimeout(resume, 1_000);
             reopen.unref();
