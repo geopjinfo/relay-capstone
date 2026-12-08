@@ -3156,6 +3156,16 @@ Depends on part two. Decision D-1665.
 - A missing base, one filled with another embedding model, or a run with no workspace fails the step for good with `knowledge_base_unavailable`. Bad rendered params fail with `invalid_params` before any read. A provider error keeps its transient or permanent class, a timeout is transient `upstream_timeout`, and a vector that can't be searched fails with `upstream_invalid_response`. A database failure hands the lease back, as every step does.
 - Retrieved passages are uploaded text. An AI step that reads them treats them as untrusted input, like any run data.
 
+### REQ-475 Retrieval step, part four: the console Knowledge pages (v2 Could, G10, size S)
+
+Depends on part two. Decision D-1666.
+
+- With `RELAY_KNOWLEDGE_BASE` on, Integrations shows a Knowledge bases section: each base by name with its embedding model and age, linked to its page at `#/knowledge/{name}`. With the flag off the section is left out and nothing is read. The integrations catalog gains a Knowledge bases card naming both flags the retrieve step needs.
+- Editors, admins and owners make a base from that section; the name field holds the api's rule, and a refusal (a taken name, the 50-base limit) shows the api's own words. Viewers and approvers read the list without the form.
+- A base's page shows its model, who made it and when, the `knowledge_base` value a retrieve step uses, and its documents newest first with source, size, chunk count, who added each and when. A base the workspace doesn't have says so and reads no documents.
+- An editor adds a document by title, an optional source and pasted text or a chosen text file (a chosen file replaces the text, and its name is the source when none is typed). The console refuses before any call a blank text, more than 1 MiB of UTF-8, a NUL, or a file that isn't UTF-8. The upload waits up to 135 s, since the api embeds before it stores; an embeddings failure says nothing was stored.
+- Removing a document asks first. Removing a base asks for its name typed, then returns to Integrations. Every write rereads the audit log.
+
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
 Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decisions D-1460 (part one: recorded vendor answers and the forgery corpus) and D-1461 (part two: the drills on the production profile). Teams (REQ-462) joins the suite when it lands.
