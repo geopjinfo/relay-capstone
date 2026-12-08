@@ -368,6 +368,7 @@ describe('route scopes', () => {
       RELAY_OPENAPI_IMPORT: 'true',
       RELAY_COST_LEDGER: 'true',
       RELAY_AI_BUDGETS: 'true',
+      RELAY_EVAL_SUITES: 'true',
       RELAY_RETRY_POLICIES: 'true',
       RELAY_GIT_WORKFLOWS: 'true',
       RELAY_SAMPLE_CAPTURE: 'true',
@@ -1039,7 +1040,7 @@ describe('route scopes', () => {
     }
   });
 
-  it('REQ-212, REQ-281, REQ-368, REQ-417, REQ-446, REQ-461, REQ-466: every platform route has its expected key scope', () => {
+  it('REQ-212, REQ-281, REQ-283, REQ-368, REQ-417, REQ-446, REQ-461, REQ-466: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'GET /ops/health': 'settings:manage',
@@ -1209,6 +1210,11 @@ describe('route scopes', () => {
       'GET /ai/routes/:alias': 'no_key',
       'POST /ai/routes/:alias': 'no_key',
       'POST /ai/routes/:alias/retire': 'no_key',
+      'GET /ai/eval-suites': 'workflows:read',
+      'GET /ai/eval-suites/:name': 'workflows:read',
+      'GET /ai/eval-suites/:name/versions': 'workflows:read',
+      'GET /ai/eval-suites/:name/versions/:version': 'workflows:read',
+      'POST /ai/eval-suites/:name': 'workflows:write',
       'GET /ai/run-key': 'no_key',
       'POST /ai/run-key': 'no_key',
       'GET /ai/capture': 'no_key',

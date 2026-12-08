@@ -341,6 +341,14 @@ export {
   type AiBudgetScope,
 } from './repositories/ai-budget-repository.js';
 export {
+  createEvalSuiteRepository,
+  type EvalCase,
+  type EvalSuite,
+  type EvalSuiteRepository,
+  type EvalSuiteSummary,
+  type NewEvalSuite,
+} from './repositories/eval-suite-repository.js';
+export {
   createAiRunKeyRepository,
   type AiRunKeyRepository,
   type RunKeyRecord,

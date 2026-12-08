@@ -517,6 +517,16 @@ With `RELAY_AI_BUDGETS=true` on the api (production profile only, and only with 
 - **A model with no price.** It holds nothing, so only a budget already spent stops it. Give `AI_MODEL` a price in `ai_prices` (above) so holds mean something.
 - **Turning it off.** Set `RELAY_AI_BUDGETS=false` on the workers to stop holding, and on the api to hide the routes; restart them; the rows stay in `ai_budgets` and come back when it's on again.
 
+## Eval suites
+
+With `RELAY_EVAL_SUITES=true` on the api (production profile only), a workspace keeps eval suites at `/ai/eval-suites` (REQ-283, D-1671). A suite has a prompt, an `output_schema`, a model and up to 200 labelled cases. Each save is a new version, and versions are never changed or deleted. Running a suite comes in a later part.
+
+- **Save one.** As an editor, or with a key that has `workflows:write`: `POST /ai/eval-suites/triage` with `{"expectedVersion":0,"prompt":"Classify: {{input.subject}}","output_schema":{…},"model":null,"cases":[{"id":"refund","input":{"subject":"Refund please"},"expected":{"category":"billing"}}]}`. Send the version you read as `expectedVersion`. A save equal to the newest version answers it with 200.
+- **409 `eval_suite_version_conflict`.** Someone saved first. Read `GET /ai/eval-suites/{name}` again, and the error's details name the latest version.
+- **422 `invalid_eval_case`.** A case expects a field the schema doesn't declare, or a value outside that field's `enum`. The details name each `cases.N.expected.field`.
+- **409 `eval_suite_limit_reached` or `eval_suite_version_limit_reached`.** A workspace keeps 100 suites and a suite keeps 1000 versions. Save under a new name; old suites stay readable.
+- **Turning it off.** Set `RELAY_EVAL_SUITES=false` on the api and restart it. The rows stay in `eval_suites` and come back when it's on again.
+
 ## Per-node models
 
 With `RELAY_AI_NODE_MODELS=true` on the workers (production profile only), `AI_NODE_MODELS` maps `workflow_id/node_id` to a model on `AI_MODEL_ALLOWLIST` (`AI_MODEL` is always allowed) (REQ-289, D-1505). Each run pins its workflow's choices in `runs.ai_node_models` at its first claim and keeps them (D-1506).

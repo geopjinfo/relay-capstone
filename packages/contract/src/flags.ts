@@ -487,6 +487,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_EVAL_SUITES',
+    description:
+      'Eval suites: versioned prompt, output_schema, model and labelled cases per workspace at /ai/eval-suites (REQ-283)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -544,6 +553,7 @@ export const FLAG_NAMES = [
   'RELAY_HOSTED_DEMO',
   'RELAY_AI_NODE_MODELS',
   'RELAY_SAMPLE_CAPTURE',
+  'RELAY_EVAL_SUITES',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

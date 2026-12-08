@@ -49,6 +49,7 @@ export {
 export { loadSeedWorkflows } from './definition/seed-workflows.js';
 export {
   compileInputSchema,
+  compileOutputSchema,
   createAjv,
   errorFieldPath,
   INPUT_SCHEMA_FORMATS,

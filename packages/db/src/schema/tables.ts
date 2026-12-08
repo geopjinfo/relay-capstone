@@ -441,6 +441,20 @@ export interface AiBudgetsTable {
   updated_by: string | null;
 }
 
+/** One version of an eval suite (REQ-283); versions are append-only. */
+export interface EvalSuitesTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  prompt: string;
+  output_schema: ColumnType<unknown, string, never>;
+  model: string | null;
+  cases: ColumnType<unknown, string, never>;
+  case_count: ColumnType<number, never, never>;
+  created_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
 /** What an ai step attempt may still spend, held against its budgets until it commits (REQ-417). */
 export interface AiBudgetHoldsTable {
   run_id: string;
@@ -1013,6 +1027,7 @@ export interface Database {
   ai_cost_ledger: AiCostLedgerTable;
   ai_budgets: AiBudgetsTable;
   ai_budget_holds: AiBudgetHoldsTable;
+  eval_suites: EvalSuitesTable;
   ai_run_keys: AiRunKeysTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;
