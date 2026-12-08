@@ -4,6 +4,7 @@ import type {
   Catalog,
   NodeSpec,
   NodeType,
+  PinnedOperation,
   TriggerSpec,
   TriggerType,
   ValidateOptions,
@@ -81,6 +82,16 @@ interface SimulationJob {
   readonly omitNodeTypes: readonly string[];
   /** The thread's end of the live model channel, for a live simulation only (REQ-338). */
   readonly live: { readonly port: MessagePort; readonly maxCalls: number } | null;
+  readonly operations: SimulatedOperations;
+}
+
+/**
+ * The operations call_operation steps pin, by `operationKey`, as the api read them, and the pins
+ * it didn't read with the reason (D-1881).
+ */
+export interface SimulatedOperations {
+  readonly found: readonly (readonly [string, PinnedOperation])[];
+  readonly unread: readonly (readonly [string, string])[];
 }
 
 interface RejectedRequest {
@@ -166,6 +177,7 @@ export async function runSimulationWorker(
   code = false,
   omitNodeTypes: readonly string[] = [],
   live: LiveBridge | null = null,
+  operations: SimulatedOperations = { found: [], unread: [] },
 ): Promise<Result<readonly SimulationEvent[]>> {
   const deadline = performance.now() + budget.maxMs;
   const events: SimulationEvent[] = [];
@@ -194,6 +206,7 @@ export async function runSimulationWorker(
       omitNodeTypes,
       live:
         channel === null || live === null ? null : { port: channel.port2, maxCalls: live.maxCalls },
+      operations,
     };
     // Dev and Vitest execute source. The deployed API and its worker both run compiled JS.
     const source = import.meta.url.endsWith('.ts');

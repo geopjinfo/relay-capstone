@@ -2,7 +2,14 @@ import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { SimulationEvent } from '@relay/contract';
-import { loadCatalog, validateDefinition, type NodeType } from '@relay/engine';
+import {
+  EXTENSION_TYPES,
+  loadCatalog,
+  operationKey,
+  validateDefinition,
+  type NodeType,
+  type PinnedOperationRef,
+} from '@relay/engine';
 import { buildApi } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { createSandboxController } from '../../../src/controllers/sandbox-controller.js';
@@ -179,4 +186,95 @@ describe('sandbox service (REQ-333)', () => {
     );
     expect(response.status).toBe(200);
   });
+
+  const op = {
+    method: 'GET' as const,
+    path: '/things/{id}',
+    servers: ['https://api.vendor.test'],
+    paramsCheck: { type: 'object' },
+    outputCheck: {},
+  };
+  const importerOnly = (
+    operationReads: (
+      pins: readonly PinnedOperationRef[],
+    ) => Promise<ReadonlyMap<string, typeof op> | null>,
+  ) =>
+    createSandboxService({
+      catalog,
+      code: true,
+      // Every other extension type off, as a deploy with only the importer on would run.
+      omitNodeTypes: EXTENSION_TYPES.nodes.filter((t) => t !== 'call_operation'),
+      validation: { connections: true },
+      operationReads,
+    });
+  const chain = (operations: readonly string[], versions: readonly number[] = []) => {
+    const nodes = operations.map((operation, i) => ({
+      id: `c${String(i)}`,
+      type: 'call_operation',
+      params: {
+        integration: 'vendor',
+        version: versions[i] ?? 1,
+        operation,
+        method: 'GET',
+        path: { id: 'a/b' },
+      },
+      next: i === operations.length - 1 ? null : `c${String(i + 1)}`,
+    }));
+    return { ...definition, entry: 'c0', limits: { max_steps: 50 }, nodes };
+  };
+  const errorOf = (e: unknown) =>
+    typeof e === 'object' && e !== null && 'error' in e ? e.error : undefined;
+
+  it('REQ-494: pinned operations are read once each, capped, and reach the thread (D-1881)', async () => {
+    const asked: (readonly PinnedOperationRef[])[] = [];
+    const service = importerOnly((pins) => {
+      asked.push(pins);
+      return Promise.resolve(
+        new Map(pins.map((p) => [operationKey(p.integration, p.version, p.operation), op])),
+      );
+    });
+    // op_0 twice, then op_1 to op_31: 32 pins, two past the cap.
+    const ops = ['op_0', ...Array.from({ length: 32 }, (_, i) => `op_${String(i)}`)];
+    const res = await service.simulate(
+      { definition: chain(ops), http: { c0: { status: 200, body: { ok: true } } } },
+      log,
+    );
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toHaveLength(30);
+    if (!res.ok) throw new Error(res.error.message);
+    expect(res.value[0]).toMatchObject({
+      node_id: 'c0',
+      status: 'succeeded',
+      output: { status: 200, body: { ok: true } },
+      sent: [{ method: 'GET', url: 'https://api.vendor.test/things/a%2Fb' }],
+    });
+    expect(res.value[30]).toMatchObject({ node_id: 'c30', status: 'succeeded' });
+    // The first pin past the cap says why it wasn't read, not that it isn't imported.
+    expect(res.value[31]).toMatchObject({ node_id: 'c31', status: 'failed' });
+    expect(errorOf(res.value[31])).toEqual({
+      code: 'operation_unavailable',
+      message: 'vendor v1 op_30 could not be read: a simulation reads at most 30 pinned operations',
+    });
+  }, 20_000);
+
+  it("REQ-494: a failed read says the import couldn't be read, and a version past Postgres's range is never read", async () => {
+    const asked: (readonly PinnedOperationRef[])[] = [];
+    const service = importerOnly((pins) => {
+      asked.push(pins);
+      return Promise.resolve(null);
+    });
+    const res = await service.simulate({ definition: chain(['a', 'b'], [3_000_000_000, 1]) }, log);
+    expect(asked).toEqual([[{ integration: 'vendor', version: 1, operation: 'b' }]]);
+    if (!res.ok) throw new Error(res.error.message);
+    expect(errorOf(res.value[0])).toMatchObject({
+      code: 'operation_unavailable',
+      message: 'vendor v3000000000 a is not imported',
+    });
+    const second = await service.simulate({ definition: chain(['b']) }, log);
+    if (!second.ok) throw new Error(second.error.message);
+    expect(errorOf(second.value[0])).toEqual({
+      code: 'operation_unavailable',
+      message: 'vendor v1 b could not be read: the import could not be read; try again',
+    });
+  }, 20_000);
 });

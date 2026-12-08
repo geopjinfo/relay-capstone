@@ -171,6 +171,21 @@ export interface IntegrationRepository {
     operationId: string,
     version: number,
   ): Promise<{ method: string; paramsCheck: unknown; outputCheck: unknown } | null>;
+  /**
+   * A pinned operation as a run sends it: method, path, the version's servers and the checks, for
+   * a simulation (G12, D-1881); null when missing.
+   */
+  pinnedOperation(
+    name: string,
+    operationId: string,
+    version: number,
+  ): Promise<{
+    method: string;
+    path: string;
+    servers: readonly string[];
+    paramsCheck: unknown;
+    outputCheck: unknown;
+  } | null>;
   /** The integration's current version number; null when there is no such integration. */
   currentVersion(name: string): Promise<number | null>;
   /**
@@ -430,6 +445,33 @@ export function createIntegrationRepository(
       return row === undefined
         ? null
         : { method: row.method, paramsCheck: row.params_check, outputCheck: row.output_check };
+    },
+
+    async pinnedOperation(name, operationId, version) {
+      const row = await db
+        // Versions before operations, the order writes and migrations take them (D-1513).
+        .selectFrom('integration_versions as v')
+        .innerJoin('integration_operations as o', (j) =>
+          j
+            .onRef('o.workspace_id', '=', 'v.workspace_id')
+            .onRef('o.name', '=', 'v.name')
+            .onRef('o.version', '=', 'v.version'),
+        )
+        .select(['o.method', 'o.path', 'o.params_check', 'o.output_check', 'v.servers'])
+        .where('v.workspace_id', '=', ws)
+        .where('v.name', '=', name)
+        .where('v.version', '=', version)
+        .where('o.operation_id', '=', operationId)
+        .executeTakeFirst();
+      return row === undefined
+        ? null
+        : {
+            method: row.method,
+            path: row.path,
+            servers: row.servers,
+            paramsCheck: row.params_check,
+            outputCheck: row.output_check,
+          };
     },
 
     async operation(name, operationId, version) {

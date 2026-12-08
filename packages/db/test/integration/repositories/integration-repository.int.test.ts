@@ -173,6 +173,8 @@ describe('integration repository', () => {
       missing: await integrations.operation('Auth', 'refund', 9),
       checks: await integrations.operationChecks('Auth', 'refund', 1),
       noChecks: await integrations.operationChecks('Auth', 'refund', 9),
+      pinned: await integrations.pinnedOperation('Auth', 'refund', 1),
+      noPinned: await integrations.pinnedOperation('Auth', 'refund', 9),
     }));
     // REQ-494 (D-1517): publish reads only the method and the two checks of a pinned version.
     expect(read.checks).toEqual({
@@ -181,6 +183,15 @@ describe('integration repository', () => {
       outputCheck: read.v1?.outputCheck,
     });
     expect(read.noChecks).toBeNull();
+    // A simulation (D-1881) reads what a run sends: the path and the version's servers too.
+    expect(read.pinned).toEqual({
+      method: read.v1?.method,
+      path: read.v1?.path,
+      servers: read.v1?.servers,
+      paramsCheck: read.v1?.paramsCheck,
+      outputCheck: read.v1?.outputCheck,
+    });
+    expect(read.noPinned).toBeNull();
     // Version 2's writer recorded an empty scheme list: no schemes, which is not the same as unknown (null).
     expect(read.detail?.authSchemes).toEqual([]);
     expect(read.v1).toMatchObject({

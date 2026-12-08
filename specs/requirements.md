@@ -4275,6 +4275,13 @@ Part four, console (builder only, D-1630):
 - The narrator reads a step as "Calls METHOD operation on integration version N."
 - The operation reads use the integration key layout (`['integrations', name, 'operations', id, version]`), so invalidating an integration covers its operations. A pinned version never changes once imported, so its read is kept for the session.
 
+Simulation (G12, D-1881 to D-1883):
+
+- `POST /sandbox/simulate` runs a `call_operation` step with the executor a worker uses. The api reads each pinned operation (method, path, the version's servers and the two checks; at most 30 per request, each pin once) before the simulation thread starts, since the thread has no database. A pin with no row fails its step `operation_unavailable` as not imported, as a run would; one past the cap, or whose read failed, fails with the same code saying it could not be read and why. A version past Postgres's integer range is not read. The step's `http` fixture answers the call, 200 `{}` when left out, and the output check applies to that answer; nothing is sent.
+- Connections aren't opened in a simulation, so their allowed origins and state are checked only in a run; a header spelled like one a connection fills is refused, as at publish.
+- A connection reference in a simulated step's header, on `call_operation` and `http_request` alike, shows as `[connection NAME]`, never a credential, as a secret shows as `[secret NAME]`.
+- An end-to-end test imports Stripe's and GitHub's real specs from the importer corpus (REQ-496), checked against their pinned SHA-256 and pointed at a local vendor, then builds a typed step from each operation read, simulates it, publishes it and runs it with a worker process.
+
 ### REQ-495 Import updates and versioning (v2 Should, G12, size M)
 
 Depends on REQ-493. Decisions D-1530, D-1532 and D-1534. Built in parts: part one, below, compares stored versions; part two flags the published workflows whose `call_operation` steps (REQ-494) pin the older version on a changed operation; part three shows a diff in the console.

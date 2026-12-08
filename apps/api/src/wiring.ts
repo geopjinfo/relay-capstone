@@ -331,7 +331,7 @@ import { createAiInsightController } from './controllers/ai-insight-controller.j
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createDemoService } from './services/demo-service.js';
 import { createTriggerService, type TriggerService } from './services/trigger-service.js';
-import { pinnedOperationReads } from './services/operation-reads.js';
+import { pinnedOperationReads, simulationOperationReads } from './services/operation-reads.js';
 import { knowledgeBaseReads } from './services/knowledge-base-reads.js';
 import { createWorkflowService } from './services/workflow-service.js';
 import { deriveCatalog, outputFieldsOf } from './lib/catalog-schema.js';
@@ -1862,6 +1862,19 @@ export function wireApi(w: Wiring): WiredApi {
     code: w.extension?.nodeTypes.includes('code') === true,
     omitNodeTypes: EXTENSION_TYPES.nodes.filter((t) => w.extension?.nodeTypes.includes(t) !== true),
     ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
+    // Simulated call_operation steps send what a run would, from the pinned rows (D-1881).
+    ...(w.extension?.nodeTypes.includes('call_operation') === true
+      ? {
+          operationReads: simulationOperationReads(
+            createUnitOfWork(
+              w.db,
+              (ex) => ({ integrations: createIntegrationRepository(ex, DEFAULT_SCOPE) }),
+              hooks,
+            ),
+            w.logger,
+          ),
+        }
+      : {}),
     validation: {
       ...publishFlags,
       // Publish turns these on with connections (workflow-service); simulation must match.
