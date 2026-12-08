@@ -4037,6 +4037,12 @@ Part one, capture and call content (D-1261):
 - The gateway's answers pass through only when they match the contract's shapes; a gateway 400 is the caller's 400, the gateway's own `not_found` on a content lookup the caller's 404, and anything else (a bare 404 from a gateway without the route included) 500 `internal_error` with the api's generic message, as in REQ-419 part four.
 - No migration: the rows use the existing `platform` area, so the audit log's area filter needs no change and `action` tells them apart.
 
+Part two, the rest of the list (D-1740): by now every change on the list writes its own row except two, registering a connection and switching one on or off, which this part adds. External keys (REQ-423) aren't built, so minting one is audited when they are.
+
+- `POST /ai/connections` writes one row, area `platform`, action `ai_connection_added`, target `ai_connection` / the new id, with the provider, base URL, models, `enabled` and the key's last four characters, never the key. `PUT /ai/connections/{id}/enabled` writes `ai_connection_enabled_changed` with `{enabled}`; asking for the state a connection already has still writes a row, as a repeated key revocation does.
+- Each row is written after the gateway answers. The gateway can't take a change back, so if the row can't be written the api answers 500 and logs `ai connection change unaudited` with the action and connection id. If the gateway's answer is lost (a timeout, a 5xx, a shape the api doesn't accept), the change may have landed with no row: the api answers 500 and logs `ai connection change outcome unknown`. A refused, unknown or forbidden change writes nothing.
+- A role table over the AI routes pins the permission half: viewers and up read usage (`/ai/requests`, `/stats/ai-spend`, `/ai/budgets`) and the route list an editor picks from in the builder; only admins and owners manage connections, keys, routes, the default route, the run key, budgets and capture, or read call content.
+
 ### REQ-570 Replay a finished AI answer after a crash (v2 Should, G8, size M)
 
 A worker that dies after the gateway answered but before the step's checkpoint runs the `ai` step again and pays for the same answer twice. The gateway keeps each finished answer under the step's key for 24 hours and hands it back to the retry instead of calling the provider again. This reduces double spend; it doesn't close it, since a call the gateway itself loses mid-flight is still paid for twice. Dependencies REQ-416 (run keys) and REQ-419 (step headers). Decisions D-1545 onward.

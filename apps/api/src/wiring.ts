@@ -382,6 +382,7 @@ import { createProviderKeyController } from './controllers/provider-key-controll
 import { createAiRequestController } from './controllers/ai-request-controller.js';
 import { createAiRequestService } from './services/ai-request-service.js';
 import { createAiCaptureService } from './services/ai-capture-service.js';
+import { createProviderConnectionAudit } from './services/provider-connection-audit.js';
 import { createProviderKeyService } from './services/provider-key-service.js';
 import type { GatewayAdmin } from './lib/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
@@ -1258,7 +1259,17 @@ export function wireApi(w: Wiring): WiredApi {
       ? [
           ...(flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS')
             ? [
-                providerConnectionRoutes(w.aiGateway),
+                providerConnectionRoutes(
+                  w.aiGateway,
+                  createProviderConnectionAudit({
+                    uow: createUnitOfWork(
+                      w.db,
+                      (ex) => ({ audit: createAuditRepository(ex, DEFAULT_SCOPE) }),
+                      hooks,
+                    ),
+                    logger: w.logger,
+                  }),
+                ),
                 providerKeyRoutes(
                   createProviderKeyController(
                     createProviderKeyService({
