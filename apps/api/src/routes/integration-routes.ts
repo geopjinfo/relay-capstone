@@ -1,9 +1,12 @@
 import {
   ErrorBody,
   Integration,
+  IntegrationDiff,
+  IntegrationDiffQuery,
   IntegrationList,
   IntegrationOperation,
   IntegrationOperationParams,
+  IntegrationOperationQuery,
   IntegrationParams,
   PutIntegrationRequest,
 } from '@relay/contract';
@@ -71,13 +74,32 @@ export function integrationRoutes(controller: IntegrationController): RouteRegis
         schema: {
           tags: ['integrations'],
           description:
-            "One operation of the integration's current version. A step checks values only with params_check and output_check, in the input_schema grammar; the full schemas and defs are for the builder and docs.",
+            "One operation of the integration's current version, or of `version` when given (a step pins one). A step checks values only with params_check and output_check, in the input_schema grammar; the full schemas and defs are for the builder and docs.",
           params: IntegrationOperationParams,
+          querystring: IntegrationOperationQuery,
           response: { 200: IntegrationOperation, ...reads },
         },
       },
       async (req, reply) =>
-        sendResult(reply, await controller.operation(req.params.name, req.params.operation_id)),
+        sendResult(
+          reply,
+          await controller.operation(req.params.name, req.params.operation_id, req.query.version),
+        ),
+    );
+    app.get(
+      '/integrations/:name/diff',
+      {
+        schema: {
+          tags: ['integrations'],
+          description:
+            'What changed between two stored versions (REQ-495): operations added, removed and changed, each change marked breaking when a step that worked against the older version can fail or misread against the newer. Defaults compare the current version with the one before it.',
+          params: IntegrationParams,
+          querystring: IntegrationDiffQuery,
+          response: { 200: IntegrationDiff, ...reads, 429: ErrorBody },
+        },
+      },
+      async (req, reply) =>
+        sendResult(reply, await controller.diff(req.params.name, req.query.from, req.query.to)),
     );
   };
 }

@@ -11,7 +11,11 @@ describe('graded suite excludes', () => {
   });
 
   it("drops the api's add-on test files relative to the api root", () => {
-    expect(addonExcludes('apps/api')).toEqual(['test/**/compile-*', 'test/**/run-token*']);
+    expect(addonExcludes('apps/api')).toEqual([
+      'test/**/compile-*',
+      'test/**/run-token*',
+      'test/**/redis-*',
+    ]);
   });
 
   it('keeps root-relative globs for the cross-app tests', () => {

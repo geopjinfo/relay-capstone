@@ -25,6 +25,8 @@ import type {
   SecretSummary,
   SecretVersion,
   UpdateWebhookRequest,
+  TeamsConversation,
+  TeamsConversationList,
   Webhook,
   WebhookDelivery,
   WebhookDeliveryList,
@@ -667,6 +669,15 @@ export async function changeSchedule(
 
 export async function listWebhooks(client: ApiClient, signal: AbortSignal): Promise<Webhook[]> {
   return (await client.request<WebhookList>('/webhooks', { signal })).body.webhooks;
+}
+
+/** Where Relay's Teams bot is installed; a 404 when Teams approvals are off (REQ-462). */
+export async function listTeamsConversations(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<TeamsConversation[]> {
+  return (await client.request<TeamsConversationList>('/teams/conversations', { signal })).body
+    .conversations;
 }
 
 export async function createWebhook(

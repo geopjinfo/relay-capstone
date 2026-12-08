@@ -47,7 +47,7 @@ function systemMessage(schema: Readonly<Record<string, unknown>>): string {
   ].join('\n');
 }
 
-function repairMessage(errors: readonly string[]): string {
+export function repairMessage(errors: readonly string[]): string {
   return [
     'Your reply did not validate against the schema:',
     ...errors.map((e) => `- ${e}`),
@@ -79,7 +79,7 @@ function describeError(e: ErrorObject): string {
   return `${where} ${e.message ?? e.keyword} ${JSON.stringify(e.params)}`;
 }
 
-type Checked =
+export type Checked =
   | { readonly ok: true; readonly value: unknown }
   | {
       readonly ok: false;
@@ -89,7 +89,7 @@ type Checked =
       readonly kinds: readonly string[];
     };
 
-function check(text: string, validate: ValidateFunction): Checked {
+export function check(text: string, validate: ValidateFunction): Checked {
   let value: unknown;
   try {
     value = JSON.parse(unfence(text));
@@ -108,7 +108,7 @@ function check(text: string, validate: ValidateFunction): Checked {
     : { ok: false, errors: ['reply does not match output_schema'], kinds: ['schema'] };
 }
 
-function sum(calls: readonly AiCallRecord[]): TokenUsage {
+export function sum(calls: readonly AiCallRecord[]): TokenUsage {
   return calls.reduce(
     (total, c) => ({
       prompt: total.prompt + c.tokens.prompt,

@@ -274,6 +274,28 @@ describe('simulate (REQ-333)', () => {
     expect(steps(events).map((s) => s.status)).toEqual(['failed']);
   });
 
+  it('REQ-572: a fixture status the step lists in success_statuses answers it, as a real run would', async () => {
+    const base = seed('wf_runaway');
+    const listing = (list: string): WorkflowDefinition => ({
+      ...base,
+      nodes: base.nodes.map((n) =>
+        n.id === 'check_order' ? { ...n, params: { ...n.params, success_statuses: list } } : n,
+      ),
+    });
+    const listed = await run(listing('2xx,404'), {
+      http: { check_order: { status: 404, body: { error: 'gone' } } },
+      stopAfter: 'check_order',
+    });
+    expect(steps(listed).find((s) => s.node_id === 'check_order')).toMatchObject({
+      status: 'succeeded',
+      output: { status: 404, body: { error: 'gone' } },
+    });
+    const unlisted = await run(listing('404'), {
+      http: { check_order: { status: 200, body: {} } },
+    });
+    expect(steps(unlisted).map((s) => s.status)).toEqual(['failed']);
+  });
+
   it('REQ-333: the slow fulfillment seed creates a shipment without an HTTP fixture', async () => {
     const events = await run(seed('wf_slow_fulfillment'), {
       triggerBody: { order_id: 'ord_2002', customer_email: 'arjun@example.com' },

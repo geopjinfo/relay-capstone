@@ -24,6 +24,8 @@ export interface ExecutionContext {
    * opened the pinned version; never stored, logged or traced.
    */
   readonly signing?: RequestSigning;
+  /** The run's workspace: where a call_operation step reads its pinned operation (REQ-494). */
+  readonly workspaceId?: string;
 }
 
 /** How an `http_request` signs the bytes it sends with an hmac connection (REQ-465, D-1277). */

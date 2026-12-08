@@ -3,6 +3,8 @@ import {
   withHttpRequestParams,
 } from '../executors/http-request-params.js';
 import { MAX_DELAY_SECONDS } from '../executors/delay.js';
+import { agentTurnSchema } from '../executors/agent.js';
+import { readAgentParams } from '../executors/agent-params.js';
 import { sendEmailParamProblems } from '../executors/send-email-params.js';
 import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
 import type {
@@ -125,6 +127,19 @@ class IssueList {
   }
 }
 
+/**
+ * Who signs a webhook (REQ-469, D-1540): Standard Webhooks, the default, or a vendor's own
+ * scheme. A vendor can't add X-Relay-Secret, so with a vendor scheme the signature alone is the
+ * credential.
+ */
+export const WEBHOOK_SIGNATURE_SCHEMES = [
+  'standard_webhooks',
+  'github',
+  'stripe',
+  'zendesk',
+  'intercom',
+] as const;
+
 // REQ-224, D-312: Standard Webhooks signing names a secret, so it needs the store; dedupe keys on
 // the signed `webhook-id`, so it needs signing and the trigger key table. Under graded both flags
 // are off, so a v1 definition can't carry either.
@@ -148,6 +163,22 @@ function checkSigning(def: WorkflowDefinition, options: ValidateOptions, issues:
         'invalid_secret_ref',
         'trigger.signing_secret',
         'signing_secret is a secret name: a letter, then letters, digits or _ (at most 64)',
+      );
+    }
+  }
+  const scheme = def.trigger.signature_scheme;
+  if (scheme !== undefined) {
+    if (name === undefined) {
+      issues.error(
+        'unknown_trigger_config',
+        'trigger.signature_scheme',
+        'signature_scheme says who signs with signing_secret, so it needs signing_secret',
+      );
+    } else if (!WEBHOOK_SIGNATURE_SCHEMES.some((s) => s === scheme)) {
+      issues.error(
+        'unknown_trigger_config',
+        'trigger.signature_scheme',
+        `signature_scheme is one of ${WEBHOOK_SIGNATURE_SCHEMES.join(', ')}`,
       );
     }
   }
@@ -267,6 +298,45 @@ function checkFailureRouting(
       'invalid_on_failure',
       'on_failure.workflow_id',
       'a workflow cannot be its own failure handler',
+    );
+  }
+}
+
+/**
+ * An agent node needs its own flag, and its tools and turn schema must be usable as written
+ * (REQ-286). The input guard doesn't check agent turns yet, so a guarded workflow can't have one.
+ */
+function checkAgent(
+  def: WorkflowDefinition,
+  node: NodeDef,
+  base: string,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  if (options.agentNode !== true) {
+    issues.error('invalid_node_type', `${base}.type`, 'the agent node needs RELAY_AGENT_NODE');
+    return;
+  }
+  if (def.guards !== undefined) {
+    issues.error(
+      'invalid_guards',
+      'guards',
+      'guards do not cover agent steps yet; remove one or the other',
+    );
+  }
+  const params = node.params ?? {};
+  const { problems, agent } = readAgentParams(params);
+  for (const problem of problems)
+    issues.error('invalid_param_type', `${base}.params.${problem.path}`, problem.message);
+  const schema = params['output_schema'];
+  if (agent === null || !isJsonObject(schema)) return;
+  // Every tool's schema and the result's sit in one schema per turn; it must compile as one.
+  const turn = compileOutputSchema(agentTurnSchema(agent.tools, schema, false));
+  if (!turn.ok) {
+    issues.error(
+      'invalid_output_schema',
+      `${base}.params.tools`,
+      `the tools and output_schema don't compile together: ${turn.reason}`,
     );
   }
 }
@@ -432,7 +502,10 @@ function checkParams(
       );
     }
   }
-  if ((spec.type === 'ai' || spec.type === 'code') && isJsonObject(params['output_schema'])) {
+  if (
+    (spec.type === 'ai' || spec.type === 'code' || spec.type === 'agent') &&
+    isJsonObject(params['output_schema'])
+  ) {
     checkOutputSchema(params['output_schema'], `${base}.params.output_schema`, issues);
   }
   if (spec.type === 'code') checkCodeSource(params, `${base}.params.source`, issues, options);
@@ -812,6 +885,8 @@ export interface ValidateOptions {
   readonly failureRouting?: boolean;
   /** RELAY_AI_INPUT_GUARD: a definition may carry a `guards` block (REQ-499). */
   readonly aiInputGuard?: boolean;
+  /** RELAY_AGENT_NODE: the extension's `agent` node may be published (REQ-286). */
+  readonly agentNode?: boolean;
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
   /** The limits RELAY_ENFORCE_LIMITS enforces, which publish no longer warns about (REQ-234). */
@@ -928,6 +1003,7 @@ export function validateDefinition(
             : 'credential is a secret reference, which needs RELAY_SECRETS',
         );
       }
+      if (spec.type === 'agent') checkAgent(def, node, base, options, issues);
       if (spec.type === 'send_email')
         for (const problem of sendEmailParamProblems(node.params ?? {}))
           issues.error('invalid_param_type', `${base}.params.${problem.path}`, problem.message);

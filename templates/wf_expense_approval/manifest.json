@@ -1,0 +1,82 @@
+{
+  "id": "wf_expense_approval",
+  "definition": {
+    "id": "wf_expense_approval",
+    "name": "Expense approval",
+    "description": "Deterministic approval flow (no AI): expenses over $100 need a finance approval, smaller ones auto-approve. The smoke test drives this workflow.",
+    "trigger": { "type": "webhook", "secret": "[Redacted]" },
+    "entry": "is_large",
+    "limits": { "max_steps": 20, "timeout_seconds": 300, "max_ai_tokens": 0 },
+    "nodes": [
+      {
+        "id": "is_large",
+        "type": "condition",
+        "params": { "left": "{{trigger.body.amount_usd}}", "op": "greater_than", "right": "100" },
+        "on_true": "finance_gate",
+        "on_false": "auto_ok"
+      },
+      {
+        "id": "finance_gate",
+        "type": "approval",
+        "params": {
+          "message": "Expense of ${{trigger.body.amount_usd}} from {{trigger.body.employee_email}}: {{trigger.body.description}}"
+        },
+        "next": "approved_notice"
+      },
+      {
+        "id": "approved_notice",
+        "type": "notify",
+        "params": {
+          "channel": "email",
+          "to": "{{trigger.body.employee_email}}",
+          "subject": "Expense approved",
+          "message": "Your expense of ${{trigger.body.amount_usd}} ({{trigger.body.description}}) was approved after review."
+        },
+        "next": null
+      },
+      {
+        "id": "auto_ok",
+        "type": "notify",
+        "params": {
+          "channel": "email",
+          "to": "{{trigger.body.employee_email}}",
+          "subject": "Expense auto-approved",
+          "message": "Your expense of ${{trigger.body.amount_usd}} ({{trigger.body.description}}) was auto-approved."
+        },
+        "next": null
+      }
+    ]
+  },
+  "fields": [
+    { "label": "Webhook secret", "pointer": "/trigger/secret" },
+    { "label": "Approval threshold", "pointer": "/nodes/0/params/right" }
+  ],
+  "samples": [
+    {
+      "name": "Finance approval",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "amount_usd": 125,
+            "description": "Train fare",
+            "employee_email": "employee@example.test"
+          }
+        }
+      },
+      "expected_status": "succeeded"
+    },
+    {
+      "name": "Small expense",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "amount_usd": 25,
+            "description": "Train fare",
+            "employee_email": "employee@example.test"
+          }
+        }
+      },
+      "expected_status": "succeeded"
+    }
+  ]
+}

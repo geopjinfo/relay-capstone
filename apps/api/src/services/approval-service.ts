@@ -83,10 +83,15 @@ export interface DecisionInput {
   /** Answers to the gate's form (REQ-287 part two); only with approval policies on. */
   readonly form?: Readonly<Record<string, unknown>>;
   /**
-   * A Slack click (REQ-461): `actor` is then the linked Relay user, built as a session is, and
-   * the decision is recorded as made from Slack.
+   * A Slack or Teams press (REQ-461, REQ-462): `actor` is then the linked Relay user, built as a
+   * session is, and the decision is recorded as made from that chat.
    */
-  readonly via?: 'slack';
+  readonly via?: 'slack' | 'teams';
+  /**
+   * The person confirmed a link from an approval email (REQ-464). They decided in a signed-in
+   * session, so the row says `session`; the audit row says where they came from.
+   */
+  readonly link?: 'email';
 }
 
 /**
@@ -343,7 +348,10 @@ export function createApprovalService(deps: {
                   votes,
                   required: policy.requiredApprovals,
                   ...(request.comment === undefined ? {} : { comment: request.comment }),
-                  ...(decider.via === 'slack' ? { decided_via: decider.via } : {}),
+                  ...(decider.via === 'slack' || decider.via === 'teams'
+                    ? { decided_via: decider.via }
+                    : {}),
+                  ...(request.link === undefined ? {} : { link: request.link }),
                 },
               });
               log.info(
@@ -404,8 +412,11 @@ export function createApprovalService(deps: {
           workflow_id: run.workflowId,
           node_id: decided.approval.nodeId,
           ...(request.comment === undefined ? {} : { comment: request.comment }),
-          // The source's channel is the api; this says the person pressed a Slack button.
-          ...(decider.via === 'slack' ? { decided_via: decider.via } : {}),
+          // The source's channel is the api; this says the person pressed a Slack or Teams button.
+          ...(decider.via === 'slack' || decider.via === 'teams'
+            ? { decided_via: decider.via }
+            : {}),
+          ...(request.link === undefined ? {} : { link: request.link }),
           after: { run_status: run.status },
         },
       });

@@ -18,7 +18,12 @@ import type { SessionStore } from '../api/session-store.js';
 import { AppShell, EnvironmentBadge } from '../components/app-shell.js';
 import { Button, buttonClass } from '../components/button.js';
 import { PageErrorBoundary } from '../components/error-boundary.js';
-import { useAiRequestsNav, useAiUsageNav, useProfile } from '../hooks/use-profile.js';
+import {
+  useAiRequestsNav,
+  useAiUsageNav,
+  useProfile,
+  useTemplatesNav,
+} from '../hooks/use-profile.js';
 import { useToken } from '../hooks/use-token.js';
 import { clearRunLink, handleSkippedTransitions, nameRunLink } from '../motion/transitions.js';
 import { SignInPage } from '../routes/sign-in-page.js';
@@ -27,6 +32,8 @@ import { TokenPage } from '../routes/token-page.js';
 import { LiveIndicator } from '../components/live-indicator.js';
 import { AnnouncerProvider } from './announcer.js';
 import { useCurrentRoute } from './current-route.js';
+import { KeyboardShortcuts } from './keyboard-shortcuts.js';
+import { SectionBoundary } from '../components/section-boundary.js';
 import { ViewShortcut } from './view-shortcut.js';
 import { defaultViewFor } from './view.js';
 import { LiveProvider } from './live.js';
@@ -43,6 +50,11 @@ import {
 const UserMenu = lazy(async () => {
   const m = await import('../components/user-menu.js');
   return { default: m.UserMenu };
+});
+
+const HelpMenu = lazy(async () => {
+  const m = await import('../components/help-menu.js');
+  return { default: m.HelpMenu };
 });
 
 /** The session store the shell gates on, provided by `App`. */
@@ -73,6 +85,7 @@ export function Shell(): JSX.Element {
   const route = useCurrentRoute(signedIn);
   const aiNav = useAiRequestsNav(signedIn);
   const usageNav = useAiUsageNav(signedIn);
+  const templatesNav = useTemplatesNav(signedIn);
   const role =
     token === null && session.status === 'signed_in' ? session.session.workspace_role : undefined;
   // Before paint, so a viewer's first page never flashes in the Developer view. A token tab has
@@ -193,46 +206,54 @@ export function Shell(): JSX.Element {
         </Button>
       </>
     ) : session.status === 'signed_in' ? (
-      <Suspense
-        fallback={
-          <span className={buttonClass('secondary', 'max-w-60 break-all text-left')}>
-            {userName}
-          </span>
-        }
-      >
-        <UserMenu
-          name={userName}
-          signingOut={signingOut}
-          onSignOut={() => {
-            if (
-              route.name === 'settings' &&
-              ((route.page === 'api-keys' && !confirmLeavingDuringKeyCreation(queryClient)) ||
-                (route.page === 'outbound-webhooks' &&
-                  !confirmLeavingDuringWebhookIssuance(queryClient)))
-            )
-              return;
-            const methods = session.methods;
-            setSigningOut(true);
-            setSignOutFailed(false);
-            // Polls stop first, so a late 401 can't read as the session having ended.
-            void queryClient.cancelQueries();
-            // The cookie is HttpOnly, so only the api can end it: signed out only once it has,
-            // or the next person at this browser would be let back in on a reload.
-            client
-              .request('/auth/logout', { method: 'POST', cookieOnly: true })
-              .then(() => {
-                sessions.set({ status: 'signed_out', methods, ended: false });
-                notifyRunEventSignOut(session.runEventSession);
-              })
-              .catch(() => {
-                setSignOutFailed(true);
-              })
-              .finally(() => {
-                setSigningOut(false);
-              });
-          }}
-        />
-      </Suspense>
+      <>
+        {/* A Help chunk that won't load (an old tab after a deploy) costs the button only. */}
+        <SectionBoundary fallback="Help couldn’t load. Reload the page to use it.">
+          <Suspense fallback={<span className={buttonClass('secondary')}>Help</span>}>
+            <HelpMenu />
+          </Suspense>
+        </SectionBoundary>
+        <Suspense
+          fallback={
+            <span className={buttonClass('secondary', 'max-w-60 break-all text-left')}>
+              {userName}
+            </span>
+          }
+        >
+          <UserMenu
+            name={userName}
+            signingOut={signingOut}
+            onSignOut={() => {
+              if (
+                route.name === 'settings' &&
+                ((route.page === 'api-keys' && !confirmLeavingDuringKeyCreation(queryClient)) ||
+                  (route.page === 'outbound-webhooks' &&
+                    !confirmLeavingDuringWebhookIssuance(queryClient)))
+              )
+                return;
+              const methods = session.methods;
+              setSigningOut(true);
+              setSignOutFailed(false);
+              // Polls stop first, so a late 401 can't read as the session having ended.
+              void queryClient.cancelQueries();
+              // The cookie is HttpOnly, so only the api can end it: signed out only once it has,
+              // or the next person at this browser would be let back in on a reload.
+              client
+                .request('/auth/logout', { method: 'POST', cookieOnly: true })
+                .then(() => {
+                  sessions.set({ status: 'signed_out', methods, ended: false });
+                  notifyRunEventSignOut(session.runEventSession);
+                })
+                .catch(() => {
+                  setSignOutFailed(true);
+                })
+                .finally(() => {
+                  setSigningOut(false);
+                });
+            }}
+          />
+        </Suspense>
+      </>
     ) : null;
 
   const section = sectionOf(route);
@@ -275,6 +296,16 @@ export function Shell(): JSX.Element {
                   label: 'AI usage',
                   href: hrefFor({ name: 'ai_usage' }),
                   current: route.name === 'ai_usage',
+                },
+              ]
+            : []),
+          // Only where the api serves templates: production with RELAY_TEMPLATES on (REQ-342).
+          ...(templatesNav
+            ? [
+                {
+                  label: 'Templates',
+                  href: hrefFor({ name: 'templates' }),
+                  current: section === 'templates',
                 },
               ]
             : []),
@@ -332,6 +363,7 @@ export function Shell(): JSX.Element {
       <AnnouncerProvider>
         <ViewShortcut />
         {shell}
+        <KeyboardShortcuts nav={nav} />
       </AnnouncerProvider>
     </LiveProvider>
   ) : (

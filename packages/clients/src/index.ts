@@ -4,6 +4,26 @@ export {
   OpenAiCompatibleProvider,
   type OpenAiCompatibleConfig,
 } from './ai/openai-compatible-provider.js';
+export {
+  parseRecordings,
+  RECORDED_META,
+  RecordedAiProvider,
+  recordingAiProvider,
+  recordingKey,
+  recordingLine,
+  RecordingsError,
+  type Recording,
+} from './ai/recorded-provider.js';
+export { loadRecordedProvider, openRecordingFile } from './ai/recordings-file.js';
+export {
+  callMcpTool,
+  listMcpTools,
+  MCP_LIST_MAX,
+  type McpCallOptions,
+  type McpServer,
+  type McpToolInfo,
+  type McpToolResult,
+} from './mcp/mcp-client.js';
 export { ResendTransport, type ResendTransportConfig } from './email/resend-transport.js';
 export {
   exchangeAuthorizationCode,
@@ -42,6 +62,14 @@ export {
   type SsrfGuardOptions,
 } from './http/ssrf-guard.js';
 export { sign, signedHeaders, signingKey } from './webhooks/standard-webhooks.js';
+export {
+  APPROVAL_LINK_MAX_CHARS,
+  APPROVAL_LINK_MAX_SECONDS,
+  signApprovalLink,
+  verifyApprovalLink,
+  type ApprovalLinkCheck,
+  type ApprovalLinkClaims,
+} from './approval-link.js';
 export {
   createLocalKeyWrapper,
   dataKeyAad,
@@ -85,4 +113,8 @@ export {
   ProviderConnectionParams,
   ProviderConnectionSelector,
   ProviderConnectionTest,
+  ProviderKey,
+  ProviderKeyInput,
+  ProviderKeyList,
+  ProviderKeyParams,
 } from './provider-connections.js';

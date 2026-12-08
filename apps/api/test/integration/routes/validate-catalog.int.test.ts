@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  addCheckFirst,
   CatalogResponse,
   ErrorBody,
   JsonObject,
@@ -158,6 +159,53 @@ describe('validate and catalog endpoints', () => {
     expect(clean.lint).toEqual([]);
   });
 
+  it('REQ-481: validate lints a send that may repeat with no lookup in front, and stops once one is added', async () => {
+    const send = (id: string, url: string) => ({
+      id,
+      type: 'http_request',
+      params: { method: 'POST', url, body: { ref: 'r1' } },
+      next: null,
+    });
+    const lintOf = async (definition: Record<string, unknown>) =>
+      ValidateResponse.parse(JSON.parse((await post(prod, '/workflows/validate', definition)).body))
+        .lint;
+    const unknown = base('wf_v_unprotected', [send('a', 'https://crm.example.test/notes')]);
+    expect(await lintOf(unknown)).toEqual([
+      {
+        code: 'unprotected_send',
+        path: 'nodes.0',
+        node_id: 'a',
+        field: null,
+        message:
+          'May repeat, not known: the target may act twice if this step is sent again, and no lookup checks first; add a GET lookup and a condition in front of it (check-before-send)',
+      },
+    ]);
+    // Slack's APIs take no key: may repeat. Stripe dedupes on the key, and notify is Relay's own.
+    const slack = base('wf_v_slack_send', [send('a', 'https://slack.com/api/chat.postMessage')]);
+    expect((await lintOf(slack)).map((l) => [l.code, l.message.split(':')[0]])).toEqual([
+      ['unprotected_send', 'May repeat'],
+    ]);
+    const stripe = base('wf_v_stripe_send', [send('a', 'https://api.stripe.com/v1/refunds')]);
+    expect(await lintOf(stripe)).toEqual([]);
+    expect(await lintOf(FIXTURES[2] ?? {})).toEqual([]);
+
+    const checked = addCheckFirst(
+      { ...unknown, entry: 'a', nodes: [send('a', 'https://crm.example.test/notes')] },
+      'a',
+      {
+        url: 'https://crm.example.test/notes?ref=r1',
+        field: 'body.count',
+        op: 'equals',
+        value: '0',
+      },
+    );
+    if (!checked.ok) throw new Error(checked.reason);
+    expect(await lintOf({ ...checked.definition })).toEqual([]);
+    // Lint never changes what publish answers.
+    const published = await publishOutcome(prod, unknown);
+    expect(published.valid).toBe(true);
+  });
+
   it('REQ-312: errors, warnings and lint carry the node id and field they point at', async () => {
     const missing = ValidateResponse.parse(
       JSON.parse((await post(prod, '/workflows/validate', FIXTURES[1])).body),
@@ -314,5 +362,58 @@ describe('validate and catalog endpoints', () => {
     const validate = await post(graded, '/workflows/validate', seeds()[0]);
     const catalog = await graded.app.inject({ method: 'GET', url: '/catalog', headers: AUTH });
     expect([validate.statusCode, catalog.statusCode]).toEqual([404, 404]);
+  });
+});
+
+describe('validate send lint with connections (REQ-481)', () => {
+  it('REQ-481: a send through a connection is linted by what the connection declares now', async () => {
+    const h = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_SECRETS: 'true',
+        RELAY_CONNECTIONS: 'true',
+        RELAY_SECRETS_KEK: Buffer.alloc(32, 4).toString('base64'),
+      },
+    });
+    try {
+      const putConnection = (idempotency: string) =>
+        h.app.inject({
+          method: 'PUT',
+          url: '/connections/CRM',
+          headers: JSON_HEADERS,
+          payload: JSON.stringify({
+            type: 'bearer',
+            config: {},
+            secrets: { token: 'tok_test_only' },
+            allowed_origins: ['https://crm.example'],
+            idempotency,
+          }),
+        });
+      const def = base('wf_v_conn_send', [
+        {
+          id: 'a',
+          type: 'http_request',
+          params: {
+            method: 'POST',
+            url: 'https://crm.example/notes',
+            headers: { Authorization: { $connection: 'CRM' } },
+            body: { note: 'hi' },
+          },
+          next: null,
+        },
+      ]);
+      const codes = async () =>
+        ValidateResponse.parse(
+          JSON.parse((await post(h, '/workflows/validate', def)).body),
+        ).lint.map((l) => [l.code, l.message.split(':')[0]]);
+      expect((await putConnection('not_honoured')).statusCode).toBe(201);
+      expect(await codes()).toEqual([['unprotected_send', 'May repeat']]);
+      expect((await putConnection('honoured')).statusCode).toBe(201);
+      expect(await codes()).toEqual([]);
+      expect((await putConnection('unknown')).statusCode).toBe(201);
+      expect(await codes()).toEqual([['unprotected_send', 'May repeat, not known']]);
+    } finally {
+      await h.close();
+    }
   });
 });

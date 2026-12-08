@@ -3,6 +3,8 @@ import {
   SLACK_REASON_ACTION,
   SLACK_REJECT_ACTION,
   SlackButtonValue,
+  teamsLineCard,
+  teamsPendingCard,
 } from '@relay/contract';
 import type { ClaimedDelivery } from '@relay/db';
 
@@ -41,6 +43,12 @@ export function notificationText(payload: unknown): string {
     default:
       return `${subject} is now ${plain(data.to_status) ?? 'unknown'}.`;
   }
+}
+
+/** The run and gate node a waiting-for-approval event names, for an email's links (REQ-464). */
+export function approvalGateOf(payload: unknown): { runId: string; nodeId: string } | null {
+  const gate = gateOf(payload);
+  return gate === null ? null : { runId: gate.r, nodeId: gate.n };
 }
 
 /** The run and gate a waiting-for-approval event names, when both are usable as a button value. */
@@ -100,6 +108,25 @@ function slackApproval(text: string, gate: SlackButtonValue): Record<string, unk
   };
 }
 
+/** One Adaptive Card as a Bot Framework message activity, the shape both Teams paths take. */
+function teamsMessage(card: Record<string, unknown>): Record<string, unknown> {
+  return {
+    type: 'message',
+    attachments: [
+      {
+        contentType: 'application/vnd.microsoft.card.adaptive',
+        contentUrl: null,
+        content: {
+          $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+          type: 'AdaptiveCard',
+          version: '1.4',
+          ...card,
+        },
+      },
+    ],
+  };
+}
+
 export interface RenderOptions {
   /** RELAY_SLACK_APPROVALS: a Slack channel's pending approval comes with buttons (REQ-461). */
   readonly slackApprovals?: boolean;
@@ -108,7 +135,8 @@ export interface RenderOptions {
 /**
  * The bytes an endpoint gets: the stored Standard Webhooks body as is, or a chat message. Slack
  * incoming webhooks take `{text}`, or Block Kit with buttons for a pending approval when Slack
- * approvals are on; Teams workflow webhooks take a message with one Adaptive Card.
+ * approvals are on; Teams workflow webhooks take a message with one Adaptive Card, and Relay's
+ * Teams bot the same message, with buttons on a pending approval.
  */
 export function renderBody(kind: Kind, payload: unknown, opts: RenderOptions = {}): string {
   switch (kind) {
@@ -123,20 +151,18 @@ export function renderBody(kind: Kind, payload: unknown, opts: RenderOptions = {
     case 'email':
       return notificationText(payload);
     case 'teams':
-      return JSON.stringify({
-        type: 'message',
-        attachments: [
-          {
-            contentType: 'application/vnd.microsoft.card.adaptive',
-            contentUrl: null,
-            content: {
-              $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
-              type: 'AdaptiveCard',
-              version: '1.4',
-              body: [{ type: 'TextBlock', text: notificationText(payload), wrap: true }],
-            },
-          },
-        ],
-      });
+      return JSON.stringify(
+        teamsMessage({
+          body: [{ type: 'TextBlock', text: notificationText(payload), wrap: true }],
+        }),
+      );
+    // Only the bot's own card can carry buttons; every other event is the same one-line card.
+    case 'teams_bot': {
+      const text = notificationText(payload);
+      const gate = gateOf(payload);
+      return JSON.stringify(
+        teamsMessage(gate === null ? teamsLineCard(text) : teamsPendingCard(text, gate)),
+      );
+    }
   }
 }

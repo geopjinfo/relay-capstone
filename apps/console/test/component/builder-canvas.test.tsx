@@ -41,6 +41,22 @@ function PanAway({ card }: { card?: string }) {
 }
 
 describe('builder canvas', () => {
+  it('REQ-255: the workflow editor is the builder: the page links to it and has no JSON editor', async () => {
+    renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: { [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)) },
+    });
+    const open = await screen.findByRole('link', { name: 'Open in builder' });
+    expect(open).toHaveAttribute('href', `#/workflows/${WF}/builder`);
+    // A definition textarea is only ever the hidden Developer view (REQ-324), never the editor.
+    expect(screen.queryByRole('textbox', { name: /definition/i })).toBeNull();
+    await userEvent.setup().click(open);
+    const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+    expect(await within(canvas).findByText('refund_gate')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish…' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /definition/i })).toBeNull();
+  });
+
   it('REQ-315: the workflow page links to its builder, which draws the definition to edit', async () => {
     renderSignedIn({
       hash: `#/workflows/${WF}`,

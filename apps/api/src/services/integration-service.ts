@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import {
   integrationSourceUrl,
+  IntegrationAuthScheme,
   INTEGRATION_METHODS,
   JsonObject,
   SkippedOperation,
   type Integration,
+  type IntegrationDiff,
   type IntegrationOperation,
   type IntegrationSummary,
   type PutIntegrationRequest,
@@ -12,6 +14,7 @@ import {
 import type {
   AuditRepository,
   IntegrationDetailRecord,
+  IntegrationDiffSideRecord,
   IntegrationOperationRecord,
   IntegrationOperationSummaryRecord,
   IntegrationRepository,
@@ -20,7 +23,12 @@ import type {
   UnitOfWork,
 } from '@relay/db';
 import { z } from 'zod';
-import type { ImportedSpec, Json } from '@relay/openapi-import';
+import {
+  createOperationDiffer,
+  type DiffOperation,
+  type ImportedSpec,
+  type Json,
+} from '@relay/openapi-import';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { SpecImporter } from '../openapi-import-worker.js';
 import { recordAudit } from './audit.js';
@@ -66,7 +74,13 @@ export interface IntegrationService {
   ): Promise<Result<IntegrationPutView>>;
   list(): Promise<Result<readonly IntegrationSummary[]>>;
   get(name: string): Promise<Result<Integration>>;
-  operation(name: string, operationId: string): Promise<Result<IntegrationOperation>>;
+  operation(
+    name: string,
+    operationId: string,
+    version?: number,
+  ): Promise<Result<IntegrationOperation>>;
+  /** What changed between two stored versions; by default the current one and the one before. */
+  diff(name: string, from?: number, to?: number): Promise<Result<IntegrationDiff>>;
 }
 
 // Stored JSON comes back as `unknown`: these read it into the wire shapes, and a row that doesn't
@@ -94,14 +108,30 @@ function toOperationSummary(o: IntegrationOperationSummaryRecord) {
     ...(o.description === null ? {} : { description: o.description }),
     method: Method.parse(o.method),
     path: o.path,
+    tags: [...o.tags],
   };
 }
+
+interface NamedScheme {
+  readonly name: string;
+  readonly scheme: IntegrationAuthScheme;
+}
+
+const StoredSchemes = z
+  .array(z.strictObject({ name: z.string(), scheme: IntegrationAuthScheme }))
+  .nullable();
+
+/** Stored schemes in spec order (kept as an array: jsonb objects lose key order). */
+const parseSchemes = (stored: unknown): NamedScheme[] | null => StoredSchemes.parse(stored);
+
+const Security = z.array(z.array(z.string())).nullable();
 
 const toDetail = (d: IntegrationDetailRecord): Integration => ({
   ...toSummary(d),
   openapi: d.openapi,
   source_url: d.sourceUrl,
   servers: [...d.servers],
+  auth_schemes: parseSchemes(d.authSchemes),
   operations: d.operations.map(toOperationSummary),
   skipped: Skipped.parse(d.skipped),
   warnings: Strings.parse(d.warnings),
@@ -114,16 +144,58 @@ const toDetail = (d: IntegrationDetailRecord): Integration => ({
   })),
 });
 
+/** The operation's auth: omitted when its version predates auth being kept, so it reads as unknown. */
+function operationAuth(
+  o: IntegrationOperationRecord,
+): Pick<IntegrationOperation, 'security' | 'auth_schemes'> {
+  const schemes = parseSchemes(o.authSchemes);
+  if (schemes === null) return { auth_schemes: null };
+  const security = Security.parse(o.security);
+  const named = new Set((security ?? []).flat());
+  return {
+    security,
+    auth_schemes: schemes.filter((s) => named.has(s.name)),
+  };
+}
+
 const toOperation = (name: string, o: IntegrationOperationRecord): IntegrationOperation => ({
   ...toOperationSummary(o),
   integration: name,
   version: o.version,
+  servers: [...o.servers],
+  ...operationAuth(o),
   params_schema: JsonObject.parse(o.paramsSchema),
   output_schema: SchemaJson.parse(o.outputSchema),
   params_check: JsonObject.parse(o.paramsCheck),
   output_check: JsonObject.parse(o.outputCheck),
   defs: Object.fromEntries([...o.defs].map(([n, s]) => [n, SchemaJson.parse(s)])),
 });
+
+/** Diffs running at once in this process; each holds two versions' changed schemas in memory. */
+export const MAX_CONCURRENT_DIFFS = 1;
+
+function diffOperations(
+  side: IntegrationDiffSideRecord,
+  withAuth: boolean,
+): Map<string, DiffOperation> {
+  const out = new Map<string, DiffOperation>();
+  for (const o of side.operations) {
+    if (o.schemas === null) continue;
+    out.set(o.id, {
+      id: o.id,
+      name: o.name,
+      method: Method.parse(o.method),
+      path: o.path,
+      params_schema: JsonObject.parse(o.schemas.params),
+      output_schema: SchemaJson.parse(o.schemas.output),
+      ...(withAuth ? { security: o.security } : {}),
+    });
+  }
+  return out;
+}
+
+const defsOf = (side: IntegrationDiffSideRecord): Record<string, unknown> =>
+  Object.fromEntries([...side.defs].map(([n, s]): [string, unknown] => [n, SchemaJson.parse(s)]));
 
 /** The longest `openapi` label stored; the importer accepts any 3.0.x or 3.1.x. */
 const MAX_OPENAPI_LABEL = 32;
@@ -176,6 +248,8 @@ function toOperations(spec: ImportedSpec): NewIntegrationOperation[] {
     paramsCheck: op.params_check,
     outputCheck: op.output_check,
     defNames: op.defs,
+    tags: op.tags,
+    security: op.security,
   }));
 }
 
@@ -196,6 +270,7 @@ export function createIntegrationService(deps: {
 }): IntegrationService {
   const notFound = (what: string) => fail('not_found', `${what} not found`);
   let fetching = 0;
+  let diffing = 0;
 
   /** The spec text and where it came from, or why there is none. */
   async function specText(
@@ -256,9 +331,10 @@ export function createIntegrationService(deps: {
       const operations = toOperations(imported);
 
       return deps.uow.transaction(async ({ integrations, audit }) => {
-        const { version, currentSha256 } = await integrations.reserve(name);
+        const { version, currentSha256, currentAuthRecorded } = await integrations.reserve(name);
         let created = false;
-        if (currentSha256 !== sha) {
+        // The same text again still adds a version when the current one predates auth being kept.
+        if (currentSha256 !== sha || !currentAuthRecorded) {
           await integrations.addVersion({
             name,
             version,
@@ -268,6 +344,10 @@ export function createIntegrationService(deps: {
             servers: imported.servers,
             specSha256: sha,
             sourceUrl,
+            authSchemes: Object.entries(imported.auth_schemes).map(([n, scheme]) => ({
+              name: n,
+              scheme,
+            })),
             skipped: imported.skipped,
             warnings: imported.warnings,
             defs,
@@ -307,12 +387,77 @@ export function createIntegrationService(deps: {
         return found === null ? notFound(`integration ${name}`) : ok(toDetail(found));
       }),
 
-    operation: (name, operationId) =>
+    operation: (name, operationId, version) =>
       deps.uow.transaction(async ({ integrations }) => {
-        const found = await integrations.operation(name, operationId);
+        const found = await integrations.operation(name, operationId, version);
         return found === null
           ? notFound(`operation ${operationId} of integration ${name}`)
           : ok(toOperation(name, found));
       }),
+
+    async diff(name, fromAsked, toAsked) {
+      if (diffing >= MAX_CONCURRENT_DIFFS)
+        return busy('a version diff is already running; try again shortly');
+      diffing += 1;
+      try {
+        // Read inside the transaction, compare after it: the walk is CPU work and shouldn't hold a
+        // pooled connection open. Versions are append-only, so nothing read can change after.
+        const read = await deps.uow.transaction(async ({ integrations }) => {
+          const current = await integrations.currentVersion(name);
+          if (current === null) return notFound(`integration ${name}`);
+          const to = toAsked ?? current;
+          const from = fromAsked ?? to - 1;
+          if (from < 1)
+            return fail(
+              'invalid_request',
+              `version ${String(to)} has no earlier version to compare`,
+            );
+          const sides = await integrations.diffSides(name, from, to);
+          if (sides === null)
+            return notFound(`version ${String(from)} or ${String(to)} of integration ${name}`);
+          return ok({ from, to, ...sides });
+        });
+        if (!read.ok) return read;
+        const { from, to, before, after } = read.value;
+        // Yield between pieces of work so a large diff doesn't hold other requests.
+        const differ = createOperationDiffer(
+          { before: defsOf(before), after: defsOf(after) },
+          { pause: () => new Promise((resolve) => setImmediate(resolve)) },
+        );
+        // Security is compared only when both versions recorded it.
+        const withAuth = before.authKnown && after.authKnown;
+        const oldOps = diffOperations(before, withAuth);
+        const newOps = diffOperations(after, withAuth);
+        const oldIds = new Set(before.operations.map((o) => o.id));
+        const newIds = new Set(after.operations.map((o) => o.id));
+        const changed: IntegrationDiff['changed'] = [];
+        for (const o of after.operations) {
+          const was = oldOps.get(o.id);
+          const now = newOps.get(o.id);
+          if (was === undefined || now === undefined) continue;
+          const d = await differ.diff(was, now);
+          if (d !== null)
+            changed.push({
+              ...toOperationSummary(o),
+              breaking: d.breaking,
+              changes: d.changes.map((c) => ({ ...c })),
+              truncated: d.truncated,
+            });
+        }
+        const added = after.operations.filter((o) => !oldIds.has(o.id)).map(toOperationSummary);
+        const removed = before.operations.filter((o) => !newIds.has(o.id)).map(toOperationSummary);
+        return ok({
+          integration: name,
+          from_version: from,
+          to_version: to,
+          breaking: removed.length > 0 || changed.some((c) => c.breaking),
+          added,
+          removed,
+          changed,
+        });
+      } finally {
+        diffing -= 1;
+      }
+    },
   };
 }

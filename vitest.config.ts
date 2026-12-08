@@ -9,6 +9,8 @@ export const ADDON_TESTS = [
   'packages/nl-compiler/**',
   'apps/prism-lite/**',
   'apps/trustdesk/**',
+  // Demo deployment only (REQ-491): never part of a graded stack.
+  'apps/chaos/**',
   'apps/mcp-server/**',
   'examples/**',
   'apps/api/test/**/compile-*',
@@ -20,6 +22,10 @@ export const ADDON_TESTS = [
   'test/adversarial/guard-corpus.test.ts',
   'test/adversarial/trustdesk-eval.test.ts',
   'test/adversarial/nl-draft-approvals.test.ts',
+  'test/unit/examples/eval-publish.test.ts',
+  // Not an add-on, but it starts a Valkey container, and graded runs on Postgres alone (D-1450).
+  'packages/adapters-redis/**',
+  'apps/api/test/**/redis-*',
 ];
 
 // ADDON_TESTS globs for add-ons not built yet; every other glob must match a file (REQ-204).

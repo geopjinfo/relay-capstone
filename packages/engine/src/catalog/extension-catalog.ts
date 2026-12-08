@@ -128,5 +128,67 @@ export const EXTENSION_CATALOG_FILE: {
       notes:
         'to is a single plain address; a list, a display name or a line break fails the step with invalid_email. Line breaks in subject become spaces. A worker with RELAY_EMAIL_ALLOWED_DOMAINS refuses other recipient domains with recipient_not_allowed, and one with no transport fails with email_unavailable. Resend dedupes on the step key for 24 hours. SMTP has no such key: the step key becomes the Message-ID, and a crash after the server accepted the message sends it again with the same Message-ID. Attachments are fetched before the send, at most 10 MiB in all, or the step fails with invalid_attachment; the output then adds attachments: [{filename, bytes}]. Templates in html are escaped for element text and quoted attributes only (REQ-463).',
     }),
+    Object.freeze({
+      type: 'agent',
+      description:
+        'A bounded agent loop (REQ-286): the model either calls one of the listed tools or finishes with a result that matches output_schema. Every model turn and every tool call is its own step, with its own step_seq. Needs RELAY_AGENT_NODE.',
+      side_effect: false,
+      requires_approval: false,
+      params: Object.freeze({
+        prompt: Object.freeze({ type: 'string', required: true, templatable: true }),
+        output_schema: Object.freeze({
+          type: 'object',
+          required: true,
+          description: 'JSON Schema the finished result must conform to',
+        }),
+        tools: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'tool name to {description, input_schema, request: {method, url, headers?}, approval?}',
+        }),
+        max_turns: Object.freeze({
+          type: 'number',
+          required: false,
+          description: 'model turns allowed, 1 to 20, default 5; the last turn must finish',
+        }),
+      }),
+      output: Object.freeze({
+        status: 'string',
+        turn: 'number',
+        result: 'defined by output_schema',
+      }),
+      notes:
+        'A tool is a fixed HTTP request: the url and headers are literal, and the model fills only the arguments, checked against input_schema, sent as the query on GET and as the JSON body otherwise. A tool that is not a GET waits for an approval on every call unless its approval is none. Tool results go back to the model as data, cut at 8,000 characters. Later steps read {{nodes.<id>.output.result}}.',
+    }),
+    Object.freeze({
+      type: 'call_operation',
+      description:
+        "Calls one operation of an imported OpenAPI integration, pinned by version (REQ-494). The params are checked against the operation's schema before the call and a 2xx body after it. A read (GET, HEAD, OPTIONS) sends no step key; any other method is a side effect and sends the step key as Idempotency-Key.",
+      side_effect: true,
+      requires_approval: false,
+      params: Object.freeze({
+        integration: Object.freeze({ type: 'string', required: true }),
+        version: Object.freeze({
+          type: 'number',
+          required: true,
+          description: 'the imported version, so a later import never changes the step',
+        }),
+        operation: Object.freeze({ type: 'string', required: true }),
+        method: Object.freeze({
+          type: 'string',
+          required: true,
+          enum: ['GET', 'PUT', 'POST', 'DELETE', 'OPTIONS', 'HEAD', 'PATCH'],
+          description: "the operation's method, which decides whether the step is a side effect",
+        }),
+        path: Object.freeze({ type: 'object', required: false, templatable: true }),
+        query: Object.freeze({ type: 'object', required: false, templatable: true }),
+        header: Object.freeze({ type: 'object', required: false, templatable: true }),
+        body: Object.freeze({ type: 'object', required: false, templatable: true }),
+      }),
+      output: Object.freeze({ status: 'number', body: 'object|array|string|number|boolean|null' }),
+      notes:
+        "path, query, header and body together must pass the operation's params check, or the step fails with invalid_params and nothing is sent. A 2xx body that fails the output check fails the step with output_mismatch after the call. The first server in the spec that is an absolute http or https URL is called. A missing operation, or one whose method differs from the step's, fails with operation_unavailable.",
+    }),
   ]),
 });

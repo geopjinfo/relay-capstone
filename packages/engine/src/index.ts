@@ -29,7 +29,12 @@ export {
   type TriggerType,
 } from './catalog/catalog.js';
 export { EXTENSION_CATALOG_FILE } from './catalog/extension-catalog.js';
-export { loadCatalog, loadCatalogs, loadExtensionCatalog } from './catalog/load-catalog.js';
+export {
+  extensionFileWithout,
+  loadCatalog,
+  loadCatalogs,
+  loadExtensionCatalog,
+} from './catalog/load-catalog.js';
 export { stepSpec } from './catalog/step-spec.js';
 export {
   onFailureSchema,
@@ -57,6 +62,7 @@ export {
 export {
   MAX_CODE_SOURCE_BYTES,
   validateDefinition,
+  WEBHOOK_SIGNATURE_SCHEMES,
   type PublishError,
   type PublishErrorCode,
   type PublishIssue,
@@ -186,6 +192,26 @@ export {
   type ModelPin,
   type NodeModels,
 } from './executors/node-models.js';
+export {
+  AGENT_PROMPT_VERSION,
+  AGENT_TOOL_STEP,
+  agentExecutor,
+  agentLoopState,
+  agentMessages,
+  agentToolExecutor,
+  agentTurnSchema,
+  type AgentExchange,
+  type AgentTurn,
+  type StepHistoryEntry,
+} from './executors/agent.js';
+export {
+  AGENT_DEFAULT_TURNS,
+  AGENT_MAX_TOOLS,
+  AGENT_MAX_TURNS,
+  readAgentParams,
+  type AgentParams,
+  type AgentTool,
+} from './executors/agent-params.js';
 export { codeExecutor, randomSeedFor, type CodeExecutorDeps } from './executors/code.js';
 export {
   checkMatchInputParams,
@@ -207,6 +233,18 @@ export {
   type RequestSigning,
 } from './executors/executor.js';
 export { httpRequestExecutor } from './executors/http-request.js';
+export {
+  CALL_OPERATION_METHODS,
+  callOperationExecutor,
+  CheckCache,
+  READ_METHODS,
+} from './executors/call-operation.js';
+export type {
+  OperationMethod,
+  OperationRef,
+  OperationSource,
+  PinnedOperation,
+} from './ports/operation-source.js';
 export { notifyExecutor } from './executors/notify.js';
 export {
   plainEmailAddress,
@@ -259,7 +297,12 @@ export {
   classifyHttpStatus,
   decideRetry,
   equalJitterMs,
+  NODE_RETRY_BOUNDS,
+  nodeRetryPolicy,
+  nodeRetryPolicyProblems,
+  RETRYABLE_STEP_CODES,
   retryPolicy,
+  type NodeRetryPolicyInput,
   type RetryDecision,
   type RetryPolicy,
 } from './retry/retry-policy.js';

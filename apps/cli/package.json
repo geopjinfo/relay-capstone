@@ -23,6 +23,7 @@
     "@relay/engine": "workspace:*",
     "@relay/sandbox": "workspace:*",
     "@relay/sdk": "workspace:*",
+    "yaml": "2.9.1",
     "zod": "4.6.7"
   },
   "scripts": {

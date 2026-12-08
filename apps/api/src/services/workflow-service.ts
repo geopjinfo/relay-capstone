@@ -1,4 +1,12 @@
-import type { ErrorDetail } from '@relay/contract';
+import {
+  connectionsIn,
+  idempotencyLabel,
+  isCheckedFirst,
+  isSendNode,
+  stepIdempotency,
+  type ErrorDetail,
+  type IdempotencySupport,
+} from '@relay/contract';
 import type {
   PageKey,
   Repositories,
@@ -227,6 +235,30 @@ export async function updateDefinitionIn(
 // Its own list name, so a GET /workflows cursor (which can point at a draft) isn't accepted here.
 const DISCOVERY_LIST = 'workflow-discovery';
 
+/**
+ * REQ-481: a send whose target may act twice, with no check-first lookup in front of it. Lint, so
+ * it never blocks a publish; after the engine's own findings, since it reads connections.
+ */
+export function unprotectedSends(
+  definition: WorkflowDefinition,
+  declared: ReadonlyMap<string, IdempotencySupport>,
+): LintFinding[] {
+  return definition.nodes.flatMap((node, index) => {
+    if (!isSendNode(node)) return [];
+    const badge = stepIdempotency(node, declared);
+    if (badge === null || badge.support === 'honoured') return [];
+    if (isCheckedFirst(definition, node.id)) return [];
+    return [
+      {
+        code: 'unprotected_send' as const,
+        path: `nodes.${String(index)}`,
+        nodeId: node.id,
+        message: `${idempotencyLabel(badge.support)}: the target may act twice if this step is sent again, and no lookup checks first; add a GET lookup and a condition in front of it (check-before-send)`,
+      },
+    ];
+  });
+}
+
 export function createWorkflowService(deps: {
   readonly uow: UnitOfWork<Repositories>;
   readonly workspaceId: string;
@@ -254,6 +286,8 @@ export function createWorkflowService(deps: {
   readonly failureRouting?: boolean;
   /** RELAY_AI_INPUT_GUARD: a definition may carry a `guards` block (REQ-499). */
   readonly aiInputGuard?: boolean;
+  /** RELAY_AGENT_NODE: the extension's `agent` node may be published (REQ-286). */
+  readonly agentNode?: boolean;
   /**
    * False under the graded profile: a `guards` block is refused as the unknown key v1 saw it, so
    * the graded contract, codes included, stays v1's (REQ-085, REQ-499).
@@ -271,6 +305,11 @@ export function createWorkflowService(deps: {
   readonly redaction?: boolean;
   /** Output field names per node type from the catalog (REQ-311), for lint's field check (REQ-312). */
   readonly outputFields?: ReadonlyMap<string, readonly string[]>;
+  /**
+   * Connections' declared idempotency support (REQ-480), for the send lint (REQ-481); left out
+   * where connections are off, so a step's badge comes from its type or vendor alone.
+   */
+  readonly declarations?: () => Promise<ReadonlyMap<string, IdempotencySupport>>;
   /** RELAY_EXT_CATALOG: publish accepts the extension's node types, such as `code` (REQ-497). */
   readonly extension?: ExtensionCatalog | null;
   /**
@@ -320,6 +359,7 @@ export function createWorkflowService(deps: {
     priority: deps.priority === true,
     failureRouting: deps.failureRouting === true,
     aiInputGuard: deps.aiInputGuard === true,
+    agentNode: deps.agentNode === true,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
     enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens', 'timeout_seconds'] : [],
     extension: deps.extension ?? null,
@@ -610,11 +650,23 @@ export function createWorkflowService(deps: {
       return {
         errors: checked.ok ? [] : checked.errors.map((e) => ({ ...e })),
         warnings: checked.warnings.map((w) => withWitness(definition, w)),
-        lint: lintDefinition(definition, {
-          catalog,
-          extension: deps.extension ?? null,
-          ...(deps.outputFields === undefined ? {} : { outputFields: deps.outputFields }),
-        }),
+        lint: [
+          ...lintDefinition(definition, {
+            catalog,
+            extension: deps.extension ?? null,
+            ...(deps.outputFields === undefined ? {} : { outputFields: deps.outputFields }),
+          }),
+          ...unprotectedSends(
+            definition,
+            // Only a send through a connection needs its declaration, so most validates read nothing.
+            deps.declarations !== undefined &&
+              definition.nodes.some(
+                (n) => isSendNode(n) && connectionsIn(n.params?.['headers']).length > 0,
+              )
+              ? await deps.declarations()
+              : new Map(),
+          ),
+        ],
       };
     },
 

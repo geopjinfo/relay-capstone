@@ -1,4 +1,13 @@
+import { READ_METHODS } from '../ports/operation-source.js';
 import { withHttpRequestParams } from '../executors/http-request-params.js';
+import {
+  AGENT_TOOL_STEP,
+  agentLoopState,
+  toolCallInput,
+  type AgentTurn,
+  type StepHistoryEntry,
+} from '../executors/agent.js';
+import { readAgentParams } from '../executors/agent-params.js';
 import type { Catalog, ExtensionCatalog, NodeSpec, StepType } from '../catalog/catalog.js';
 import { stepSpec } from '../catalog/step-spec.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
@@ -51,6 +60,16 @@ export interface PlanInput {
    * exact step_seq lets a flagged input reach the model (REQ-499 part two, D-1197).
    */
   readonly guardApproval?: GateRow | null;
+  /**
+   * The run's succeeded rows in step order. Read only by an `agent` node, whose loop lives in its
+   * own rows and nowhere else (REQ-286, D-1472).
+   */
+  readonly history?: readonly StepHistoryEntry[];
+  /**
+   * The approval bound to the agent tool call being resumed (approvals at (run_id, step_seq)).
+   * Only an approved row at this exact step_seq lets an `each_call` tool send (D-1474).
+   */
+  readonly toolApproval?: GateRow | null;
   readonly recoveryContinuation?: {
     readonly gateNodeId: string;
     readonly gateStepSeq: number;
@@ -74,6 +93,8 @@ export interface PlannedStep {
   readonly result?: StepResult;
   /** An `ai` step of a workflow with `guards.ai_input`: the verdict on what its templates pulled in (REQ-499). */
   readonly guard?: InputGuardRecord;
+  /** An `agent` model turn: its number and the calls before it, from the loop's rows (REQ-286). */
+  readonly agentTurn?: AgentTurn;
 }
 
 export type PlanOutcome =
@@ -90,6 +111,8 @@ function snapshotNode(definition: WorkflowDefinition, nodeId: string): NodeDef |
 function isSideEffect(spec: NodeSpec<StepType>, input: Readonly<Record<string, unknown>>): boolean {
   // A GET is a read; the catalog marks http_request as a side effect only for mutating methods.
   if (spec.type === 'http_request') return input['method'] !== 'GET';
+  // The step pins its operation's method, and the executor refuses a pin that doesn't match.
+  if (spec.type === 'call_operation') return !READ_METHODS.has(String(input['method']));
   return spec.sideEffect;
 }
 
@@ -125,11 +148,20 @@ function buildStep(
     };
   }
   const params = node.params ?? {};
-  // A code step's input keeps its values' types (D-955); every pack node renders text as in v1.
-  const typed = nodeType === 'code' ? ['input'] : [];
-  // Only an ai step's prompt leaves Relay for a model, so only it is masked (REQ-571).
+  // A code step's input keeps its values' types (D-955), and so do an operation call's values,
+  // which its typed params check reads (D-1514); every pack node renders text as in v1.
+  const typed =
+    nodeType === 'code'
+      ? ['input']
+      : nodeType === 'call_operation'
+        ? ['path', 'query', 'header', 'body']
+        : [];
+  // Only a prompt leaves Relay for a model, so only it is masked (REQ-571); an agent's too.
   const rules = input.definition.redaction;
-  const redactors = nodeType === 'ai' && rules !== undefined ? { prompt: redactorFor(rules) } : {};
+  const redactors =
+    (nodeType === 'ai' || nodeType === 'agent') && rules !== undefined
+      ? { prompt: redactorFor(rules) }
+      : {};
   // A definition carries the extra http_request params only where publish allowed them (REQ-465).
   const resolved = resolveParams(
     params,
@@ -197,6 +229,7 @@ function mismatch(message: string): PlanOutcome {
 function resume(input: PlanInput, open: OpenStep): PlanOutcome {
   const node = snapshotNode(input.definition, open.nodeId);
   const label = `open step ${String(open.stepSeq)} (${open.nodeType} "${open.nodeId}")`;
+  if (node?.type === 'agent') return resumeAgent(input, node, open, label);
   // The snapshot never changes, so these only fire on a bug; they stop a resume running the wrong node under an old key.
   const spec = node === undefined ? undefined : stepSpec(input.catalog, input.extension, node.type);
   if (node === undefined || node.type !== open.nodeType || spec === undefined) {
@@ -288,6 +321,7 @@ export function planNextStep(input: PlanInput): PlanOutcome {
       message: `${node.type} "${node.id}" needs an approved approval after the last sensitive step in this run`,
     });
   }
+  if (node.type === 'agent') return planAgent(input, node, spec, stepSeq);
   const built = buildStep(input, node, spec, stepSeq);
   if (!built.ok) {
     // The step still takes its step_seq and is written failed with the unresolved params (D-057).
@@ -297,4 +331,119 @@ export function planNextStep(input: PlanInput): PlanOutcome {
     });
   }
   return { kind: 'step', planned: built.planned };
+}
+
+/**
+ * The agent's next row (REQ-286, D-1472): a model turn, or the tool call the last turn asked for.
+ * Both are read from the loop's succeeded rows, so a reclaim plans exactly what was planned before.
+ */
+function planAgent(
+  input: PlanInput,
+  node: NodeDef,
+  spec: NodeSpec<StepType>,
+  stepSeq: number,
+): PlanOutcome {
+  const { agent } = readAgentParams(node.params ?? {});
+  if (agent === null) return mismatch(`agent "${node.id}" has tools publish would refuse`);
+  const state = agentLoopState(input.history ?? [], node.id);
+  if (state.kind === 'corrupt') return mismatch(`agent "${node.id}": ${state.message}`);
+  if (state.kind === 'turn') {
+    // The last allowed turn may only finish, so a loop never reaches a turn past the cap.
+    if (state.turn > agent.maxTurns) {
+      return mismatch(`agent "${node.id}" is past its ${String(agent.maxTurns)} turns`);
+    }
+    const built = buildStep(input, node, spec, stepSeq);
+    if (!built.ok) {
+      return refused(input, node, spec, stepSeq, built.params, {
+        code: 'template_unresolved',
+        message: built.message,
+      });
+    }
+    const agentTurn: AgentTurn = {
+      turn: state.turn,
+      maxTurns: agent.maxTurns,
+      exchanges: state.exchanges,
+    };
+    return { kind: 'step', planned: { ...built.planned, agentTurn } };
+  }
+  const tool = agent.tools.find((t) => t.name === state.call.tool);
+  if (tool === undefined) {
+    return mismatch(`agent "${node.id}" called "${state.call.tool}", which it doesn't list`);
+  }
+  const toolInput = toolCallInput(tool, state.call);
+  const sideEffect = tool.method !== 'GET';
+  const toolSpec: NodeSpec<StepType> = { ...spec, type: AGENT_TOOL_STEP, sideEffect };
+  const approval = input.toolApproval;
+  const approved =
+    approval != null &&
+    approval.status === 'approved' &&
+    approval.runId === input.runId &&
+    approval.nodeId === node.id &&
+    approval.stepSeq === stepSeq;
+  const base: Pick<PlannedStep, 'runId' | 'stepSeq' | 'node' | 'nodeType' | 'spec' | 'input'> = {
+    runId: input.runId,
+    stepSeq,
+    node,
+    nodeType: AGENT_TOOL_STEP,
+    spec: toolSpec,
+    input: toolInput,
+  };
+  if (tool.approval === 'each_call' && !approved) {
+    // Parked before anything is sent, so the row has no key until its approval lets it dispatch.
+    return {
+      kind: 'step',
+      planned: {
+        ...base,
+        isSideEffect: false,
+        idempotencyKey: null,
+        result: {
+          kind: 'wait_approval',
+          message: approvalMessage(tool.name, tool.method, tool.url, state.call.arguments),
+        },
+      },
+    };
+  }
+  return {
+    kind: 'step',
+    planned: {
+      ...base,
+      isSideEffect: sideEffect,
+      idempotencyKey: sideEffect ? keyFor(input.runId, stepSeq) : null,
+    },
+  };
+}
+
+const APPROVAL_ARGS_CHARS = 2_000;
+
+function approvalMessage(
+  tool: string,
+  method: string,
+  url: string,
+  args: Readonly<Record<string, unknown>>,
+): string {
+  const text = JSON.stringify(args);
+  const shown =
+    text.length > APPROVAL_ARGS_CHARS ? `${text.slice(0, APPROVAL_ARGS_CHARS)} [cut]` : text;
+  return `The agent wants to call ${tool} (${method} ${url}) with ${shown}. Approve to send this one call, or reject to cancel the run.`;
+}
+
+/** An agent's open row is replanned from the same rows; its type and key must match what was opened. */
+function resumeAgent(input: PlanInput, node: NodeDef, open: OpenStep, label: string): PlanOutcome {
+  const spec = stepSpec(input.catalog, input.extension, node.type);
+  if (spec === undefined) return mismatch(`${label} is not in the run's snapshot`);
+  const planned = planAgent(input, node, spec, open.stepSeq);
+  if (planned.kind !== 'step') return planned;
+  if (planned.planned.nodeType !== open.nodeType) {
+    return mismatch(`${label} replans as ${planned.planned.nodeType}`);
+  }
+  const expectedKey = planned.planned.idempotencyKey;
+  // A tool call parked for its approval has no key yet; the dispatch after approval writes it.
+  const parkedForApproval =
+    open.status === 'waiting' && open.nodeType === AGENT_TOOL_STEP && open.idempotencyKey === null;
+  if (open.idempotencyKey !== expectedKey && !parkedForApproval) {
+    return mismatch(
+      `${label} has key ${String(open.idempotencyKey)}, expected ${String(expectedKey)}`,
+    );
+  }
+  return { kind: 'resume', planned: planned.planned, open };
 }
