@@ -247,6 +247,7 @@ describe('/demo (production, RELAY_HOSTED_DEMO on)', () => {
       expect(r).toMatchObject({ actor_type: 'system', actor_id: null, channel: 'api' });
       expect(r.request_id).not.toBeNull();
     }
+    expect(rows.find((r) => r.target_id === approvalId)?.request_id).toBe('req-demo-audit');
   });
 
   it('REQ-486: a run input over 16 KiB is refused with 413', async () => {
@@ -265,7 +266,7 @@ describe('/demo (production, RELAY_HOSTED_DEMO on)', () => {
     expect(res.statusCode).toBe(429);
   });
 
-  it('REQ-486: past the cap on unfinished demo runs a start answers 503 queue_full', async () => {
+  it('REQ-486: past the cap on queued and running demo runs a start answers 503 queue_full', async () => {
     const active = async () =>
       Number(
         (
