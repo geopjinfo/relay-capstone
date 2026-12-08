@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Kill worker on the Try page (REQ-490 part two, D-1601): where the chaos demo runs, `#/try` shows a Kill worker button on a running run and a Crash test section counting kills, side effects carried out, repeats answered from the record and side effects carried out twice, with what each means. Elsewhere the page is unchanged. The chaos visitor routes now answer errors in the api's error shape.
 - Chaos demo kill switch for trial visitors (REQ-490 part one, D-1600), demo overlay only: `compose.demo.yaml` now runs a hosted trial behind a Caddy edge on port 8088, with two workers on a 10 s lease. A visitor can kill the worker holding their own run (`POST /chaos/demo/runs/{runId}/kill-worker`) and read counters of side effects executed, replayed and duplicated from the mock-world ledger (`GET /chaos/demo/stats`). The chaos gate starts a killed worker again after 10 s (`CHAOS_RESTART_AFTER_MS`), and the controller slows the mock world to 3 s a call (`RELAY_DEMO_MOCK_LATENCY_MS`) so a step can be caught mid-call.
 - Re-import diffs in the console (REQ-495 part three, D-1534): with `RELAY_OPENAPI_IMPORT` on, Integrations lists the imported APIs, and `#/integrations/{name}/changes` shows what changed between two versions, the published workflows it affects first, with version pickers kept in the address.
 

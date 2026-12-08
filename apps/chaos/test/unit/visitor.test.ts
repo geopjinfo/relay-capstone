@@ -116,13 +116,24 @@ describe('REQ-490: the chaos demo visitor routes', () => {
     const outside = await demo({ answer: { status: 404, retryAfter: null } });
     const refused = await outside.call(`/demo/runs/${RUN}/kill-worker`);
     expect(refused.status).toBe(409);
-    expect(await refused.json()).toEqual({ error: 'worker_not_killable' });
+    expect(await refused.json()).toMatchObject({ error: { code: 'worker_not_killable' } });
     const soon = await demo({ answer: { status: 429, retryAfter: '21' } });
     const res = await soon.call(`/demo/runs/${RUN}/kill-worker`);
     expect(res.status).toBe(429);
     expect(res.headers.get('retry-after')).toBe('21');
     const stats = await soon.call('/demo/stats', VISITOR, 'GET');
     expect(await stats.json()).toMatchObject({ kills: 0 });
+  });
+
+  it('REQ-490: answers errors in the api shape, so the console reads their codes', async () => {
+    const d = await demo({ owner: null });
+    const res = await d.call(`/demo/runs/${RUN}/kill-worker`);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: { code: 'not_leased', message: 'No worker holds this run right now' },
+    });
+    const lapsed = await d.call('/demo/stats', `rdv_${'L'.repeat(43)}`, 'GET');
+    expect(await lapsed.json()).toMatchObject({ error: { code: 'unauthorized' } });
   });
 
   it('REQ-490: a lapsed token is told to start again, not that its run is gone', async () => {
@@ -137,7 +148,7 @@ describe('REQ-490: the chaos demo visitor routes', () => {
     const d = await demo({ dbFails: true });
     const res = await d.call(`/demo/runs/${RUN}/kill-worker`);
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: 'unavailable' });
+    expect(await res.json()).toMatchObject({ error: { code: 'unavailable' } });
   });
 
   it('REQ-490: a caller over its request budget gets 429 before any token check', async () => {
@@ -189,7 +200,7 @@ describe('REQ-490: the chaos demo visitor routes', () => {
     const d = await demo({ ledgerFails: true });
     const res = await d.call('/demo/stats', VISITOR, 'GET');
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: 'ledger_unavailable' });
+    expect(await res.json()).toMatchObject({ error: { code: 'ledger_unavailable' } });
   });
 });
 

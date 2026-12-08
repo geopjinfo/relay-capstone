@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ApiClient } from '../../api/api-fetch.js';
+import { ApiError, type ApiClient } from '../../api/api-fetch.js';
 import {
   addDemoVisitor,
   decideDemoRun,
+  getChaosStats,
   getDemoRun,
+  killDemoWorker,
   listDemoRuns,
   listDemoWorkflows,
   startDemoRun,
@@ -98,6 +100,35 @@ export function useDecideDemoRun(client: ApiClient, runId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (decision: 'approve' | 'reject') => decideDemoRun(client, runId, decision),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['try'] });
+    },
+  });
+}
+
+/** How often the chaos counters refresh: the controller reads the ledger at most this often. */
+export const CHAOS_POLL_MS = 5_000;
+
+/**
+ * The chaos demo's counters (REQ-490). A 404 means this server has no chaos demo, which is an
+ * answer, not a failure: the query stops and the page leaves the panel out.
+ */
+export function useChaosStats(client: ApiClient) {
+  return useQuery({
+    queryKey: key('chaos'),
+    queryFn: ({ signal }) => getChaosStats(client, signal),
+    retry: false,
+    refetchInterval: (q) =>
+      q.state.error instanceof ApiError && q.state.error.status === 404
+        ? false
+        : trialPoll(CHAOS_POLL_MS, q.state, false),
+  });
+}
+
+export function useKillWorker(client: ApiClient, runId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => killDemoWorker(client, runId),
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ['try'] });
     },

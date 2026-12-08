@@ -8,7 +8,9 @@ import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import { StatusChip } from '../../components/status-chip.js';
+import { ChaosCounters, KillWorker } from './chaos-panel.js';
 import {
+  useChaosStats,
   useDecideDemoRun,
   useDemoRun,
   useDemoRuns,
@@ -94,7 +96,7 @@ function StartForm(props: {
   );
 }
 
-function RunPanel(props: { client: ApiClient; runId: string }): JSX.Element {
+function RunPanel(props: { client: ApiClient; runId: string; chaos: boolean }): JSX.Element {
   const { client, runId } = props;
   const run = useDemoRun(client, runId);
   const decide = useDecideDemoRun(client, runId);
@@ -135,6 +137,9 @@ function RunPanel(props: { client: ApiClient; runId: string }): JSX.Element {
         </div>
       )}
       {decide.isError && <ErrorBanner error={decide.error} />}
+      {props.chaos && (
+        <KillWorker client={client} runId={runId} running={data.status === 'running'} />
+      )}
       {data.error !== null && <p>{data.error.message}</p>}
     </section>
   );
@@ -174,6 +179,8 @@ function Trial(props: { client: ApiClient }): JSX.Element {
   const { client } = props;
   const [selected, setSelected] = useState<string | null>(null);
   const workflows = useDemoWorkflows(client);
+  // Only a server running the chaos demo answers this; anywhere else the panel stays out.
+  const chaos = useChaosStats(client);
   const startId = useId();
   const runsId = useId();
   return (
@@ -196,7 +203,10 @@ function Trial(props: { client: ApiClient }): JSX.Element {
         <h2 id={runsId}>Your runs</h2>
         <RunList client={client} selected={selected} onSelect={setSelected} />
       </section>
-      {selected !== null && <RunPanel client={client} runId={selected} />}
+      {selected !== null && (
+        <RunPanel client={client} runId={selected} chaos={chaos.data !== undefined} />
+      )}
+      {chaos.data !== undefined && <ChaosCounters stats={chaos.data} />}
     </div>
   );
 }
