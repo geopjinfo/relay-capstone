@@ -289,6 +289,9 @@ import { exampleRoutes } from './routes/example-routes.js';
 import { createSecretBindingService } from './services/secret-binding-service.js';
 import { createSecretBindingController } from './controllers/secret-binding-controller.js';
 import { secretBindingRoutes } from './routes/secret-binding-routes.js';
+import { createWorkspaceTemplateService } from './services/workspace-template-service.js';
+import { createWorkspaceTemplateController } from './controllers/workspace-template-controller.js';
+import { workspaceTemplateRoutes } from './routes/workspace-template-routes.js';
 import { createPromotionService } from './services/promotion-service.js';
 import { createPromotionController } from './controllers/promotion-controller.js';
 import { promotionRoutes } from './routes/promotion-routes.js';
@@ -1833,6 +1836,12 @@ export function wireApi(w: Wiring): WiredApi {
   if (production && flagOn(flags.flags, 'RELAY_TEMPLATES') && templateStore === undefined) {
     throw new Error('RELAY_TEMPLATES is on but no templates were loaded');
   }
+  const workspaceTemplatesOn = production && flagOn(flags.flags, 'RELAY_WORKSPACE_TEMPLATES');
+  if (workspaceTemplatesOn && templateStore === undefined) {
+    throw new Error(
+      'RELAY_WORKSPACE_TEMPLATES shares the template gallery, so it needs RELAY_TEMPLATES on',
+    );
+  }
   const sandbox = createSandboxService({
     catalog: w.catalog,
     code: w.extension?.nodeTypes.includes('code') === true,
@@ -1845,6 +1854,15 @@ export function wireApi(w: Wiring): WiredApi {
       enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
     },
   });
+  // Workspace templates (REQ-345): their own routes, and a second source for the gallery.
+  const workspaceTemplates =
+    workspaceTemplatesOn && templateStore !== undefined
+      ? createWorkspaceTemplateService({
+          uow,
+          sandbox,
+          builtInIds: new Set(templateStore.list().map((t) => t.manifest.id)),
+        })
+      : undefined;
   // ai steps on the real model, through the workspace's routes (REQ-338); config refuses the flag
   // without the gateway and provider connections.
   const sandboxLive =
@@ -1884,6 +1902,8 @@ export function wireApi(w: Wiring): WiredApi {
           sandbox,
           workflows,
           flagOn: (name) => flagOn(flags.flags, name),
+          // Saved workspace templates join the same gallery (REQ-345 part two).
+          ...(workspaceTemplates === undefined ? {} : { workspace: workspaceTemplates }),
         });
   const examplesOn = production && flagOn(flags.flags, 'RELAY_EXAMPLES');
   if (examplesOn && templateService === undefined) {
@@ -2510,6 +2530,10 @@ export function wireApi(w: Wiring): WiredApi {
               createExampleController(createExampleService({ uow, templates: templateService })),
             ),
           ]
+        : []),
+      // Workspace templates (REQ-345): production with RELAY_WORKSPACE_TEMPLATES only.
+      ...(workspaceTemplates !== undefined
+        ? [workspaceTemplateRoutes(createWorkspaceTemplateController(workspaceTemplates))]
         : []),
       hierarchyRoutes(
         createHierarchyController(

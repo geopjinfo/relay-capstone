@@ -3317,6 +3317,29 @@ Depends on REQ-341. Decision D-1801. Never in the graded profile (B5).
 - Migration 0114 adds `workflow_examples` (one row per template and workspace, workspace RLS, api SELECT and INSERT only) and `relay_remove_example(workflow_id)`, an owner function the api may execute, which takes the workspace from the transaction's `relay.workspace_id`, never from an argument; the api role keeps no DELETE on workflows.
 - Console (D-1816): with the flag on, the signed-in workflows list tags each example row "Example". For an editor and up it offers "Load examples", which says how many loaded, which were already there or aren't available, and shows each webhook secret once with a copy button, and "Remove untouched examples" behind a confirm, which names what it removed and why it kept the rest (published, has runs, edited, settings added). A viewer or approver sees the tags only; without the flag, or on a token tab, the page asks nothing about examples.
 
+### REQ-345 Workspace templates, part one (v2 Could, G14, size S)
+
+Depends on REQ-341. Decision D-1802. Part two lists workspace templates in the gallery and instantiates them; the Save as template dialog is the console's.
+
+- With the production profile and `RELAY_WORKSPACE_TEMPLATES` on (off by default, forced off under graded; it needs `RELAY_TEMPLATES`, else startup fails), `POST /workflows/{workflowId}/template-preview` (`workflows:write`, since it runs up to 5 simulations) answers the manifest the workflow would be saved as, writing nothing:
+  - the trigger secret, credential headers, any value sent under a credential-looking name (auth, token, key, secret, password, session, cookie, signature) in a `headers`, `header`, `query` or `path` group, the value of any URL query parameter named that way and a URL's userinfo become `[Redacted]`, and each becomes a template field to fill in; a `$secret` or `$connection` reference is a name and stays;
+  - up to 5 trigger samples become template samples named `Sample N`, every string leaf replaced by a placeholder of the same shape (email, date, URL, text) unless the stripped definition itself spells that string; keys, numbers and booleans stay; each is re-run in the simulator for its `expected_status` and `sends`, and one that can't run is listed in `left_out`;
+  - `changes` lists every stripped secret and replaced string by pointer, and `preview_sha256` is the manifest's hash.
+- A workflow with no runnable trigger sample answers 409 `template_needs_sample`. A busy simulator (429) or one that fails unexpectedly answers that error instead of leaving the sample out.
+- `POST /workspace-templates` (`workflows:write`) builds the preview again and stores it only when its hash equals the `preview_sha256` sent (else 409 `template_preview_stale`). A built-in or taken id answers 409 `template_exists`; past 100 per workspace, 409 `template_limit_reached`. The save is audited as `template_saved` with counts only.
+- `GET /workspace-templates`, `GET /workspace-templates/{templateId}` (`workflows:read`) and `DELETE /workspace-templates/{templateId}` (`workflows:write`, audited) list, read and remove them.
+- Migration 0122 adds `workspace_templates` (workspace RLS, api SELECT, INSERT and DELETE, the source workflow as a plain id); the api caps a manifest at 256 KiB of JSON.
+
+### REQ-345 Workspace templates, part two: the gallery (v2 Could, G14, size S)
+
+Depends on REQ-345 part one. Decision D-1803. The console's gallery card and Save as template dialog are the console's.
+
+- With `RELAY_WORKSPACE_TEMPLATES` on, `GET /templates` lists the checked-in templates in id order, then the caller's workspace templates in id order, each marked `source: "workspace"`; `q`, `trigger` and `uses` filter both. Another workspace's templates are never listed or served.
+- `GET /templates/{templateId}`, `/thumbnail`, `/simulate` and `/instantiate` serve a workspace template as they serve a checked-in one. Its thumbnail is drawn from its definition on request, with the same renderer the build uses for checked-in ones.
+- A checked-in id wins: if a deploy ships an id a workspace already saved, the gallery lists and serves the checked-in template only.
+- Instantiate treats any string that holds `[Redacted]` as a value to fill, not only one that is exactly the marker. A partly masked URL is filled by sending the whole new string for its pointer; a value that still holds the marker is refused as missing.
+- With the flag off, the gallery is the checked-in set, even if rows exist.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)
