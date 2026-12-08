@@ -331,6 +331,11 @@ describe('run repository', () => {
     await expect(
       pin('other', 2, { ...lease, leaseVersion: lease.leaseVersion + 1 }),
     ).rejects.toThrow(/lease/i);
+    // Leave no leased job behind for the next test's bulk update.
+    await db.pool.query(
+      `UPDATE jobs SET state = 'done', lease_owner = NULL, lease_expires_at = NULL WHERE run_id = $1`,
+      [run.runId],
+    );
   });
 
   it('REQ-289: the first fenced pin of per-node models sticks, a stale lease pins nothing', async () => {
