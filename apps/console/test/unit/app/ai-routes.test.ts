@@ -39,7 +39,7 @@ function draft(name: string, steps: Partial<RouteDraft['steps'][number]>[]): Rou
 }
 
 describe('REQ-415: route editor helpers', () => {
-  it('REQ-415: builds the body to save, with expectedVersion only when editing a saved version', () => {
+  it('REQ-415: builds the body to save, with the edited version, or 0 so a new route never replaces one', () => {
     const d = draft('eu-only', [
       { connectionId: A, model: 'gpt-a', timeoutSeconds: '2.5', fallback: true },
       { connectionId: B, model: 'm-1', timeoutSeconds: '120', fallback: false },
@@ -52,10 +52,15 @@ describe('REQ-415: route editor helpers', () => {
           { connectionId: A, model: 'gpt-a', timeoutMs: 2500, fallback: true },
           { connectionId: B, model: 'm-1', timeoutMs: 120_000, fallback: false },
         ],
+        expectedVersion: 0,
       },
     });
-    const edited = checkDraft(d, 4);
+    const edited = checkDraft(d, 4, new Set(['eu-only']));
     expect(edited.ok && edited.input.expectedVersion).toBe(4);
+    expect(checkDraft(d, null, new Set(['eu-only']))).toEqual({
+      ok: false,
+      problem: { field: 'name', message: 'A route named eu-only already exists. Edit it instead.' },
+    });
   });
 
   it('REQ-415: refuses a bad name, a missing choice, a timeout out of range and a repeated step', () => {
@@ -84,11 +89,16 @@ describe('REQ-415: route editor helpers', () => {
     });
     expect(checkDraft(draft('fast', [ok, { ...ok, connectionId: '' }]), null)).toEqual({
       ok: false,
-      problem: { field: 'step', index: 1, message: 'Step 2: choose a connection.' },
+      problem: {
+        field: 'step',
+        index: 1,
+        part: 'connection',
+        message: 'Step 2: choose a connection.',
+      },
     });
     expect(checkDraft(draft('fast', [{ ...ok, model: '' }]), null)).toEqual({
       ok: false,
-      problem: { field: 'step', index: 0, message: 'Step 1: choose a model.' },
+      problem: { field: 'step', index: 0, part: 'model', message: 'Step 1: choose a model.' },
     });
     for (const t of ['0.5', '121', '', 'ten', '1e2', '-3', '2.0001']) {
       expect(checkDraft(draft('fast', [{ ...ok, timeoutSeconds: t }]), null)).toEqual({
@@ -96,6 +106,7 @@ describe('REQ-415: route editor helpers', () => {
         problem: {
           field: 'step',
           index: 0,
+          part: 'timeout',
           message: 'Step 1: the timeout is 1 to 120 seconds.',
         },
       });
@@ -105,6 +116,7 @@ describe('REQ-415: route editor helpers', () => {
       problem: {
         field: 'step',
         index: 1,
+        part: 'model',
         message: 'Step 2: that connection and model are already a step.',
       },
     });
@@ -132,9 +144,21 @@ describe('REQ-415: route editor helpers', () => {
     expect(steps.map((s) => s.model)).toEqual(['a', 'b', 'c']);
   });
 
-  it('REQ-415: finds the step an api refusal names, and nothing for other messages', () => {
-    expect(refusedStep('Step 2 has a model without structured output')).toBe(1);
-    expect(refusedStep('Step 8 names a connection that is off')).toBe(7);
+  it('REQ-415: finds the step and control an api refusal names, and nothing for other messages', () => {
+    // The api's three wordings (apps/api ai-route-service STEP_MESSAGES).
+    expect(refusedStep('Step 2 names a model without structured output')).toEqual({
+      index: 1,
+      part: 'model',
+    });
+    expect(refusedStep("Step 1 names a model outside the connection's catalog")).toEqual({
+      index: 0,
+      part: 'model',
+    });
+    expect(refusedStep('Step 8 names a connection this workspace does not have')).toEqual({
+      index: 7,
+      part: 'connection',
+    });
+    expect(refusedStep('Step 3 is wrong somehow')).toEqual({ index: 2, part: null });
     expect(refusedStep('Step 9 x')).toBeNull();
     expect(refusedStep('Step 0 x')).toBeNull();
     expect(refusedStep('The route changed since that version')).toBeNull();
@@ -147,6 +171,9 @@ describe('REQ-415: route editor helpers', () => {
       changes: [],
     };
     expect(describeChanges(fresh, name)).toEqual(['New route with 2 steps.']);
+    expect(describeChanges({ ...fresh, route: version({ steps: [step()] }) }, name)).toEqual([
+      'New route with 1 step.',
+    ]);
     const edit: RouteChange = {
       route: version({ version: 2 }),
       previousVersion: 1,

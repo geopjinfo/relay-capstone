@@ -1,6 +1,5 @@
 import type { AiBudget, AiBudgetScope, FlagName, FlagsResponse } from '@relay/contract';
 import { useId, useState, type JSX, type SubmitEvent } from 'react';
-import { ApiError } from '../api/api-fetch.js';
 import {
   BUDGET_SCOPES,
   budgetDollars,
@@ -12,7 +11,6 @@ import {
   validApiKey,
 } from '../app/ai-settings.js';
 import { Button } from '../components/button.js';
-import { AiRoutes } from './ai-routes.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { Time } from '../components/time.js';
 import {
@@ -28,15 +26,12 @@ import {
   SETTINGS_INPUT,
   SETTINGS_LABEL,
   SettingsReadState,
+  refusal,
 } from './settings-controls.js';
+import { AiRoutes } from './ai-routes.js';
 
 function flagOn(boot: FlagsResponse, flag: FlagName): boolean {
   return boot.flags.some(({ name, value }) => name === flag && value);
-}
-
-/** The api's own words for a refusal; anything else gets a plain line. */
-function refusal(error: unknown, fallback: string): string {
-  return error instanceof ApiError && error.code !== null ? error.message : fallback;
 }
 
 const HINT = 'm-0 text-sm text-fg-muted';
@@ -560,7 +555,7 @@ function Budgets({ writable }: { writable: boolean }): JSX.Element {
 }
 
 /**
- * Admin > AI providers, routes (REQ-415) and budgets (REQ-438 part one). Admin shows it only in production with
+ * Admin > AI providers, routes and budgets (REQ-438 part one, REQ-415). Admin shows it only in production with
  * `RELAY_AI_GATEWAY` on; each half also needs its own api flag, and calls nothing without it.
  */
 export function AiSettingsPage(props: { boot: FlagsResponse; writable: boolean }): JSX.Element {

@@ -21,11 +21,19 @@ export interface RouteDraft {
   steps: StepDraft[];
 }
 
+/** Which control of a step a problem is about, when it is about one. */
+export type StepPart = 'connection' | 'model' | 'timeout';
+
 /** A problem with the draft: the name, or a step by its index (0-based). */
 export type DraftProblem =
   | { readonly field: 'name'; readonly message: string }
   | { readonly field: 'steps'; readonly message: string }
-  | { readonly field: 'step'; readonly index: number; readonly message: string };
+  | {
+      readonly field: 'step';
+      readonly index: number;
+      readonly part: StepPart | null;
+      readonly message: string;
+    };
 
 let nextKey = 0;
 
@@ -70,11 +78,25 @@ function timeoutOf(text: string): number | null {
   return seconds >= MIN_TIMEOUT_S && seconds <= MAX_TIMEOUT_S ? seconds : null;
 }
 
-/** The first problem, in page order, or the body to send. */
+/**
+ * The first problem, in page order, or the body to send. A new route (no version) is sent as
+ * version 0, which the gateway reads as "must not exist yet", so it never replaces a route
+ * someone else just made; `taken` catches the names this page already lists.
+ */
 export function checkDraft(
   draft: RouteDraft,
   expectedVersion: number | null,
+  taken: ReadonlySet<string> = new Set(),
 ): { ok: true; alias: string; input: RouteInput } | { ok: false; problem: DraftProblem } {
+  if (expectedVersion === null && taken.has(draft.name)) {
+    return {
+      ok: false,
+      problem: {
+        field: 'name',
+        message: `A route named ${draft.name} already exists. Edit it instead.`,
+      },
+    };
+  }
   if (!ROUTE_NAME.test(draft.name)) {
     return {
       ok: false,
@@ -94,18 +116,21 @@ export function checkDraft(
   const seen = new Set<string>();
   const steps: RouteStep[] = [];
   for (const [index, step] of draft.steps.entries()) {
-    const at = (message: string): { ok: false; problem: DraftProblem } => ({
+    const at = (part: StepPart, message: string): { ok: false; problem: DraftProblem } => ({
       ok: false,
-      problem: { field: 'step', index, message: `Step ${String(index + 1)}: ${message}` },
+      problem: { field: 'step', index, part, message: `Step ${String(index + 1)}: ${message}` },
     });
-    if (step.connectionId === '') return at('choose a connection.');
-    if (step.model === '') return at('choose a model.');
+    if (step.connectionId === '') return at('connection', 'choose a connection.');
+    if (step.model === '') return at('model', 'choose a model.');
     const seconds = timeoutOf(step.timeoutSeconds);
     if (seconds === null) {
-      return at(`the timeout is ${String(MIN_TIMEOUT_S)} to ${String(MAX_TIMEOUT_S)} seconds.`);
+      return at(
+        'timeout',
+        `the timeout is ${String(MIN_TIMEOUT_S)} to ${String(MAX_TIMEOUT_S)} seconds.`,
+      );
     }
     const pair = `${step.connectionId}/${step.model}`;
-    if (seen.has(pair)) return at('that connection and model are already a step.');
+    if (seen.has(pair)) return at('model', 'that connection and model are already a step.');
     seen.add(pair);
     steps.push({
       connectionId: step.connectionId,
@@ -117,19 +142,22 @@ export function checkDraft(
   return {
     ok: true,
     alias: draft.name,
-    input: expectedVersion === null ? { steps } : { steps, expectedVersion },
+    input: { steps, expectedVersion: expectedVersion ?? 0 },
   };
 }
 
 /**
- * Where the api's step refusal belongs. Its message names the step ("Step 2 has a model ..."),
- * and the console takes only the message from an error body.
+ * Where the api's `invalid_route_step` refusal belongs. Its message names the step and what is
+ * wrong ("Step 2 names a model without structured output"), and the console takes only the
+ * message from an error body.
  */
-export function refusedStep(message: string): number | null {
-  const match = /^Step (\d+) /.exec(message);
+export function refusedStep(message: string): { index: number; part: StepPart | null } | null {
+  const match = /^Step (\d+) (.*)$/.exec(message);
   if (match === null) return null;
   const index = Number(match[1]) - 1;
-  return index >= 0 && index < ROUTE_MAX_STEPS ? index : null;
+  if (index < 0 || index >= ROUTE_MAX_STEPS) return null;
+  const named = /^names an? (connection|model)\b/.exec(match[2] ?? '')?.[1];
+  return { index, part: named === 'connection' || named === 'model' ? named : null };
 }
 
 /** "openai · gpt-4.1-mini", or the id's start when the connection isn't known to this page. */
@@ -148,7 +176,8 @@ export function stepDetail(step: RouteStep): string {
 export function describeChanges(change: RouteChange, name: ConnectionName): string[] {
   if (change.route.retired) return ['Retired: calls naming this route are refused.'];
   if (change.previousVersion === null) {
-    return [`New route with ${String(change.route.steps.length)} steps.`];
+    const n = change.route.steps.length;
+    return [`New route with ${String(n)} ${n === 1 ? 'step' : 'steps'}.`];
   }
   if (change.changes.length === 0) return ['No step changed.'];
   return change.changes.map((c) => {

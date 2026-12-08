@@ -18,6 +18,7 @@ import {
   type DraftProblem,
   type RouteDraft,
   type StepDraft,
+  type StepPart,
 } from '../app/ai-routes.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
@@ -31,6 +32,7 @@ import {
 } from '../hooks/use-ai-settings.js';
 import {
   isForbidden,
+  refusal,
   SETTINGS_CARD,
   SETTINGS_INPUT,
   SETTINGS_LABEL,
@@ -40,17 +42,20 @@ import {
 const HINT = 'm-0 text-sm text-fg-muted';
 const PROBLEM = 'm-0 text-sm text-danger-text';
 
-function refusal(error: unknown, fallback: string): string {
-  return error instanceof ApiError && error.code !== null ? error.message : fallback;
-}
-
-/** Names a connection by provider when this page can list them, else by the id's start. */
+/**
+ * Names a connection by provider when this page can list them, adding the key's last four when
+ * two share a provider, else by the id's start.
+ */
 function namer(connections: readonly ProviderConnection[] | undefined): ConnectionName {
   return (connectionId) => {
     const found = connections?.find((c) => c.id === connectionId);
-    return found === undefined ? `connection ${connectionId.slice(0, 8)}` : found.provider;
+    if (found === undefined) return `connection ${connectionId.slice(0, 8)}`;
+    const shared = (connections ?? []).filter((c) => c.provider === found.provider).length > 1;
+    return shared ? `${found.provider} (key …${found.keyLastFour})` : found.provider;
   };
 }
+
+const fieldId = (base: string, part: StepPart) => `${base}-${part}`;
 
 function Steps(props: { route: RouteVersion; name: ConnectionName }): JSX.Element {
   if (props.route.steps.length === 0) return <p className="m-0">No steps: the route is retired.</p>;
@@ -90,19 +95,27 @@ function StepRow(props: {
   count: number;
   step: StepDraft;
   connections: readonly ProviderConnection[];
-  problem: string | null;
+  name: ConnectionName;
+  problem: { part: StepPart | null; message: string } | null;
   onChange: (step: StepDraft) => void;
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
 }): JSX.Element {
   const { id, index, step } = props;
   const models = useStructuredModels(step.connectionId);
-  const base = `${id}-step-${String(step.key)}`;
+  const base = stepBase(id, step.key);
   const n = String(index + 1);
-  const invalid =
-    props.problem === null
-      ? {}
-      : { 'aria-invalid': true as const, 'aria-describedby': `${base}-problem` };
+  // Only the control the problem is about is marked; a problem about the whole step marks none.
+  const invalid = (part: StepPart, hint?: string) =>
+    props.problem?.part === part
+      ? {
+          'aria-invalid': true,
+          'aria-describedby': [`${base}-problem`, hint].filter((x) => x !== undefined).join(' '),
+        }
+      : hint === undefined
+        ? {}
+        : { 'aria-describedby': hint };
+  const known = props.connections.some((c) => c.id === step.connectionId);
   // A saved model stays choosable while the list loads, or if the connection dropped it.
   const choices =
     step.model !== '' && !(models.data ?? []).includes(step.model)
@@ -115,17 +128,21 @@ function StepRow(props: {
         <label className={SETTINGS_LABEL}>
           Connection
           <select
+            id={fieldId(base, 'connection')}
             className={SETTINGS_INPUT}
             value={step.connectionId}
-            {...invalid}
+            {...invalid('connection')}
             onChange={(e) => {
               props.onChange({ ...step, connectionId: e.target.value, model: '' });
             }}
           >
             <option value="">Choose a connection</option>
+            {step.connectionId !== '' && !known && (
+              <option value={step.connectionId}>{props.name(step.connectionId)} (removed)</option>
+            )}
             {props.connections.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.provider}
+                {props.name(c.id)}
                 {c.enabled ? '' : ' (off)'}
               </option>
             ))}
@@ -134,10 +151,11 @@ function StepRow(props: {
         <label className={SETTINGS_LABEL}>
           Model
           <select
+            id={fieldId(base, 'model')}
             className={SETTINGS_INPUT}
             value={step.model}
             disabled={step.connectionId === ''}
-            {...invalid}
+            {...invalid('model')}
             onChange={(e) => {
               props.onChange({ ...step, model: e.target.value });
             }}
@@ -163,16 +181,19 @@ function StepRow(props: {
         <label className={SETTINGS_LABEL}>
           Timeout in seconds
           <input
+            id={fieldId(base, 'timeout')}
             className={SETTINGS_INPUT}
             inputMode="decimal"
             value={step.timeoutSeconds}
-            aria-description={`${String(MIN_TIMEOUT_S)} to ${String(MAX_TIMEOUT_S)}`}
-            {...invalid}
+            {...invalid('timeout', `${base}-timeout-hint`)}
             onChange={(e) => {
               props.onChange({ ...step, timeoutSeconds: e.target.value });
             }}
           />
         </label>
+        <p id={`${base}-timeout-hint`} className={HINT}>
+          {MIN_TIMEOUT_S} to {MAX_TIMEOUT_S} seconds
+        </p>
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -185,7 +206,7 @@ function StepRow(props: {
         </label>
         {props.problem !== null && (
           <p id={`${base}-problem`} className={PROBLEM}>
-            {props.problem}
+            {props.problem.message}
           </p>
         )}
         <div className="flex flex-wrap gap-2">
@@ -223,15 +244,19 @@ function StepRow(props: {
   );
 }
 
+const stepBase = (id: string, key: number) => `${id}-step-${String(key)}`;
+
 /** Where a refusal from the api shows: on its step when it names one, else above Save. */
 function problemFromError(error: unknown): DraftProblem {
   const message = refusal(error, 'Could not save the route. Try again.');
-  const index = error instanceof ApiError ? refusedStep(message) : null;
-  return index === null ? { field: 'steps', message } : { field: 'step', index, message };
+  const at =
+    error instanceof ApiError && error.code === 'invalid_route_step' ? refusedStep(message) : null;
+  return at === null ? { field: 'steps', message } : { field: 'step', ...at, message };
 }
 
 function RouteEditor(props: {
   route: RouteVersion | null;
+  taken: ReadonlySet<string>;
   connections: readonly ProviderConnection[];
   save: ReturnType<typeof useAiRoutes>['save'];
   onSaved: (summary: string[]) => void;
@@ -242,18 +267,29 @@ function RouteEditor(props: {
   const [draft, setDraft] = useState<RouteDraft>(() => draftOf(props.route));
   const [problem, setProblem] = useState<DraftProblem | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const editing = props.route !== null;
   const setSteps = (steps: StepDraft[]) => {
     setDraft((d) => ({ ...d, steps }));
+  };
+  // Moves focus to the control a problem is about, so a keyboard user lands on what to fix.
+  const show = (next: DraftProblem) => {
+    setProblem(next);
+    let target = next.field === 'name' ? `${id}-name` : `${id}-problem`;
+    if (next.field === 'step') {
+      const step = draft.steps[next.index];
+      if (step !== undefined) target = fieldId(stepBase(id, step.key), next.part ?? 'connection');
+    }
+    queueMicrotask(() => {
+      document.getElementById(target)?.focus();
+    });
   };
 
   function submit(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();
     setConflict(null);
-    const checked = checkDraft(draft, props.route?.version ?? null);
+    const checked = checkDraft(draft, props.route?.version ?? null, props.taken);
     if (!checked.ok) {
-      setProblem(checked.problem);
+      show(checked.problem);
       return;
     }
     setProblem(null);
@@ -268,19 +304,30 @@ function RouteEditor(props: {
         },
         onError: (error) => {
           if (error instanceof ApiError && error.code === 'route_version_conflict') {
+            // The list reloads on a conflict, so Cancel shows the other version.
             setConflict(
-              'Someone saved this route while you were editing. Cancel to see their version, then edit again.',
+              editing
+                ? 'Someone saved this route while you were editing. Cancel to see their version, then edit again.'
+                : `Someone just made a route named ${checked.alias}. Cancel to see it, then edit it instead.`,
             );
             return;
           }
-          setProblem(problemFromError(error));
+          show(problemFromError(error));
         },
       },
     );
   }
 
   const stepProblem = (index: number) =>
-    problem?.field === 'step' && problem.index === index ? problem.message : null;
+    problem?.field === 'step' && problem.index === index
+      ? { part: problem.part, message: problem.message }
+      : null;
+  const title =
+    props.route === null
+      ? 'New route'
+      : props.route.retired
+        ? `Bring back ${draft.name}`
+        : `Edit ${draft.name}`;
   return (
     <form
       aria-labelledby={`${id}-title`}
@@ -288,8 +335,8 @@ function RouteEditor(props: {
       noValidate
       onSubmit={submit}
     >
-      <h3 id={`${id}-title`} ref={heading} className="m-0 text-base">
-        {editing ? `Edit ${draft.name}` : 'New route'}
+      <h3 id={`${id}-title`} className="m-0 text-base">
+        {title}
       </h3>
       <p className={HINT}>
         A call naming the route tries its steps in order. Only models with structured output can be
@@ -298,21 +345,24 @@ function RouteEditor(props: {
       <label className={SETTINGS_LABEL}>
         Name
         <input
+          id={`${id}-name`}
           className={SETTINGS_INPUT}
           value={draft.name}
           readOnly={editing}
           autoComplete="off"
-          aria-description="Lowercase letters, digits and hyphens, starting with a letter"
           {...(problem?.field === 'name'
-            ? { 'aria-invalid': true, 'aria-describedby': `${id}-name-problem` }
-            : {})}
+            ? { 'aria-invalid': true, 'aria-describedby': `${id}-name-problem ${id}-name-hint` }
+            : { 'aria-describedby': `${id}-name-hint` })}
           onChange={(e) => {
             setDraft((d) => ({ ...d, name: e.target.value }));
           }}
         />
       </label>
+      <p id={`${id}-name-hint`} className={HINT}>
+        Lowercase letters, digits and hyphens, starting with a letter
+      </p>
       {problem?.field === 'name' && (
-        <p id={`${id}-name-problem`} className={PROBLEM}>
+        <p id={`${id}-name-problem`} role="alert" className={PROBLEM}>
           {problem.message}
         </p>
       )}
@@ -325,6 +375,7 @@ function RouteEditor(props: {
             count={draft.steps.length}
             step={step}
             connections={props.connections}
+            name={props.name}
             problem={stepProblem(index)}
             onChange={(next) => {
               setSteps(draft.steps.map((s, i) => (i === index ? next : s)));
@@ -349,13 +400,8 @@ function RouteEditor(props: {
           Add a step
         </Button>
       </div>
-      {problem?.field === 'steps' && (
-        <p role="alert" className={PROBLEM}>
-          {problem.message}
-        </p>
-      )}
-      {problem?.field === 'step' && (
-        <p role="alert" className={PROBLEM}>
+      {(problem?.field === 'steps' || problem?.field === 'step') && (
+        <p id={`${id}-problem`} role="alert" tabIndex={-1} className={PROBLEM}>
           {problem.message}
         </p>
       )}
@@ -368,7 +414,7 @@ function RouteEditor(props: {
         <Button type="submit" disabled={props.save.isPending}>
           {props.save.isPending ? 'Saving…' : 'Save route'}
         </Button>
-        <Button variant="secondary" onClick={props.onCancel}>
+        <Button variant="secondary" disabled={props.save.isPending} onClick={props.onCancel}>
           Cancel
         </Button>
       </div>
@@ -436,7 +482,20 @@ function RouteList(props: {
   const [editing, setEditing] = useState<RouteVersion | 'new' | null>(null);
   const [retiring, setRetiring] = useState<RouteVersion | null>(null);
   const [said, setSaid] = useState<string[]>([]);
+  const statusId = useId();
+  const newButton = useRef<HTMLButtonElement>(null);
   const name = namer(props.connections);
+  // Saving, retiring and cancelling remove the control that had focus; put it somewhere useful.
+  const focusStatus = () => {
+    queueMicrotask(() => {
+      document.getElementById(statusId)?.focus();
+    });
+  };
+  const startEditing = (target: RouteVersion | 'new') => {
+    setSaid([]);
+    retire.reset();
+    setEditing(target);
+  };
   if (isForbidden(routes.error) || routes.data === undefined)
     return (
       <SettingsReadState
@@ -446,11 +505,13 @@ function RouteList(props: {
       />
     );
   const list = sortRoutes(routes.data);
+  const taken = new Set(list.map((r) => r.alias));
   return (
     <>
-      <p role="status" className="m-0 grid gap-1 empty:hidden">
-        {said.map((line) => (
-          <span key={line} className="block">
+      <p id={statusId} role="status" tabIndex={-1} className="m-0 grid gap-1 empty:hidden">
+        {said.map((line, i) => (
+          // Two changes can read the same, so the position keys them.
+          <span key={i} className="block">
             {line}
           </span>
         ))}
@@ -464,24 +525,29 @@ function RouteList(props: {
         <RouteEditor
           key={editing === 'new' ? 'new' : `${editing.alias}@${String(editing.version)}`}
           route={editing === 'new' ? null : editing}
+          taken={taken}
           connections={props.connections}
           save={save}
           name={name}
           onSaved={(summary) => {
             setSaid(summary);
             setEditing(null);
+            focusStatus();
           }}
           onCancel={() => {
             setEditing(null);
+            queueMicrotask(() => {
+              newButton.current?.focus();
+            });
           }}
         />
       ) : (
         props.writable && (
           <div>
             <Button
+              ref={newButton}
               onClick={() => {
-                setSaid([]);
-                setEditing('new');
+                startEditing('new');
               }}
             >
               New route
@@ -501,13 +567,13 @@ function RouteList(props: {
               key={route.alias}
               route={route}
               name={name}
-              writable={props.writable && props.connections !== undefined}
+              writable={props.writable}
               onEdit={() => {
-                setSaid([]);
-                setEditing(route);
+                startEditing(route);
               }}
               onRetire={() => {
-                setRetiring(route);
+                // Not disabled while one is sent: the closed dialog hands focus back to it.
+                if (!retire.isPending) setRetiring(route);
               }}
             />
           ))}
@@ -539,6 +605,7 @@ function RouteList(props: {
                 setSaid([
                   `Retired ${change.route.alias} as version ${String(change.route.version)}.`,
                 ]);
+                focusStatus();
               },
             },
           );
@@ -550,8 +617,16 @@ function RouteList(props: {
 
 function AdminRoutes(): JSX.Element {
   const { connections } = useProviderConnections();
-  if (connections.data === undefined && !connections.isError)
-    return <SettingsReadState query={connections} />;
+  if (connections.isPending) return <SettingsReadState query={connections} />;
+  // Without the connection list no step can be picked, so the routes are shown read-only.
+  if (connections.data === undefined)
+    return (
+      <>
+        <p className="m-0">Routes can&apos;t be changed until the connections load.</p>
+        <SettingsReadState query={connections} />
+        <RouteList writable={false} connections={undefined} />
+      </>
+    );
   return <RouteList writable connections={connections.data} />;
 }
 

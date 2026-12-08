@@ -1,6 +1,7 @@
 import type { AiBudgetKeyQuery, AiBudgetUpdate } from '@relay/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../api/api-context.js';
+import { ApiError } from '../api/api-fetch.js';
 import {
   deleteAiBudget,
   getAiBudgets,
@@ -99,15 +100,24 @@ export function useAiRoutes() {
       cache.invalidateQueries({ queryKey: queryKeys.audit() }),
     ]);
   };
+  // A conflict means the list is behind the gateway: reload it so the next try starts from the
+  // latest version instead of repeating the stale one.
+  const stale = async (error: unknown): Promise<void> => {
+    if (error instanceof ApiError && error.code === 'route_version_conflict') {
+      await cache.invalidateQueries({ queryKey: queryKeys.aiRoutes() });
+    }
+  };
   const save = useMutation({
     mutationFn: ({ alias, input }: { alias: string; input: RouteInput }) =>
       saveRoute(client, alias, input),
     onSuccess: changed,
+    onError: stale,
   });
   const retire = useMutation({
     mutationFn: ({ alias, expectedVersion }: { alias: string; expectedVersion: number }) =>
       retireRoute(client, alias, expectedVersion),
     onSuccess: changed,
+    onError: stale,
   });
   return { routes, save, retire };
 }
