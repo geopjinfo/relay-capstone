@@ -60,11 +60,14 @@ let seq = 0;
 /** Answers every call with a valid reply and the route version the gateway would send. */
 class Gateway implements AiProvider {
   readonly requests: AiRequest[] = [];
-  constructor(private readonly version: string) {}
+  constructor(
+    private readonly version: string,
+    private readonly text = '{"category":"refund"}',
+  ) {}
   complete(req: AiRequest): Promise<AiResponse> {
     this.requests.push(req);
     return Promise.resolve({
-      text: '{"category":"refund"}',
+      text: this.text,
       usage: { prompt: 3, completion: 2 },
       model: 'vendor/chat',
       finishReason: 'stop',
@@ -73,7 +76,11 @@ class Gateway implements AiProvider {
   }
 }
 
-function service(provider: AiProvider, cipher: SecretCipher = createLocalSecretCipher(KEK)) {
+function service(
+  provider: AiProvider,
+  cipher: SecretCipher = createLocalSecretCipher(KEK),
+  withRunKeys = true,
+) {
   return createStepService({
     uow,
     catalog,
@@ -83,13 +90,17 @@ function service(provider: AiProvider, cipher: SecretCipher = createLocalSecretC
     executors: {
       ai: aiExecutor({ provider, model: 'alpha-small', maxTokens: 256, timeoutMs: 15_000 }),
     },
-    runKeys: createRunKeyResolver({
-      uow: createUnitOfWork(kysely, (ex) => ({
-        secretReads: createSecretReader(ex),
-        runKeyReads: (workspaceId: string) => createAiRunKeyRepository(ex, { workspaceId }),
-      })),
-      cipher,
-    }),
+    ...(withRunKeys ? { runKeys: resolver(cipher) } : {}),
+  });
+}
+
+function resolver(cipher: SecretCipher) {
+  return createRunKeyResolver({
+    uow: createUnitOfWork(kysely, (ex) => ({
+      secretReads: createSecretReader(ex),
+      runKeyReads: (workspaceId: string) => createAiRunKeyRepository(ex, { workspaceId }),
+    })),
+    cipher,
   });
 }
 
@@ -292,5 +303,75 @@ describe('routed ai steps (REQ-416 part three)', () => {
     // Retried later, not failed: the key is fine, the service that opens it is not.
     expect(step.rows[0]).toMatchObject({ error: { code: 'secret_unavailable' } });
     expect((await runOf(runId))?.status).not.toBe('failed');
+  });
+
+  it('REQ-416: a worker without the run key resolver fails a routed attempt as transient secret_unavailable', async () => {
+    await storeRunKey(1);
+    const gateway = new Gateway('1');
+    const runId = await trigger(routed());
+    await service(gateway, createLocalSecretCipher(KEK), false).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    expect(gateway.requests).toEqual([]);
+    const step = await db.pool.query<{ error: { code: string } | null }>(
+      'SELECT error FROM steps WHERE run_id = $1',
+      [runId],
+    );
+    expect(step.rows[0]).toMatchObject({ error: { code: 'secret_unavailable' } });
+    expect((await runOf(runId))?.status).not.toBe('failed');
+  });
+
+  it('REQ-416: a step that fails after the gateway answered still pins the version for the run', async () => {
+    await storeRunKey(1);
+    const gateway = new Gateway('4', '{"category":"neither"}');
+    const runId = await trigger(routed());
+    await service(gateway).runHandler(await claim(runId), ctx());
+    // The repair call already sends the version the first call got.
+    expect(gateway.requests.map((r) => r.route?.version)).toEqual([undefined, 4]);
+    expect(await runOf(runId)).toMatchObject({ status: 'failed', route_pins: { smart: 4 } });
+  });
+
+  it('REQ-416: node ids and route names like constructor are read as own entries only', async () => {
+    await storeRunKey(1);
+    seq += 1;
+    const def: WorkflowDefinition = {
+      id: `wf_routed_${String(seq)}`,
+      name: 'Routed',
+      trigger: { type: 'manual' },
+      entry: 'first',
+      limits: { max_steps: 5 },
+      ai_routes: { first: 'constructor' },
+      nodes: [
+        {
+          id: 'first',
+          type: 'ai',
+          params: { prompt: 'Sort it', output_schema: schema },
+          next: 'toString',
+        },
+        {
+          id: 'toString',
+          type: 'ai',
+          params: { prompt: 'Again', output_schema: schema },
+          next: null,
+        },
+      ],
+    };
+    const checked = validateDefinition(def, catalog, { aiRoutes: true });
+    if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+    const gateway = new Gateway('2');
+    const runId = await trigger(def);
+    await service(gateway).runHandler(await claim(runId), ctx());
+    // The routed node goes to its route; the unrouted `toString` node calls the worker's model.
+    expect(
+      gateway.requests.map((r) => ({ model: r.model, routed: r.route !== undefined })),
+    ).toEqual([
+      { model: 'constructor', routed: true },
+      { model: 'alpha-small', routed: false },
+    ]);
+    expect(await runOf(runId)).toMatchObject({
+      status: 'succeeded',
+      route_pins: { constructor: 2 },
+    });
   });
 });

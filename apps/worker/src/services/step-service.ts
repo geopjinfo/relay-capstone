@@ -379,6 +379,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       openPrior: priorOf(loaded.steps, loaded.open?.stepSeq),
       outputs: outputsOf(loaded.steps),
       aiTokensUsed: loaded.run.aiTokensUsed,
+      // Every lookup checks own keys, so a plain copy is safe even for a route named `constructor`.
       routePins: { ...(loaded.run.routePins ?? {}) },
     };
   }
@@ -797,7 +798,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           blockedBeforeExecutor: true,
         };
       }
-      const pinned = p.routePins[routeName];
+      const pinned = Object.hasOwn(p.routePins, routeName) ? p.routePins[routeName] : undefined;
       aiRoute = {
         name: routeName,
         apiKey: opened.apiKey,
@@ -1297,7 +1298,9 @@ function sameHeaders(
 function routeOf(run: RunState, planned: PlannedStep): string | undefined {
   if (planned.nodeType !== 'ai') return undefined;
   const routes = run.snapshot.ai_routes;
-  return routes === undefined ? undefined : routes[planned.node.id];
+  // Own keys only: a node id like `constructor` must not read Object.prototype as a route.
+  if (routes === undefined || !Object.hasOwn(routes, planned.node.id)) return undefined;
+  return routes[planned.node.id];
 }
 
 /**
@@ -1310,7 +1313,7 @@ function routePinOf(
   result: StepResult,
 ): { readonly route: string; readonly version: number } | undefined {
   const route = routeOf(p.run, planned);
-  if (route === undefined || p.routePins[route] !== undefined) return undefined;
+  if (route === undefined || Object.hasOwn(p.routePins, route)) return undefined;
   if (result.kind !== 'succeeded' && result.kind !== 'failed') return undefined;
   for (const record of result.attempts ?? []) {
     if (record.kind !== 'ai_call') continue;

@@ -303,8 +303,9 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
         });
   // REQ-416: a routed ai step's run key is sealed under the same workspace key as secrets.
+  // Only a worker that calls the gateway gets the run key, so it can never go to another provider.
   const runKeys: RunKeyResolver | null =
-    config.secrets === null
+    config.secrets === null || config.ai.provider !== 'prism'
       ? null
       : createRunKeyResolver({
           uow: createUnitOfWork(
@@ -445,8 +446,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       : {}),
     secrets: secrets !== null,
     connections: connections !== null,
-    // Only a worker that can open the run key claims routed runs; others leave them queued.
-    aiRoutes: config.ai.provider === 'prism' && runKeys !== null,
+    // Only a worker holding the run key resolver (gateway provider, secrets on) claims routed runs.
+    aiRoutes: runKeys !== null,
     enforceLimits: config.enforceLimits,
     extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
   });

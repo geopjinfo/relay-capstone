@@ -292,6 +292,18 @@ export function createWorkflowService(deps: {
           },
         ])
       : undefined;
+  // Graded never takes ai_routes (REQ-416): refused as v1 refused any unknown key.
+  const aiRoutesRefused = (definition: WorkflowDefinition) =>
+    deps.guardsField === false && definition.ai_routes !== undefined
+      ? fail('invalid_request', 'ai_routes is accepted under the production profile only', [
+          {
+            code: 'invalid_request',
+            path: 'body.ai_routes',
+            message: 'not accepted under the graded profile',
+          },
+        ])
+      : undefined;
+
   const redactionRefused = (definition: WorkflowDefinition) =>
     deps.redaction === false && definition.redaction !== undefined
       ? fail('invalid_request', 'redaction is accepted under the production profile only', [
@@ -301,15 +313,7 @@ export function createWorkflowService(deps: {
             message: 'not accepted under the graded profile',
           },
         ])
-      : deps.guardsField === false && definition.ai_routes !== undefined
-        ? fail('invalid_request', 'ai_routes is accepted under the production profile only', [
-            {
-              code: 'invalid_request',
-              path: 'body.ai_routes',
-              message: 'not accepted under the graded profile',
-            },
-          ])
-        : undefined;
+      : aiRoutesRefused(definition);
 
   // Publish's warning says a node is reachable without its approval; the builder also needs
   // the run that does it, so the canvas can light that path (REQ-312).

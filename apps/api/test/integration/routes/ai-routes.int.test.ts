@@ -59,9 +59,42 @@ describe('AI routes on workflow definitions (REQ-416 part three)', () => {
   });
 
   it('REQ-416: publish refuses a route on a node that is not an ai step, or a bad route name, with 422', async () => {
-    const def = definition('wf_routes_bad', { ai_routes: { triage: 'Not A Name' } });
-    expect((await post(routed, '/workflows', def)).statusCode).toBe(201);
-    const res = await post(routed, '/workflows/wf_routes_bad/publish', {});
+    const cases = [
+      ['wf_routes_bad_name', { triage: 'Not A Name' }],
+      ['wf_routes_ghost', { ghost: 'smart' }],
+    ] as const;
+    for (const [id, routes] of cases) {
+      expect(
+        (await post(routed, '/workflows', definition(id, { ai_routes: routes }))).statusCode,
+      ).toBe(201);
+      const res = await post(routed, `/workflows/${id}/publish`, {});
+      expect(res.statusCode).toBe(422);
+      expect(ErrorBody.parse(res.json()).error).toMatchObject({
+        code: 'invalid_ai_routes',
+        details: [{ code: 'invalid_ai_routes' }],
+      });
+    }
+    // A node that exists but isn't an ai step is refused the same way.
+    const withNotify = {
+      ...definition('wf_routes_notify'),
+      nodes: [
+        {
+          id: 'triage',
+          type: 'ai',
+          params: { prompt: 'Sort it', output_schema: schema },
+          next: 'tell',
+        },
+        {
+          id: 'tell',
+          type: 'notify',
+          params: { channel: 'chat', to: '#x', message: 'hi' },
+          next: null,
+        },
+      ],
+      ai_routes: { tell: 'smart' },
+    };
+    expect((await post(routed, '/workflows', withNotify)).statusCode).toBe(201);
+    const res = await post(routed, '/workflows/wf_routes_notify/publish', {});
     expect(res.statusCode).toBe(422);
     expect(ErrorBody.parse(res.json()).error.code).toBe('invalid_ai_routes');
   });
@@ -74,7 +107,7 @@ describe('AI routes on workflow definitions (REQ-416 part three)', () => {
     expect(ErrorBody.parse(res.json()).error.code).toBe('invalid_ai_routes');
   });
 
-  it('REQ-416: graded refuses an ai_routes block as v1 refused an unknown key, and its document leaves it out', async () => {
+  it('REQ-416: graded refuses an ai_routes block on create and edit as v1 refused an unknown key, and its document leaves it out', async () => {
     const res = await post(
       graded,
       '/workflows',
@@ -82,6 +115,22 @@ describe('AI routes on workflow definitions (REQ-416 part three)', () => {
     );
     expect(res.statusCode).toBe(400);
     expect(ErrorBody.parse(res.json()).error).toMatchObject({
+      code: 'invalid_request',
+      details: [{ path: 'body.ai_routes' }],
+    });
+    expect((await post(graded, '/workflows', definition('wf_routes_graded_edit'))).statusCode).toBe(
+      201,
+    );
+    const edit = await graded.app.inject({
+      method: 'PUT',
+      url: '/workflows/wf_routes_graded_edit',
+      headers: JSON_HEADERS,
+      payload: JSON.stringify(
+        definition('wf_routes_graded_edit', { ai_routes: { triage: 'smart' } }),
+      ),
+    });
+    expect(edit.statusCode).toBe(400);
+    expect(ErrorBody.parse(edit.json()).error).toMatchObject({
       code: 'invalid_request',
       details: [{ path: 'body.ai_routes' }],
     });
