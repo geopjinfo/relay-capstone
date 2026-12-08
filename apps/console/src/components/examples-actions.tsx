@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import type {
   ExampleKeptReason,
+  ExampleWorkflow,
   ExampleLoadResponse,
   ExampleRemoveResponse,
 } from '@relay/contract';
@@ -33,28 +34,38 @@ const RESULT = 'grid gap-1 rounded-control border border-border bg-subtle px-3 p
 const count = (n: number, one: string, many: string): string =>
   `${String(n)} ${n === 1 ? one : many}`;
 
-function Loaded(props: { result: ExampleLoadResponse }): JSX.Element {
-  const { loaded, skipped, unavailable } = props.result;
+type Names = ReadonlyMap<string, string>;
+
+// An id the examples list doesn't know (a template this deployment doesn't serve) stays an id.
+const nameOf = (names: Names, id: string): string => names.get(id) ?? id;
+
+function Loaded(props: { result: ExampleLoadResponse; names: Names }): JSX.Element {
+  const { result, names } = props;
+  const { loaded, skipped, unavailable } = result;
+  const name = (id: string): string => nameOf(names, id);
   return (
     <section aria-label="Examples loaded" className={RESULT}>
       <p className="m-0">
         {loaded.length === 0
           ? 'No new examples.'
-          : `Loaded ${count(loaded.length, 'example', 'examples')}.`}
+          : `Loaded ${count(loaded.length, 'example', 'examples')}: ${loaded.map((l) => name(l.template_id)).join(', ')}.`}
       </p>
-      {skipped.length > 0 && <p className="m-0">Already loaded: {skipped.join(', ')}.</p>}
+      {skipped.length > 0 && <p className="m-0">Already loaded: {skipped.map(name).join(', ')}.</p>}
       {unavailable.length > 0 && (
-        <p className="m-0">Not available on this deployment: {unavailable.join(', ')}.</p>
+        <p className="m-0">Not available on this deployment: {unavailable.map(name).join(', ')}.</p>
       )}
-      {loaded.map(({ workflow_id, webhook_secret }) =>
+      {loaded.map(({ workflow_id, template_id, webhook_secret }) =>
         // The api never shows a secret again, so this is the one chance to copy it.
         webhook_secret === null ? null : (
           <p key={workflow_id} className="m-0 flex flex-wrap items-center gap-2">
             <span>
-              Webhook secret for {workflow_id}, shown only now:{' '}
+              Webhook secret for {name(template_id)}, shown only now:{' '}
               <code className="break-all">{webhook_secret}</code>
             </span>
-            <CopyButton value={webhook_secret} label={`Copy webhook secret for ${workflow_id}`} />
+            <CopyButton
+              value={webhook_secret}
+              label={`Copy webhook secret for ${name(template_id)}`}
+            />
           </p>
         ),
       )}
@@ -62,18 +73,19 @@ function Loaded(props: { result: ExampleLoadResponse }): JSX.Element {
   );
 }
 
-function Removed(props: { result: ExampleRemoveResponse }): JSX.Element {
-  const { removed, kept } = props.result;
+function Removed(props: { result: ExampleRemoveResponse; names: Names }): JSX.Element {
+  const { result, names } = props;
+  const { removed, kept } = result;
   return (
     <section aria-label="Examples removed" className={RESULT}>
       <p className="m-0">
         {removed.length === 0
           ? 'Nothing was removed.'
-          : `Removed ${count(removed.length, 'example', 'examples')}: ${removed.join(', ')}.`}
+          : `Removed ${count(removed.length, 'example', 'examples')}: ${removed.map((id) => nameOf(names, id)).join(', ')}.`}
       </p>
       {kept.map(({ workflow_id, reason }) => (
         <p key={workflow_id} className="m-0">
-          Kept {workflow_id}: {keptBecause(reason)}.
+          Kept {nameOf(names, workflow_id)}: {keptBecause(reason)}.
         </p>
       ))}
     </section>
@@ -84,18 +96,23 @@ function Removed(props: { result: ExampleRemoveResponse }): JSX.Element {
  * Load the showcase templates as example drafts, or remove the ones nobody touched (REQ-346).
  * The api keeps anything someone published, ran, edited or configured, and says why.
  */
-export function ExamplesActions(props: { hasExamples: boolean }): JSX.Element {
+export function ExamplesActions(props: { examples: readonly ExampleWorkflow[] }): JSX.Element {
+  const { examples } = props;
   // Only the latest answer shows, so a load after a removal replaces its summary.
   const [result, setResult] = useState<
     | { kind: 'load'; data: ExampleLoadResponse }
-    | { kind: 'remove'; data: ExampleRemoveResponse }
+    | { kind: 'remove'; data: ExampleRemoveResponse; names: Names }
     | null
   >(null);
+  // The load answer comes after the list refresh, so the new examples are in it by template.
+  const byTemplate: Names = new Map(examples.map((e) => [e.template_id, e.name]));
+  // A removed example leaves the list, so its name is kept from before the call.
+  const removing = useRef<Names>(new Map());
   const load = useLoadExamples((data) => {
     setResult({ kind: 'load', data });
   });
   const remove = useRemoveExamples((data) => {
-    setResult({ kind: 'remove', data });
+    setResult({ kind: 'remove', data, names: removing.current });
   });
   const [confirming, setConfirming] = useState(false);
   const [last, setLast] = useState<'load' | 'remove' | null>(null);
@@ -120,7 +137,7 @@ export function ExamplesActions(props: { hasExamples: boolean }): JSX.Element {
         >
           {load.isPending ? 'Loading examples…' : 'Load examples'}
         </Button>
-        {props.hasExamples && (
+        {examples.length > 0 && (
           <Button
             variant="secondary"
             disabled={busy}
@@ -136,8 +153,8 @@ export function ExamplesActions(props: { hasExamples: boolean }): JSX.Element {
       {last === 'remove' && remove.isError && <ErrorBanner error={remove.error} />}
       {/* Mounted from the start, so a screen reader hears the summary when it lands. */}
       <div ref={summary} tabIndex={-1} aria-live="polite">
-        {result?.kind === 'load' && <Loaded result={result.data} />}
-        {result?.kind === 'remove' && <Removed result={result.data} />}
+        {result?.kind === 'load' && <Loaded result={result.data} names={byTemplate} />}
+        {result?.kind === 'remove' && <Removed result={result.data} names={result.names} />}
       </div>
       <ConfirmDialog
         copy={confirming ? REMOVE : null}
@@ -146,6 +163,7 @@ export function ExamplesActions(props: { hasExamples: boolean }): JSX.Element {
         }}
         onConfirm={() => {
           setConfirming(false);
+          removing.current = new Map(examples.map((e) => [e.workflow_id, e.name]));
           setLast('remove');
           setResult(null);
           remove.mutate();

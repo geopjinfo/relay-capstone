@@ -191,6 +191,19 @@ describe('manual trigger Idempotency-Key', () => {
     }
   });
 
+  it('REQ-469: a key in a verified-delivery namespace is a 400, so a caller cannot pre-claim a vendor event', async () => {
+    for (const key of ['stripe:id:evt_42', 'github:x', 'webhook-id:msg_1', 'email:postmark:abc']) {
+      const res = await trigger(prod, WF, {}, key);
+      expect(res.statusCode, key).toBe(400);
+      const body = ErrorBody.parse(JSON.parse(res.body));
+      expect(body.error.code).toBe('invalid_request');
+      expect(body.error.message, key).toContain(key.slice(0, key.indexOf(':') + 1));
+    }
+    // Prefixes match exactly, so a key that only looks alike is still the caller's own.
+    const ok = await trigger(prod, WF, {}, 'Stripe:id:evt_42');
+    expect(ok.statusCode).toBe(202);
+  });
+
   it('REQ-229: /hooks never reads Idempotency-Key, and graded ignores it on the manual trigger', async () => {
     const hook = () =>
       prod.app.inject({

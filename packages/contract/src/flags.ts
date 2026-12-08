@@ -633,6 +633,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_WORKSPACE_TEMPLATES',
+    description:
+      'Workspace templates: save a workflow as a template only this workspace sees, after a preview with secrets stripped and samples anonymised; needs RELAY_TEMPLATES (REQ-345)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_CONCURRENCY_KEYS',
     description:
       'A trigger may set concurrency: { key, limit }, and at most limit runs of one key hold a worker lease at once while other keys run past them (REQ-264)',
@@ -723,6 +732,7 @@ export const FLAG_NAMES = [
   'RELAY_APPROVAL_RECEIPTS',
   'RELAY_EXAMPLES',
   'RELAY_GATEWAY_KEYS',
+  'RELAY_WORKSPACE_TEMPLATES',
   'RELAY_CONCURRENCY_KEYS',
   'RELAY_THROTTLE_KEYS',
 ] as const;

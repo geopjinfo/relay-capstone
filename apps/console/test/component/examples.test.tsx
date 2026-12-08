@@ -98,14 +98,16 @@ describe('example workflows in the console (REQ-346)', () => {
     await pageHeading('Workflows');
     await user.click(await screen.findByRole('button', { name: 'Load examples' }));
     const result = await screen.findByRole('region', { name: 'Examples loaded' });
-    expect(result).toHaveTextContent('Loaded 2 examples.');
+    expect(result).toHaveTextContent(
+      'Loaded 2 examples: Refund with no double charge, Support triage with injection defence.',
+    );
     expect(result).toHaveTextContent('Not available on this deployment: wf_incident_rollback.');
     expect(result).toHaveTextContent(
-      'Webhook secret for example_wf_refund_once, shown only now: s3cr3t-refund',
+      'Webhook secret for Refund with no double charge, shown only now: s3cr3t-refund',
     );
     expect(
       within(result).getByRole('button', {
-        name: 'Copy webhook secret for example_wf_refund_once',
+        name: 'Copy webhook secret for Refund with no double charge',
       }),
     ).toBeInTheDocument();
     await waitFor(() => {
@@ -130,7 +132,9 @@ describe('example workflows in the console (REQ-346)', () => {
     await user.click(await screen.findByRole('button', { name: 'Load examples' }));
     const result = await screen.findByRole('region', { name: 'Examples loaded' });
     expect(result).toHaveTextContent('No new examples.');
-    expect(result).toHaveTextContent('Already loaded: wf_refund_once, wf_triage_guarded.');
+    expect(result).toHaveTextContent(
+      'Already loaded: Refund with no double charge, Support triage with injection defence.',
+    );
   });
 
   it('REQ-346: Remove untouched examples asks first, then names what it removed and why it kept the rest', async () => {
@@ -142,8 +146,8 @@ describe('example workflows in the console (REQ-346)', () => {
     expect(exampleCalls(calls)).not.toContain('DELETE');
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
     const result = await screen.findByRole('region', { name: 'Examples removed' });
-    expect(result).toHaveTextContent('Removed 1 example: example_wf_refund_once.');
-    expect(result).toHaveTextContent('Kept example_wf_triage_guarded: it has runs.');
+    expect(result).toHaveTextContent('Removed 1 example: Refund with no double charge.');
+    expect(result).toHaveTextContent('Kept Support triage with injection defence: it has runs.');
     // The Remove button can be gone now, so the summary takes focus.
     expect(result.parentElement).toHaveFocus();
     expect(exampleCalls(calls)).toContain('DELETE');
@@ -199,6 +203,20 @@ describe('example workflows in the console (REQ-346)', () => {
         ),
       ).not.toContain('s3cr3t');
     });
+  });
+
+  it('REQ-346: a session with no workspace role sees the Example tags but no load or remove buttons', async () => {
+    const { calls } = renderSignedIn({
+      hash: '#/workflows',
+      routes: { ...world({ loaded: true }), 'GET /auth/session': () => json(200, TEST_SESSION) },
+    });
+    await pageHeading('Workflows');
+    await waitFor(() => {
+      expect(within(table()).getAllByText('Example')).toHaveLength(2);
+    });
+    expect(screen.queryByRole('button', { name: 'Load examples' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove untouched examples' })).toBeNull();
+    expect(exampleCalls(calls)).toEqual(['GET']);
   });
 
   it('REQ-346: without the flag, or on a token tab, the page asks nothing about examples', async () => {

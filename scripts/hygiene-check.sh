@@ -76,6 +76,8 @@ local_text_re=$(IFS='|'; echo "${local_text[*]}")
 
 secret='(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|xox[bp]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
 
+conflict='^(<<<<<<<|>>>>>>>)( |$)|^=======$'
+
 # Docs that must carry the vetted marker in their first five lines.
 doc_header='^<!-- doc: vetted [0-9]{4}-[0-9]{2}-[0-9]{2} -->$'
 
@@ -118,6 +120,10 @@ while IFS= read -r f; do
   [[ -z "$content" ]] && continue
 
   if grep -Eq "$secret" <<< "$content"; then report "possible secret in: $f"; fi
+  # A resolved conflict that kept a marker line still commits cleanly; git only stops unmerged paths.
+  if grep -Eq "$conflict" <<< "$content"; then
+    report "conflict marker in: $f (line $(grep -En "$conflict" <<< "$content" | head -1 | cut -d: -f1))"
+  fi
   # The two hook scripts spell out the generic patterns, so only the local rules apply to them.
   if [[ "$f" != scripts/hygiene-check.sh && "$f" != scripts/commit-msg-check.sh ]] \
      && grep -Eiq "$trace" <<< "$content"; then

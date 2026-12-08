@@ -1860,10 +1860,11 @@ Part one is the switch, the shortcut and the run pages. Part two adds the role d
 - Appearance's View select explains the two views, the role default and `Shift+D`.
 - In the approvals pane, the Simple view heads it "Approval", links the run as "Open the run", shows the trigger input and the previous step's output as fields instead of JSON, and tucks the approval id, the run id and the gate's node and step behind Technical details. The Developer view keeps the ids and JSON in place.
 - On the signed-in workflow page, the definition JSON sits behind Technical details in the Simple view, and an "Edit in builder" button sits under the description for every role but approver and viewer. In the Simple view the approval confirm reads "Approve this request?" or "Reject this request?" with the approval's message and no approval id, run id or gate; in the approvals inbox, the status line after a decision and the mobile card's confirm step leave the id and the worker out too (D-1818). The run page's own status line after a decision is not changed yet. The Developer view and the token pages keep the ids.
+- In the Simple view the signed-in runs list names a failed run's error by its plain title instead of its code, and the run page's line after an approval says the run carries on in a moment instead of naming the worker (D-1852). The Developer view keeps the code and the words.
 
 ### REQ-360 Fields view (v2 Must, G7f, size M)
 - One `FieldsView` shows any JSON value as labelled rows: an object as a definition list, nested objects as indented groups, arrays as numbered lists, and a scalar on its own.
-- A field's label is its schema `title` when the value has a schema, read only from the schema's own `properties` and `items` (never inherited keys), trimmed and cut at 200 characters. Otherwise it is the key in sentence case, split on `_`, `-`, `.` and camelCase, with known acronyms upper-cased ("order_id" reads "Order ID"). The key as sent is the label's hover text.
+- A field's label is its schema `title` when the value has a schema, read only from the schema's own `properties` and `items` (never inherited keys), trimmed and cut at 200 characters. Otherwise it is the key in sentence case, split on `_`, `-`, `.` and camelCase, with known acronyms upper-cased ("order_id" reads "Order ID") and a currency suffix after a money word read as its code ("amount_usd" reads "Amount USD", D-1852). The key as sent is the label's hover text.
 - Values are typed: null as "None", an empty string as "Empty", booleans as Yes or No, numbers grouped in the browser's locale without rounding, ISO dates (`YYYY-MM-DD`, real calendar days only) as a medium date in UTC, full ISO date-times with a zone as a local medium date and time, emails (schema `format: email` or the shape) as text. A number that needs exponent form or more than 20 fraction digits is shown exactly as JavaScript writes it, so nothing is rounded. A number is currency only when its key ends in a money word (amount, price, total, fee and the like) and sits beside a `currency` or `currency_code` field holding an ISO 4217 code, or when its key ends in a money word followed by a common code (`amount_usd`); codes that are also English words (`total_all`) stay numbers. An email longer than 254 characters is text.
 - Everything is escaped text: no HTML, markdown or links, an email is not a `mailto:` link, and keys and titles from the data are text too.
 - Caps keep a large body cheap: 5 nested levels ("More levels than this view shows" below that), 50 entries per group or list, 500 rows in the whole tree and 2,000 characters per text value, each cut said with its count.
@@ -1959,6 +1960,7 @@ Part one (D-1811) is the panel; the drift alert through REQ-238 is part two.
 - `enums`: for each top-level output property of the node whose schema declares an `enum`, the succeeded steps' values counted per enum value (JSON text, in schema order), plus `other` for an output that lacks the field or holds a value outside the enum (an older version's).
 - One read-only statement reads the runs and their steps, so the counts share a snapshot; the window starts by the database clock, the existing runs indexes stop the scan at the cap, and the output read is limited to the enum fields.
 - Console: the workflow page shows an "AI step health" panel for workflows with `ai` steps on a production api: per step, the pass, repair and fail rates, the enum spread and the token percentiles over the last 7 days, with a note when the window was capped.
+- Console (D-1850): the api reads the serving version's `ai` steps, so on a production api the workflow page always asks; the panel shows when the draft or the answer has `ai` steps, and a draft that dropped them still shows the serving version's health.
 
 Part two (D-1812) is the drift alert.
 - With `RELAY_AI_DRIFT` on (production only, off by default, refused under `graded`), each api runs an hourly sweep that judges the last whole UTC day once per workspace, a minute after it ends. For each workflow and `ai` node it counts the ended steps of runs created that day and in the 7 days before, and its trouble rate: repaired plus schema-failed steps over ended steps. Other failures (timeouts, provider errors) are not drift and don't count.
@@ -3337,6 +3339,20 @@ Depends on REQ-341. Decision D-1801. Never in the graded profile (B5).
 - Migration 0114 adds `workflow_examples` (one row per template and workspace, workspace RLS, api SELECT and INSERT only) and `relay_remove_example(workflow_id)`, an owner function the api may execute, which takes the workspace from the transaction's `relay.workspace_id`, never from an argument; the api role keeps no DELETE on workflows.
 - Console (D-1816): with the flag on, the signed-in workflows list tags each example row "Example". For an editor and up it offers "Load examples", which says how many loaded, which were already there or aren't available, and shows each webhook secret once with a copy button, and "Remove untouched examples" behind a confirm, which names what it removed and why it kept the rest (published, has runs, edited, settings added). A viewer or approver sees the tags only; without the flag, or on a token tab, the page asks nothing about examples.
 
+### REQ-345 Workspace templates, part one (v2 Could, G14, size S)
+
+Depends on REQ-341. Decision D-1802. Part two lists workspace templates in the gallery and instantiates them; the Save as template dialog is the console's.
+
+- With the production profile and `RELAY_WORKSPACE_TEMPLATES` on (off by default, forced off under graded; it needs `RELAY_TEMPLATES`, else startup fails), `POST /workflows/{workflowId}/template-preview` (`workflows:write`, since it runs up to 5 simulations) answers the manifest the workflow would be saved as, writing nothing:
+  - the trigger secret, credential headers, any value sent under a credential-looking name (auth, token, key, secret, password, session, cookie, signature) in a `headers`, `header`, `query` or `path` group, the value of any URL query parameter named that way and a URL's userinfo become `[Redacted]`, and each becomes a template field to fill in; a `$secret` or `$connection` reference is a name and stays;
+  - up to 5 trigger samples become template samples named `Sample N`, every string leaf replaced by a placeholder of the same shape (email, date, URL, text) unless the stripped definition itself spells that string; keys, numbers and booleans stay; each is re-run in the simulator for its `expected_status` and `sends`, and one that can't run is listed in `left_out`;
+  - `changes` lists every stripped secret and replaced string by pointer, and `preview_sha256` is the manifest's hash.
+- A workflow with no runnable trigger sample answers 409 `template_needs_sample`. A busy simulator (429) or one that fails unexpectedly answers that error instead of leaving the sample out.
+- `POST /workspace-templates` (`workflows:write`) builds the preview again and stores it only when its hash equals the `preview_sha256` sent (else 409 `template_preview_stale`). A built-in or taken id answers 409 `template_exists`; past 100 per workspace, 409 `template_limit_reached`. The save is audited as `template_saved` with counts only.
+- `GET /workspace-templates`, `GET /workspace-templates/{templateId}` (`workflows:read`) and `DELETE /workspace-templates/{templateId}` (`workflows:write`, audited) list, read and remove them.
+- Migration 0117 adds `workspace_templates` (workspace RLS, api SELECT, INSERT and DELETE, the source workflow as a plain id); the api caps a manifest at 256 KiB of JSON.
+- Console (D-1854): with the flag on, a workflow's page shows "Save as template…" to editors, admins and owners only. The dialog asks for a template id (suggested from the workflow id, checked against the id pattern before any call) and an optional name, then shows the preview: each stripped secret by pointer, each sample with how many values were replaced and its expected status, and what was left out and why. Save sends the previewed `preview_sha256`; a stale preview returns to the first step and asks for a new one, a taken id is a field error, and no runnable sample or the workspace limit is a plain message. On success the dialog closes and a status line names the saved template.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)
@@ -3902,6 +3918,8 @@ Depends on REQ-224 and REQ-229. Decision D-1498. Production profile only, behind
 - Publish refuses `signature_scheme` without `signing_secret` and any other value, with 422 `unknown_trigger_config`. The scheme is left out of the run's definition snapshot, and the graded OpenAPI document doesn't change.
 - Part two: `templates/` gains `github_issue_triage`, `stripe_dispute_review` and `zendesk_ticket_triage`, each with a webhook trigger signed by its vendor, the signing secret's name as an editable field, and simulator samples for every route (D-1541). GitHub and Zendesk triage sort with an `ai` step. GitHub and Stripe end quietly, with no model call, on events they don't handle (GitHub's setup ping or an edited issue, a Stripe event that isn't a new dispute), decided by a condition rather than the model. A Stripe dispute above the editable threshold waits for an approval to contest it, which posts to the evidence channel; a smaller one goes to finance. Every field a template reads is one its vendor's event carries.
 - A template manifest may list `requires`, the flags its definition needs to publish. A signed trigger must list `RELAY_SECRETS`, and `dedupe` must list `RELAY_TRIGGER_IDEMPOTENCY`; the template check simulates each manifest with those flags on.
+- Follow-up (D-1794): the trigger keys Relay derives (`github:`, `stripe:`, `zendesk:`, `intercom:`, `webhook-id:`, `email:`) are reserved. A manual trigger's `Idempotency-Key` starting with one is 400 `invalid_request` naming the prefix, so a caller can't claim a key a real delivery will use and have that delivery replay into the caller's run. Prefixes match case-sensitively.
+- With the rate limit on, a vendor signature verified by the pre-read is reused inside the run's transaction while the trigger still names the same signing secret and scheme; if a publish changed either in between, the run verifies again against what it reads.
 
 ### REQ-483 Real-API duplicate drills (v2 Must, G10, size M)
 
@@ -4108,6 +4126,7 @@ Depends on REQ-223, REQ-224 and REQ-212. Decision D-1689 (redesigned per the wav
 - The worker sends the bound secret at the pinned version; a revoked bound version fails the step `secret_revoked` naming it. A run with any alias needs the engine feature `secret_bindings`, which every worker with the secrets store declares, so an older worker never claims it, and the api's start guard checks it with the flag on.
 - A re-run keeps the original run's tenant and pins the bound secret's current version; a key for a different tenant gets 403 `forbidden`. A tenant key re-running an untenanted run makes the new run its own. A recovered run copies the binding and its need for `secret_bindings`; a key for a different tenant confirming a recovery gets 404, as for a run it can't see.
 - Under `graded`, routes, runs, hooks, triggers and the graded OpenAPI document are unchanged: no binding is read, and `/hooks` never answers 422 for one.
+- Console (part two, D-1831): in production with the flag on, the workflow page lists each tenant's bindings and saves one tenant's whole map, with one picker per secret name the definition references and only secrets with an active version offered; clearing every name removes the tenant, and a malformed tenant is refused before any call. The API keys form takes an optional tenant and each key shows its tenant. With the flag off or outside production neither control shows and no bindings read is made.
 
 ### REQ-446 Scoped API keys for runtime settings (v2 Must, G9, size S)
 
@@ -4445,6 +4464,7 @@ Part one (D-1821):
 - A live simulation has 120 s of wall clock (the plain one keeps 5 s), and at most 2 run at once per api process inside the usual 4.
 - A simulation that sent any call, one still in flight when it stopped included, writes one `sandbox_live_ai` audit row (area `workflows`) with the calls made, the failed ones, the routes and the end status; a lost row is logged, and the answer still goes back.
 - A routed definition (`ai_routes`) now validates in the simulation thread as it does on publish, on both routes.
+- Follow-ups (D-1853): the cap counts only calls that went to the gateway, so an answer made before sending (no route, a prompt over the limits, a default route that couldn't be read) doesn't use one, in the thread or on the main thread. The audit row's `in_flight` counts calls still out when the simulation stopped, which `failed_calls` no longer includes. A gateway answer whose provider sent no usage is estimated at a token per three characters, as the chat path bills it, never 0. A malformed live call with no id ends the simulation at once with an internal error instead of waiting out its step.
 
 ### REQ-426 Onboarding for AI (v2 Should, G8, size S)
 Dependencies REQ-411, REQ-415 and REQ-359. Decisions D-1787 onward. Settings > AI walks a new workspace through three steps (add a provider key, pick a default route, run a test prompt), templates with AI steps say when no AI provider is set, and Simple view names routes instead of models. Built in three parts: a route test through the gateway and api (D-1787), the console setup steps (D-1788), then the template notice and route names (D-1789).
@@ -4572,6 +4592,12 @@ Part one, per workflow:
 - The gateway never reads or writes the exact cache for a call marked `x-relay-call-phase: repair`, whatever the caller asks: the repair is about an answer that failed its schema, so it must get a new one.
 - Entries are kept per workspace: with the opt-in the worker also sends `x-prism-cache-scope: <workspace id>`, and the gateway adds the scope to its key (REQ-280's key, the alias, `max_tokens` and the whole request body, whose system message holds the output schema). Without the scope Relay never asks, since its one gateway key serves every workspace and a hit would show one workspace another's answer. A malformed scope turns the cache off for that call. A workspace route call never asks until part three.
 
+Part two, the hit rate (D-1775):
+
+- Each cost ledger row records `cache_hit`: true when the gateway answered the call from its exact-match cache (`x-prism-cache: hit` on the answer), false otherwise. Migration `ai_ledger_cache_hits` adds the column with a constant default, so it rewrites nothing and earlier rows read false.
+- `GET /stats/ai-spend` and `GET /stats/ai-spend/breakdown` add `cache_hits` beside `calls` on the total and on every row (workflow, run, model, step, day), from the same snapshot, so a split's hits sum to the total's while it isn't cut.
+- The AI usage page shows a "Cache hits" tile, the count and its whole-percent share of the window's calls (rounded down, so 100% means every call), only when the window has at least one hit. The CSV is unchanged.
+
 ### REQ-423 External virtual keys (v2 Could, G8, size S)
 
 Depends on REQ-410 and REQ-122, and routes through a workspace's provider connections (REQ-411). Decision D-1610 (decided D-K2: Could, production only, off by default). Built in two parts: the gateway (part one), then the api proxy with its audit rows and the console (part two).
@@ -4676,6 +4702,12 @@ Part two, the weekly digest (D-1742):
 - With `RELAY_WEBHOOKS` on, a new digest goes out as an `ai.spend_digest` delivery to every enabled endpoint that subscribes to it and isn't for one workflow. A standard endpoint gets the week, its spend and the week before's, the change, the open flags and the suggestions in the signed body; a Slack, Teams or email channel gets one line with the week, the spend, the change and how many suggestions there are, built from numbers and days only. Subscribing to `ai.spend_digest` without `RELAY_AI_INSIGHTS` is 400 `invalid_request`, and the console offers it only with the flag on.
 - `GET /ai/insights/digests` (`runs:read`) lists the newest 12 digests, newest first, each with its id, week, creation time and the insights as stored. A stored digest that no longer fits the insights shape is a 500, not a guess.
 - The table takes only inserts from the api: no digest is changed or deleted, and another workspace's digests are never read.
+
+Part four, the panel on the usage page (D-1743):
+
+- With `RELAY_AI_INSIGHTS` on as well as `RELAY_COST_LEDGER`, read from the flags the shell already fetched, `#/ai/usage` shows a "Last week" section above the month's forecast. It reads `GET /ai/insights` once and shows the summary, the week's spend against the week before with the change, and each suggestion as one sentence with a link to where its setting lives: the workflow for repair calls and a cheaper model, AI providers and budgets in Settings for a budget. Nothing on the panel changes a setting. A week with no suggestions says so.
+- Below it, "Past weeks" lists the stored digests from `GET /ai/insights/digests`: each week, its spend, the change and how many suggestions it had. No digest yet says the first one comes after a whole week.
+- A failed read shows a line and a retry for that part only, and leaves the rest of the page in place. With the flag off the panel makes no call. The panel passes axe.
 
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 

@@ -1,9 +1,9 @@
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { pino } from 'pino';
-import { createRelayApi } from './api-client/relay-api.js';
+import { createRelayApi } from './clients/relay-api.js';
 import { ConfigError, loadProcessConfig } from './config.js';
 import { createRelayToolsService } from './services/relay-tools-service.js';
-import { createRelayMcpServer } from './tools/relay-tools.js';
+import { createRelayMcpServer } from './controllers/relay-tools.js';
 
 // stdout carries the protocol, so every log line goes to stderr (REQ-134).
 const logger = pino({ name: 'relay-mcp-server' }, pino.destination(2));

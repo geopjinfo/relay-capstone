@@ -14,6 +14,7 @@ import {
 import { formatRate, runsHref } from '../app/workflow-stats.js';
 import { AiHealthPanel } from './ai-health-panel.js';
 import { Button } from './button.js';
+import { SaveAsTemplate } from './save-as-template.js';
 import { ConfirmDialog, type ConfirmCopy } from './confirm-dialog.js';
 import { Duration } from './duration.js';
 import { ErrorBanner } from './error-banner.js';
@@ -362,6 +363,7 @@ export function WorkflowOperations(props: {
   return (
     <>
       <TriggerRun workflow={workflow} />
+      <SaveAsTemplate workflow={workflow} />
       <DayStats workflowId={workflow.id} />
       <AiHealthPanel workflow={workflow} />
       <section aria-labelledby="workflow-versions-title" className="grid gap-2">

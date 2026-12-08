@@ -39,6 +39,14 @@ export function aiGatewayEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** Save as template needs the production profile and `RELAY_WORKSPACE_TEMPLATES` (REQ-345). */
+export function workspaceTemplatesEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_WORKSPACE_TEMPLATES' && value)
+  );
+}
+
 /** The api serves builder presence only in production with `RELAY_BUILDER_PRESENCE` on (REQ-330). */
 export function builderPresenceEnabled(boot: FlagsResponse | undefined): boolean {
   return (
@@ -71,6 +79,14 @@ export function examplesEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** Spend insights need the ledger too; the api serves them only with both on (REQ-599). */
+export function aiInsightsEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    costLedgerEnabled(boot) &&
+    boot?.flags.some(({ name, value }) => name === 'RELAY_AI_INSIGHTS' && value) === true
+  );
+}
+
 /** The builder can describe a draft only in production with `NL_COMPILER_ENABLED` on (REQ-562). */
 export function nlCompilerEnabled(boot: FlagsResponse | undefined): boolean {
   return (
@@ -84,6 +100,14 @@ export function secretsEnabled(boot: FlagsResponse | undefined): boolean {
   return (
     boot?.profile === 'production' &&
     boot.flags.some(({ name, value }) => name === 'RELAY_SECRETS' && value)
+  );
+}
+
+/** Tenant keys and bindings exist only in production with `RELAY_SECRET_BINDINGS` on (REQ-384). */
+export function secretBindingsEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    secretsEnabled(boot) &&
+    boot?.flags.some(({ name, value }) => name === 'RELAY_SECRET_BINDINGS' && value) === true
   );
 }
 

@@ -311,6 +311,13 @@ interface SignedKey {
   readonly anyBody: boolean;
 }
 
+/** A vendor signature the limiter's pre-read already verified, and against which trigger. */
+interface PreVerified {
+  readonly signingSecret: string;
+  readonly scheme: string;
+  readonly signed: SignedKey;
+}
+
 export function createTriggerService(deps: {
   readonly uow: UnitOfWork<TriggerRepositories>;
   readonly runId?: () => string;
@@ -816,6 +823,11 @@ export function createTriggerService(deps: {
      * own, so a retry replays even if the parsed body differs, say after a deploy changed a cap.
      */
     keyOnly = false,
+    /**
+     * REQ-469: the pre-read's verdict, reused while the trigger still names the same secret and
+     * scheme, so a vendor request isn't verified (two secret reads, two unwraps) a second time.
+     */
+    preVerified?: PreVerified,
   ): Promise<Result<QueuedRun>> =>
     within(runTrace(workflowId), (trace) =>
       deps.uow.transaction(async (repos) => {
@@ -835,7 +847,13 @@ export function createTriggerService(deps: {
           dedupe,
         } = wf.definition.trigger;
         if (triggerType === 'webhook' && signingSecret !== undefined) {
-          const verified = await checkSignature(repos, signingSecret, scheme, signed, log);
+          const reused =
+            preVerified !== undefined &&
+            preVerified.signingSecret === signingSecret &&
+            preVerified.scheme === scheme;
+          const verified = reused
+            ? ok(preVerified.signed)
+            : await checkSignature(repos, signingSecret, scheme, signed, log);
           if (!verified.ok) return verified;
           if (dedupe === true) {
             key = verified.value.key;
@@ -1078,6 +1096,7 @@ export function createTriggerService(deps: {
     // or a second transaction. That's X-Relay-Secret, or for a vendor scheme, which has no
     // such header, the vendor's signature (REQ-469). A Standard Webhooks signature is checked
     // later, after the relay secret already proved the caller.
+    let preVerified: PreVerified | undefined;
     if (deps.admitWebhook !== undefined) {
       const read = await deps.uow.transaction(async (repos): Promise<Result<null>> => {
         const target = await repos.workflows.getTriggerTarget(workflowId);
@@ -1093,6 +1112,11 @@ export function createTriggerService(deps: {
             log,
           );
           if (!verified.ok) return verified;
+          preVerified = {
+            signingSecret: t.signing_secret,
+            scheme: t.signature_scheme,
+            signed: verified.value,
+          };
         }
         return ok(null);
       });
@@ -1115,6 +1139,7 @@ export function createTriggerService(deps: {
       key,
       signed,
       key !== undefined,
+      preVerified,
     );
   }
 }

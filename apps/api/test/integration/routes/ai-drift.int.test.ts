@@ -145,6 +145,25 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     // Today isn't judged yet.
     await aiRun(prod, 'wf_expense_approval', 'today', midday(0), { steps: 20, invalid: 20 });
     await aiRun(prod, 'wf_expense_approval', 'today', lastWeek, { steps: 50 });
+    // UTC day edges. A run at 00:00:00.000 belongs to that day: 19 + 1 make the 20 steps needed.
+    const start = new Date(yesterday.getTime() - DAY_MS / 2);
+    await aiRun(prod, 'wf_slow_fulfillment', 'midnight_in', yesterday, { steps: 19, invalid: 19 });
+    await aiRun(prod, 'wf_slow_fulfillment', 'midnight_in', start, { steps: 1, invalid: 1 });
+    await aiRun(prod, 'wf_slow_fulfillment', 'midnight_in', lastWeek, { steps: 50 });
+    // One millisecond before the day starts is the baseline's, so this clean day isn't flagged.
+    await aiRun(prod, 'wf_slow_fulfillment', 'midnight_out', yesterday, { steps: 20 });
+    await aiRun(prod, 'wf_slow_fulfillment', 'midnight_out', new Date(start.getTime() - 1), {
+      steps: 20,
+      invalid: 20,
+    });
+    await aiRun(prod, 'wf_slow_fulfillment', 'midnight_out', lastWeek, { steps: 50 });
+    // The next day's 00:00:00.000 is today's, not the judged day's.
+    await aiRun(prod, 'wf_slow_fulfillment', 'midnight_next', yesterday, { steps: 20 });
+    await aiRun(prod, 'wf_slow_fulfillment', 'midnight_next', new Date(start.getTime() + DAY_MS), {
+      steps: 20,
+      invalid: 20,
+    });
+    await aiRun(prod, 'wf_slow_fulfillment', 'midnight_next', lastWeek, { steps: 50 });
   });
 
   it('REQ-376: flags each node whose yesterday crossed the rule, once across concurrent sweeps', async () => {
@@ -154,13 +173,22 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     const flags = [...a, ...b];
     expect(flags.map((f) => [f.workflowId, f.nodeId, f.steps, f.troubled]).sort()).toEqual([
       ['wf_runaway', 'old_trouble', 20, 10],
+      ['wf_slow_fulfillment', 'midnight_in', 20, 20],
       ['wf_slow_fulfillment', 'on_line', 20, 4],
       ['wf_support_triage', 'classify', 20, 6],
     ]);
     expect(flags.every((f) => f.day === midday(1).toISOString().slice(0, 10))).toBe(true);
     expect(await sweeper.sweep()).toEqual([]);
     const marks = await prod.tdb.pool.query(`SELECT flags FROM ai_health_drift_days`);
-    expect(marks.rows).toEqual([{ flags: 3 }]);
+    expect(marks.rows).toEqual([{ flags: 4 }]);
+  });
+
+  it('REQ-376: a day runs from 00:00:00.000 UTC up to, not including, the next midnight', async () => {
+    const rows = await prod.tdb.pool.query<{ node_id: string; steps: number; troubled: number }>(
+      `SELECT node_id, steps, troubled FROM ai_health_drifts
+       WHERE node_id LIKE 'midnight%' ORDER BY node_id`,
+    );
+    expect(rows.rows).toEqual([{ node_id: 'midnight_in', steps: 20, troubled: 20 }]);
   });
 
   it('REQ-376: sends each flag once to endpoints subscribed to ai.health_drift for its workflow', async () => {
@@ -173,13 +201,13 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
        WHERE event_type = 'ai.health_drift' ORDER BY event_id`,
     );
     const to = (id: string) => rows.rows.filter((r) => r.endpoint_id === id);
-    expect(to(drift)).toHaveLength(3);
+    expect(to(drift)).toHaveLength(4);
     expect(to(scopedElsewhere)).toHaveLength(0);
     // An endpoint scoped to a workflow gets that workflow's flag only.
     expect(to(scopedHere).map((r) => AiDriftWebhookPayload.parse(r.payload).data.node_id)).toEqual([
       'classify',
     ]);
-    expect(rows.rows).toHaveLength(4);
+    expect(rows.rows).toHaveLength(5);
     for (const r of rows.rows) {
       expect(r.event_id).toMatch(/^0-\d+$/);
       expect(OutboundWebhookBody.safeParse(r.payload).success).toBe(true);

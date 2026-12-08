@@ -147,6 +147,10 @@ const SpendTotals = {
     .regex(/^\d{1,30}$/)
     .describe('Micro-dollars as digits; unpriced calls add nothing'),
   unpriced_calls: z.int().nonnegative().describe('Calls with no provider cost and no price'),
+  cache_hits: z
+    .int()
+    .nonnegative()
+    .describe('Calls the gateway answered from its exact-match cache, at no cost (REQ-422)'),
 };
 
 /**

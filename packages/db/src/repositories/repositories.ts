@@ -9,6 +9,10 @@ import { createAuditRepository, type AuditRepository } from './audit-repository.
 import { createBulkActionRepository, type BulkActionRepository } from './bulk-action-repository.js';
 import { createAiBudgetRepository, type AiBudgetRepository } from './ai-budget-repository.js';
 import { createExampleRepository, type ExampleRepository } from './example-repository.js';
+import {
+  createWorkspaceTemplateRepository,
+  type WorkspaceTemplateRepository,
+} from './workspace-template-repository.js';
 import { createEvalRunRepository, type EvalRunRepository } from './eval-run-repository.js';
 import {
   createEvalScheduleRepository,
@@ -118,6 +122,8 @@ export interface Repositories {
   readonly workflowReviews: WorkflowReviewRepository;
   /** Example workflows (REQ-346); the worker never calls it. */
   readonly examples: ExampleRepository;
+  /** Workspace templates (REQ-345); the worker never calls it. */
+  readonly workspaceTemplates: WorkspaceTemplateRepository;
   readonly builderDrafts: BuilderDraftRepository;
   /** Who has the builder open and the soft edit lock (REQ-330); the worker never calls it. */
   readonly builderPresence: BuilderPresenceRepository;
@@ -168,6 +174,7 @@ export function createRepositories(
     workflowComments: createWorkflowCommentRepository(executor, scope),
     workflowReviews: createWorkflowReviewRepository(executor, scope),
     examples: createExampleRepository(executor, scope),
+    workspaceTemplates: createWorkspaceTemplateRepository(executor, scope),
     builderDrafts: createBuilderDraftRepository(executor, scope),
     builderPresence: createBuilderPresenceRepository(executor, scope),
     samples: createSampleRepository(executor, scope),

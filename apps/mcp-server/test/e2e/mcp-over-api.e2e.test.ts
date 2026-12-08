@@ -13,9 +13,9 @@ import {
   STACK_TOKEN,
   type InProcessStack,
 } from '../../../../test/e2e/support/in-process-stack.js';
-import { createRelayApi } from '../../src/api-client/relay-api.js';
+import { createRelayApi } from '../../src/clients/relay-api.js';
 import { createRelayToolsService } from '../../src/services/relay-tools-service.js';
-import { createRelayMcpServer } from '../../src/tools/relay-tools.js';
+import { createRelayMcpServer } from '../../src/controllers/relay-tools.js';
 
 // REQ-132, REQ-135, REQ-471: the MCP server against the real api and worker on the production
 // profile, holding a REQ-212 key with only the three scopes it needs. A run that reaches its gate

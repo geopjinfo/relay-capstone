@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ANY_ROUTE, type VirtualKey } from '../domain/keys.js';
+import { estimatePromptTokens } from '../domain/prices.js';
 import {
   ROUTE_COMPLETE_MAX_CHARS,
   ROUTE_TEST_ANSWER_CHARS,
@@ -168,9 +169,11 @@ export function createRouteTester(deps: {
           fallback: sent.reply.headers['x-prism-fallback'] === 'true',
           text,
           finishReason: data.choices[0]?.finish_reason ?? null,
+          // A provider that sends no usage is estimated, as the chat path bills it, so the
+          // simulator's max_ai_tokens check doesn't read it as free.
           usage: {
-            prompt: data.usage?.prompt_tokens ?? 0,
-            completion: data.usage?.completion_tokens ?? 0,
+            prompt: data.usage?.prompt_tokens ?? estimatePromptTokens(req.messages),
+            completion: data.usage?.completion_tokens ?? estimatePromptTokens([{ content: text }]),
           },
         };
       }
