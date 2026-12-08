@@ -778,3 +778,54 @@ describe('agent node', () => {
     ).rejects.toThrow('without its prompt');
   });
 });
+
+describe('agent node per-node model (REQ-289)', () => {
+  const allowed = new Set(['alpha-small', 'beta-large']);
+  const pinned = (provider: AiProvider) =>
+    agentExecutor({ ...deps(provider), allowedModels: allowed });
+
+  it('REQ-289: an agent turn asks for its pinned model on both the first and the repair call', async () => {
+    const bad = JSON.stringify({ action: 'call_tool', tool: 'nope', arguments: {} });
+    const provider = new ScriptedProvider([bad, finish]);
+    const result = await pinned(provider).execute(step(), {
+      ...ctx,
+      nodeModels: { agent: 'beta-large' },
+    });
+    expect(result.kind).toBe('succeeded');
+    expect(provider.requests.map((r) => r.model)).toEqual(['beta-large', 'beta-large']);
+    if (result.kind !== 'succeeded') throw new Error(result.kind);
+    expect(result.attempts?.map((a) => a.kind === 'ai_call' && a.modelRequested)).toEqual([
+      'beta-large',
+      'beta-large',
+    ]);
+  });
+
+  it('REQ-289: an agent turn whose pinned model left the allowlist fails before any call', async () => {
+    const provider = new ScriptedProvider([finish]);
+    const result = await pinned(provider).execute(step(), {
+      ...ctx,
+      nodeModels: { agent: 'huge' },
+    });
+    expect(result).toMatchObject({
+      kind: 'failed',
+      class: 'permanent',
+      error: { code: 'ai_model_not_allowed' },
+    });
+    expect(provider.requests).toHaveLength(0);
+  });
+
+  it('REQ-289: with per-node models on, an agent turn without its run pin refuses to guess', async () => {
+    await expect(pinned(new ScriptedProvider([finish])).execute(step(), ctx)).rejects.toThrow(
+      'no pinned models',
+    );
+  });
+
+  it('REQ-289: with the feature off an agent turn keeps the default model', async () => {
+    const provider = new ScriptedProvider([finish]);
+    await agentExecutor(deps(provider)).execute(step(), {
+      ...ctx,
+      nodeModels: { agent: 'beta-large' },
+    });
+    expect(provider.requests.map((r) => r.model)).toEqual(['alpha-small']);
+  });
+});

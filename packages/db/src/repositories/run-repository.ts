@@ -95,6 +95,8 @@ export interface RunState {
   readonly failureOf?: string | null;
   readonly recoveryOf?: string | null;
   readonly recoveryContinuation?: RecoveryContinuation | null;
+  /** Node id to model, pinned at the first claim with RELAY_AI_NODE_MODELS on (REQ-289); null until then. */
+  readonly aiNodeModels?: Readonly<Record<string, string>> | null;
 }
 
 const recoveryContinuation = z.strictObject({
@@ -267,6 +269,14 @@ export interface RunRepository {
    */
   pinRoute(lease: Lease, route: string, version: number): Promise<void>;
   /**
+   * Pins the run's per-node models (REQ-289, D-1506) after the caller's fence, unless a pin is
+   * already there, and returns the pin the run keeps. Throws LeaseLostError for a stale lease.
+   */
+  pinAiNodeModels(
+    lease: Lease,
+    models: Readonly<Record<string, string>>,
+  ): Promise<Readonly<Record<string, string>>>;
+  /**
    * The error a limit cancel records (REQ-234, D-381): from the reason the run's first cancel
    * request carried, or null for a person's cancel or none. The worker reads it after its fence,
    * the api after `requestCancel`, so both end the run alike.
@@ -307,6 +317,7 @@ export interface RunRepository {
 const TERMINAL: readonly RunStatus[] = ['succeeded', 'failed', 'cancelled'];
 
 const jsonObject = z.record(z.string(), z.unknown());
+const aiNodeModels = z.record(z.string(), z.string());
 const runError = z.object({
   code: z.string(),
   message: z.string(),
@@ -342,6 +353,7 @@ const COLUMNS = [
   'recovery_of',
   'recovery_failure_of',
   'recovery_continuation',
+  'ai_node_models',
 ] as const;
 
 const secretPins = z.record(z.string(), z.number().int().min(1));
@@ -361,6 +373,13 @@ function parseRunError(id: string, value: unknown): RunError | null {
   if (!parsed.success) throw bad(id, 'error', parsed.error);
   const { node_id: nodeId, ...rest } = parsed.data;
   return nodeId === undefined ? rest : { ...rest, node_id: nodeId };
+}
+
+function parseAiNodeModels(id: string, value: unknown): Readonly<Record<string, string>> | null {
+  if (value === null) return null;
+  const parsed = aiNodeModels.safeParse(value);
+  if (!parsed.success) throw bad(id, 'ai_node_models', parsed.error);
+  return parsed.data;
 }
 
 export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[number]>): RunState {
@@ -405,6 +424,7 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
     ...(row.recovery_continuation == null
       ? {}
       : { recoveryContinuation: recoveryContinuation.parse(row.recovery_continuation) }),
+    aiNodeModels: parseAiNodeModels(row.id, row.ai_node_models),
   };
 }
 
@@ -843,6 +863,23 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         .limit(limit)
         .execute();
       return rows.map((r) => ({ runId: r.id, createdAt: r.created_at, reason: r.reason }));
+    },
+
+    async pinAiNodeModels(lease, models) {
+      const row = await db
+        .updateTable('runs')
+        .set({
+          ai_node_models: sql`COALESCE(ai_node_models, ${JSON.stringify(models)}::jsonb)`,
+        })
+        .where('id', '=', lease.runId)
+        .where(leaseHeld(lease))
+        .returning('ai_node_models')
+        .executeTakeFirst();
+      if (row === undefined) {
+        await requireLease(db, lease);
+        throw new RepositoryError('unexpected_row', `run ${lease.runId} not found`);
+      }
+      return parseAiNodeModels(lease.runId, row.ai_node_models) ?? {};
     },
 
     async cancelRequested(lease) {

@@ -198,6 +198,14 @@ export {
   type AiExecutorDeps,
 } from './executors/ai.js';
 export {
+  modelFor,
+  modelNotAllowed,
+  nodeModelKey,
+  pinFor,
+  type ModelPin,
+  type NodeModels,
+} from './executors/node-models.js';
+export {
   AGENT_PROMPT_VERSION,
   AGENT_TOOL_STEP,
   agentExecutor,
