@@ -318,16 +318,16 @@ function RunList(props: {
     <ul aria-label="Your runs" className="flex flex-col gap-1">
       {runs.data.runs.map((r) => (
         <li key={r.run_id}>
-          <button
-            type="button"
-            className="cursor-pointer bg-transparent text-left underline"
+          <Button
+            variant="link"
+            className="text-left"
             aria-current={props.selected === r.run_id ? 'true' : undefined}
             onClick={() => {
               props.onSelect(r.run_id);
             }}
           >
             {r.workflow_id} · <span className="font-mono">{r.run_id}</span>
-          </button>{' '}
+          </Button>{' '}
           <StatusChip status={r.status} labelled />
         </li>
       ))}
