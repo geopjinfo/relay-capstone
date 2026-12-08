@@ -1,4 +1,12 @@
-import type { AiBudgetChange, AiBudgetKeyQuery, AiBudgets, AiBudgetUpdate } from '@relay/contract';
+import type {
+  AiBudgetChange,
+  AiBudgetKeyQuery,
+  AiBudgets,
+  AiBudgetUpdate,
+  AiDefaultRoute,
+  AiDefaultRouteWrite,
+  AiRunKey,
+} from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
 
 /**
@@ -196,4 +204,30 @@ export async function listConnectionModels(
       { ...SESSION, signal },
     )
   ).body.models;
+}
+
+/** The workspace's run key, which its runs call routes with (REQ-416): never the key itself. */
+export async function getRunKey(client: ApiClient, signal: AbortSignal): Promise<AiRunKey> {
+  return (await client.request<AiRunKey>('/ai/run-key', { ...SESSION, signal })).body;
+}
+
+export async function mintRunKey(client: ApiClient): Promise<AiRunKey> {
+  return (await client.request<AiRunKey>('/ai/run-key', { ...SESSION, method: 'POST' })).body;
+}
+
+/** The route the builder starts new AI steps on (REQ-416 part four). */
+export async function getDefaultRoute(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<AiDefaultRoute> {
+  return (await client.request<AiDefaultRoute>('/ai/default-route', { ...SESSION, signal })).body;
+}
+
+export async function putDefaultRoute(
+  client: ApiClient,
+  body: AiDefaultRouteWrite,
+): Promise<AiDefaultRoute> {
+  return (
+    await client.request<AiDefaultRoute>('/ai/default-route', { ...SESSION, method: 'PUT', body })
+  ).body;
 }
