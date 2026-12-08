@@ -110,7 +110,7 @@ export function createBuilderPresenceService(deps: {
         const told =
           view.takenFromYou && (await repos.builderPresence.acknowledge(id, me.principal));
         await repos.builderPresence.touch(id, me, view.lock?.yours === true);
-        // Read again so a first heartbeat lists the caller too.
+        // Read again so a first heartbeat lists the caller too (unless 50 others sort before it).
         const seen = await viewOf(repos, id, me.principal);
         return ok({ ...seen, takenFromYou: told });
       }),

@@ -4,7 +4,7 @@ import { createBuilderPresenceService } from '../../../src/services/builder-pres
 import { TEST_SOURCE } from '../../support/audit-fakes.js';
 
 describe('builder presence labels (REQ-330)', () => {
-  it('REQ-330: a label longer than the 320-character column is cut, never refused', async () => {
+  async function labelFor(email: string): Promise<string> {
     const touched: Presence[] = [];
     const presence: BuilderPresenceRepository = {
       touch: (_id, who) => {
@@ -18,8 +18,6 @@ describe('builder presence labels (REQ-330)', () => {
       acknowledge: () => Promise.resolve(false),
       release: () => Promise.resolve(),
     };
-    // An identity provider may send any length; a surrogate pair counts as one character.
-    const email = `${'😀'.repeat(400)}@example.test`;
     const workflow: WorkflowRecord = {
       id: 'wf_a',
       name: 'A',
@@ -57,10 +55,18 @@ describe('builder presence labels (REQ-330)', () => {
       actorId: 'u1',
     });
     expect(res.ok).toBe(true);
-    const label = touched[0]?.label ?? '';
+    return touched[0]?.label ?? '';
+  }
+
+  it('REQ-330: a label longer than the 320-character column is cut, never refused', async () => {
+    // An identity provider may send any length; a surrogate pair counts as one character.
+    const label = await labelFor(`${'😀'.repeat(400)}@example.test`);
     // Code points, as Postgres counts them.
     expect(label.match(/[\s\S]/gu)).toHaveLength(320);
     expect(label.endsWith('…')).toBe(true);
     expect(label.startsWith('😀')).toBe(true);
+    const exact = 'a'.repeat(320);
+    expect(await labelFor(exact)).toBe(exact);
+    expect(await labelFor('a'.repeat(321))).toBe(`${'a'.repeat(319)}…`);
   });
 });
