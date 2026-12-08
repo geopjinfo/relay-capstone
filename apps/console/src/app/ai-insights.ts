@@ -53,3 +53,16 @@ export function suggestionHref(s: InsightSuggestion): string | null {
       return null;
   }
 }
+
+/** The link's own name, so a list of links still says where each goes. */
+export function suggestionLinkText(s: InsightSuggestion): string {
+  switch (s.kind) {
+    case 'budget_change':
+      return 'Open AI budgets';
+    case 'review_anomalies':
+      return 'Open spend flags';
+    case 'cap_repair_calls':
+    case 'cheaper_model':
+      return `Open ${s.workflow_id}`;
+  }
+}

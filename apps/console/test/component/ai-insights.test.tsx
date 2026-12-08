@@ -79,6 +79,18 @@ const digests: AiInsightDigestList = {
       created_at: '2026-11-30T00:01:00.000Z',
       insights: { ...insights, week_micros: '10000000', change_pct: null, suggestions: [] },
     },
+    ...(
+      [
+        ['c', '2026-11-16', '2026-11-22', -40],
+        ['d', '2026-11-09', '2026-11-15', 0],
+      ] as const
+    ).map(([c, from, to, pct]) => ({
+      id: `aid_${c.repeat(32)}`,
+      from,
+      to,
+      created_at: '2026-11-23T00:01:00.000Z',
+      insights: { ...insights, week_micros: '10000000', change_pct: pct, suggestions: [] },
+    })),
   ],
 };
 
@@ -116,10 +128,10 @@ describe('REQ-599: spend insights on the usage page', () => {
     if (!budget || !flagsItem || !cheaper || !repair) throw new Error('four suggestions expected');
     const items = [budget, flagsItem, cheaper, repair];
     expect(items.map((li) => li.textContent)).toEqual([
-      'The budget for wf_a is projected to be reached on Dec 20. Review it before then. Open budgets',
+      'The budget for wf_a is projected to be reached on Dec 20. Review it before then. Open AI budgets',
       '2 spend flags are waiting to be reviewed.',
-      "wf_a would have cost up to $8.58 less on small than on big, at last week's tokens. Open the workflow",
-      'Repair calls in wf_b cost $4.50 last week. A tighter output schema or prompt could save most of it. Open the workflow',
+      "wf_a would have cost up to $8.58 less on small than on big, at last week's tokens. Open wf_a",
+      'Repair calls in wf_b cost $4.50 last week. A tighter output schema or prompt could save most of it. Open wf_b',
     ]);
     expect(within(budget).getByRole('link')).toHaveAttribute('href', '#/settings/admin/ai');
     expect(within(cheaper).getByRole('link')).toHaveAttribute('href', '#/workflows/wf_a');
@@ -127,11 +139,13 @@ describe('REQ-599: spend insights on the usage page', () => {
     for (const a of within(list).getAllByRole('link'))
       expect(a.getAttribute('href')).toMatch(/^#\//);
 
-    const past = within(section).getByRole('region', { name: 'Past weeks' });
+    const past = screen.getByRole('region', { name: 'Past weeks, UTC' });
     const rows = await within(past).findAllByRole('row');
     expect(rows.slice(1).map((r) => r.textContent)).toEqual([
       'Nov 30 to Dec 6$12.34+23%4',
-      'Nov 23 to Nov 29$10.00–0',
+      'Nov 23 to Nov 29$10.00No spend before0',
+      'Nov 16 to Nov 22$10.00-40%0',
+      'Nov 9 to Nov 15$10.000%0',
     ]);
     expect(await axeViolations(section)).toEqual([]);
   });
@@ -148,7 +162,7 @@ describe('REQ-599: spend insights on the usage page', () => {
     expect(await within(section).findByText('No suggestions for last week.')).toBeInTheDocument();
     expect(section).toHaveTextContent('Nothing was spent the week before.');
     expect(
-      await within(section).findByText(
+      await within(screen.getByRole('region', { name: 'Past weeks, UTC' })).findByText(
         'No weekly digest yet. The first comes after a whole week, Monday to Sunday in UTC.',
       ),
     ).toBeInTheDocument();
@@ -165,13 +179,34 @@ describe('REQ-599: spend insights on the usage page', () => {
     });
     expect(await screen.findByText("Last week's insights couldn't load.")).toBeInTheDocument();
     expect(await screen.findByText('No AI spend in this window')).toBeInTheDocument();
-    const past = screen.getByRole('region', { name: 'Past weeks' });
-    expect(await within(past).findAllByRole('row')).toHaveLength(3);
+    const past = screen.getByRole('region', { name: 'Past weeks, UTC' });
+    expect(await within(past).findAllByRole('row')).toHaveLength(5);
     expect(screen.queryByRole('alert')).toBeNull();
     fail = false;
     const section = screen.getByRole('region', { name: 'Last week, UTC' });
-    await userEvent.click(within(section).getByRole('button', { name: 'Retry' }));
+    await userEvent.click(within(section).getByRole('button', { name: 'Retry last week' }));
     expect(await screen.findByText('Spent Nov 30 to Dec 6')).toBeInTheDocument();
+  });
+
+  it('REQ-599: a failed digest read retries on its own and leaves last week in place', async () => {
+    let fail = true;
+    const { calls } = renderSignedIn({
+      hash: '#/ai/usage',
+      routes: page({
+        [DIGESTS]: () =>
+          fail ? apiError(500, 'internal_error', 'Internal error') : json(200, digests),
+      }),
+    });
+    expect(await screen.findByText("Past weeks couldn't load.")).toBeInTheDocument();
+    expect(await screen.findByText('Spent Nov 30 to Dec 6')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry past weeks' }));
+    const past = screen.getByRole('region', { name: 'Past weeks, UTC' });
+    expect(await within(past).findAllByRole('row')).toHaveLength(5);
+    // Last week was read once; only the failed part was read again.
+    expect(calls.filter((c) => c.path === '/ai/insights')).toHaveLength(1);
+    expect(await axeViolations(document.body)).toEqual([]);
   });
 
   it('REQ-599: makes no insights call with the flag off', async () => {
