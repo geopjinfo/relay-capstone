@@ -50,8 +50,14 @@ export function DiffGraph(props: {
   to: WorkflowDefinition;
   fromLabel: string;
   toLabel: string;
+  /** Already computed by the caller, so it isn't worked out twice. */
+  diff?: ReturnType<typeof diffGraph>;
 }): JSX.Element {
-  const { graph, counts } = useMemo(() => diffGraph(props.from, props.to), [props.from, props.to]);
+  const computed = useMemo(
+    () => props.diff ?? diffGraph(props.from, props.to),
+    [props.diff, props.from, props.to],
+  );
+  const { graph, counts } = computed;
   const steps = (n: number): string => `${String(n)} ${n === 1 ? 'step' : 'steps'}`;
   const edges = (n: number): string => `${String(n)} ${n === 1 ? 'way' : 'ways'}`;
   return (

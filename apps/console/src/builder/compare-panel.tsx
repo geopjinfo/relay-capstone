@@ -1,4 +1,4 @@
-import { useMemo, useState, type JSX } from 'react';
+import { useCallback, useDeferredValue, useId, useMemo, useState, type JSX } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
@@ -24,10 +24,11 @@ export function ComparePanel(props: {
   onRestore: (old: WorkflowDefinition, id: string) => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
+  const titleId = useId();
   return (
-    <section aria-labelledby="compare-title" className="grid gap-2 rounded-control border p-3">
+    <section aria-labelledby={titleId} className="grid gap-2 rounded-control border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="compare-title" className="m-0 text-base">
+        <h2 id={titleId} className="m-0 text-base">
           Compare with a version
         </h2>
         <Button
@@ -57,6 +58,13 @@ function Comparison(props: {
   const [picked, setPicked] = useState<number | null>(null);
   const version = picked ?? all[0]?.version ?? null;
   const old = useVersionDefinition(workflowId, version);
+  const oldDef = old.data;
+  const restore = useCallback(
+    (id: string) => {
+      if (oldDef !== undefined) onRestore(oldDef, id);
+    },
+    [oldDef, onRestore],
+  );
   if (versions.isPending) return <Loading />;
   if (versions.isError) return <ErrorBanner error={versions.error} />;
   if (all.length === 0 || version === null) {
@@ -105,9 +113,7 @@ function Comparison(props: {
           old={old.data}
           draft={draft}
           label={`Version ${String(version)}`}
-          onRestore={(id) => {
-            onRestore(old.data, id);
-          }}
+          onRestore={restore}
         />
       )}
     </div>
@@ -120,19 +126,21 @@ function Diff(props: {
   label: string;
   onRestore: (id: string) => void;
 }): JSX.Element {
-  const { old, draft, label, onRestore } = props;
+  const { old, label, onRestore } = props;
+  // Typing in a step's settings stays quick: the comparison catches up when the builder is idle.
+  const draft = useDeferredValue(props.draft);
+  const diff = useMemo(() => diffGraph(old, draft), [old, draft]);
   const removed = useMemo(() => {
-    const { graph } = diffGraph(old, draft);
-    const ids = graph.nodes.flatMap((n) =>
+    const ids = diff.graph.nodes.flatMap((n) =>
       n.data.diff === 'removed' && n.data.kind === 'step' ? [n.data.label] : [],
     );
     return [...new Set(ids)];
-  }, [old, draft]);
+  }, [diff]);
   return (
     <>
       <SectionBoundary fallback="The graph couldn't be drawn. Removed steps are listed below.">
         <RestoreContext value={onRestore}>
-          <DiffGraph from={old} to={draft} fromLabel={label} toLabel="This draft" />
+          <DiffGraph from={old} to={draft} diff={diff} fromLabel={label} toLabel="This draft" />
         </RestoreContext>
       </SectionBoundary>
       {removed.length === 0 ? (

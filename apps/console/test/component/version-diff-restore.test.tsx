@@ -111,6 +111,7 @@ describe('version diff restore (REQ-325 part two)', () => {
     const graph = await within(section).findByRole('group', { name: 'Version changes graph' });
     await user.click(await within(graph).findByRole('button', { name: 'Restore old_note' }));
     expect(await within(canvas).findByText('old_note')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Step old_note' })).toHaveFocus();
     await waitFor(() => {
       expect(within(graph).queryByRole('button', { name: 'Restore old_note' })).toBeNull();
     });

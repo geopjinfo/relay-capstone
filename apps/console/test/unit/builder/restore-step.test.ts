@@ -54,13 +54,49 @@ describe('restoreStep (REQ-325 part two)', () => {
     expect(ways(second)).toEqual({ entry: 'a', a: 'b', b: 'c', c: 'd', d: null });
   });
 
-  it('REQ-325: joins a lost chain back up when its later step is restored first', () => {
+  it('REQ-325: restoring the later step of a lost chain first leaves the earlier way to connect', () => {
     const draft = deleted(OLD, ['b', 'c']);
     const first = restored(draft, OLD, 'c');
     expect(ways(first.definition)).toEqual({ entry: 'a', a: 'd', c: 'd', d: null });
     expect(first.said).toBe('Restored c. Nothing leads to it yet: connect a way to it.');
     const second = restored(first.definition, OLD, 'b').definition;
-    expect(ways(second)).toEqual({ entry: 'a', a: 'b', b: 'c', c: 'd', d: null });
+    expect(ways(second)).toEqual({ entry: 'a', a: 'd', b: 'c', c: 'd', d: null });
+  });
+
+  it('REQ-325: follows the branch the delete kept when a lost condition came after the step', () => {
+    const old = def([
+      { id: 'a', type: 'notify', params: { message: 'A' }, next: 'b' },
+      { id: 'b', type: 'delay', params: { seconds: 5 }, next: 'route' },
+      { id: 'route', type: 'condition', params: { left: 'x' }, on_true: 'x', on_false: 'y' },
+      { id: 'x', type: 'notify', params: { message: 'X' }, next: 'z' },
+      { id: 'y', type: 'notify', params: { message: 'Y' }, next: 'z' },
+      { id: 'z', type: 'notify', params: { message: 'Z' }, next: null },
+    ]);
+    const r = deleteSteps(old, ['b', 'route'], { route: 'keep_no' });
+    if (!r.ok) throw new Error(r.message);
+    const { definition, said } = restored(r.definition, old, 'b');
+    expect(ways(definition)).toEqual({ entry: 'a', a: 'b', b: 'y', y: 'z', z: null });
+    expect(said).toBe('Restored b, after a.');
+  });
+
+  it('REQ-325: ends a way out it can’t place and says so', () => {
+    const old = def([
+      { id: 'b', type: 'delay', params: { seconds: 5 }, next: 'route' },
+      { id: 'route', type: 'condition', params: { left: 'x' }, on_true: 'x', on_false: 'y' },
+      { id: 'x', type: 'notify', params: { message: 'X' }, next: null },
+      { id: 'y', type: 'notify', params: { message: 'Y' }, next: null },
+    ]);
+    // The trigger has since moved to a new start step, so nothing says which branch to take.
+    const draft = def([
+      { id: 'start', type: 'notify', params: { message: 'S' }, next: 'x' },
+      { id: 'x', type: 'notify', params: { message: 'X' }, next: null },
+      { id: 'y', type: 'notify', params: { message: 'Y' }, next: null },
+    ]);
+    const { definition, said } = restored(draft, old, 'b');
+    expect(definition.nodes.find((n) => n.id === 'b')?.next).toBeNull();
+    expect(said).toBe(
+      'Restored b. Nothing leads to it yet: connect a way to it. Its Then way ends for now: the step it went through is gone, so connect it.',
+    );
   });
 
   it('REQ-325: takes the trigger back when the version started at the step', () => {
@@ -96,12 +132,33 @@ describe('restoreStep (REQ-325 part two)', () => {
     expect(ways(definition)).toEqual({ entry: 'a', a: 'route', route: 'yes|null', yes: null });
   });
 
-  it('REQ-325: refuses a step the draft already has, or one the version lacks', () => {
+  it('REQ-325: leaves a way the author ended on purpose since', () => {
+    const draft = deleted(OLD, ['b']);
+    const ended: WorkflowDefinition = {
+      ...draft,
+      nodes: draft.nodes.map((n) => (n.id === 'a' ? { ...n, next: null } : n)),
+    };
+    expect(ways(restored(ended, OLD, 'b').definition)).toMatchObject({ a: null, b: 'c' });
+  });
+
+  it('REQ-325: refuses a step the draft already has, one the version lacks, or one it has twice', () => {
     expect(restoreStep(OLD, OLD, 'b')).toMatchObject({ ok: false, reason: 'duplicate_id' });
     expect(restoreStep(deleted(OLD, ['b']), OLD, 'zzz')).toMatchObject({
       ok: false,
       reason: 'unknown_node',
     });
+    const twice = def([...OLD.nodes, { id: 'b', type: 'notify', next: null }]);
+    expect(restoreStep(deleted(OLD, ['b']), twice, 'b')).toMatchObject({
+      ok: false,
+      reason: 'duplicate_id',
+    });
+  });
+
+  it('REQ-325: copies the settings, so the draft shares nothing with the version it came from', () => {
+    const draft = deleted(OLD, ['b']);
+    const node = restored(draft, OLD, 'b').definition.nodes.find((n) => n.id === 'b');
+    expect(node?.params).toEqual({ seconds: 5 });
+    expect(node?.params).not.toBe(OLD.nodes[1]?.params);
   });
 
   it('REQ-325: keeps a loop back to itself', () => {

@@ -7,16 +7,18 @@ import {
   portsOf,
   repeatedIds,
   type EditResult,
+  type NodeDef,
 } from './edits.js';
 
 const PORTS = ['next', 'on_true', 'on_false'] as const;
+const PORT_WORDS = { next: 'Then', on_true: 'Yes', on_false: 'No' } as const;
 
 /**
  * Puts back a step an older version had and the draft doesn't (REQ-325 part two), as that
  * version had it. Its ways out go where they went, passing through steps the draft also lost
  * (as a delete rewires them), so `a → b → c` restores `b` between `a` and `c`. A way in comes
  * back only where the draft still goes where the restored step went, which is what deleting it
- * left behind; a way the author pointed elsewhere since stays as it is.
+ * left behind; a way the author pointed elsewhere since, End included, stays as it is.
  */
 export function restoreStep(
   draft: WorkflowDefinition,
@@ -33,33 +35,21 @@ export function restoreStep(
   if (was === undefined) return fail('unknown_node', `That version has no step ${id}.`);
   const inDraft = new Set(draft.nodes.map((n) => n.id));
   const oldById = new Map(old.nodes.map((n) => [n.id, n]));
-  const ledTo = new Set<string>(draft.nodes.flatMap((n) => linksOf(n).map((l) => l.target)));
-  if (draft.entry !== '') ledTo.add(draft.entry);
   // Where a way into `t` ends up in the draft: through the old steps the draft lost, to the
   // first one it still has, or End. A lost condition passes on along either branch.
   const landings = (t: string | null | undefined): Set<string | null> => {
     const out = new Set<string | null>();
     const seen = new Set<string>();
     const walk = (at: string | null | undefined): void => {
-      if (at == null) {
+      if (at == null || seen.has(at)) {
         out.add(null);
         return;
       }
-      if (at === id) {
+      if (inDraft.has(at) || at === id) {
         out.add(at);
-        return;
-      }
-      if (seen.has(at)) {
-        if (!inDraft.has(at)) out.add(null);
         return;
       }
       seen.add(at);
-      if (inDraft.has(at)) {
-        out.add(at);
-        // A step nothing leads to yet (restored out of order) still passes on, so a lost chain
-        // comes back joined whichever end is restored first.
-        if (ledTo.has(at)) return;
-      }
       const node = oldById.get(at);
       if (node === undefined) {
         out.add(null);
@@ -72,39 +62,62 @@ export function restoreStep(
     walk(t);
     return out;
   };
-  // One target per way out; when a lost step forks, the first branch's landing is taken.
-  const onward = (t: string | null | undefined): string | null => {
-    const [first = null] = [...landings(t)];
-    return first;
-  };
-  const restored = { ...was };
-  for (const port of portsOf(was)) restored[port] = onward(was[port]);
-  // What deleting it would have left in its place: anywhere its own ways land, or End.
-  const leftBehind = new Set<string | null>([null]);
-  for (const port of portsOf(was)) for (const t of landings(was[port])) leftBehind.add(t);
+  const ports = portsOf(was);
+  const landed = new Map(ports.map((port) => [port, landings(was[port])]));
+  // What deleting it left in its place: where its own ways land. Only a condition's delete can
+  // end its way in instead ("keep neither").
+  const leftBehind = new Set<string | null>(isCondition(was) ? [null] : []);
+  for (const l of landed.values()) for (const t of l) leftBehind.add(t);
   leftBehind.delete(id);
 
   const ledIn: string[] = [];
+  // Where the ways that come back pointed: the landing the delete actually chose.
+  const chosen = new Set<string | null>();
   const nodes = draft.nodes.map((n) => {
     const before = oldById.get(n.id);
     if (before === undefined || before.type !== n.type) return n;
     let out = n;
     for (const port of PORTS) {
       if (before[port] !== id || !portsOf(n).includes(port)) continue;
-      if (!leftBehind.has(n[port] ?? null)) continue;
+      const now = n[port] ?? null;
+      if (!leftBehind.has(now)) continue;
+      chosen.add(now);
       out = { ...out, [port]: id };
       ledIn.push(n.id);
     }
     return out;
   });
-  const entry =
-    old.entry === id && leftBehind.has(draft.entry === '' ? null : draft.entry) ? id : draft.entry;
+  const draftEntry = draft.entry === '' ? null : draft.entry;
+  const entry = old.entry === id && leftBehind.has(draftEntry) ? id : draft.entry;
+  if (entry !== draft.entry) chosen.add(draftEntry);
+
+  // A copy, ports its type lacks left out, so the draft shares nothing with the cached version.
+  const restored: NodeDef = {
+    id: was.id,
+    type: was.type,
+    ...(was.params === undefined ? {} : { params: structuredClone(was.params) }),
+  };
+  const unsure: string[] = [];
+  for (const port of ports) {
+    const options = [...(landed.get(port) ?? [])];
+    const picked = options.length === 1 ? options : options.filter((t) => chosen.has(t));
+    // A lost condition after it forks: follow the branch the delete kept, or ask.
+    if (picked.length === 1) restored[port] = picked[0] ?? null;
+    else {
+      restored[port] = null;
+      unsure.push(PORT_WORDS[port]);
+    }
+  }
   const definition: WorkflowDefinition = { ...draft, entry, nodes: [...nodes, restored] };
   const from = [...new Set(ledIn)];
   if (entry !== draft.entry) from.unshift('the trigger');
+  const ends =
+    unsure.length === 0
+      ? ''
+      : ` Its ${unsure.join(' and ')} way ends for now: the step it went through is gone, so connect it.`;
   const said =
     from.length === 0
-      ? `Restored ${id}. Nothing leads to it yet: connect a way to it.`
-      : `Restored ${id}, after ${from.join(' and ')}.`;
+      ? `Restored ${id}. Nothing leads to it yet: connect a way to it.${ends}`
+      : `Restored ${id}, after ${from.join(' and ')}.${ends}`;
   return { ...done(definition), said };
 }
