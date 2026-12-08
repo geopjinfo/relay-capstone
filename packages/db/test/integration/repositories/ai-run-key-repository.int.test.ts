@@ -236,4 +236,14 @@ describe('ai run key repository (REQ-416 part two)', () => {
     await holding;
     expect(await claiming).toBe(false);
   });
+  it('REQ-416: a store whose own lease ran out stores nothing, even with no one else holding it', async () => {
+    const ws = await workspace();
+    expect(await tx(ws, (r) => r.claim('late', 30))).toBe(true);
+    await db.pool.query(
+      `UPDATE ai_run_keys SET lease_expires_at = now() - interval '1 second' WHERE workspace_id = $1`,
+      [ws],
+    );
+    expect(await tx(ws, (r) => r.store('late', `run:${ws}`, Buffer.from('x'), 1))).toBeNull();
+    expect(await tx(ws, (r) => r.read())).toBeNull();
+  });
 });
