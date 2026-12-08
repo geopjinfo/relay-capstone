@@ -371,6 +371,7 @@ export {
   createDemoRepository,
   type DemoRepository,
   type DemoRunRecord,
+  type ExpiredDemoRun,
   type DemoVisitorRecord,
   type NewDemoVisitor,
 } from './repositories/demo-repository.js';

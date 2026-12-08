@@ -240,6 +240,8 @@ export const API_ENV_SCHEMA = z
     RELAY_DEMO_ACTIVE_RUNS: int(1, 10_000).default(50),
     RELAY_DEMO_VISITORS_PER_HOUR: int(1, 1_000).default(10),
     RELAY_DEMO_VISITOR_HOURS: int(1, 168).default(24),
+    // How often the trial sweep clears expired visitors' runs (REQ-486 part three, D-1457).
+    RELAY_DEMO_SWEEP_SECONDS: int(10, 86_400).default(300),
     // Limits enforcement (REQ-234, D-381); read only with RELAY_ENFORCE_LIMITS on. A queued run
     // never started this long after it was created is cancelled; 0 turns that off.
     RELAY_QUEUE_TTL_SECONDS: int(0, 2_592_000).default(86_400),
@@ -451,6 +453,24 @@ export interface DemoSettings {
   /** New visitors one address may get in an hour. */
   readonly visitorsPerAddressHour: number;
   readonly visitorSeconds: number;
+  /** How often expired visitors' runs are cancelled and erased (needs DATABASE_PURGE_URL). */
+  readonly sweepMs: number;
+  /** The purge login the sweep erases through, whether or not retention is on; null without it. */
+  readonly purgeDatabase: DatabasePoolConfig | null;
+}
+
+/** The purge login's pool when retention or the trial's sweep needs one; null otherwise. */
+export function purgeDatabaseOf(
+  config: Pick<ApiConfig, 'retention' | 'demo'>,
+): DatabasePoolConfig | null {
+  return config.retention?.purgeDatabase ?? config.demo?.purgeDatabase ?? null;
+}
+
+/** Why the trial's sweep can't run, for an error at start (REQ-486); null when it can or the trial is off. */
+export function demoSweepProblem(config: Pick<ApiConfig, 'demo'>): string | null {
+  return config.demo !== null && config.demo.purgeDatabase === null
+    ? 'the hosted trial is on but DATABASE_PURGE_URL is not set: expired visitors and their runs will not be cleared (RUNBOOK, Hosted trial)'
+    : null;
 }
 
 export class ConfigError extends Error {
@@ -690,6 +710,19 @@ export function loadApiConfig(
     );
   }
   const e = parsed.data;
+  // Retention and the trial's sweep both delete through it (REQ-218); one pool serves both.
+  const purgeDatabase: DatabasePoolConfig | null =
+    e.DATABASE_PURGE_URL === undefined
+      ? null
+      : {
+          connectionString: e.DATABASE_PURGE_URL,
+          // Each job runs one batch at a time.
+          max: 2,
+          applicationName: 'relay-purge',
+          statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
+          idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
+          lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
+        };
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     profile: profile.profile,
@@ -821,6 +854,8 @@ export function loadApiConfig(
           activeRuns: e.RELAY_DEMO_ACTIVE_RUNS,
           visitorsPerAddressHour: e.RELAY_DEMO_VISITORS_PER_HOUR,
           visitorSeconds: e.RELAY_DEMO_VISITOR_HOURS * 3_600,
+          sweepMs: e.RELAY_DEMO_SWEEP_SECONDS * 1_000,
+          purgeDatabase,
         }
       : null,
     limits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS')
@@ -837,18 +872,7 @@ export function loadApiConfig(
       ? {
           batch: e.RELAY_PURGE_BATCH,
           everyMs: e.RELAY_PURGE_EVERY_SECONDS * 1_000,
-          purgeDatabase:
-            e.DATABASE_PURGE_URL === undefined
-              ? null
-              : {
-                  connectionString: e.DATABASE_PURGE_URL,
-                  // The job runs one batch at a time.
-                  max: 2,
-                  applicationName: 'relay-purge',
-                  statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
-                  idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
-                  lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
-                },
+          purgeDatabase,
         }
       : null,
     bulk:

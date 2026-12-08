@@ -1899,7 +1899,7 @@ Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
 - The README shows the licence, `relay --version` prints the version, licence and where the licence files are without calling the api, and the api, worker and TrustDesk images carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. The landing-page footer comes with `apps/site`.
 
 ### REQ-486 Hosted trial (v2 Should, G11)
-A public demo instance on the production profile with Mock AI, seeded data and a nightly reset, where a passwordless visitor starts the seeded workflows and acts only on the runs it started; one-click deploy templates; "Try it" on the landing page. Part one is the api (D-1454); part two the console "Try it" page and landing link; part three the Render and Railway templates and the nightly reset.
+A public demo instance on the production profile with Mock AI, seeded data and a reset that clears each visitor's runs once it expires (D-1457, in place of the planned nightly reset), where a passwordless visitor starts the seeded workflows and acts only on the runs it started; one-click deploy templates; "Try it" on the landing page. Part one is the api (D-1454); part two the console "Try it" page and landing link; part three the reset and closed webhooks (D-1457); part four the Render and Railway templates.
 
 Part one, the open `/demo` api:
 - Behind `RELAY_HOSTED_DEMO`, off by default, production only and refused under graded. With it off, no `/demo` route exists.
@@ -1917,6 +1917,12 @@ Part two, the console page and the landing link:
 - The page lists the allowed workflows, each with its sample input from the pack (editable; anything but a JSON object is refused before a call), starts one, lists the visitor's runs, and shows a chosen run's steps, polling until it ends. A run waiting on a gate shows Approve and Reject.
 - A 404 from `POST /demo/visitors` says the trial isn't open on this server; 429 and 503 answers are shown in words, not codes.
 - The landing page shows "Try it" between "See it run" and "Read the docs" only when the build sets `RELAY_SITE_TRY_URL` (an https URL ending in `#/try`, a Docker build argument of the site image); otherwise the hero is unchanged.
+
+Part three, the reset:
+- With the trial on and a purge login (`DATABASE_PURGE_URL`), every api sweeps every `RELAY_DEMO_SWEEP_SECONDS` (default 300, 10 to 86,400): up to 100 runs of expired visitors, oldest first. Each live one is cancelled through the run cancel path, once (a run already asked to stop isn't asked again, and one a worker holds is flagged now and erased on a later pass once it ends); finished ones are erased through the purge login; a visitor expired over ten minutes ago with no runs left is deleted. The purge login is used whether or not retention is on. A pass that cancelled, erased or deleted something leaves one audit row, `demo_sweep`, as the system; a pass with nothing to do leaves none. A live visitor's runs are never touched.
+- `POST /demo/visitors` deletes only visitors expired over ten minutes ago with no runs left, so no run loses its link before the sweep clears it, including one whose start passed the token check just before expiry.
+- With the trial on and no purge login, the api starts and logs an error naming `DATABASE_PURGE_URL`; nothing is swept.
+- With the trial on, `POST /hooks/{workflowId}` answers 404 `not_found` before any lookup, whatever the secret; the route stays documented, so the production OpenAPI document doesn't change. With it off, webhooks are unchanged.
 
 ### REQ-480 Idempotency support badge (v2 Must, G11)
 Decisions D-1264 onward. REQ-482, REQ-494, REQ-507, REQ-517, REQ-582 and REQ-601 read this badge.

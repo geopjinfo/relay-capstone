@@ -224,6 +224,7 @@ import { createGitSourceController } from './controllers/git-source-controller.j
 import { gitSourceRoutes } from './routes/git-source-routes.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
+import { createDemoSweep, type DemoSweep } from './services/demo-sweep-service.js';
 import {
   createApprovalExpirySweeper,
   type ApprovalExpirySweeper,
@@ -597,6 +598,43 @@ export function wireRetentionJob(w: {
     everyMs: w.retention.everyMs,
     log: w.logger,
     ...(w.metrics === undefined ? {} : { metrics: w.metrics }),
+  });
+}
+
+/**
+ * The hosted trial's sweep (REQ-486 part three, D-1457): reads the trial's tables and audits
+ * through the api's scoped unit of work, cancels through the run cancel path, and erases through
+ * the purge role's pool. main.ts starts it only with the trial on and a purge login set.
+ */
+export function wireDemoSweep(w: {
+  readonly db: Kysely<Database>;
+  readonly purgeDb: Kysely<Database>;
+  readonly logger: Logger;
+  readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
+  readonly everyMs: number;
+}): DemoSweep {
+  const uow = createUnitOfWork(
+    w.db,
+    (ex) => createRepositories(ex, DEFAULT_SCOPE),
+    apiHooks(w.logger),
+  );
+  return createDemoSweep({
+    apiUow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        demo: createDemoRepository(ex, DEFAULT_SCOPE),
+        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      }),
+      apiHooks(w.logger),
+    ),
+    purgeUow: createUnitOfWork(w.purgeDb, (ex) => ({
+      purge: createPurgeRepository(ex, DEFAULT_SCOPE),
+    })),
+    cancel: createCancelService({ uow, ...metricsDep(w.metrics) }),
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+    batch: 100,
+    everyMs: w.everyMs,
+    log: w.logger,
   });
 }
 
@@ -1622,8 +1660,9 @@ export function wireApi(w: Wiring): WiredApi {
     on: flagOn(flags.flags, 'RELAY_SLACK_APPROVALS'),
     ...chatDeps,
   });
+  const demoOn = flagOn(flags.flags, 'RELAY_HOSTED_DEMO');
   const demo = demoRoutesFor(w, hooks, {
-    on: flagOn(flags.flags, 'RELAY_HOSTED_DEMO'),
+    on: demoOn,
     triggers: triggerService,
     approvals: approvalService,
   });
@@ -1641,12 +1680,15 @@ export function wireApi(w: Wiring): WiredApi {
     ...(rateLimiter === undefined ? {} : { rateLimiter }),
     publicRoutes: [
       opsRoutes(ops),
+      // A hosted trial takes no webhooks (D-1457): the seeded secrets are public, and a re-seed
+      // or a missing proxy rule would otherwise reopen a way in past every demo limit.
       webhookRoutes(triggers, {
         signing: secretsOn,
         inputCheck: usageOn,
         limiter: rateLimiter ?? null,
         admission: admissionOn,
         inboundEmail: flagOn(flags.flags, 'RELAY_INBOUND_EMAIL'),
+        closed: demoOn,
         ...eventsDep,
       }),
       ...loginRoutes,
