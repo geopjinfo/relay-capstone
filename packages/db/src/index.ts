@@ -109,6 +109,12 @@ export {
   type WorkflowGitSourceRepository,
 } from './repositories/workflow-git-source-repository.js';
 export {
+  createExampleRepository,
+  type ExampleRemoval,
+  type ExampleRepository,
+  type ExampleWorkflow,
+} from './repositories/example-repository.js';
+export {
   createWorkflowReviewRepository,
   type ReviewRequestOutcome,
   type WorkflowReviewStatus,

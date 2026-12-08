@@ -1090,6 +1090,15 @@ export interface WorkflowGitSourcesTable {
   updated_at: Generated<Date>;
 }
 
+/** An example workflow loaded from a template (REQ-346); removal goes through relay_remove_example. */
+export interface WorkflowExamplesTable {
+  workspace_id: string;
+  workflow_id: string;
+  template_id: string;
+  loaded_sha256: Buffer;
+  loaded_at: Generated<Date>;
+}
+
 /** A draft review (REQ-591): bound to the draft's sha256; decided rows stay as history. */
 export type WorkflowReviewStatus = 'requested' | 'approved' | 'changes_requested' | 'withdrawn';
 export interface WorkflowReviewsTable {
@@ -1276,6 +1285,7 @@ export interface Database {
   prompts: PromptsTable;
   workflow_git_sources: WorkflowGitSourcesTable;
   workflow_reviews: WorkflowReviewsTable;
+  workflow_examples: WorkflowExamplesTable;
   workflow_review_comments: WorkflowReviewCommentsTable;
   org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;

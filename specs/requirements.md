@@ -3270,6 +3270,15 @@ Covered by REQ-591 with REQ-221 and REQ-212's validate route, closed with D-1800
 
 - With `publish_requires_review` on, an editor's publish is held (`review_required`) and the editor asks for a review of the stored draft (REQ-591). The reviewer reads the structural diff from the last published version to the draft (`GET /workflows/{id}/diff?from={n}&to=draft`) and publish's checks on it (`POST /workflows/validate`), then approves; the requester can't approve their own request, and nothing of this touches the run approvals tables.
 
+### REQ-346 Example workflows loader (v2 Could, G14, size S)
+
+Depends on REQ-341. Decision D-1801. Never in the graded profile (B5).
+
+- With the production profile and `RELAY_EXAMPLES` on (off by default, forced off under graded), `POST /examples` (`workflows:write`) instantiates the showcase templates `wf_refund_once`, `wf_triage_guarded` and `wf_incident_rollback` as drafts with ids `example_<template>` (`_2` and on when another workspace holds that id) and tags each one as an example. A webhook example gets a random secret, shown once in the answer. A template already loaded in the workspace is listed in `skipped`, and one this deployment doesn't serve (a flag it needs is off) in `unavailable`. `RELAY_EXAMPLES` without `RELAY_TEMPLATES` fails startup.
+- `GET /examples` (`workflows:read`) lists the tagged examples, oldest first, with name and status.
+- `DELETE /examples` (`workflows:publish`) removes, in one call, every example that is still the untouched draft it was loaded as, with its cascaded child rows, and audits each as `deleted`. An example that was published (or has a version), has a run, or whose definition or builder draft changed is kept and listed with `published`, `has_runs` or `edited`; one someone attached settings to (grants, approval or retry policies, a Git link, schedules, comments, reviews, webhook endpoints, budgets) is kept as `configured`. A workflow that isn't a tagged `example_` draft of the caller's workspace is never deleted. Each removal commits on its own, so a call that fails part way can be repeated.
+- Migration 0114 adds `workflow_examples` (one row per template and workspace, workspace RLS, api SELECT and INSERT only) and `relay_remove_example(workflow_id)`, an owner function the api may execute, which takes the workspace from the transaction's `relay.workspace_id`, never from an argument; the api role keeps no DELETE on workflows.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)

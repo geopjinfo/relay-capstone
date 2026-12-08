@@ -108,6 +108,7 @@ const TENANT_TABLES = [
   'workflow_git_sources',
   // Review comments on steps (REQ-331).
   'workflow_comments',
+  'workflow_examples',
   // Hosted-trial visitors and the runs they started (REQ-486).
   'demo_visitors',
   'demo_runs',
@@ -361,6 +362,12 @@ beforeAll(async () => {
   await db.pool.query(
     `INSERT INTO workflow_test_cases (workspace_id, workflow_id, name, body)
      VALUES ('ws_default', $1, 'home', '{}'), ('ws_other', $2, 'other', '{}')`,
+    [homeWf, otherWf],
+  );
+  // And an example tag in each (REQ-346).
+  await db.pool.query(
+    `INSERT INTO workflow_examples (workspace_id, workflow_id, template_id, loaded_sha256)
+     VALUES ('ws_default', $1, 'tpl_home', sha256('home')), ('ws_other', $2, 'tpl_other', sha256('other'))`,
     [homeWf, otherWf],
   );
   // And a builder draft in each (REQ-314).

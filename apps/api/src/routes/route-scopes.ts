@@ -69,6 +69,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /templates/:templateId/thumbnail': on('workflows:read'),
   'POST /templates/:templateId/simulate': on('workflows:read'),
   'POST /templates/:templateId/instantiate': on('workflows:write'),
+  'GET /examples': on('workflows:read'),
+  'POST /examples': on('workflows:write'),
+  // Removal deletes workflows, so it asks for what publish asks for.
+  'DELETE /examples': on('workflows:publish'),
   'GET /workflows': on('workflows:read'),
   'GET /workflows/:workflowId': on('workflows:read', 'workflow'),
   'POST /workflows': on('workflows:write'),
