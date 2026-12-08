@@ -379,4 +379,31 @@ describe('describe into a builder draft (REQ-562)', () => {
     const res = await describeInto(on, 'wf_desc_long', '0', `Tell${'\u0001'.repeat(3_989)}support`);
     expect(res.statusCode).toBe(200);
   });
+
+  it("REQ-562: the draft carries the workflow's layout, so commit keeps its labels and notes", async () => {
+    await published(on, 'wf_desc_layout');
+    const layout = {
+      schema: 1,
+      nodes: { say: { x: 5, y: 6, label: 'Tell the team' } },
+      notes: [{ id: 'n1', x: 1, y: 2, w: 100, h: 40, text: 'Owned by support' }],
+      groups: [],
+    };
+    const put = await on.app.inject({
+      method: 'PUT',
+      url: '/workflows/wf_desc_layout/builder/ui',
+      headers: { ...JSON_HEADERS, 'if-match': '0' },
+      payload: JSON.stringify({ ui: layout }),
+    });
+    expect(put.statusCode).toBe(200);
+    answer = () => COMPILED;
+    const res = await describeInto(on, 'wf_desc_layout', '0');
+    // The draft drops positions of steps it no longer has but keeps the free note.
+    expect(DescribedDraftResponse.parse(res.json()).draft?.ui.notes).toEqual(layout.notes);
+    const stored = await on.db
+      .selectFrom('workflow_builder_drafts')
+      .select('ui')
+      .where('workflow_id', '=', 'wf_desc_layout')
+      .executeTakeFirstOrThrow();
+    expect(JSON.stringify(stored.ui)).toContain('Owned by support');
+  });
 });
