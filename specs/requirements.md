@@ -2567,6 +2567,15 @@ Decision D-1622. Behind `RELAY_BUILDER_PRESENCE` (production off, refused under 
 - The lock is soft: saves, draft commits and publishes never read either table.
 - An unknown workflow is 404 and writes nothing; without the flag, or under graded, none of the routes exist.
 
+### REQ-330 Presence and soft lock, console part (v2 Could, G7b)
+Decision D-1623. Only in production with `RELAY_BUILDER_PRESENCE` on; otherwise the builder sends no presence call and shows nothing new.
+- The open builder sends a presence heartbeat on load and every `heartbeat_seconds`, and a leave when it closes.
+- The first edit claims the lock at once (without `take_over`); while the last edit is under 25 seconds old, each heartbeat extends the lock instead.
+- Above the Edit toolbar, "Also here:" lists everyone else with the builder open: a two-letter avatar and their label, with "(editing)" on the lock holder. The caller is left out.
+- While someone else holds the lock, a polite live region says "{label} is editing this workflow. Changes you make now may overwrite theirs." with a "Take over editing" button that claims it with `take_over`. Nothing stops an edit or a save.
+- After someone takes the lock over, the warning says "{label} took over editing. Your changes still save, but they may overwrite theirs." until the caller takes it back or the lock ends.
+- An api error hides the bar rather than showing stale avatars.
+
 ### REQ-326 Large flows, part one (v2 Should, G7b)
 - An edit that changes no card (a step's settings, most of the time) leaves the canvas's graph the same object, so nothing is laid out or redrawn, and cards dragged by hand keep their places. An edit that changes any card, including a check result that changes a card's count pill, still lays the whole canvas out again and puts dragged cards back, as before.
 - In the builder the canvas is one Tab stop (a roving tabindex): the trigger card at first, then the last card focused while it is still drawn, else the step selected in the Steps list. The arrow keys move focus between cards in reading order (top to bottom, then left to right), Home and End to the first and last. On a selected card the arrow keys still move the card (REQ-315).

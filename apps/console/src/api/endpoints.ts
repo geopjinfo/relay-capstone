@@ -8,6 +8,7 @@ import type {
   CatalogResponse,
   ApiKey,
   ApiKeyList,
+  BuilderPresence,
   CreateApiKeyRequest,
   CreateWebhookRequest,
   DiscoveredWorkflow,
@@ -319,6 +320,40 @@ export async function discardBuilderDraft(
   await client.request<null>(`/workflows/${seg(workflowId)}/builder/draft`, {
     method: 'DELETE',
     ifMatch: revision,
+  });
+}
+
+/** An open builder tab's heartbeat (REQ-330): who else is here and who holds the edit lock. */
+export async function putBuilderPresence(
+  client: ApiClient,
+  workflowId: string,
+): Promise<BuilderPresence> {
+  return (
+    await client.request<BuilderPresence>(`/workflows/${seg(workflowId)}/builder/presence`, {
+      method: 'PUT',
+    })
+  ).body;
+}
+
+/** Takes or extends the soft edit lock; someone else's stays theirs unless `takeOver`. */
+export async function putBuilderLock(
+  client: ApiClient,
+  workflowId: string,
+  takeOver: boolean,
+): Promise<BuilderPresence> {
+  return (
+    await client.request<BuilderPresence>(`/workflows/${seg(workflowId)}/builder/lock`, {
+      method: 'PUT',
+      body: takeOver ? { take_over: true } : {},
+    })
+  ).body;
+}
+
+/** The tab is closing: drop out of the list and let go of the lock. Outlives the page. */
+export async function leaveBuilder(client: ApiClient, workflowId: string): Promise<void> {
+  await client.request<null>(`/workflows/${seg(workflowId)}/builder/presence`, {
+    method: 'DELETE',
+    keepalive: true,
   });
 }
 
