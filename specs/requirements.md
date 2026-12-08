@@ -1235,11 +1235,11 @@ Part one:
 - A polite status line names the step shown ("Step 3 of 7: refund_gate, approval, succeeded"). While playing it is updated at most once every 2 s, and once more when play stops. Live, it says "Live: showing the whole run".
 
 Part two:
-- A card whose latest step is on attempt 2 or later shows "Attempt N" beside its step link. A step without an attempt (the simulator's overlay) counts as its first.
-- Taken edges are drawn in the accent colour. The edge or edges into the latest step shown (step N in replay, the last step in Live) carry `graph-edge-latest` and plot in over four steps, once each time the latest step changes.
+- A card whose latest step is on attempt 2 or later shows "Attempt N" beside its step link, and the Steps so far list adds ", attempt N" to that step. A step without an attempt (the simulator's overlay) counts as its first.
+- Taken edges are drawn in the accent colour. The edge or edges into the latest step shown (step N in replay, the last step in Live) carry `graph-edge-latest` and plot in over four steps, once when that edge becomes the latest and again when the latest step moves on by one along the same edge (round a loop).
 - An approval card whose latest step is `waiting` wears a halo: a still ring in the waiting colour, plus a pulse that runs three times and stops (WCAG 2.2.2). The halo goes when the step leaves `waiting`.
 - A card nudges once, a small side-to-side shake, when its latest step turns `failed`, including on first paint of a failed run. It doesn't nudge again while the step stays failed.
-- The motion preference (REQ-348) and a hidden tab (REQ-356) cut the trace, the pulse and the nudge. The colours, ring, chips and words stay.
+- The motion preference (REQ-348) cuts the trace, the pulse and the nudge, and a hidden tab (REQ-356) pauses the trace and pulse and drops the nudge. The colours, ring, chips and words stay.
 
 ### REQ-251 Trigger, re-run and cancel from the console (v2 Must, G4b)
 - For a signed-in session only (D-411); a token tab keeps v1's run page, with Cancel run alone, and v1's read-only workflow page, their markup and calls unchanged.

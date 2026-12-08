@@ -294,6 +294,8 @@ describe('run playback', () => {
     await screen.findAllByRole('link', { name: 'Step 1' });
     expect(within(card(container, 'check_order')).getByText('Attempt 3')).toBeInTheDocument();
     expect(within(card(container, 'hold')).queryByText(/^Attempt/)).toBeNull();
+    expect(listed()[0]).toBe('Step 1: check_order, succeeded, attempt 3');
+    expect(listed()[1]).toBe('Step 2: is_shipped, succeeded');
   });
 
   it('REQ-354: a waiting approval card wears the halo, and only while it waits', async () => {
@@ -352,6 +354,10 @@ describe('run playback', () => {
       'aria-label',
       expect.stringMatching(/^hold to check_order/),
     );
+    // The trace's class name swaps with each step, so an edge a loop takes again replays it.
+    expect(latest()[0]?.classList.contains('graph-edge-trace-a')).toBe(true);
+    await user.click(control('Previous step'));
+    expect(latest()[0]?.classList.contains('graph-edge-trace-b')).toBe(true);
     await user.click(control('First step'));
     expect(latest()).toHaveLength(1);
     expect(latest()[0]).toHaveAttribute(

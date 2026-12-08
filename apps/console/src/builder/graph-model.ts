@@ -224,7 +224,7 @@ function branchOf(step: OverlayStep): 'Yes' | 'No' | null {
 function takenOf(
   run: RunOverlay,
   links: ReadonlyMap<string, readonly Link[]>,
-): { taken: Set<string>; latest: Set<string> } {
+): { taken: Set<string>; latest: Set<string>; lastSeq: number } {
   const steps = [...run.steps].sort((a, b) => a.step_seq - b.step_seq);
   const taken = new Set<string>();
   let latest = new Set<string>();
@@ -244,7 +244,7 @@ function takenOf(
     latest = new Set(chosen.map((l) => edgeId(prev.node_id, l.label)));
     for (const id of latest) taken.add(id);
   });
-  return { taken, latest };
+  return { taken, latest, lastSeq: steps.at(-1)?.step_seq ?? 0 };
 }
 
 function edgeId(source: string, label: Link['label']): string {
@@ -298,8 +298,13 @@ export function buildGraph(
   }
   const back = backEdges(TRIGGER_ID, out);
   const visits = run === undefined ? undefined : visitsOf(run);
-  const { taken, latest } =
-    run === undefined ? { taken: new Set<string>(), latest: new Set<string>() } : takenOf(run, links);
+  const { taken, latest, lastSeq } =
+    run === undefined
+      ? { taken: new Set<string>(), latest: new Set<string>(), lastSeq: 0 }
+      : takenOf(run, links);
+  // Two names for one trace, swapped each step, so a loop that comes back along the same edge
+  // restarts the animation: a class that merely stays on doesn't replay it.
+  const trace = lastSeq % 2 === 0 ? 'graph-edge-trace-a' : 'graph-edge-trace-b';
   const selectedNode =
     run?.selectedStep == null
       ? undefined
@@ -405,7 +410,7 @@ export function buildGraph(
         'graph-edge',
         isBack ? 'graph-edge-back' : '',
         isTaken ? 'graph-edge-taken' : '',
-        latest.has(id) ? 'graph-edge-latest' : '',
+        latest.has(id) ? `graph-edge-latest ${trace}` : '',
       ]
         .filter((c) => c !== '')
         .join(' '),

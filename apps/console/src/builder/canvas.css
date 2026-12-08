@@ -88,7 +88,7 @@
 }
 
 .graph-edge-taken .react-flow__edge-path {
-  /* The accent trace of REQ-354. */
+  /* The accent, so the path a run took stands apart from the ways it could have gone (REQ-354). */
   stroke: var(--accent);
   stroke-width: 2.5;
   /* Taken reads solid, even round a loop. */
@@ -255,10 +255,23 @@
  * 2.2.2) and then keeps a still ring. The motion preference cuts both, leaving the colours.
  */
 .graph-edge-latest .react-flow__edge-path {
-  animation: edge-trace calc(var(--dur-watch) * 2) steps(4, end) 1 both;
+  animation: edge-trace-a calc(var(--dur-watch) * 2) steps(4, end) 1 both;
 }
 
-@keyframes edge-trace {
+.graph-edge-trace-b .react-flow__edge-path {
+  animation-name: edge-trace-b;
+}
+
+@keyframes edge-trace-a {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes edge-trace-b {
   from {
     opacity: 0.2;
   }
@@ -268,7 +281,6 @@
 }
 
 .graph-card[data-halo='true'] {
-  position: relative;
   box-shadow: 0 0 0 3px var(--status-waiting-approval-dot);
 }
 

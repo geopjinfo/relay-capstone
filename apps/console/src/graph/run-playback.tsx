@@ -216,7 +216,7 @@ export function RunPlayback(props: {
               >
                 {`Step ${String(s.step_seq)}`}
               </a>
-              {`: ${s.node_id}, ${s.status}`}
+              {`: ${s.node_id}, ${s.status}${s.attempt > 1 ? `, attempt ${String(s.attempt)}` : ''}`}
             </li>
           ))}
         </ol>
