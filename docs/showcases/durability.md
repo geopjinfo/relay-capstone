@@ -37,3 +37,11 @@ The design behind it is in [ADR-0007](../adr/0007-runtime-ports.md) (ports and a
 - The 6.2 s restart figure needs PgBouncer's `server_login_retry` at 1 s (RUNBOOK "Postgres failover and PgBouncer"). With its 15 s default a restart still recovers, in about 18 s.
 - 81 runs/s is a peak. The sustained rate at 10 workers was 50 runs/s, because the host ran out of CPU.
 - The ignored-key figure is the cost of a receiver that ignores `Idempotency-Key`: one repeat for each crash between the send and its checkpoint. Relay's step key prevents repeats only at a service that honours it.
+
+## Recorded take
+
+Recorded on 2026-12-08 from main at eef90bb9 on a 4 vCPU cloud container (D-1911). The cut runs 61.8 s at 1920x1080 with a title card before each beat; the video and its raw parts are kept with the project files, not in the repo.
+
+- Faults: `pnpm chaos:faults` passed all 8 scenarios, 8 of 8 runs each and 0 duplicates, in 238 s. The Postgres restart recovered in 5.7 s. The clip replays the run's own output lines, sped up and labelled as such.
+- Recovery: the demo overlay's Try page, "Refund with no double charge" on the "Refund approved" sample. The email step failed with its connection refused after the refund succeeded; once email was back, Recover carried 5 steps and ran only `email_customer`, and the child run succeeded. The counters read 0 side effects carried out twice.
+- Scale and proof: the E-024 table as a still, then the landing page's "Every run finishes" proof link opening the proof page.

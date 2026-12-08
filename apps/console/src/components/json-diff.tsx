@@ -50,7 +50,8 @@ export function JsonDiff(props: {
   afterLabel: string;
 }): JSX.Element {
   // break-words undoes the app shell's wrap-anywhere, which lets the long values squeeze the
-  // Field column until its names break mid-word.
+  // Field column until its names break mid-word. The values take wrap-anywhere back: it breaks a
+  // word only when the word can't fit, where break-all cut prose mid-word ("tw o days").
   return (
     <table className="w-full text-sm break-words">
       <caption className="text-left font-medium">{props.caption}</caption>
@@ -68,8 +69,8 @@ export function JsonDiff(props: {
               {row.field}
               {row.changed && <span className="visually-hidden"> (changed)</span>}
             </th>
-            <td className="font-mono text-xs break-all">{show(row.before)}</td>
-            <td className="font-mono text-xs break-all">{show(row.after)}</td>
+            <td className="font-mono text-xs wrap-anywhere">{show(row.before)}</td>
+            <td className="font-mono text-xs wrap-anywhere">{show(row.after)}</td>
           </tr>
         ))}
       </tbody>

@@ -11,6 +11,7 @@ import {
   type Run,
 } from '@relay/contract';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { BUTTON_VARIANTS } from '../../src/components/button.js';
 import { createApiClient } from '../../src/api/api-fetch.js';
 import { createVisitorStore } from '../../src/api/demo-visitor-store.js';
 import {
@@ -172,6 +173,30 @@ describe('#/try (hosted trial)', () => {
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
     });
+  });
+
+  it('REQ-486: a run in "Your runs" reads as a link, not white text on a transparent button', async () => {
+    renderTry(
+      {
+        'GET /demo/workflows': () => json(200, WORKFLOWS),
+        'GET /demo/runs': () =>
+          json(200, {
+            runs: [
+              {
+                run_id: 'run_t1',
+                workflow_id: EXPENSE,
+                status: 'failed',
+                created_at: '2026-12-08T00:00:00.000Z',
+                finished_at: '2026-12-08T00:00:01.000Z',
+              },
+            ],
+          } satisfies DemoRunList),
+      },
+      { stored: true },
+    );
+    const open = await screen.findByRole('button', { name: new RegExp(`${EXPENSE} · run_t1`) });
+    // jsdom applies no stylesheet, so check the classes: the bare button rule is ink on white text.
+    for (const cls of BUTTON_VARIANTS.link.split(' ')) expect(open).toHaveClass(cls);
   });
 
   it('REQ-509: a showcase says its AI is scripted, and starts with the picked template sample', async () => {
