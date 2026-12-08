@@ -159,7 +159,7 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
   child_run_failed: {
     title: 'A workflow this run called failed or was cancelled.',
     safe: 'Steps after the call did not run. What the called run sent is on its own trace.',
-    next: "Open the called run to see why it ended, fix it, then re-run, or set the step to continue when the called run fails.",
+    next: 'Open the called run to see why it ended, fix it, then re-run, or set the step to continue when the called run fails.',
     action: 'step',
   },
   child_run_refused: {
