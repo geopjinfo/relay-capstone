@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { drillReport, vendorLine, vendorRound } from '../../drills/support/vendor-round.js';
+import { startLossyRelay } from '../../drills/support/lossy-relay.js';
+import {
+  drillReport,
+  lostAnswerLines,
+  vendorLine,
+  vendorRound,
+} from '../../drills/support/vendor-round.js';
 import { startVendorStandIn, type VendorStandIn } from '../../drills/support/vendor-stand-in.js';
 import { isSkipped, vendors, vendorTarget, type Vendor } from '../../drills/support/vendors.js';
 
@@ -128,8 +134,11 @@ describe('vendor drill settings (REQ-592)', () => {
       ['resend', [{ effects: 1, ok: true }]],
       ['github', [{ effects: 2, ok: true }]],
     ]);
-    const report = drillReport({ req: 'REQ-592' }, planned, 1, held);
+    const lost = [{ vendor: 'resend', mode: 'retried', complete: true }];
+    const report = drillReport({ req: 'REQ-592' }, planned, 1, held, new Map(), lost);
     expect(report['complete']).toBe(true);
+    // Part two left out (a filtered run) is not a complete run.
+    expect(drillReport({}, planned, 1, held)['complete']).toBe(false);
     const text = JSON.stringify(report);
     for (const secret of ['re_abc123', 'xoxb-1-2-abc', 'github_pat_x'])
       expect(text).not.toContain(secret);
@@ -178,5 +187,100 @@ describe('vendor drill settings (REQ-592)', () => {
     await send('Relay drill t1');
     expect(await github.effects('t1', 0)).toEqual(['1', '3']);
     await github.cleanup(['1', '3']);
+  });
+
+  it('REQ-592: the lossy relay lets the send land, then drops the answer; lookups pass through', async () => {
+    standIn = await startVendorStandIn('stand-in-token');
+    const relay = await startLossyRelay(standIn.origin);
+    try {
+      const headers = {
+        authorization: 'Bearer stand-in-token',
+        'content-type': 'application/json',
+        'user-agent': 'x',
+      };
+      relay.loseNextAnswers(1);
+      await expect(
+        fetch(`${relay.origin}/api/chat.postMessage`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ channel: 'C', text: 'Relay drill t' }),
+        }),
+      ).rejects.toThrow();
+      expect(relay.lost()).toBe(1);
+      expect(standIn.posts().slack).toBe(1);
+      const history = await fetch(`${relay.origin}/api/conversations.history?channel=C&oldest=0`, {
+        headers,
+      });
+      expect(history.status).toBe(200);
+      const answered = await fetch(`${relay.origin}/repos/a/b/issues`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ title: 't' }),
+      });
+      expect(answered.status).toBe(201);
+      expect(relay.lost()).toBe(1);
+    } finally {
+      await relay.close();
+    }
+  });
+
+  it('REQ-592: the lost-answer lines count per mode, and any incomplete one makes the run incomplete', () => {
+    const [slack] = ready({ ...live, RESEND_TEST_KEY: '', GITHUB_DRILL_TOKEN: '' });
+    if (slack === undefined) throw new Error('no slack');
+    const lines = lostAnswerLines(
+      slack,
+      2,
+      ['retried', 'checked_first'],
+      new Map([
+        [
+          'retried',
+          [
+            { effects: 2, ok: true },
+            { effects: 2, ok: true },
+          ],
+        ],
+        [
+          'checked_first',
+          [
+            { effects: 1, ok: true },
+            { effects: 1, ok: true },
+          ],
+        ],
+      ]),
+    );
+    expect(lines).toEqual([
+      { vendor: 'slack', mode: 'retried', rounds: 2, effects: 4, duplicates: 2, complete: true },
+      {
+        vendor: 'slack',
+        mode: 'checked_first',
+        rounds: 2,
+        effects: 2,
+        duplicates: 0,
+        complete: true,
+      },
+    ]);
+    const planned = [slack];
+    const held = new Map([
+      [
+        'slack',
+        [
+          { effects: 2, ok: true },
+          { effects: 2, ok: true },
+        ],
+      ],
+    ]);
+    expect(drillReport({}, planned, 2, held, new Map(), lines)['complete']).toBe(true);
+    const failed = lostAnswerLines(
+      slack,
+      2,
+      ['retried', 'checked_first'],
+      new Map([['retried', [{ effects: 2, ok: true }]]]),
+      'relay could not reach',
+    );
+    expect(failed).toMatchObject([
+      { mode: 'retried', rounds: 1, complete: false, failure: 'relay could not reach' },
+      { mode: 'checked_first', rounds: 0, complete: false },
+    ]);
+    expect(drillReport({}, planned, 2, held, new Map(), failed)['complete']).toBe(false);
   });
 });

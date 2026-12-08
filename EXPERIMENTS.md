@@ -385,6 +385,7 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Setup:** branch `feature/vendor-drills`, production profile, api in process, workers as real processes, 4-vCPU cloud VM, Node 22. Each round kills the worker with SIGKILL after the send returned and before the checkpoint; another worker reclaims the run with the same step key.
 - **Command:** `RELAY_DRILL_ROUNDS=2 RELAY_DRILL_TARGET=stand-in pnpm drill:vendors` for the stand-ins; the live run takes the keys listed in the RUNBOOK's "Vendor duplicate drills".
 - **Result:** stand-ins only, which check the drill, not the vendors. Resend stand-in: 2 kills, 2 effects, 0 duplicates. Slack stand-in: 2 kills, 4 effects, 2 duplicates. GitHub stand-in: 2 kills, 4 effects, 2 duplicates. With no keys set, all three vendors are skipped with the variable to set. The live run is pending sandbox accounts for the three vendors.
+- **Part two, lost answer (D-1731):** the same stand-ins behind the lossy relay, 2 rounds per mode. `retried`: Resend 2 effects, 0 duplicates; Slack 4 effects, 2 duplicates; GitHub 4 effects, 2 duplicates. `checked_first` with one attempt plus recovery: Slack 2 effects, 0 duplicates; GitHub 2 effects, 0 duplicates. Report `complete: true`.
 - **Decision:** Slack and GitHub duplicates are published as measured (D-1730). The live rows get filled from the first complete run on a clean tree, and REQ-594 publishes them with their date and commit.
 
 ## E-026 Lease length against takeover time and false reclaims (REQ-575)

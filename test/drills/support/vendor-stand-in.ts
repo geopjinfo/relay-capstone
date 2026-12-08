@@ -29,6 +29,7 @@ interface Issue {
   readonly number: number;
   readonly title: string;
   state: 'open' | 'closed';
+  updated_at: string;
 }
 
 function send(res: ServerResponse, status: number, body: unknown): void {
@@ -123,13 +124,20 @@ export function startVendorStandIn(token: string): Promise<VendorStandIn> {
         number: issues.length + 1,
         title: String(field(body, 'title')),
         state: 'open',
+        updated_at: new Date().toISOString(),
       };
       issues.push(issue);
       send(res, 201, issue);
       return;
     }
     if (repo !== null && repo[1] === undefined && req.method === 'GET') {
-      send(res, 200, [...issues].reverse());
+      // GitHub's `since` keeps issues updated at or after it.
+      const since = Date.parse(url.searchParams.get('since') ?? '1970-01-01T00:00:00Z');
+      send(
+        res,
+        200,
+        [...issues].reverse().filter((i) => Date.parse(i.updated_at) >= since),
+      );
       return;
     }
     if (repo !== null && repo[1] !== undefined && req.method === 'PATCH') {
@@ -138,7 +146,10 @@ export function startVendorStandIn(token: string): Promise<VendorStandIn> {
         send(res, 404, { message: 'Not Found' });
         return;
       }
-      if (field(body, 'state') === 'closed') issue.state = 'closed';
+      if (field(body, 'state') === 'closed') {
+        issue.state = 'closed';
+        issue.updated_at = new Date().toISOString();
+      }
       send(res, 200, issue);
       return;
     }

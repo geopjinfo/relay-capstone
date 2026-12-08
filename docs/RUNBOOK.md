@@ -1654,6 +1654,13 @@ Each round starts a one-step run that sends to one vendor, kills the worker with
 
 The worker calls the vendors directly, so run it on a machine with direct HTTPS access; Node's fetch doesn't use `HTTPS_PROXY`.
 
+The same command then runs the lost-answer half (D-1731). A loopback relay sits in front of each vendor and lets one send land before dropping its answer. Two modes run:
+
+- **`retried`:** the plain send with the default retry. Expect Resend 1 effect per round, and Slack and GitHub 2.
+- **`checked_first`:** Slack and GitHub only. The send sits behind a lookup with one attempt. The failed run is recovered, and the child finds the send and skips it. Expect 1 effect per round.
+
+The lookups read everything since 5 s before the round began, so the drill's channel and repository must hold nothing else, and the machine's clock must be synced (NTP) to within those 5 s. Clean-up runs after a vendor's last round. With a live key, the token crosses loopback HTTP to the relay, so run the drill on a machine nobody else uses. Read the `lost_answer` lines of the report the same way as the vendor lines.
+
 ## MCP server
 
 `apps/mcp-server` (REQ-471) lets an MCP client, such as a desktop chat app or an IDE, list published workflows and start, read and cancel runs. It runs on stdio, started by the client, and is never in compose. It can't approve or reject: a run that reaches a gate waits for a person in the console.

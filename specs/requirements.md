@@ -3716,6 +3716,15 @@ Builds on REQ-483's kill -9 harness. Decision D-1730. Experiment E-027. REQ-594 
 - The report written to `RELAY_DRILL_OUT` holds the date, commit, `dirty` and `complete` flags, rounds, and per vendor its target, kills, effects, duplicates and any failure, or the skip line. `complete` is true only when at least one vendor ran and every vendor that ran held each round. A vendor that fails stops only its own rounds. It never holds a key. Slack messages the drill posted are deleted and GitHub issues it opened are closed, also when a round fails.
 - `pnpm drill:real-api` now runs only its own file (`test/drills/real-api.drill.ts`), so the two drills don't load each other's keys.
 
+Part two (D-1731): a lost answer instead of a crash.
+
+- A loopback lossy relay sits in front of each vendor, live or stand-in. It passes every request on. For a chosen send, it waits for the vendor's answer and then cuts the worker's connection, so the send lands but the worker sees `upstream_network`. Lookups (GETs) always pass.
+- Mode `retried`: the plain one-step send with the default retry policy. The retry sends again with the same key, so Resend makes 1 effect per round and Slack and GitHub make 2.
+- Mode `checked_first`: Slack and GitHub only. Resend's list can't be narrowed to one send, and it honours the key anyway. The send gets a REQ-481 lookup and check (`addCheckFirst`): Slack's channel history since the round began, and GitHub's issue list since the round began. A REQ-584 retry policy gives the send one attempt, so the lost answer fails the run. The drill then recovers the run (REQ-581). The child restarts at the lookup, finds the send and skips it, so each round makes 1 effect.
+- The report adds `lost_answer` lines per vendor and every mode it supports, also one that never ran: rounds, effects, duplicates, `complete`, and any failure. The run-level `complete` needs at least one such line and all of them complete.
+- The lookups read from 5 s before each round, and each round first waits 10 s, so a vendor clock up to 5 s ahead or behind keeps rounds apart. Clean-up waits until a vendor's rounds are all done, because closing a GitHub issue moves the `updated_at` that GitHub's `since` reads. Clocks more than 5 s apart from the vendor's need syncing first.
+- The e2e suite runs both modes against the stand-ins on every PR.
+
 ### REQ-471 Relay as an MCP server (v2 Should, G10, size S)
 
 Depends on REQ-130..135 (the add-on design, addons.md §4) and REQ-212 (API keys). Decision D-1591. REQ-136's run-scoped token is superseded by a scoped API key and is not built.
