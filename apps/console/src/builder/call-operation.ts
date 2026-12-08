@@ -199,10 +199,11 @@ function headerOf(scheme: IntegrationAuthScheme): string | null {
   }
 }
 
+/** The parts of an operation that say how it is signed. */
+export type AuthOperation = Pick<IntegrationOperation, 'security' | 'auth_schemes'>;
+
 /** How an operation can be signed, from its `security` alternatives and `auth_schemes`. */
-export function authOptions(
-  op: Pick<IntegrationOperation, 'security' | 'auth_schemes'>,
-): AuthOptions {
+export function authOptions(op: AuthOperation): AuthOptions {
   if (op.security === undefined || op.auth_schemes === null) return { kind: 'unknown' };
   if (op.security === null) return { kind: 'unsupported' };
   if (op.security.length === 0) return { kind: 'none' };
@@ -262,16 +263,29 @@ export function withConnection(
 /** One value of a params group, such as `path.customer`. */
 export function groupValue(params: unknown, group: ParamGroup, name: string): unknown {
   const g = isObject(params) ? params[group] : undefined;
-  return isObject(g) && Object.hasOwn(g, name) ? g[name] : undefined;
+  if (!isObject(g)) return undefined;
+  // Header names match whatever their spelling, as HTTP matches them.
+  if (group === 'header') {
+    const lower = name.toLowerCase();
+    return Object.entries(g).find(([k]) => k.toLowerCase() === lower)?.[1];
+  }
+  return Object.hasOwn(g, name) ? g[name] : undefined;
 }
 
-/** The group with one value set, or removed when undefined; undefined once the group is empty. */
+/**
+ * The group with one value set, or removed when undefined; undefined once the group is empty.
+ * With `fold`, another spelling of the name is replaced too, as for header names.
+ */
 export function withGroupValue(
   group: unknown,
   name: string,
   value: unknown,
+  fold = false,
 ): Record<string, unknown> | undefined {
-  const rest = Object.entries(isObject(group) ? group : {}).filter(([k]) => k !== name);
+  const lower = name.toLowerCase();
+  const rest = Object.entries(isObject(group) ? group : {}).filter(([k]) =>
+    fold ? k.toLowerCase() !== lower : k !== name,
+  );
   const next = Object.fromEntries(value === undefined ? rest : [...rest, [name, value]]);
   return Object.keys(next).length === 0 ? undefined : next;
 }

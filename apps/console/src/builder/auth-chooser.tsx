@@ -12,18 +12,18 @@ import type { CatalogConnection } from './use-idempotency.js';
 
 const INPUT = 'w-full rounded-control border px-2 py-1';
 
-// Which alternative the step's auth already fills; the first when none is filled yet.
+// Which alternative the step's auth already fills, or -1 when none is filled.
 function filledAlternative(alternatives: readonly (readonly AuthNeed[])[], auth: unknown): number {
-  const at = alternatives.findIndex((alt) =>
+  return alternatives.findIndex((alt) =>
     alt.every((need) => connectionFor(auth, need.header) !== null),
   );
-  return at === -1 ? 0 : at;
 }
 
 function NeedSelect(props: {
   need: AuthNeed;
   auth: unknown;
   connections: readonly CatalogConnection[];
+  loaded: boolean;
   onAuth: (auth: Record<string, unknown> | undefined) => void;
   onLeave: () => void;
 }): JSX.Element {
@@ -60,7 +60,7 @@ function NeedSelect(props: {
           </option>
         ))}
       </select>
-      {fits.length === 0 && (
+      {props.loaded && fits.length === 0 && (
         <p className="m-0 text-xs text-fg-muted">
           {`No connection can carry this yet. An admin adds a ${need.connectionTypes.join(' or ')} connection that allows this operation's server.`}
         </p>
@@ -78,13 +78,18 @@ export function AuthChooser(props: {
   auth: unknown;
   connectionsOn: boolean;
   connections: readonly CatalogConnection[];
+  /** False until the connection list has loaded, so "none can carry this" doesn't flash. */
+  connectionsLoaded: boolean;
   onAuth: (auth: Record<string, unknown> | undefined) => void;
   onLeave: () => void;
 }): JSX.Element {
   const id = useId();
   const options = authOptions(props.operation);
   const alternatives = options.kind === 'choices' ? options.alternatives : [];
-  const [picked, setPicked] = useState(() => filledAlternative(alternatives, props.auth));
+  const [choice, setPicked] = useState(0);
+  // What the auth fills wins, so an undo or a value set elsewhere shows under its own scheme.
+  const filled = filledAlternative(alternatives, props.auth);
+  const picked = filled === -1 ? choice : filled;
   const chosen = alternatives[picked] ?? alternatives[0] ?? [];
   const choose = (next: number): void => {
     // Headers only the other alternatives need are cleared, so the step never signs twice.
@@ -111,8 +116,8 @@ export function AuthChooser(props: {
       )}
       {options.kind === 'unsupported' && (
         <p className="m-0 text-danger-text">
-          This operation needs credentials no connection type can carry, so its calls will be
-          refused.
+          This operation needs credentials no connection type can carry, so its calls go out
+          unsigned and the vendor will likely refuse them.
         </p>
       )}
       {options.kind === 'choices' && !props.connectionsOn && (
@@ -152,6 +157,7 @@ export function AuthChooser(props: {
               need={need}
               auth={props.auth}
               connections={props.connections}
+              loaded={props.connectionsLoaded}
               onAuth={props.onAuth}
               onLeave={props.onLeave}
             />

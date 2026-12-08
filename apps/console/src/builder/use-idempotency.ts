@@ -58,6 +58,7 @@ function parseCatalog(body: unknown): readonly CatalogConnection[] {
  */
 export function useConnectionCatalog(): {
   readonly on: boolean;
+  readonly loaded: boolean;
   readonly connections: readonly CatalogConnection[];
 } {
   const { client } = useApi();
@@ -69,13 +70,13 @@ export function useConnectionCatalog(): {
   const query = useQuery({
     queryKey: DECLARATIONS_KEY,
     enabled: on,
-    queryFn: async ({ signal }): Promise<readonly CatalogConnection[]> => {
+    queryFn: async ({ signal }): Promise<readonly CatalogConnection[] | null> => {
       try {
         const res = await client.request<unknown>('/catalog/connections', { signal });
         return parseCatalog(res.body);
       } catch {
         // 404 without RELAY_CONNECTIONS, or the api is down: nothing is declared.
-        return NO_ROWS;
+        return null;
       }
     },
     // A lowered declaration must reach an open builder, so it rereads when the tab comes back.
@@ -83,7 +84,7 @@ export function useConnectionCatalog(): {
     refetchOnWindowFocus: true,
     retry: false,
   });
-  return { on, connections: query.data ?? NO_ROWS };
+  return { on, loaded: query.data != null, connections: query.data ?? NO_ROWS };
 }
 
 /** Each connection's declared support (REQ-480); a connection missing from it is undeclared. */

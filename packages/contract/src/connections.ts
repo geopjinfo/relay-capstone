@@ -389,8 +389,9 @@ export const ConnectionUsage = z.strictObject({
 export type ConnectionUsage = z.infer<typeof ConnectionUsage>;
 
 /**
- * `GET /catalog/connections` (REQ-480): each connection's name and declared idempotency support,
- * and nothing else, so the builder can badge steps for anyone who can read workflows.
+ * `GET /catalog/connections` (REQ-480, REQ-494): each connection's name, type and declared
+ * idempotency support, and nothing else, so the builder can badge steps and offer connections
+ * for anyone who can read workflows.
  */
 export const CatalogConnections = z.strictObject({
   connections: z.array(

@@ -106,6 +106,7 @@ function operation(over: Record<string, unknown> = {}): Responder {
             type: 'object',
             properties: {
               limit: { type: 'integer' },
+              amount: { type: 'number' },
               sort: { type: 'string', enum: ['asc', 'desc'] },
             },
           },
@@ -193,12 +194,16 @@ describe('imported operation form (REQ-494)', () => {
     expect(within(form).getByRole('textbox', { name: 'Body' })).toBeVisible();
     await user.type(customer, 'cus_1');
     await user.type(within(form).getByRole('textbox', { name: 'Query: limit' }), '25');
+    // A decimal keeps its typed text while it passes through a whole number.
+    const amount = within(form).getByRole('textbox', { name: 'Query: amount' });
+    await user.type(amount, '1.05');
+    expect(amount).toHaveValue('1.05');
     await user.selectOptions(within(form).getByRole('combobox', { name: 'Query: sort' }), 'desc');
     await latest((d) => {
       expect(step(d)?.params).toEqual({
         ...PIN,
         path: { customer: 'cus_1' },
-        query: { limit: 25, sort: 'desc' },
+        query: { limit: 25, amount: 1.05, sort: 'desc' },
       });
     });
     expect(await axeViolations(form)).toEqual([]);
@@ -253,6 +258,43 @@ describe('imported operation form (REQ-494)', () => {
     });
     expect(
       await within(unknown.form).findByText(/imported before credentials were recorded/),
+    ).toBeVisible();
+  });
+
+  it('REQ-494: the chooser shows the alternative the auth already fills', async () => {
+    const { form } = await openStep(
+      withStep({ ...PIN, auth: { 'X-Api-Key': { $connection: 'stripe_key' } } }),
+      {
+        [OPERATION_PATH]: operation(),
+        'GET /ops/flags': FLAGS_ON,
+        'GET /catalog/connections': CONNECTIONS,
+      },
+    );
+    const key = await within(form).findByRole('combobox', { name: 'apiKey (x-api-key header)' });
+    expect(within(form).getByRole('radio', { name: 'apiKey' })).toBeChecked();
+    await waitFor(() => {
+      expect(key).toHaveDisplayValue('stripe_key');
+    });
+    expect(within(form).queryByRole('textbox', { name: 'Auth' })).toBeNull();
+  });
+
+  it('REQ-494: credentials the chooser cannot draw stay visible as JSON', async () => {
+    const { form } = await openStep(
+      withStep({ ...PIN, auth: { Authorization: { $connection: 'old' } } }),
+      { [OPERATION_PATH]: operation({ security: undefined, auth_schemes: null }) },
+    );
+    await within(form).findByText(/imported before credentials were recorded/);
+    expect(within(form).getByRole('textbox', { name: 'Auth' })).toHaveValue(
+      JSON.stringify({ Authorization: { $connection: 'old' } }, null, 2),
+    );
+  });
+
+  it('REQ-494: says when no connection type can carry the scheme', async () => {
+    const { form } = await openStep(withStep({ ...PIN }), {
+      [OPERATION_PATH]: operation({ security: null }),
+    });
+    expect(
+      await within(form).findByText(/needs credentials no connection type can carry/),
     ).toBeVisible();
   });
 });

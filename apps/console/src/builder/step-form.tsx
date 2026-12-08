@@ -11,11 +11,13 @@ import type { NodeDef } from './edits.js';
 import type { Issue } from './issues.js';
 import { AuthChooser } from './auth-chooser.js';
 import {
+  authOptions,
   groupValue,
   operationForm,
   pinIn,
   scalarFrom,
   withGroupValue,
+  type AuthOperation,
   type OperationField,
 } from './call-operation.js';
 import { OperationPicker, PIN_PARAMS } from './operation-picker.js';
@@ -60,6 +62,19 @@ const AI_PARAMS: ReadonlySet<string> = new Set(['prompt', 'output_schema']);
 const CONDITION_PARAMS: ReadonlySet<string> = new Set(['left', 'op', 'right']);
 // Drawn per property from the pinned operation once it loads (REQ-494).
 const OPERATION_PARAMS: ReadonlySet<string> = new Set(['path', 'query', 'header', 'auth']);
+
+/**
+ * Whether the credentials chooser shows everything in `auth`: only when it draws selects and
+ * every header there is one an alternative needs. Otherwise the plain JSON field stays, so a
+ * value set some other way can still be seen and cleared.
+ */
+function chooserCovers(operation: AuthOperation, auth: unknown, connectionsOn: boolean): boolean {
+  const options = authOptions(operation);
+  if (options.kind !== 'choices' || !connectionsOn) return auth === undefined;
+  const headers = new Set(options.alternatives.flat().map((n) => n.header.toLowerCase()));
+  const set = typeof auth === 'object' && auth !== null ? Object.keys(auth) : [];
+  return set.every((k) => headers.has(k.toLowerCase()));
+}
 const GROUP_LABEL = { path: 'Path', query: 'Query', header: 'Header' } as const;
 
 function operationField(f: OperationField): FormField {
@@ -105,6 +120,8 @@ function Field(props: {
   issues: readonly Issue[];
   /** Set for a templatable text or JSON field only. */
   data?: FieldData;
+  /** Turns a parsed value into the one stored, so the typed text survives the conversion. */
+  convert?: (value: unknown) => unknown;
 }): JSX.Element {
   const { field, value, issues, data } = props;
   const [local, setLocal] = useState(() => ({ value, ...initial(field, value) }));
@@ -125,7 +142,11 @@ function Field(props: {
       .trim() || undefined;
 
   const change = (text: string, unit: DurationUnit = shown.unit): void => {
-    const next = parseField(field, text, unit);
+    const parsed = parseField(field, text, unit);
+    const next =
+      parsed.ok && props.convert !== undefined
+        ? { ok: true as const, value: props.convert(parsed.value) }
+        : parsed;
     const committed = next.ok && !same(next.value, value) ? next.value : value;
     setLocal({ value: committed, text, unit });
     if (next.ok && !same(next.value, value)) props.onChange(next.value);
@@ -414,6 +435,8 @@ export function StepForm(props: {
   // Until the operation loads, or when it can't, the plain JSON fields stay.
   const opForm =
     picked && pinned.data !== undefined ? operationForm(pinned.data.params_schema) : null;
+  const authDrawn =
+    pinned.data !== undefined && chooserCovers(pinned.data, node.params?.['auth'], connections.on);
   const conditionField = (key: string, label?: string): JSX.Element | null => {
     const field = fields.find((f) => f.key === key);
     if (field === undefined) return null;
@@ -479,10 +502,11 @@ export function StepForm(props: {
             key={`${node.id}:${field.key}`}
             field={field}
             value={groupValue(node.params, f.group, f.name)}
+            convert={(value) => scalarFrom(f, value)}
             onChange={(value) => {
               props.onParam(
                 f.group,
-                withGroupValue(node.params?.[f.group], f.name, scalarFrom(f, value)),
+                withGroupValue(node.params?.[f.group], f.name, value, f.group === 'header'),
               );
             }}
             onLeave={props.onLeave}
@@ -498,7 +522,8 @@ export function StepForm(props: {
       )}
       {opForm !== null && pinned.data !== undefined && (
         <AuthChooser
-          key={`${node.id}:auth`}
+          key={`${node.id}:auth:${pinned.data.integration}:${pinned.data.id}:${String(pinned.data.version)}`}
+          connectionsLoaded={connections.loaded}
           operation={pinned.data}
           auth={node.params?.['auth']}
           connectionsOn={connections.on}
@@ -516,7 +541,7 @@ export function StepForm(props: {
             (!composed || !AI_PARAMS.has(f.key)) &&
             (!sentence || !CONDITION_PARAMS.has(f.key)) &&
             (!picked || !PIN_PARAMS.has(f.key)) &&
-            (opForm === null || !OPERATION_PARAMS.has(f.key)) &&
+            (opForm === null || !OPERATION_PARAMS.has(f.key) || (f.key === 'auth' && !authDrawn)) &&
             // A body on an operation that takes none would only be refused at publish.
             (opForm?.body !== null || f.key !== 'body' || node.params?.['body'] !== undefined),
         )

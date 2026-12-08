@@ -259,6 +259,9 @@ describe('REQ-494: parameter values', () => {
     expect(withGroupValue({ id: 'a', b: 1 }, 'id', 'c')).toEqual({ b: 1, id: 'c' });
     expect(withGroupValue({ id: 'a' }, 'id', undefined)).toBeUndefined();
     expect(withGroupValue(undefined, 'id', 2)).toEqual({ id: 2 });
+    // Header names match whatever their spelling, and a new value replaces the other spelling.
+    expect(groupValue({ header: { 'X-Trace': 't' } }, 'header', 'x-trace')).toBe('t');
+    expect(withGroupValue({ 'X-Trace': 't' }, 'x-trace', 'u', true)).toEqual({ 'x-trace': 'u' });
   });
 
   it('REQ-494: typed text becomes the type the check expects, and a template stays text', () => {
