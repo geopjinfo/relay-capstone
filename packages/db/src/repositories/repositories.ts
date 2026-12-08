@@ -4,6 +4,7 @@ import { createApprovalRepository, type ApprovalRepository } from './approval-re
 import { createAuditRepository, type AuditRepository } from './audit-repository.js';
 import { createBulkActionRepository, type BulkActionRepository } from './bulk-action-repository.js';
 import { createAiBudgetRepository, type AiBudgetRepository } from './ai-budget-repository.js';
+import { createAiRunKeyRepository, type AiRunKeyRepository } from './ai-run-key-repository.js';
 import { createCostLedgerRepository, type CostLedgerRepository } from './cost-ledger-repository.js';
 import {
   createAiBudgetHoldRepository,
@@ -31,6 +32,7 @@ import { createWaitpointRepository, type WaitpointRepository } from './waitpoint
 export interface Repositories {
   /** AI budgets (REQ-417): the api sets them, workers hold spend against them. */
   readonly aiBudgets: AiBudgetRepository;
+  readonly aiRunKeys: AiRunKeyRepository;
   readonly approvals: ApprovalRepository;
   /** The api's audit writer (REQ-215); the worker never appends. */
   readonly audit: AuditRepository;
@@ -70,6 +72,7 @@ export function createRepositories(
 ): Repositories {
   return {
     aiBudgets: createAiBudgetRepository(executor, scope),
+    aiRunKeys: createAiRunKeyRepository(executor, scope),
     approvals: createApprovalRepository(executor, scope),
     audit: createAuditRepository(executor, scope),
     bulkActions: createBulkActionRepository(executor, scope),

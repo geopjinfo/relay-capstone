@@ -82,6 +82,8 @@ const TENANT_TABLES = [
   'ai_budget_holds',
   // Where the Teams bot is installed (REQ-462).
   'teams_conversations',
+  // A workspace's run key (REQ-416 part two): the api mints it, workers read it.
+  'ai_run_keys',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -382,6 +384,12 @@ beforeAll(async () => {
              'https://smba.trafficmanager.net/emea/', 'General'),
             ('ws_other', '11111111-2222-3333-4444-555555555555', '19:a@thread.tacv2', 'channel',
              'https://smba.trafficmanager.net/emea/', 'General')`,
+  );
+  // A minted run key in each workspace (REQ-416 part two).
+  await db.pool.query(
+    `INSERT INTO ai_run_keys (workspace_id, key_id, ciphertext, generation, minted_at)
+     VALUES ('ws_default', 'run:ws_default', '\\x00', 1, now()),
+            ('ws_other', 'run:ws_other', '\\x00', 1, now())`,
   );
   // A booked model call in each workspace (REQ-281); the ledger has no key to runs.
   await db.pool.query(

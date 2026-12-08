@@ -448,6 +448,17 @@ export interface AiBudgetHoldsTable {
   created_at: ColumnType<Date, never, never>;
 }
 
+/** A workspace's gateway run key, sealed, with its mint lease (REQ-416 part two). */
+export interface AiRunKeysTable {
+  workspace_id: string;
+  key_id: string | null;
+  ciphertext: Buffer | null;
+  generation: Defaulted<number>;
+  minted_at: Date | null;
+  lease_owner: string | null;
+  lease_expires_at: Date | null;
+}
+
 /** The Relay user a Slack user acts as in a workspace (REQ-461). */
 export interface SlackUserLinksTable {
   workspace_id: string;
@@ -858,6 +869,7 @@ export interface Database {
   ai_cost_ledger: AiCostLedgerTable;
   ai_budgets: AiBudgetsTable;
   ai_budget_holds: AiBudgetHoldsTable;
+  ai_run_keys: AiRunKeysTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;
   teams_conversations: TeamsConversationsTable;
