@@ -15,6 +15,8 @@ export const CompileDraftResponse = z.strictObject({
   draft: Workflow,
   explanation: z.string(),
   warnings: z.array(z.string()),
+  /** "Recorded on <slug>, <date>" when the demo replayed a recorded answer (REQ-551). */
+  recorded: z.string().optional(),
 });
 
 /** 200: the catalog can't express it; nothing is created. */
@@ -23,6 +25,7 @@ export const CompileRefusalResponse = z.strictObject({
     reason: z.string(),
     missing_capabilities: z.array(z.string()),
   }),
+  recorded: z.string().optional(),
 });
 
 export type CompileRequest = z.infer<typeof CompileRequest>;

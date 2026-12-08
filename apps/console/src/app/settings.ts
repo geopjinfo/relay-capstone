@@ -41,6 +41,7 @@ export const SETTINGS_PAGES = {
   security: 'Security',
   system: 'System',
   features: 'Features',
+  ai: 'AI providers and budgets',
 } as const;
 
 export type SettingsPageId = keyof typeof SETTINGS_PAGES;
@@ -61,21 +62,24 @@ export function isAdminSection(value: string | undefined): value is AdminSection
     value === 'security' ||
     value === 'system' ||
     value === 'features' ||
+    value === 'ai' ||
     (isLegacySettingsPage(value) && value !== 'appearance')
   );
 }
 
 export const APPEARANCE = {
   theme: { system: 'System', light: 'Light', dark: 'Dark' },
+  contrast: { system: 'System', more: 'More' },
   motion: { system: 'System', reduced: 'Reduced', full: 'Full' },
   view: { developer: 'Developer', simple: 'Simple' },
 } as const;
 
 export type Preference = keyof typeof APPEARANCE;
-const PREFERENCES: readonly Preference[] = ['theme', 'motion', 'view'];
+const PREFERENCES: readonly Preference[] = ['theme', 'contrast', 'motion', 'view'];
 // Mutable for the view only: a signed-in member's role picks its default (REQ-359).
 const DEFAULTS: Record<Preference, string> = {
   theme: 'system',
+  contrast: 'system',
   motion: 'system',
   view: 'developer',
 };

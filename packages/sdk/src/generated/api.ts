@@ -120,6 +120,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -218,6 +219,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -316,6 +318,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -414,6 +417,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -569,6 +573,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -667,6 +672,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -765,6 +771,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -863,6 +870,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -961,6 +969,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -1059,6 +1068,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -1195,6 +1205,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -1293,6 +1304,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -1391,6 +1403,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -1489,6 +1502,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -1587,6 +1601,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -1685,6 +1700,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -1783,6 +1799,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -1881,6 +1898,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -1979,6 +1997,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -2077,6 +2096,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -2204,6 +2224,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -2302,6 +2323,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -2400,6 +2422,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -2498,6 +2521,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -2596,6 +2620,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -2694,6 +2719,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -2792,6 +2818,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -2930,6 +2957,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -3028,6 +3056,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -3126,6 +3155,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -3224,6 +3254,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -3322,6 +3353,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -3466,6 +3498,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -3564,6 +3597,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -3662,6 +3696,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -3760,6 +3795,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -3858,6 +3894,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -3956,6 +3993,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -4054,6 +4092,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -4152,6 +4191,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -4295,6 +4335,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -4393,6 +4434,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -4491,6 +4533,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -4589,6 +4632,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -4687,6 +4731,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -4828,6 +4873,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -4926,6 +4972,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -5024,6 +5071,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -5122,6 +5170,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -5220,6 +5269,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -5318,6 +5368,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -5469,6 +5520,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -5567,6 +5619,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -5665,6 +5718,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -5763,6 +5817,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -5861,6 +5916,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -5959,6 +6015,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -6110,6 +6167,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -6208,6 +6266,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -6306,6 +6365,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -6404,6 +6464,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -6502,6 +6563,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -6600,6 +6662,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -6745,6 +6808,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -6843,6 +6907,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -6941,6 +7006,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -7039,6 +7105,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -7137,6 +7204,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -7235,6 +7303,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -7333,6 +7402,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -7431,6 +7501,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -7584,6 +7655,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -7682,6 +7754,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -7780,6 +7853,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -7878,6 +7952,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -7976,6 +8051,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -8074,6 +8150,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -8848,6 +8925,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -8946,6 +9024,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -9044,6 +9123,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -9142,6 +9222,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -9240,6 +9321,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -9338,6 +9420,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -9532,6 +9615,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -9630,6 +9714,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -9728,6 +9813,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -9826,6 +9912,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -9924,6 +10011,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -10071,6 +10159,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -10169,6 +10258,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -10267,6 +10357,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -10365,6 +10456,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -10463,6 +10555,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -10561,6 +10654,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -13577,6 +13671,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -13675,6 +13770,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -13773,6 +13869,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -13871,6 +13968,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -14025,6 +14123,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -14123,6 +14222,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -14221,6 +14321,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -14319,6 +14420,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -14417,6 +14519,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -14515,6 +14618,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -14613,6 +14717,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -14711,6 +14816,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -14862,6 +14968,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -14960,6 +15067,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -15058,6 +15166,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -15156,6 +15265,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -15254,6 +15364,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -15352,6 +15463,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -15511,6 +15623,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -15609,6 +15722,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -15707,6 +15821,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -15805,6 +15920,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -15903,6 +16019,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -16001,6 +16118,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -16099,6 +16217,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -16197,6 +16316,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -16270,7 +16390,7 @@ export interface paths {
                   /** @enum {string} */
                   decided_role?: 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';
                   /** @enum {string} */
-                  decided_via?: 'api_key' | 'session' | 'slack';
+                  decided_via?: 'api_key' | 'session' | 'slack' | 'teams';
                   id: string;
                   message: string;
                   node_id: string;
@@ -16291,7 +16411,7 @@ export interface paths {
                     /** @enum {string} */
                     decided_role?: 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';
                     /** @enum {string} */
-                    decided_via?: 'api_key' | 'session' | 'slack';
+                    decided_via?: 'api_key' | 'session' | 'slack' | 'teams';
                     id: string;
                     message: string;
                     node_id: string;
@@ -16379,6 +16499,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -16477,6 +16598,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -16575,6 +16697,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -16673,6 +16796,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -16742,7 +16866,7 @@ export interface paths {
               /** @enum {string} */
               decided_role?: 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';
               /** @enum {string} */
-              decided_via?: 'api_key' | 'session' | 'slack';
+              decided_via?: 'api_key' | 'session' | 'slack' | 'teams';
               id: string;
               message: string;
               node_id: string;
@@ -16827,6 +16951,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -16925,6 +17050,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -17023,6 +17149,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -17121,6 +17248,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -17219,6 +17347,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -17301,7 +17430,7 @@ export interface paths {
               /** @enum {string} */
               decided_role?: 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';
               /** @enum {string} */
-              decided_via?: 'api_key' | 'session' | 'slack';
+              decided_via?: 'api_key' | 'session' | 'slack' | 'teams';
               id: string;
               message: string;
               node_id: string;
@@ -17389,6 +17518,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -17487,6 +17617,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -17585,6 +17716,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -17683,6 +17815,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -17781,6 +17914,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -17879,6 +18013,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -17977,6 +18112,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -18075,6 +18211,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -18173,6 +18310,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -18253,7 +18391,7 @@ export interface paths {
               /** @enum {string} */
               decided_role?: 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';
               /** @enum {string} */
-              decided_via?: 'api_key' | 'session' | 'slack';
+              decided_via?: 'api_key' | 'session' | 'slack' | 'teams';
               id: string;
               message: string;
               node_id: string;
@@ -18341,6 +18479,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -18439,6 +18578,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -18537,6 +18677,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -18635,6 +18776,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -18733,6 +18875,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -18831,6 +18974,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -18929,6 +19073,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -19027,6 +19172,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -19125,6 +19271,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -19286,6 +19433,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -19384,6 +19532,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -19482,6 +19631,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -19580,6 +19730,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -19678,6 +19829,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -19776,6 +19928,1174 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/approvals/decisions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Decided approvals, newest decision first, filtered by decider, workflow, outcome and time, and paged by cursor. */
+    get: {
+      parameters: {
+        query?: {
+          /** @description The previous page's next_cursor, with the same filters; opaque */
+          cursor?: string;
+          /** @description Only decisions by this decider: the recorded decided_by or decided_by_user_id */
+          decider?: string;
+          /** @description Only decisions made at or after this time */
+          from?: string & (unknown & unknown);
+          /** @description Rows per page, 1 to 200; default 50 */
+          limit?: string;
+          /** @description Only this outcome */
+          outcome?: 'approved' | 'rejected';
+          /** @description Only decisions made before this time */
+          to?: string & (unknown & unknown);
+          /** @description Only decisions on this workflow */
+          workflowId?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Newest decision first */
+              decisions: {
+                comment?: string;
+                /** Format: date-time */
+                created_at: string;
+                decided_at: string | null;
+                decided_by: string | null;
+                decided_by_user_id?: string;
+                /** @enum {string} */
+                decided_role?: 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';
+                /** @enum {string} */
+                decided_via?: 'api_key' | 'session' | 'slack' | 'teams';
+                id: string;
+                message: string;
+                node_id: string;
+                run_id: string;
+                /** @enum {string} */
+                status: 'pending' | 'approved' | 'rejected' | 'closed';
+                step_seq: number;
+                workflow_id: string;
+              }[];
+              /** @description Pass back as cursor; null on the last page */
+              next_cursor: string | null;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/approvals/decisions/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The filtered decisions as a CSV file, at most 10,000 rows. The export is itself audited. */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Only decisions by this decider: the recorded decided_by or decided_by_user_id */
+          decider?: string;
+          /** @description Only decisions made at or after this time */
+          from?: string & (unknown & unknown);
+          /** @description Only this outcome */
+          outcome?: 'approved' | 'rejected';
+          /** @description Only decisions made before this time */
+          to?: string & (unknown & unknown);
+          /** @description Only decisions on this workflow */
+          workflowId?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description CSV (text/csv) */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': string;
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -19990,6 +21310,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -20088,6 +21409,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -20186,6 +21508,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -20284,6 +21607,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -20382,6 +21706,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -20551,6 +21876,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -20649,6 +21975,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -20747,6 +22074,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -20845,6 +22173,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -20943,6 +22272,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -21041,6 +22371,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -21205,6 +22536,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -21303,6 +22635,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -21401,6 +22734,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -21499,6 +22833,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -21597,6 +22932,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -21695,6 +23031,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -21853,6 +23190,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -21951,6 +23289,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -22049,6 +23388,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -22147,6 +23487,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -22245,6 +23586,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -22343,6 +23685,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -22441,6 +23784,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -22539,6 +23883,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -22676,6 +24021,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -22774,6 +24120,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -22872,6 +24219,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -22970,6 +24318,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -23068,6 +24417,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -23166,6 +24516,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -23264,6 +24615,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -23398,6 +24750,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -23496,6 +24849,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -23594,6 +24948,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -23692,6 +25047,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -23790,6 +25146,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -23938,6 +25295,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -24036,6 +25394,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -24134,6 +25493,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -24232,6 +25592,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -24330,6 +25691,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -24504,6 +25866,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -24602,6 +25965,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -24700,6 +26064,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -24798,6 +26163,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -24896,6 +26262,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -24994,6 +26361,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -25092,6 +26460,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -25190,6 +26559,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -25288,6 +26658,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -25386,6 +26757,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -25484,6 +26856,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -25660,6 +27033,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -25758,6 +27132,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -25856,6 +27231,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -25954,6 +27330,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -26052,6 +27429,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -26150,6 +27528,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -26248,6 +27627,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -26346,6 +27726,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -26444,6 +27825,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -26542,6 +27924,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -26640,6 +28023,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -26811,6 +28195,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -26909,6 +28294,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -27007,6 +28393,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -27105,6 +28492,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -27203,6 +28591,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -27301,6 +28690,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -27399,6 +28789,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -27497,6 +28888,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -27595,6 +28987,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -27693,6 +29086,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -27791,6 +29185,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -27967,6 +29362,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -28065,6 +29461,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -28163,6 +29560,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -28261,6 +29659,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -28359,6 +29758,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -28457,6 +29857,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -28555,6 +29956,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -28653,6 +30055,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -28751,6 +30154,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -28849,6 +30253,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -28947,6 +30352,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -29173,6 +30579,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -29271,6 +30678,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -29369,6 +30777,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -29467,6 +30876,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -29610,6 +31020,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -29708,6 +31119,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -29806,6 +31218,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -29904,6 +31317,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -30082,6 +31496,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -30180,6 +31595,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -30278,6 +31694,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -30376,6 +31793,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -30474,6 +31892,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -30552,7 +31971,8 @@ export interface paths {
                   | 'basic'
                   | 'hmac'
                   | 'oauth2_client_credentials'
-                  | 'oauth2_authorization_code';
+                  | 'oauth2_authorization_code'
+                  | 'mcp';
                 /** Format: date-time */
                 updated_at: string;
               }[];
@@ -30632,6 +32052,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -30730,6 +32151,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -30828,6 +32250,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -30926,6 +32349,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -31025,7 +32449,8 @@ export interface paths {
                 | 'basic'
                 | 'hmac'
                 | 'oauth2_client_credentials'
-                | 'oauth2_authorization_code';
+                | 'oauth2_authorization_code'
+                | 'mcp';
               /** Format: date-time */
               updated_at: string;
               versions: {
@@ -31049,7 +32474,8 @@ export interface paths {
                   | 'basic'
                   | 'hmac'
                   | 'oauth2_client_credentials'
-                  | 'oauth2_authorization_code';
+                  | 'oauth2_authorization_code'
+                  | 'mcp';
                 version: number;
               }[];
             };
@@ -31128,6 +32554,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -31226,6 +32653,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -31324,6 +32752,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -31422,6 +32851,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -31520,6 +32950,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -31618,6 +33049,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -31783,6 +33215,26 @@ export interface paths {
                 };
                 /** @enum {string} */
                 type: 'oauth2_authorization_code';
+              }
+            | {
+                /** @description Where this credential may be sent: scheme, host and port, set by an admin */
+                allowed_origins: string[];
+                config: {
+                  read_only_tools?: string;
+                  tools: string;
+                  url: string;
+                };
+                /**
+                 * @description Whether the target dedupes a repeated Idempotency-Key. Omit to keep the current version's; a first version is unknown
+                 * @enum {string}
+                 */
+                idempotency?: 'honoured' | 'not_honoured' | 'unknown';
+                /** @description Write-only. Omit to keep the current version’s credentials (same type only) */
+                secrets?: {
+                  token?: string;
+                };
+                /** @enum {string} */
+                type: 'mcp';
               };
         };
       };
@@ -31833,7 +33285,8 @@ export interface paths {
                 | 'basic'
                 | 'hmac'
                 | 'oauth2_client_credentials'
-                | 'oauth2_authorization_code';
+                | 'oauth2_authorization_code'
+                | 'mcp';
               /** Format: date-time */
               updated_at: string;
               versions: {
@@ -31857,7 +33310,8 @@ export interface paths {
                   | 'basic'
                   | 'hmac'
                   | 'oauth2_client_credentials'
-                  | 'oauth2_authorization_code';
+                  | 'oauth2_authorization_code'
+                  | 'mcp';
                 version: number;
               }[];
             };
@@ -31936,6 +33390,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -32034,6 +33489,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -32132,6 +33588,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -32230,6 +33687,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -32328,6 +33786,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -32426,6 +33885,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -32524,6 +33984,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -32622,6 +34083,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -32720,6 +34182,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -32879,6 +34342,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -32977,6 +34441,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -33075,6 +34540,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -33173,6 +34639,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -33271,6 +34738,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -33369,6 +34837,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -33467,6 +34936,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -33565,6 +35035,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -33663,6 +35134,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -33806,6 +35278,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -33904,6 +35377,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -34002,6 +35476,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -34100,6 +35575,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -34198,6 +35674,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -34296,6 +35773,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -34394,6 +35872,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -34492,6 +35971,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -34590,6 +36070,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -34693,7 +36174,8 @@ export interface paths {
                 | 'basic'
                 | 'hmac'
                 | 'oauth2_client_credentials'
-                | 'oauth2_authorization_code';
+                | 'oauth2_authorization_code'
+                | 'mcp';
               /** Format: date-time */
               updated_at: string;
               versions: {
@@ -34717,7 +36199,8 @@ export interface paths {
                   | 'basic'
                   | 'hmac'
                   | 'oauth2_client_credentials'
-                  | 'oauth2_authorization_code';
+                  | 'oauth2_authorization_code'
+                  | 'mcp';
                 version: number;
               }[];
             };
@@ -34796,6 +36279,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -34894,6 +36378,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -34992,6 +36477,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -35090,6 +36576,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -35188,6 +36675,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -35286,6 +36774,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -35384,6 +36873,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -35482,6 +36972,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -35585,7 +37076,8 @@ export interface paths {
                 | 'basic'
                 | 'hmac'
                 | 'oauth2_client_credentials'
-                | 'oauth2_authorization_code';
+                | 'oauth2_authorization_code'
+                | 'mcp';
               /** Format: date-time */
               updated_at: string;
               versions: {
@@ -35609,7 +37101,8 @@ export interface paths {
                   | 'basic'
                   | 'hmac'
                   | 'oauth2_client_credentials'
-                  | 'oauth2_authorization_code';
+                  | 'oauth2_authorization_code'
+                  | 'mcp';
                 version: number;
               }[];
             };
@@ -35688,6 +37181,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -35786,6 +37280,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -35884,6 +37379,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -35982,6 +37478,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -36080,6 +37577,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -36178,6 +37676,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -36276,6 +37775,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -36374,6 +37874,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -36472,6 +37973,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -36575,7 +38077,8 @@ export interface paths {
                 | 'basic'
                 | 'hmac'
                 | 'oauth2_client_credentials'
-                | 'oauth2_authorization_code';
+                | 'oauth2_authorization_code'
+                | 'mcp';
               /** Format: date-time */
               updated_at: string;
               versions: {
@@ -36599,7 +38102,8 @@ export interface paths {
                   | 'basic'
                   | 'hmac'
                   | 'oauth2_client_credentials'
-                  | 'oauth2_authorization_code';
+                  | 'oauth2_authorization_code'
+                  | 'mcp';
                 version: number;
               }[];
             };
@@ -36678,6 +38182,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -36776,6 +38281,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -36874,6 +38380,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -36972,6 +38479,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -37070,6 +38578,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -37168,6 +38677,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -37266,6 +38776,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -37364,6 +38875,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -37506,6 +39018,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -37604,6 +39117,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -37702,6 +39216,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -37800,6 +39315,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -37898,6 +39414,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -37996,6 +39513,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -38133,6 +39651,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -38231,6 +39750,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -38329,6 +39849,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -38427,6 +39948,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -38525,6 +40047,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -38623,6 +40146,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -38780,6 +40304,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -38878,6 +40403,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -38976,6 +40502,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -39074,6 +40601,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -39172,6 +40700,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -39270,6 +40799,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -39368,6 +40898,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -39466,6 +40997,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -39564,6 +41096,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -39662,6 +41195,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -39801,6 +41335,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -39899,6 +41434,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -39997,6 +41533,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -40095,6 +41632,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -40193,6 +41731,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -40291,6 +41830,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -40373,17 +41913,27 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`. A workflow whose serving version has `usage.input_schema` refuses a body that doesn't match it with 422 `input_invalid`, naming the first field that fails as `trigger.body.<field>`, and starts nothing. */
+    /** @description A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`. A trigger whose `signature_scheme` names a vendor (github, stripe, zendesk, intercom) checks that vendor's signature header instead, and needs no X-Relay-Secret. A workflow whose serving version has `usage.input_schema` refuses a body that doesn't match it with 422 `input_invalid`, naming the first field that fails as `trigger.body.<field>`, and starts nothing. */
     post: {
       parameters: {
         query?: never;
         header?: {
+          /** @description With signature_scheme stripe: `t=<unix>,v1=<hex HMAC-SHA256 of t.body>`. */
+          'stripe-signature'?: string;
           /** @description The message id; with `dedupe` on, a repeat replays the first run. */
           'webhook-id'?: string;
           /** @description `v1,<base64 HMAC-SHA256 of id.timestamp.body>`, several space-separated while rotating. */
           'webhook-signature'?: string;
           /** @description Unix seconds; refused when over 5 minutes from now. */
           'webhook-timestamp'?: string;
+          /** @description With signature_scheme intercom: `sha1=<hex HMAC-SHA1 of the body>`. */
+          'x-hub-signature'?: string;
+          /** @description With signature_scheme github: `sha256=<hex HMAC-SHA256 of the body>`. */
+          'x-hub-signature-256'?: string;
+          /** @description With signature_scheme zendesk: base64 HMAC-SHA256 of the timestamp and the body. */
+          'x-zendesk-webhook-signature'?: string;
+          /** @description With signature_scheme zendesk: the ISO 8601 time Zendesk signed. */
+          'x-zendesk-webhook-signature-timestamp'?: string;
         };
         path: {
           workflowId: string;
@@ -40484,6 +42034,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -40582,6 +42133,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -40680,6 +42232,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -40778,6 +42331,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -40876,6 +42430,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -40974,6 +42529,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -41072,6 +42628,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -41170,6 +42727,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -41268,6 +42826,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -41366,6 +42925,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -41507,6 +43067,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -41605,6 +43166,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -41703,6 +43265,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -41801,6 +43364,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -41862,6 +43426,53 @@ export interface paths {
           content: {
             'application/json': {
               api_version: string;
+              auth_schemes:
+                | {
+                    name: string;
+                    scheme:
+                      | {
+                          connection_types: ['bearer'];
+                          /** @enum {string} */
+                          kind: 'bearer';
+                        }
+                      | {
+                          connection_types: ['basic'];
+                          /** @enum {string} */
+                          kind: 'basic';
+                        }
+                      | {
+                          connection_types: ['api_key'];
+                          header: string;
+                          /** @enum {string} */
+                          kind: 'api_key';
+                        }
+                      | {
+                          authorization_code?: {
+                            authorization_url?: string;
+                            token_url?: string;
+                          };
+                          client_credentials?: {
+                            token_url?: string;
+                          };
+                          connection_types: (
+                            | 'bearer'
+                            | 'basic'
+                            | 'api_key'
+                            | 'oauth2_client_credentials'
+                            | 'oauth2_authorization_code'
+                          )[];
+                          /** @enum {string} */
+                          kind: 'oauth2';
+                          scopes: string[];
+                        }
+                      | {
+                          connection_types: [];
+                          /** @enum {string} */
+                          kind: 'unsupported';
+                          reason: string;
+                        };
+                  }[]
+                | null;
               current_version: number;
               name: string;
               openapi: string;
@@ -41873,6 +43484,7 @@ export interface paths {
                 method: 'get' | 'put' | 'post' | 'delete' | 'options' | 'head' | 'patch' | 'trace';
                 name: string;
                 path: string;
+                tags: string[];
               }[];
               servers: string[];
               skipped: {
@@ -41969,6 +43581,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -42067,6 +43680,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -42165,6 +43779,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -42263,6 +43878,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -42361,6 +43977,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -42459,6 +44076,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -42504,7 +44122,7 @@ export interface paths {
                 spec: string;
               }
             | {
-                /** @description Where to fetch the spec: https, no redirects followed, at most 5 MB, public addresses only */
+                /** @description Where to fetch the spec: https, no redirects followed, at most 16 MB, public addresses only */
                 url: string;
               };
         };
@@ -42518,6 +44136,53 @@ export interface paths {
           content: {
             'application/json': {
               api_version: string;
+              auth_schemes:
+                | {
+                    name: string;
+                    scheme:
+                      | {
+                          connection_types: ['bearer'];
+                          /** @enum {string} */
+                          kind: 'bearer';
+                        }
+                      | {
+                          connection_types: ['basic'];
+                          /** @enum {string} */
+                          kind: 'basic';
+                        }
+                      | {
+                          connection_types: ['api_key'];
+                          header: string;
+                          /** @enum {string} */
+                          kind: 'api_key';
+                        }
+                      | {
+                          authorization_code?: {
+                            authorization_url?: string;
+                            token_url?: string;
+                          };
+                          client_credentials?: {
+                            token_url?: string;
+                          };
+                          connection_types: (
+                            | 'bearer'
+                            | 'basic'
+                            | 'api_key'
+                            | 'oauth2_client_credentials'
+                            | 'oauth2_authorization_code'
+                          )[];
+                          /** @enum {string} */
+                          kind: 'oauth2';
+                          scopes: string[];
+                        }
+                      | {
+                          connection_types: [];
+                          /** @enum {string} */
+                          kind: 'unsupported';
+                          reason: string;
+                        };
+                  }[]
+                | null;
               current_version: number;
               name: string;
               openapi: string;
@@ -42529,6 +44194,7 @@ export interface paths {
                 method: 'get' | 'put' | 'post' | 'delete' | 'options' | 'head' | 'patch' | 'trace';
                 name: string;
                 path: string;
+                tags: string[];
               }[];
               servers: string[];
               skipped: {
@@ -42560,6 +44226,53 @@ export interface paths {
           content: {
             'application/json': {
               api_version: string;
+              auth_schemes:
+                | {
+                    name: string;
+                    scheme:
+                      | {
+                          connection_types: ['bearer'];
+                          /** @enum {string} */
+                          kind: 'bearer';
+                        }
+                      | {
+                          connection_types: ['basic'];
+                          /** @enum {string} */
+                          kind: 'basic';
+                        }
+                      | {
+                          connection_types: ['api_key'];
+                          header: string;
+                          /** @enum {string} */
+                          kind: 'api_key';
+                        }
+                      | {
+                          authorization_code?: {
+                            authorization_url?: string;
+                            token_url?: string;
+                          };
+                          client_credentials?: {
+                            token_url?: string;
+                          };
+                          connection_types: (
+                            | 'bearer'
+                            | 'basic'
+                            | 'api_key'
+                            | 'oauth2_client_credentials'
+                            | 'oauth2_authorization_code'
+                          )[];
+                          /** @enum {string} */
+                          kind: 'oauth2';
+                          scopes: string[];
+                        }
+                      | {
+                          connection_types: [];
+                          /** @enum {string} */
+                          kind: 'unsupported';
+                          reason: string;
+                        };
+                  }[]
+                | null;
               current_version: number;
               name: string;
               openapi: string;
@@ -42571,6 +44284,7 @@ export interface paths {
                 method: 'get' | 'put' | 'post' | 'delete' | 'options' | 'head' | 'patch' | 'trace';
                 name: string;
                 path: string;
+                tags: string[];
               }[];
               servers: string[];
               skipped: {
@@ -42667,6 +44381,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -42765,6 +44480,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -42863,6 +44579,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -42961,6 +44678,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -43059,6 +44777,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -43157,6 +44876,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -43255,6 +44975,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -43353,6 +45074,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -43451,6 +45173,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -43549,6 +45272,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -43590,10 +45314,12 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description One operation of the integration's current version. A step checks values only with params_check and output_check, in the input_schema grammar; the full schemas and defs are for the builder and docs. */
+    /** @description One operation of the integration's current version, or of `version` when given (a step pins one). A step checks values only with params_check and output_check, in the input_schema grammar; the full schemas and defs are for the builder and docs. */
     get: {
       parameters: {
-        query?: never;
+        query?: {
+          version?: string;
+        };
         header?: never;
         path: {
           name: string;
@@ -43610,6 +45336,53 @@ export interface paths {
           };
           content: {
             'application/json': {
+              auth_schemes:
+                | {
+                    name: string;
+                    scheme:
+                      | {
+                          connection_types: ['bearer'];
+                          /** @enum {string} */
+                          kind: 'bearer';
+                        }
+                      | {
+                          connection_types: ['basic'];
+                          /** @enum {string} */
+                          kind: 'basic';
+                        }
+                      | {
+                          connection_types: ['api_key'];
+                          header: string;
+                          /** @enum {string} */
+                          kind: 'api_key';
+                        }
+                      | {
+                          authorization_code?: {
+                            authorization_url?: string;
+                            token_url?: string;
+                          };
+                          client_credentials?: {
+                            token_url?: string;
+                          };
+                          connection_types: (
+                            | 'bearer'
+                            | 'basic'
+                            | 'api_key'
+                            | 'oauth2_client_credentials'
+                            | 'oauth2_authorization_code'
+                          )[];
+                          /** @enum {string} */
+                          kind: 'oauth2';
+                          scopes: string[];
+                        }
+                      | {
+                          connection_types: [];
+                          /** @enum {string} */
+                          kind: 'unsupported';
+                          reason: string;
+                        };
+                  }[]
+                | null;
               defs: {
                 [key: string]:
                   | {
@@ -43638,6 +45411,9 @@ export interface paths {
                 [key: string]: unknown;
               };
               path: string;
+              security?: string[][] | null;
+              servers: string[];
+              tags: string[];
               version: number;
             };
           };
@@ -43715,6 +45491,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -43813,6 +45590,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -43911,6 +45689,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -44009,6 +45788,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -44107,6 +45887,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -44205,6 +45986,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -44341,6 +46123,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -44439,6 +46222,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -44537,6 +46321,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -44635,6 +46420,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -44733,6 +46519,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -44932,6 +46719,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -45030,6 +46818,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -45128,6 +46917,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -45226,6 +47016,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -45324,6 +47115,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -45422,6 +47214,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -45566,6 +47359,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -45664,6 +47458,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -45762,6 +47557,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -45932,6 +47728,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -46030,6 +47827,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -46128,6 +47926,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -46226,6 +48025,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -46324,6 +48124,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -46460,6 +48261,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -46558,6 +48360,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -46656,6 +48459,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -46754,6 +48558,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -46852,6 +48657,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -46950,6 +48756,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -47084,6 +48891,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -47182,6 +48990,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -47280,6 +49089,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -47378,6 +49188,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -47476,6 +49287,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -47574,6 +49386,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -47672,6 +49485,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -47770,6 +49584,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -47906,6 +49721,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -48004,6 +49820,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -48102,6 +49919,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -48200,6 +50018,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -48298,6 +50117,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -48396,6 +50216,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -48532,6 +50353,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -48630,6 +50452,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -48728,6 +50551,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -48826,6 +50650,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -48924,6 +50749,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -49022,6 +50848,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -49120,6 +50947,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -49218,6 +51046,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -49316,6 +51145,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -49454,6 +51284,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -49552,6 +51383,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -49650,6 +51482,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -49748,6 +51581,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -49846,6 +51680,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -49944,6 +51779,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -50042,6 +51878,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -50180,6 +52017,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -50278,6 +52116,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -50376,6 +52215,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -50474,6 +52314,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -50572,6 +52413,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -50670,6 +52512,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -50768,6 +52611,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -50866,6 +52710,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -50964,6 +52809,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -51101,6 +52947,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -51199,6 +53046,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -51297,6 +53145,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -51395,6 +53244,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -51493,6 +53343,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -51591,6 +53442,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -51743,6 +53595,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -51841,6 +53694,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -51939,6 +53793,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -52037,6 +53892,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -52135,6 +53991,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -52233,6 +54090,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -52331,6 +54189,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -52429,6 +54288,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -52527,6 +54387,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -52651,6 +54512,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -52749,6 +54611,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -52847,6 +54710,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -52945,6 +54809,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -53043,6 +54908,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -53141,6 +55007,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -53274,6 +55141,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -53451,6 +55319,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -53549,6 +55418,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -53647,6 +55517,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -53745,6 +55616,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -53862,6 +55734,8 @@ export interface paths {
                       priority?: string;
                       /** @enum {string} */
                       secret?: '[Redacted]';
+                      /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                      signature_scheme?: string;
                       signing_secret?: string;
                       timezone?: string;
                       type: string;
@@ -54050,6 +55924,8 @@ export interface paths {
                       priority?: string;
                       /** @enum {string} */
                       secret?: '[Redacted]';
+                      /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                      signature_scheme?: string;
                       signing_secret?: string;
                       timezone?: string;
                       type: string;
@@ -54214,6 +56090,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -54312,6 +56189,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -54410,6 +56288,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -54508,6 +56387,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -54606,6 +56486,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -54768,6 +56649,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -54866,6 +56748,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -54964,6 +56847,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -55062,6 +56946,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -55160,6 +57045,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -55258,6 +57144,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -55356,6 +57243,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -55506,6 +57394,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -55604,6 +57493,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -55702,6 +57592,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -55800,6 +57691,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -55898,6 +57790,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -55996,6 +57889,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -56094,6 +57988,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -56192,6 +58087,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -56290,6 +58186,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -56388,6 +58285,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -56660,6 +58558,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -56758,6 +58657,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -56856,6 +58756,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -56954,6 +58855,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -57052,6 +58954,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -57150,6 +59053,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -57248,6 +59152,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -57396,6 +59301,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -57494,6 +59400,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -57592,6 +59499,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -57690,6 +59598,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -57802,6 +59711,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -57900,6 +59810,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -57998,6 +59909,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -58160,6 +60072,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -58258,6 +60171,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -58356,6 +60270,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -58454,6 +60369,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -58552,6 +60468,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -58650,6 +60567,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -58748,6 +60666,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -58846,6 +60765,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -58944,6 +60864,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -59042,6 +60963,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -59140,6 +61062,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -59305,6 +61228,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -59403,6 +61327,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -59501,6 +61426,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -59599,6 +61525,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -59697,6 +61624,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -59795,6 +61723,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -59893,6 +61822,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -59991,6 +61921,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -60203,6 +62134,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -60301,6 +62233,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -60399,6 +62332,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -60497,6 +62431,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -60595,6 +62530,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -60705,6 +62641,8 @@ export interface paths {
                 overlap?: string;
                 priority?: string;
                 secret?: string;
+                /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                signature_scheme?: string;
                 signing_secret?: string;
                 timezone?: string;
                 type: string;
@@ -60830,6 +62768,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -60928,6 +62867,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -61026,6 +62966,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -61124,6 +63065,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -61222,6 +63164,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -61320,6 +63263,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -61418,6 +63362,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -61516,6 +63461,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -61614,6 +63560,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -61753,6 +63700,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -61851,6 +63799,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -61949,6 +63898,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -62047,6 +63997,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -62195,6 +64146,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -62293,6 +64245,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -62391,6 +64344,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -62489,6 +64443,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -62587,6 +64542,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -62685,6 +64641,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -62819,6 +64776,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -62917,6 +64875,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -63015,6 +64974,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -63113,6 +65073,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -63211,6 +65172,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -63309,6 +65271,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -63407,6 +65370,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -63505,6 +65469,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -63654,6 +65619,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -63752,6 +65718,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -63850,6 +65817,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -63948,6 +65916,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -64046,6 +66015,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -64144,6 +66114,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -64242,6 +66213,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -64340,6 +66312,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -64367,6 +66340,1792 @@ export interface paths {
         };
       };
     };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/settings/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Export the workspace's own runtime setting values as a settings document; null means it inherits. Requires an admin session or an API key with settings:manage. */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @enum {number} */
+              relay_settings: 1;
+              runtime: {
+                [key: string]: number | null;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/settings/import': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Diff a settings document against the workspace (apply false), or write every change in one transaction with the observed version of each key (apply true). Requires an admin session or an API key with settings:manage; session settings need a session. Cookie sessions require x-relay-csrf: 1. */
+    post: {
+      parameters: {
+        query?: never;
+        header?: {
+          /** @description Send 1 for cookie-authenticated writes. */
+          'x-relay-csrf'?: string;
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            apply: boolean;
+            document: {
+              /** @enum {number} */
+              relay_settings: 1;
+              runtime: {
+                [key: string]: number | null;
+              };
+            };
+            versions?: {
+              [key: string]: number;
+            };
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              applied: boolean;
+              changes: {
+                after: number | null;
+                before: number | null;
+                /** @enum {string} */
+                key:
+                  | 'hook_ip'
+                  | 'hook_workflow'
+                  | 'api_key'
+                  | 'session_idle_minutes'
+                  | 'session_absolute_hours'
+                  | 'require_totp_for_admins';
+                version: number;
+              }[];
+              versions: {
+                [key: string]: number;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/settings/limits': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description List every limit the api enforces with its effective value, source and flag. Requires an admin session or an API key with settings:manage. */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              limits: {
+                editable: boolean;
+                enforced: boolean;
+                env: string | null;
+                flag: string | null;
+                /** @enum {string} */
+                key:
+                  | 'hook_ip'
+                  | 'hook_workflow'
+                  | 'api_key'
+                  | 'rate_window_seconds'
+                  | 'max_ready_jobs'
+                  | 'max_body_bytes';
+                /** @enum {string} */
+                source: 'env' | 'workspace' | 'org' | 'default';
+                /** @enum {string} */
+                unit: 'requests' | 'seconds' | 'jobs' | 'bytes';
+                value: number;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -64516,6 +68275,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -64614,6 +68374,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -64712,6 +68473,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -64810,6 +68572,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -64908,6 +68671,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -65006,6 +68770,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -65104,6 +68869,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -65240,6 +69006,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -65338,6 +69105,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -65436,6 +69204,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -65534,6 +69303,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -65632,6 +69402,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -65730,6 +69501,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -65828,6 +69600,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -65926,6 +69699,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -66055,6 +69829,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -66153,6 +69928,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -66251,6 +70027,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -66349,6 +70126,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -66447,6 +70225,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -66545,6 +70324,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -66643,6 +70423,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -66741,6 +70522,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -66912,6 +70694,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -67010,6 +70793,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -67108,6 +70892,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -67206,6 +70991,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -67304,6 +71090,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -67485,6 +71272,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -67583,6 +71371,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -67681,6 +71470,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -67779,6 +71569,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -67877,6 +71668,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -68053,6 +71845,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -68151,6 +71944,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -68249,6 +72043,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -68347,6 +72142,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -68445,6 +72241,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -68543,6 +72340,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -68641,6 +72439,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -68804,6 +72603,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -68902,6 +72702,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -69000,6 +72801,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -69098,6 +72900,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -69196,6 +72999,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -69375,6 +73179,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -69473,6 +73278,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -69571,6 +73377,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -69669,6 +73476,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -69767,6 +73575,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -69865,6 +73674,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -69963,6 +73773,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -70061,6 +73872,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -70235,6 +74047,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -70333,6 +74146,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -70431,6 +74245,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -70529,6 +74344,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -70627,6 +74443,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -70725,6 +74542,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -70823,6 +74641,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -70921,6 +74740,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -71059,6 +74879,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -71157,6 +74978,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -71255,6 +75077,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -71353,6 +75176,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -71489,6 +75313,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -71587,6 +75412,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -71685,6 +75511,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -71783,6 +75610,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -71881,6 +75709,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -71979,6 +75808,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -72077,6 +75907,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -72218,6 +76049,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -72316,6 +76148,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -72414,6 +76247,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -72512,6 +76346,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -72610,6 +76445,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -72708,6 +76544,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -72857,6 +76694,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -72955,6 +76793,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -73053,6 +76892,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -73151,6 +76991,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -73249,6 +77090,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -73347,6 +77189,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -73445,6 +77288,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -73626,6 +77470,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -73724,6 +77569,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -73822,6 +77668,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -73920,6 +77767,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -74101,6 +77949,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -74199,6 +78048,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -74297,6 +78147,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -74395,6 +78246,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -74589,6 +78441,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -74687,6 +78540,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -74785,6 +78639,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -74883,6 +78738,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -75045,6 +78901,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -75143,6 +79000,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -75241,6 +79099,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -75339,6 +79198,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -75506,6 +79366,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -75604,6 +79465,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -75702,6 +79564,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -75800,6 +79663,6581 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/teams/links': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              links: {
+                aad_object_id: string;
+                /** Format: date-time */
+                linked_at: string;
+                tenant_id: string;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    /** @description Spend the one-time code from the link Relay sent in Teams, with the account its preview showed, so that Teams account approves and rejects as you. A code works once, for 10 minutes. */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The Entra object id the preview showed */
+            aad_object_id: string;
+            /** @description The code from the link Relay sent you in Teams */
+            code: string;
+            /** @description The Entra tenant the preview showed */
+            tenant_id: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        201: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              aad_object_id: string;
+              /** Format: date-time */
+              linked_at: string;
+              tenant_id: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/teams/links/{tenantId}/{aadObjectId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          aadObjectId: string;
+          tenantId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': Record<string, never> | null;
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': Record<string, never> | null;
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/teams/links/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Whose Teams account a code would link to you, without using it. Show it and ask for a confirm: a link someone else sent you would let their Teams account act as you. */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The code from the link Relay sent you in Teams */
+            code: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              aad_object_id: string;
+              /** Format: date-time */
+              expires_at: string;
+              tenant_id: string;
+              /** @description The Teams display name, as plain text; display only */
+              user_name: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/templates': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The workflow templates this deployment ships, in id order, each with its trigger, step types, the fields the use form asks for and its named samples. `q`, `trigger` and `uses` narrow the list. */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Only templates whose name or description contains this text, case ignored */
+          q?: string;
+          /** @description Only templates started by this trigger type */
+          trigger?: string;
+          /** @description Only templates with at least one step of this node type */
+          uses?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              templates: {
+                description: string | null;
+                /** @description The values the use-template form asks for */
+                fields: {
+                  label: string;
+                  /** @description RFC 6901 pointer into the definition */
+                  pointer: string;
+                }[];
+                id: string;
+                name: string;
+                samples: {
+                  /** @enum {string} */
+                  expected_status: 'succeeded' | 'failed' | 'cancelled';
+                  name: string;
+                }[];
+                step_count: number;
+                /** @description Each node type the template uses, once, sorted */
+                step_types: string[];
+                trigger_type: string;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/templates/{templateId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description One template with its definition. Secrets in it are placeholders that instantiate fills. */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          templateId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              definition: {
+                description?: string;
+                entry: string;
+                /** @description The input guard on this workflow's ai steps */
+                guards?: {
+                  /**
+                   * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
+                   * @enum {string}
+                   */
+                  ai_input: 'record' | 'block' | 'require_approval';
+                };
+                id: string;
+                limits: {
+                  max_ai_tokens?: number;
+                  max_steps: number;
+                  timeout_seconds?: number;
+                };
+                name: string;
+                nodes: {
+                  id: string;
+                  next?: string | null;
+                  on_false?: string | null;
+                  on_true?: string | null;
+                  params?: {
+                    [key: string]: unknown;
+                  };
+                  type: string;
+                }[];
+                /** @description The workflow a failed run of this one starts */
+                on_failure?: {
+                  workflow_id: string;
+                };
+                /** @description Masking for AI step prompts (REQ-571) */
+                redaction?: {
+                  /** @description Template paths (trigger.body.x, nodes.<id>.output.x, * for any one key) to mask */
+                  paths?: string[];
+                  /** @description Built-in patterns masked in every value an AI prompt reads: email, phone, card */
+                  patterns?: string[];
+                };
+                trigger: {
+                  catch_up?: string;
+                  cron?: string;
+                  dedupe?: boolean;
+                  overlap?: string;
+                  priority?: string;
+                  /** @enum {string} */
+                  secret?: '[Redacted]';
+                  /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                  signature_scheme?: string;
+                  signing_secret?: string;
+                  timezone?: string;
+                  type: string;
+                };
+                usage?: {
+                  /** @description Sample inputs; each must match input_schema */
+                  examples?: {
+                    input: {
+                      [key: string]: unknown;
+                    };
+                    name: string;
+                  }[];
+                  /** @description JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema */
+                  input_schema?: {
+                    [key: string]: unknown;
+                  };
+                  /** @description What a finished run produces or changes */
+                  returns?: string;
+                  /** @description One paragraph: the situation this workflow is for, and what it is not for */
+                  when_to_use: string;
+                };
+              };
+              description: string | null;
+              /** @description The values the use-template form asks for */
+              fields: {
+                label: string;
+                /** @description RFC 6901 pointer into the definition */
+                pointer: string;
+              }[];
+              id: string;
+              name: string;
+              samples: {
+                /** @enum {string} */
+                expected_status: 'succeeded' | 'failed' | 'cancelled';
+                name: string;
+              }[];
+              step_count: number;
+              /** @description Each node type the template uses, once, sorted */
+              step_types: string[];
+              trigger_type: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/templates/{templateId}/instantiate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Makes a new draft workflow from the template through the create path, with the given field values, name and id; a taken id gets `_2`, `_3` and so on. It never publishes. A webhook template gets a random trigger secret unless one is sent, and the answer shows it this once. */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          templateId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The new workflow id; the template id when left out. Taken ids get _2, _3 and on */
+            id?: string;
+            /** @description The template's name when left out */
+            name?: string;
+            /** @description New values by pointer: only the pointers the template lists in `fields` */
+            values?: {
+              [key: string]: unknown;
+            };
+            /** @description A webhook trigger secret; a random one is set when left out */
+            webhook_secret?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        201: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The generated webhook trigger secret, only when Relay chose it; null otherwise */
+              webhook_secret: string | null;
+              workflow: {
+                /** Format: date-time */
+                created_at: string;
+                definition: {
+                  description?: string;
+                  entry: string;
+                  /** @description The input guard on this workflow's ai steps */
+                  guards?: {
+                    /**
+                     * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
+                     * @enum {string}
+                     */
+                    ai_input: 'record' | 'block' | 'require_approval';
+                  };
+                  id: string;
+                  limits: {
+                    max_ai_tokens?: number;
+                    max_steps: number;
+                    timeout_seconds?: number;
+                  };
+                  name: string;
+                  nodes: {
+                    id: string;
+                    next?: string | null;
+                    on_false?: string | null;
+                    on_true?: string | null;
+                    params?: {
+                      [key: string]: unknown;
+                    };
+                    type: string;
+                  }[];
+                  /** @description The workflow a failed run of this one starts */
+                  on_failure?: {
+                    workflow_id: string;
+                  };
+                  /** @description Masking for AI step prompts (REQ-571) */
+                  redaction?: {
+                    /** @description Template paths (trigger.body.x, nodes.<id>.output.x, * for any one key) to mask */
+                    paths?: string[];
+                    /** @description Built-in patterns masked in every value an AI prompt reads: email, phone, card */
+                    patterns?: string[];
+                  };
+                  trigger: {
+                    catch_up?: string;
+                    cron?: string;
+                    dedupe?: boolean;
+                    overlap?: string;
+                    priority?: string;
+                    /** @enum {string} */
+                    secret?: '[Redacted]';
+                    /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                    signature_scheme?: string;
+                    signing_secret?: string;
+                    timezone?: string;
+                    type: string;
+                  };
+                  usage?: {
+                    /** @description Sample inputs; each must match input_schema */
+                    examples?: {
+                      input: {
+                        [key: string]: unknown;
+                      };
+                      name: string;
+                    }[];
+                    /** @description JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema */
+                    input_schema?: {
+                      [key: string]: unknown;
+                    };
+                    /** @description What a finished run produces or changes */
+                    returns?: string;
+                    /** @description One paragraph: the situation this workflow is for, and what it is not for */
+                    when_to_use: string;
+                  };
+                };
+                description: string | null;
+                id: string;
+                name: string;
+                published_at: string | null;
+                /** @enum {string} */
+                status: 'draft' | 'published';
+                trigger_type: string;
+                /** Format: date-time */
+                updated_at: string;
+                warnings?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/templates/{templateId}/simulate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Runs one of the template's own samples through the simulator, as `POST /sandbox/simulate` does: one JSON event per line, ending with `end`. Nothing is stored or sent. */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          templateId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            sample: string;
+          };
+        };
+      };
+      responses: {
+        /** @description JSON Lines (application/x-ndjson), one SimulationEvent each */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': string;
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/templates/{templateId}/thumbnail': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The template's thumbnail, an SVG drawn from its definition at build time. */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          templateId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description image/svg+xml */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': string;
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -75954,6 +86392,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -76052,6 +86491,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -76150,6 +86590,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -76248,6 +86689,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -76346,6 +86788,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -76444,6 +86887,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -76542,6 +86986,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -76640,6 +87085,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -76798,6 +87244,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -76896,6 +87343,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -76994,6 +87442,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -77092,6 +87541,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -77190,6 +87640,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -77288,6 +87739,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -77386,6 +87838,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -77484,6 +87937,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -77582,6 +88036,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -77680,6 +88135,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -77754,11 +88210,11 @@ export interface paths {
                 failing_since: string | null;
                 id: string;
                 /** @enum {string} */
-                kind: 'standard' | 'slack' | 'teams' | 'email';
+                kind: 'standard' | 'slack' | 'teams' | 'email' | 'teams_bot';
                 secret_version: number;
                 /** Format: date-time */
                 updated_at: string;
-                /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
+                /** @description For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address */
                 url: string;
                 workflow_id: string | null;
               }[];
@@ -77838,6 +88294,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -77936,6 +88393,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -78034,6 +88492,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -78132,6 +88591,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -78180,10 +88640,10 @@ export interface paths {
               | 'run.cancelled'
             )[];
             /**
-             * @description standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL. email: the same message as an email to a mailto: address
+             * @description standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL. email: the same message as an email to a mailto: address. teams_bot: the message posted by Relay's Teams bot to a conversation it is installed in, at that conversation's Bot Connector URL (needs RELAY_TEAMS_APPROVALS)
              * @enum {string}
              */
-            kind?: 'standard' | 'slack' | 'teams' | 'email';
+            kind?: 'standard' | 'slack' | 'teams' | 'email' | 'teams_bot';
             url: string;
             /** @description Only runs of this workflow */
             workflow_id?: string | null;
@@ -78215,12 +88675,12 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams' | 'email';
+              kind: 'standard' | 'slack' | 'teams' | 'email' | 'teams_bot';
               secret: string;
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
+              /** @description For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -78299,6 +88759,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -78397,6 +88858,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -78495,6 +88957,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -78593,6 +89056,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -78691,6 +89155,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -78789,6 +89254,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -78887,6 +89353,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -78985,6 +89452,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -79060,11 +89528,11 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams' | 'email';
+              kind: 'standard' | 'slack' | 'teams' | 'email' | 'teams_bot';
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
+              /** @description For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -79143,6 +89611,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -79241,6 +89710,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -79339,6 +89809,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -79437,6 +89908,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -79535,6 +90007,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -79633,6 +90106,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -79755,6 +90229,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -79853,6 +90328,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -79951,6 +90427,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -80049,6 +90526,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -80147,6 +90625,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -80245,6 +90724,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -80326,11 +90806,11 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams' | 'email';
+              kind: 'standard' | 'slack' | 'teams' | 'email' | 'teams_bot';
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
+              /** @description For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -80409,6 +90889,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -80507,6 +90988,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -80605,6 +91087,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -80703,6 +91186,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -80801,6 +91285,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -80899,6 +91384,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -80997,6 +91483,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -81095,6 +91582,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -81248,6 +91736,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -81346,6 +91835,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -81444,6 +91934,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -81542,6 +92033,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -81640,6 +92132,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -81738,6 +92231,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -81899,6 +92393,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -81997,6 +92492,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -82095,6 +92591,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -82193,6 +92690,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -82291,6 +92789,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -82389,6 +92888,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -82487,6 +92987,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -82585,6 +93086,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -82666,12 +93168,12 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams' | 'email';
+              kind: 'standard' | 'slack' | 'teams' | 'email' | 'teams_bot';
               secret: string;
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
+              /** @description For slack, teams and teams_bot, only the origin and `/…`: the full URL is the credential or names the chat. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -82750,6 +93252,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -82848,6 +93351,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -82946,6 +93450,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -83044,6 +93549,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -83142,6 +93648,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -83240,6 +93747,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -83338,6 +93846,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -83436,6 +93945,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -83595,6 +94105,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -83693,6 +94204,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -83791,6 +94303,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -83889,6 +94402,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -83987,6 +94501,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -84085,6 +94600,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -84183,6 +94699,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -84281,6 +94798,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -84452,6 +94970,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -84550,6 +95069,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -84648,6 +95168,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -84746,6 +95267,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -84844,6 +95366,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -84927,6 +95450,8 @@ export interface paths {
               overlap?: string;
               priority?: string;
               secret?: string;
+              /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+              signature_scheme?: string;
               signing_secret?: string;
               timezone?: string;
               type: string;
@@ -85008,6 +95533,8 @@ export interface paths {
                   priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
+                  /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                  signature_scheme?: string;
                   signing_secret?: string;
                   timezone?: string;
                   type: string;
@@ -85120,6 +95647,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -85218,6 +95746,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -85316,6 +95845,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -85414,6 +95944,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -85512,6 +96043,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -85610,6 +96142,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -85708,6 +96241,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -85806,6 +96340,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -85904,6 +96439,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -86011,6 +96547,8 @@ export interface paths {
                   priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
+                  /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                  signature_scheme?: string;
                   signing_secret?: string;
                   timezone?: string;
                   type: string;
@@ -86123,6 +96661,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -86221,6 +96760,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -86319,6 +96859,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -86417,6 +96958,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -86515,6 +97057,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -86599,6 +97142,8 @@ export interface paths {
               overlap?: string;
               priority?: string;
               secret?: string;
+              /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+              signature_scheme?: string;
               signing_secret?: string;
               timezone?: string;
               type: string;
@@ -86680,6 +97225,8 @@ export interface paths {
                   priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
+                  /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                  signature_scheme?: string;
                   signing_secret?: string;
                   timezone?: string;
                   type: string;
@@ -86792,6 +97339,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -86890,6 +97438,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -86988,6 +97537,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -87086,6 +97636,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -87184,6 +97735,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -87282,6 +97834,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -87380,6 +97933,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -87478,6 +98032,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -87576,6 +98131,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -87730,6 +98286,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -87828,6 +98385,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -87926,6 +98484,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -88024,6 +98583,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -88122,6 +98682,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -88220,6 +98781,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -88395,6 +98957,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -88493,6 +99056,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -88591,6 +99155,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -88689,6 +99254,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -88787,6 +99353,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -88885,6 +99452,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -88983,6 +99551,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -89081,6 +99650,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -89179,6 +99749,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -89277,6 +99848,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -89438,6 +100010,8 @@ export interface paths {
                     priority?: string;
                     /** @enum {string} */
                     secret?: '[Redacted]';
+                    /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                    signature_scheme?: string;
                     signing_secret?: string;
                     timezone?: string;
                     type: string;
@@ -89551,6 +100125,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -89649,6 +100224,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -89747,6 +100323,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -89845,6 +100422,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -89943,6 +100521,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -90041,6 +100620,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -90236,6 +100816,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -90334,6 +100915,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -90432,6 +101014,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -90530,6 +101113,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -90628,6 +101212,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -90726,6 +101311,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -90966,6 +101552,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -91064,6 +101651,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -91162,6 +101750,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -91260,6 +101849,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -91358,6 +101948,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -91456,6 +102047,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -91554,6 +102146,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -91652,6 +102245,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -91750,6 +102344,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -91875,6 +102470,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -91973,6 +102569,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -92071,6 +102668,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -92169,6 +102767,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -92267,6 +102866,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -92365,6 +102965,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -92463,6 +103064,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -92631,6 +103233,8 @@ export interface paths {
                     priority?: string;
                     /** @enum {string} */
                     secret?: '[Redacted]';
+                    /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                    signature_scheme?: string;
                     signing_secret?: string;
                     timezone?: string;
                     type: string;
@@ -92744,6 +103348,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -92842,6 +103447,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -92940,6 +103546,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -93038,6 +103645,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -93136,6 +103744,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -93234,6 +103843,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -93332,6 +103942,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -93430,6 +104041,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -93528,6 +104140,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -93772,6 +104385,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -93870,6 +104484,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -93968,6 +104583,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -94066,6 +104682,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -94164,6 +104781,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -94262,6 +104880,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -94360,6 +104979,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -94458,6 +105078,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -94556,6 +105177,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -94709,6 +105331,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -94807,6 +105430,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -94905,6 +105529,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -95003,6 +105628,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -95101,6 +105727,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -95199,6 +105826,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -95360,6 +105988,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -95458,6 +106087,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -95556,6 +106186,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -95654,6 +106285,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -95752,6 +106384,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -95850,6 +106483,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -95948,6 +106582,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -96046,6 +106681,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -96144,6 +106780,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -96266,6 +106903,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -96364,6 +107002,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -96462,6 +107101,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -96560,6 +107200,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -96658,6 +107299,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -96756,6 +107398,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -96898,6 +107541,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -96996,6 +107640,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -97094,6 +107739,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -97192,6 +107838,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -97290,6 +107937,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -97388,6 +108036,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -97486,6 +108135,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -97584,6 +108234,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -97698,6 +108349,8 @@ export interface paths {
                   priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
+                  /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                  signature_scheme?: string;
                   signing_secret?: string;
                   timezone?: string;
                   type: string;
@@ -97810,6 +108463,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -97908,6 +108562,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -98006,6 +108661,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -98104,6 +108760,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -98202,6 +108859,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -98300,6 +108958,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -98398,6 +109057,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -98496,6 +109156,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -98594,6 +109255,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -98621,6 +109283,1573 @@ export interface paths {
         };
       };
     };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/workflows/{workflowId}/retry-policies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Each step's newest retry policy version on the workflow. */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          workflowId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Each node's newest version, by node id */
+              policies: {
+                /** @description The first retry waits about this long; each later one doubles it, up to cap_ms */
+                base_ms: number;
+                /** @description The longest wait between attempts */
+                cap_ms: number;
+                /** Format: date-time */
+                created_at: string;
+                created_by: string;
+                /** @description Attempts in all, the first included; 1 never retries */
+                max_attempts: number;
+                node_id: string;
+                /** @description The error codes this step retries. A code left out ends the run failed on its first occurrence. A permanent failure is never retried, whatever is listed. */
+                retry_on: (
+                  | 'connection_token_failed'
+                  | 'secret_unavailable'
+                  | 'upstream_http'
+                  | 'upstream_network'
+                  | 'upstream_timeout'
+                )[];
+                version: number;
+                workflow_id: string;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/workflows/{workflowId}/retry-policies/{nodeId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Appends the next version of a step's retry policy. A run follows the newest version created no later than it, so runs already going keep theirs. A step with no policy retries by the worker-wide rule. */
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          nodeId: string;
+          workflowId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The first retry waits about this long; each later one doubles it, up to cap_ms */
+            base_ms: number;
+            /** @description The longest wait between attempts */
+            cap_ms: number;
+            /** @description Attempts in all, the first included; 1 never retries */
+            max_attempts: number;
+            /** @description The error codes this step retries. A code left out ends the run failed on its first occurrence. A permanent failure is never retried, whatever is listed. */
+            retry_on: (
+              | 'connection_token_failed'
+              | 'secret_unavailable'
+              | 'upstream_http'
+              | 'upstream_network'
+              | 'upstream_timeout'
+            )[];
+            version: number;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The first retry waits about this long; each later one doubles it, up to cap_ms */
+              base_ms: number;
+              /** @description The longest wait between attempts */
+              cap_ms: number;
+              /** Format: date-time */
+              created_at: string;
+              created_by: string;
+              /** @description Attempts in all, the first included; 1 never retries */
+              max_attempts: number;
+              node_id: string;
+              /** @description The error codes this step retries. A code left out ends the run failed on its first occurrence. A permanent failure is never retried, whatever is listed. */
+              retry_on: (
+                | 'connection_token_failed'
+                | 'secret_unavailable'
+                | 'upstream_http'
+                | 'upstream_network'
+                | 'upstream_timeout'
+              )[];
+              version: number;
+              workflow_id: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'connection_consent_refused'
+                  | 'consent_unavailable'
+                  | 'slack_link_invalid'
+                  | 'teams_link_invalid'
+                  | 'teams_unavailable'
+                  | 'spec_refused'
+                  | 'budget_not_nested'
+                  | 'key_rotation_in_progress'
+                  | 'key_limit_reached'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -98742,6 +110971,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -98840,6 +111070,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -98938,6 +111169,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -99036,6 +111268,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -99134,6 +111367,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -99232,6 +111466,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -99380,6 +111615,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -99478,6 +111714,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -99576,6 +111813,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -99674,6 +111912,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -99772,6 +112011,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -99870,6 +112110,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -99968,6 +112209,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -100066,6 +112308,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -100164,6 +112407,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -100314,6 +112558,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -100412,6 +112657,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -100510,6 +112756,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -100608,6 +112855,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -100706,6 +112954,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -100804,6 +113053,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -100951,6 +113201,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -101049,6 +113300,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -101147,6 +113399,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -101245,6 +113498,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -101343,6 +113597,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -101441,6 +113696,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -101539,6 +113795,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -101637,6 +113894,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -101735,6 +113993,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -101857,6 +114116,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -101955,6 +114215,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -102053,6 +114314,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -102151,6 +114413,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -102249,6 +114512,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -102347,6 +114611,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -102494,6 +114759,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -102592,6 +114858,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -102690,6 +114957,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -102788,6 +115056,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -102886,6 +115155,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -102984,6 +115254,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -103140,6 +115411,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -103238,6 +115510,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -103336,6 +115609,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -103434,6 +115708,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -103532,6 +115807,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -103630,6 +115906,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -103728,6 +116005,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -103826,6 +116104,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -103980,6 +116259,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -104078,6 +116358,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -104176,6 +116457,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -104274,6 +116556,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -104372,6 +116655,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -104470,6 +116754,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -104568,6 +116853,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -104666,6 +116952,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -104817,6 +117104,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -104915,6 +117203,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -105013,6 +117302,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -105111,6 +117401,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -105209,6 +117500,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -105307,6 +117599,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -105405,6 +117698,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -105503,6 +117797,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -105653,6 +117948,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -105751,6 +118047,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -105849,6 +118146,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -105947,6 +118245,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -106045,6 +118344,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -106143,6 +118443,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -106254,6 +118555,8 @@ export interface paths {
                   priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
+                  /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                  signature_scheme?: string;
                   signing_secret?: string;
                   timezone?: string;
                   type: string;
@@ -106355,6 +118658,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -106453,6 +118757,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -106551,6 +118856,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -106649,6 +118955,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -106747,6 +119054,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -106845,6 +119153,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -106963,6 +119272,8 @@ export interface paths {
                   priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
+                  /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                  signature_scheme?: string;
                   signing_secret?: string;
                   timezone?: string;
                   type: string;
@@ -107075,6 +119386,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -107173,6 +119485,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -107271,6 +119584,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -107369,6 +119683,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -107467,6 +119782,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -107565,6 +119881,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -107663,6 +119980,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -107761,6 +120079,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -107859,6 +120178,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -107957,6 +120277,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -108022,6 +120343,7 @@ export interface paths {
           };
           content: {
             'application/json': {
+              recorded?: string;
               refusal: {
                 missing_capabilities: string[];
                 reason: string;
@@ -108086,6 +120408,8 @@ export interface paths {
                     priority?: string;
                     /** @enum {string} */
                     secret?: '[Redacted]';
+                    /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+                    signature_scheme?: string;
                     signing_secret?: string;
                     timezone?: string;
                     type: string;
@@ -108124,6 +120448,7 @@ export interface paths {
                 }[];
               };
               explanation: string;
+              recorded?: string;
               warnings: string[];
             };
           };
@@ -108201,6 +120526,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -108299,6 +120625,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -108397,6 +120724,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -108495,6 +120823,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -108593,6 +120922,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -108691,6 +121021,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -108789,6 +121120,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -108887,6 +121219,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -108985,6 +121318,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -109083,6 +121417,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -109181,6 +121516,8 @@ export interface paths {
               overlap?: string;
               priority?: string;
               secret?: string;
+              /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
+              signature_scheme?: string;
               signing_secret?: string;
               timezone?: string;
               type: string;
@@ -109320,6 +121657,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -109418,6 +121756,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -109516,6 +121855,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -109614,6 +121954,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -109712,6 +122053,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -109810,6 +122152,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -109908,6 +122251,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -110043,6 +122387,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -110141,6 +122486,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -110239,6 +122585,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -110337,6 +122684,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -110435,6 +122783,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -110533,6 +122882,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -110668,6 +123018,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -110766,6 +123117,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -110864,6 +123216,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -110962,6 +123315,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -111060,6 +123414,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -111158,6 +123513,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -111256,6 +123612,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -111354,6 +123711,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -111498,6 +123856,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -111596,6 +123955,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -111694,6 +124054,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -111792,6 +124153,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -111890,6 +124252,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -111988,6 +124351,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -112086,6 +124450,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -112184,6 +124549,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -112282,6 +124648,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -112429,6 +124796,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -112527,6 +124895,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -112625,6 +124994,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -112723,6 +125093,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -112821,6 +125192,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -112919,6 +125291,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -113017,6 +125390,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -113115,6 +125489,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -113213,6 +125588,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -113354,6 +125730,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -113452,6 +125829,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -113550,6 +125928,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -113648,6 +126027,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -113746,6 +126126,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -113844,6 +126225,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -113942,6 +126324,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -114082,6 +126465,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -114180,6 +126564,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -114278,6 +126663,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -114376,6 +126762,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -114474,6 +126861,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -114572,6 +126960,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -114670,6 +127059,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -114807,6 +127197,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -114905,6 +127296,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -115003,6 +127395,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -115101,6 +127494,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -115199,6 +127593,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -115297,6 +127692,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -115395,6 +127791,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -115493,6 +127890,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -115591,6 +127989,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -115728,6 +128127,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -115826,6 +128226,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -115924,6 +128325,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -116022,6 +128424,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -116187,6 +128590,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -116285,6 +128689,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -116383,6 +128788,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -116481,6 +128887,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -116579,6 +128986,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -116677,6 +129085,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -116775,6 +129184,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'
@@ -116873,6 +129283,7 @@ export interface paths {
                   | 'connection_consent_refused'
                   | 'consent_unavailable'
                   | 'slack_link_invalid'
+                  | 'teams_link_invalid'
                   | 'teams_unavailable'
                   | 'spec_refused'
                   | 'budget_not_nested'

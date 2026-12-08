@@ -349,7 +349,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     graded: 'forced_off',
     // Off by default: it needs a Bot Framework app registration and the console's public URL.
     defaults: { graded: false, production: false },
-    readBy: ['api'],
+    readBy: ['api', 'worker'],
     reportInGraded: false,
   },
   {
@@ -377,6 +377,41 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_TEMPLATES',
+    description: 'Workflow templates and the /templates routes (REQ-340, REQ-341)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_AGENT_NODE',
+    description:
+      "The extension catalog's agent node may be published: a bounded loop where every model turn and tool call is its own step, and tools that write wait for an approval per call; needs RELAY_EXT_CATALOG (REQ-286)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_RETRY_POLICIES',
+    description:
+      'Node retry policies: versioned attempts, backoff and retryable codes per node, kept outside the definition and pinned per run; the api needs every live worker to read them (REQ-584)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_MCP_CLIENT',
+    description:
+      "MCP client: mcp connections name an MCP server's Streamable HTTP endpoint and the tools workflows may call there, with only the admin's read-only list skipping a per-call approval; needs RELAY_CONNECTIONS (REQ-470)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
     reportInGraded: false,
   },
 ];
@@ -424,6 +459,10 @@ export const FLAG_NAMES = [
   'RELAY_OPENAPI_IMPORT',
   'RELAY_COST_LEDGER',
   'RELAY_AI_BUDGETS',
+  'RELAY_TEMPLATES',
+  'RELAY_AGENT_NODE',
+  'RELAY_RETRY_POLICIES',
+  'RELAY_MCP_CLIENT',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

@@ -1,0 +1,76 @@
+{
+  "entries": [
+    {
+      "name": "stripe",
+      "url": "https://raw.githubusercontent.com/stripe/openapi/a247654c030daab5b5971d3a8d6deba1f44e6ff2/openapi/spec3.json",
+      "sha256": "7cff4cc46d0654101a36a3302f7544640f5f73e4f3cad6f264f0e23c19fa1776",
+      "licence": "MIT",
+      "expect": {
+        "operations": 510,
+        "skipped": {
+          "unsupported_body": 102
+        }
+      }
+    },
+    {
+      "name": "github",
+      "url": "https://raw.githubusercontent.com/github/rest-api-description/b92256ce46b5b43d8b43e016c9a8158167a23b0a/descriptions/api.github.com/api.github.com.json",
+      "sha256": "b3bed8edc0032a53f48c0ee90aa4f99a5895bf1b2123193f17e7554aadf0d6ec",
+      "licence": "MIT",
+      "expect": {
+        "operations": 1288,
+        "skipped": {}
+      }
+    },
+    {
+      "name": "twilio-api-v2010",
+      "url": "https://raw.githubusercontent.com/twilio/twilio-oai/67eef840d6932e4cb5f6f43db59cda2bbfcd82bf/spec/json/twilio_api_v2010.json",
+      "sha256": "8f8e40c6f0e3c9bda98cacb0610316ac2f86ceb5ef4cb68486bb2f6c99e37f3b",
+      "licence": "MIT",
+      "expect": {
+        "operations": 197,
+        "skipped": {}
+      }
+    },
+    {
+      "name": "twilio-messaging-v1-yaml",
+      "url": "https://raw.githubusercontent.com/twilio/twilio-oai/67eef840d6932e4cb5f6f43db59cda2bbfcd82bf/spec/yaml/twilio_messaging_v1.yaml",
+      "sha256": "a7b2ef7a1ea53dcf4f95bfb83427bc75b05517ffc5d440b93f2fe32fbd7f3133",
+      "licence": "MIT",
+      "expect": {
+        "operations": 58,
+        "skipped": {}
+      }
+    },
+    {
+      "name": "petstore-3.0",
+      "url": "https://raw.githubusercontent.com/OAI/learn.openapis.org/e2a7747e4483544babff9210c1ac98e8ff667fae/examples/v3.0/petstore.yaml",
+      "sha256": "cefaafa05eee75b1888762dea08a295f245e9f3e4bdb8777f4bdfed09e335339",
+      "licence": "CC-BY-4.0",
+      "expect": {
+        "operations": 3,
+        "skipped": {}
+      }
+    },
+    {
+      "name": "petstore-expanded-3.0",
+      "url": "https://raw.githubusercontent.com/OAI/learn.openapis.org/e2a7747e4483544babff9210c1ac98e8ff667fae/examples/v3.0/petstore-expanded.yaml",
+      "sha256": "abc68d08c674c8f0415aaeeb87c4203d5dd7257cdb79ac7ccb0446d1c5b9a7c2",
+      "licence": "CC-BY-4.0",
+      "expect": {
+        "operations": 4,
+        "skipped": {}
+      }
+    },
+    {
+      "name": "scopes-3.1",
+      "url": "https://raw.githubusercontent.com/OAI/learn.openapis.org/e2a7747e4483544babff9210c1ac98e8ff667fae/examples/v3.1/non-oauth-scopes.yaml",
+      "sha256": "f51b1e1e8abda7bfc790f6e9fbddf36c24353576d3bf7cd2e33e0670e965b177",
+      "licence": "CC-BY-4.0",
+      "expect": {
+        "operations": 1,
+        "skipped": {}
+      }
+    }
+  ]
+}

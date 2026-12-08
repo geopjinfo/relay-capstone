@@ -131,4 +131,83 @@ describe('notification text', () => {
     // Teams and standard bodies never change with the Slack flag.
     expect(renderBody('standard', waiting, { slackApprovals: true })).toBe(JSON.stringify(waiting));
   });
+
+  it("REQ-462: the Teams bot's pending approval is a card with a reason box and Approve and Reject submits", () => {
+    const payload = event(
+      { to_status: 'waiting_approval', current_node_id: 'gate' },
+      'run.waiting_approval',
+    );
+    const body: unknown = JSON.parse(renderBody('teams_bot', payload));
+    expect(body).toEqual({
+      type: 'message',
+      attachments: [
+        {
+          contentType: 'application/vnd.microsoft.card.adaptive',
+          contentUrl: null,
+          content: {
+            $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+            type: 'AdaptiveCard',
+            version: '1.4',
+            body: [
+              {
+                type: 'TextBlock',
+                text: 'Run run_9 of workflow wf_pay is waiting for approval at step gate.',
+                wrap: true,
+              },
+              {
+                type: 'Input.Text',
+                id: 'reason',
+                label: 'Reason (needed to reject)',
+                isMultiline: true,
+                maxLength: 1000,
+              },
+            ],
+            actions: [
+              {
+                type: 'Action.Submit',
+                title: 'Approve',
+                style: 'positive',
+                data: { relay: 'approve', r: 'run_9', n: 'gate' },
+              },
+              {
+                type: 'Action.Submit',
+                title: 'Reject',
+                style: 'destructive',
+                data: { relay: 'reject', r: 'run_9', n: 'gate' },
+              },
+            ],
+          },
+        },
+      ],
+    });
+  });
+
+  it('REQ-462: every other event goes to the Teams bot as a one-line card without buttons', () => {
+    const card = (payload: unknown): unknown => JSON.parse(renderBody('teams_bot', payload));
+    const line = (text: string) => ({
+      type: 'message',
+      attachments: [
+        {
+          contentType: 'application/vnd.microsoft.card.adaptive',
+          contentUrl: null,
+          content: {
+            $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+            type: 'AdaptiveCard',
+            version: '1.4',
+            body: [{ type: 'TextBlock', text, wrap: true }],
+          },
+        },
+      ],
+    });
+    expect(card(event({ to_status: 'failed', error_code: 'boom' }))).toEqual(
+      line('Run run_9 of workflow wf_pay failed (boom).'),
+    );
+    // The waiting status on another event type, or no usable gate, gets no buttons either.
+    expect(card(event({ to_status: 'waiting_approval', current_node_id: 'gate' }))).toEqual(
+      line('Run run_9 of workflow wf_pay is waiting for approval at step gate.'),
+    );
+    expect(
+      card(event({ to_status: 'waiting_approval', current_node_id: null }, 'run.waiting_approval')),
+    ).toEqual(line('Run run_9 of workflow wf_pay is waiting for approval.'));
+  });
 });

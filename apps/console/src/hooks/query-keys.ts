@@ -78,4 +78,6 @@ export const queryKeys = {
   auditVerify: (from: string) => ['audit', 'verify', from] as const,
   aiRequests: (query: string) => ['ai', 'requests', query] as const,
   aiSpend: (query: string) => ['ai', 'spend', query] as const,
+  aiConnections: () => ['ai', 'connections'] as const,
+  aiBudgets: () => ['ai', 'budgets'] as const,
 };
