@@ -11,14 +11,19 @@ const quiet = { warn: () => undefined, info: () => undefined };
 /** An in-memory feed standing in for Postgres, counting the reads that reach it. */
 function memoryFeed() {
   const log: EventReference[] = [];
-  const hooks: { onRead?: (position: RunEventPosition) => Promise<void> } = {};
+  // Called after the slice is taken, so a hook set before an append sees every read of it.
+  const hooks: { onRead?: (position: RunEventPosition, found: number) => Promise<void> } = {};
+  /** Every read that found events, timed when its slice was taken. */
+  const reads: { at: number; from: string }[] = [];
   const after = vi.fn(async (position: RunEventPosition, limit: number) => {
-    await hooks.onRead?.(position);
     const i =
       position.eventId === '0'
         ? 0
         : log.findIndex((e) => e.position.eventId === position.eventId) + 1;
-    return log.slice(i, i + limit);
+    const page = log.slice(i, i + limit);
+    if (page.length > 0) reads.push({ at: Date.now(), from: position.eventId });
+    await hooks.onRead?.(position, page.length);
+    return page;
   });
   const source: EventBus<EventReference> = {
     after,
@@ -30,6 +35,7 @@ function memoryFeed() {
     source,
     after,
     hooks,
+    reads,
     append(runId: string): EventReference {
       const n = String(log.length + 1);
       const event = {
@@ -42,6 +48,19 @@ function memoryFeed() {
       return event;
     },
   };
+}
+
+/**
+ * The leader picks its starting point at the head on its first tick, after taking the lease; a
+ * backlog appended before that would be skipped, so wait for its first read.
+ */
+async function leaderHasRead(feed: ReturnType<typeof memoryFeed>): Promise<void> {
+  await vi.waitFor(
+    () => {
+      expect(feed.after).toHaveBeenCalled();
+    },
+    { timeout: 10_000 },
+  );
 }
 
 const codec: EventCodec<EventReference> = {
@@ -426,15 +445,15 @@ describe('Redis event feed fan-out', () => {
     const feed = memoryFeed();
     const prefix = `t${String((prefixN += 1))}:`;
     const owner = await connect();
-    await busFor(feed, 'api-1', prefix, { pollMs: 500 });
-    await vi.waitFor(async () => {
-      expect(await owner.get(`${prefix}leader`)).toBe('api-1');
-    });
-    const reads: { at: number; from: string }[] = [];
-    feed.hooks.onRead = (position) => {
-      reads.push({ at: Date.now(), from: position.eventId });
-      return Promise.resolve();
-    };
+    // Ticks 2 s apart, so a page's publishes (well under 1 s) never look like a new tick.
+    await busFor(feed, 'api-1', prefix, { pollMs: 2_000 });
+    await vi.waitFor(
+      async () => {
+        expect(await owner.get(`${prefix}leader`)).toBe('api-1');
+      },
+      { timeout: 10_000 },
+    );
+    await leaderHasRead(feed);
     for (let i = 0; i < 2_300; i += 1) feed.append(`run_${String(i)}`);
     await vi.waitFor(
       async () => {
@@ -442,20 +461,18 @@ describe('Redis event feed fan-out', () => {
           JSON.stringify({ xactId: '2300', eventId: '2300' }),
         );
       },
-      { timeout: 10_000 },
+      { timeout: 20_000 },
     );
-    // Reads in one tick follow each other at once; the next tick waits pollMs.
     const ticks: string[][] = [];
-    for (const [i, r] of reads.entries()) {
-      const prev = reads[i - 1];
-      if (prev === undefined || r.at - prev.at > 250) ticks.push([r.from]);
+    for (const [i, r] of feed.reads.entries()) {
+      const prev = feed.reads[i - 1];
+      if (prev === undefined || r.at - prev.at > 1_000) ticks.push([r.from]);
       else ticks.at(-1)?.push(r.from);
     }
-    const busy = ticks.filter((t) => t.length > 1 || t[0] !== '2300');
-    expect(busy).toEqual([['0', '500', '1000', '1500'], ['2000']]);
-  });
+    expect(ticks).toEqual([['0', '500', '1000', '1500'], ['2000']]);
+  }, 30_000);
 
-  it('REQ-587a: a lease lost mid-backlog stops the drain with a warning, and the next holder resumes from the cursor', async () => {
+  it('REQ-587a: a lease lost mid-backlog stops the drain with a warning, and the drain resumes from the saved cursor', async () => {
     const feed = memoryFeed();
     const prefix = `t${String((prefixN += 1))}:`;
     const owner = await connect();
@@ -467,18 +484,23 @@ describe('Redis event feed fan-out', () => {
     await vi.waitFor(async () => {
       expect(await owner.get(`${prefix}leader`)).toBe('api-1');
     });
+    await leaderHasRead(feed);
     let stolen = false;
-    feed.hooks.onRead = async (position) => {
-      // Another replica takes the lease while the first page of the backlog is being read.
-      if (!stolen && position.eventId === '0') {
+    feed.hooks.onRead = async (position, found) => {
+      // Another replica takes the lease while the first page of the backlog is being read, and
+      // holds it until the test hands it back.
+      if (!stolen && position.eventId === '0' && found > 0) {
         stolen = true;
-        await owner.set(`${prefix}leader`, 'api-2', { expiration: { type: 'PX', value: 600 } });
+        await owner.set(`${prefix}leader`, 'api-2', { expiration: { type: 'PX', value: 30_000 } });
       }
     };
     for (let i = 0; i < 1_200; i += 1) feed.append(`run_${String(i)}`);
-    await vi.waitFor(() => {
-      expect(warned.map((w) => w.msg)).toContain('event feed lease lost mid-backlog; following');
-    });
+    await vi.waitFor(
+      () => {
+        expect(warned.map((w) => w.msg)).toContain('event feed lease lost mid-backlog; following');
+      },
+      { timeout: 10_000 },
+    );
     expect(warned.find((w) => w.msg.includes('mid-backlog'))?.obj).toEqual({
       instance_id: 'api-1',
       pages_published: 1,
@@ -486,7 +508,8 @@ describe('Redis event feed fan-out', () => {
     expect(await owner.get(`${prefix}cursor`)).toBe(
       JSON.stringify({ xactId: '500', eventId: '500' }),
     );
-    // Once api-2's lease lapses, api-1 takes it back and goes on from 500, not from the head.
+    // api-2 goes away; api-1 takes the lease back and goes on from 500, not from the head.
+    await owner.del(`${prefix}leader`);
     await vi.waitFor(
       async () => {
         expect(await owner.get(`${prefix}cursor`)).toBe(
@@ -496,5 +519,5 @@ describe('Redis event feed fan-out', () => {
       { timeout: 10_000 },
     );
     expect(feed.after.mock.calls.map(([p]) => p.eventId)).toContain('500');
-  });
+  }, 30_000);
 });

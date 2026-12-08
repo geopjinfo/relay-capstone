@@ -132,6 +132,7 @@ describe('Redis rate limit buckets', () => {
     let late: Valkey | undefined;
     try {
       // The port is chosen before Valkey starts on it, and something else can take it in between.
+      // freePort checks this machine; on a remote Docker host the retry covers a port taken there.
       for (let attempt = 1; late === undefined; attempt += 1) {
         const port = await freePort();
         early = openRedis({
@@ -185,6 +186,8 @@ describe('Redis rate limit buckets', () => {
       expect(took).toBeLessThan(1_000);
     } finally {
       closeRedis(paused);
+      // The pause outlasts the check; end it so a later test meets a live server.
+      await client.sendCommand(['CLIENT', 'UNPAUSE']);
     }
   });
 
