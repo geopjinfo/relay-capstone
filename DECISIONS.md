@@ -5991,3 +5991,16 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Trade-off:**
   - A day holding a run that never finishes (one parked on an approval nobody decides) stays unrolled. It is read from its steps until it leaves the 8-day window, which costs what the whole read cost before this change, for that day only.
   - Two apis rolling the same day write one set of rows: the second insert of the mark waits on the first, then adds nothing.
+
+## D-1887 SQL sign-off for the AI step drift rollup
+
+- **Date:** 2026-12-08
+- **Decision:** a separate cold reviewer read every statement in migration 0125 and the drift repository's `rollUp`, `unrolledDays`, `nodeDays` and `clock`, and signed them off on George's behalf in the second round.
+  - The first round asked for two fixes: no freezing a day while a run created on it is open, and the database clock instead of the api's. Both are done (D-1886).
+  - **Closed-day rule:** sound. A finished run can't change or gain ended steps, because `advance`, cancel and step writes all refuse finished runs.
+  - **Rollup statement:** the data-modifying `WITH` runs in one snapshot, and its rows go in only when the mark did.
+  - **Two apis rolling the same day:** the second waits on the first's mark key, then adds nothing.
+  - **Live and rolled reads:** they never count a run twice.
+  - **Deletes:** the restrictive delete policy can't drop a rollup a judgement reads.
+  - **Locks:** no transaction holds a lock on jobs, approvals or runs.
+- **Known edge:** a run's `created_at` is taken when its transaction starts. A transaction that began just before midnight and committed more than a minute after it could be missed by the closed-day check. The api's statement timeout (about 6 s) makes this practically unreachable.
