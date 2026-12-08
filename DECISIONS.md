@@ -6108,3 +6108,20 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `REASONING_EFFORTS` and the `ReasoningEffort` type live in `@relay/clients` beside the provider that sends them; the worker's config, `eval:nl` and the run-file reader import that list instead of keeping copies (#869). `eval:real`'s TrustDesk stack reads `AI_REASONING_EFFORT` from the worker container with `docker inspect` after `up` and writes only that value to `trustdesk-stack.worker.json` in the out dir; `eval:trustdesk` copies it into its report as `reasoning_effort` when `RELAY_EVAL_WORKER_SETTINGS` names that file. `eval:publish` refuses TrustDesk reports that lack the field, that disagree with each other, or whose effort differs from the shell's `AI_REASONING_EFFORT`.
 - **Why:** the copies could drift, so a value one part accepts could be refused by another. The TrustDesk worker, not the publishing shell, calls the model, so only the worker's own env says what it sent; D-1910 already holds the NL suite to the same check.
 - **Trade-off:** a report from a hand run of `eval:trustdesk` can't be published. Accepted: published runs come from `eval:real`, and a hand run has no record of the worker's settings. The inspected env also holds the model key, so the stack script keeps it in memory and writes the effort alone.
+
+## D-1888 Digest and drift flag delivery event ids can't match
+
+- **Date:** 2026-12-08
+- **Decision:** under `0-`, the two kinds that count a seq now use a 20-digit number: a kind digit, then the seq padded to 19 digits.
+  - A weekly digest (REQ-599) is `0-1…`, for example `0-10000000000000000042`.
+  - A drift flag (REQ-376) is `0-2…`.
+  - Test deliveries keep `0-` and 19 digits.
+  - Any later kind under `0-` takes the next kind digit.
+- **Why:** digests and drift flags both used `0-<seq>`, and each seq starts at 1, so a digest and a drift flag with the same seq made the same id. `webhook_deliveries` keeps one row per (endpoint, event id), inserted with `ON CONFLICT DO NOTHING`, so an endpoint subscribed to both events lost whichever came second, with no error. `1-` (notices) and `2-` (spend flags) are taken and run events start at `3-`, so both kinds stay under `0-`. The ids still fit the table's `^[0-9]{1,20}-[0-9]{1,20}$` check.
+- **Why both moved:** moving only the digest would leave old digest ids (`0-<seq>`) in place for a later drift seq to hit. With both moved, no new id can repeat any id sent before (all shorter than 20 digits), in either direction.
+- **Trade-off:** deliveries already sent keep their old ids. A receiver that deduplicates by event id sees each new event under a new id anyway.
+## D-1900 The generated SDK types carry a stamp of their inputs, and CI checks the stamp
+- **Date:** 2026-12-08
+- **Decision:** `packages/sdk/src/generated/api.ts` gets a third header line: `// Stamp: source <sha256>, body <sha256>.` The source hash covers the production OpenAPI document's bytes, the openapi-typescript and Prettier versions, the generator and Prettier options, and the header. The body hash covers the generated text after the header. The REQ-228 check recomputes both, which takes about 140 ms. Only `pnpm openapi:update` regenerates, through `packages/sdk/scripts/generate-api.ts`, which the test imports for the stamp. It is a script and not a test that runs only on request, because the proof tally (REQ-594) counts a skipped test as not passing.
+- **Why:** `apps/api/openapi.production.json` is 16 MB and the types are 11 MB. Regenerating them took 7 to 12 s alone (2.4 s for openapi-typescript, 0.5 s to print, 4.8 s for Prettier), and under a busy CI runner it passed the 30 s limit. Raising the limit would only postpone the failure as the document grows. The stamp fails in the same cases as a full regeneration: a route change without an update, a generator or Prettier upgrade, an option change, or a hand edit.
+- **Trade-off:** a change in openapi-typescript's output that doesn't come with a version change would go unseen, but the exact pin rules that out. The script is the only writer, so anyone who regenerates by another path must write the stamp too.

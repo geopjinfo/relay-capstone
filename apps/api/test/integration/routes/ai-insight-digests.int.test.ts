@@ -124,6 +124,16 @@ describe('weekly AI spend digest (REQ-599 part two)', () => {
     });
     expect(paused.statusCode, paused.body).toBe(200);
 
+    // Drift flags (`0-<seq>`) already sent to the same endpoint: a digest with a matching seq
+    // must still get its own delivery, not collide on the (endpoint, event) key (D-1888).
+    await prod.tdb.pool.query(
+      `INSERT INTO webhook_deliveries (id, workspace_id, endpoint_id, event_id, event_type, payload)
+       SELECT 'msg_' || lpad(to_hex(g), 24, '0'), 'ws_default', $1, '0-' || g, 'ai.health_drift',
+              '{}'::jsonb
+       FROM generate_series(1, 5) g`,
+      [digestEndpoint],
+    );
+
     const made = await job(prod).sweep();
     expect(made).not.toBeNull();
     expect(made).toMatchObject({ weekFrom: WEEK_FROM, weekTo: WEEK_TO });
@@ -159,7 +169,7 @@ describe('weekly AI spend digest (REQ-599 part two)', () => {
     expect(rows.rows.map((r) => r.endpoint_id)).toEqual([digestEndpoint]);
     expect(rows.rows.some((r) => r.endpoint_id === runOnly)).toBe(false);
     const sent = rows.rows[0];
-    expect(sent?.event_id).toMatch(/^0-\d+$/);
+    expect(sent?.event_id).toMatch(/^0-1\d{19}$/);
     OutboundWebhookBody.parse(sent?.payload);
     expect(SpendDigestWebhookPayload.parse(sent?.payload).data).toMatchObject({
       workspace_id: 'ws_default',
