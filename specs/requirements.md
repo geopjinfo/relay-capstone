@@ -2943,6 +2943,10 @@ Part five (D-1608) puts it on the Try page:
 - Where the chaos demo has the email switch, an "Email outage" panel takes email down for 45 s and says until when; a second press within the minute is explained.
 - While `orders_resetting` is true the page says the demo is resetting its sample orders and the Start buttons wait, so a visitor never meets a refund's 409.
 
+Part six (D-1609) gives the trial a refund workflow that runs on the mock model:
+- With `RELAY_SEED_DEMO=true`, under any profile, `migrate` also publishes `wf_refund_once_demo`, named "Refund once (demo, rule-based check)". It is the `wf_refund_once` template's steps after the policy check, with the AI check replaced by a condition (`days_since_delivery` under 31), a manual trigger and no AI tokens. Without `RELAY_SEED_DEMO=true` it is not seeded, so graded's seeds are the pack's four.
+- The chaos demo lists it first on the Try page, with a sample input on seeded order `ord_2001`.
+
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
 
 Depends on REQ-267 and REQ-432. Decision D-682.

@@ -22,6 +22,12 @@ import {
 
 /** What each seeded workflow starts with, from the pack's sample payloads; editable before a start. */
 export const SAMPLE_INPUTS: Readonly<Record<string, Record<string, unknown>>> = {
+  wf_refund_once_demo: {
+    order_id: 'ord_2001',
+    amount_usd: 89,
+    days_since_delivery: 6,
+    customer_email: 'buyer@example.com',
+  },
   wf_expense_approval: {
     amount_usd: 250,
     employee_email: 'dev1@example.com',

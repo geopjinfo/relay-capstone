@@ -869,6 +869,11 @@ export interface MigrateConfig {
    * they would be live hooks anyone can call (REQ-276, ASVS 15.2.3).
    */
   readonly seed: boolean;
+  /**
+   * The hosted trial's refund showcase (REQ-585, D-1609): only with RELAY_SEED_DEMO=true, so the
+   * graded seed set stays the pack's four.
+   */
+  readonly showcase: boolean;
 }
 
 export function loadMigrateConfig(
@@ -900,6 +905,7 @@ export function loadMigrateConfig(
   return {
     databaseUrl: DATABASE_URL,
     seed: RELAY_PROFILE !== 'production' || RELAY_SEED_DEMO === 'true',
+    showcase: RELAY_SEED_DEMO === 'true',
   };
 }
 

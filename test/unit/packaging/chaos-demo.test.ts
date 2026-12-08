@@ -89,6 +89,11 @@ describe('REQ-490: the chaos demo deployment', () => {
     for (const name of ['chaos', 'chaos-gate']) expect(list(service(name).ports), name).toEqual([]);
   });
 
+  it('REQ-585: the rule-based refund copy leads the Try page, seeded because RELAY_SEED_DEMO is on', () => {
+    expect(String(env('api')['RELAY_DEMO_WORKFLOWS']).split(',')[0]).toBe('wf_refund_once_demo');
+    expect(env('migrate')['RELAY_SEED_DEMO']).toBe('true');
+  });
+
   it('REQ-490: the edge passes only /chaos/demo/* to the controller, and the rest to the api', () => {
     const caddy = read('apps/chaos/edge.Caddyfile').replace(/^\s*#.*$/gm, '');
     const chaosBlock = /handle_path \/chaos\/\* \{([\s\S]*?)\n\t\}/.exec(caddy)?.[1] ?? '';

@@ -46,6 +46,8 @@ services:
     environment:
       RELAY_PROFILE: production
       RELAY_HOSTED_DEMO: "true"
+      # The refund showcase first (REQ-585): migrate seeds it here because RELAY_SEED_DEMO is on.
+      RELAY_DEMO_WORKFLOWS: wf_refund_once_demo,wf_support_triage,wf_expense_approval,wf_slow_fulfillment
       DATABASE_PURGE_URL: postgres://relay:relay@postgres:5432/relay
       # The edge is the only proxy, on a compose network; the api's own port stays on loopback.
       RELAY_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
