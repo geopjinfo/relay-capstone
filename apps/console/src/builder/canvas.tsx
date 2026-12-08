@@ -42,9 +42,11 @@ import { layoutGraph, withLanes } from './layout.js';
 import { DraftedContext } from './drafted-steps.js';
 import { FoldContext, StepCard, StepHrefContext, type FoldControls } from './step-card.js';
 import { NoteCard } from './note-card.js';
+import { GroupFrame } from './group-frame.js';
+import { groupFrames, type Group } from './groups.js';
 import { movedNotes, noteCardId, noteCards, noteIdOf, type Note } from './notes.js';
 
-const NODE_TYPES: NodeTypes = { step: StepCard, note: NoteCard };
+const NODE_TYPES: NodeTypes = { step: StepCard, note: NoteCard, frame: GroupFrame };
 
 const ZOOM_HELP =
   'Equals or plus zooms in and minus zooms out, 0 goes back to actual size and F fits the whole workflow; Ctrl with the mouse wheel zooms too.';
@@ -167,6 +169,10 @@ export interface CanvasProps {
   readonly notes?: readonly Note[];
   /** Every note with its new place, once a moved note lands. */
   readonly onNotesChange?: (notes: Note[]) => void;
+  /** In edit mode: groups, each drawn as a frame around its steps' cards (REQ-326). */
+  readonly groups?: readonly Group[];
+  /** The group each grouped step is in, by step id. */
+  readonly groupOf?: Readonly<Record<string, string>>;
   /** Filled with the canvas's "bring this card into view and focus it", for lists beside it. */
   readonly showRef?: { current: ((id: string) => void) | null };
 }
@@ -497,6 +503,15 @@ export function Canvas(props: CanvasProps): JSX.Element {
         : node,
     );
   }, [marked, stop, editing, arriving]);
+  const { groups, groupOf } = props;
+  // From the cards as drawn, so a frame follows a card while it's dragged.
+  const flowNodes = useMemo(() => {
+    if (!editing || groups === undefined || groups.length === 0 || groupOf === undefined) {
+      return shownNodes;
+    }
+    const frames = groupFrames(nodes, groups, groupOf);
+    return frames.length === 0 ? shownNodes : [...frames, ...shownNodes];
+  }, [editing, groups, groupOf, nodes, shownNodes]);
   const cardOf = (target: EventTarget): HTMLElement | null =>
     target instanceof HTMLElement ? target.closest<HTMLElement>('.react-flow__node') : null;
 
@@ -696,7 +711,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
           }
         >
           <ReactFlow
-            nodes={shownNodes}
+            nodes={flowNodes}
             edges={edges}
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}

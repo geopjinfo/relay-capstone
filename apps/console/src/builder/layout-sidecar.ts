@@ -3,6 +3,7 @@ import type { CardPosition } from './canvas.js';
 import type { BranchNames } from './condition-model.js';
 import { buildGraph, TRIGGER_ID, type Graph } from './graph-model.js';
 import { layoutGraph } from './layout.js';
+import { mergeGroups, type Group } from './groups.js';
 import { mergeNotes, NOTE_SIZE, type Note } from './notes.js';
 
 /** The layout's step names keep within the sidecar's 120 characters. */
@@ -17,6 +18,10 @@ export interface LayoutSeed {
   readonly notes: readonly Note[];
   /** Every note id this page has had, so a note deleted here isn't taken back from the store. */
   readonly knownNotes: ReadonlySet<string>;
+  /** Groups (part four), the group of each grouped step, and every group id this page has had. */
+  readonly groups: readonly Group[];
+  readonly groupOf: Readonly<Record<string, string>>;
+  readonly knownGroups: ReadonlySet<string>;
 }
 
 export const EMPTY_UI: WorkflowUi = { schema: 1, nodes: {}, notes: [], groups: [] };
@@ -34,6 +39,8 @@ export function seedFromUi(ui: WorkflowUi, laid: Graph): LayoutSeed {
   const names: Record<string, string> = {};
   const branchNames: Record<string, BranchNames> = {};
   const pinned: Record<string, CardPosition> = {};
+  const groupOf: Record<string, string> = {};
+  const groupIds = new Set(ui.groups.map((g) => g.id));
   for (const [id, node] of Object.entries(ui.nodes)) {
     if (node.label !== undefined && node.label.trim() !== '') names[id] = node.label;
     const labels = node.branch_labels;
@@ -44,6 +51,7 @@ export function seedFromUi(ui: WorkflowUi, laid: Graph): LayoutSeed {
       };
     }
     if (at.has(id) && moved(node, at.get(id))) pinned[id] = { x: node.x, y: node.y };
+    if (node.group_id !== undefined && groupIds.has(node.group_id)) groupOf[id] = node.group_id;
   }
   const trigger = ui.trigger;
   if (trigger !== undefined && moved(trigger, at.get(TRIGGER_ID))) {
@@ -55,6 +63,9 @@ export function seedFromUi(ui: WorkflowUi, laid: Graph): LayoutSeed {
     pinned,
     notes: ui.notes,
     knownNotes: new Set(ui.notes.map((n) => n.id)),
+    groups: ui.groups,
+    groupOf,
+    knownGroups: groupIds,
   };
 }
 
@@ -71,15 +82,20 @@ export function uiFor(
   const at = positionsOf(laid);
   const placeOf = (id: string): CardPosition =>
     (Object.hasOwn(seed.pinned, id) ? seed.pinned[id] : undefined) ?? at.get(id) ?? { x: 0, y: 0 };
+  const groups = mergeGroups(base.groups, seed.groups, seed.knownGroups);
+  const groupIds = new Set(groups.map((g) => g.id));
   const nodes: Record<string, WorkflowUiNode> = {};
   for (const { id } of definition.nodes) {
     // A second card for a used id has a card id of its own; the first one owns the entry.
     if (Object.hasOwn(nodes, id)) continue;
     const stored = Object.hasOwn(base.nodes, id) ? base.nodes[id] : undefined;
-    // Name and branch names come from the editor; an emptied one must not survive from `stored`.
+    // Name, branch names and group come from the editor; a cleared one must not survive.
     const kept = Object.fromEntries(
-      Object.entries(stored ?? {}).filter(([k]) => k !== 'label' && k !== 'branch_labels'),
+      Object.entries(stored ?? {}).filter(
+        ([k]) => k !== 'label' && k !== 'branch_labels' && k !== 'group_id',
+      ),
     );
+    const group = Object.hasOwn(seed.groupOf, id) ? seed.groupOf[id] : undefined;
     const { x, y } = placeOf(id);
     const name = Object.hasOwn(seed.names, id) ? seed.names[id]?.trim() : undefined;
     const branches = Object.hasOwn(seed.branchNames, id) ? seed.branchNames[id] : undefined;
@@ -89,6 +105,7 @@ export function uiFor(
       y,
       ...(name === undefined || name === '' ? {} : { label: name.slice(0, LABEL_MAX) }),
       ...(branches === undefined ? {} : { branch_labels: { ...branches } }),
+      ...(group === undefined || !groupIds.has(group) ? {} : { group_id: group }),
     };
   }
   const trigger = placeOf(TRIGGER_ID);
@@ -97,6 +114,7 @@ export function uiFor(
     nodes,
     trigger: { ...base.trigger, x: trigger.x, y: trigger.y },
     notes: mergeNotes(base.notes, seed.notes, seed.knownNotes),
+    groups,
   };
 }
 

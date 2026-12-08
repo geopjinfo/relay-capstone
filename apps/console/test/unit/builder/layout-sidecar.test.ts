@@ -54,6 +54,9 @@ describe('the builder layout sidecar (REQ-326 part three)', () => {
         pinned: { issue_refund: { x: 700, y: 50 } },
         notes: base.notes,
         knownNotes: new Set(['n1']),
+        groups: base.groups,
+        groupOf: { classify: 'g1' },
+        knownGroups: new Set(['g1']),
       },
       laid,
     );
@@ -72,7 +75,7 @@ describe('the builder layout sidecar (REQ-326 part three)', () => {
     expect(ui.nodes['issue_refund']).toEqual({ x: 700, y: 50 });
     expect(ui.trigger).toEqual(at(TRIGGER_ID));
     expect(ui.notes).toEqual(base.notes);
-    expect(ui.groups).toBe(base.groups);
+    expect(ui.groups).toEqual(base.groups);
     expect(ui.viewport).toEqual({ x: 0, y: 0, zoom: 1 });
     // Read back, only the hand placement counts as one.
     expect(seedFromUi(ui, laid).pinned).toEqual({ issue_refund: { x: 700, y: 50 } });
@@ -88,6 +91,9 @@ describe('the builder layout sidecar (REQ-326 part three)', () => {
         pinned: {},
         notes: [],
         knownNotes: new Set(),
+        groups: [],
+        groupOf: {},
+        knownGroups: new Set(),
       },
       laid,
     );

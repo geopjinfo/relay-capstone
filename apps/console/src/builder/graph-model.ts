@@ -16,7 +16,7 @@ export interface Visit {
 }
 
 export interface StepCardData extends Record<string, unknown> {
-  readonly kind: 'trigger' | 'step' | 'missing' | 'end' | 'collapsed' | 'stop' | 'note';
+  readonly kind: 'trigger' | 'step' | 'missing' | 'end' | 'collapsed' | 'stop' | 'note' | 'group';
   /** The node id, the trigger's name, the id a missing card stands for, "End", "Run stops" (an
    * approval's rejected stub, REQ-512), or a collapsed branch's step count. */
   readonly label: string;
@@ -77,8 +77,8 @@ export function countLabel(c: { readonly fix: number; readonly check: number }):
   return parts.filter((p) => p !== '').join(', ');
 }
 
-/** A step's card, or in the builder a note drawn among them (REQ-326 part four). */
-export type StepNode = Node<StepCardData, 'step' | 'note'>;
+/** A step's card, or in the builder a note or a group's frame drawn among them (REQ-326 part four). */
+export type StepNode = Node<StepCardData, 'step' | 'note' | 'frame'>;
 export type GraphEdge = Edge<GraphEdgeData>;
 
 export interface Graph {
