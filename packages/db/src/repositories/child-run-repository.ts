@@ -61,6 +61,7 @@ export function createChildRunRepository(
         ])
         .where('w.kind', '=', 'child_run')
         .where('w.status', '=', 'pending')
+        .where('w.deadline_at', '>', sql<Date>`now()`)
         .$if(ws !== undefined, (qb) => qb.where('w.workspace_id', '=', ws ?? ''))
         .where((eb) =>
           eb.not(

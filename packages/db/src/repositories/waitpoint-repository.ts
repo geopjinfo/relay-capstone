@@ -88,6 +88,15 @@ export interface WaitpointRepository {
     stepSeq: number,
     payload: unknown,
   ): Promise<Waitpoint | null>;
+  /**
+   * Locks a parent step's `child_run` waitpoint while it still waits (pending, before its
+   * deadline), for the child-run router to start or refuse its child (REQ-285, D-1652). Call
+   * after `jobs.lockForUpdate` on the parent. Null when it no longer waits.
+   */
+  lockWaitingChild(
+    parentRunId: string,
+    stepSeq: number,
+  ): Promise<{ readonly nodeId: string; readonly request: unknown } | null>;
   get(id: string): Promise<Waitpoint | null>;
   /** The trace's waitpoints by step_seq (api read, no lock). */
   listForRun(runId: string): Promise<readonly Waitpoint[]>;
@@ -328,6 +337,21 @@ export function createWaitpointRepository(
         .returning(COLUMNS)
         .executeTakeFirst();
       return row === undefined ? null : toWaitpoint(row);
+    },
+
+    async lockWaitingChild(parentRunId, stepSeq) {
+      const row = await db
+        .selectFrom('waitpoints')
+        .select(['node_id', 'request'])
+        .where('run_id', '=', parentRunId)
+        .where(inWorkspace)
+        .where('step_seq', '=', stepSeq)
+        .where('kind', '=', 'child_run')
+        .where('status', '=', 'pending')
+        .where('deadline_at', '>', sql<Date>`now()`)
+        .forUpdate()
+        .executeTakeFirst();
+      return row === undefined ? null : { nodeId: row.node_id, request: row.request };
     },
 
     get: byId,

@@ -12,6 +12,9 @@ import type { Lease } from '@relay/engine';
  * Worker-side states for api tests, written the way the worker's checkpoints write them, so
  * the api is tested against real rows without running a worker.
  */
+/** What this stand-in can park on, so a run that needs a sub-workflow step is claimable (REQ-285). */
+const CLAIM_FEATURES = ['call_workflow_step'];
+
 export function worker(db: Kysely<Database>) {
   const uow = createUnitOfWork(db, createRepositories);
   const checkpoint = (lease: Lease, fn: (r: Repositories) => Promise<void>) =>
@@ -39,7 +42,7 @@ export function worker(db: Kysely<Database>) {
         .execute();
       const claimed = await uow.transaction(async (r) => ({
         ok: true,
-        claim: await r.jobs.claimNext('test-worker', 30_000),
+        claim: await r.jobs.claimNext('test-worker', 30_000, CLAIM_FEATURES),
       }));
       const lease = claimed.claim?.lease;
       if (lease?.runId !== runId) {

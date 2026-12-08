@@ -62,7 +62,6 @@ export interface FailedRun {
   readonly succeeded: readonly FailureStep[];
 }
 
-/** A re-run (REQ-230): the new run, the run it re-runs, and the version it executes. */
 /** A parked call_workflow step's request (REQ-285), as the child-run router read it. */
 export interface ChildCall {
   readonly parentRunId: string;
@@ -72,6 +71,8 @@ export interface ChildCall {
   /** The child's depth: the parent's plus one. */
   readonly depth: number;
 }
+
+/** A re-run (REQ-230): the new run, the run it re-runs, and the version it executes. */
 
 export interface QueuedRerun {
   readonly runId: string;

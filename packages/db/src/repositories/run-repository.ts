@@ -606,6 +606,21 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
             .$if(run.pinVersion !== true, (qb) =>
               qb.where('published_version', '=', run.workflowVersion),
             )
+            .$if(run.parent !== undefined, (qb) =>
+              // As for a handler below: a second child never reaches the BEFORE INSERT trigger,
+              // which would write a queued event for a run that never exists.
+              qb.where((eb) =>
+                eb.not(
+                  eb.exists(
+                    eb
+                      .selectFrom('runs as child')
+                      .select('child.id')
+                      .where('child.parent_run_id', '=', run.parent?.runId ?? null)
+                      .where('child.parent_step_seq', '=', run.parent?.stepSeq ?? null),
+                  ),
+                ),
+              ),
+            )
             .$if(run.failureOf !== undefined, (qb) =>
               qb
                 // Skip a replay before the BEFORE INSERT trigger can write a queued event.

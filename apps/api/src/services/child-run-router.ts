@@ -3,10 +3,11 @@ import type {
   EndedChild,
   JobRepository,
   PendingChildCall,
+  RunRepository,
   UnitOfWork,
   WaitpointRepository,
 } from '@relay/db';
-import { MAX_CALL_DEPTH } from '@relay/engine';
+import { CALLED_WORKFLOW_ID, MAX_CALL_DEPTH, type WorkflowDefinition } from '@relay/engine';
 import { CHILD_RUN_SOURCE } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { CancelService } from './cancel-service.js';
@@ -17,8 +18,9 @@ export const CHILD_OUTPUT_MAX_BYTES = 64 * 1024;
 
 export type ChildRouterRepositories = ChildTriggerRepositories & {
   readonly childRuns: ChildRunRepository;
-  readonly waitpoints: Pick<WaitpointRepository, 'receiveChildResult'>;
+  readonly waitpoints: Pick<WaitpointRepository, 'receiveChildResult' | 'lockWaitingChild'>;
   readonly jobs: Pick<JobRepository, 'lockForUpdate' | 'makeDueNow'>;
+  readonly runs: Pick<RunRepository, 'load'>;
 };
 
 /** What one pass did, for logs and tests. */
@@ -59,22 +61,33 @@ interface ChildResult {
   readonly error: ChildError | null;
 }
 
-/** The refusals the next pass can't fix; anything else is tried again. */
-const REFUSED = new Set([
-  'not_found',
-  'workflow_not_published',
-  'invalid_request',
-  'input_invalid',
-]);
+/** Refusals a later pass can fix: a full queue, or a publish between the read and the insert. */
+const DEFERRED = new Set(['queue_full', 'workflow_changed']);
 
-function requestOf(raw: unknown): { workflowId: string; input: Record<string, unknown> } | null {
+/**
+ * The request the worker wrote, trusted only as far as the parent's own snapshot backs it: the
+ * node at the waitpoint must be a call_workflow step naming the same, never templated, target.
+ */
+function requestOf(
+  raw: unknown,
+  snapshot: WorkflowDefinition,
+  nodeId: string,
+): { workflowId: string; input: Record<string, unknown> } | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const workflowId: unknown = Reflect.get(raw, 'workflow_id');
   const input: unknown = Reflect.get(raw, 'input');
-  if (typeof workflowId !== 'string') return null;
+  if (typeof workflowId !== 'string' || !CALLED_WORKFLOW_ID.test(workflowId)) return null;
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return null;
+  const node = snapshot.nodes.find((n) => n.id === nodeId);
+  if (node?.type !== 'call_workflow' || node.params?.['workflow_id'] !== workflowId) return null;
   return { workflowId, input: { ...input } };
 }
+
+type StartOutcome =
+  | { readonly kind: 'gone' }
+  | { readonly kind: 'deferred'; readonly code: string }
+  | { readonly kind: 'refused'; readonly error: ChildError }
+  | { readonly kind: 'started'; readonly childRunId: string; readonly replayed: boolean };
 
 function errorOf(raw: unknown, status: EndedChild['status']): ChildError {
   if (typeof raw === 'object' && raw !== null) {
@@ -113,55 +126,74 @@ export function createChildRunRouter(opts: ChildRunRouterOptions): ChildRunRoute
     return res.value;
   }
 
-  const refuse = (call: PendingChildCall, error: ChildError) =>
-    deliver(call.parentRunId, call.stepSeq, {
-      status: 'refused',
-      run_id: null,
-      output: null,
-      error,
-    });
-
+  /**
+   * One transaction, locks in the usual order: the parent's job row, then its waitpoint (still
+   * waiting, or nothing happens), then the child's insert. So no two routers start a child for
+   * one step, and none starts after the parent stopped waiting. A refusal is delivered under the
+   * same locks.
+   */
   async function startOne(call: PendingChildCall): Promise<boolean> {
     const fields = { run_id: call.parentRunId, step_seq: call.stepSeq };
-    const request = requestOf(call.request);
-    if (request === null) {
-      await refuse(call, { code: 'invalid_request', message: 'the step sent no usable request' });
-      log.warn(fields, 'child run refused: malformed request');
-      return false;
-    }
-    const depth = call.parentDepth + 1;
-    if (depth > MAX_CALL_DEPTH) {
-      await refuse(call, {
-        code: 'call_depth_exceeded',
-        message: `calls nest at most ${String(MAX_CALL_DEPTH)} deep`,
-      });
-      log.info({ ...fields, depth }, 'child run refused: too deep');
-      return false;
-    }
-    const res = await uow.transaction((repos) =>
-      opts.triggers.childIn(
-        repos,
-        { parentRunId: call.parentRunId, stepSeq: call.stepSeq, ...request, depth },
-        log,
-      ),
-    );
-    if (res.ok) {
-      if (res.value.replayed !== true) {
-        log.info(
-          { ...fields, workflow_id: request.workflowId, child_run_id: res.value.runId },
-          'child run started',
+    const outcome = await uow.transaction(
+      async (repos): Promise<{ ok: true; value: StartOutcome }> => {
+        const done = (value: StartOutcome) => ({ ok: true as const, value });
+        await repos.jobs.lockForUpdate(call.parentRunId);
+        const waiting = await repos.waitpoints.lockWaitingChild(call.parentRunId, call.stepSeq);
+        if (waiting === null) return done({ kind: 'gone' });
+        const refuse = async (error: ChildError) => {
+          const result: ChildResult = { status: 'refused', run_id: null, output: null, error };
+          await repos.waitpoints.receiveChildResult(call.parentRunId, call.stepSeq, result);
+          await repos.jobs.makeDueNow(call.parentRunId);
+          return done({ kind: 'refused', error });
+        };
+        const parent = await repos.runs.load(call.parentRunId);
+        if (parent === null) return done({ kind: 'gone' });
+        const request = requestOf(waiting.request, parent.snapshot, waiting.nodeId);
+        if (request === null) {
+          return refuse({
+            code: 'invalid_request',
+            message: "the step's request doesn't match its node in the run's snapshot",
+          });
+        }
+        const depth = call.parentDepth + 1;
+        if (depth > MAX_CALL_DEPTH) {
+          return refuse({
+            code: 'call_depth_exceeded',
+            message: `calls nest at most ${String(MAX_CALL_DEPTH)} deep`,
+          });
+        }
+        const res = await opts.triggers.childIn(
+          repos,
+          { parentRunId: call.parentRunId, stepSeq: call.stepSeq, ...request, depth },
+          log,
         );
-      }
-      return res.value.replayed !== true;
+        if (res.ok) {
+          return done({
+            kind: 'started',
+            childRunId: res.value.runId,
+            replayed: res.value.replayed === true,
+          });
+        }
+        // Nothing was inserted on a refusal, so the waitpoint can take its result here.
+        if (DEFERRED.has(res.error.code)) return done({ kind: 'deferred', code: res.error.code });
+        return refuse({ code: res.error.code, message: res.error.message });
+      },
+    );
+    const value = outcome.value;
+    switch (value.kind) {
+      case 'started':
+        if (!value.replayed)
+          log.info({ ...fields, child_run_id: value.childRunId }, 'child run started');
+        return !value.replayed;
+      case 'refused':
+        log.info({ ...fields, code: value.error.code }, 'child run refused');
+        return false;
+      case 'deferred':
+        log.info({ ...fields, code: value.code }, 'child run deferred');
+        return false;
+      case 'gone':
+        return false;
     }
-    if (!REFUSED.has(res.error.code)) {
-      // A full queue or a publish mid-start: the waitpoint stays pending for the next pass.
-      log.info({ ...fields, code: res.error.code }, 'child run deferred');
-      return false;
-    }
-    await refuse(call, { code: res.error.code, message: res.error.message });
-    log.info({ ...fields, code: res.error.code }, 'child run refused');
-    return false;
   }
 
   async function resultOf(child: EndedChild): Promise<ChildResult> {
@@ -201,7 +233,8 @@ export function createChildRunRouter(opts: ChildRunRouterOptions): ChildRunRoute
       try {
         if (await fn(item)) n += 1;
       } catch (err: unknown) {
-        log.warn({ err }, 'child run routing failed');
+        // A bug or a lost connection: loud, and the next pass tries the item again.
+        log.error({ err }, 'child run routing failed');
       }
     }
     return n;

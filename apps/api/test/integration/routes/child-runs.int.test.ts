@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TriggerResponse } from '@relay/contract';
+import { sql } from 'kysely';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 import { worker } from '../../support/pause.js';
 
@@ -26,20 +27,65 @@ const router = () => {
   return h.childRuns;
 };
 
-async function trigger(workflowId = 'wf_slow_fulfillment'): Promise<string> {
+const callers = new Map<string, string>();
+
+/** A published workflow whose only step calls `target`, as publish checks it. */
+async function callerOf(target: string): Promise<string> {
+  const known = callers.get(target);
+  if (known !== undefined) return known;
+  const id = target === 'self' ? 'wf_calls_self' : `wf_calls_${String(callers.size + 1)}`;
+  const created = await h.app.inject({
+    method: 'POST',
+    url: '/workflows',
+    headers: { ...AUTH, ...JSON_TYPE },
+    payload: JSON.stringify({
+      id,
+      name: id,
+      trigger: { type: 'manual' },
+      entry: 'call',
+      limits: { max_steps: 5 },
+      nodes: [
+        {
+          id: 'call',
+          type: 'call_workflow',
+          params: { workflow_id: target === 'self' ? id : target, timeout_seconds: 600 },
+          next: null,
+        },
+      ],
+    }),
+  });
+  expect(created.statusCode, created.body).toBe(201);
+  const published = await h.app.inject({
+    method: 'POST',
+    url: `/workflows/${id}/publish`,
+    headers: AUTH,
+  });
+  expect(published.statusCode, published.body).toBe(200);
+  callers.set(target, id);
+  return id;
+}
+
+async function trigger(workflowId: string): Promise<string> {
   const res = await h.app.inject({
     method: 'POST',
     url: `/workflows/${workflowId}/trigger`,
     headers: { ...AUTH, ...JSON_TYPE },
-    payload: JSON.stringify({ input: { order_id: 'ord_1' } }),
+    payload: JSON.stringify({ input: {} }),
   });
   return TriggerResponse.parse(JSON.parse(res.body)).run_id;
 }
 
-/** A run parked on a call_workflow step, as the worker's park checkpoint leaves it. */
-async function parked(target = CHILD, input: object = { amount_usd: 250 }): Promise<string> {
-  const runId = await trigger();
-  await w().callWorkflow(await w().claim(runId), target, input);
+/**
+ * A run of a workflow that calls `target`, parked on its step as the worker's checkpoint leaves
+ * it. `sent` is what the worker wrote, which a test can make disagree with the snapshot.
+ */
+async function parked(
+  target = CHILD,
+  input: object = { amount_usd: 250 },
+  sent: string = target,
+): Promise<string> {
+  const runId = await trigger(await callerOf(target));
+  await w().callWorkflow(await w().claim(runId), sent, input);
   return runId;
 }
 
@@ -80,6 +126,11 @@ describe('child-run router (REQ-285)', () => {
     });
     // The parent still waits; nothing was delivered yet.
     expect((await waitpointOf(parent)).status).toBe('pending');
+    // A losing insert never wrote a queued event for a run that doesn't exist.
+    const phantom = await sql<{ run_id: string }>`
+      SELECT e.run_id FROM run_events e WHERE NOT EXISTS (SELECT 1 FROM runs r WHERE r.id = e.run_id)
+    `.execute(h.db);
+    expect(phantom.rows).toEqual([]);
     const audit = await h.db
       .selectFrom('audit_events')
       .select('summary')
@@ -141,29 +192,61 @@ describe('child-run router (REQ-285)', () => {
     });
   });
 
-  it('REQ-285: a missing or unpublished target, or a malformed request, is refused at once with no child', async () => {
+  it('REQ-285: a missing or unpublished target, or a request the snapshot does not back, is refused at once with no child', async () => {
+    const draft = await h.app.inject({
+      method: 'POST',
+      url: '/workflows',
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({
+        id: 'wf_child_draft',
+        name: 'Draft child',
+        trigger: { type: 'manual' },
+        entry: 'only',
+        limits: { max_steps: 5 },
+        nodes: [{ id: 'only', type: 'delay', params: { seconds: 1 }, next: null }],
+      }),
+    });
+    expect(draft.statusCode, draft.body).toBe(201);
     const missing = await parked('wf_nobody_made');
     await router().pass();
-    expect(await childOf(missing)).toEqual([]);
-    expect((await waitpointOf(missing)).payload).toMatchObject({
-      status: 'refused',
-      run_id: null,
-      error: { code: 'not_found' },
-    });
-    expect((await jobOf(missing)).state).toBe('ready');
+    const unpublished = await parked('wf_child_draft');
+    await router().pass();
+    // The worker's request names another workflow than the parent's snapshot does.
+    const forged = await parked(CHILD, { amount_usd: 1 }, 'wf_slow_fulfillment');
+    await router().pass();
+    for (const [runId, code] of [
+      [missing, 'not_found'],
+      [unpublished, 'workflow_not_published'],
+      [forged, 'invalid_request'],
+    ] as const) {
+      expect(await childOf(runId)).toEqual([]);
+      expect((await waitpointOf(runId)).payload).toMatchObject({
+        status: 'refused',
+        run_id: null,
+        error: { code },
+      });
+      expect((await jobOf(runId)).state).toBe('ready');
+    }
+    expect(await childOf(forged)).toEqual([]);
+    const slow = await h.db
+      .selectFrom('runs')
+      .select('id')
+      .where('workflow_id', '=', 'wf_slow_fulfillment')
+      .where('trigger_type', '=', 'call_workflow')
+      .execute();
+    expect(slow).toEqual([]);
   });
 
   it('REQ-285: a call from a run already 3 deep is refused, so calls nest at most 3 deep', async () => {
     // Each level is a child that parks on its own call, one router pass apart.
-    let top = await parked('wf_slow_fulfillment', { order_id: 'ord_1' });
+    // The workflow calls itself, which is allowed within the depth.
+    let top = await parked('self', {}, await callerOf('self'));
     for (let depth = 1; depth <= 3; depth += 1) {
       await router().pass();
       const [child] = await childOf(top);
       if (child === undefined) throw new Error(`no child at depth ${String(depth)}`);
       expect(child.call_depth).toBe(depth);
-      await w().callWorkflow(await w().claim(child.id), 'wf_slow_fulfillment', {
-        order_id: 'ord_1',
-      });
+      await w().callWorkflow(await w().claim(child.id), await callerOf('self'), {});
       top = child.id;
     }
     await router().pass();
@@ -201,6 +284,19 @@ describe('child-run router (REQ-285)', () => {
       .where('id', 'in', [c1.id, c2.id])
       .execute();
     expect(statuses.map((r) => r.status)).toEqual(['cancelled', 'cancelled']);
+    // A parent deleted outright (a purge) leaves its child to the same cancel.
+    const purged = await parked();
+    await router().pass();
+    const [c3] = await childOf(purged);
+    if (c3 === undefined) throw new Error('no child');
+    await h.db.deleteFrom('runs').where('id', '=', purged).execute();
+    await router().pass();
+    const c3Run = await h.db
+      .selectFrom('runs')
+      .select('status')
+      .where('id', '=', c3.id)
+      .executeTakeFirstOrThrow();
+    expect(c3Run.status).toBe('cancelled');
     // A cancelled child owes nobody a result: the parents' waits stay as they ended.
     expect((await waitpointOf(cancelled)).status).toBe('closed');
     expect((await waitpointOf(timedOut)).status).toBe('timed_out');
