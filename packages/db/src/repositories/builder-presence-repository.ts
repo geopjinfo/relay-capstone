@@ -2,6 +2,9 @@ import { sql, type Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
 import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
 
+/** Viewers one read returns; a workflow open in more tabs than this shows the first by label. */
+export const LIVE_LIMIT = 50;
+
 /** Who has a workflow's builder open (REQ-330). */
 export interface PresenceRow {
   readonly principal: string;
@@ -26,7 +29,7 @@ export interface Presence {
 export interface BuilderPresenceRepository {
   /** Records that `who` has the builder open now, and whether it is editing. */
   touch(workflowId: string, who: Presence, editing: boolean): Promise<void>;
-  /** Rows seen within `windowSeconds`, by label. */
+  /** Rows seen within `windowSeconds`, by label, at most `LIVE_LIMIT`. */
   live(workflowId: string, windowSeconds: number): Promise<PresenceRow[]>;
   /** The lock while it lasts; null once it has expired or nobody holds it. */
   lock(workflowId: string): Promise<LockRow | null>;
@@ -103,6 +106,7 @@ export function createBuilderPresenceRepository(
         .where('seen_at', '>', sql<Date>`now() - make_interval(secs => ${windowSeconds})`)
         .orderBy('label')
         .orderBy('principal')
+        .limit(LIVE_LIMIT)
         .execute();
       return rows.map((r) => ({
         principal: r.principal,
@@ -132,10 +136,12 @@ export function createBuilderPresenceRepository(
             holder = EXCLUDED.holder,
             holder_label = EXCLUDED.holder_label,
             expires_at = EXCLUDED.expires_at,
+            -- Kept only while the holder extends its own live lock; a lock that lapsed and is
+            -- claimed again starts clean, even by the same holder.
             taken_from = CASE
+              WHEN l.expires_at <= now() THEN NULL
               WHEN l.holder = EXCLUDED.holder THEN l.taken_from
-              WHEN l.expires_at > now() THEN l.holder
-              ELSE NULL
+              ELSE l.holder
             END,
             updated_at = now()
           WHERE l.holder = EXCLUDED.holder OR l.expires_at <= now() OR ${takeOver}

@@ -171,6 +171,28 @@ describe('builder presence (REQ-330)', () => {
     expect(view((await beat('wf_pres_expire')).body).taken_from_you).toBe(false);
   });
 
+  it('REQ-330: a holder that claims its own lapsed lock again starts clean, with no stale notice', async () => {
+    await workflow('wf_pres_relapse');
+    const jo = await key('jo', ['workflows:read', 'workflows:write']);
+    await lock('wf_pres_relapse');
+    await lock('wf_pres_relapse', jo, true);
+    // Jo's lock lapses before the old holder's tab heartbeats, then Jo claims it again.
+    await age('wf_pres_relapse', 31);
+    expect(view((await lock('wf_pres_relapse', jo)).body).lock?.yours).toBe(true);
+    // Nobody took it from the demo token this time, so it isn't told so.
+    expect(view((await beat('wf_pres_relapse')).body).taken_from_you).toBe(false);
+  });
+
+  it('REQ-330: one read lists at most 50 viewers', async () => {
+    await workflow('wf_pres_crowd');
+    await h.tdb.pool.query(
+      `INSERT INTO builder_presence (workspace_id, workflow_id, principal, label)
+       SELECT 'ws_default', 'wf_pres_crowd', 'user:u' || i, 'Viewer ' || lpad(i::text, 2, '0')
+       FROM generate_series(1, 60) AS i`,
+    );
+    expect(view((await beat('wf_pres_crowd')).body).viewers).toHaveLength(50);
+  });
+
   it('REQ-330: two editors claiming a free lock at once leave exactly one holder', async () => {
     await workflow('wf_pres_race');
     const keys = await Promise.all(

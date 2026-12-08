@@ -161,6 +161,7 @@ describe('initial migration', () => {
       '0120_concurrency_keys_index',
       '0121_throttle_keys',
       '0122_validate_throttle_keys',
+      '0123_builder_presence_grants',
     ]);
   });
 

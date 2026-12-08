@@ -877,6 +877,53 @@ describe('workspace row-level security', () => {
     expect(still.rows[0]).toEqual({ status: 'pending' });
   });
 
+  it('REQ-330: the api login runs every presence and lock write under its column grants, and no other column', async () => {
+    const wf = await insertWorkflow(db.pool);
+    const pool = createPool(
+      {
+        connectionString: urlAs(API_LOGIN),
+        max: 1,
+        applicationName: 'relay-api:test',
+        statementTimeoutMs: 5_000,
+        idleInTransactionTimeoutMs: 15_000,
+      },
+      { onIdleClientError: () => undefined },
+    );
+    try {
+      const uow = createUnitOfWork(createDb(pool), createRepositories, {
+        workspaceId: 'ws_default',
+      });
+      const ana = { principal: 'user:ana', label: 'ana' };
+      const bo = { principal: 'user:bo', label: 'bo' };
+      const after = await uow.transaction(async (r) => {
+        await r.builderPresence.touch(wf, ana, false);
+        await r.builderPresence.touch(wf, ana, true);
+        await r.builderPresence.claim(wf, ana, 30, false);
+        await r.builderPresence.claim(wf, ana, 30, false);
+        const took = await r.builderPresence.claim(wf, bo, 30, true);
+        const told = await r.builderPresence.acknowledge(wf, ana.principal);
+        return { ok: true, holder: took.holder, takenFrom: took.takenFrom, told };
+      });
+      expect(after).toEqual({ ok: true, holder: 'user:bo', takenFrom: 'user:ana', told: true });
+      await asApi('ws_default', async (c) => {
+        await expect(
+          c.query(`UPDATE builder_presence SET workflow_id = $1 WHERE workflow_id = $1`, [wf]),
+        ).rejects.toThrow(/permission denied/);
+      });
+      await asApi('ws_default', async (c) => {
+        await expect(
+          c.query(`UPDATE builder_locks SET workspace_id = 'ws_other' WHERE workflow_id = $1`, [
+            wf,
+          ]),
+        ).rejects.toThrow(/permission denied/);
+      });
+    } finally {
+      await pool.end();
+      await db.pool.query('DELETE FROM builder_locks WHERE workflow_id = $1', [wf]);
+      await db.pool.query('DELETE FROM builder_presence WHERE workflow_id = $1', [wf]);
+    }
+  });
+
   it('REQ-219: a repository that forgets its workspace filter still sees only its workspace', async () => {
     const pool = createPool(
       {
