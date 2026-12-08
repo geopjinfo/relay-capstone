@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Re-import diffs in the console (REQ-495 part three, D-1534): with `RELAY_OPENAPI_IMPORT` on, Integrations lists the imported APIs, and `#/integrations/{name}/changes` shows what changed between two versions, the published workflows it affects first, with version pickers kept in the address.
 - Workflows affected by a re-import (REQ-495 part two, D-1532): `GET /integrations/{name}/diff` now lists `workflows`, the published workflows whose `call_operation` steps pin the older version on an operation the newer one removes or changes, with each step's node id and whether its change breaks it (at most 1,000 steps, `workflows_truncated` beyond).
 - Describe into a builder draft, part one (REQ-562, D-1446): with the production profile and `NL_COMPILER_ENABLED` on, `POST /workflows/{id}/builder/draft/compile` compiles a description into the workflow's builder draft at `If-Match` revision. The workflow, its versions and runs don't change until the draft is committed; a refusal writes nothing. `POST /workflows/compile` is unchanged.
 - `call_operation` idempotency badge (REQ-494 part three D, D-1519): a write gets the vendor preset of its pinned server, or its `auth` connections' declaration. A read gets no badge. The re-run preview now lists `call_operation` writes.

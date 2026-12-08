@@ -3155,7 +3155,7 @@ Part three, engine and worker (extension catalog, production with `RELAY_OPENAPI
 
 ### REQ-495 Import updates and versioning (v2 Should, G12, size M)
 
-Depends on REQ-493. Decisions D-1530 and D-1532. Built in parts: part one, below, compares stored versions; part two flags the published workflows whose `call_operation` steps (REQ-494) pin the older version on a changed operation. The console view of a diff comes after that.
+Depends on REQ-493. Decisions D-1530, D-1532 and D-1534. Built in parts: part one, below, compares stored versions; part two flags the published workflows whose `call_operation` steps (REQ-494) pin the older version on a changed operation; part three shows a diff in the console.
 
 Part one (api, production profile, `RELAY_OPENAPI_IMPORT`):
 
@@ -3185,6 +3185,11 @@ Part three D, idempotency badge (REQ-480 arm, D-1519):
 - A `call_operation` with GET, HEAD or OPTIONS gets no badge, since it sends no step key.
 - A write uses the vendor preset of its pinned operation's server, when the caller knows it. Otherwise the weakest declaration among its `auth` connections decides, else the badge is unknown. A `url` param, a `$connection` in `header` and the spec's own Idempotency-Key parameter never count.
 - The re-run preview lists a `call_operation` write as could-happen and a read as not. The previews don't read the pinned server, so they never show a vendor preset for it.
+
+Part three (console, signed-in session, decision D-1534):
+
+- Where `RELAY_OPENAPI_IMPORT` is on, `#/integrations` lists the imported APIs (name, title, current version, operation count, last update). One with more than one version links to `#/integrations/{name}/changes`; one with a single version says so. Where the flag is off the list is left out and never requested.
+- `#/integrations/{name}/changes?from=&to=` shows a diff: two version pickers (every listed version, plus one named in the address), a one-line verdict, the published workflows on the older version first (each linking to its workflow page, with its pinned steps and which break), then removed, changed (each change with where it is, its message and whether it breaks) and added operations. Picking a version puts it in the address. Left out, the api's defaults apply. With one version stored, no diff is asked for. Truncated lists say so, and a refused diff (such as 429) shows the error with Try again.
 
 ### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
 Depends on REQ-448. Decision D-1194.
