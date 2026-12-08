@@ -581,6 +581,9 @@ With `RELAY_OPENAPI_IMPORT=true` (production profile only) admins import a vendo
 
 With `RELAY_GIT_WORKFLOWS=true` (production profile only) a workflow can be linked to the file that defines it in a Git repository (REQ-504, D-1499).
 
+- **Set it up.** Commit `relay/relay.config.json` at the repository root, for example `{"repository": "https://github.com/acme/flows"}` (add `"workflows": "<folder>"` if the files don't live in `relay/workflows`). `relay pull --all` writes every workflow there to start from. Then `relay deploy relay/workflows/<id>.json` from a checkout: the file must be committed as it is, the deploy sends its commit, and it ends with `linked <id> to <path> at <commit> on <branch>`. In CI, where the checkout is detached, pass `--ref main`.
+- **`not linked: ... doesn't keep Git links`.** The deploy worked, but the api runs without `RELAY_GIT_WORKFLOWS`. Turn it on and deploy again (an unchanged file only moves the link).
+- **Deploy refused before it starts.** "has changes Git hasn't committed", "isn't tracked by Git" or "is a symlink": commit the file itself, or deploy with `--no-git`, which sends no commit, so a linked workflow then answers 409.
 - **See the link.** `GET /workflows/{id}/git-source` answers `{"git": null}` or the repository, path, branch, commit and a `file_url` for GitHub and GitLab.
 - **409 `workflow_managed_in_git`.** Someone edited, published, rolled back or committed a builder draft of a linked workflow without `Relay-Git-Commit`. Change the file in the repository and deploy it from a checkout of that commit. To edit it in the console after all, detach it first.
 - **Detach.** `DELETE /workflows/{id}/git-source` (needs `workflows:publish`). The next deploy that sets the link again takes it back; the console's edits in between are overwritten by that deploy.

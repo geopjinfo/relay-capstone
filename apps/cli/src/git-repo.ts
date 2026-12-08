@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { lstatSync, readFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { PutGitSourceRequest } from '@relay/contract';
 import { z } from 'zod';
 import { UsageError } from './common.js';
@@ -25,9 +25,19 @@ export interface RepoSettings {
 /** What a Git deploy sends: the link and the commit header's value. */
 export type GitDeploy = PutGitSourceRequest;
 
+// A repository's own config can name programs git runs on status (core.fsmonitor); the CLI may
+// be pointed at a checkout someone else made, so those are off. No shell either way.
+const SAFE = [
+  '-c',
+  'core.fsmonitor=false',
+  '-c',
+  'core.untrackedCache=false',
+  '--no-optional-locks',
+];
+
 function git(cwd: string, args: readonly string[]): string | null {
   try {
-    return execFileSync('git', ['-C', cwd, ...args], {
+    return execFileSync('git', [...SAFE, '-C', cwd, ...args], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
@@ -71,12 +81,23 @@ export function repoSettings(dir: string): RepoSettings | null {
  * config. The file must be committed as it is: the commit is what the server records.
  */
 export function gitDeployOf(file: string, refOption: string | undefined): GitDeploy | null {
-  const real = realpathSync(file);
-  const settings = repoSettings(dirname(real));
+  const typed = resolve(file);
+  const dir = dirname(typed);
+  const settings = repoSettings(dir);
   if (settings === null) return null;
-  const path = relative(realpathSync(settings.root), real).split(sep).join('/');
+  // The path as typed, never a symlink's target, so the link names the file the repository holds.
+  if (lstatSync(typed).isSymbolicLink()) {
+    throw new UsageError(`${file} is a symlink; deploy the file in the repository itself`);
+  }
+  const path = git(dir, ['ls-files', '--full-name', '--error-unmatch', '--', basename(typed)]);
+  if (path === null || path === '') {
+    throw new UsageError(
+      `${file} isn't tracked by Git (new or ignored); commit it first, or deploy with --no-git`,
+    );
+  }
   const status = git(settings.root, ['status', '--porcelain', '--', path]);
-  if (status === null || status !== '') {
+  if (status === null) throw new UsageError(`git status failed in ${settings.root}`);
+  if (status !== '') {
     throw new UsageError(
       `${path} has changes Git hasn't committed; commit it first, or deploy with --no-git`,
     );

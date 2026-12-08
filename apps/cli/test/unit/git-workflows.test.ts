@@ -1,5 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -170,6 +177,110 @@ describe('relay CLI and workflows kept in Git', () => {
     const bad = await run(['deploy', file], server().fetch);
     expect(bad.code).toBe(EXIT.usage);
     expect(bad.err[0]).toContain('relay.config.json');
+  });
+
+  it('REQ-504: a new workflow is created with the commit, and a failed publish restores with it', async () => {
+    const { file, commit } = repo();
+    const fresh = server({
+      'GET /workflows/wf_cli': json({ error: { code: 'not_found', message: 'x' } }, 404),
+      'POST /workflows': json(workflow('draft'), 201),
+    });
+    expect((await run(['deploy', file], fresh.fetch)).code).toBe(EXIT.ok);
+    const created = writes(fresh.calls);
+    expect(created.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'POST /workflows',
+      'POST /workflows/wf_cli/publish',
+      'PUT /workflows/wf_cli/git-source',
+    ]);
+    for (const c of created) expect(c.headers.get('relay-git-commit')).toBe(commit);
+
+    // After the update the workflow is a draft with nothing serving, so the deploy restores v2.
+    let updated = false;
+    const refused = server({
+      'PUT /workflows/wf_cli': () => {
+        updated = true;
+        return Response.json(workflow('draft'));
+      },
+      'GET /workflows/wf_cli/versions': () =>
+        Response.json({
+          workflow_id: 'wf_cli',
+          published_version: updated ? null : 2,
+          draft_changed: updated,
+          versions: [],
+          next_before: null,
+        }),
+      'POST /workflows/wf_cli/publish': json(
+        { error: { code: 'invalid_edge', message: 'x' } },
+        422,
+      ),
+      'POST /workflows/wf_cli/versions/2/rollback': json({
+        ...workflow('published'),
+        warnings: [],
+      }),
+    });
+    expect((await run(['deploy', file], refused.fetch)).code).toBe(EXIT.failed);
+    const rollback = refused.calls.find((c) => c.path.endsWith('/rollback'));
+    expect(rollback?.headers.get('relay-git-commit')).toBe(commit);
+    expect(refused.calls.some((c) => c.path.endsWith('/git-source'))).toBe(false);
+  });
+
+  it('REQ-504: an untracked, ignored or symlinked file is refused before anything is written', async () => {
+    const { root } = repo();
+    const loose = join(root, 'relay', 'workflows', 'wf_new.json');
+    writeFileSync(loose, JSON.stringify(definition('x', 'wf_new')));
+    const api = server();
+    const untracked = await run(['deploy', loose], api.fetch);
+    expect(untracked.code).toBe(EXIT.usage);
+    expect(untracked.err[0]).toContain("isn't tracked by Git");
+
+    writeFileSync(join(root, '.gitignore'), 'relay/workflows/wf_new.json\n');
+    expect((await run(['deploy', loose], api.fetch)).code).toBe(EXIT.usage);
+
+    const link = join(root, 'relay', 'workflows', 'wf_link.json');
+    symlinkSync(join(root, 'relay', 'workflows', 'wf_cli.json'), link);
+    const linked = await run(['deploy', link], api.fetch);
+    expect(linked.code).toBe(EXIT.usage);
+    expect(linked.err[0]).toContain('symlink');
+    expect(api.calls).toHaveLength(0);
+  });
+
+  it('REQ-504: a link the server refuses fails the deploy after it is reported deployed', async () => {
+    const { file } = repo();
+    const api = server({
+      'PUT /workflows/wf_cli/git-source': json(
+        { error: { code: 'internal_error', message: 'x' } },
+        500,
+      ),
+    });
+    const { code, out, err } = await run(['deploy', file], api.fetch);
+    expect(code).toBe(EXIT.failed);
+    expect(out.at(-1)).toBe('deployed wf_cli version 2');
+    expect(err.join(' ')).toContain('internal_error');
+  });
+
+  it('REQ-504: a config with an unknown key or bad JSON, and --ref with --no-git, are usage errors', async () => {
+    const extra = repo('x', { repository: 'https://github.com/acme/flows', branch: 'main' });
+    expect((await run(['deploy', extra.file], server().fetch)).code).toBe(EXIT.usage);
+    const broken = repo();
+    writeFileSync(join(broken.root, 'relay', 'relay.config.json'), '{');
+    const bad = await run(['deploy', broken.file, '--no-git'], server().fetch);
+    expect(bad.code).toBe(EXIT.ok);
+    const parsed = await run(['deploy', broken.file], server().fetch);
+    expect(parsed.code).toBe(EXIT.usage);
+    expect(parsed.err[0]).toContain('not valid JSON');
+    expect(
+      (await run(['deploy', broken.file, '--no-git', '--ref', 'main'], server().fetch)).code,
+    ).toBe(EXIT.usage);
+  });
+
+  it('REQ-504: pull of one workflow writes into the configured folder too', async () => {
+    const { root } = repo('hi', {
+      repository: 'https://github.com/acme/flows',
+      workflows: 'flows',
+    });
+    const { code, out } = await run(['pull', 'wf_cli'], server().fetch, { cwd: root });
+    expect(code).toBe(EXIT.ok);
+    expect(out[0]).toBe(`pulled wf_cli version 2 to ${join(root, 'flows', 'wf_cli.json')}`);
   });
 
   it('REQ-504: pull --all writes every serving workflow into the configured folder', async () => {

@@ -214,7 +214,11 @@ export async function pullAll(
       continue;
     }
     const remote = await remoteOf(client, id);
-    if (remote.kind === 'missing') continue;
+    if (remote.kind === 'missing') {
+      io.err(`skipped ${id}: deleted while pulling`);
+      skipped += 1;
+      continue;
+    }
     if (!opts.draft && remote.kind === 'draft') {
       io.err(`skipped ${id}: no serving version; pull --all --draft takes drafts`);
       skipped += 1;
