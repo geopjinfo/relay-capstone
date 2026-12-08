@@ -69336,6 +69336,19 @@ export interface paths {
               | {
                   ai_tokens_used: number;
                   cancel_requested_at: string | null;
+                  child_runs?: {
+                    run_id: string;
+                    /** @enum {string} */
+                    status:
+                      | 'queued'
+                      | 'running'
+                      | 'waiting_approval'
+                      | 'succeeded'
+                      | 'failed'
+                      | 'cancelled';
+                    step_seq: number;
+                    workflow_id: string;
+                  }[];
                   /** Format: date-time */
                   created_at: string;
                   current_node_id: string | null;
@@ -69422,6 +69435,10 @@ export interface paths {
                     [key: string]: unknown;
                   };
                   max_steps: number;
+                  parent_run?: {
+                    run_id: string;
+                    step_seq: number;
+                  };
                   recovery_child_id?: string;
                   recovery_of?: string;
                   rerun_of?: string;
@@ -69526,6 +69543,19 @@ export interface paths {
               | {
                   ai_tokens_used: number;
                   cancel_requested_at: string | null;
+                  child_runs?: {
+                    run_id: string;
+                    /** @enum {string} */
+                    status:
+                      | 'queued'
+                      | 'running'
+                      | 'waiting_approval'
+                      | 'succeeded'
+                      | 'failed'
+                      | 'cancelled';
+                    step_seq: number;
+                    workflow_id: string;
+                  }[];
                   /** Format: date-time */
                   created_at: string;
                   current_node_id: string | null;
@@ -69612,6 +69642,10 @@ export interface paths {
                     [key: string]: unknown;
                   };
                   max_steps: number;
+                  parent_run?: {
+                    run_id: string;
+                    step_seq: number;
+                  };
                   recovery_child_id?: string;
                   recovery_of?: string;
                   rerun_of?: string;
@@ -76557,6 +76591,21 @@ export interface paths {
             };
             approvals?: {
               [key: string]: 'approve' | 'reject';
+            };
+            children?: {
+              [key: string]:
+                | {
+                    error?: {
+                      code: string;
+                      message: string;
+                    };
+                    output?: {
+                      [key: string]: unknown;
+                    };
+                    /** @enum {string} */
+                    status: 'succeeded' | 'failed' | 'cancelled' | 'refused';
+                  }
+                | 'timeout';
             };
             definition: {
               description?: string;

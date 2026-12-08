@@ -1,5 +1,8 @@
 import type {
   ApprovalRepository,
+  ChildRunLink,
+  ChildRunRepository,
+  ChildRunView,
   RunListFilter,
   RunPageKey,
   RunRepository,
@@ -23,6 +26,10 @@ export interface RunTrace {
   /** Gate step_seq to the approval it created. */
   readonly approvalBySeq: ReadonlyMap<number, string>;
   readonly recoveryChildId?: string;
+  /** The call_workflow step that started this run (REQ-285); production only. */
+  readonly parentRun?: ChildRunLink;
+  /** The runs this run's call_workflow steps started (REQ-285); production only, absent when none. */
+  readonly childRuns?: readonly ChildRunView[];
 }
 
 /** One page of the run list, newest first (REQ-030, SAD 13.1.8). */
@@ -56,6 +63,7 @@ export interface RunRepositories {
   readonly steps: Pick<StepRepository, 'listForRun' | 'listSummariesForRun' | 'getForRun'>;
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
   readonly recovery?: Pick<RecoveryRepository, 'existing'>;
+  readonly childRuns?: Pick<ChildRunRepository, 'parentOf' | 'childrenOf'>;
 }
 
 /**
@@ -71,6 +79,8 @@ export function createRunService(deps: {
   readonly uow: UnitOfWork<RunRepositories>;
   /** `toRunPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
   readonly pageKey: (createdAt: string, id: string) => RunPageKey | null;
+  /** Production with RELAY_SUBWORKFLOWS: a run's trace links its parent and child runs (REQ-285). */
+  readonly runLinks?: boolean;
 }): RunService {
   return {
     get: (runId, opts) =>
@@ -86,10 +96,15 @@ export function createRunService(deps: {
             : await repos.steps.listForRun(runId);
         const approvals = await repos.approvals.listForRun(runId);
         const recovery = await repos.recovery?.existing(runId);
+        const links = deps.runLinks === true ? repos.childRuns : undefined;
+        const parentRun = await links?.parentOf(runId);
+        const childRuns = (await links?.childrenOf(runId)) ?? [];
         return ok({
           run,
           steps,
           ...(recovery == null ? {} : { recoveryChildId: recovery.id }),
+          ...(parentRun == null ? {} : { parentRun }),
+          ...(childRuns.length === 0 ? {} : { childRuns }),
           approvalBySeq: new Map(approvals.map((a) => [a.stepSeq, a.id])),
         });
       }),

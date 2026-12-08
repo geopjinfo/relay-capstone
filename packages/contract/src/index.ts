@@ -492,6 +492,7 @@ export {
   RecoveryConflict,
   RecoveryImpact,
   RecoveryPreview,
+  type RunLinks,
 } from './recovery.js';
 export {
   HierarchyNameWrite,

@@ -1899,7 +1899,13 @@ export function wireApi(w: Wiring): WiredApi {
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
       runRoutes(
-        createRunController(createRunService({ uow: recoveryUow ?? uow, pageKey: toRunPageKey })),
+        createRunController(
+          createRunService({
+            uow: recoveryUow ?? uow,
+            pageKey: toRunPageKey,
+            runLinks: production && flagOn(flags.flags, 'RELAY_SUBWORKFLOWS'),
+          }),
+        ),
         production,
       ),
       ...(recoveryUow !== undefined && flagOn(flags.flags, 'RELAY_RECOVERY')
