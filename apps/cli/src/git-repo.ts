@@ -29,6 +29,8 @@ export type GitDeploy = PutGitSourceRequest;
 // be pointed at a checkout someone else made, so those are off. No shell either way.
 const SAFE = [
   '-c',
+  'core.quotePath=false',
+  '-c',
   'core.fsmonitor=false',
   '-c',
   'core.untrackedCache=false',
