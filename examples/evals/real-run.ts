@@ -29,7 +29,12 @@ export interface RealRunDeps {
   readonly makeDir: (path: string) => void;
   /** A fresh directory outside the repo for this run's reports. */
   readonly tempDir: () => string;
-  readonly git: (args: readonly string[]) => string;
+  /** The real path, following symlinks through the nearest part of it that exists. */
+  readonly realPath: (path: string) => string;
+  /** Where a relative --out-dir is from: the caller's directory, not the repo root. */
+  readonly cwd: string;
+  /** Null when git can't answer, so a finished run still gets its summary. */
+  readonly git: (args: readonly string[]) => string | null;
   readonly now: () => Date;
 }
 
@@ -98,11 +103,14 @@ const inside = (root: string, path: string): boolean => {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 };
 
-/** The environment every child gets: the caller's, minus every model key. */
+// Secrets by name, and every model setting, which the pin decides rather than the shell.
+const DROPPED = /(^AI_|_API_KEY$|_KEY_FILE$|_TOKEN$|_SECRET$|_PASSWORD$)/;
+
+/** The environment every child gets: the caller's, minus secrets and model settings. */
 function childEnv(env: RealRunDeps['env']): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) {
-    if (v === undefined || k === 'OPENAI_API_KEY' || k === 'AI_API_KEY') continue;
+    if (v === undefined || DROPPED.test(k)) continue;
     out[k] = v;
   }
   return out;
@@ -222,9 +230,9 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
       stderr: '',
     };
   }
-  const outDir = opts.outDir === null ? deps.tempDir() : resolve(opts.outDir);
+  const outDir = opts.outDir === null ? deps.tempDir() : resolve(deps.cwd, opts.outDir);
   // Run output never goes in the repo, where a stray `git add` could publish it.
-  if (inside(resolve(deps.root), outDir)) {
+  if (inside(deps.realPath(resolve(deps.root)), deps.realPath(outDir))) {
     return {
       code: 2,
       stdout: '',
@@ -241,10 +249,11 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
     const code = await deps.run(step);
     results.push(judge(step, code, deps.readFile(step.report), opts.pin, key));
   }
-  const dirty = deps.git(['status', '--porcelain', '--untracked-files=no']) !== '';
+  const status = deps.git(['status', '--porcelain', '--untracked-files=no']);
+  const dirty = status === null ? null : status !== '';
   const summary = {
     date: deps.now().toISOString(),
-    commit: deps.git(['rev-parse', 'HEAD']),
+    commit: deps.git(['rev-parse', 'HEAD']) ?? 'unknown',
     dirty,
     pin: {
       name: opts.pin.name,
@@ -265,10 +274,11 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
   return {
     code: failed ? 1 : 0,
     stdout: [
-      `eval:real on ${opts.pin.model} (${opts.pin.name}) at ${summary.commit}${dirty ? ' with uncommitted changes' : ''}`,
+      `eval:real on ${opts.pin.model} (${opts.pin.name}) at ${summary.commit}${dirty === false ? '' : dirty === null ? ' (git status unknown)' : ' with uncommitted changes'}`,
       ...lines,
       `reports in ${outDir}; summary ${summaryPath}`,
-      ...(failed || !opts.only.includes('nl') || opts.repeats !== 3
+      // eval:publish doesn't record reasoning_effort, so only the pinned run is offered (D-590).
+      ...(failed || opts.pin.name !== 'pinned' || !opts.only.includes('nl') || opts.repeats !== 3
         ? []
         : [
             `to publish: AI_MODEL=${opts.pin.model} AI_BASE_URL=${opts.pin.baseUrl} AI_PROVIDER_ROUTING= pnpm eval:publish --suite nl --release <tag> --cost-usd <spend> ${steps

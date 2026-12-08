@@ -1,7 +1,14 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runReal } from './real-run.js';
 
@@ -9,6 +16,13 @@ import { runReal } from './real-run.js';
 // passed or skipped without a key, 1 a step failed, 2 usage.
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+
+/** The real path of the nearest part of `path` that exists, with the rest joined back on. */
+function realPath(path: string): string {
+  if (existsSync(path)) return realpathSync(path);
+  const parent = dirname(path);
+  return parent === path ? path : join(realPath(parent), basename(path));
+}
 
 const result = await runReal(process.argv.slice(2), {
   root,
@@ -37,8 +51,20 @@ const result = await runReal(process.argv.slice(2), {
     mkdirSync(path, { recursive: true });
   },
   tempDir: () => mkdtempSync(join(tmpdir(), 'relay-eval-real-')),
-  git: (args) =>
-    execFileSync('git', [...args], { cwd: root, encoding: 'utf8', timeout: 10_000 }).trim(),
+  realPath,
+  // pnpm runs scripts from the repo root; INIT_CWD is where the command was typed.
+  cwd: process.env.INIT_CWD ?? process.cwd(),
+  git: (args) => {
+    try {
+      return execFileSync('git', [...args], {
+        cwd: root,
+        encoding: 'utf8',
+        timeout: 10_000,
+      }).trim();
+    } catch {
+      return null;
+    }
+  },
   now: () => new Date(),
 });
 process.stdout.write(result.stdout);

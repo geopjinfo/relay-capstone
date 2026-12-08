@@ -41,6 +41,9 @@ function harness(
       dirs.push(path);
     },
     tempDir: () => OUT,
+    // `/tmp/link` stands for a symlink into the repo.
+    realPath: (path) => path.replace(/^\/tmp\/link/, `${ROOT}/docs`),
+    cwd: '/home/me',
     git: (args) => (args[0] === 'rev-parse' ? 'abc123' : ''),
     now: () => new Date('2026-12-08T12:00:00Z'),
   };
@@ -61,7 +64,14 @@ describe('pnpm eval:real', () => {
   });
 
   it('REQ-563: with the key it runs eval:nl with the question prompt on the pinned snapshot, then the offline routing eval', async () => {
-    const h = harness({ OPENAI_API_KEY: KEY, AI_API_KEY: 'stale', PATH: '/bin' });
+    const h = harness({
+      OPENAI_API_KEY: KEY,
+      AI_API_KEY: 'stale',
+      AI_MAX_TOKENS: '10',
+      OPENROUTER_API_KEY: 'other-vendor',
+      RELAY_DEMO_TOKEN: 'demo',
+      PATH: '/bin',
+    });
     const result = await runReal([], h.deps);
     expect(result.code).toBe(0);
     expect(h.ran.map((s) => `${s.name}${String(s.repeat)}`)).toEqual([
@@ -87,7 +97,16 @@ describe('pnpm eval:real', () => {
       AI_REASONING_EFFORT: '',
       PATH: '/bin',
     });
-    expect(nl?.env).not.toHaveProperty('OPENAI_API_KEY');
+    // Secrets and the shell's model settings never reach a step; the pin decides the model.
+    for (const step of [nl, routing]) {
+      for (const name of [
+        'OPENAI_API_KEY',
+        'OPENROUTER_API_KEY',
+        'RELAY_DEMO_TOKEN',
+        'AI_MAX_TOKENS',
+      ])
+        expect(step?.env).not.toHaveProperty(name);
+    }
     // The offline step never sees a key.
     expect(routing?.args).toEqual(
       expect.arrayContaining([
@@ -139,7 +158,13 @@ describe('pnpm eval:real', () => {
     const result = await runReal(['--candidate', '--only', 'nl', '--repeats', '1'], h.deps);
     expect(result.code).toBe(0);
     expect(h.ran.map((s) => s.name)).toEqual(['nl']);
+    // eval:publish can't record reasoning_effort yet, so a candidate run isn't offered for it.
     expect(result.stdout).not.toContain('to publish');
+    const full = harness(
+      { OPENAI_API_KEY: KEY },
+      { report: (s) => (s.name === 'nl' ? nlReport(['gpt-6-luna']) : undefined) },
+    );
+    expect((await runReal(['--candidate'], full.deps)).stdout).not.toContain('to publish');
     expect(h.ran[0]?.env).toMatchObject({ AI_MODEL: 'gpt-6-luna', AI_REASONING_EFFORT: 'none' });
     expect(CANDIDATE_MODEL.reasoningEffort).toBe('none');
   });
@@ -149,7 +174,12 @@ describe('pnpm eval:real', () => {
       { report: (s) => (s.name === 'nl' ? nlReport(['gpt-4.1-2025-04-14']) : undefined) },
       { report: (s) => (s.name === 'nl' ? nlReport([]) : undefined) },
       { code: (s) => (s.name === 'routing' ? 1 : 0) },
-      { report: (s) => (s.name === 'nl' ? `${nlReport([PINNED_MODEL.model])} ${KEY}` : undefined) },
+      {
+        report: (s) =>
+          s.name === 'nl'
+            ? JSON.stringify({ models_returned: [PINNED_MODEL.model], base_url: KEY })
+            : undefined,
+      },
     ];
     for (const answers of cases) {
       const h = harness({ OPENAI_API_KEY: KEY }, answers);
@@ -167,7 +197,7 @@ describe('pnpm eval:real', () => {
     );
     expect((await runReal(['--out-dir', '/tmp/elsewhere'], ok.deps)).code).toBe(0);
     expect(ok.dirs).toEqual(['/tmp/elsewhere']);
-    for (const dir of [ROOT, `${ROOT}/docs/evals`]) {
+    for (const dir of [ROOT, `${ROOT}/docs/evals`, '/tmp/link/run', '../../repo/x']) {
       const h = harness({ OPENAI_API_KEY: KEY });
       const result = await runReal(['--out-dir', dir], h.deps);
       expect(result.code).toBe(2);
@@ -196,8 +226,20 @@ describe('pnpm eval:real', () => {
     expect(reasoningFrom({})).toBeNull();
     expect(reasoningFrom({ AI_REASONING_EFFORT: ' ' })).toBeNull();
     expect(reasoningFrom({ AI_REASONING_EFFORT: 'none' })).toBe('none');
-    expect(() => reasoningFrom({ AI_REASONING_EFFORT: 'max' })).toThrow(SuiteError);
+    expect(reasoningFrom({ AI_REASONING_EFFORT: 'max' })).toBe('max');
+    expect(() => reasoningFrom({ AI_REASONING_EFFORT: 'extreme' })).toThrow(SuiteError);
     expect(providerConfig('u', 'k', null, 'none')).toMatchObject({ reasoningEffort: 'none' });
     expect(providerConfig('u', 'k', null)).not.toHaveProperty('reasoningEffort');
+  });
+
+  it('REQ-563: a git failure after the runs still writes the summary', async () => {
+    const h = harness({ OPENAI_API_KEY: KEY });
+    const deps: RealRunDeps = { ...h.deps, git: () => null };
+    const result = await runReal(['--only', 'routing'], deps);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(h.files.get(join(OUT, 'summary.json')) ?? '{}')).toMatchObject({
+      commit: 'unknown',
+      dirty: null,
+    });
   });
 });

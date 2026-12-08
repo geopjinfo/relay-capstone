@@ -23,7 +23,7 @@ export function routingFrom(env: Env): Readonly<Record<string, unknown>> | null 
 }
 
 // The worker's list (apps/worker config); the eval refuses anything else before the first call.
-const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high'] as const;
+const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 /** AI_REASONING_EFFORT as the worker sends it (REQ-288, D-590): unset or blank sends none. */
 export function reasoningFrom(env: Env): string | null {
