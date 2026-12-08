@@ -136,6 +136,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_reviews: ['INSERT', 'SELECT'],
     // Review comments (REQ-591 part two): only added, never edited or deleted.
     workflow_review_comments: ['INSERT', 'SELECT'],
+    // Intake holds (REQ-385): placed and released, never updated.
+    workflow_intake_holds: ['DELETE', 'INSERT', 'SELECT'],
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).
     schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],

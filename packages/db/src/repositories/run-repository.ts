@@ -320,6 +320,11 @@ export interface RunRepository {
     readonly queueTtlSeconds: number;
     readonly limit: number;
     readonly after?: OverLimitKey;
+    /**
+     * RELAY_INTAKE_HOLD (REQ-385): a run waiting on a hold isn't expired, and a released one's
+     * TTL counts from its release. Absent: v1's statement.
+     */
+    readonly intakeHold?: true;
   }): Promise<readonly OverLimit[]>;
   /**
    * The api's flag path (SAD 9h). Takes the job row lock itself first (a no-op if the caller
@@ -923,7 +928,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       return row.cancel_reason === null ? null : CANCEL_REASON_ERRORS[row.cancel_reason];
     },
 
-    async overLimits({ queueTtlSeconds, limit, after }) {
+    async overLimits({ queueTtlSeconds, limit, after, intakeHold }) {
       // Live runs only (the status index), so the scan is the live set, not history. Compared as
       // numeric seconds, so no valid timeout can overflow a timestamp; the CASE keeps the cast
       // off anything that isn't a JSON number.
@@ -953,11 +958,23 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               eb(sql`${queueTtlSeconds}::integer`, '>', 0),
               eb('started_at', 'is', null),
               eb('status', '=', 'queued'),
-              eb(
-                sql`created_at + make_interval(secs => ${queueTtlSeconds}::integer)`,
-                '<=',
-                sql`now()`,
-              ),
+              intakeHold === true
+                ? eb.and([
+                    // Literal state, so the partial held index matches (D-1760 C6).
+                    sql<boolean>`NOT EXISTS (SELECT 1 FROM jobs hj WHERE hj.run_id = runs.id
+                      AND hj.intake_held_at IS NOT NULL AND hj.state = 'parked')`,
+                    eb(
+                      sql`greatest(created_at, (SELECT rj.intake_released_at FROM jobs rj WHERE rj.run_id = runs.id))
+                        + make_interval(secs => ${queueTtlSeconds}::integer)`,
+                      '<=',
+                      sql`now()`,
+                    ),
+                  ])
+                : eb(
+                    sql`created_at + make_interval(secs => ${queueTtlSeconds}::integer)`,
+                    '<=',
+                    sql`now()`,
+                  ),
             ]),
           ]),
         )
