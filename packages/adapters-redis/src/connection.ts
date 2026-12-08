@@ -10,6 +10,10 @@ export interface RedisConnectionOptions {
 }
 
 export const DEFAULT_CONNECT_TIMEOUT_MS = 2_000;
+
+// Clients being shut down on purpose. destroy() during the reconnect backoff rejects the pending
+// connect with the last ECONNREFUSED rather than ClientClosedError, so the error alone can't tell.
+const closing = new WeakSet<object>();
 const MAX_RECONNECT_DELAY_MS = 2_000;
 
 /**
@@ -22,7 +26,8 @@ export function openRedis(opts: RedisConnectionOptions): RedisConnection {
   client.on('error', opts.onError);
   client.connect().catch((err: unknown) => {
     // A shutdown while Redis is down ends the pending connect; that isn't a connection problem.
-    if (!(err instanceof ClientClosedError)) opts.onError(err);
+    if (err instanceof ClientClosedError || closing.has(client)) return;
+    opts.onError(err);
   });
   return client;
 }
@@ -44,5 +49,6 @@ export type RedisConnection = ReturnType<typeof createConnection>;
 
 /** Closes without waiting on a server that may be gone. */
 export function closeRedis(client: RedisConnection): void {
+  closing.add(client);
   client.destroy();
 }
