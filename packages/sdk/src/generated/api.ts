@@ -76556,7 +76556,7 @@ export interface paths {
           };
           content: {
             'application/json': {
-              /** @description The version the workflow serves now; null while it is unpublished or deleted */
+              /** @description The version the workflow serves now; null while it is a draft */
               current_version: number | null;
               run_id: string;
               workflow_id: string;

@@ -109,7 +109,7 @@ export function createRunService(deps: {
       deps.uow.transaction(async (repos) => {
         const run = await repos.runs.load(runId);
         if (run === null) return fail('not_found', `Run ${runId} not found`);
-        // A deleted workflow leaves its runs readable; there is just nothing serving to compare.
+        // A workflow saved back to a draft serves nothing, so there is nothing to compare with.
         const workflow = await repos.workflows.get(run.workflowId);
         return ok({
           runId: run.id,

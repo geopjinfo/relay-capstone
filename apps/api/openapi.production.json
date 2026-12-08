@@ -125828,7 +125828,7 @@
                         { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 },
                         { "type": "null" }
                       ],
-                      "description": "The version the workflow serves now; null while it is unpublished or deleted"
+                      "description": "The version the workflow serves now; null while it is a draft"
                     }
                   },
                   "required": ["run_id", "workflow_id", "workflow_version", "current_version"],

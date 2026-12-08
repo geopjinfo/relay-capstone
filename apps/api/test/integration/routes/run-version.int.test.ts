@@ -96,6 +96,17 @@ describe('run version (REQ-374)', () => {
     });
   });
 
+  it('REQ-374: a workflow saved back to a draft has no current version to compare', async () => {
+    await publish(prod, 'wf_rv_draft', 'one', true);
+    const runId = await trigger(prod, 'wf_rv_draft');
+    const save = await send(prod, 'PUT', '/workflows/wf_rv_draft', def('wf_rv_draft', 'edited'));
+    expect(save.statusCode, save.body).toBe(200);
+    expect(await version(prod, runId)).toMatchObject({
+      workflow_version: 1,
+      current_version: null,
+    });
+  });
+
   it('REQ-374: an unknown run is a 404', async () => {
     const res = await send(prod, 'GET', '/runs/run_missing/version');
     expect(res.statusCode).toBe(404);

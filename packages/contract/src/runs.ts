@@ -311,7 +311,7 @@ export const RunVersion = z.strictObject({
     .int()
     .positive()
     .nullable()
-    .describe('The version the workflow serves now; null while it is unpublished or deleted'),
+    .describe('The version the workflow serves now; null while it is a draft'),
 });
 export type RunVersion = z.infer<typeof RunVersion>;
 export type RunListQuery = z.infer<typeof RunListQuery>;
