@@ -253,8 +253,9 @@ describe('eval runs on a route', () => {
     expect(await outcomes(id)).toEqual([]);
   });
 
-  it('REQ-500: an unreachable key service hands the run back for a later pass, calling nothing', async () => {
+  it('REQ-500: an unreachable key service puts the run back for a while, and newer runs go first', async () => {
     const id = await queueRun('triage-route');
+    const newer = await queueRun(null);
     const gw = gateway(() => 7);
     const runKeys = keys({
       ok: false,
@@ -266,10 +267,16 @@ describe('eval runs on a route', () => {
     });
     // 0, so the loop waits for its next poll instead of reclaiming at once.
     expect(await createEvalRunner(deps('worker-a', gw.provider, runKeys)).pass()).toBe(0);
-    expect(await runRow(id)).toMatchObject({ state: 'running', lapsed: true, error_code: null });
+    expect(await runRow(id)).toMatchObject({ state: 'running', lapsed: false, error_code: null });
     expect(gw.seen).toEqual([]);
-    // Once the key opens, the next pass works it.
-    expect(await createEvalRunner(deps('worker-b', gw.provider, goodKeys())).pass()).toBe(1);
+    // Deferred, not released: the next pass takes the newer run instead of retaking this one.
+    const b = createEvalRunner(deps('worker-b', gw.provider, goodKeys()));
+    expect(await b.pass()).toBe(1);
+    expect(await runRow(newer)).toMatchObject({ state: 'succeeded' });
+    expect(await b.pass()).toBe(0);
+    // Once the wait is over and the key opens, it is worked.
+    await db.pool.query(`UPDATE eval_runs SET lease_expires_at = now() WHERE id = $1`, [id]);
+    expect(await b.pass()).toBe(1);
     expect(await runRow(id)).toMatchObject({ state: 'succeeded', route_version: 7 });
   });
 

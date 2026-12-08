@@ -61,6 +61,8 @@ export interface EvalRunner {
 }
 
 const MILLION = 1_000_000n;
+/** How long a routed run waits after its run key couldn't be opened for a transient reason. */
+export const EVAL_KEY_RETRY_SECONDS = 30;
 /** eval_results.output's cap, as JSON text (migration 0094). */
 export const EVAL_OUTPUT_MAX_BYTES = 65_536;
 
@@ -249,7 +251,8 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
         { eval_run_id: run.id, code: failed.error.code },
         'eval run handed back: run key unavailable',
       );
-      await deps.repo.release(run.id, deps.owner);
+      // Pushed back rather than released, so an outage doesn't park every newer run behind it.
+      await deps.repo.defer(run.id, deps.owner, EVAL_KEY_RETRY_SECONDS);
       return 'handed_back';
     }
     await deps.repo.finish(run.id, deps.owner, {

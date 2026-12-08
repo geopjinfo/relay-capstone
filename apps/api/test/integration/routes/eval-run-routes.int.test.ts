@@ -137,6 +137,7 @@ const SUITE = {
 describe('eval runs on a route (REQ-500 part three)', () => {
   let h: ApiHarness;
   let noRoutes: ApiHarness;
+  let noGateway: ApiHarness;
   let gw: FakeGateway;
   let editor: Record<string, string>;
 
@@ -162,19 +163,21 @@ describe('eval runs on a route (REQ-500 part three)', () => {
       AI_GATEWAY_ADMIN_TOKEN: ADMIN_TOKEN,
       AI_GATEWAY_TIMEOUT_MS: '500',
     };
-    [h, noRoutes] = await Promise.all([
+    const { RELAY_PROFILE, RELAY_LOCAL_LOGIN, RELAY_EVAL_SUITES } = env;
+    [h, noRoutes, noGateway] = await Promise.all([
       startApi({ env: { ...env, RELAY_PROVIDER_CONNECTIONS: 'true' } }),
       startApi({ env }),
+      startApi({ env: { RELAY_PROFILE, RELAY_LOCAL_LOGIN, RELAY_EVAL_SUITES } }),
     ]);
     editor = await member(h, 'editor');
-    for (const harness of [h, noRoutes]) {
+    for (const harness of [h, noRoutes, noGateway]) {
       const headers = harness === h ? editor : await member(harness, 'editor');
       const saved = await post(harness, '/ai/eval-suites/triage', SUITE, headers);
       expect(saved.statusCode, saved.body).toBe(201);
     }
   });
   afterAll(async () => {
-    await Promise.all([h.close(), noRoutes.close()]);
+    await Promise.all([h.close(), noRoutes.close(), noGateway.close()]);
     await gw.close();
   });
 
@@ -268,11 +271,13 @@ describe('eval runs on a route (REQ-500 part three)', () => {
     expect(queued.rowCount).toBe(0);
   });
 
-  it('REQ-500: without provider connections a route is refused, and an API key may start one', async () => {
-    const other = await member(noRoutes, 'editor');
-    const res = await startRun({ route: 'triage' }, noRoutes, other);
-    expect(res.statusCode, res.body).toBe(400);
-    expect(errorOf(res.body)).toMatchObject({ details: [{ path: 'body.route' }] });
+  it('REQ-500: without the gateway or provider connections a route is refused, and an API key may start one', async () => {
+    for (const harness of [noRoutes, noGateway]) {
+      const other = await member(harness, 'editor');
+      const res = await startRun({ route: 'triage' }, harness, other);
+      expect(res.statusCode, res.body).toBe(400);
+      expect(errorOf(res.body)).toMatchObject({ details: [{ path: 'body.route' }] });
+    }
 
     const minted = mintApiKey('test');
     await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({

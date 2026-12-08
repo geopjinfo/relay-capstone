@@ -110,6 +110,11 @@ export interface EvalWorkRepository {
   ): Promise<boolean>;
   /** Ends the lease now, leaving the run `running`, so the next claim takes it at once. */
   release(id: string, owner: string): Promise<void>;
+  /**
+   * Hands the run back for `seconds`: its lease ends then, not now, so newer runs are claimed in
+   * the meantime instead of every worker retaking this one each poll.
+   */
+  defer(id: string, owner: string, seconds: number): Promise<void>;
   /** The price in force now for `model`, or null when it has none. */
   price(model: string): Promise<ModelPrice | null>;
   /**
@@ -407,6 +412,16 @@ export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkReposito
         .returning('id')
         .executeTakeFirst();
       return row !== undefined;
+    },
+
+    async defer(id, owner, seconds) {
+      await db
+        .updateTable('eval_runs')
+        .set({ lease_expires_at: sql<Date>`now() + make_interval(secs => ${seconds})` })
+        .where('id', '=', id)
+        .where('lease_owner', '=', owner)
+        .where('state', '=', 'running')
+        .execute();
     },
 
     async release(id, owner) {

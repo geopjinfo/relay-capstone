@@ -29,7 +29,6 @@ export interface AiEvalsSearch {
   run?: string | undefined;
 }
 
-/** The address of a suite, or of one of its runs. */
 /**
  * What a run calls: its route and pinned version (REQ-500 part three), else its model. A route
  * with no version yet is pinned by its first answer.
@@ -44,6 +43,7 @@ export function runTarget(
     : `route ${r.route} v${String(r.route_version)}`;
 }
 
+/** The address of a suite, or of one of its runs. */
 export function evalsHref(suite?: string, run?: string): string {
   const query = new URLSearchParams();
   if (suite !== undefined) query.set('suite', suite);

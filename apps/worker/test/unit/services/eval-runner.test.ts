@@ -63,6 +63,7 @@ function fakeRepo(claims: ClaimedEvalRun[], prices: Record<string, ModelPrice> =
     held: true,
     fireError: null,
     pinRoute: () => Promise.resolve(repo.held),
+    defer: () => Promise.resolve(),
     claim: () => {
       repo.calls.push('claim');
       return Promise.resolve(claims.shift() ?? null);

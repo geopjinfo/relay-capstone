@@ -22,7 +22,6 @@ import type { RouteRegistrar } from '../app.js';
 import type { EvalRunController } from '../controllers/eval-run-controller.js';
 import type { EvalSuiteController } from '../controllers/eval-suite-controller.js';
 import { auditSourceFor } from './audit-source.js';
-import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
 
 const ERRORS = {
@@ -41,8 +40,11 @@ const ERRORS = {
 export function evalSuiteRoutes(
   controller: EvalSuiteController,
   runs: EvalRunController,
-  /** The demo token's workspace, the one a request with no workspace of its own acts in. */
-  defaultWorkspaceId: string,
+  /**
+   * The workspace eval runs are stored and worked in; a start's route is checked there, so the
+   * route checked is the route the worker calls.
+   */
+  runWorkspaceId: string,
 ): RouteRegistrar {
   return (app) => {
     app.get(
@@ -136,17 +138,11 @@ export function evalSuiteRoutes(
           },
         },
       },
-      async (req, reply) => {
-        const actor = actorOf(req);
-        const workspaceId =
-          actor === undefined || actor.kind === 'demo_token'
-            ? defaultWorkspaceId
-            : actor.workspaceId;
-        return sendResult(
+      async (req, reply) =>
+        sendResult(
           reply,
-          await runs.start(req.params.name, req.body, workspaceId, auditSourceFor(req)),
-        );
-      },
+          await runs.start(req.params.name, req.body, runWorkspaceId, auditSourceFor(req)),
+        ),
     );
     app.get(
       '/ai/eval-suites/:name/schedule',

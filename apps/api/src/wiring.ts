@@ -1691,6 +1691,7 @@ export function wireApi(w: Wiring): WiredApi {
                         : {}),
                     }),
                   ),
+                  // The eval repositories above are on DEFAULT_SCOPE, so runs live there.
                   DEFAULT_SCOPE.workspaceId,
                 ),
               ]
