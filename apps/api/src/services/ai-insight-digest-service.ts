@@ -133,7 +133,10 @@ export function createInsightDigestSweeper(
 
   async function sweep(): Promise<StoredDigest | null> {
     const at = now();
-    const monday = digestMonday(new Date(at.getTime() - SETTLE_MS));
+    const monday = digestMonday(at);
+    // In the week's settle minute, wait for the next check: looking at the week before instead
+    // would make a week the api was down for late.
+    if (at.getTime() < Date.parse(`${monday}T00:00:00Z`) + SETTLE_MS) return null;
     const weekFrom = new Date(Date.parse(`${monday}T00:00:00Z`) - 7 * DAY_MS)
       .toISOString()
       .slice(0, 10);

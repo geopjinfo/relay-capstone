@@ -90,15 +90,18 @@ describe('insight digest job', () => {
     return { sweeper, asked, checked };
   }
 
-  it('REQ-599: makes the week that just ended once a minute has passed, and the one before until then', async () => {
+  it('REQ-599: makes the week that just ended once a minute has passed, and never the week before', async () => {
     const early = harness(new Date('2026-12-07T00:00:30Z'));
-    await early.sweeper.sweep();
-    expect(early.checked).toEqual(['2026-11-23']);
-    expect(early.asked).toEqual(['2026-11-30']);
+    expect(await early.sweeper.sweep()).toBeNull();
+    expect(early.checked).toEqual([]);
+    expect(early.asked).toEqual([]);
     const settled = harness(new Date('2026-12-07T00:01:00Z'));
     const made = await settled.sweeper.sweep();
     expect(settled.checked).toEqual(['2026-11-30']);
     expect(settled.asked).toEqual(['2026-12-07']);
     expect(made?.insights).toMatchObject({ from: '2026-11-30', to: '2026-12-06' });
+    const later = harness(new Date('2026-12-13T23:59:59Z'));
+    await later.sweeper.sweep();
+    expect(later.checked).toEqual(['2026-11-30']);
   });
 });

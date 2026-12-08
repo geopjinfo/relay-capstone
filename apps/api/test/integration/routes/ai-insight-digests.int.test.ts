@@ -112,6 +112,18 @@ describe('weekly AI spend digest (REQ-599 part two)', () => {
       workflow_id: workflowId,
     });
 
+    const disabled = await endpoint({
+      url: 'https://hooks.example.test/disabled',
+      event_types: ['ai.spend_digest'],
+    });
+    const paused = await prod.app.inject({
+      method: 'PATCH',
+      url: `/webhooks/${disabled}`,
+      headers: JSON_AUTH,
+      payload: JSON.stringify({ enabled: false }),
+    });
+    expect(paused.statusCode, paused.body).toBe(200);
+
     const made = await job(prod).sweep();
     expect(made).not.toBeNull();
     expect(made).toMatchObject({ weekFrom: WEEK_FROM, weekTo: WEEK_TO });
