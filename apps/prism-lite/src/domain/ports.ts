@@ -1,7 +1,7 @@
-import type { Target } from '../domain/aliases.js';
-import type { VirtualKey } from '../domain/keys.js';
-import type { Price } from '../domain/prices.js';
-import type { UpstreamCall, UpstreamResult } from '../domain/upstream.js';
+import type { Target } from './aliases.js';
+import type { VirtualKey } from './keys.js';
+import type { Price } from './prices.js';
+import type { UpstreamCall, UpstreamResult } from './upstream.js';
 
 export type {
   ChatBody,
@@ -9,7 +9,7 @@ export type {
   UpstreamCall,
   UpstreamFailure,
   UpstreamResult,
-} from '../domain/upstream.js';
+} from './upstream.js';
 
 /** The alias chains and prices the gateway serves, read once at start (REQ-521). */
 export interface Catalog {

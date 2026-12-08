@@ -6,7 +6,7 @@ import { flagOn, resolveProfile } from '@relay/contract';
 import { buildApi } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { can } from '../../../src/lib/permissions.js';
-import { createGatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
+import { createGatewayAdmin } from '../../../src/adapters/gateway-admin-client.js';
 import { providerConnectionRoutes } from '../../../src/routes/provider-connection-routes.js';
 import { permissionFor } from '../../../src/routes/route-scopes.js';
 

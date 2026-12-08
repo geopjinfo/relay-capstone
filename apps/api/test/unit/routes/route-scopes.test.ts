@@ -18,7 +18,10 @@ import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { catalogFilesFor } from '../../../src/lib/catalog-files.js';
 import { templateStoreOf } from '../../../src/lib/template-store.js';
-import { createGatewayAdmin, type GatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
+import {
+  createGatewayAdmin,
+  type GatewayAdmin,
+} from '../../../src/adapters/gateway-admin-client.js';
 import {
   NO_KEY,
   ROUTE_PERMISSIONS,

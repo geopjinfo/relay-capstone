@@ -27,7 +27,7 @@ import type {
   Upstream,
   UpstreamFailure,
   UpstreamStreamResult,
-} from './ports.js';
+} from '../domain/ports.js';
 import type { RouteVersion } from '../provider-connection-dependencies.js';
 import type { ProviderConnections } from './provider-connections.js';
 

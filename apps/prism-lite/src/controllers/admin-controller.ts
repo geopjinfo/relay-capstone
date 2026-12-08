@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { PrismError } from '../domain/errors.js';
-import type { CaptureAdmin, CaptureSettingsView } from '../services/ports.js';
+import type { CaptureAdmin, CaptureSettingsView } from '../domain/ports.js';
 import {
   decodeCursor,
   RUN_ID,

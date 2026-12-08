@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import type { Admission, Meter } from '../services/ports.js';
+import type { Admission, Meter } from '../domain/ports.js';
 
 // Budget, rate limit and sweeper in Postgres. Every statement here is read by hand (D-237).
 

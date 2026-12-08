@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createUpstreamClient } from '../../src/clients/upstream-client.js';
-import type { UpstreamCall } from '../../src/services/ports.js';
+import type { UpstreamCall } from '../../src/domain/ports.js';
 
 type Handler = (req: IncomingMessage, body: string, res: ServerResponse) => void;
 let handler: Handler = (_q, _b, res) => res.end();

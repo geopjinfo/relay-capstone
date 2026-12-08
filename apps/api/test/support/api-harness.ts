@@ -23,7 +23,7 @@ import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js
 import { loadApiConfig, purgeDatabaseOf } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
 import { loadTemplates } from '../../src/lib/template-store.js';
-import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
+import { createGatewayAdmin } from '../../src/adapters/gateway-admin-client.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
 import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';

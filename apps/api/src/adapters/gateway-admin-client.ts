@@ -9,25 +9,6 @@ import { isIP } from 'node:net';
 import { UpstreamError } from '@relay/engine';
 import { z } from 'zod';
 
-export {
-  ProviderConnection,
-  ProviderConnectionEnabled,
-  ProviderConnectionInput,
-  ProviderConnectionList,
-  ProviderConnectionParams,
-  ProviderConnectionTest,
-  ProviderKeyInput,
-  ProviderKeyList,
-  ProviderKeyParams,
-  ProviderModelList,
-  RouteChange,
-  RouteHistory,
-  RouteInput,
-  RouteList,
-  RouteParams,
-  RouteRetire,
-} from '@relay/clients';
-
 export interface GatewayAdminSettings {
   readonly adminUrl: string;
   readonly adminToken: string;

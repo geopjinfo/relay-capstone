@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import * as clients from '@relay/clients';
 import { UpstreamError } from '@relay/engine';
 import { describe, expect, it, vi } from 'vitest';
-import { createGatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
+import { createGatewayAdmin } from '../../../src/adapters/gateway-admin-client.js';
 
 describe('gateway run key client (REQ-416 part two)', () => {
   it("REQ-416: mints at the gateway's run key route and passes on only a key for the workspace asked for", async () => {

@@ -180,14 +180,39 @@ const LIB_IO = ban(
   'lib holds pure helpers; a data source or client goes in its own layer.',
   true,
 );
-// The clients package also holds pure crypto (envelope sealing, webhook signing) that a lib
-// helper may wrap; its transports and clients stay out of lib (D-1314).
+// The clients package also holds pure crypto (envelope sealing, webhook signing) and the AI
+// gateway's zod wire schemas, which a lib helper may wrap; its transports and clients stay out
+// of lib (D-1314, D-1720).
+const GATEWAY_SCHEMAS = [
+  'ProviderConnection',
+  'ProviderConnectionEnabled',
+  'ProviderConnectionInput',
+  'ProviderConnectionList',
+  'ProviderConnectionParams',
+  'ProviderConnectionTest',
+  'ProviderKeyInput',
+  'ProviderKeyList',
+  'ProviderKeyParams',
+  'ProviderModelList',
+  'RouteChange',
+  'RouteHistory',
+  'RouteInput',
+  'RouteList',
+  'RouteParams',
+  'RouteRetire',
+];
 const LIB_CLIENTS = {
   group: ['@relay/clients'],
-  allowImportNames: ['KeyUnavailableError', 'totpAad', 'sign', 'signingKey'],
+  allowImportNames: ['KeyUnavailableError', 'totpAad', 'sign', 'signingKey', ...GATEWAY_SCHEMAS],
   allowTypeImports: true,
-  message: 'lib may use only the pure crypto exports of @relay/clients.',
+  message: 'lib may use only the pure crypto and schema exports of @relay/clients.',
 };
+// Adapters are built by the composition root; a layer takes one as a type (D-1720).
+const ADAPTER_TYPES = ban(
+  ['**/adapters/**'],
+  'Layers take adapters as types; main.ts and wiring build them.',
+  true,
+);
 const UP = {
   controllers: ban(
     [...ABOVE.controllers, '**/repositories/**', '**/clients/**', '**/datasource/**'],
@@ -214,6 +239,7 @@ const LAYERS = {
   routes: [
     ban(['**/services/**', '**/repositories/**'], 'Routes call controllers only.'),
     ban(['@relay/db', '@relay/clients'], 'Routes call controllers only.'),
+    ADAPTER_TYPES,
   ],
   controllers: [
     ban(['fastify', '@fastify/*'], 'Controllers use fastify types only.', true),
@@ -224,6 +250,7 @@ const LAYERS = {
     ),
     ban(['@relay/db', '@relay/clients'], 'Controllers call services only.'),
     UP.controllers,
+    ADAPTER_TYPES,
   ],
   // The worker's controller role (CODING_STANDARDS §1.2): drives services handed in by the
   // composition root, and reaches no data source or client itself (D-191).
@@ -249,6 +276,7 @@ const LAYERS = {
       'Services reach I/O through ports and repositories.',
     ),
     UP.services,
+    ADAPTER_TYPES,
   ],
   repositories: [
     ban(['fastify', '@fastify/*'], 'Repositories only reach Postgres.'),
@@ -259,38 +287,13 @@ const LAYERS = {
   data: [UP.dataSources],
   domain: [UP.domain],
   // Pure helpers used inside one app (CODING_STANDARDS §1.4).
-  lib: [UP.lib, LIB_IO, LIB_CLIENTS],
+  lib: [UP.lib, LIB_IO, LIB_CLIENTS, ADAPTER_TYPES],
 };
 
 // Files that broke a row above when it was added, each with the row it may still break and the
-// audit finding that fixes it. The list only shrinks: a test fails once an entry is no longer
-// needed, and another caps its length (REQ-650, D-1310).
-export const LAYER_BASELINE = [
-  {
-    file: 'apps/api/src/lib/gateway-admin-client.ts',
-    layer: 'lib',
-    waive: [LIB_CLIENTS],
-    fix: 'A2',
-  },
-  ...[
-    'apps/prism-lite/src/repositories/cache-repository.ts',
-    'apps/prism-lite/src/repositories/capture-repository.ts',
-    'apps/prism-lite/src/repositories/catalog-repository.ts',
-    'apps/prism-lite/src/repositories/key-repository.ts',
-    'apps/prism-lite/src/repositories/meter-repository.ts',
-    'apps/prism-lite/src/repositories/request-repository.ts',
-  ].map((file) => ({ file, layer: 'repositories', waive: [UP.repositories], fix: 'A5' })),
-  ...[
-    'apps/prism-lite/src/clients/upstream-client.ts',
-    'apps/prism-lite/src/clients/upstream-stream.ts',
-  ].map((file) => ({ file, layer: 'clients', waive: [UP.dataSources], fix: 'A5' })),
-  ...['apps/prism-lite/src/domain/errors.ts'].map((file) => ({
-    file,
-    layer: 'domain',
-    waive: [UP.domain],
-    fix: 'A5',
-  })),
-];
+// audit finding that fixes it. Empty since D-1720, and capped at zero, so every file meets every
+// row (REQ-650, D-1310).
+export const LAYER_BASELINE = [];
 
 // One row per workspace: the bans that apply to every file in its src.
 const ROWS = {

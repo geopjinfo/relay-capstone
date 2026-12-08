@@ -1,15 +1,14 @@
 import type { ErrorDetail } from '@relay/contract';
 import type { AuditRepository, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
+import type { GatewayAdmin, RouteRequest } from '../adapters/gateway-admin-client.js';
 import {
-  type GatewayAdmin,
   RouteChange,
   RouteHistory,
   type RouteInput,
   RouteList,
-  type RouteRequest,
   type RouteRetire,
-} from '../lib/gateway-admin-client.js';
+} from '../lib/gateway-schemas.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';

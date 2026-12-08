@@ -6,7 +6,7 @@ import type {
   RouteInput,
   RouteList,
   RouteRetire,
-} from '../lib/gateway-admin-client.js';
+} from '../lib/gateway-schemas.js';
 import type { AiRouteService } from '../services/ai-route-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
