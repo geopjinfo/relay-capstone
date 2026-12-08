@@ -4568,7 +4568,7 @@ Part two, the panels (D-1615):
 
 ### REQ-599 AI spend insights (v2 Should, G8, size M)
 
-Dependencies REQ-598, REQ-415, REQ-418 and REQ-429. Decisions D-1741 onward. A weekly and on-demand plain-English summary of AI spend with suggestions. Every fact and candidate saving is computed first, from the ledger, the forecast and the spend flags; a model may later only word them, and a suggestion is never applied on its own. Built in parts: the computed insights and a templated summary in the api (part one); the weekly run, a summary worded through a gateway route and checked against the facts, and delivery through the REQ-440 channels (part two); the panel on the usage page (part three).
+Dependencies REQ-598, REQ-415, REQ-418 and REQ-429. Decisions D-1741 onward. A weekly and on-demand plain-English summary of AI spend with suggestions. Every fact and candidate saving is computed first, from the ledger, the forecast and the spend flags; a model may later only word them, and a suggestion is never applied on its own. Built in parts: the computed insights and a templated summary in the api (part one); the weekly digest, stored and sent through the REQ-440 channels (part two); a summary worded through a gateway route and checked against the facts (part three, once the api can make a call through a workspace route); the panel on the usage page (part four).
 
 Part one, the computed insights (D-1741):
 
@@ -4582,6 +4582,13 @@ Part one, the computed insights (D-1741):
   Each workflow suggestion links to `#/workflows/{id}`.
 - `summary.text` is written from those facts by a fixed template, and `summary.source` is `template`. Amounts read as dollars to the cent.
 - With the flag off, and always under graded, the route is 404 and the graded OpenAPI document is unchanged.
+
+Part two, the weekly digest (D-1742):
+
+- With `RELAY_AI_INSIGHTS` on, the api checks every hour whether the last whole week, Monday to Sunday in UTC, has a digest, from a minute after Monday starts. If not, it works out that week's insights as `GET /ai/insights?as_of=<that Monday>` would and stores them with their summary as one `ai_insight_digests` row. Only that week is made: weeks the api was down for are not made later. Several apis checking at once store one digest a week, and only the one that stored it sends it.
+- With `RELAY_WEBHOOKS` on, a new digest goes out as an `ai.spend_digest` delivery to every enabled endpoint that subscribes to it and isn't for one workflow. A standard endpoint gets the week, its spend and the week before's, the change, the open flags and the suggestions in the signed body; a Slack, Teams or email channel gets one line with the week, the spend, the change and how many suggestions there are, built from numbers and days only. Subscribing to `ai.spend_digest` without `RELAY_AI_INSIGHTS` is 400 `invalid_request`, and the console offers it only with the flag on.
+- `GET /ai/insights/digests` (`runs:read`) lists the newest 12 digests, newest first, each with its id, week, creation time and the insights as stored. A stored digest that no longer fits the insights shape is a 500, not a guess.
+- The table takes only inserts from the api: no digest is changed or deleted, and another workspace's digests are never read.
 
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 

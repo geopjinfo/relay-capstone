@@ -88,6 +88,8 @@ const TENANT_TABLES = [
   'ai_budgets',
   // AI spend anomaly flags (REQ-598): the api's sweep records them, members acknowledge them.
   'ai_spend_anomalies',
+  // Weekly AI spend digests (REQ-599): the api's weekly check stores them.
+  'ai_insight_digests',
   // Daily spend rollups and the days rolled and judged (REQ-598): the api's sweep writes both.
   'ai_spend_daily',
   'ai_spend_anomaly_days',
@@ -593,6 +595,13 @@ beforeAll(async () => {
      VALUES ($1, 'ws_default', 'workflow', 'wf_home', '2026-12-01', 'daily_spend', 9, 1, 5, 'unclear', '{}'),
             ($2, 'ws_other', 'workflow', 'wf_other', '2026-12-01', 'daily_spend', 9, 1, 5, 'unclear', '{}')`,
     [`san_${'a'.repeat(32)}`, `san_${'b'.repeat(32)}`],
+  );
+  // A weekly insight digest in each workspace (REQ-599).
+  await db.pool.query(
+    `INSERT INTO ai_insight_digests (id, workspace_id, week_from, week_to, insights)
+     VALUES ($1, 'ws_default', '2026-11-30', '2026-12-06', '{}'),
+            ($2, 'ws_other', '2026-11-30', '2026-12-06', '{}')`,
+    [`aid_${'a'.repeat(32)}`, `aid_${'b'.repeat(32)}`],
   );
   await db.pool.query(
     `INSERT INTO ai_spend_anomaly_days (workspace_id, day)

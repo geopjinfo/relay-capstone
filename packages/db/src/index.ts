@@ -432,6 +432,13 @@ export {
   type AiInsightWorkflow,
 } from './repositories/ai-insight-repository.js';
 export {
+  createAiInsightDigestRepository,
+  MAX_INSIGHT_DIGESTS,
+  type AiInsightDigest,
+  type AiInsightDigestRepository,
+  type NewAiInsightDigest,
+} from './repositories/ai-insight-digest-repository.js';
+export {
   createSpendAnomalyRepository,
   type AcknowledgeOutcome,
   type AnomalyDayMetrics,

@@ -1860,3 +1860,34 @@ it('REQ-463: an email channel shows its address and edits it without the mailto 
     );
   });
 });
+
+it('REQ-599: offers ai.spend_digest as an event only when AI insights are on', async () => {
+  const off = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: { 'GET /webhooks': () => json(200, { webhooks: [] }) },
+  });
+  expect(await screen.findByLabelText('run.failed')).toBeInTheDocument();
+  expect(screen.queryByLabelText('ai.spend_digest')).not.toBeInTheDocument();
+  off.unmount();
+  renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [] }),
+      'GET /ops/flags': () =>
+        json(200, {
+          profile: 'production',
+          flags: [
+            {
+              name: 'RELAY_AI_INSIGHTS',
+              value: true,
+              source: 'env',
+              graded: 'forced_off',
+              description: 'AI spend insights',
+            },
+          ],
+        }),
+    },
+  });
+  expect(await screen.findByLabelText('ai.spend_digest')).toBeInTheDocument();
+  expect(screen.queryByLabelText('ai.spend_anomaly')).not.toBeInTheDocument();
+});

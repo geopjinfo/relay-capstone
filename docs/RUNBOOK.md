@@ -621,7 +621,10 @@ With `RELAY_AI_INSIGHTS=true` on the api (production profile only, and only with
 - **No open-flags suggestion.** `open_anomalies` is null unless `RELAY_SPEND_ANOMALIES=true` is on too.
 - **No cheaper-model suggestion.** It needs another model the workspace ran that week with an `ai_prices` row that isn't free, and a saving of at least $1: what the workflow's top-model calls were paid minus their tokens at that price. Unpriced calls were paid nothing, so they save nothing.
 - **No budget suggestion.** Budgets come from the spend forecast, which needs 7 days of ledger history before it says a budget will be reached.
-- **Turning it off.** Set `RELAY_AI_INSIGHTS=false` on the api and restart it; the route goes 404.
+- **Weekly digest.** The api checks every hour, from a minute after Monday 00:00 UTC, whether last week (Monday to Sunday) has a digest, and stores one if not (REQ-599 part two, D-1742). `GET /ai/insights/digests` lists the newest 12. Only the last week is made: a week the api was down for all of the following week gets none. To see what is stored: `SELECT week_from, created_at FROM ai_insight_digests WHERE workspace_id = $1 ORDER BY week_from DESC;`. The log line `ai insight digest stored` names each new one; `ai insight digest check failed` means the check will try again in an hour.
+- **No digest in Slack, Teams or email.** The digest goes out only with `RELAY_WEBHOOKS=true`, to enabled endpoints subscribed to `ai.spend_digest` that are not for one workflow. A digest is sent once, when it is stored: subscribing later doesn't send past weeks.
+- **Digest list answers 500.** A stored digest no longer fits the insights shape (a contract change without a data change). The api logs the digest id; fix the row or the shape before reading the list again.
+- **Turning it off.** Set `RELAY_AI_INSIGHTS=false` on the api and restart it; the routes go 404 and no digest is made. Stored digests stay.
 
 ## AI step drift
 

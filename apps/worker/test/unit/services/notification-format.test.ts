@@ -92,6 +92,42 @@ describe('notification text', () => {
     });
   });
 
+  it('REQ-599: a weekly digest says the week, its spend, the change and how many suggestions wait', () => {
+    const digest = (data: Record<string, unknown>) => ({
+      type: 'ai.spend_digest',
+      timestamp: '2026-12-07T00:01:00.000Z',
+      data: {
+        from: '2026-11-30',
+        to: '2026-12-06',
+        week_micros: '12345678',
+        prior_week_micros: '10000000',
+        change_pct: 23,
+        suggestions: [{ kind: 'review_anomalies' }, { kind: 'cap_repair_calls' }],
+        ...data,
+      },
+    });
+    expect(notificationText(digest({}))).toBe(
+      'AI spend for 2026-11-30 to 2026-12-06: $12.35 (+23% on the week before). 2 suggestions to review.',
+    );
+    expect(notificationText(digest({ change_pct: -40, suggestions: [{}] }))).toBe(
+      'AI spend for 2026-11-30 to 2026-12-06: $12.35 (-40% on the week before). 1 suggestion to review.',
+    );
+    expect(notificationText(digest({ change_pct: null, suggestions: [] }))).toBe(
+      'AI spend for 2026-11-30 to 2026-12-06: $12.35. No suggestions.',
+    );
+    // Nothing from the body but days and digits reaches the channel.
+    expect(
+      notificationText(
+        digest({ from: '<!channel>', week_micros: 'evil.example.com', change_pct: '5 <b>' }),
+      ),
+    ).toBe(
+      'AI spend for an unknown day to 2026-12-06: an unknown amount. 2 suggestions to review.',
+    );
+    expect(JSON.parse(renderBody('slack', digest({ suggestions: [] })))).toEqual({
+      text: 'AI spend for 2026-11-30 to 2026-12-06: $12.35 (+23% on the week before). No suggestions.',
+    });
+  });
+
   it('REQ-440: standard endpoints get the stored body unchanged', () => {
     const payload = event({ to_status: 'failed' });
     expect(renderBody('standard', payload)).toBe(JSON.stringify(payload));

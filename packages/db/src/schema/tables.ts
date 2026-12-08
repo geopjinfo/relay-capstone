@@ -636,6 +636,17 @@ export interface AiHealthDriftDaysTable {
   flags: number;
 }
 
+/** One workspace's AI spend insights for one UTC week, Monday to Sunday (REQ-599). */
+export interface AiInsightDigestsTable {
+  id: string;
+  seq: ColumnType<string, never, never>;
+  workspace_id: string;
+  week_from: ColumnType<string, string, never>;
+  week_to: ColumnType<string, string, never>;
+  insights: ColumnType<unknown, string, never>;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
 /** What an ai step attempt may still spend, held against its budgets until it commits (REQ-417). */
 export interface AiBudgetHoldsTable {
   run_id: string;
@@ -1316,6 +1327,7 @@ export interface Database {
   ai_cost_ledger: AiCostLedgerTable;
   ai_budgets: AiBudgetsTable;
   ai_spend_anomalies: AiSpendAnomaliesTable;
+  ai_insight_digests: AiInsightDigestsTable;
   ai_spend_anomaly_days: AiSpendAnomalyDaysTable;
   ai_spend_daily: AiSpendDailyTable;
   ai_health_drifts: AiHealthDriftsTable;

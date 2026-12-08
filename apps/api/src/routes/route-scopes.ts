@@ -146,6 +146,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ai/spend-anomalies': on('runs:read'),
   // Insights read the same spend as the usage page (REQ-599).
   'GET /ai/insights': on('runs:read'),
+  'GET /ai/insights/digests': on('runs:read'),
   'POST /ai/spend-anomalies/:id/acknowledge': on('ai:manage'),
   // The change feed as SSE (REQ-235): the same reach as reading runs.
   'GET /events': on('runs:read'),

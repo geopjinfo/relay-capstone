@@ -153,6 +153,7 @@ describe('initial migration', () => {
       '0112_approval_receipts',
       '0113_integration_marks',
       '0114_workflow_examples',
+      '0115_ai_insight_digests',
     ]);
   });
 

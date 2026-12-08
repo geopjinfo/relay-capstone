@@ -436,6 +436,7 @@ const shutdown = createShutdown({
       await wired.childRuns?.stop();
       await wired.spendAnomalies?.stop();
       await wired.aiDrift?.stop();
+      await wired.insightDigests?.stop();
     },
     // A purge batch in flight commits or rolls back before its pool goes.
     async () => {
@@ -490,6 +491,7 @@ wired.approvalReminders?.start();
 wired.childRuns?.start();
 wired.spendAnomalies?.start();
 wired.aiDrift?.start();
+wired.insightDigests?.start();
 // Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
 retentionJob?.start();
 // The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.

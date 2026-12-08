@@ -68,6 +68,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     ai_budgets: ['DELETE', 'INSERT', 'SELECT'],
     // The anomaly sweep records flags; acknowledging is a column grant (checked below; REQ-598).
     ai_spend_anomalies: ['INSERT', 'SELECT'],
+    // The weekly insight check stores a digest once; none is changed or deleted (REQ-599).
+    ai_insight_digests: ['INSERT', 'SELECT'],
     // Rollups are written once and deleted past the window; marking a day judged is a column
     // grant (checked below; REQ-598).
     ai_spend_anomaly_days: ['INSERT', 'SELECT'],
