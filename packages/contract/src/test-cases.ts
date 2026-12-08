@@ -45,7 +45,9 @@ export const TestCaseWrite = z.strictObject({
     .int()
     .nonnegative()
     .optional()
-    .describe('The revision you read, or 0 to create only; a different one is 409 revision_conflict'),
+    .describe(
+      'The revision you read, or 0 to create only; a different one is 409 revision_conflict',
+    ),
 });
 export type TestCaseWrite = z.infer<typeof TestCaseWrite>;
 
