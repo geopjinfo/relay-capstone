@@ -14,7 +14,7 @@ import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { NodeSDK, type NodeSDKConfiguration } from '@opentelemetry/sdk-node';
 import type { OtlpExport } from '@relay/clients';
 import type { QueryObserver } from '@relay/db';
-import type { AiProvider, AttemptRecord, StepResult } from '@relay/engine';
+import type { AiProvider, AiRequest, AiResponse, AttemptRecord, StepResult } from '@relay/engine';
 
 const TRACER = 'relay-worker';
 
@@ -203,20 +203,113 @@ export function annotateAttempt(result: StepResult, cancelled = false): void {
   );
 }
 
-/** `ai.complete` around each model call; attributes are model names and token counts only. */
-export function tracedAiProvider(provider: AiProvider): AiProvider {
+/** Where the worker's model calls go, for the GenAI attributes on `ai.complete` (REQ-377). */
+export interface AiSpanOptions {
+  readonly provider: 'mock' | 'direct' | 'prism' | 'recorded';
+  readonly baseUrl: string;
+  /** OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: prompts and answers on the span. */
+  readonly captureContent: boolean;
+}
+
+// `openai` names the wire format a direct call speaks; the rest are Relay's own, so a backend
+// never reads a mock, a replay or the gateway as OpenAI's own numbers.
+const PROVIDER_NAME: Record<AiSpanOptions['provider'], string> = {
+  direct: 'openai',
+  prism: 'relay.prism',
+  mock: 'relay.mock',
+  recorded: 'relay.recorded',
+};
+
+/** Each captured message's text is cut here, so one long prompt can't swell every export. */
+export const CAPTURED_TEXT_CHARS = 8_192;
+
+function capped(text: string): string {
+  const points = Array.from(text);
+  return points.length <= CAPTURED_TEXT_CHARS
+    ? text
+    : `${points.slice(0, CAPTURED_TEXT_CHARS).join('')}…[cut]`;
+}
+
+function serverOf(baseUrl: string): Record<string, string | number> {
+  if (!URL.canParse(baseUrl)) return {};
+  const url = new URL(baseUrl);
+  const port = url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
+  return { 'server.address': url.hostname, 'server.port': port };
+}
+
+function requestAttributes(
+  request: AiRequest,
+  options: AiSpanOptions,
+  server: Record<string, string | number>,
+): Record<string, string | number> {
+  return {
+    'gen_ai.operation.name': 'chat',
+    'gen_ai.provider.name': PROVIDER_NAME[options.provider],
+    // A routed call asks the gateway for the route by name (REQ-416), so that is the model asked for.
+    'gen_ai.request.model': request.route?.name ?? request.model,
+    'gen_ai.request.temperature': request.temperature,
+    'gen_ai.request.max_tokens': request.maxTokens,
+    ...(request.outputSchema === undefined ? {} : { 'gen_ai.output.type': 'json' }),
+    ...(request.callPhase === undefined ? {} : { 'relay.ai.call_phase': request.callPhase }),
+    ...server,
+  };
+}
+
+// The JSON shapes the GenAI conventions give for messages on a span, as strings.
+function inputContent(request: AiRequest): Record<string, string> {
+  const system = request.messages.filter((m) => m.role === 'system');
+  const rest = request.messages.filter((m) => m.role !== 'system');
+  return {
+    'gen_ai.input.messages': JSON.stringify(
+      rest.map((m) => ({ role: m.role, parts: [{ type: 'text', content: capped(m.content) }] })),
+    ),
+    ...(system.length === 0
+      ? {}
+      : {
+          'gen_ai.system_instructions': JSON.stringify(
+            system.map((m) => ({ type: 'text', content: capped(m.content) })),
+          ),
+        }),
+  };
+}
+
+function outputContent(response: AiResponse): Record<string, string> {
+  return {
+    'gen_ai.output.messages': JSON.stringify([
+      {
+        role: 'assistant',
+        parts: [{ type: 'text', content: capped(response.text) }],
+        finish_reason: response.finishReason,
+      },
+    ]),
+  };
+}
+
+/**
+ * `ai.complete` around each model call, with the GenAI attributes (REQ-377): model names, request
+ * settings, finish reason and token counts. Prompt and answer text go on only with capture on.
+ */
+export function tracedAiProvider(provider: AiProvider, options: AiSpanOptions): AiProvider {
+  const server = options.provider === 'recorded' ? {} : serverOf(options.baseUrl);
   return {
     complete(request, signal) {
       const span = trace.getTracer(TRACER).startSpan('ai.complete', {
         kind: SpanKind.CLIENT,
-        attributes: { 'gen_ai.request.model': request.model },
+        attributes: {
+          ...requestAttributes(request, options, server),
+          ...(options.captureContent ? inputContent(request) : {}),
+        },
       });
       return within(span, async () => {
         const response = await provider.complete(request, signal);
         span.setAttributes({
           'gen_ai.response.model': response.model,
+          ...(response.finishReason === ''
+            ? {}
+            : { 'gen_ai.response.finish_reasons': [response.finishReason] }),
           'gen_ai.usage.input_tokens': response.usage.prompt,
           'gen_ai.usage.output_tokens': response.usage.completion,
+          ...(options.captureContent ? outputContent(response) : {}),
         });
         return response;
       });

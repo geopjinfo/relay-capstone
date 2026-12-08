@@ -140,6 +140,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_reviews: ['INSERT', 'SELECT'],
     // Review comments (REQ-591 part two): only added, never edited or deleted.
     workflow_review_comments: ['INSERT', 'SELECT'],
+    // Intake holds (REQ-385): placed and released, never updated.
+    workflow_intake_holds: ['DELETE', 'INSERT', 'SELECT'],
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).
     schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -274,6 +276,21 @@ describe('database roles', () => {
     );
     for (const row of res.rows)
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
+  });
+
+  it('REQ-385: only the api role may run relay_intake_holds_exist, a definer function with a pinned path', async () => {
+    const res = await db.pool.query<{ role: string; ok: boolean }>(
+      `SELECT r AS role, has_function_privilege(r, 'relay_intake_holds_exist()', 'EXECUTE') AS ok
+       FROM unnest($1::text[]) r ORDER BY 1`,
+      [[...ROLES]],
+    );
+    for (const row of res.rows) expect(row.ok, row.role).toBe(row.role === 'relay_api');
+    const fn = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+      `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc
+        WHERE oid = 'relay_intake_holds_exist()'::regprocedure`,
+    );
+    expect(fn.rows[0]?.definer).toBe(true);
+    expect(fn.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog'))).toBe(true);
   });
 
   it('REQ-336: the api can spend a capture session but never change its token, owner or deadline', async () => {

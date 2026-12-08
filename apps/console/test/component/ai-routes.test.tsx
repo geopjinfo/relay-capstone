@@ -809,3 +809,107 @@ describe('REQ-415: AI routes in Admin', () => {
     });
   });
 });
+
+describe('REQ-420: data requirements on routes', () => {
+  const marked = (id: string, provider: string, region: 'eu' | 'us') => ({
+    ...connection(id, provider),
+    dataControls: { region, zeroRetention: region === 'eu', dataCollection: null },
+  });
+  const euFast = { ...fast, requires: { region: 'eu' } };
+
+  it('REQ-420: shows the rule, flags a step that misses it before saving, and keeps or clears it on save', async () => {
+    const user = userEvent.setup();
+    const { calls } = open({
+      'GET /ai/connections': () => json(200, [marked(A, 'openai', 'eu'), marked(B, 'acme', 'us')]),
+      'GET /ai/routes': () => json(200, [euFast]),
+      'POST /ai/routes/fast': () =>
+        json(200, {
+          route: { ...fast, version: 3, requires: { zeroRetention: true } },
+          previousVersion: 2,
+          changes: [],
+        }),
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    expect(card.getByText('Data requirements: EU only')).toBeInTheDocument();
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+    const requirements = within(form.getByRole('group', { name: 'Data requirements' }));
+    expect(requirements.getByRole('combobox', { name: 'Region' })).toHaveValue('eu');
+
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    // The message shows on the step and above Save, as every step problem does.
+    expect(
+      await form.findAllByText(
+        "Step 2: the route is EU only, and this connection isn't marked EU.",
+      ),
+    ).toHaveLength(2);
+    const connectionOf2 = within(form.getByRole('group', { name: 'Step 2' })).getByRole(
+      'combobox',
+      { name: 'Connection' },
+    );
+    expect(connectionOf2).toHaveAttribute('aria-invalid', 'true');
+    await waitFor(() => {
+      expect(connectionOf2).toHaveFocus();
+    });
+    expect(posts(calls)).toEqual([]);
+
+    await user.selectOptions(requirements.getByRole('combobox', { name: 'Region' }), '');
+    await user.click(requirements.getByRole('checkbox', { name: 'No data retention' }));
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    expect(
+      await form.findAllByText(
+        "Step 2: the route needs no data retention, and this connection doesn't promise it.",
+      ),
+    ).toHaveLength(2);
+    expect(posts(calls)).toEqual([]);
+
+    await user.click(
+      within(form.getByRole('group', { name: 'Step 2' })).getByRole('button', {
+        name: 'Remove step 2',
+      }),
+    );
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    expect(await screen.findByText('Saved fast as version 3.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Data requirements: EU only became no data retention.'),
+    ).toBeInTheDocument();
+    expect(posts(calls)).toEqual([
+      {
+        path: '/ai/routes/fast',
+        body: { steps: [first], requires: { zeroRetention: true }, expectedVersion: 2 },
+      },
+    ]);
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it("REQ-420: a connection the gateway doesn't report on is left to its check, whose refusal lands on that step", async () => {
+    const user = userEvent.setup();
+    const { calls } = open({
+      'GET /ai/routes': () => json(200, [euFast]),
+      'POST /ai/routes/fast': () =>
+        apiError(
+          400,
+          'invalid_route_step',
+          "Step 2 names a connection that doesn't meet the route's data requirements",
+        ),
+    });
+    const card = within(await screen.findByRole('article', { name: 'fast' }));
+    await user.click(card.getByRole('button', { name: 'Edit' }));
+    const form = within(screen.getByRole('form', { name: 'Edit fast' }));
+    await user.click(form.getByRole('button', { name: 'Save route' }));
+    const connectionOf2 = within(form.getByRole('group', { name: 'Step 2' })).getByRole(
+      'combobox',
+      { name: 'Connection' },
+    );
+    await waitFor(() => {
+      expect(connectionOf2).toHaveFocus();
+    });
+    expect(connectionOf2).toHaveAttribute('aria-invalid', 'true');
+    expect(posts(calls)).toEqual([
+      {
+        path: '/ai/routes/fast',
+        body: { steps: [first, second], requires: { region: 'eu' }, expectedVersion: 2 },
+      },
+    ]);
+  });
+});

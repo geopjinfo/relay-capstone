@@ -33,12 +33,30 @@ const ApiKey = z
 export const ProviderConnectionInput = z.strictObject({ ...details, apiKey: ApiKey });
 export type ProviderConnectionInput = z.infer<typeof ProviderConnectionInput>;
 
+/** Where a provider keeps data, as the operator vouches for it in the allowlist (REQ-420). */
+export const DATA_REGIONS = ['eu', 'us', 'global'] as const;
+export const DataRegion = z.enum(DATA_REGIONS);
+export type DataRegion = z.infer<typeof DataRegion>;
+
+/**
+ * A connection's data controls, derived from its allowlist entry, never set by a workspace
+ * (REQ-420). Null region: the operator didn't say. `dataCollection: 'deny'` only where the
+ * provider takes that instruction on every call (OpenRouter's pin).
+ */
+export const DataControls = z.strictObject({
+  region: DataRegion.nullable(),
+  zeroRetention: z.boolean(),
+  dataCollection: z.literal('deny').nullable(),
+});
+export type DataControls = z.infer<typeof DataControls>;
+
 export const ProviderConnection = z.strictObject({
   ...details,
   id: z.uuid(),
   enabled: z.boolean(),
   keyLastFour: z.string().length(4),
   keyFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  dataControls: DataControls.optional(),
 });
 export type ProviderConnection = z.infer<typeof ProviderConnection>;
 
@@ -127,6 +145,10 @@ export const ProviderAllowlist = z
         api: z.enum(['openai', 'anthropic']).optional(),
         prices: z.record(Model, ModelPrice).refine((prices) => Object.keys(prices).length > 0),
         routing: OpenRouterRouting.optional(),
+        // The operator's word on where the provider keeps data and whether it keeps it (REQ-420).
+        dataControls: z
+          .strictObject({ region: DataRegion.optional(), zeroRetention: z.boolean().optional() })
+          .optional(),
       })
       // OpenRouter keeps the provider pin (only, no fallbacks, no data collection) on every
       // call, and no other base URL may carry one, since only OpenRouter reads it.
@@ -137,7 +159,12 @@ export const ProviderAllowlist = z
       .refine((entry) => entry.routing === undefined || entry.api !== 'anthropic', {
         path: ['api'],
         error: 'routing needs the openai api',
-      }),
+      })
+      // OpenRouter's retention comes from its pin (`zdr`), which it enforces on every call.
+      .refine(
+        (entry) => entry.routing === undefined || entry.dataControls?.zeroRetention === undefined,
+        { path: ['dataControls', 'zeroRetention'], error: 'set zdr in routing for openrouter.ai' },
+      ),
   )
   .min(1);
 export type ProviderAllowlist = z.infer<typeof ProviderAllowlist>;
@@ -153,6 +180,7 @@ export type ProviderModel = z.infer<typeof ProviderModel>;
 export const ProviderModelList = z.strictObject({
   connectionId: z.uuid(),
   models: z.array(ProviderModel).max(100),
+  dataControls: DataControls.optional(),
 });
 export type ProviderModelList = z.infer<typeof ProviderModelList>;
 

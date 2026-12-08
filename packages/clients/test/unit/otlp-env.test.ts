@@ -19,6 +19,8 @@ describe('OTLP export env (REQ-274)', () => {
     if (!res.ok) return;
     expect(otlpIssues(res.data)).toEqual([]);
     expect(otlpExportConfig(res.data)).toEqual({
+      endpoint: 'http://localhost:4318',
+      preset: null,
       headers: null,
       timeoutMs: null,
       sampler: 'parentbased_always_on',
@@ -48,6 +50,8 @@ describe('OTLP export env (REQ-274)', () => {
     if (!res.ok) return;
     expect(otlpIssues(res.data)).toEqual([]);
     expect(otlpExportConfig(res.data)).toEqual({
+      endpoint: 'http://localhost:4318',
+      preset: null,
       headers: {
         'x-honeycomb-team': 'abc123',
         authorization: 'Basic dXNlcjpwYXNz',

@@ -1,4 +1,5 @@
 import type { AiBudget, AiBudgetKeyQuery, AiBudgetScope, AiBudgetUpdate } from '@relay/contract';
+import type { DataControls } from '../api/ai-settings.js';
 
 /** The api's cap on one budget, $1,000,000,000, as AI_BUDGET_MAX_MICROS in the contract. */
 const BUDGET_MAX_MICROS = 1_000_000_000_000_000n;
@@ -192,4 +193,17 @@ export function connectionHealthText(health: HealthView | undefined, breaker: bo
   return !breaker && health.consecutiveFailures > 0
     ? `${recent}. ${plural(health.consecutiveFailures, 'failure', 'failures')} in a row; the breaker is off`
     : recent;
+}
+
+const REGION_TEXT = { eu: 'EU', us: 'US', global: 'Global' } as const;
+
+/** The data line on a connection's card (REQ-420), in the operator's words, never a guess. */
+export function dataControlsText(controls: DataControls | undefined): string {
+  if (controls === undefined) return 'Not reported by the gateway';
+  const parts = [
+    controls.region === null ? 'Region not stated' : `${REGION_TEXT[controls.region]} region`,
+    controls.zeroRetention ? 'no data retention' : 'may keep data',
+  ];
+  if (controls.dataCollection === 'deny') parts.push('no data collection');
+  return parts.join(', ');
 }

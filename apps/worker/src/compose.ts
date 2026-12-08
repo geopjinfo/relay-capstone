@@ -21,6 +21,8 @@ import {
   embedderFor,
   ResendTransport,
   SmtpTransport,
+  createErrorReporter,
+  type ErrorReporter,
 } from '@relay/clients';
 import { EVAL_SUITE_LIMITS, flagOn } from '@relay/contract';
 import {
@@ -185,6 +187,8 @@ export interface ComposeOptions {
 
 export interface ComposedWorker {
   readonly logger: Logger;
+  /** Sentry (REQ-474); main.ts flushes it last at shutdown. Null when off. */
+  readonly errors: ErrorReporter | null;
   /** What onShutdownSignals drains and closes. */
   readonly shutdown: ShutdownTarget;
   /** main.ts serves its registry on the metrics listener. */
@@ -502,7 +506,11 @@ export function workerExecutors(
 }
 
 export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): ComposedWorker {
-  const logger = createLogger(config.log);
+  const errors =
+    config.errors === null
+      ? null
+      : createErrorReporter({ ...config.errors, service: 'relay-worker' });
+  const logger = createLogger(config.log, undefined, errors);
   const pool = createPool(config.database, {
     onIdleClientError: (err) => {
       logger.warn({ err }, 'idle database client failed');
@@ -600,7 +608,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const attachmentHttp = attachmentHttpClient(config, guard);
   const attachmentClient = opts.wrapClient ? opts.wrapClient(attachmentHttp) : attachmentHttp;
   // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
-  const traced = tracedAiProvider(aiProviderFor(config, logger));
+  const traced = tracedAiProvider(aiProviderFor(config, logger), {
+    provider: config.ai.provider,
+    baseUrl: config.ai.baseUrl,
+    captureContent: config.otel.captureAiContent,
+  });
   const provider = opts.wrapAi ? opts.wrapAi(traced) : traced;
   // REQ-470: the config refuses RELAY_MCP_CLIENT without RELAY_CONNECTIONS, and the resolver
   // below is what fills each call's url and token, so both gate the caller.
@@ -747,6 +759,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   });
   return {
     logger,
+    errors,
     metrics,
     shutdown: {
       stop: async () => {

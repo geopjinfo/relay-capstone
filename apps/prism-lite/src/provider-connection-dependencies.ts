@@ -3,6 +3,7 @@
 export {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
+  DataControls,
   exchange,
   loadLocalKeks,
   ProviderAllowlist,
@@ -26,9 +27,12 @@ export {
   RouteInput,
   RouteList,
   RouteParams,
+  RouteRequires,
   RouteRetire,
   RouteStep,
   RouteStepChange,
+  ROUTE_TEST_ANSWER_CHARS,
+  RouteTestResult,
   RouteVersion,
 } from '@relay/clients';
 export type { SecretCipher } from '@relay/engine';

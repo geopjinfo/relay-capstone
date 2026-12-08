@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import type { Run, RunList, RunOverview, Step, StepSummary } from '@relay/contract';
+import type {
+  ProductionRunList,
+  ProductionRunSummary,
+  Run,
+  RunList,
+  RunOverview,
+  Step,
+  StepSummary,
+} from '@relay/contract';
 import { redactDefinition, redactHeadersIn } from '../lib/redact.js';
 import type { RunListPage, RunTrace, StepView } from '../services/run-service.js';
 
@@ -208,11 +216,11 @@ export function toRunOverview(t: RunTrace): RunOverview {
   };
 }
 
-type RunSummaryRow = RunListPage['runs'][number];
+type RunListRow = RunListPage['runs'][number];
 
 /** A run list row: no snapshot and no input, so nothing to redact (REQ-044). */
-function toRunSummary(r: RunSummaryRow): RunList['runs'][number] {
-  return {
+function toRunSummary(r: RunListRow): ProductionRunSummary | RunList['runs'][number] {
+  const row = {
     run_id: r.id,
     workflow_id: r.workflowId,
     workflow_name: r.workflowName,
@@ -231,8 +239,21 @@ function toRunSummary(r: RunSummaryRow): RunList['runs'][number] {
     finished_at: isoOrNull(r.finishedAt),
     duration_ms: durationMs(r.startedAt, r.finishedAt),
   };
+  if (r.retry === undefined) return row;
+  return {
+    ...row,
+    retry:
+      r.retry === null
+        ? null
+        : {
+            node_id: r.retry.nodeId,
+            step_seq: r.retry.stepSeq,
+            failed_attempts: r.retry.failedAttempts,
+            next_attempt_at: iso(r.retry.nextAttemptAt),
+          },
+  };
 }
 
-export function toRunList(page: RunListPage): RunList {
+export function toRunList(page: RunListPage): RunList | ProductionRunList {
   return { runs: page.runs.map(toRunSummary), next_cursor: page.nextCursor };
 }

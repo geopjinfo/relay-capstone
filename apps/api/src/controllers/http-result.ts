@@ -45,6 +45,9 @@ export const SUCCESS_STATUS = {
   describeBuilderDraft: 200,
   builderPresence: 200,
   leaveBuilder: 204,
+  getIntakeHold: 200,
+  placeIntakeHold: 200,
+  releaseIntakeHold: 200,
   listStepComments: 200,
   addStepComment: 201,
   resolveStepThread: 200,
@@ -134,6 +137,7 @@ export const SUCCESS_STATUS = {
   getAiRoute: 200,
   saveAiRoute: 200,
   retireAiRoute: 200,
+  testAiRoute: 200,
   getAiRunKey: 200,
   mintAiRunKey: 200,
   getAiDefaultRoute: 200,
@@ -233,6 +237,7 @@ export const SUCCESS_STATUS = {
   createProject: 201,
   deleteProject: 204,
   assignProject: 204,
+  getStepRetries: 200,
 } as const;
 
 export function errorBody(failure: ServiceFailure): ErrorBody {

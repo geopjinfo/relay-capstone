@@ -9,6 +9,8 @@ export const ATTENTION_RUN_STATUSES = [
 /** Every cache key in one place, so a mutation can invalidate by prefix (REQ-036). */
 export const queryKeys = {
   catalog: () => ['catalog'] as const,
+  /** A workflow's saved test cases (REQ-337). */
+  testCases: (workflowId: string) => ['test-cases', workflowId] as const,
   /** The builder's saved trigger samples and pins (REQ-334, REQ-335). */
   testData: (workflowId: string) => ['test-data', workflowId] as const,
   /** Under testData, so saving a sample or pin in the Test panel refreshes the picker's too. */
@@ -53,6 +55,7 @@ export const queryKeys = {
       filters.idPrefix ?? null,
       filters.trigger ?? null,
       filters.createdFrom ?? null,
+      filters.retrying ?? false,
     ] as const,
   olderRuns: (workflowId: string | null, from: string | null, filters = '') =>
     ['runs', 'older', workflowId, from, filters] as const,
@@ -60,6 +63,9 @@ export const queryKeys = {
   run: (runId: string) => ['runs', 'detail', runId] as const,
   // Its own root: refetching or invalidating runs must not read the version again.
   runVersion: (runId: string) => ['run-version', runId] as const,
+  // Keyed by the step's attempt and status too, so a live trace change reads it again.
+  stepRetries: (runId: string, stepSeq: number, attempt: number, status: string) =>
+    ['step-retries', runId, stepSeq, attempt, status] as const,
   rerunPreview: (runId: string) => ['runs', 'rerun-preview', runId] as const,
   overviewStats: (range: string) => ['runs', 'overview-stats', range] as const,
   overviewRuns: (filter: string) => ['runs', 'overview', filter] as const,
@@ -115,6 +121,9 @@ export const queryKeys = {
     ['integrations', name, 'operations', operation, version] as const,
   integrationDiff: (name: string, from: number | null, to: number | null) =>
     ['integrations', name, 'diff', from, to] as const,
+  knowledgeBases: () => ['knowledge-bases'] as const,
+  knowledgeBase: (name: string) => ['knowledge-bases', name] as const,
+  kbDocuments: (name: string) => ['knowledge-bases', name, 'documents'] as const,
   aiRoutes: () => ['ai', 'routes'] as const,
   aiRoute: (alias: string) => ['ai', 'routes', alias] as const,
   aiRouteGates: () => ['ai', 'route-gates'] as const,

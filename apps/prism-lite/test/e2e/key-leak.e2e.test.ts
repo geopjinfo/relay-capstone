@@ -332,6 +332,8 @@ it('REQ-427: no provider key, run key or token reaches a log, span, api answer o
     AI_API_KEY: BUILT_IN_KEY,
     AI_MODEL: 'alpha-small',
     OTEL_ENABLED: 'true',
+    // REQ-377: prompts and answers on spans too, the most a worker's spans can hold.
+    OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: 'true',
     OTEL_EXPORTER_OTLP_ENDPOINT: sink.url,
   });
   const ok = await routedRun('wf_key_leak_ok', `Sort ticket ${MARKER}`);
@@ -379,6 +381,7 @@ it('REQ-427: no provider key, run key or token reaches a log, span, api answer o
   }
   expect(haystacks.answers).toContain(connectionId);
   expect(haystacks.database).toContain(MARKER);
+  expect(haystacks.spans).toContain(MARKER);
   expect(haystacks.database).toContain(previous.keyFingerprint);
 
   // The last four characters of a provider key are shown on purpose, so everything before them

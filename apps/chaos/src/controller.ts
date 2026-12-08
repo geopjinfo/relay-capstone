@@ -11,7 +11,8 @@ export interface ControllerOptions {
   readonly token: string;
   /** The `lease_owner` of the run's job while it is leased, else null. */
   readonly leaseOwnerOf: (runId: string) => Promise<string | null>;
-  readonly gate: GateClient;
+  /** The kill switch; without one the operator route answers 404 `kill_unavailable`. */
+  readonly gate?: GateClient;
   readonly log: Logger;
   /** The trial visitors' routes under `/demo/` (REQ-490), which take a visitor token instead. */
   readonly visitor?: (req: IncomingMessage, res: ServerResponse, path: string) => Promise<void>;
@@ -43,6 +44,10 @@ export function createController(opts: ControllerOptions) {
         return;
       }
       const runId = match[1];
+      if (opts.gate === undefined) {
+        send(res, 404, { error: 'kill_unavailable' });
+        return;
+      }
       const owner = await opts.leaseOwnerOf(runId);
       if (owner === null) {
         send(res, 409, { error: 'not_leased' });

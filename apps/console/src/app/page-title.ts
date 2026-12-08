@@ -15,6 +15,8 @@ export function titleFor(route: Route): string {
       return `Workflow ${route.workflowId} · ${PRODUCT}`;
     case 'builder':
       return `Builder: ${route.workflowId} · ${PRODUCT}`;
+    case 'workflow_tests':
+      return `Tests: ${route.workflowId} · ${PRODUCT}`;
     case 'runs':
       return route.workflowId === null
         ? `Runs · ${PRODUCT}`
@@ -43,6 +45,8 @@ export function titleFor(route: Route): string {
       return `Integrations · ${PRODUCT}`;
     case 'integration_changes':
       return `${route.integration} changes · ${PRODUCT}`;
+    case 'knowledge_base':
+      return `${route.base} knowledge base · ${PRODUCT}`;
     case 'templates':
       return `Templates · ${PRODUCT}`;
     case 'describe':
@@ -75,6 +79,7 @@ export function sectionOf(route: Route): NavSection | null {
     case 'new_workflow':
     case 'workflow':
     case 'builder':
+    case 'workflow_tests':
       return 'workflows';
     case 'runs':
     case 'run':
@@ -90,6 +95,7 @@ export function sectionOf(route: Route): NavSection | null {
       return 'ai';
     case 'integrations':
     case 'integration_changes':
+    case 'knowledge_base':
       return 'integrations';
     case 'templates':
     case 'template_use':

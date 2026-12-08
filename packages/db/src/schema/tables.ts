@@ -181,6 +181,19 @@ export interface JobsTable {
   /** Priority credit in ms (REQ-265): run_at is this much earlier than when the job is due. */
   priority_ms: Defaulted<number>;
   workspace_id: Defaulted<string>;
+  /** Set while an intake hold keeps this never-started run's job parked (REQ-385). */
+  intake_held_at: Timestamp | null;
+  /** When a hold let the job go; the queue TTL restarts from it (REQ-385). */
+  intake_released_at: Timestamp | null;
+}
+
+/** An intake hold on one workflow (REQ-385): its never-started runs wait parked. */
+export interface WorkflowIntakeHoldsTable {
+  workspace_id: string;
+  workflow_id: string;
+  held_at: Defaulted<Date>;
+  held_by: string;
+  reason: string | null;
 }
 
 export interface OrganizationsTable {
@@ -1237,6 +1250,7 @@ export interface Database {
   approvals: ApprovalsTable;
   waitpoints: WaitpointsTable;
   jobs: JobsTable;
+  workflow_intake_holds: WorkflowIntakeHoldsTable;
   organizations: OrganizationsTable;
   workspaces: WorkspacesTable;
   projects: ProjectsTable;

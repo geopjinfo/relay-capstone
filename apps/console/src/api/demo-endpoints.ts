@@ -105,6 +105,8 @@ export interface ChaosStats {
   readonly email_down_until?: string | null;
   /** True while the demo waits for a quiet moment to reset its refunded sample orders. */
   readonly orders_resetting?: boolean;
+  /** False on a deployment with no kill switch (D-1714); absent where there is one. */
+  readonly kill_available?: false;
 }
 
 // The chaos demo's routes sit behind the demo edge on the same origin; a server without the

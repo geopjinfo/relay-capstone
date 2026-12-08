@@ -160,6 +160,13 @@ export {
   type LockedJob,
   type QueueDepth,
 } from './repositories/job-repository.js';
+export {
+  createIntakeHoldRepository,
+  type IntakeAdmission,
+  type IntakeHold,
+  type IntakeHoldRepository,
+  type ReleaseBatch,
+} from './repositories/intake-hold-repository.js';
 export { createRepositories, type Repositories } from './repositories/repositories.js';
 export {
   createScheduleRepository,
@@ -309,6 +316,7 @@ export {
   type SecretBinding,
   type RunStatus,
   type RunSummary,
+  type OpenRetry,
   toRunPageKey,
   type TriggerType,
 } from './repositories/run-repository.js';

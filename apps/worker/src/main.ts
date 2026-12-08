@@ -77,9 +77,11 @@ if (config.loopbackTarget !== null) {
   forwarder.unref();
   log.info({ target }, 'loopback forwarder on 127.0.0.1:9210');
 }
+// Sentry's last events get this long at shutdown (REQ-474), inside the drain budget.
+const ERROR_FLUSH_MS = 2_000;
 // Off by default; on, the SDK loads here, before compose builds anything that is traced (SAD 12).
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-worker' });
-const { logger, shutdown, metrics } = composeOrExit(config);
+const { logger, shutdown, metrics, errors } = composeOrExit(config);
 // /ops/flags shows the api's view; this line is the worker's, so a profile mismatch is visible.
 logger.info(
   {
@@ -100,6 +102,7 @@ const metricsServer = await startMetricsServer(metrics.registry, config.metrics,
     logger.error({ err }, 'metrics listener failed to start');
     await shutdown.stop();
     await shutdown.close();
+    await errors?.flush(ERROR_FLUSH_MS);
     process.exit(1);
   },
 );
@@ -111,8 +114,13 @@ onShutdownSignals(
         await Promise.all([shutdown.close(), metricsServer.close()]);
       } finally {
         // Last, so spans from the drain are flushed; bounded, and it never rejects.
-        const outcome = await tracing.shutdown();
+        // Side by side, so the two bounded flushes cost 2 s of the drain headroom, not 4.
+        const [outcome, errorsFlushed] = await Promise.all([
+          tracing.shutdown(),
+          errors === null ? Promise.resolve(true) : errors.flush(ERROR_FLUSH_MS),
+        ]);
         if (outcome !== 'flushed') logger.warn({ outcome }, 'trace flush incomplete');
+        if (!errorsFlushed) logger.warn('error report flush incomplete');
       }
     },
   },

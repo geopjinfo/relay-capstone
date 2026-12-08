@@ -395,7 +395,7 @@ function Trial(props: { client: ApiClient }): JSX.Element {
           key={selected}
           client={client}
           runId={selected}
-          chaos={chaos.data !== undefined}
+          chaos={chaos.data !== undefined && chaos.data.kill_available !== false}
           onOpen={(id) => {
             setFocusRun(true);
             setSelected(id);

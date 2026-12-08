@@ -117,6 +117,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // Pausing changes when runs start, so it takes the publish action, as rollback does.
   'POST /workflows/:workflowId/schedule/pause': on('workflows:publish', 'workflow'),
   'POST /workflows/:workflowId/schedule/resume': on('workflows:publish', 'workflow'),
+  // A hold changes when runs start, like a schedule pause (REQ-385).
+  'GET /workflows/:workflowId/intake-hold': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/intake-hold': on('workflows:publish', 'workflow'),
+  'DELETE /workflows/:workflowId/intake-hold': on('workflows:publish', 'workflow'),
   'POST /workflows/:workflowId/trigger': on('runs:trigger', 'workflow'),
   'GET /runs': on('runs:read'),
   'GET /stats': on('runs:read'),
@@ -137,6 +141,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /events': on('runs:read'),
   'GET /runs/:runId': on('runs:read', 'run'),
   'GET /runs/:runId/steps/:stepSeq': on('runs:read', 'run'),
+  'GET /runs/:runId/steps/:stepSeq/retries': on('runs:read', 'run'),
   'GET /runs/:runId/version': on('runs:read', 'run'),
   'POST /runs/:runId/cancel': on('runs:cancel', 'run'),
   // Acknowledging is an operator's call on a run, like cancel (REQ-372, D-1683).
@@ -277,6 +282,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ai/routes/:alias': on('ai:read'),
   'POST /ai/routes/:alias': on('provider_connections:manage'),
   'POST /ai/routes/:alias/retire': on('provider_connections:manage'),
+  'POST /ai/routes/:alias/test': on('provider_connections:manage'),
   // Eval suites (REQ-283) sit beside the workflows they measure: anyone who reads workflows reads
   // them and editors save them, so a key can keep suites in CI next to its definitions.
   'GET /ai/eval-suites': on('workflows:read'),

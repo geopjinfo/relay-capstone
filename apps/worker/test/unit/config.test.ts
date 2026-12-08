@@ -5,6 +5,7 @@ import {
   loadWorkerConfig,
   MIGRATE_ENV_SCHEMA,
   loadMigrateConfig,
+  loadShowcaseConfig,
   WORKER_ENV_SCHEMA,
 } from '../../src/config.js';
 
@@ -338,6 +339,29 @@ describe('worker config', () => {
     expect(
       loadMigrateConfig({ ...url, RELAY_PROFILE: 'production', RELAY_SEED_DEMO: 'true' }),
     ).toMatchObject({ seed: true, showcase: false });
+  });
+
+  it('REQ-486: where the showcase GitHub calls go is read apart from the migrate env, with the demo alias by default', () => {
+    expect(loadShowcaseConfig({})).toEqual({ githubUrl: 'http://mock-github:9213' });
+    expect(loadShowcaseConfig({ RELAY_DEMO_GITHUB_URL: '' })).toEqual({
+      githubUrl: 'http://mock-github:9213',
+    });
+    expect(
+      loadShowcaseConfig({ RELAY_DEMO_GITHUB_URL: 'http://relay-trial-chaos-x1y2:9213/' }),
+    ).toEqual({ githubUrl: 'http://relay-trial-chaos-x1y2:9213' });
+    for (const bad of [
+      'ftp://h:1',
+      'not a url',
+      'http://h:9213/repos',
+      'http://h:9213?x=1',
+      'http://u:p@h:9213',
+      'http://:p@h:9213',
+    ])
+      expect(() => loadShowcaseConfig({ RELAY_DEMO_GITHUB_URL: bad }), bad).toThrow(
+        /RELAY_DEMO_GITHUB_URL/,
+      );
+    // Not one of the migrate step's own variables (REQ-276): graded and production never read it.
+    expect(Object.keys(MIGRATE_ENV_SCHEMA.shape)).not.toContain('RELAY_DEMO_GITHUB_URL');
   });
 
   it('REQ-509: the showcases need RELAY_SEED_DEMO=showcase, which only the chaos demo sets, and it seeds the pack too', () => {
@@ -831,11 +855,49 @@ describe('worker OTLP export config (REQ-274)', () => {
       OTEL_EXPORTER_OTLP_TIMEOUT: '3000',
     });
     expect(c.otel.export).toEqual({
+      endpoint: 'http://localhost:4318',
+      preset: null,
       headers: { authorization: 'Bearer k_throwaway' },
       timeoutMs: 3_000,
       sampler: 'parentbased_always_on',
       samplerArg: null,
     });
+  });
+
+  it('REQ-474: a preset sets the endpoint and auth header tracing uses', () => {
+    const c = loadWorkerConfig({
+      ...BASE,
+      RELAY_OTLP_PRESET: 'honeycomb',
+      RELAY_OTLP_PRESET_KEY: 'k_throwaway',
+      RELAY_OTLP_PRESET_REGION: 'eu',
+    });
+    expect(c.otel.enabled).toBe(false);
+    expect(c.otel.endpoint).toBe('https://api.eu1.honeycomb.io');
+    expect(c.otel.export).toMatchObject({
+      preset: 'honeycomb',
+      headers: { 'x-honeycomb-team': 'k_throwaway' },
+    });
+  });
+
+  it('REQ-474: a half-set preset stops the boot, naming the variable and never quoting the key', () => {
+    const err = errorFor({
+      ...BASE,
+      RELAY_OTLP_PRESET: 'grafana',
+      RELAY_OTLP_PRESET_KEY: 'k_throwaway',
+      RELAY_OTLP_PRESET_INSTANCE: '42',
+    });
+    expect(err.variables).toEqual(['RELAY_OTLP_PRESET_ENDPOINT']);
+    expect(err.message).not.toContain('k_throwaway');
+  });
+
+  it('REQ-474: Sentry is off by default and on with a DSN, the environment defaulting to the profile', () => {
+    expect(loadWorkerConfig({ ...BASE }).errors).toBeNull();
+    const dsn = 'https://k_throwaway@o1.ingest.sentry.io/42';
+    const c = loadWorkerConfig({ ...BASE, SENTRY_DSN: dsn });
+    expect(c.errors).toEqual({ dsn, environment: c.profile });
+    const err = errorFor({ ...BASE, SENTRY_DSN: 'https://o1.ingest.sentry.io/k_throwaway' });
+    expect(err.variables).toEqual(['SENTRY_DSN']);
+    expect(err.message).not.toContain('k_throwaway');
   });
 
   it('REQ-274: a bad export variable stops the boot, naming it and never quoting the value', () => {
@@ -1009,5 +1071,35 @@ describe('worker knowledge base embeddings (REQ-475)', () => {
     expect(errorFor({ ...ON, RELAY_PROFILE: 'graded' }).variables).toContain(
       'RELAY_KNOWLEDGE_BASE',
     );
+  });
+});
+
+describe('REQ-377: GenAI message capture on spans', () => {
+  const CAPTURE = 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT';
+  it('REQ-377: capture is off by default and on only with tracing on under production', () => {
+    expect(loadWorkerConfig(BASE).otel.captureAiContent).toBe(false);
+    expect(
+      loadWorkerConfig({
+        ...BASE,
+        RELAY_PROFILE: 'production',
+        OTEL_ENABLED: 'true',
+        [CAPTURE]: 'true',
+      }).otel.captureAiContent,
+    ).toBe(true);
+  });
+
+  it('REQ-377: capture is refused with tracing off or under graded, naming the variable', () => {
+    expect(errorFor({ ...BASE, RELAY_PROFILE: 'production', [CAPTURE]: 'true' }).variables).toEqual(
+      [CAPTURE],
+    );
+    expect(
+      errorFor({ ...BASE, RELAY_PROFILE: 'graded', OTEL_ENABLED: 'true', [CAPTURE]: 'true' })
+        .variables,
+    ).toEqual([CAPTURE]);
+    // No profile set is graded.
+    expect(errorFor({ ...BASE, OTEL_ENABLED: 'true', [CAPTURE]: 'true' }).variables).toEqual([
+      CAPTURE,
+    ]);
+    expect(errorFor({ ...BASE, [CAPTURE]: 'yes' }).variables).toEqual([CAPTURE]);
   });
 });

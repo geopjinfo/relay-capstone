@@ -147,7 +147,9 @@ describe('initial migration', () => {
       '0106_run_acknowledgements',
       '0107_version_git',
       '0108_workflow_test_cases',
-      '0130_secret_bindings',
+      '0109_intake_hold',
+      '0110_intake_hold_index',
+      '0111_secret_bindings',
     ]);
   });
 

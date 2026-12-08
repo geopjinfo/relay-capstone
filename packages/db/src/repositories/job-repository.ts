@@ -37,6 +37,12 @@ export interface JobRepository {
    */
   enqueue(runId: string, priorityMs?: number): Promise<void>;
   /**
+   * `enqueue` with RELAY_INTAKE_HOLD on (REQ-385): the workspace is written explicitly, and a run
+   * of a held workflow goes in `parked` with `intake_held_at` set, as the caller's gate decided
+   * under the workflow's KEY SHARE lock. Flag off keeps `enqueue`'s statement unchanged.
+   */
+  enqueueAtIntake(runId: string, priorityMs: number, held: boolean): Promise<void>;
+  /**
    * Claims the next due job with SKIP LOCKED, an expired lease included, and moves its run to
    * `running`, in that lock order (jobs, then runs). Null when nothing is due. Only runs whose
    * `required_features` are all in `features` qualify (REQ-223b, D-313); with none declared,
@@ -189,6 +195,21 @@ export function createJobRepository(
           state: 'ready',
           priority_ms: priorityMs,
           run_at: sql<Date>`now() - ${priorityMs} * interval '1 millisecond'`,
+        })
+        .execute();
+    },
+
+    async enqueueAtIntake(runId, priorityMs, held) {
+      if (ws === undefined) throw new Error('enqueueAtIntake needs a workspace scope');
+      await db
+        .insertInto('jobs')
+        .values({
+          run_id: runId,
+          workspace_id: ws,
+          state: held ? 'parked' : 'ready',
+          priority_ms: priorityMs,
+          run_at: sql<Date>`now() - ${priorityMs} * interval '1 millisecond'`,
+          intake_held_at: held ? sql<Date>`now()` : null,
         })
         .execute();
     },

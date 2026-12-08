@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ErrorBody,
   RunAcknowledgement,
-  RunList,
+  ProductionRunList,
   TriggerResponse,
   type WorkspaceRole,
 } from '@relay/contract';
@@ -81,7 +81,7 @@ async function run(h: ApiHarness, status?: 'failed' | 'cancelled' | 'succeeded')
 async function attention(h: ApiHarness): Promise<string[]> {
   const res = await send(h, 'GET', '/runs?status=failed,cancelled&unacknowledged=true&limit=200');
   expect(res.statusCode, res.body).toBe(200);
-  return RunList.parse(JSON.parse(res.body)).runs.map((r) => r.run_id);
+  return ProductionRunList.parse(JSON.parse(res.body)).runs.map((r) => r.run_id);
 }
 
 async function acknowledgements(h: ApiHarness, runId: string) {
@@ -145,7 +145,9 @@ describe('run acknowledgement (REQ-372)', () => {
     expect(after).toContain(cancelled);
     // The plain list is unchanged: the filter is opt-in.
     const all = await send(prod, 'GET', '/runs?status=failed&limit=200');
-    expect(RunList.parse(JSON.parse(all.body)).runs.map((r) => r.run_id)).toContain(failed);
+    expect(ProductionRunList.parse(JSON.parse(all.body)).runs.map((r) => r.run_id)).toContain(
+      failed,
+    );
   });
 
   it('REQ-372: the acknowledgement is one audit row and never changes the run', async () => {

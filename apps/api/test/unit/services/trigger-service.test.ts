@@ -747,3 +747,100 @@ describe('queue admission (REQ-261)', () => {
     expect(reads).toBe(0);
   });
 });
+
+describe('intake hold gate (REQ-385)', () => {
+  /** A fake whose workflow is `held` with `waiting` held runs; records the gate's calls. */
+  function gated(held: boolean, waiting: number, target: TriggerTarget = workflow) {
+    const f = fakeUow([]);
+    const asked: (number | null)[] = [];
+    const enqueued: { runId: string; held: boolean }[] = [];
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      workflows: { getTriggerTarget: () => Promise.resolve(target) },
+      jobs: {
+        ...f.repos.jobs,
+        enqueueAtIntake: (runId, _priority, isHeld) => {
+          enqueued.push({ runId, held: isHeld });
+          return Promise.resolve();
+        },
+      },
+      intakeHolds: {
+        admission: (_id, cap) => {
+          asked.push(cap);
+          return Promise.resolve({
+            found: true,
+            held,
+            heldRuns: held && cap !== null ? Math.min(waiting, cap) : 0,
+          });
+        },
+      },
+    };
+    const svc = createTriggerService({
+      uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
+      ...ids,
+      intakeHold: { maxHeldRuns: 2, retryAfterSeconds: 300 },
+    });
+    return { f, svc, asked, enqueued, repos };
+  }
+
+  it('REQ-385: a run of a held workflow is accepted and enqueued held; a free one ready', async () => {
+    const held = gated(true, 0);
+    expect((await held.svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(held.enqueued.map((e) => e.held)).toEqual([true]);
+    expect(held.f.committed).toHaveLength(0);
+    const free = gated(false, 0);
+    expect((await free.svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(free.enqueued.map((e) => e.held)).toEqual([false]);
+  });
+
+  it('REQ-385: a manual trigger, hook and re-run past the held cap are 503 queue_full, Retry-After 300, no run', async () => {
+    const m = gated(true, 2);
+    const res = await m.svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(res.ok ? null : res.error).toMatchObject({ code: 'queue_full', retryAfterSeconds: 300 });
+    expect(res.ok ? '' : res.error.message).toContain('on hold with 2 or more runs waiting');
+    expect(m.asked).toEqual([2]);
+    expect(m.f.created).toHaveLength(0);
+    expect(m.f.audited).toHaveLength(0);
+    const hooked: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'webhook', secret: 'whsec_right' } },
+    };
+    const h = gated(true, 5, hooked);
+    const hook = await h.svc.webhook('wf_a', 'whsec_right', {}, log);
+    expect(hook.ok ? null : hook.error.code).toBe('queue_full');
+    expect(h.f.created).toHaveLength(0);
+    const r = gated(true, 5);
+    const rerun = await r.svc.rerun('run_old', { version: 'current' }, log, TEST_SOURCE);
+    expect(rerun.ok ? null : rerun.error.code).toBe('queue_full');
+    expect(r.f.created).toHaveLength(0);
+  });
+
+  it('REQ-385: a scheduled fire past the held cap is never refused; it waits held', async () => {
+    const scheduled: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'schedule', cron: '* * * * *' } },
+    };
+    const { svc, asked, enqueued, repos } = gated(true, 50, scheduled);
+    expect((await svc.scheduledIn(repos, 'wf_a', new Date(0), log)).ok).toBe(true);
+    expect(asked).toEqual([null]);
+    expect(enqueued.map((e) => e.held)).toEqual([true]);
+  });
+
+  it('REQ-385: with the flag off the hold is never read and the job insert is v1 enqueue', async () => {
+    const f = fakeUow([]);
+    let reads = 0;
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      intakeHolds: {
+        admission: () => {
+          reads += 1;
+          return Promise.resolve({ found: true, held: true, heldRuns: 99 });
+        },
+      },
+    };
+    const svc = createTriggerService({ uow: { transaction: (fn) => fn(repos) }, ...ids });
+    expect((await svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(reads).toBe(0);
+    expect(f.committed).toHaveLength(1);
+  });
+});

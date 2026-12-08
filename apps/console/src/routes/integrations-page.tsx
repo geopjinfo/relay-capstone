@@ -10,6 +10,7 @@ import { TechnicalDetails } from '../components/technical-details.js';
 import { useBootFlagsQuery } from '../hooks/use-profile.js';
 import { ConsentConnections, type ConsentReturn } from './consent-connections.js';
 import { ImportedApis } from './imported-apis.js';
+import { canEditKnowledge, KnowledgeBases } from './knowledge-bases.js';
 
 const STATE_LABELS = {
   ready: 'Ready',
@@ -26,6 +27,8 @@ const STATE_STYLES = {
 const CONNECTIONS = INTEGRATIONS.find((i) => i.id === 'connections');
 // Imported specs are listed only where the api serves them (REQ-493, REQ-495).
 const OPENAPI_IMPORT = { flags: ['RELAY_OPENAPI_IMPORT'] } as const;
+// Bases are listed only where the api serves them (REQ-475).
+const KNOWLEDGE = { flags: ['RELAY_KNOWLEDGE_BASE'] } as const;
 
 export function IntegrationsPage(props: { back?: ConsentReturn }): JSX.Element {
   // The shell reads the same flags; one parsed cache entry serves both.
@@ -55,6 +58,9 @@ export function IntegrationsPage(props: { back?: ConsentReturn }): JSX.Element {
       )}
       {boot.data !== undefined && integrationStatus(OPENAPI_IMPORT, boot.data).state === 'ready' ? (
         <ImportedApis />
+      ) : null}
+      {boot.data !== undefined && integrationStatus(KNOWLEDGE, boot.data).state === 'ready' ? (
+        <KnowledgeBases canEdit={canEditKnowledge(role)} />
       ) : null}
       {consent && <ConsentConnections back={props.back ?? {}} />}
     </section>

@@ -5,6 +5,7 @@ import {
   budgetUpdateOf,
   checkConnectionDraft,
   connectionHealthText,
+  dataControlsText,
   dollarsToMicros,
   sortBudgets,
   validApiKey,
@@ -174,5 +175,17 @@ describe('connection health text (REQ-421)', () => {
         true,
       ),
     ).toBe('400 calls, 1 failed (<1%), p95 120 ms');
+  });
+});
+
+describe('REQ-420: connection data line', () => {
+  it('REQ-420: says what the operator marked, and never guesses for a gateway that reports nothing', () => {
+    expect(dataControlsText(undefined)).toBe('Not reported by the gateway');
+    expect(dataControlsText({ region: 'us', zeroRetention: false, dataCollection: null })).toBe(
+      'US region, may keep data',
+    );
+    expect(
+      dataControlsText({ region: 'global', zeroRetention: true, dataCollection: 'deny' }),
+    ).toBe('Global region, no data retention, no data collection');
   });
 });

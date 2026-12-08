@@ -8,6 +8,7 @@ import {
   type RouteInput,
   RouteList,
   type RouteRetire,
+  RouteTestResult,
 } from '../lib/gateway-schemas.js';
 import type { Logger } from '../observability/logger.js';
 import type { GateVerdict } from './ai-route-gate-service.js';
@@ -37,6 +38,11 @@ export interface AiRouteService {
     input: RouteRetire,
     source: AuditSource,
   ): Promise<Result<RouteChange>>;
+  /**
+   * Sends one test prompt through the route as the workspace's run key and audits it, whatever
+   * it answered: the call is billed like any other (REQ-426).
+   */
+  test(workspaceId: string, alias: string, source: AuditSource): Promise<Result<RouteTestResult>>;
 }
 
 // The same words as any other internal error, so the reply doesn't say which service failed.
@@ -46,6 +52,7 @@ const STEP_MESSAGES = {
   unknown_connection: 'names a connection this workspace does not have',
   unknown_model: "names a model outside the connection's catalog",
   no_structured_output: 'names a model without structured output',
+  data_controls: "names a connection that doesn't meet the route's data requirements",
 } as const;
 
 /** The gate a save went through, as its audit row records it; nothing when it had none. */
@@ -121,6 +128,11 @@ export function createAiRouteService(deps: {
       }
       case 'not_found':
         return fail('not_found', 'Route not found');
+      case 'run_key_missing':
+        return fail(
+          'run_key_missing',
+          'The workspace has no AI run key yet; mint one, then test the route again',
+        );
       case 'invalid_step': {
         const detail: ErrorDetail = {
           code: answer.reason,
@@ -173,6 +185,8 @@ export function createAiRouteService(deps: {
       previous_version: change.previousVersion,
       retired: change.route.retired,
       steps: change.route.steps.length,
+      // Each version's row carries its own rule, so the one before shows what a save changed.
+      requires: change.route.requires ?? null,
       changes: counts,
       ...gateSummary(verdict),
     };
@@ -220,7 +234,48 @@ export function createAiRouteService(deps: {
     }
   }
 
+  /** A lost row only loses the record of a test, so the result still goes back. */
+  async function auditTest(
+    workspaceId: string,
+    source: AuditSource,
+    result: RouteTestResult,
+  ): Promise<void> {
+    const summary = {
+      route: result.alias,
+      ok: result.ok,
+      status: result.status,
+      latency_ms: result.latencyMs,
+      ...(result.ok
+        ? { connection_id: result.connectionId, fallback: result.fallback }
+        : { error_code: result.error.code }),
+    };
+    try {
+      await deps.uow(workspaceId).transaction(async ({ audit }) => {
+        await recordAudit(audit, source, {
+          area: 'platform',
+          action: 'ai_route_tested',
+          targetType: 'ai_route',
+          targetId: result.alias,
+          summary,
+        });
+        return { ok: true as const };
+      });
+    } catch (err) {
+      log.error({ err, workspace_id: workspaceId, ...summary }, 'ai route test unaudited');
+    }
+  }
+
   return {
+    async test(workspaceId, alias, source) {
+      const res = await ask(
+        workspaceId,
+        { operation: 'test', alias },
+        RouteTestResult,
+        (r) => r.alias,
+      );
+      if (res.ok) await auditTest(workspaceId, source, res.value);
+      return res;
+    },
     list(workspaceId) {
       return ask(workspaceId, { operation: 'list' }, RouteList, () => undefined);
     },

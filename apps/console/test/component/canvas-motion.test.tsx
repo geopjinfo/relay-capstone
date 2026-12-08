@@ -49,7 +49,9 @@ function Pinning({ definition }: { definition: WorkflowDefinition }) {
         label="Builder canvas"
         mode="edit"
         pinned={pinned}
-        onPinnedChange={setPinned}
+        onMove={(move) => {
+          if (move.pinned !== undefined) setPinned(move.pinned);
+        }}
       />
     </InsertContext.Provider>
   );

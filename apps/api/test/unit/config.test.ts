@@ -133,6 +133,23 @@ describe('api config', () => {
     }
   });
 
+  it('REQ-386: reads the worker retry rule with the worker defaults, and cap must cover base', () => {
+    const dev = { ...BASE, RELAY_DEMO_TOKEN: 'dev' };
+    expect(loadApiConfig(dev).retry).toEqual({
+      httpMaxRetries: 5,
+      retryBaseMs: 2_000,
+      retryCapMs: 30_000,
+    });
+    expect(
+      loadApiConfig({ ...dev, HTTP_MAX_RETRIES: '0', RETRY_BASE_MS: '100', RETRY_CAP_MS: '100' })
+        .retry,
+    ).toEqual({ httpMaxRetries: 0, retryBaseMs: 100, retryCapMs: 100 });
+    expect(errorFor({ ...dev, RETRY_BASE_MS: '500', RETRY_CAP_MS: '400' }).variables).toEqual([
+      'RETRY_CAP_MS',
+    ]);
+    expect(errorFor({ ...dev, HTTP_MAX_RETRIES: '11' }).variables).toEqual(['HTTP_MAX_RETRIES']);
+  });
+
   it('REQ-234: the limits sweeper is configured only with RELAY_ENFORCE_LIMITS, which graded refuses', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).limits).toBeNull();
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
@@ -1176,11 +1193,55 @@ describe('api OTLP export config (REQ-274)', () => {
       OTEL_TRACES_SAMPLER_ARG: '0.1',
     });
     expect(c.otel.export).toEqual({
+      endpoint: 'http://localhost:4318',
+      preset: null,
       headers: { 'x-honeycomb-team': 'k_throwaway' },
       timeoutMs: null,
       sampler: 'parentbased_traceidratio',
       samplerArg: 0.1,
     });
+  });
+
+  it('REQ-474: a preset sets the endpoint and auth header tracing uses', () => {
+    const c = loadApiConfig({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_OTLP_PRESET: 'honeycomb',
+      RELAY_OTLP_PRESET_KEY: 'k_throwaway',
+      RELAY_OTLP_PRESET_REGION: 'eu',
+    });
+    expect(c.otel.enabled).toBe(false);
+    expect(c.otel.endpoint).toBe('https://api.eu1.honeycomb.io');
+    expect(c.otel.export).toMatchObject({
+      preset: 'honeycomb',
+      headers: { 'x-honeycomb-team': 'k_throwaway' },
+    });
+  });
+
+  it('REQ-474: a half-set preset stops the boot, naming the variable and never quoting the key', () => {
+    const err = errorFor({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_OTLP_PRESET: 'grafana',
+      RELAY_OTLP_PRESET_KEY: 'k_throwaway',
+      RELAY_OTLP_PRESET_INSTANCE: '42',
+    });
+    expect(err.variables).toEqual(['RELAY_OTLP_PRESET_ENDPOINT']);
+    expect(err.message).not.toContain('k_throwaway');
+  });
+
+  it('REQ-474: Sentry is off by default and on with a DSN, the environment defaulting to the profile', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: STRONG }).errors).toBeNull();
+    const dsn = 'https://k_throwaway@o1.ingest.sentry.io/42';
+    const c = loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: STRONG, SENTRY_DSN: dsn });
+    expect(c.errors).toEqual({ dsn, environment: c.profile });
+    const err = errorFor({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      SENTRY_DSN: 'https://o1.ingest.sentry.io/k_throwaway',
+    });
+    expect(err.variables).toEqual(['SENTRY_DSN']);
+    expect(err.message).not.toContain('k_throwaway');
   });
 
   it('REQ-274: a bad export variable stops the boot, naming it and never quoting the value', () => {

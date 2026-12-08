@@ -13,6 +13,16 @@ import type {
 import type { ApiClient } from './api-fetch.js';
 
 /**
+ * Where a connection's provider keeps data, as the gateway operator vouches for it (REQ-420).
+ * Null means the operator didn't say, which meets no route requirement.
+ */
+export interface DataControls {
+  region: 'eu' | 'us' | 'global' | null;
+  zeroRetention: boolean;
+  dataCollection: 'deny' | null;
+}
+
+/**
  * A provider connection as `GET /ai/connections` answers it (REQ-411). The api checks it against
  * the schema in packages/clients; the console takes nothing from that package, so it is restated.
  */
@@ -24,6 +34,8 @@ export interface ProviderConnection {
   enabled: boolean;
   keyLastFour: string;
   keyFingerprint: string;
+  /** Absent from a gateway older than REQ-420. */
+  dataControls?: DataControls;
 }
 
 export interface ProviderConnectionInput {
@@ -121,10 +133,17 @@ export interface RouteStep {
   fallback: boolean;
 }
 
+/** What a route asks of its connections (REQ-420); absent means no requirement. */
+export interface RouteRequires {
+  region?: 'eu' | 'us';
+  zeroRetention?: true;
+}
+
 export interface RouteVersion {
   alias: string;
   version: number;
   steps: RouteStep[];
+  requires?: RouteRequires;
   retired: boolean;
   createdAt: string;
 }
@@ -140,6 +159,26 @@ export type RouteStepChange =
   | { kind: 'changed'; index: number; from: RouteStep; to: RouteStep }
   | { kind: 'moved'; from: number; to: number; step: RouteStep };
 
+/** One test prompt through a route (REQ-426); a failed call is a result too. */
+export type RouteTestResult =
+  | {
+      alias: string;
+      ok: true;
+      status: number;
+      latencyMs: number;
+      connectionId: string | null;
+      model: string | null;
+      fallback: boolean;
+      answer: string;
+    }
+  | {
+      alias: string;
+      ok: false;
+      status: number;
+      latencyMs: number;
+      error: { code: string; message: string };
+    };
+
 export interface RouteChange {
   route: RouteVersion;
   previousVersion: number | null;
@@ -148,6 +187,7 @@ export interface RouteChange {
 
 export interface RouteInput {
   steps: RouteStep[];
+  requires?: RouteRequires;
   expectedVersion?: number;
   /** A gated route's change (REQ-501): the two runs it is scored on, or why it goes ahead without. */
   evidence?: RouteChangeEvidence;
@@ -195,6 +235,16 @@ export async function retireRoute(
       ...SESSION,
       method: 'POST',
       body: { expectedVersion },
+    })
+  ).body;
+}
+
+export async function testRoute(client: ApiClient, alias: string): Promise<RouteTestResult> {
+  return (
+    await client.request<RouteTestResult>(`${routePath(alias)}/test`, {
+      ...SESSION,
+      method: 'POST',
+      body: {},
     })
   ).body;
 }

@@ -217,6 +217,29 @@ const builderRoute = createRoute({
   },
 });
 
+/** `#/workflows/:id/tests`: the saved test cases (REQ-337), for a signed-in session only. */
+const workflowTestsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'workflows/$workflowId/tests',
+  component: function WorkflowTestsRoute(): JSX.Element {
+    const { workflowId } = workflowTestsRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!signedIn) {
+      return (
+        <section aria-labelledby="tests-title">
+          <h1 id="tests-title">Tests</h1>
+          <p>Saved test cases need a signed-in session. A token tab can&apos;t open them.</p>
+        </section>
+      );
+    }
+    return (
+      <Suspense fallback={<Loading />}>
+        <WorkflowTestsPage key={workflowId} workflowId={workflowId} />
+      </Suspense>
+    );
+  },
+});
+
 /**
  * `#/runs?workflowId=…`: the runs list, filtered to one workflow when the param is set. A
  * signed-in session also reads the v2 filters (REQ-246): status, trigger, range, q and sort.
@@ -236,6 +259,7 @@ const runsRoute = createRoute({
       range: text(search['range']),
       q: text(search['q']),
       sort: text(search['sort']),
+      retrying: text(search['retrying']),
     };
   },
   component: function RunsRoute(): JSX.Element {
@@ -269,6 +293,11 @@ const runsRoute = createRoute({
 const BuilderPage = lazy(async () => {
   const module = await import('../builder/builder-page.js');
   return { default: module.BuilderPage };
+});
+
+const WorkflowTestsPage = lazy(async () => {
+  const module = await import('../routes/workflow-tests-page.js');
+  return { default: module.WorkflowTestsPage };
 });
 
 const RunInspector = lazy(async () => {
@@ -462,6 +491,34 @@ const integrationChangesRoute = createRoute({
           to={version(to)}
           onVersions={(older, newer) => {
             void navigate({ search: { from: String(older), to: String(newer) } });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
+const KnowledgeBasePage = lazy(async () => {
+  const module = await import('../routes/knowledge-base-page.js');
+  return { default: module.KnowledgeBasePage };
+});
+
+/** `#/knowledge/{name}`: one knowledge base's documents (REQ-475), a signed-in session only. */
+const knowledgeBaseRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'knowledge/$base',
+  component: function KnowledgeBaseRoute(): JSX.Element {
+    const { base } = knowledgeBaseRoute.useParams();
+    const navigate = knowledgeBaseRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <KnowledgeBasePage
+          key={base}
+          base={base}
+          onRemoved={() => {
+            void navigate({ to: '/integrations' });
           }}
         />
       </Suspense>
@@ -840,6 +897,7 @@ export const routeTree = rootRoute.addChildren([
   workflowsRoute,
   workflowRoute,
   builderRoute,
+  workflowTestsRoute,
   runsRoute,
   runRoute,
   sampleRunRoute,
@@ -853,6 +911,7 @@ export const routeTree = rootRoute.addChildren([
   aiEvalsRoute,
   integrationsRoute,
   integrationChangesRoute,
+  knowledgeBaseRoute,
   templatesRoute,
   templateUseRoute,
   describeRoute,

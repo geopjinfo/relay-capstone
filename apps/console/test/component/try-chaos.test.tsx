@@ -99,6 +99,24 @@ describe('#/try chaos demo (REQ-490)', () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  it('REQ-486: on a deployment with no kill switch, shows the counters without the crash test or Kill worker', async () => {
+    const user = userEvent.setup();
+    const { container } = renderTry({
+      'GET /chaos/demo/stats': () => json(200, { ...STATS, kills: 0, kill_available: false }),
+      [`GET /demo/runs/${RUN_ID}`]: () => json(200, runAs('running')),
+    });
+    const counters = await screen.findByRole('region', { name: 'What the mock services did' });
+    expect(counters).toHaveTextContent('Side effects carried out twice0');
+    expect(counters).not.toHaveTextContent('Workers killed');
+    expect(screen.queryByRole('region', { name: 'Crash test' })).not.toBeInTheDocument();
+    await openRun(user);
+    expect(
+      await screen.findByRole('heading', { level: 2, name: /Slow order fulfillment/ }),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Kill worker' })).not.toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
   it('REQ-490: leaves the panel out when the server has no chaos demo', async () => {
     const user = userEvent.setup();
     const { calls } = renderTry({

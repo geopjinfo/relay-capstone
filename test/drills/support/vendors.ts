@@ -1,3 +1,4 @@
+import type { CheckFirstLookup } from '@relay/contract';
 // The vendors of the REQ-592 drill: where each send goes, how the drill counts what one round
 // made on the vendor's own API, and how it cleans up. The same code runs against the live APIs
 // (keys from local env, never from CI) and against the loopback stand-ins (vendor-stand-in.ts).
@@ -17,8 +18,17 @@ export interface Vendor {
   readonly token: string;
   /** Whether the vendor dedupes a repeated send on Idempotency-Key. */
   readonly honoursKey: boolean;
-  /** The one step of the drill's workflow; `{{trigger.body.tag}}` marks what one round sends. */
-  node(connection: string): Readonly<Record<string, unknown>>;
+  /**
+   * The one send of the drill's workflow; `{{trigger.body.tag}}` marks what one round sends.
+   * `via` sends through another origin, such as the lossy relay, instead of the vendor's own.
+   */
+  node(connection: string, via?: string): Readonly<Record<string, unknown>>;
+  /**
+   * The check-before-send lookup (REQ-481) for this send, or undefined when the vendor has none
+   * that can find one round's send: it finds what was sent since `{{trigger.body.since}}`
+   * (seconds) or `{{trigger.body.since_iso}}`, and the send runs only when it found nothing.
+   */
+  lookup(connection: string, via?: string): CheckFirstLookup | undefined;
   /** Ids of what rounds tagged `tag` made, oldest first. */
   effects(tag: string, sinceMs: number): Promise<string[]>;
   /** Removes (or, for GitHub issues, closes) what the drill made. */
@@ -106,11 +116,11 @@ function resend(env: Env, target: 'live' | 'stand-in', standIn: string): Vendor 
     origin,
     token: key,
     honoursKey: true,
-    node: (connection) => ({
+    node: (connection, via = origin) => ({
       type: 'http_request',
       params: {
         method: 'POST',
-        url: `${origin}/emails`,
+        url: `${via}/emails`,
         headers: { Authorization: { $connection: connection } },
         body: { from, to: [to], subject: 'Relay drill {{trigger.body.tag}}', text: 'drill' },
       },
@@ -123,6 +133,8 @@ function resend(env: Env, target: 'live' | 'stand-in', standIn: string): Vendor 
         .map((e) => String(field(e, 'id')))
         .reverse();
     },
+    // Resend's list can't be narrowed to one send, and Resend honours the key anyway.
+    lookup: () => undefined,
     // A sent email can't be unsent; the test address keeps it out of real inboxes.
     cleanup: () => Promise.resolve(),
   };
@@ -148,14 +160,22 @@ function slack(env: Env, target: 'live' | 'stand-in', standIn: string): Vendor |
     origin,
     token,
     honoursKey: false,
-    node: (connection) => ({
+    node: (connection, via = origin) => ({
       type: 'http_request',
       params: {
         method: 'POST',
-        url: `${origin}/api/chat.postMessage`,
+        url: `${via}/api/chat.postMessage`,
         headers: { Authorization: { $connection: connection } },
         body: { channel, text: 'Relay drill {{trigger.body.tag}}' },
       },
+    }),
+    // The drill's channel holds nothing else, so "anything since the round began" is this send.
+    lookup: (connection, via = origin) => ({
+      url: `${via}/api/conversations.history?channel=${encodeURIComponent(channel)}&oldest={{trigger.body.since}}&limit=1`,
+      headers: { Authorization: { $connection: connection } },
+      field: 'body.messages',
+      op: 'equals',
+      value: '[]',
     }),
     async effects(tag, sinceMs) {
       const oldest = (sinceMs / 1000).toFixed(6);
@@ -209,11 +229,11 @@ function github(env: Env, target: 'live' | 'stand-in', standIn: string): Vendor 
     origin,
     token,
     honoursKey: false,
-    node: (connection) => ({
+    node: (connection, via = origin) => ({
       type: 'http_request',
       params: {
         method: 'POST',
-        url: `${origin}${issues}`,
+        url: `${via}${issues}`,
         headers: {
           Authorization: { $connection: connection },
           Accept: 'application/vnd.github+json',
@@ -224,6 +244,19 @@ function github(env: Env, target: 'live' | 'stand-in', standIn: string): Vendor 
         // when the token's owner lacks push access.
         body: { title: 'Relay drill {{trigger.body.tag}}' },
       },
+    }),
+    // The issue list, not search: search indexes with a delay, so it can miss a fresh issue.
+    lookup: (connection, via = origin) => ({
+      url: `${via}${issues}?state=all&since={{trigger.body.since_iso}}&per_page=1`,
+      headers: {
+        Authorization: { $connection: connection },
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'relay-drill',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+      field: 'body',
+      op: 'equals',
+      value: '[]',
     }),
     async effects(tag, sinceMs) {
       const since = new Date(sinceMs).toISOString();

@@ -129,6 +129,8 @@ const TENANT_TABLES = [
   'knowledge_bases',
   'kb_documents',
   'kb_chunks',
+  // Intake holds (REQ-385): only the api places and releases them.
+  'workflow_intake_holds',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -283,6 +285,11 @@ beforeAll(async () => {
     `INSERT INTO workflow_review_comments (id, workspace_id, review_id, author, body)
      VALUES ('rvc_home', 'ws_default', 'rev_home', 'usr_x', 'c'),
             ('rvc_other', 'ws_other', 'rev_other', 'usr_x', 'c')`,
+  );
+  await db.pool.query(
+    `INSERT INTO workflow_intake_holds (workspace_id, workflow_id, held_by)
+     VALUES ('ws_default', $1, 'usr_x'), ('ws_other', $2, 'usr_x')`,
+    [homeWf, otherWf],
   );
   // A schedule in each workspace (REQ-233), so the scheduler's claim sees only its own.
   await db.pool.query(

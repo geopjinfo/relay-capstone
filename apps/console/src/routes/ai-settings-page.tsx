@@ -8,10 +8,12 @@ import {
   budgetUpdateOf,
   checkConnectionDraft,
   connectionHealthText,
+  dataControlsText,
   sortBudgets,
   validApiKey,
 } from '../app/ai-settings.js';
 import { Button } from '../components/button.js';
+import { AiSetup } from './ai-setup.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { Time } from '../components/time.js';
 import {
@@ -242,6 +244,10 @@ function ConnectionCard({
           <div>
             <dt className="text-fg-muted">Status</dt>
             <dd className="m-0">{connection.enabled ? 'On' : 'Off'}</dd>
+          </div>
+          <div>
+            <dt className="text-fg-muted">Data</dt>
+            <dd className="m-0">{dataControlsText(connection.dataControls)}</dd>
           </div>
           <div>
             <dt className="text-fg-muted">Health</dt>
@@ -593,6 +599,14 @@ export function AiSettingsPage(props: { boot: FlagsResponse; writable: boolean }
       <p className="m-0 max-w-prose">
         Bring your own provider keys for AI steps, and cap what they spend each month and each run.
       </p>
+      {writable && flagOn(boot, 'RELAY_PROVIDER_CONNECTIONS') && (
+        <section aria-labelledby="ai-setup-title" className="grid min-w-0 gap-2">
+          <h2 id="ai-setup-title" className="m-0">
+            Getting started
+          </h2>
+          <AiSetup />
+        </section>
+      )}
       <section aria-labelledby="ai-connections-title" className="grid min-w-0 gap-2">
         <h2 id="ai-connections-title" className="m-0">
           Provider connections

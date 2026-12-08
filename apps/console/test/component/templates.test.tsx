@@ -8,6 +8,8 @@ import { TemplateManifest, type TemplateDetail, type TemplateSummary } from '@re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { claimProblems } from '../../src/copy/copy.js';
+import type { QueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../../src/hooks/query-keys.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
 
@@ -419,5 +421,134 @@ describe('REQ-507: showcases lead the gallery', () => {
       'GET /templates': () => json(200, { templates: [summaryOf(TRIAGE), ...SHOWCASES] }),
     });
     expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
+const aiFlags = (names: readonly string[]): Response =>
+  json(200, {
+    profile: 'production',
+    flags: ['RELAY_TEMPLATES', ...names].map((name) => ({
+      name,
+      value: true,
+      source: 'env',
+      graded: 'forced_off',
+      description: name,
+    })),
+  });
+const liveRoute = (alias: string, retired = false) => ({
+  alias,
+  version: 1,
+  steps: retired
+    ? []
+    : [
+        {
+          connectionId: '6f1c2a40-0d5e-4c55-9b0e-1f2a3b4c5d6e',
+          model: 'gpt-a',
+          timeoutMs: 30_000,
+          fallback: true,
+        },
+      ],
+  retired,
+  createdAt: '2026-12-01T00:00:00.000Z',
+});
+const NEEDS_AI = /^Needs an AI provider\./;
+// The notice can only appear once both reads have answered, so absence is checked after that.
+async function routeReadsSettled(queryClient: QueryClient): Promise<void> {
+  await waitFor(() => {
+    for (const key of [queryKeys.aiRoutes(), queryKeys.aiDefaultRoute()])
+      expect(queryClient.getQueryState(key)?.status).not.toBe('pending');
+  });
+}
+const ROUTES_ON = ['RELAY_AI_GATEWAY', 'RELAY_PROVIDER_CONNECTIONS'];
+
+describe('REQ-426: AI templates say when the workspace has no AI provider', () => {
+  it('REQ-426: with no default route, AI templates link to Admin > AI and others say nothing', async () => {
+    const { container } = await openGallery({
+      'GET /ops/flags': () => aiFlags(ROUTES_ON),
+      'GET /ai/routes': () => json(200, []),
+      'GET /ai/default-route': () => json(200, { route: null, version: 0 }),
+    });
+    const triage = screen.getByRole('article', { name: TRIAGE.definition.name });
+    expect(await within(triage).findByText(NEEDS_AI)).toBeInTheDocument();
+    expect(within(triage).getByRole('link', { name: 'Admin > AI' })).toHaveAttribute(
+      'href',
+      '#/settings/admin/ai',
+    );
+    expect(
+      within(triage).getByRole('link', { name: `Use this template ${TRIAGE.definition.name}` }),
+    ).toHaveAccessibleDescription(NEEDS_AI);
+    const runaway = screen.getByRole('article', { name: RUNAWAY.definition.name });
+    expect(within(runaway).queryByText(NEEDS_AI)).not.toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('REQ-426: a retired default route still counts as missing', async () => {
+    await openGallery({
+      'GET /ops/flags': () => aiFlags(ROUTES_ON),
+      'GET /ai/routes': () => json(200, [liveRoute('old', true)]),
+      'GET /ai/default-route': () => json(200, { route: 'old', version: 2 }),
+    });
+    const triage = screen.getByRole('article', { name: TRIAGE.definition.name });
+    expect(await within(triage).findByText(NEEDS_AI)).toBeInTheDocument();
+  });
+
+  it('REQ-426: a live default route shows no notice', async () => {
+    const { queryClient } = await openGallery({
+      'GET /ops/flags': () => aiFlags(ROUTES_ON),
+      'GET /ai/routes': () => json(200, [liveRoute('fast')]),
+      'GET /ai/default-route': () => json(200, { route: 'fast', version: 1 }),
+    });
+    await routeReadsSettled(queryClient);
+    expect(queryClient.getQueryState(queryKeys.aiDefaultRoute())?.status).toBe('success');
+    expect(screen.queryByText(NEEDS_AI)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the gateway off', ['RELAY_PROVIDER_CONNECTIONS']],
+    ['provider connections off', ['RELAY_AI_GATEWAY']],
+  ])('REQ-426: with %s there is no notice and no route read', async (_n, on) => {
+    const { calls } = await openGallery({ 'GET /ops/flags': () => aiFlags(on) });
+    expect(screen.queryByText(NEEDS_AI)).not.toBeInTheDocument();
+    expect(calls.map((c) => c.path).filter((p) => p.startsWith('/ai/'))).toEqual([]);
+  });
+
+  it.each([
+    [
+      'the routes',
+      {
+        'GET /ai/routes': () => apiError(500, 'internal_error', 'Internal error'),
+        'GET /ai/default-route': () => json(200, { route: null, version: 0 }),
+      },
+    ],
+    [
+      'the default route',
+      {
+        'GET /ai/routes': () => json(200, []),
+        'GET /ai/default-route': () => apiError(500, 'internal_error', 'Internal error'),
+      },
+    ],
+  ])(
+    'REQ-426: a failed read of %s shows no notice rather than a guess',
+    async (_n, reads: Record<string, Responder>) => {
+      const { queryClient } = await openGallery({
+        'GET /ops/flags': () => aiFlags(ROUTES_ON),
+        ...reads,
+      });
+      await routeReadsSettled(queryClient);
+      expect(screen.queryByText(NEEDS_AI)).not.toBeInTheDocument();
+    },
+  );
+
+  it('REQ-426: while the route reads are loading there is no notice', async () => {
+    const { queryClient } = await openGallery({
+      'GET /ops/flags': () => aiFlags(ROUTES_ON),
+      'GET /ai/routes': () => new Promise<Response>(() => undefined),
+      'GET /ai/default-route': () => json(200, { route: null, version: 0 }),
+    });
+    await waitFor(() => {
+      expect(queryClient.getQueryState(queryKeys.aiDefaultRoute())?.status).toBe('success');
+    });
+    expect(queryClient.getQueryState(queryKeys.aiRoutes())?.status).toBe('pending');
+    expect(screen.queryByText(NEEDS_AI)).not.toBeInTheDocument();
   });
 });
