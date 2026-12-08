@@ -114,7 +114,7 @@ describe('notification text', () => {
       'AI step drift: step classify of workflow wf_support_triage on 2026-12-07 had 30% of its 20 ended steps repaired or failing the schema, against 10% of 50 over the 7 days before.';
     expect(notificationText(drift({}))).toBe(line);
     expect(notificationText(drift({ rate: 0.125, baseline_rate: 0.004 }))).toBe(
-      line.replace('30%', '13%').replace('10%', '0%'),
+      line.replace('30%', '13%').replace('10%', 'under 1%'),
     );
     // Markup in ids, a bad day and numbers outside their range never reach the channel as given.
     expect(
@@ -131,6 +131,23 @@ describe('notification text', () => {
       ),
     ).toBe(
       'AI step drift: step __channel_ of workflow pay_evil-example_com on an unknown day had an unknown share of its ended steps repaired or failing the schema, against an unknown share over the 7 days before.',
+    );
+    expect(notificationText(drift({ rate: 1, baseline_rate: 0 }))).toBe(
+      line.replace('30%', '100%').replace('10%', '0%'),
+    );
+    expect(
+      notificationText(
+        drift({
+          node_id: undefined,
+          workflow_id: undefined,
+          rate: Number.NaN,
+          baseline_rate: Infinity,
+          steps: 0,
+          baseline_steps: Number.MAX_SAFE_INTEGER + 2,
+        }),
+      ),
+    ).toBe(
+      'AI step drift: step unknown of workflow unknown on 2026-12-07 had an unknown share of its ended steps repaired or failing the schema, against an unknown share over the 7 days before.',
     );
     expect(JSON.parse(renderBody('slack', drift({})))).toEqual({ text: line });
     expect(renderBody('email', drift({}))).toBe(line);

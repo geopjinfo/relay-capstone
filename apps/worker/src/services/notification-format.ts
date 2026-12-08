@@ -84,12 +84,13 @@ function digestText(data: Record<string, unknown>): string {
 /** A share from 0 to 1 as a whole percent; anything else is unknown. */
 function percent(v: unknown): string {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) return 'an unknown share';
+  if (v > 0 && v < 0.005) return 'under 1%';
   return `${String(Math.round(v * 100))}%`;
 }
 
 /** A step count with a trailing space, or nothing when it isn't a whole number. */
 const count = (v: unknown): string =>
-  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? `${String(v)} ` : '';
+  typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? `${String(v)} ` : '';
 
 /**
  * An AI step drift flag (REQ-376): which step of which workflow, the day's repaired or
