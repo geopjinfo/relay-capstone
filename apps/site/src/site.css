@@ -506,6 +506,92 @@ code {
   }
 }
 
+/* Measured results (REQ-484): each figure sits with the date, commit and command behind it. */
+.measured {
+  padding: 2rem 0;
+}
+
+.measured h2 {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.measured-list {
+  display: grid;
+  gap: 1.5rem;
+  margin: 1.5rem 0 2rem;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 48rem) {
+  .measured-list {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.measured-item {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.measured-item h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.measured-item p {
+  margin: 0;
+}
+
+.measured-figure {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.measured-meta {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.measured-meta dt {
+  color: var(--fg-muted);
+}
+
+.measured-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.measured > h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.limits {
+  width: 100%;
+  max-width: 64rem;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.limits th,
+.limits td {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
 .trust {
   padding: 2rem 0;
 }

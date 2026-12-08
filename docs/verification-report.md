@@ -432,3 +432,21 @@ On main `2109464`, 2026-11-29, `pnpm ci:local` with every step passing. All 15 G
 | `verify:pack` | 7 node types, 3 trigger types, 4 seed workflows, 8 sample payloads, 15 NL eval cases |
 
 No README known limitation closes at G0. The `limits` bullet names REQ-202 and REQ-234; REQ-202 made both limits warn at publish, and the bullet closes when REQ-234 enforces them in G3.
+
+## 11. Published proof gate run (REQ-484)
+
+The duplicate count the landing page and the README publish. Main at `bac8fe3b`, clean worktree, 2026-12-08 01:40 UTC, `pnpm gate:graded --skip-suite` (the graded suite runs in every `ci:local`, so the gate run here covers the stack and the drills): fresh volume, images built from that commit, core compose under the graded profile with the pack's mock world.
+
+```text
+Ledger entries checked: 3 (executed: 3, replays absorbed: 0, rejected: 0)
+PASS: every side effect executed exactly once.
+
+gate drills
+  pass  kill -9 during pack_delay: succeeded, resume_at unchanged, executed 3, replays 0, duplicates 0
+  pass  two workers, 20 runs: 20/20 succeeded, 2 workers claimed, reclaims 0, executed 26, duplicates 0
+  skip  schedule occurrences: RELAY_SCHEDULES is off under this profile
+gate:graded passed
+```
+
+32 sends across the smoke test, the kill drill and the two-worker run, 0 duplicates. The smoke test passed 28 of 28. The schedule drill is skipped under graded by design, and this gate has no kill with a call in flight; section 2 and E-025 cover that window.
+
