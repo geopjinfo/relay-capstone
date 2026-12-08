@@ -49,3 +49,37 @@ it('REQ-591: one open review per workflow, decided by someone else, with its dec
     await db.drop();
   }
 });
+
+it('REQ-591: a comment belongs to a review of its own workspace and keeps its size limits', async () => {
+  const db = await createTestDatabase();
+  try {
+    const wf = await insertWorkflow(db.pool);
+    await db.pool.query(
+      `INSERT INTO workflow_reviews (id, workspace_id, workflow_id, definition_sha256, requested_by)
+       VALUES ('rev_c', 'ws_default', $1, repeat('a', 64), 'usr_a')`,
+      [wf],
+    );
+    const add = (id: string, ws: string, node: string | null, body: string) =>
+      db.pool.query(
+        `INSERT INTO workflow_review_comments (id, workspace_id, review_id, node_id, author, body)
+         VALUES ($1, $2, 'rev_c', $3, 'usr_b', $4)`,
+        [id, ws, node, body],
+      );
+    await add('rvc_1', 'ws_default', null, 'ok');
+    await add('rvc_2', 'ws_default', 'classify', 'on a node');
+    // The composite key keeps a comment in the review's workspace.
+    await expect(add('rvc_3', 'ws_other', null, 'x')).rejects.toThrow(/foreign key/);
+    await expect(add('rvc_4', 'ws_default', null, '')).rejects.toThrow(/check constraint/);
+    await expect(add('rvc_5', 'ws_default', '', 'x')).rejects.toThrow(/check constraint/);
+    await expect(add('rvc_6', 'ws_default', null, 'x'.repeat(2001))).rejects.toThrow(
+      /check constraint/,
+    );
+    await expect(add('bad', 'ws_default', null, 'x')).rejects.toThrow(/check constraint/);
+    const rows = await db.pool.query(
+      `SELECT id FROM workflow_review_comments WHERE review_id = 'rev_c' ORDER BY id`,
+    );
+    expect(rows.rows).toEqual([{ id: 'rvc_1' }, { id: 'rvc_2' }]);
+  } finally {
+    await db.drop();
+  }
+});

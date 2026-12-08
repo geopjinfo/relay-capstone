@@ -827,6 +827,17 @@ export interface WorkflowReviewsTable {
   note: string | null;
 }
 
+/** A comment on a draft review, optionally on one node (REQ-591). Never edited or deleted. */
+export interface WorkflowReviewCommentsTable {
+  id: string;
+  workspace_id: string;
+  review_id: string;
+  node_id: string | null;
+  author: string;
+  body: string;
+  created_at: CreatedAt;
+}
+
 export interface RetryPoliciesTable {
   workspace_id: string;
   workflow_id: string;
@@ -948,6 +959,7 @@ export interface Database {
   retry_policies: RetryPoliciesTable;
   workflow_git_sources: WorkflowGitSourcesTable;
   workflow_reviews: WorkflowReviewsTable;
+  workflow_review_comments: WorkflowReviewCommentsTable;
   org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;

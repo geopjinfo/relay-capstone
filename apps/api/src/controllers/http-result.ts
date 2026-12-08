@@ -158,6 +158,8 @@ export const SUCCESS_STATUS = {
   requestWorkflowReview: 201,
   workflowReviewAlreadyOpen: 200,
   decideWorkflowReview: 200,
+  listReviewComments: 200,
+  addReviewComment: 201,
   approvalVotes: 200,
   inboundEmail: 200,
   listRetryPolicies: 200,

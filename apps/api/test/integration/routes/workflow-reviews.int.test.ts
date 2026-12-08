@@ -1,14 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ErrorBody, WorkflowReview, WorkflowReviewList, type WorkspaceRole } from '@relay/contract';
 import {
+  ErrorBody,
+  ReviewComment,
+  ReviewCommentList,
+  Workflow,
+  WorkflowReview,
+  WorkflowReviewList,
+  type WorkspaceRole,
+} from '@relay/contract';
+import {
+  createApiKeyRepository,
   createAuditRepository,
   createSessionRepository,
   createUnitOfWork,
   createUserRepository,
   DEFAULT_ORG_ID,
+  DEFAULT_SCOPE,
   DEFAULT_WORKSPACE_ID,
 } from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { hashSessionToken, mintSessionToken } from '../../../src/lib/session-token.js';
 import { createUserAdminService } from '../../../src/services/user-admin-service.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
@@ -102,7 +113,7 @@ function client(h: ApiHarness) {
       call('POST', `/workflows/${WF}/reviews/${id}/${verb}`, who, body),
     publish: (who: Headers = AUTH) => call('POST', `/workflows/${WF}/publish`, who),
     /** Changes the stored draft, so its hash moves. */
-    edit: async (timeout: number) => {
+    edit: async (timeout: number, who: Headers = AUTH) => {
       const got = await call('GET', `/workflows/${WF}`, AUTH);
       const parsed: unknown = JSON.parse(got.body);
       if (typeof parsed !== 'object' || parsed === null || !('definition' in parsed))
@@ -112,7 +123,7 @@ function client(h: ApiHarness) {
         throw new Error('no limits');
       const limits = def.limits;
       if (typeof limits !== 'object' || limits === null) throw new Error('no limits');
-      const res = await call('PUT', `/workflows/${WF}`, AUTH, {
+      const res = await call('PUT', `/workflows/${WF}`, who, {
         ...def,
         limits: { ...limits, timeout_seconds: timeout },
       });
@@ -340,5 +351,205 @@ describe('draft review (graded)', () => {
     } finally {
       await h.close();
     }
+  });
+});
+
+describe('draft review part two: editors and comments (production, RELAY_DRAFT_REVIEW)', () => {
+  const api = harness({ RELAY_PUBLISH_REQUIRES_REVIEW: '1' });
+
+  it('REQ-591: whoever edited the draft since the last publish cannot approve it, signed in or with their own key', async () => {
+    const h = api();
+    const c = client(h);
+    const editor = await member(h, 'editor');
+    const asker = await member(h, 'editor');
+    const reviewer = await member(h, 'admin');
+    // The editor changes the draft and a colleague asks: the editor still wrote what is reviewed.
+    await c.edit(621, editor.headers);
+    const first = parse((await c.request(asker.headers)).body);
+    const own = await c.decide(first.id, 'approve', editor.headers);
+    expect(own.statusCode, own.body).toBe(403);
+    expect(errorOf(own.body).message).toMatch(/edited this draft/);
+    // Asking for changes on it is fine; only approving is held.
+    expect((await c.decide(first.id, 'request-changes', editor.headers)).statusCode).toBe(200);
+
+    // The same rule follows a key the editor created.
+    const k = mintApiKey('test');
+    await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({
+      id: `key_${randomUUID()}`,
+      name: 'editor key',
+      prefix: k.prefix,
+      secretSha256: k.secretSha256,
+      scopes: ['workflows:read', 'workflows:write'],
+      createdByUserId: reviewer.id,
+      expiresAt: null,
+    });
+    await c.edit(622, { authorization: `Bearer ${k.key}` });
+    const second = parse((await c.request(asker.headers)).body);
+    const viaKey = await c.decide(second.id, 'approve', reviewer.headers);
+    expect(viaKey.statusCode, viaKey.body).toBe(403);
+    // Someone who didn't touch it approves, and publish goes through.
+    const third = await member(h, 'editor');
+    expect((await c.decide(second.id, 'approve', third.headers)).statusCode).toBe(200);
+    expect((await c.publish()).statusCode).toBe(200);
+
+    // Edits before that publish were reviewed then; the editor may approve the next draft.
+    await c.edit(623);
+    const next = parse((await c.request(asker.headers)).body);
+    const later = await c.decide(next.id, 'approve', editor.headers);
+    expect(later.statusCode, later.body).toBe(200);
+  });
+
+  it('REQ-591: creating the workflow and writing the builder draft a commit brings in count as edits; a rollback clears them', async () => {
+    const h = api();
+    const c = client(h);
+    const creator = await member(h, 'editor');
+    const drafter = await member(h, 'editor');
+    const asker = await member(h, 'editor');
+    const clean = await member(h, 'admin');
+    const id = `wf_rev_${randomUUID().slice(0, 8)}`;
+    const definition = (message: string) => ({
+      id,
+      name: 'Review editors',
+      trigger: { type: 'manual' },
+      entry: 'say',
+      limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+      nodes: [
+        { id: 'say', type: 'notify', params: { channel: 'chat', to: '#x', message }, next: null },
+      ],
+    });
+    const ask = async () => {
+      const res = await c.call('POST', `/workflows/${id}/reviews`, asker.headers);
+      expect(res.statusCode, res.body).toBe(201);
+      return parse(res.body).id;
+    };
+    const approve = (rev: string, who: Headers) =>
+      c.call('POST', `/workflows/${id}/reviews/${rev}/approve`, who, {});
+
+    const created = await c.call('POST', '/workflows', creator.headers, definition('one'));
+    expect(created.statusCode, created.body).toBe(201);
+    const first = await ask();
+    expect((await approve(first, creator.headers)).statusCode).toBe(403);
+    expect((await approve(first, clean.headers)).statusCode).toBe(200);
+    expect((await c.call('POST', `/workflows/${id}/publish`, AUTH)).statusCode).toBe(200);
+
+    // The drafter writes the builder draft; someone else (here the demo token) commits it.
+    const saved = await h.app.inject({
+      method: 'PUT',
+      url: `/workflows/${id}/builder/draft`,
+      headers: { ...drafter.headers, ...JSON_TYPE, 'if-match': '0' },
+      payload: JSON.stringify({
+        definition: definition('two'),
+        ui: { schema: 1, nodes: {}, notes: [], groups: [] },
+      }),
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const committed = await h.app.inject({
+      method: 'POST',
+      url: `/workflows/${id}/builder/draft/commit`,
+      headers: { ...AUTH, ...JSON_TYPE, 'if-match': '1' },
+      payload: '{}',
+    });
+    expect(committed.statusCode, committed.body).toBe(200);
+    const second = await ask();
+    const viaDraft = await approve(second, drafter.headers);
+    expect(viaDraft.statusCode, viaDraft.body).toBe(403);
+
+    // Rolling back to version 1 republishes it; the drafter's change is no longer the draft.
+    const back = await c.call('POST', `/workflows/${id}/versions/1/rollback`, AUTH);
+    expect(back.statusCode, back.body).toBe(200);
+    await c.call('PUT', `/workflows/${id}`, AUTH, definition('three'));
+    const third = await ask();
+    const after = await approve(third, drafter.headers);
+    expect(after.statusCode, after.body).toBe(200);
+  });
+
+  it('REQ-591: members comment on a review, on the whole draft or one node, oldest first', async () => {
+    const h = api();
+    const c = client(h);
+    const author = await member(h, 'editor');
+    const reviewer = await member(h, 'editor');
+    const viewer = await member(h, 'viewer');
+    await c.edit(631);
+    const review = parse((await c.request(author.headers)).body);
+    const url = `/workflows/${WF}/reviews/${review.id}/comments`;
+    const got = await c.call('GET', `/workflows/${WF}`, AUTH);
+    const nodeId = Workflow.parse(JSON.parse(got.body)).definition.nodes[0]?.id ?? 'none';
+
+    const onNode = await c.call('POST', url, reviewer.headers, {
+      node_id: nodeId,
+      body: 'Is this timeout right?',
+    });
+    expect(onNode.statusCode, onNode.body).toBe(201);
+    expect(ReviewComment.parse(JSON.parse(onNode.body))).toMatchObject({
+      review_id: review.id,
+      node_id: nodeId,
+      author: reviewer.id,
+      body: 'Is this timeout right?',
+    });
+    const whole = await c.call('POST', url, author.headers, { body: '  Yes, per the SLA.  ' });
+    expect(whole.statusCode, whole.body).toBe(201);
+
+    const missing = await c.call('POST', url, reviewer.headers, { node_id: 'nope', body: 'x' });
+    expect(missing.statusCode).toBe(400);
+    expect(errorOf(missing.body).message).toMatch(/no node nope/);
+    expect((await c.call('POST', url, reviewer.headers, { body: '   ' })).statusCode).toBe(400);
+    // A key or the demo token is no person to comment; a viewer can't write.
+    expect((await c.call('POST', url, AUTH, { body: 'x' })).statusCode).toBe(403);
+    const k = mintApiKey('test');
+    await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({
+      id: `key_${randomUUID()}`,
+      name: 'comment key',
+      prefix: k.prefix,
+      secretSha256: k.secretSha256,
+      scopes: ['workflows:read', 'workflows:write'],
+      createdByUserId: reviewer.id,
+      expiresAt: null,
+    });
+    const byKey = await c.call('POST', url, { authorization: `Bearer ${k.key}` }, { body: 'x' });
+    expect(byKey.statusCode, byKey.body).toBe(403);
+    expect((await c.call('POST', url, viewer.headers, { body: 'x' })).statusCode).toBe(403);
+    const other = await c.call(
+      'POST',
+      `/workflows/${WF}/reviews/rev_missing/comments`,
+      reviewer.headers,
+      {
+        body: 'x',
+      },
+    );
+    expect(other.statusCode).toBe(404);
+
+    const list = await c.call('GET', url, viewer.headers);
+    expect(list.statusCode, list.body).toBe(200);
+    const { comments } = ReviewCommentList.parse(JSON.parse(list.body));
+    expect(comments.map((x) => [x.node_id, x.body])).toEqual([
+      [nodeId, 'Is this timeout right?'],
+      [null, 'Yes, per the SLA.'],
+    ]);
+    const audited = await h.db
+      .selectFrom('audit_events')
+      .select(['action', 'summary'])
+      .where('action', '=', 'review_commented')
+      .where('target_id', '=', WF)
+      .execute();
+    expect(audited).toHaveLength(2);
+    expect(JSON.stringify(audited)).not.toContain('timeout right');
+
+    // A review holds at most 500 comments.
+    await h.db
+      .insertInto('workflow_review_comments')
+      .values(
+        Array.from({ length: 498 }, (_, i) => ({
+          id: `rvc_fill${String(i)}`,
+          workspace_id: DEFAULT_WORKSPACE_ID,
+          review_id: review.id,
+          node_id: null,
+          author: reviewer.id,
+          body: 'more',
+        })),
+      )
+      .execute();
+    const full = await c.call('POST', url, reviewer.headers, { body: 'one too many' });
+    expect(full.statusCode, full.body).toBe(400);
+    expect(errorOf(full.body).message).toMatch(/500 comments/);
   });
 });

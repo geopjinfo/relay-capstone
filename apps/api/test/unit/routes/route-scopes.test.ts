@@ -1139,6 +1139,8 @@ describe('route scopes', () => {
       'POST /workflows/:workflowId/reviews/:reviewId/approve': 'workflows:write',
       'POST /workflows/:workflowId/reviews/:reviewId/request-changes': 'workflows:write',
       'POST /workflows/:workflowId/reviews/:reviewId/withdraw': 'workflows:write',
+      'GET /workflows/:workflowId/reviews/:reviewId/comments': 'workflows:read',
+      'POST /workflows/:workflowId/reviews/:reviewId/comments': 'workflows:write',
       'GET /workflows/:workflowId/retry-policies': 'workflows:read',
       'PUT /workflows/:workflowId/retry-policies/:nodeId': 'workflows:write',
       'GET /workflows/:workflowId/git-source': 'workflows:read',

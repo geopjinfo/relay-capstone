@@ -77,6 +77,7 @@ import {
   MAX_WAIT_EVENT_DELIVERIES,
   mcpToolNames,
   resolveProfile,
+  REVIEW_COMMENTS_MAX,
   STATS_MAX_WINDOW_DAYS,
   teamsBotUrl,
   type ApiKeyEnv,
@@ -1928,7 +1929,11 @@ export function wireApi(w: Wiring): WiredApi {
         ? [
             workflowReviewRoutes(
               createWorkflowReviewController(
-                createWorkflowReviewService({ uow, requiresReview: publishRequiresReview }),
+                createWorkflowReviewService({
+                  uow,
+                  requiresReview: publishRequiresReview,
+                  maxComments: REVIEW_COMMENTS_MAX,
+                }),
               ),
             ),
           ]

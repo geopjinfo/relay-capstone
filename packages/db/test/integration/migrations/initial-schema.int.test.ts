@@ -128,6 +128,8 @@ describe('initial migration', () => {
       '0087_ai_run_keys',
       '0088_approval_assignees',
       '0091_workflow_reviews',
+      '0092_workflow_review_comments',
+      '0093_audit_workflow_edits',
     ]);
   });
 

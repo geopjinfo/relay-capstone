@@ -51,3 +51,27 @@ export const ReviewDecisionRequest = z
   })
   .default({});
 export type ReviewDecisionRequest = z.infer<typeof ReviewDecisionRequest>;
+
+/** How many comments one review holds and lists, oldest first (REQ-591). */
+export const REVIEW_COMMENTS_MAX = 500;
+
+export const ReviewComment = z.strictObject({
+  id: z.string(),
+  review_id: z.string(),
+  node_id: z.string().nullable().describe('The node of the draft it is about; null for the whole draft'),
+  author: z.string(),
+  body: z.string(),
+  created_at: Timestamp,
+});
+export type ReviewComment = z.infer<typeof ReviewComment>;
+
+export const ReviewCommentList = z.strictObject({
+  comments: z.array(ReviewComment).describe('Oldest first'),
+});
+export type ReviewCommentList = z.infer<typeof ReviewCommentList>;
+
+export const ReviewCommentRequest = z.strictObject({
+  node_id: z.string().min(1).max(200).optional(),
+  body: z.string().trim().min(1).max(REVIEW_NOTE_MAX),
+});
+export type ReviewCommentRequest = z.infer<typeof ReviewCommentRequest>;

@@ -111,6 +111,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     runs: ['INSERT', 'SELECT', 'UPDATE'],
     // Draft reviews (REQ-591): deciding is a column grant (checked below); never deleted.
     workflow_reviews: ['INSERT', 'SELECT'],
+    // Review comments (REQ-591 part two): only added, never edited or deleted.
+    workflow_review_comments: ['INSERT', 'SELECT'],
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).
     schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],

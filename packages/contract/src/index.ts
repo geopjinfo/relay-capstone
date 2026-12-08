@@ -311,8 +311,12 @@ export {
   PutGitSourceRequest,
 } from './git-sources.js';
 export {
+  REVIEW_COMMENTS_MAX,
   REVIEW_LIST_MAX,
   REVIEW_NOTE_MAX,
+  ReviewComment,
+  ReviewCommentList,
+  ReviewCommentRequest,
   ReviewDecisionRequest,
   ReviewParams,
   WORKFLOW_REVIEW_STATUSES,
