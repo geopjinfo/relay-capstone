@@ -346,6 +346,7 @@ describe('template content', () => {
     'support_agent_guardrails',
     'scheduled_health_check',
     'wait_for_photo',
+    'research_agent',
   ];
   // A GET reads; every other call is a send.
   const isSend = (node: { type: string; params?: Record<string, unknown> | undefined }) =>
@@ -414,7 +415,7 @@ describe('template content', () => {
     for (const id of CATALOGUE) {
       const { nodes } = find(id).definition;
       for (const node of nodes) {
-        if (node.type !== 'ai') continue;
+        if (node.type !== 'ai' && node.type !== 'agent') continue;
         expect(node.params?.['output_schema'], `${id} / ${node.id}`).toMatchObject({
           additionalProperties: false,
         });

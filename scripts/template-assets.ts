@@ -140,11 +140,13 @@ export function validationFor({ requires = [] }: TemplateManifest): {
   secrets?: boolean;
   webhookDedupe?: boolean;
   schedules?: boolean;
+  agentNode?: boolean;
 } {
   return {
     ...(requires.includes('RELAY_SECRETS') ? { secrets: true } : {}),
     ...(requires.includes('RELAY_TRIGGER_IDEMPOTENCY') ? { webhookDedupe: true } : {}),
     ...(requires.includes('RELAY_SCHEDULES') ? { schedules: true } : {}),
+    ...(requires.includes('RELAY_AGENT_NODE') ? { agentNode: true } : {}),
   };
 }
 
