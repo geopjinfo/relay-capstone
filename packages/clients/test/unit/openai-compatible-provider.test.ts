@@ -512,4 +512,41 @@ describe('OpenAiCompatibleProvider step link (REQ-419)', () => {
     expect(seen['idempotency-key']).toBe('run_7:4');
     expect(seen['x-relay-trace-id']).toBeUndefined();
   });
+
+  it('REQ-416: a routed call sends the route name as model, the run key as bearer and the pinned version', async () => {
+    const { pool, ai } = provider();
+    const seen: { headers: Record<string, string>; body: Record<string, unknown> }[] = [];
+    pool
+      .intercept({ path: '/v1/chat/completions', method: 'POST' })
+      .reply((opts) => {
+        seen.push({
+          headers: Object.fromEntries(
+            Object.entries(opts.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]),
+          ),
+          body: bodyOf(typeof opts.body === 'string' ? opts.body : ''),
+        });
+        return {
+          statusCode: 200,
+          data: completion,
+          responseOptions: { headers: { ...json.headers, 'x-prism-route-version': '3' } },
+        };
+      })
+      .times(2);
+    const first = await ai.complete(
+      { ...request, route: { name: 'smart', apiKey: 'prk_run_placeholder' } },
+      signal,
+    );
+    await ai.complete(
+      { ...request, route: { name: 'smart', apiKey: 'prk_run_placeholder', version: 3 } },
+      signal,
+    );
+    expect(seen.map((s) => s.body['model'])).toEqual(['smart', 'smart']);
+    expect(seen.map((s) => s.headers['authorization'])).toEqual([
+      'Bearer prk_run_placeholder',
+      'Bearer prk_run_placeholder',
+    ]);
+    // No pin yet on the first call; the second sends the version the first got back.
+    expect(seen.map((s) => s.headers['x-prism-route-version'])).toEqual([undefined, '3']);
+    expect(first.meta).toMatchObject({ 'x-prism-route-version': '3' });
+  });
 });

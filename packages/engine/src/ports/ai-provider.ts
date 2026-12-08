@@ -23,7 +23,22 @@ export interface AiRequest {
   readonly stepKey?: string;
   /** The run's `trace_id`, sent beside `stepKey` under the same config (REQ-419). */
   readonly traceId?: string;
+  /**
+   * A workspace route to call instead of `model` (REQ-416): the gateway gets the route name as
+   * the model and the workspace's run key as the bearer, and `version` when the run pinned one.
+   */
+  readonly route?: AiRoute;
 }
+
+/** Which route a call goes to, and the key it is sent with; the key is never stored or traced. */
+export interface AiRoute {
+  readonly name: string;
+  readonly version?: number;
+  readonly apiKey: string;
+}
+
+/** The header the gateway answers a route call's version in, and takes a pin from (REQ-415). */
+export const ROUTE_VERSION_HEADER = 'x-prism-route-version';
 
 export interface AiResponse {
   readonly text: string;

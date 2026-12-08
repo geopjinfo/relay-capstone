@@ -1,0 +1,296 @@
+import { pino } from 'pino';
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { RUN_KEY_SEAL_NAME } from '@relay/contract';
+import { createLocalSecretCipher } from '@relay/clients';
+import {
+  createAiRunKeyRepository,
+  createDb,
+  createPool,
+  createRepositories,
+  createSecretReader,
+  createSecretRepository,
+  createUnitOfWork,
+  type Repositories,
+  type UnitOfWork,
+} from '@relay/db';
+import {
+  aiExecutor,
+  loadCatalog,
+  retryPolicy,
+  validateDefinition,
+  type AiProvider,
+  type AiRequest,
+  type AiResponse,
+  SecretsUnavailableError,
+  type Lease,
+  type SecretCipher,
+  type WorkflowDefinition,
+} from '@relay/engine';
+import { newRunId } from '../../../../test/harness/builders.js';
+import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
+import type { RunHandlerContext } from '../../src/services/run-handler.js';
+import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
+import { createRunKeyResolver } from '../../src/services/run-key-resolver.js';
+import { createStepService } from '../../src/services/step-service.js';
+
+const catalog = loadCatalog(
+  JSON.parse(
+    readFileSync(new URL('../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+  ),
+);
+const log = pino({ level: 'silent' });
+const KEK = Buffer.alloc(32, 5);
+const WS = 'ws_default';
+const RUN_KEY = 'prk_run_key_placeholder';
+const schema = {
+  type: 'object',
+  properties: { category: { type: 'string', enum: ['refund', 'question'] } },
+  required: ['category'],
+  additionalProperties: false,
+};
+
+let db: TestDatabase;
+let pool: { end(): Promise<void> };
+let uow: UnitOfWork<Repositories>;
+let leases: LeaseService;
+let kysely: ReturnType<typeof createDb>;
+let seq = 0;
+
+/** Answers every call with a valid reply and the route version the gateway would send. */
+class Gateway implements AiProvider {
+  readonly requests: AiRequest[] = [];
+  constructor(private readonly version: string) {}
+  complete(req: AiRequest): Promise<AiResponse> {
+    this.requests.push(req);
+    return Promise.resolve({
+      text: '{"category":"refund"}',
+      usage: { prompt: 3, completion: 2 },
+      model: 'vendor/chat',
+      finishReason: 'stop',
+      meta: { 'x-prism-route-version': this.version },
+    });
+  }
+}
+
+function service(provider: AiProvider, cipher: SecretCipher = createLocalSecretCipher(KEK)) {
+  return createStepService({
+    uow,
+    catalog,
+    stepCeiling: 1_000,
+    retry: retryPolicy({ httpMaxRetries: 2, retryBaseMs: 2_000, retryCapMs: 30_000 }),
+    random: () => 0.5,
+    executors: {
+      ai: aiExecutor({ provider, model: 'alpha-small', maxTokens: 256, timeoutMs: 15_000 }),
+    },
+    runKeys: createRunKeyResolver({
+      uow: createUnitOfWork(kysely, (ex) => ({
+        secretReads: createSecretReader(ex),
+        runKeyReads: (workspaceId: string) => createAiRunKeyRepository(ex, { workspaceId }),
+      })),
+      cipher,
+    }),
+  });
+}
+
+const ctx = (): RunHandlerContext => ({
+  signal: new AbortController().signal,
+  log,
+  exclusive: (fn) => fn(),
+});
+
+/** Stores the workspace's run key as the api's mint does, sealed for `generation`. */
+async function storeRunKey(generation: number, sealedFor = generation): Promise<void> {
+  const cipher = createLocalSecretCipher(KEK);
+  const secrets = createUnitOfWork(kysely, (ex) => ({
+    secrets: createSecretRepository(ex, { workspaceId: WS }),
+  }));
+  const dataKey = await secrets.transaction(async ({ secrets: repo }) => {
+    const stored = await repo.lockKey();
+    if (stored !== null) return { ok: true, key: await cipher.unwrap(WS, stored) };
+    const made = await cipher.newKey(WS);
+    await repo.createKey(made.wrapped);
+    return { ok: true, key: made.dataKey };
+  });
+  const sealed = cipher.seal(
+    dataKey.key,
+    { workspaceId: WS, name: RUN_KEY_SEAL_NAME, version: sealedFor },
+    RUN_KEY,
+  );
+  await db.pool.query(
+    `INSERT INTO ai_run_keys (workspace_id, key_id, ciphertext, generation, minted_at)
+     VALUES ($1, $2, $3, $4, now())`,
+    [WS, `run:${WS}`, sealed, generation],
+  );
+}
+
+function routed(): WorkflowDefinition {
+  seq += 1;
+  const def: WorkflowDefinition = {
+    id: `wf_routed_${String(seq)}`,
+    name: 'Routed',
+    trigger: { type: 'manual' },
+    entry: 'first',
+    limits: { max_steps: 5 },
+    ai_routes: { first: 'smart', second: 'smart' },
+    nodes: [
+      {
+        id: 'first',
+        type: 'ai',
+        params: { prompt: 'Sort it', output_schema: schema },
+        next: 'second',
+      },
+      { id: 'second', type: 'ai', params: { prompt: 'Again', output_schema: schema }, next: null },
+    ],
+  };
+  const checked = validateDefinition(def, catalog, { aiRoutes: true });
+  if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+  return def;
+}
+
+async function trigger(def: WorkflowDefinition): Promise<string> {
+  const runId = newRunId();
+  await uow.transaction(async (r) => {
+    await r.workflows.create(def);
+    await r.workflows.publish(def.id, def);
+    const created = await r.runs.createQueued({
+      runId,
+      workflowId: def.id,
+      snapshot: def,
+      workflowVersion: 1,
+      triggerType: 'manual',
+      input: {},
+      traceId: 'a'.repeat(32),
+      traceParent: null,
+    });
+    if (created.kind !== 'created') throw new Error(created.kind);
+    await r.jobs.enqueue(runId);
+    return { ok: true };
+  });
+  return runId;
+}
+
+async function claim(runId: string): Promise<Lease> {
+  const lease = await leases.claim();
+  if (lease?.runId !== runId) throw new Error('claimed the wrong run');
+  return lease;
+}
+
+async function runOf(runId: string) {
+  const res = await db.pool.query<{
+    status: string;
+    route_pins: Record<string, number>;
+    error: { code: string } | null;
+    stored: string;
+  }>(
+    `SELECT r.status, r.route_pins, r.error,
+            concat(r::text, (SELECT string_agg(s::text, '') FROM steps s WHERE s.run_id = r.id)) AS stored
+       FROM runs r WHERE r.id = $1`,
+    [runId],
+  );
+  return res.rows[0];
+}
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  const p = createPool(
+    {
+      connectionString: db.url,
+      max: 4,
+      applicationName: 'relay-worker:test',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
+  pool = p;
+  kysely = createDb(p);
+  uow = createUnitOfWork(kysely, createRepositories);
+  leases = createLeaseService(
+    uow,
+    { owner: 'w1', leaseMs: 30_000, heartbeatMs: 5_000, maxReclaims: 10, features: ['ai_routes'] },
+    { log },
+  );
+});
+beforeEach(async () => {
+  await db.pool.query(
+    `UPDATE jobs SET state = 'done', lease_owner = NULL, lease_expires_at = NULL`,
+  );
+  await db.pool.query('DELETE FROM ai_run_keys');
+});
+afterAll(async () => {
+  await pool.end();
+  await db.drop();
+});
+
+describe('routed ai steps (REQ-416 part three)', () => {
+  it('REQ-416: a routed step calls the route with the run key, pins the first version, and later calls send it', async () => {
+    await storeRunKey(1);
+    const gateway = new Gateway('3');
+    const runId = await trigger(routed());
+    await service(gateway).runHandler(await claim(runId), ctx());
+    expect(gateway.requests.map((r) => ({ model: r.model, route: r.route }))).toEqual([
+      { model: 'smart', route: { name: 'smart', apiKey: RUN_KEY } },
+      { model: 'smart', route: { name: 'smart', apiKey: RUN_KEY, version: 3 } },
+    ]);
+    const run = await runOf(runId);
+    expect(run).toMatchObject({ status: 'succeeded', route_pins: { smart: 3 } });
+    // The key goes out on the call only: no run or step row keeps it.
+    expect(run?.stored).not.toContain(RUN_KEY);
+  });
+
+  it('REQ-416: a run that already pinned a version keeps sending it, whatever the gateway answers', async () => {
+    await storeRunKey(1);
+    const runId = await trigger(routed());
+    await db.pool.query(`UPDATE runs SET route_pins = '{"smart": 2}' WHERE id = $1`, [runId]);
+    const gateway = new Gateway('5');
+    await service(gateway).runHandler(await claim(runId), ctx());
+    expect(gateway.requests.map((r) => r.route?.version)).toEqual([2, 2]);
+    expect(await runOf(runId)).toMatchObject({ status: 'succeeded', route_pins: { smart: 2 } });
+  });
+
+  it('REQ-416: with no run key the step fails ai_run_key_missing, permanently, and nothing is called', async () => {
+    const gateway = new Gateway('1');
+    const runId = await trigger(routed());
+    await service(gateway).runHandler(await claim(runId), ctx());
+    expect(gateway.requests).toEqual([]);
+    expect(await runOf(runId)).toMatchObject({
+      status: 'failed',
+      error: { code: 'ai_run_key_missing' },
+      route_pins: {},
+    });
+  });
+
+  it('REQ-416: a sealed key copied in from another generation does not open: ai_run_key_missing', async () => {
+    await storeRunKey(2, 1);
+    const gateway = new Gateway('1');
+    const runId = await trigger(routed());
+    await service(gateway).runHandler(await claim(runId), ctx());
+    expect(gateway.requests).toEqual([]);
+    expect(await runOf(runId)).toMatchObject({
+      status: 'failed',
+      error: { code: 'ai_run_key_missing' },
+    });
+  });
+
+  it('REQ-416: a key service outage fails the attempt as secret_unavailable, transient, and nothing is called', async () => {
+    await storeRunKey(1);
+    const real = createLocalSecretCipher(KEK);
+    const down: SecretCipher = {
+      ...real,
+      currentKekId: real.currentKekId,
+      unwrap: () => Promise.reject(new SecretsUnavailableError('key service unreachable')),
+    };
+    const gateway = new Gateway('1');
+    const runId = await trigger(routed());
+    await service(gateway, down).runHandler(await claim(runId), ctx());
+    expect(gateway.requests).toEqual([]);
+    const step = await db.pool.query<{ status: string; error: { code: string } | null }>(
+      'SELECT status, error FROM steps WHERE run_id = $1',
+      [runId],
+    );
+    // Retried later, not failed: the key is fine, the service that opens it is not.
+    expect(step.rows[0]).toMatchObject({ error: { code: 'secret_unavailable' } });
+    expect((await runOf(runId))?.status).not.toBe('failed');
+  });
+});

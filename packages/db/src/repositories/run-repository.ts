@@ -83,6 +83,8 @@ export interface RunState {
   readonly secretPins: Readonly<Record<string, number>>;
   /** Connection name to the version the trigger pinned (REQ-460); absent in fakes means none. */
   readonly connectionPins?: Readonly<Record<string, number>>;
+  /** AI route name to the version the run pinned on first use (REQ-416); absent in fakes means none. */
+  readonly routePins?: Readonly<Record<string, number>>;
   /** The person who started a manual run (REQ-214); absent or null otherwise. */
   readonly triggeredByUserId?: string | null;
   /** The version the run executes (REQ-220); null for runs from before versions; absent in fakes. */
@@ -260,6 +262,11 @@ export interface RunRepository {
   /** Read right after the fence, so the flag can't change before commit (SAD 9b). */
   cancelRequested(lease: Lease): Promise<boolean>;
   /**
+   * Pins an AI route's version on the run, fenced like advance (REQ-416). A route already pinned
+   * keeps its version: the first step to call it decides for the whole run.
+   */
+  pinRoute(lease: Lease, route: string, version: number): Promise<void>;
+  /**
    * The error a limit cancel records (REQ-234, D-381): from the reason the run's first cancel
    * request carried, or null for a person's cancel or none. The worker reads it after its fence,
    * the api after `requestCancel`, so both end the run alike.
@@ -327,6 +334,7 @@ const COLUMNS = [
   'workspace_id',
   'secret_pins',
   'connection_pins',
+  'route_pins',
   'triggered_by_user_id',
   'workflow_version',
   'rerun_of',
@@ -365,6 +373,8 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
   if (!pins.success) throw bad(row.id, 'secret_pins', pins.error);
   const connectionPins = secretPins.safeParse(row.connection_pins);
   if (!connectionPins.success) throw bad(row.id, 'connection_pins', connectionPins.error);
+  const routePins = secretPins.safeParse(row.route_pins);
+  if (!routePins.success) throw bad(row.id, 'route_pins', routePins.error);
   return {
     id: row.id,
     workflowId: row.workflow_id,
@@ -386,6 +396,7 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
     workspaceId: row.workspace_id,
     secretPins: pins.data,
     connectionPins: connectionPins.data,
+    routePins: routePins.data,
     triggeredByUserId: row.triggered_by_user_id,
     workflowVersion: row.workflow_version,
     rerunOf: row.rerun_of,
@@ -661,6 +672,20 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           ? `run ${lease.runId} not found`
           : `run ${lease.runId} is already ${run.status}`,
       );
+    },
+
+    async pinRoute(lease, route, version) {
+      const res = await db
+        .updateTable('runs')
+        .set({
+          route_pins: sql<string>`route_pins || jsonb_build_object(${route}::text, ${version}::int)`,
+        })
+        .where('id', '=', lease.runId)
+        .where(sql<boolean>`NOT (route_pins ? ${route}::text)`)
+        .where(leaseHeld(lease))
+        .executeTakeFirst();
+      // Nothing changed: either the route was pinned already, or the lease is gone.
+      if (Number(res.numUpdatedRows) === 0) await requireLease(db, lease);
     },
 
     async cancelUnleased(runId, error) {

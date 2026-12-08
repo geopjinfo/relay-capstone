@@ -300,6 +300,39 @@ describe('run repository', () => {
     });
     expect(await readRun(db.pool, run.runId)).toMatchObject({ reclaimCount: 1 });
   });
+  it('REQ-416: the first pin of a route stays, other routes add theirs, and a lost lease pins nothing', async () => {
+    const def = await publishedWorkflow();
+    const run = newRun(def);
+    await trigger(run);
+    await db.pool.query(`UPDATE jobs SET state = 'done' WHERE run_id <> $1`, [run.runId]);
+    const c = await uow.transaction(async (r) => ({
+      ok: true,
+      c: await r.jobs.claimNext('w', 30_000),
+    }));
+    if (c.c?.lease.runId !== run.runId) throw new Error('claimed the wrong run');
+    const lease = c.c.lease;
+    const pin = (route: string, version: number, l = lease) =>
+      uow.transaction(async (r) => {
+        await r.runs.pinRoute(l, route, version);
+        return { ok: true };
+      });
+    expect(
+      (await uow.transaction(async (r) => ({ ok: true, run: await r.runs.load(run.runId) }))).run
+        ?.routePins,
+    ).toEqual({});
+    await pin('smart', 3);
+    await pin('smart', 4);
+    await pin('cheap', 1);
+    const loaded = await uow.transaction(async (r) => ({
+      ok: true,
+      run: await r.runs.load(run.runId),
+    }));
+    expect(loaded.run?.routePins).toEqual({ smart: 3, cheap: 1 });
+    await expect(
+      pin('other', 2, { ...lease, leaseVersion: lease.leaseVersion + 1 }),
+    ).rejects.toThrow(/lease/i);
+  });
+
   it('REQ-059: requestCancel takes the job row lock itself, so it waits for a checkpoint to commit', async () => {
     const def = await publishedWorkflow();
     const run = newRun(def);

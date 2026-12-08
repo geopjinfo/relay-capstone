@@ -23,6 +23,7 @@ import {
   createConnectionReader,
   createConnectionGrantRepository,
   createConnectionTokenRepository,
+  createAiRunKeyRepository,
   createSecretReader,
   createUnitOfWork,
   createWebhookSendRepository,
@@ -82,6 +83,7 @@ import {
   type ConnectionResolver,
 } from './services/connection-resolver.js';
 import { createSecretResolver, type SecretResolver } from './services/secret-resolver.js';
+import { createRunKeyResolver, type RunKeyResolver } from './services/run-key-resolver.js';
 import { sandboxCodeRunner } from '@relay/code-sandbox';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
 import { startWorker, workerRetryPolicy } from './worker.js';
@@ -182,6 +184,8 @@ export function oauth2TokenFetcher(
 export function declaredFeatures(on: {
   readonly secrets: boolean;
   readonly connections?: boolean;
+  /** A worker that calls the gateway can send an ai step to its route (REQ-416). */
+  readonly aiRoutes?: boolean;
   readonly enforceLimits: boolean;
   readonly recoveryStepCeiling?: number;
   /** The node types this worker's extension catalog lists; each adds its step feature (D-1222, D-1193). */
@@ -194,6 +198,7 @@ export function declaredFeatures(on: {
       ? (['connection_refs', 'oauth2_connections', 'oauth2_consent'] as const)
       : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
+    ...(on.aiRoutes === true ? (['ai_routes'] as const) : []),
     'priority_credit',
     'failure_routing',
     'ai_input_guard',
@@ -295,6 +300,21 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       ? null
       : createSecretResolver({
           uow: createUnitOfWork(db, (ex) => ({ secretReads: createSecretReader(ex) }), hooks),
+          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+        });
+  // REQ-416: a routed ai step's run key is sealed under the same workspace key as secrets.
+  const runKeys: RunKeyResolver | null =
+    config.secrets === null
+      ? null
+      : createRunKeyResolver({
+          uow: createUnitOfWork(
+            db,
+            (ex) => ({
+              secretReads: createSecretReader(ex),
+              runKeyReads: (workspaceId: string) => createAiRunKeyRepository(ex, { workspaceId }),
+            }),
+            hooks,
+          ),
           cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
         });
 
@@ -406,6 +426,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     metrics,
     ...(secrets === null ? {} : { secrets }),
     ...(connections === null ? {} : { connections }),
+    ...(runKeys === null ? {} : { runKeys }),
     enforceLimits: config.enforceLimits,
     costLedger: config.costLedger,
     ...(config.aiBudgets
@@ -424,6 +445,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       : {}),
     secrets: secrets !== null,
     connections: connections !== null,
+    // Only a worker that can open the run key claims routed runs; others leave them queued.
+    aiRoutes: config.ai.provider === 'prism' && runKeys !== null,
     enforceLimits: config.enforceLimits,
     extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
   });

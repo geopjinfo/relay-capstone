@@ -2,7 +2,7 @@ import type { ErrorObject, ValidateFunction } from 'ajv';
 import { DomainError } from '../errors.js';
 import { keyFor } from '../idempotency/key-for.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
-import type { AiProvider, ChatMessage } from '../ports/ai-provider.js';
+import { ROUTE_VERSION_HEADER, type AiProvider, type ChatMessage } from '../ports/ai-provider.js';
 import { compileOutputSchema } from '../schema/json-schema.js';
 import type { AiCallRecord, InputGuardRecord, StepResult, TokenUsage } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
@@ -187,10 +187,13 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
         };
         return calls.length === 0 ? failed : { ...failed, tokens: sum(calls), attempts: calls };
       };
+      // A routed step's repair call goes to the version its first call got (REQ-416).
+      let route = ctx.aiRoute;
       async function call(n: 1 | 2, messages: readonly ChatMessage[]): Promise<Checked> {
         const response = await deps.provider.complete(
           {
-            model: deps.model,
+            model: route === undefined ? deps.model : route.name,
+            ...(route === undefined ? {} : { route }),
             messages,
             temperature: TEMPERATURE,
             maxTokens: deps.maxTokens,
@@ -206,7 +209,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
           kind: 'ai_call',
           call: n,
           promptVersion: PROMPT_VERSION,
-          modelRequested: deps.model,
+          modelRequested: route === undefined ? deps.model : route.name,
           modelReturned: response.model,
           messages,
           rawText: response.text,
@@ -215,6 +218,10 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
           finishReason: response.finishReason,
           ...(response.meta === undefined ? {} : { meta: response.meta }),
         });
+        const answered = routeVersionOf(response.meta);
+        if (route !== undefined && route.version === undefined && answered !== undefined) {
+          route = { ...route, version: answered };
+        }
         return checked;
       }
 
@@ -259,6 +266,15 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
     },
   };
   return guarded(unguarded);
+}
+
+/** The route version a gateway answer names, when it is a well-formed one. */
+export function routeVersionOf(
+  meta: Readonly<Record<string, string>> | undefined,
+): number | undefined {
+  const raw = meta?.[ROUTE_VERSION_HEADER];
+  if (raw === undefined || !/^[1-9]\d{0,3}$/.test(raw)) return undefined;
+  return Number(raw);
 }
 
 /** Applies the planner's input guard verdict, when the workflow has one (REQ-499, D-1195). */

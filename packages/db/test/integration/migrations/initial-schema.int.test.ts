@@ -112,6 +112,7 @@ describe('initial migration', () => {
       '0071_integration_source_url',
       '0072_teams_conversations',
       '0099_ai_run_keys',
+      '0100_run_route_pins',
     ]);
   });
 

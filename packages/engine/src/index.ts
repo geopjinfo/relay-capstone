@@ -177,7 +177,13 @@ export type {
   StepResult,
   TokenUsage,
 } from './types.js';
-export { aiExecutor, aiMessages, PROMPT_VERSION, type AiExecutorDeps } from './executors/ai.js';
+export {
+  aiExecutor,
+  aiMessages,
+  PROMPT_VERSION,
+  routeVersionOf,
+  type AiExecutorDeps,
+} from './executors/ai.js';
 export { codeExecutor, randomSeedFor, type CodeExecutorDeps } from './executors/code.js';
 export {
   checkMatchInputParams,
@@ -256,7 +262,14 @@ export {
   type RetryPolicy,
 } from './retry/retry-policy.js';
 export { maxReclaimsError, reclaimBackoffMs, reclaimCapExceeded } from './reclaim/reclaim-cap.js';
-export type { AiProvider, AiRequest, AiResponse, ChatMessage } from './ports/ai-provider.js';
+export { ROUTE_VERSION_HEADER } from './ports/ai-provider.js';
+export type {
+  AiProvider,
+  AiRequest,
+  AiResponse,
+  AiRoute,
+  ChatMessage,
+} from './ports/ai-provider.js';
 export type { CodeRunner, CodeRunOutcome, CodeRunRequest, CodeSeed } from './ports/code-runner.js';
 export {
   type SecretCipher,

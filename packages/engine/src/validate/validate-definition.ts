@@ -66,7 +66,8 @@ export type PublishErrorCode =
   | 'invalid_on_failure'
   | 'invalid_redaction'
   | 'invalid_connection_ref'
-  | 'invalid_guards';
+  | 'invalid_guards'
+  | 'invalid_ai_routes';
 
 export type PublishWarningCode =
   'approval_path_missing' | 'approval_already_used' | 'limit_not_enforced' | 'ai_token_budget_zero';
@@ -268,6 +269,39 @@ function checkFailureRouting(
       'on_failure.workflow_id',
       'a workflow cannot be its own failure handler',
     );
+  }
+}
+
+/** The gateway's own rule for a route name (REQ-415), so publish refuses what it would. */
+const ROUTE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
+/** More than a workflow could need; keeps a snapshot's block small. */
+export const MAX_AI_ROUTES = 100;
+
+/** Which route each ai node calls: a v2 field, refused unless its flag is on (REQ-416). */
+function checkAiRoutes(def: WorkflowDefinition, options: ValidateOptions, issues: IssueList): void {
+  const routes = def.ai_routes;
+  if (routes === undefined) return;
+  if (options.aiRoutes !== true) {
+    issues.error('invalid_ai_routes', 'ai_routes', 'ai_routes needs RELAY_PROVIDER_CONNECTIONS');
+    return;
+  }
+  const entries = Object.entries(routes);
+  if (entries.length > MAX_AI_ROUTES) {
+    issues.error('invalid_ai_routes', 'ai_routes', `at most ${String(MAX_AI_ROUTES)} entries`);
+    return;
+  }
+  const aiNodes = new Set(def.nodes.filter((n) => n.type === 'ai').map((n) => n.id));
+  for (const [nodeId, route] of entries) {
+    const path = `ai_routes.${nodeId}`;
+    if (!aiNodes.has(nodeId)) {
+      issues.error('invalid_ai_routes', path, `"${nodeId}" is not an ai node in this workflow`);
+    } else if (!ROUTE_NAME.test(route)) {
+      issues.error(
+        'invalid_ai_routes',
+        path,
+        'a route name is a lowercase letter, then lowercase letters, digits or -, at most 40',
+      );
+    }
   }
 }
 
@@ -814,6 +848,8 @@ export interface ValidateOptions {
   readonly aiInputGuard?: boolean;
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
+  /** RELAY_PROVIDER_CONNECTIONS: a definition may carry an `ai_routes` block (REQ-416). */
+  readonly aiRoutes?: boolean;
   /** The limits RELAY_ENFORCE_LIMITS enforces, which publish no longer warns about (REQ-234). */
   readonly enforcedLimits?: readonly EnforcedLimit[];
   /** RELAY_EXT_CATALOG: extension node types publish accepts beside the pack's (REQ-207, REQ-497). */
@@ -952,6 +988,7 @@ export function validateDefinition(
   checkApprovalPaths(def, catalog, byId, issues);
   checkLimits(def, issues, options.enforcedLimits ?? []);
   checkRedaction(def, issues);
+  checkAiRoutes(def, options, issues);
 
   const warnings = Object.freeze(issues.warnings);
   const [first, ...rest] = issues.errors;

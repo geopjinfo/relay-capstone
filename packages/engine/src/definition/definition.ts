@@ -90,6 +90,10 @@ const guardsSchema = z.strictObject({
   ai_input: z.enum(INPUT_GUARD_POLICIES),
 });
 
+// v2 (REQ-416, D-1640): which of the workspace's AI routes an ai node calls, by node id. Shape
+// only here; the flag, the node and the route name are publish's checks.
+const aiRoutesSchema = z.record(z.string(), z.string());
+
 const nodeSchema = z.strictObject({
   id: z.string().min(1),
   type: z.string(),
@@ -114,6 +118,7 @@ const definitionSchema = z.strictObject({
   trigger: triggerSchema,
   on_failure: onFailureSchema.optional(),
   redaction: redactionSchema.optional(),
+  ai_routes: aiRoutesSchema.optional(),
   entry: nodeRef,
   limits: limitsSchema,
   nodes: z.array(nodeSchema),

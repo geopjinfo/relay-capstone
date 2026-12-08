@@ -132,6 +132,13 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Open the step to see which rules matched, check the input that triggered the run, then re-run with clean input.',
     action: 'step',
   },
+  ai_run_key_missing: {
+    title:
+      "The AI step calls one of the workspace's AI routes, but the workspace has no run key Relay can use.",
+    safe: 'The model was not called and nothing was sent.',
+    next: 'Ask an admin to mint the run key under AI routes, then re-run.',
+    action: 'workflow',
+  },
   code_error: {
     title: "A code step's program failed or returned something its output schema does not allow.",
     safe: 'The code runs in a sandbox with no network, so it sent nothing.',

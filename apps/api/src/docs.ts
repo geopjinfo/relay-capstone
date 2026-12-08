@@ -31,7 +31,7 @@ const PRODUCTION_ONLY: ReadonlySet<string> = new Set(PRODUCTION_ONLY_ERROR_CODES
 const gradedCode = (code: string): boolean => !PRODUCTION_ONLY.has(code);
 
 /** Definition fields only production accepts; the graded document leaves them out (REQ-085). */
-const PRODUCTION_ONLY_DEFINITION_FIELDS = ['guards', 'redaction'] as const;
+const PRODUCTION_ONLY_DEFINITION_FIELDS = ['guards', 'redaction', 'ai_routes'] as const;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);

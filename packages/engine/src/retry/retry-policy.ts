@@ -69,6 +69,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   wait_timed_out: 'permanent',
   // REQ-499: the same input trips the same rules on every try.
   ai_input_flagged: 'permanent',
+  // REQ-416: only an admin minting the workspace's run key fixes a missing or unreadable one.
+  ai_run_key_missing: 'permanent',
   // REQ-626: a bad address, a refused domain or a worker with no transport stays so.
   invalid_email: 'permanent',
   recipient_not_allowed: 'permanent',

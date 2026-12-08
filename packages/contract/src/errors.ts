@@ -24,6 +24,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_guards',
   'invalid_redaction',
   'invalid_connection_ref',
+  'invalid_ai_routes',
 ] as const;
 
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */
@@ -104,6 +105,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   // A redaction block is production-only (REQ-571), so graded publish never sends this.
   'invalid_redaction',
   'invalid_connection_ref',
+  // An ai_routes block is production-only (REQ-416), so graded publish never sends this.
+  'invalid_ai_routes',
   'connection_missing',
   'connection_check_refused',
   'connection_consent_refused',

@@ -1,5 +1,6 @@
 import type { StepType } from '../catalog/catalog.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
+import type { AiRoute } from '../ports/ai-provider.js';
 import type { StepResult } from '../types.js';
 
 export interface ExecutionContext {
@@ -21,6 +22,11 @@ export interface ExecutionContext {
    * opened the pinned version; never stored, logged or traced.
    */
   readonly signing?: RequestSigning;
+  /**
+   * The route an `ai` step calls, with the workspace's run key (REQ-416). Set by the worker for a
+   * node the snapshot's `ai_routes` names; never stored, logged or traced.
+   */
+  readonly aiRoute?: AiRoute;
 }
 
 /** How an `http_request` signs the bytes it sends with an hmac connection (REQ-465, D-1277). */

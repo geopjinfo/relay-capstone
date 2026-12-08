@@ -175,6 +175,10 @@ export const WorkflowDefinition = z.strictObject({
   trigger: TriggerDefinition,
   on_failure: OnFailure.optional().describe('The workflow a failed run of this one starts'),
   redaction: Redaction.optional().describe('Masking for AI step prompts (REQ-571)'),
+  ai_routes: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe("Which of the workspace's AI routes an ai node calls, by node id (REQ-416)"),
   entry: NodeRef,
   limits: Limits,
   nodes: z.array(NodeDefinition),
