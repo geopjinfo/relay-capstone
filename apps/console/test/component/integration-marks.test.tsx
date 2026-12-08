@@ -363,8 +363,9 @@ describe('integration marks (REQ-511)', () => {
       (b) => b.querySelector('code')?.textContent === 'issue_refund',
     );
     expect(refundRow?.querySelector('[data-mark="file"] img')).toHaveAttribute('src', src);
-    // One list read serves every card and row.
+    // One list read serves every card and row, and the flags come from the shell's one read.
     expect(view.calls.filter((c) => c.path === '/integrations')).toHaveLength(1);
+    expect(view.calls.filter((c) => c.path === '/ops/flags')).toHaveLength(1);
   });
 
   it('REQ-511: where imports are off the builder reads no integrations and shows monograms', async () => {
@@ -380,7 +381,33 @@ describe('integration marks (REQ-511)', () => {
     expect(card(canvas, 'issue_refund').querySelector('[data-mark="monogram"]')).toHaveTextContent(
       'SA',
     );
+    const pane = screen.getByRole('region', { name: 'Steps' });
+    const refundRow = Array.from(pane.querySelectorAll('button[data-step-row]')).find(
+      (b) => b.querySelector('code')?.textContent === 'issue_refund',
+    );
+    expect(refundRow?.querySelector('[data-mark="monogram"]')).toHaveTextContent('SA');
+    await new Promise((r) => setTimeout(r, 100));
     // The list is the marks' read; the operation form's own detail read is another feature's.
+    expect(view.calls.some((c) => c.path === '/integrations')).toBe(false);
+  });
+
+  it('REQ-511: a read-only workflow graph keeps the monogram and reads no list, even with an uploaded mark', async () => {
+    const view = renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: {
+        'GET /ops/flags': IMPORT_ON,
+        [`GET /workflows/${WF}`]: () => json(200, withVendorSteps()),
+        'GET /integrations': () =>
+          json(200, { integrations: [shopApi({ sha256: SHA, has_dark: false })] }),
+      },
+    });
+    const graph = await screen.findByRole('group', { name: /graph/i });
+    await within(graph).findByText('refund_gate');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(card(graph, 'issue_refund').querySelector('[data-mark="monogram"]')).toHaveTextContent(
+      'SA',
+    );
+    expect(graph.querySelector('[data-mark="file"]')).toBeNull();
     expect(view.calls.some((c) => c.path === '/integrations')).toBe(false);
   });
 });

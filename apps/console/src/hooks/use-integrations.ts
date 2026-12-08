@@ -1,22 +1,16 @@
-import {
-  skipToken,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type UseQueryResult,
-} from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type {
-  FlagsResponse,
   Integration,
   IntegrationDiff,
   IntegrationList,
   IntegrationSummary,
   PutIntegrationMarkRequest,
 } from '@relay/contract';
-import { useCallback } from 'react';
+import { useMemo } from 'react';
 import type { MarkFiles } from '../components/integration-mark.js';
 import { useApi } from '../api/api-context.js';
 import { integrationStatus } from '../app/integrations.js';
+import { useCachedBootFlags } from './use-profile.js';
 import {
   deleteIntegrationMark,
   getIntegration,
@@ -120,16 +114,13 @@ const MARK_READ_STALE_MS = 60_000;
  * boot flags only from the cache the shell filled, so it never adds a flags call.
  */
 export function useImportedMarks(): (integration: string) => MarkFiles | null {
-  const flags = useQuery<FlagsResponse>({ queryKey: queryKeys.flags(), queryFn: skipToken });
+  const flags = useCachedBootFlags();
   const importsOn =
-    flags.data !== undefined && integrationStatus(OPENAPI_IMPORT, flags.data).state === 'ready';
+    flags !== undefined && integrationStatus(OPENAPI_IMPORT, flags).state === 'ready';
   const list = useIntegrations({ enabled: importsOn, staleTime: MARK_READ_STALE_MS });
   const integrations = importsOn ? list.data?.integrations : undefined;
-  return useCallback(
-    (integration: string) => {
-      const found = integrations?.find((i) => i.name === integration);
-      return found === undefined ? null : markFilesOf(found);
-    },
-    [integrations],
-  );
+  return useMemo(() => {
+    const byName = new Map(integrations?.map((i) => [i.name, markFilesOf(i)]));
+    return (integration: string) => byName.get(integration) ?? null;
+  }, [integrations]);
 }
