@@ -106,13 +106,23 @@ const CHECK_FIRST_DEFAULT = { url: '', field: 'body.count', op: 'equals', value:
  * it adds carry text params only.
  */
 function checkFirst(d: WorkflowDefinition, sendId: string): ReturnType<Fix['apply']> {
-  const result = addCheckFirst(d, sendId, CHECK_FIRST_DEFAULT);
+  // Steps are matched back by id, so a repeated id anywhere could swap one step for another.
+  const result =
+    repeatedIds(d).size > 0
+      ? ({ ok: false } as const)
+      : addCheckFirst(d, sendId, CHECK_FIRST_DEFAULT);
   if (!result.ok) {
     return fail('unknown_node', `${sendId} changed since the check. Wait for the next check.`);
   }
   const before = new Map(d.nodes.map((n) => [n.id, n]));
-  const edges = (n: PatternNode) =>
-    Object.fromEntries(EDGE_KEYS.flatMap((k) => (n[k] === undefined ? [] : [[k, n[k]]])));
+  const edges = (n: PatternNode): Pick<NodeDef, Port> => {
+    const out: { -readonly [K in Port]?: string | null } = {};
+    for (const k of EDGE_KEYS) {
+      const target = n[k];
+      if (target !== undefined) out[k] = target;
+    }
+    return out;
+  };
   const nodes = result.definition.nodes.map((n): NodeDef => {
     const old = before.get(n.id);
     if (old !== undefined) return { ...old, ...edges(n) };
@@ -319,7 +329,7 @@ export function fixesFor(
       ];
     }
     case 'unprotected_send': {
-      if (!single(definition, node)) return [];
+      if (!single(definition, node) || repeatedIds(definition).size > 0) return [];
       // Offered only where the helper would add it: not on a send already checked first.
       if (!addCheckFirst(definition, node.id, CHECK_FIRST_DEFAULT).ok) return [];
       const id = node.id;

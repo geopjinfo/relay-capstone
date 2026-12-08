@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogNode, WorkflowDefinition } from '@relay/contract';
+import { isCheckedFirst } from '@relay/contract/check-before-send';
 import { fewestSteps, fixesFor, nextProblem, type Fix } from '../../../src/builder/fixes.js';
 import type { Issue } from '../../../src/builder/issues.js';
-import { isCheckedFirst } from '@relay/contract/check-before-send';
 import { workflowFor } from '../../support/fixtures.js';
 
 const triage = workflowFor('wf_support_triage').definition;
@@ -487,6 +487,35 @@ describe('fixesFor unprotected_send (REQ-481)', () => {
     expect(fixesFor(def, { ...finding, path: 'nodes.2' })).toEqual([]);
   });
 
+  it('REQ-481: a send behind a condition branch is repointed there, and the predecessor keeps its params', () => {
+    const branched: WorkflowDefinition = {
+      ...plain,
+      entry: 'route',
+      nodes: [
+        {
+          id: 'route',
+          type: 'condition',
+          params: { left: '{{trigger.body.kind}}', op: 'equals', right: 'note' },
+          on_true: 'add_note',
+          on_false: 'done',
+        },
+        { ...plain.nodes[0], next: null },
+        plain.nodes[1],
+      ],
+    };
+    const result = fixesFor(branched, { ...finding, path: 'nodes.1' })[0]?.apply(branched);
+    if (result?.ok !== true) throw new Error('no fix');
+    expect(result.definition.entry).toBe('route');
+    expect(result.definition.nodes[0]).toEqual({
+      ...branched.nodes[0],
+      on_true: 'add_note_lookup',
+    });
+    expect(result.definition.nodes.find((n) => n.id === 'add_note_check')).toMatchObject({
+      on_true: 'add_note',
+      on_false: null,
+    });
+  });
+
   it('REQ-481: offers nothing when the ids it needs are taken or the finding is stale', () => {
     const taken: WorkflowDefinition = {
       ...plain,
@@ -494,5 +523,11 @@ describe('fixesFor unprotected_send (REQ-481)', () => {
     };
     expect(fixesFor(taken, finding)).toEqual([]);
     expect(fixesFor(plain, { ...finding, node_id: 'done' })).toEqual([]);
+    // A repeated id elsewhere: steps are matched back by id, so the fix stays out.
+    const twice: WorkflowDefinition = {
+      ...plain,
+      nodes: [...plain.nodes, { id: 'done', type: 'notify', params: {} }],
+    };
+    expect(fixesFor(twice, finding)).toEqual([]);
   });
 });
