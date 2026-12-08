@@ -87,9 +87,13 @@ export function AuthChooser(props: {
   const options = authOptions(props.operation);
   const alternatives = options.kind === 'choices' ? options.alternatives : [];
   const [choice, setPicked] = useState(0);
-  // What the auth fills wins, so an undo or a value set elsewhere shows under its own scheme.
+  // The choice stands while the auth fills it; otherwise the alternative the auth fills shows, so
+  // an undo or a value set elsewhere appears under its own scheme. Alternatives can share a header.
   const filled = filledAlternative(alternatives, props.auth);
-  const picked = filled === -1 ? choice : filled;
+  const choiceFilled = (alternatives[choice] ?? []).every(
+    (need) => connectionFor(props.auth, need.header) !== null,
+  );
+  const picked = filled === -1 || choiceFilled ? choice : filled;
   const chosen = alternatives[picked] ?? alternatives[0] ?? [];
   const choose = (next: number): void => {
     // Headers only the other alternatives need are cleared, so the step never signs twice.

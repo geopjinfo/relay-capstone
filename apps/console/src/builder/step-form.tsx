@@ -70,10 +70,20 @@ const OPERATION_PARAMS: ReadonlySet<string> = new Set(['path', 'query', 'header'
  */
 function chooserCovers(operation: AuthOperation, auth: unknown, connectionsOn: boolean): boolean {
   const options = authOptions(operation);
-  if (options.kind !== 'choices' || !connectionsOn) return auth === undefined;
+  if (auth === undefined) return true;
+  if (options.kind !== 'choices' || !connectionsOn) return false;
+  if (typeof auth !== 'object' || auth === null || Array.isArray(auth)) return false;
   const headers = new Set(options.alternatives.flat().map((n) => n.header.toLowerCase()));
-  const set = typeof auth === 'object' && auth !== null ? Object.keys(auth) : [];
-  return set.every((k) => headers.has(k.toLowerCase()));
+  const seen = new Set<string>();
+  // Each header once, holding a connection reference, else the selects can't show it.
+  return Object.entries(auth).every(([k, v]) => {
+    const lower = k.toLowerCase();
+    const fresh = !seen.has(lower);
+    seen.add(lower);
+    const isRef =
+      typeof v === 'object' && v !== null && typeof Reflect.get(v, '$connection') === 'string';
+    return fresh && headers.has(lower) && isRef;
+  });
 }
 const GROUP_LABEL = { path: 'Path', query: 'Query', header: 'Header' } as const;
 

@@ -297,4 +297,38 @@ describe('imported operation form (REQ-494)', () => {
       await within(form).findByText(/needs credentials no connection type can carry/),
     ).toBeVisible();
   });
+
+  it('REQ-494: alternatives that share a header can still be switched', async () => {
+    const { user, form, latest } = await openStep(
+      withStep({ ...PIN, auth: { Authorization: { $connection: 'stripe_live' } } }),
+      {
+        [OPERATION_PATH]: operation({
+          security: [['bearerAuth'], ['basicAuth']],
+          auth_schemes: [
+            SCHEMES[0],
+            { name: 'basicAuth', scheme: { kind: 'basic', connection_types: ['basic'] } },
+          ],
+        }),
+        'GET /ops/flags': FLAGS_ON,
+        'GET /catalog/connections': CONNECTIONS,
+      },
+    );
+    await user.click(await within(form).findByRole('radio', { name: 'basicAuth' }));
+    expect(within(form).getByRole('radio', { name: 'basicAuth' })).toBeChecked();
+    const basic = within(form).getByRole('combobox', { name: 'basicAuth (Authorization header)' });
+    await user.selectOptions(basic, 'crm');
+    await latest((d) => {
+      expect(step(d)?.params?.['auth']).toEqual({ Authorization: { $connection: 'crm' } });
+    });
+  });
+
+  it('REQ-494: a credential that is not a connection reference stays visible as JSON', async () => {
+    const { form } = await openStep(withStep({ ...PIN, auth: { Authorization: 'Bearer x' } }), {
+      [OPERATION_PATH]: operation(),
+      'GET /ops/flags': FLAGS_ON,
+      'GET /catalog/connections': CONNECTIONS,
+    });
+    await within(form).findByRole('combobox', { name: 'bearerAuth (Authorization header)' });
+    expect(within(form).getByRole('textbox', { name: 'Auth' })).toBeVisible();
+  });
 });
