@@ -1461,6 +1461,7 @@ describe('route scopes', () => {
       getCapture: vi.fn(),
       setCapture: vi.fn(),
       getContent: vi.fn(),
+      gatewayKey: vi.fn(),
       route,
     };
     const as = (role: 'viewer' | 'editor') => ({
