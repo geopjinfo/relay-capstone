@@ -215,7 +215,8 @@ export function mockGithub(opts: MockGithubOptions) {
           sample: found.sample,
         });
       } catch (err) {
-        // Nothing was stored, so the step's retry runs the call once.
+        // Usually nothing was stored and the retry runs the call once; if the commit landed
+        // unseen, the retry gets it replayed.
         opts.log.error({ err }, 'mock GitHub could not write its ledger');
         send(res, 503, { message: 'Service unavailable', code: 'ledger_unavailable' });
         return;

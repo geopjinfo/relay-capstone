@@ -29,13 +29,11 @@ export interface MockLedger {
 
 type Queryable = Pick<pg.Pool, 'query'>;
 
-// One advisory lock key for the DDL, so two controllers starting together don't race on it.
-const DDL_LOCK = 574_001;
-
 export async function ensureMockLedger(pool: Queryable): Promise<void> {
-  // One simple query with several statements runs as one transaction, so the lock covers the DDL.
+  // One simple query with several statements runs as one transaction, so the lock covers the DDL
+  // and two controllers starting together don't race on it.
   await pool.query(`
-    SELECT pg_advisory_xact_lock(${String(DDL_LOCK)});
+    SELECT pg_advisory_xact_lock(hashtextextended('demo_mock.github_calls', 0));
     CREATE SCHEMA IF NOT EXISTS demo_mock;
     CREATE TABLE IF NOT EXISTS demo_mock.github_calls (
       id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

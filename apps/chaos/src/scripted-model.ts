@@ -194,7 +194,8 @@ export function send(
   body: unknown,
   headers: Readonly<Record<string, string>> = {},
 ): void {
-  const text = JSON.stringify(body);
+  // A sample with no body answers null, the same as its replay from the ledger.
+  const text = JSON.stringify(body ?? null);
   res.writeHead(status, {
     ...headers,
     'content-type': 'application/json',

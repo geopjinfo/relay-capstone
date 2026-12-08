@@ -200,7 +200,16 @@ describe('REQ-574: the mock GitHub keeps its answers in a ledger', () => {
         },
         body: JSON.stringify(body),
       });
-    return { gh, post, seen };
+    const send = (o: { path?: string; authorization?: string; text?: string }) =>
+      fetch(`http://127.0.0.1:${String(port)}${o.path ?? PULLS}`, {
+        method: 'POST',
+        headers: {
+          authorization: o.authorization ?? 'Bearer demo-token-for-the-test-only',
+          'idempotency-key': 'run_1:4',
+        },
+        body: o.text ?? JSON.stringify(revert('812')),
+      });
+    return { gh, post, send, seen };
   }
 
   it('REQ-574: stores the answer with the step key before sending it', async () => {
@@ -252,10 +261,13 @@ describe('REQ-574: the mock GitHub keeps its answers in a ledger', () => {
   });
 
   it('REQ-574: refusals and over-long keys never reach the ledger', async () => {
-    const { post, seen } = await serve(() => Promise.resolve({ kind: 'stored' }));
+    const { post, send, seen } = await serve(() => Promise.resolve({ kind: 'stored' }));
     expect((await post(revert('999'), 'run_1:4')).status).toBe(422);
     const long = await post(revert('812'), 'k'.repeat(256));
     expect(long.status).toBe(400);
+    expect((await send({ path: '/repos/other/repo/pulls' })).status).toBe(404);
+    expect((await send({ authorization: 'Bearer wrong' })).status).toBe(401);
+    expect((await send({ text: '{not json' })).status).toBe(400);
     expect(seen).toEqual([]);
   });
 });

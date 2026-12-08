@@ -6,6 +6,7 @@ import {
   ensureMockLedger,
   pgMockLedger,
   pruneMockLedger,
+  requestHash,
   type LedgerEntry,
 } from '../../src/mock-ledger.js';
 
@@ -61,6 +62,30 @@ describe('REQ-574: the mock GitHub ledger in Postgres', () => {
     }
     const t = await db.pool.query("SELECT to_regclass('demo_mock.github_calls') AS t");
     expect(t.rows[0]).toEqual({ t: 'demo_mock.github_calls' });
+  });
+
+  it('REQ-574: a row holds the key, method, path, request hash, status, body, sample and time', async () => {
+    const key = `run_${randomUUID()}:4`;
+    const e = entry(key);
+    await pgMockLedger(pool).record(e);
+    const row: unknown = (
+      await db.pool.query(
+        `SELECT idempotency_key, method, path, request_hash, status, body, sample,
+                created_at > now() - interval '1 minute' AS recent
+           FROM demo_mock.github_calls WHERE idempotency_key = $1`,
+        [key],
+      )
+    ).rows[0];
+    expect(row).toEqual({
+      idempotency_key: key,
+      method: 'POST',
+      path: '/repos/example-org/shop/pulls',
+      request_hash: requestHash('POST', '/repos/example-org/shop/pulls', e.request),
+      status: 201,
+      body: e.body,
+      sample: 'Rollback approved',
+      recent: true,
+    });
   });
 
   it('REQ-574: fifty concurrent requests with one key leave one row and get one answer', async () => {

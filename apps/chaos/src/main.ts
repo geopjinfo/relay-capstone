@@ -67,7 +67,7 @@ if (config.RELAY_DEMO_GITHUB_PORT > 0 && githubCalls.length === 0)
 // Its ledger and key reservations live in Postgres, so a restart repeats nothing (REQ-574). Its
 // own pool: fifty repeats of one key wait on each other, not on the visitor routes' reads.
 const githubPool =
-  config.RELAY_DEMO_GITHUB_PORT > 0
+  config.RELAY_DEMO_GITHUB_PORT > 0 && config.RELAY_DEMO_GITHUB_TOKEN !== undefined
     ? new pg.Pool({
         connectionString: config.DATABASE_URL,
         max: 4,
