@@ -87,6 +87,14 @@ export function secretsEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** Tenant keys and bindings exist only in production with `RELAY_SECRET_BINDINGS` on (REQ-384). */
+export function secretBindingsEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    secretsEnabled(boot) &&
+    boot?.flags.some(({ name, value }) => name === 'RELAY_SECRET_BINDINGS' && value) === true
+  );
+}
+
 /** The api serves review comments only in production with `RELAY_STEP_COMMENTS` on (REQ-331). */
 export function stepCommentsEnabled(boot: FlagsResponse | undefined): boolean {
   return (

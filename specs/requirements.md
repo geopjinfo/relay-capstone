@@ -4090,6 +4090,7 @@ Depends on REQ-223, REQ-224 and REQ-212. Decision D-1689 (redesigned per the wav
 - The worker sends the bound secret at the pinned version; a revoked bound version fails the step `secret_revoked` naming it. A run with any alias needs the engine feature `secret_bindings`, which every worker with the secrets store declares, so an older worker never claims it, and the api's start guard checks it with the flag on.
 - A re-run keeps the original run's tenant and pins the bound secret's current version; a key for a different tenant gets 403 `forbidden`. A tenant key re-running an untenanted run makes the new run its own. A recovered run copies the binding and its need for `secret_bindings`; a key for a different tenant confirming a recovery gets 404, as for a run it can't see.
 - Under `graded`, routes, runs, hooks, triggers and the graded OpenAPI document are unchanged: no binding is read, and `/hooks` never answers 422 for one.
+- Console (part two, D-1831): in production with the flag on, the workflow page lists each tenant's bindings and saves one tenant's whole map, with one picker per secret name the definition references and only secrets with an active version offered; clearing every name removes the tenant, and a malformed tenant is refused before any call. The API keys form takes an optional tenant and each key shows its tenant. With the flag off or outside production neither control shows and no bindings read is made.
 
 ### REQ-446 Scoped API keys for runtime settings (v2 Must, G9, size S)
 

@@ -675,6 +675,8 @@ With `RELAY_SECRET_BINDINGS=true` (production profile only, needs `RELAY_SECRETS
 - **422 `idempotency_key_reused` from a tenant key.** Another tenant already used that Idempotency-Key on this workflow. Keys are per workflow, not per tenant, so prefix them with the tenant.
 - **Rolling out.** Every worker with `RELAY_SECRETS` declares `secret_bindings` from this release on, and the api refuses to start with the flag on while a live worker lacks it. A run that bound a secret is never claimed by an older worker. Finish rolling out the api before giving keys a tenant: an older api replica ignores the tenant and pins the shared secret.
 
+In the console, open the workflow and use its Tenant secrets section: type the tenant, pick the secret each referenced name sends, and save. Edit a tenant to change its map; set every name back to the workspace secret to remove it. API keys take their tenant on the API keys page when they are created.
+
 ## Connections
 
 With `RELAY_CONNECTIONS=true` (production profile only, needs `RELAY_SECRETS`) admins keep typed credentials at `/connections` (REQ-460, D-1270). They are sealed under the same workspace key as secrets, so the KEK escrow and rotation steps above cover them too: a rewrap moves the workspace key and every connection version still opens.
