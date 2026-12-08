@@ -61,9 +61,17 @@ describe('site analytics in a browser (REQ-403)', () => {
       cookie: document.cookie,
       local: localStorage.length,
       session: sessionStorage.length,
-      scripts: document.scripts.length,
+      // The demo bundle (REQ-392) is the page's one script; analytics adds none and no inline code.
+      scripts: [...document.scripts].map((s) =>
+        s.src === '' ? 'inline' : new URL(s.src).pathname.replace(/-[\w-]+\.js$/, '.js'),
+      ),
     }));
-    expect(stored).toEqual({ cookie: '', local: 0, session: 0, scripts: 0 });
+    expect(stored).toEqual({
+      cookie: '',
+      local: 0,
+      session: 0,
+      scripts: ['/assets/index.js'],
+    });
     expect(await page.context().cookies()).toEqual([]);
     await page.close();
   });
