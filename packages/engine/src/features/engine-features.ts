@@ -66,6 +66,9 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `retrieve_step` is needed by a run with a `retrieve` node (REQ-475) and guards
  * RELAY_KNOWLEDGE_BASE. A worker declares it only when it can embed a query and read the
  * knowledge base tables, which that flag turns on.
+ * `secret_bindings` is needed by a run whose trigger bound a tenant's secrets in place of the
+ * names its definition uses (REQ-384) and guards RELAY_SECRET_BINDINGS: an older worker would
+ * send the workspace's default secret instead of the tenant's.
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -98,6 +101,7 @@ export const ENGINE_FEATURES = [
   'call_workflow_step',
   'sheets_find_update_steps',
   'retrieve_step',
+  'secret_bindings',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -154,6 +158,8 @@ export function extensionStepFeatures(nodeTypes: readonly string[]): EngineFeatu
 /** What a run needs, from what the trigger pinned. Sorted, so equal needs compare equal. */
 export function requiredFeatures(run: {
   readonly secretPins?: Readonly<Record<string, number>>;
+  /** Definition name to the tenant's bound secret (REQ-384); absent or empty means none. */
+  readonly secretAliases?: Readonly<Record<string, string>>;
   readonly connectionPins?: Readonly<Record<string, number>>;
   readonly priorityCredit?: boolean;
   readonly snapshot?: Pick<
@@ -186,6 +192,9 @@ export function requiredFeatures(run: {
   if (run.priorityCredit === true) needs.push('priority_credit');
   if (run.secretPins !== undefined && Object.keys(run.secretPins).length > 0) {
     needs.push('secret_refs');
+  }
+  if (run.secretAliases !== undefined && Object.keys(run.secretAliases).length > 0) {
+    needs.push('secret_bindings');
   }
   if (run.connectionPins !== undefined && Object.keys(run.connectionPins).length > 0) {
     needs.push('connection_refs');

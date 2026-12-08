@@ -307,7 +307,8 @@ export function declaredFeatures(on: {
   readonly extensionNodeTypes?: readonly string[];
 }): string[] {
   return [
-    ...(on.secrets ? (['secret_refs'] as const) : []),
+    // Every worker with the store from REQ-384 on sends a tenant's bound secret.
+    ...(on.secrets ? (['secret_refs', 'secret_bindings'] as const) : []),
     // The connection resolver gets oauth2 tokens from REQ-466 on, and consent grants from part two.
     ...(on.connections === true
       ? (['connection_refs', 'oauth2_connections', 'oauth2_consent'] as const)

@@ -215,6 +215,8 @@ export const SUCCESS_STATUS = {
   getGitSource: 200,
   putGitSource: 200,
   deleteGitSource: 204,
+  listSecretBindings: 200,
+  putSecretBindings: 200,
   putRetryPolicy: 200,
   listPrompts: 200,
   getPromptHistory: 200,

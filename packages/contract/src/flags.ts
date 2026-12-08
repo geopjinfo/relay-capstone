@@ -461,6 +461,16 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_SECRET_BINDINGS',
+    description:
+      "Per-tenant secret bindings: an API key can carry a tenant, and /workflows/{id}/secret-bindings maps the secret names a workflow references to that tenant's own secrets, pinned on each run the key starts; needs RELAY_SECRETS (REQ-384)",
+    graded: 'forced_off',
+    // Off by default: it needs RELAY_SECRETS, which needs an operator's KEK.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_DRAFT_REVIEW',
     description:
       'Draft review: /workflows/{id}/reviews asks for a review of the stored draft, another member approves or asks for changes, and with publish_requires_review on, publish needs an approved review of the exact draft (REQ-591)',
@@ -614,6 +624,7 @@ export const FLAG_NAMES = [
   'RELAY_PROMPT_REGISTRY',
   'RELAY_KNOWLEDGE_BASE',
   'RELAY_PROMOTIONS',
+  'RELAY_SECRET_BINDINGS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

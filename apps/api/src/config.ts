@@ -675,6 +675,12 @@ export function loadApiConfig(
     !flagOn(profile.flags, 'RELAY_SECRETS')
       ? [{ path: 'RELAY_CONNECTIONS', message: 'needs RELAY_SECRETS=true' }]
       : []),
+    // A binding names secrets in the store, and only the store pins versions (REQ-384).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_SECRET_BINDINGS') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_SECRET_BINDINGS', message: 'needs RELAY_SECRETS=true' }]
+      : []),
     // A budget's spend is read from the cost ledger (REQ-417), so without it every budget reads zero.
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_AI_BUDGETS') &&

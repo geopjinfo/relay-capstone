@@ -38,6 +38,7 @@ import {
   createHierarchyRepository,
   createRepositories,
   createWorkflowGitSourceRepository,
+  createWorkflowSecretBindingRepository,
   createWorkflowRepository,
   createRecoveryRepository,
   createWebhookRepository,
@@ -258,6 +259,9 @@ import { createWorkflowReviewController } from './controllers/workflow-review-co
 import { workflowReviewRoutes } from './routes/workflow-review-routes.js';
 import { createGitSourceController } from './controllers/git-source-controller.js';
 import { gitSourceRoutes } from './routes/git-source-routes.js';
+import { createSecretBindingService } from './services/secret-binding-service.js';
+import { createSecretBindingController } from './controllers/secret-binding-controller.js';
+import { secretBindingRoutes } from './routes/secret-binding-routes.js';
 import { createPromotionService } from './services/promotion-service.js';
 import { createPromotionController } from './controllers/promotion-controller.js';
 import { promotionRoutes } from './routes/promotion-routes.js';
@@ -1019,6 +1023,9 @@ export function wireApi(w: Wiring): WiredApi {
   const flags = w.flags ?? gradedDefaults();
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const connectionsOn = flagOn(flags.flags, 'RELAY_CONNECTIONS');
+  // Per-tenant secret bindings (REQ-384): production only, on top of the secrets store.
+  const secretBindingsOn =
+    flags.profile === 'production' && secretsOn && flagOn(flags.flags, 'RELAY_SECRET_BINDINGS');
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
@@ -1202,6 +1209,12 @@ export function wireApi(w: Wiring): WiredApi {
             ...(connectionsOn
               ? { connections: createConnectionRepository(ex, DEFAULT_SCOPE) }
               : {}),
+            ...(secretBindingsOn
+              ? {
+                  apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                  secretBindings: createWorkflowSecretBindingRepository(ex, DEFAULT_SCOPE),
+                }
+              : {}),
           }),
           hooks,
         )
@@ -1211,6 +1224,7 @@ export function wireApi(w: Wiring): WiredApi {
     uow: triggerUow,
     secrets: secretsOn,
     connections: connectionsOn,
+    ...(secretBindingsOn ? { secretBindings: true } : {}),
     ...(priorityOn ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS } : {}),
     ...(w.secretCipher === undefined
       ? {}
@@ -1292,6 +1306,7 @@ export function wireApi(w: Wiring): WiredApi {
                 hooks,
               ),
               env: apiKeyEnv,
+              ...(secretBindingsOn ? { secretBindings: true } : {}),
             }),
           ),
         ),
@@ -2247,6 +2262,26 @@ export function wireApi(w: Wiring): WiredApi {
       ...(promptsOn ? [promptRoutes(createPromptController(createPromptService({ uow })))] : []),
       ...(gitWorkflows
         ? [gitSourceRoutes(createGitSourceController(createGitSourceService({ uow })))]
+        : []),
+      ...(secretBindingsOn
+        ? [
+            secretBindingRoutes(
+              createSecretBindingController(
+                createSecretBindingService({
+                  uow: createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                      secretBindings: createWorkflowSecretBindingRepository(ex, DEFAULT_SCOPE),
+                      secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                    }),
+                    hooks,
+                  ),
+                }),
+              ),
+            ),
+          ]
         : []),
       ...(draftReview
         ? [

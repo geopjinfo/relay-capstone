@@ -333,6 +333,15 @@ export {
   PutGitSourceRequest,
 } from './git-sources.js';
 export {
+  PutSecretBindingsRequest,
+  SECRET_BINDINGS_MAX,
+  SecretBindingList,
+  SecretBindingParams,
+  Tenant,
+  TENANT_PATTERN,
+  TenantSecretBindings,
+} from './secret-bindings.js';
+export {
   REVIEW_COMMENTS_MAX,
   REVIEW_LIST_MAX,
   REVIEW_NOTE_MAX,

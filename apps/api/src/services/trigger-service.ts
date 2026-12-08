@@ -7,17 +7,20 @@ import {
   type SecretCipher,
 } from '@relay/engine';
 import type {
+  ApiKeyRepository,
   AuditRepository,
   JobRepository,
   RunRepository,
   ConnectionRepository,
   FailureStep,
+  SecretBinding,
   SecretRepository,
   TriggerKeyRepository,
   TriggerTarget,
   TriggerType,
   UnitOfWork,
   WorkflowRepository,
+  WorkflowSecretBindingRepository,
 } from '@relay/db';
 import {
   CHILD_RUN_SOURCE,
@@ -267,6 +270,10 @@ export interface TriggerRepositories {
   readonly secrets?: Pick<SecretRepository, 'currentVersions' | 'readKey' | 'activeVersions'>;
   /** Needed only with connections on (REQ-460), to pin the versions a run uses. */
   readonly connections?: Pick<ConnectionRepository, 'currentVersions'>;
+  /** Needed only with RELAY_SECRET_BINDINGS on (REQ-384): the calling key's tenant. */
+  readonly apiKeys?: Pick<ApiKeyRepository, 'tenantOf'>;
+  /** Needed only with RELAY_SECRET_BINDINGS on (REQ-384): each tenant's bindings. */
+  readonly secretBindings?: Pick<WorkflowSecretBindingRepository, 'list'>;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
 
@@ -302,6 +309,11 @@ export function createTriggerService(deps: {
   readonly secrets?: boolean;
   /** RELAY_CONNECTIONS: pin each referenced connection's current version on the run (REQ-460). */
   readonly connections?: boolean;
+  /**
+   * RELAY_SECRET_BINDINGS (REQ-384): a run started by a tenant's API key sends that tenant's
+   * bound secrets. Production only, and only with `secrets` on.
+   */
+  readonly secretBindings?: boolean;
   /** Opens signing secrets (REQ-224); given with RELAY_SECRETS on. */
   readonly cipher?: SecretCipher;
   /** The workspace whose secrets sign its webhooks; required with `cipher`. */
@@ -443,27 +455,91 @@ export function createTriggerService(deps: {
    * transaction, so the run keeps using it whatever is put or revoked later (REQ-223, D-311).
    * A name with no active version refuses the trigger: the run could only fail at that step.
    * Null when the store is off or nothing is referenced.
+   *
+   * A tenant's run (REQ-384, D-1689) pins its bound secret's version under the definition's
+   * name, and records which name it bound. A name any tenant binds must be bound for this one
+   * too, so a tenant never quietly sends the workspace's shared secret.
    */
   async function pinSecrets(
     repos: TriggerRepositories,
-    definition: TriggerTarget['definition'],
-  ): Promise<Result<Readonly<Record<string, number>> | null>> {
-    if (deps.secrets !== true && definition.trigger.type !== FAILURE_TRIGGER) return ok(null);
+    wf: TriggerTarget,
+    tenant: string | null,
+  ): Promise<
+    Result<{
+      readonly pins: Readonly<Record<string, number>> | null;
+      readonly binding: SecretBinding | null;
+    }>
+  > {
+    const definition = wf.definition;
+    if (deps.secrets !== true && definition.trigger.type !== FAILURE_TRIGGER) {
+      return ok({ pins: null, binding: null });
+    }
     const names = definitionSecretNames(definition);
-    if (names.length === 0) return ok(null);
+    if (names.length === 0) {
+      return ok({ pins: null, binding: tenant === null ? null : { tenant, aliases: {} } });
+    }
     if (deps.secrets !== true) {
       return fail('secret_missing', 'the workflow references secrets but RELAY_SECRETS is off');
     }
     if (repos.secrets === undefined) throw new Error('the secrets repository is not wired');
-    const current = await repos.secrets.currentVersions(names);
-    const missing = names.filter((n) => !current.has(n));
+    const aliases: Record<string, string> = {};
+    if (tenant !== null) {
+      if (repos.secretBindings === undefined) throw new Error('secret bindings are not wired');
+      const all = await repos.secretBindings.list(wf.id);
+      const mine = all.find((t) => t.tenant === tenant)?.bindings ?? {};
+      const boundByAny = new Set(all.flatMap((t) => Object.keys(t.bindings)));
+      const unbound = names.filter((n) => boundByAny.has(n) && !Object.hasOwn(mine, n));
+      if (unbound.length > 0) {
+        // The same code as a missing secret: the run could only fail at that step. A new code
+        // would change the graded error catalogue.
+        return fail(
+          'secret_missing',
+          `tenant ${tenant} has no binding for ${unbound.join(', ')} on workflow ${wf.id}`,
+        );
+      }
+      for (const n of names) {
+        const bound = Object.hasOwn(mine, n) ? mine[n] : undefined;
+        if (bound !== undefined) aliases[n] = bound;
+      }
+    }
+    const stored = (n: string): string => aliases[n] ?? n;
+    const current = await repos.secrets.currentVersions([...new Set(names.map(stored))]);
+    const missing = [...new Set(names.map(stored).filter((n) => !current.has(n)))];
     if (missing.length > 0) {
       return fail(
         'secret_missing',
         `the workflow references ${missing.join(', ')}, which ${missing.length === 1 ? 'has' : 'have'} no active version`,
       );
     }
-    return ok(Object.fromEntries(names.map((n) => [n, current.get(n) ?? 0])));
+    return ok({
+      pins: Object.fromEntries(names.map((n) => [n, current.get(stored(n)) ?? 0])),
+      binding: tenant === null ? null : { tenant, aliases },
+    });
+  }
+
+  /**
+   * The tenant a run is for (REQ-384): the calling API key's, or for a re-run the original's.
+   * A key of one tenant can't re-run another tenant's run. Null with the flag off, so nothing
+   * here runs in graded.
+   */
+  async function tenantFor(
+    repos: TriggerRepositories,
+    source: AuditSource | null,
+    rerunTenant: string | null | undefined,
+  ): Promise<Result<string | null>> {
+    if (deps.secretBindings !== true) return ok(null);
+    let caller: string | null = null;
+    if (source?.actorType === 'api_key' && source.actorId !== null) {
+      if (repos.apiKeys === undefined) throw new Error('api keys are not wired');
+      caller = await repos.apiKeys.tenantOf(source.actorId);
+    }
+    if (rerunTenant != null && caller !== null && caller !== rerunTenant) {
+      return fail(
+        'forbidden',
+        `a key for tenant ${caller} can't re-run a run for tenant ${rerunTenant}`,
+      );
+    }
+    return ok(rerunTenant ?? caller);
   }
 
   /**
@@ -558,13 +634,17 @@ export function createTriggerService(deps: {
       readonly bulkActionId?: string;
       /** A re-run whose caller acknowledged repeats (REQ-482), for the audit row. */
       readonly acknowledgedRepeats?: boolean;
+      /** A re-run keeps the original's tenant (REQ-384). */
+      readonly rerunTenant?: string | null;
     },
   ): Promise<Result<QueuedRun>> {
     if (wf.status !== 'published' || wf.version === null) {
       return fail('workflow_not_published', `Workflow ${wf.id} is not published`);
     }
     // The serving version, not the draft a live edit may have stored since (REQ-220).
-    const pins = await pinSecrets(repos, wf.definition);
+    const tenant = await tenantFor(repos, extra.source, extra.rerunTenant);
+    if (!tenant.ok) return tenant;
+    const pins = await pinSecrets(repos, wf, tenant.value);
     if (!pins.ok) return pins;
     const connectionPins = await pinConnections(repos, wf.definition);
     if (!connectionPins.ok) return connectionPins;
@@ -582,7 +662,8 @@ export function createTriggerService(deps: {
       input,
       traceId: trace.traceId,
       traceParent: trace.traceParent,
-      ...(pins.value === null ? {} : { secretPins: pins.value }),
+      ...(pins.value.pins === null ? {} : { secretPins: pins.value.pins }),
+      ...(pins.value.binding === null ? {} : { secretBinding: pins.value.binding }),
       ...(connectionPins.value === null ? {} : { connectionPins: connectionPins.value }),
       ...(high ? { priorityCredit: true } : {}),
       triggeredByUserId: extra.source?.actorType === 'user' ? extra.source.actorId : null,
@@ -624,6 +705,7 @@ export function createTriggerService(deps: {
           ...(extra.parent === undefined
             ? {}
             : { parent_run_id: extra.parent.runId, parent_step_seq: extra.parent.stepSeq }),
+          ...(pins.value.binding === null ? {} : { tenant: pins.value.binding.tenant }),
         },
       });
     }
@@ -783,6 +865,7 @@ export function createTriggerService(deps: {
         pinVersion: options.version === 'original',
         ...(options.bulkActionId === undefined ? {} : { bulkActionId: options.bulkActionId }),
         ...(options.acknowledgedRepeats === true ? { acknowledgedRepeats: true } : {}),
+        rerunTenant: original.secretBinding?.tenant ?? null,
       }),
     );
     if (!res.ok) return res;

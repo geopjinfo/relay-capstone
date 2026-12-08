@@ -102,6 +102,11 @@ export {
   type WorkflowGitSourceRepository,
 } from './repositories/workflow-git-source-repository.js';
 export {
+  createWorkflowSecretBindingRepository,
+  type TenantBindings,
+  type WorkflowSecretBindingRepository,
+} from './repositories/workflow-secret-binding-repository.js';
+export {
   createWorkflowReviewRepository,
   type ReviewRequestOutcome,
   type WorkflowReviewStatus,
@@ -301,6 +306,7 @@ export {
   type RunPageQuery,
   type RunRepository,
   type RunState,
+  type SecretBinding,
   type RunStatus,
   type RunSummary,
   toRunPageKey,

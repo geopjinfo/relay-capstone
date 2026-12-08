@@ -116,9 +116,10 @@ export function createRecoveryService(deps: RecoveryDeps) {
       const priorityMs =
         run.snapshot.trigger.priority === 'high' ? (deps.priorityOffsetMs ?? 0) : 0;
       const ceilingFeature = recoveryCeilingFeature(deps.stepCeiling);
-      // The pins carry over, so a pinned oauth2 version's need does too (REQ-466).
+      // The pins carry over, so a pinned oauth2 version's need does too (REQ-466), and so do a
+      // tenant's secret bindings (REQ-384).
       const carried = (await repos.recovery.sourceFeatures(run.id)).filter(
-        (f) => f === 'oauth2_connections' || f === 'oauth2_consent',
+        (f) => f === 'oauth2_connections' || f === 'oauth2_consent' || f === 'secret_bindings',
       );
       const features = [
         ...new Set([
