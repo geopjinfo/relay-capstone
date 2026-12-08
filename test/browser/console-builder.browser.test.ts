@@ -96,6 +96,15 @@ beforeAll(async () => {
       ],
     });
   }
+  // Three cards for the glide check (REQ-355), edited by that test alone.
+  await create({
+    id: 'wf_builder_glide',
+    name: 'Glide',
+    trigger: { type: 'manual' },
+    entry: 'g1',
+    limits: LIMITS,
+    nodes: [notify('g1', 'g2'), notify('g2', 'g3'), notify('g3', null)],
+  });
   const chain = Array.from({ length: LARGE }, (_, i) =>
     notify(`s${String(i + 1)}`, i + 1 < LARGE ? `s${String(i + 2)}` : null),
   );
@@ -613,6 +622,111 @@ describe('a 200-step workflow in the builder (REQ-332)', () => {
         .poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-id')))
         .toBe('\u0000trigger');
       await expectKeyboardOnly(page);
+      await expectClean(opened);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
+
+  it('REQ-518: with only the cards in view drawn, an arrow move keeps the moved card drawn, focused and in view', async () => {
+    const opened = await openBuilder('wf_builder_large');
+    const { page } = opened;
+    try {
+      const canvas = page.getByRole('group', { name: 'Builder canvas' });
+      const card = canvas.locator('.react-flow__node[data-id="s150"]');
+      const focusedId = () =>
+        page.evaluate(() => document.activeElement?.getAttribute('data-id') ?? null);
+      // The card's flow position, from the transform React Flow writes.
+      const placeOf = async () => {
+        const transform = await card.evaluate((el) =>
+          el instanceof HTMLElement ? el.style.transform : '',
+        );
+        const m = /translate\((-?[\d.]+)px(?:, ?(-?[\d.]+)px)?\)/.exec(transform);
+        if (m === null) throw new Error(`no translate in ${transform}`);
+        return { x: Number(m[1]), y: Number(m[2] ?? '0') };
+      };
+      const inView = async () => {
+        const [box, frame] = await Promise.all([card.boundingBox(), canvas.boundingBox()]);
+        if (box === null || frame === null) return false;
+        return (
+          box.x >= frame.x &&
+          box.y >= frame.y &&
+          box.x + box.width <= frame.x + frame.width &&
+          box.y + box.height <= frame.y + frame.height
+        );
+      };
+      await page
+        .locator('[data-step-row]')
+        .nth(LARGE - 1)
+        .waitFor();
+      await tabTo(page, /^combobox "Find a step"/, TABS_TO_STEPS);
+      await page.keyboard.type('s150');
+      await page.getByRole('option', { name: 's150' }).waitFor();
+      await press(page, 'Enter');
+      await expect.poll(focusedId).toBe('s150');
+      await press(page, 'Enter');
+      await expect.poll(() => card.getAttribute('class')).toMatch(/\bselected\b/);
+      const home = await placeOf();
+      await press(page, 'ArrowRight');
+      await expect.poll(placeOf).toEqual({ x: home.x + 16, y: home.y });
+      // Far past the bottom of the view (the canvas opens at 0.2 zoom, so 60 presses of 64 px
+      // is over 760 screen px): the view follows, so the card stays drawn and in view.
+      for (let i = 0; i < 60; i++) await press(page, 'Shift+ArrowDown');
+      await expect.poll(placeOf).toEqual({ x: home.x + 16, y: home.y + 60 * 64 });
+      await expect.poll(inView).toBe(true);
+      expect(await focusedId()).toBe('s150');
+      expect(await card.getAttribute('class')).toMatch(/\bselected\b/);
+      await expectKeyboardOnly(page);
+      await expectClean(opened);
+    } finally {
+      await page.close();
+    }
+  }, 120_000);
+});
+
+describe('builder canvas motion (REQ-355)', () => {
+  it('REQ-355: after Tidy a hand-moved card glides back through the places in between, not in one jump', async () => {
+    const opened = await openBuilder('wf_builder_glide');
+    const { page } = opened;
+    try {
+      const canvas = page.getByRole('group', { name: 'Builder canvas' });
+      const card = canvas.locator('.react-flow__node[data-id="g2"]');
+      await card.waitFor();
+      // Move the card well off its laid-out place by keyboard, so Tidy has somewhere to send it.
+      await card.focus();
+      await press(page, 'Enter');
+      await expect.poll(() => card.getAttribute('class')).toMatch(/\bselected\b/);
+      for (let i = 0; i < 6; i++) await press(page, 'Shift+ArrowRight');
+      // The flow x React Flow writes inline, and the x the browser is painting right now.
+      const xs = () =>
+        card.evaluate((el) => ({
+          target: new DOMMatrix(el instanceof HTMLElement ? el.style.transform : 'none').e,
+          painted: new DOMMatrix(getComputedStyle(el).transform).e,
+        }));
+      await expect.poll(async () => (await xs()).painted).toBe((await xs()).target);
+      const moved = (await xs()).target;
+      // Press Tidy and sample the painted x every frame for half a second.
+      const samples = await page.evaluate(async () => {
+        const node = document.querySelector('.react-flow__node[data-id="g2"]');
+        const tidy = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Tidy');
+        if (!(node instanceof HTMLElement) || tidy === undefined)
+          throw new Error('no card or Tidy');
+        tidy.click();
+        const seen: number[] = [];
+        const start = performance.now();
+        while (performance.now() - start < 500) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          seen.push(new DOMMatrix(getComputedStyle(node).transform).e);
+        }
+        return seen;
+      });
+      const home = (await xs()).target;
+      expect(home).not.toBe(moved);
+      const lo = Math.min(home, moved);
+      const hi = Math.max(home, moved);
+      // At least one frame painted the card part way, and the last frame is at its new place.
+      expect(samples.some((x) => x > lo + 1 && x < hi - 1)).toBe(true);
+      expect(samples.at(-1)).toBeCloseTo(home, 0);
       await expectClean(opened);
     } finally {
       await page.close();

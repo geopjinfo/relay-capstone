@@ -2047,6 +2047,7 @@ Depends on REQ-392 and REQ-507. Decision D-1580.
 - Each screen is taken in the light and dark themes at twice its CSS size and checked in under `apps/site/public/shots/` as AVIF and WebP. The page picks the theme with `prefers-color-scheme`, falls back to WebP, loads them lazily, and gives every image its width and height so nothing shifts.
 - Every browser test run takes the shots again and fails when a screen no longer shows the facts its caption needs. `pnpm --filter @relay/site shots:record` takes them and writes the images and the page's sizes.
 - GitHub CI keeps the PNGs its browser run took as the `console-shots` artifact (light and dark, kept 14 days), also when the run fails, so a reviewer can compare the rendered screens with the checked-in images (D-1859).
+- Outside a recording, the run fails when a fresh screen's CSS size has moved from the width and height the page ships by more than 8 px across or more than 16 px (or 4 %) down, naming each stale screen, so a console change that alters a proof screen can't leave the landing page showing the old one. The step timeline is taken in an 880 px window, and the AI screen is the step's AI decision card (D-1834).
 
 ### REQ-401 Accessibility (v2 Must, G7h)
 - The landing page meets WCAG 2.2 AA: axe-core (the console's pinned version) reports no violation for the 2.0, 2.1 and 2.2 A and AA rules in a real browser, in the light and dark themes, at 1280 px and 375 px, so colour contrast is measured on the rendered page; it runs with reduced motion so no section is faded out by a scroll reveal.

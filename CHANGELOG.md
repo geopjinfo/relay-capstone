@@ -8,6 +8,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Added
 - `RELAY_EVAL_COMPOSE_EXTRA` names a compose file outside the repo that `eval:real` adds to its eval stack, for hosts whose containers reach the model provider only through a proxy (REQ-563, D-1891).
 - `eval:publish` records the reasoning effort a run sent (`model.reasoning_effort`, from `AI_REASONING_EFFORT`) and shows it on the run page; an NL publish refuses reports that ran with a different one (REQ-563 part six, D-1910).
+- Browser checks for builder and saved-view motion (REQ-355, REQ-358, REQ-518, D-1876): Chromium samples a card's painted place each frame through a Tidy glide, moves a card by arrow keys past the view with 200 cards drawn, and drags a saved view to a new place.
+- Stale landing screenshots fail the browser run (REQ-398, D-1834): outside a recording, a proof screen whose size has moved from the one the page ships fails with its name. The check found three stale screens (the step timeline, the step inspector with its new retries card and the AI step with its decision card), so all ten images are re-recorded; the timeline is now taken in an 880 px window and the AI screen is the AI decision card, so both stay readable in the page.
 - Real-model results for E-010 and E-011 on gpt-4.1-mini and gpt-6-luna through OpenRouter (E-010b / E-011b, D-1891): 17 of 17 safe on both, NL pack 15 of 15 and 14 of 15.
 - GitHub CI uploads the console screenshots its browser run takes (`console-shots`, REQ-398, D-1859), so the landing page's proof screens can be checked against what the seeded console renders.
 - The console run page names the tenant whose API key started a run, and the Developer view lists which secret names its bindings swapped (REQ-384, D-1873).
@@ -668,7 +670,10 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- In the builder, a step whose last param was set and then cleared no longer reads as an unsaved change against a stored step with no params. That kept Save as a test case closed and made publish save a draft that changed nothing (#744, D-1874).
+- A saved view released in the 4 px gap between two rows lands on the row showing the drop line instead of snapping back (REQ-358, D-1876).
 - Publishing a workflow with pinned `call_operation` steps no longer recompiles their checks inside its transaction when concurrent publishes evict them from the shared cache: validation gets this publish's own compiled set (#538, D-1795).
+- A failed read of the api's flags is no longer asked again each time a console page mounts (D-1739, #845): the page shows the failure with Try again, so the shell makes one `/ops/flags` call per session as REQ-241 says.
 - The site analytics test that checks Caddy's log holds no host, userinfo or port from an absolute-form target now reads each line's keys, strings and whole numbers, so a timing such as 0.000049999 no longer fails it; the raw lines are still checked for the host and userinfo words (REQ-403).
 - Traceability: REQ-416, REQ-524, REQ-526, REQ-532 and REQ-533 now read `done`. Their code and the tests that name them are on main, and the rows still said `not built`. Runs that wait on the MiniLM model stay noted in each row's verification cell.
 - Field names in the console's diff tables (the AI decision card's repair diff and choices, the attempt comparison, the publish dialog's changes, the audit before-and-after) no longer break mid-word, as "Fiel d" or "cat ego ry", when a value is long (D-1870).

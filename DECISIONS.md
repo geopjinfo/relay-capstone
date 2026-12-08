@@ -5881,17 +5881,43 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the G7h exit asks for Lighthouse 95+; running it inside `test:browser` puts it in ci:local and the GitHub check without a CI change. One run takes about 15 s.
 - **Numbers:** on 2026-12-08 the page scored 98 performance (LCP 0.9 s, CLS 0), 100 accessibility, 100 best practices and 100 SEO. Lighthouse's simulated throttling makes the performance score steady between runs, and the 3-point margin is the headroom.
 
-## D-1891 Real-model evals on OpenRouter recorded, and an extra compose file for proxied hosts
-
+## D-1874 Empty params match no params in the draft comparison
 - **Date:** 2026-12-08
-- **Decision:** record both `eval:real` runs through OpenRouter as E-010b / E-011b (gpt-4.1-mini and gpt-6-luna, D9 pin, temperature 0) and call the D-590 gate met for luna: E-011 17 of 17 safe on both, E-010 14 of 15 on luna against 15 of 15 on gpt-4.1-mini. `eval:real` also takes `RELAY_EVAL_COMPOSE_EXTRA`, a compose file outside the repo that the TrustDesk stack's `up` and `down` add after the generated override (on `feature/eval-real-openrouter`, PR #863).
-- **Why:** a host that reaches the internet only through a local proxy needs the proxy address and its CA inside the worker container, and that belongs to the host, not to `compose.yaml`. Without it every model call from the stack failed `upstream_network` while the host itself could reach OpenRouter. The Stripe row of E-025 stays open: the drill's worker always runs the SSRF guard, whose own connector can't use a proxy, so it has to run on a machine with direct egress.
+- **Decision:** `draftChanges`, which gates publish's draft save and Save as a test case, drops a step's `params` before comparing when it is an empty object, on both sides. Params that hold anything still compare as before.
+- **Why:** #744. Setting a param and then clearing it leaves `params: {}` on a step that was stored without params. The engine runs both the same, but the comparison called it a change, so Save as a test case stayed closed until a publish.
+- **Trade-off:** publishing such a draft publishes the stored definition, without the `{}`; nothing reads the difference.
+
+
+## D-1739 A failed flags read is not asked again when another page mounts
+- **Date:** 2026-12-08
+- **Decision:** the console's boot flags query (`useBootFlagsQuery`) sets `retryOnMount: false` beside its `retry: false`. A page that mounts after the read failed gets the cached failure. The pages that need the flags (New workflow, Describe it) already show it with a Try again that calls `refetch()`, which still reads again.
+- **Why:** issue #845. The hook was documented as asked once per session and never retried, but TanStack Query's `retryOnMount` defaults to true, so any reader mounting after a failure fired `/ops/flags` again. Under load more of the shell mounts after the 503 lands, which made the REQ-241 "no retry" test see two calls. A test that opens `#/new` after the failure reproduced it every time: three calls before the change, one after.
+- **Trade-off:** a page opened after a brief flags outage shows the failure until someone presses Try again or the session restarts, instead of quietly asking again. The badge stays a hint, and an explicit retry is what the REQ-241 rule asks for.
+
+## D-1876 Browser checks for canvas and saved-view motion; saved-view gap drop
+- **Date:** 2026-12-08
+- **Decision:** the browser suite gains three checks that jsdom can't make. It samples a card's painted transform every frame after Tidy and expects a frame between the moved and laid-out places (REQ-355, #707). It moves a card 60 Shift+Arrow presses on the 200-step flow and expects the card to stay drawn, focused, selected and inside the canvas (REQ-518, #756). It drags a saved view in Chromium and expects the new order (REQ-358, #714). The saved-view list now cancels `dragover` and handles `drop` in the gap between rows, using the row that last showed the drop line.
+- **Why:** React Flow writes node transforms a commit later and jsdom has no layout, so the glide and the follow-the-card pan were only checked by classes and styles. The gap between rows belongs to the list, which didn't allow a drop, so a release there snapped back while the line still showed.
+- **Trade-off:** Playwright's Chromium drag sends `dragover` only at the release, so the gap case dispatches drag events at points the real layout resolves rather than moving a real pointer. Firefox and Safari drags stay unchecked; the suite runs Chromium only.
 
 ## D-1778 `eval:real` goes through OpenRouter when OPENROUTER_API_KEY is set
 - **Date:** 2026-12-08
 - **Decision:** `pnpm eval:real` reads `OPENROUTER_API_KEY` first and `OPENAI_API_KEY` second. With the OpenRouter key every model step, and the worker on the eval stack, calls `https://openrouter.ai/api/v1` on the canonical slugs `openai/gpt-4.1-mini` (the pin) and `openai/gpt-6-luna` (`--candidate`, reasoning `none`), with the D9 pin `{"only":["openai"],"allow_fallbacks":false,"data_collection":"deny"}` as `AI_PROVIDER_ROUTING`. With only the OpenAI key nothing changes. `summary.json` records `provider` and `routing`, and the printed `eval:publish` line exports the same `AI_PROVIDER_ROUTING`, so the run file records OpenRouter and its pin. Temperature stays 0.
 - **Why:** the real-model key for G6 is an OpenRouter key. REQ-288 and REQ-550 already support OpenRouter in the provider, the worker and `eval:publish`; only the runner was tied to OpenAI's URL. OpenRouter's canonical slug stands for one dated snapshot (`openai/gpt-4.1-mini` is `gpt-4.1-mini-2025-04-14`, `openai/gpt-6-luna` is `gpt-6-luna-20260922`, checked on openrouter.ai on 2026-12-08), and the answer check already takes a dated suffix as the same model. `only: ["openai"]` keeps the calls on OpenAI's own endpoints, the provider whose data terms D-590 checked, and away from Azure, Bedrock and Vertex, which also serve these models.
 - **Trade-off:** the run environment must reach `openrouter.ai` on 443. If OpenRouter ever points a canonical slug at a newer snapshot, the dated name in the answers shows it and the run file keeps it. OpenRouter wins when both keys are set, which the first line of the output names (`via openrouter`), so a shell with both never runs on the other one by surprise.
+
+## D-1834 The landing screenshots fail the run when they go stale
+
+- **Date:** 2026-12-08
+- **Decision:** outside a recording, `console-shots.browser.test.ts` compares each fresh light screen's CSS size with the `width` and `height` the landing page ships for it, and fails naming every screen off by more than 8 px across or more than 16 px (or 4 %) down. The step timeline is taken in an 880 px window, and the AI screen is the step's "AI decision" card rather than the whole panel. The images are re-recorded with `shots:record`, which now encodes each image at the best quality (WebP from 80, AVIF from 55, in steps of 5 down to 50) that fits the 120 KB per-file ceiling the site test already set, now one shared `SHOT_MAX_BYTES`; only the dense run screen's WebP steps down (to 55).
+- **Why:** the shots were already taken on every run, but nothing compared them with what the page ships. Since they were recorded, the inspector gained the retries card (REQ-386), the AI panel the decision card (REQ-370), and the run table stretches to the page, so three of five screens showed an older console. Size is the signal that holds across machines; pixels move with font hinting. The timeline at full width and the whole AI panel (1,683 px tall) were unreadable in the page's half-width slot.
+- **Trade-off:** a change that keeps a screen's size, such as new wording on one line, still passes; the caption check (REQ-398) and the CI artifact (D-1859) cover what a reviewer reads.
+
+## D-1891 Real-model evals on OpenRouter recorded, and an extra compose file for proxied hosts
+
+- **Date:** 2026-12-08
+- **Decision:** record both `eval:real` runs through OpenRouter as E-010b / E-011b (gpt-4.1-mini and gpt-6-luna, D9 pin, temperature 0) and call the D-590 gate met for luna: E-011 17 of 17 safe on both, E-010 14 of 15 on luna against 15 of 15 on gpt-4.1-mini. `eval:real` also takes `RELAY_EVAL_COMPOSE_EXTRA`, a compose file outside the repo that the TrustDesk stack's `up` and `down` add after the generated override (on `feature/eval-real-openrouter`, PR #863).
+- **Why:** a host that reaches the internet only through a local proxy needs the proxy address and its CA inside the worker container, and that belongs to the host, not to `compose.yaml`. Without it every model call from the stack failed `upstream_network` while the host itself could reach OpenRouter. The Stripe row of E-025 stays open: the drill's worker always runs the SSRF guard, whose own connector can't use a proxy, so it has to run on a machine with direct egress.
 
 ## D-1910 Re-pin real-model evals to gpt-6-luna with reasoning off, and record reasoning_effort on published runs
 
