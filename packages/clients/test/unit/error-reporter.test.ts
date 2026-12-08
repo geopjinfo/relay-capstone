@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createErrorReporter,
   errorReportingConfig,
   REDACTED_VALUE,
+  reportFromLog,
   SENTRY_ENV_SHAPE,
   scrubEvent,
   sentryIssues,
@@ -46,12 +47,27 @@ describe('Sentry error reporting (REQ-474)', () => {
   });
 
   it('REQ-474: a bad DSN stops the boot without quoting it, and the environment needs a DSN', () => {
-    for (const bad of ['not-a-dsn', 'ftp://k@host/1', 'https://host/1', 'https://k@host/']) {
+    for (const bad of [
+      'not-a-dsn',
+      'ftp://k@host/1',
+      'https://host/1',
+      'https://k@host/',
+      'https://k@host/abc',
+      'https://k-ey@host/1',
+    ]) {
       const res = SCHEMA.safeParse({ SENTRY_DSN: bad });
       expect(res.success).toBe(false);
       expect(res.error?.issues[0]?.path).toEqual(['SENTRY_DSN']);
       expect(JSON.stringify(res.error?.issues)).not.toContain(bad);
     }
+    // The SDK's own parser prints a bad DSN to stderr; ours never calls it on one.
+    const printed: unknown[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      printed.push(...args);
+    });
+    SCHEMA.safeParse({ SENTRY_DSN: 'https://k@o1.ingest.sentry.io/k_throwaway' });
+    spy.mockRestore();
+    expect(JSON.stringify(printed)).not.toContain('k_throwaway');
     expect(SCHEMA.safeParse({ SENTRY_DSN: DSN, SENTRY_ENVIRONMENT: 'has space' }).success).toBe(
       false,
     );
@@ -171,6 +187,45 @@ describe('Sentry error reporting (REQ-474)', () => {
     expect(() => {
       reporter.capture(new Error('x'), { message: 'unhandled error', fields: {} });
     }).not.toThrow();
-    await expect(reporter.flush(2_000)).resolves.toEqual(expect.any(Boolean));
+    await expect(reporter.flush(2_000)).resolves.toBe(true);
+  });
+
+  it('REQ-474: flush gives up after its timeout when the endpoint hangs', async () => {
+    const reporter = createErrorReporter({
+      dsn: DSN,
+      environment: 'prod',
+      service: 'relay-api',
+      fetch: () => new Promise(() => undefined),
+    });
+    reporter.capture(new Error('x'), { message: 'unhandled error', fields: {} });
+    const started = Date.now();
+    await expect(reporter.flush(200)).resolves.toBe(false);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it('REQ-474: message lines that look like stack frames never become frames', async () => {
+    const { sent, fetch } = stub();
+    const reporter = createErrorReporter({
+      dsn: DSN,
+      environment: 'prod',
+      service: 'relay-api',
+      fetch,
+    });
+    reporter.capture(
+      new Error('invalid row\n rejected at column email\n token sk_live_123 at /secret/path:1:2'),
+      { message: 'unhandled error', fields: {} },
+    );
+    await reporter.flush(2_000);
+    const raw = JSON.stringify(sent);
+    for (const leak of ['column email', '/secret/path', 'sk_live_123'])
+      expect(raw).not.toContain(leak);
+    expect(raw).toContain('error-reporter.test.ts');
+  });
+
+  it('REQ-474: a log line whose message is the error message reports the error type instead', () => {
+    const err = new RangeError('row 42 holds alice@example.com');
+    expect(reportFromLog([{ err }, err.message], 50, {})?.report.message).toBe('RangeError');
+    expect(reportFromLog([{ err }, 'claim failed'], 60, {})?.report.message).toBe('claim failed');
+    expect(reportFromLog([{ err }, 'retrying'], 40, {})).toBeNull();
   });
 });

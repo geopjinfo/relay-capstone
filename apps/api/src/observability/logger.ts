@@ -61,11 +61,15 @@ export function createLogger(
       : {
           hooks: {
             logMethod(args, method, level) {
-              const found = reportFromLog(args, level, {
-                ...this.bindings(),
-                ...logContextMixin({}, level, this),
-              });
-              if (found !== null) reporter.capture(found.err, found.report);
+              try {
+                const found = reportFromLog(args, level, {
+                  ...this.bindings(),
+                  ...logContextMixin({}, level, this),
+                });
+                if (found !== null) reporter.capture(found.err, found.report);
+              } catch {
+                // Reporting is best effort: a failure there must never cost the log line itself.
+              }
               method.apply(this, args);
             },
           },

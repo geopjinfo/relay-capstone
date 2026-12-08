@@ -3,6 +3,7 @@ import { Writable } from 'node:stream';
 import type { ErrorReport, ErrorReporter } from '@relay/clients';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { withLogFields } from '../../../src/observability/log-context.js';
 import { createLogger, REDACTED } from '../../../src/observability/logger.js';
 
 const seeds: unknown = JSON.parse(
@@ -91,5 +92,36 @@ describe('error lines to Sentry (REQ-474)', () => {
     // The line itself is still written, unchanged.
     expect(lines.filter((l) => l.includes('checkpoint failed'))).toHaveLength(1);
     expect(lines).toHaveLength(4);
+  });
+
+  it('REQ-474: ambient run ids reach the report, and a reporter that throws never costs the line', () => {
+    const got: ErrorReport[] = [];
+    const lines: string[] = [];
+    const out = new Writable({
+      write(chunk: Buffer, _enc, done) {
+        lines.push(chunk.toString('utf8'));
+        done();
+      },
+    });
+    const log = createLogger({ level: 'debug' }, out, {
+      capture: (_err, report) => {
+        got.push(report);
+      },
+      flush: () => Promise.resolve(true),
+    });
+    withLogFields({ run_id: 'run_als', trace_id: 'trace_als' }, () => {
+      log.error({ err: new Error('x') }, 'claim failed');
+    });
+    expect(got[0]?.fields).toMatchObject({ run_id: 'run_als', trace_id: 'trace_als' });
+    const broken = createLogger({ level: 'debug' }, out, {
+      capture: () => {
+        throw new Error('reporter down');
+      },
+      flush: () => Promise.resolve(true),
+    });
+    expect(() => {
+      broken.error({ err: new Error('x') }, 'still logged');
+    }).not.toThrow();
+    expect(lines.some((l) => l.includes('still logged'))).toBe(true);
   });
 });

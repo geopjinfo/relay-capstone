@@ -1,7 +1,6 @@
 import {
   createStackParser,
   createTransport,
-  dsnFromString,
   Scope,
   type ErrorEvent,
   type Exception,
@@ -19,6 +18,12 @@ import { z } from 'zod';
  * a user, breadcrumbs or local variables, because any of those can quote a payload or a secret.
  */
 
+/**
+ * The SDK's DSN pattern, with the project id held to digits as its makeDsn requires: one it
+ * refuses there leaves a client that silently sends nothing.
+ */
+const DSN = /^https?:\/\/\w+(?::\w*)?@(?:\[[:.%\w]+\]|[\w.-]+)(?::\d+)?\/(?:[\w.-]+\/)*\d+$/;
+
 /** Sentry's own rule for an environment name, kept short. */
 const ENVIRONMENT = /^[A-Za-z0-9_.-]{1,64}$/;
 
@@ -31,16 +36,14 @@ export const SENTRY_ENV_SHAPE = {
   SENTRY_DSN: unsetIfEmpty(
     z.string().transform((raw, ctx) => {
       const value = raw.trim();
-      const dsn = /^https?:\/\//.test(value) ? dsnFromString(value) : undefined;
-      if (dsn === undefined || dsn.publicKey === '' || dsn.projectId === '') {
-        ctx.issues.push({
-          code: 'custom',
-          input: '[redacted]',
-          message: 'must be a Sentry DSN: https://<key>@<host>/<project id>',
-        });
-        return z.NEVER;
-      }
-      return value;
+      // Checked here, not by the SDK's dsnFromString, which prints a bad DSN to stderr whole.
+      if (DSN.test(value)) return value;
+      ctx.issues.push({
+        code: 'custom',
+        input: '[redacted]',
+        message: 'must be a Sentry DSN: https://<key>@<host>/<numeric project id>',
+      });
+      return z.NEVER;
     }),
   ),
   SENTRY_ENVIRONMENT: unsetIfEmpty(
@@ -177,6 +180,18 @@ export function scrubEvent(event: ErrorEvent): ErrorEvent {
   return out;
 }
 
+/**
+ * A copy carrying only the type and the `at` lines: the stack parser reads the message lines of
+ * `err.stack` too, and a multi-line message with " at " in it would turn into frames.
+ */
+function stackOnly(err: Error): Error {
+  const safe = new Error(REDACTED_VALUE);
+  safe.name = err.name;
+  const frames = (err.stack ?? '').split('\n').filter((line) => /^\s+at /.test(line));
+  safe.stack = [`${err.name}: ${REDACTED_VALUE}`, ...frames].join('\n');
+  return safe;
+}
+
 export function createErrorReporter(options: ErrorReporterOptions): ErrorReporter {
   const send: ReportFetch = options.fetch ?? ((url, init) => undiciFetch(url, init));
   const now = options.now ?? Date.now;
@@ -230,7 +245,11 @@ export function createErrorReporter(options: ErrorReporterOptions): ErrorReporte
       }
       // The log message names what failed, where the error's own message is redacted.
       scope.addEventProcessor((event) => ({ ...event, message: report.message }));
-      client.captureException(err, { mechanism: { type: 'logger', handled: true } }, scope);
+      client.captureException(
+        stackOnly(err),
+        { mechanism: { type: 'logger', handled: true } },
+        scope,
+      );
     },
     flush: (timeoutMs) => Promise.resolve(client.flush(timeoutMs)).catch(() => false),
   };
@@ -263,7 +282,8 @@ export function reportFromLog(
   return {
     err,
     report: {
-      message: typeof second === 'string' ? second : err.name,
+      // Fastify's own fallback error log uses the error's message as the line's: never send that.
+      message: typeof second === 'string' && second !== err.message ? second : err.name,
       fields: { ...context, ...fields },
     },
   };

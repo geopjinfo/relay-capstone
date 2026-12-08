@@ -2359,6 +2359,7 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 |---|---|---|---|
 | undici | 8.13.1 | HTTP client, `AbortSignal.timeout`, `MockAgent` for unit tests | approved (here, not in packages/engine, per [CODING_STANDARDS.md](../CODING_STANDARDS.md)) |
 | nodemailer | 10.6.0 | SMTP transport for `send_email` (REQ-627) | approved by George ([D-1203](../../DECISIONS.md)) |
+| @sentry/core | 11.24.0 | Sentry server client, envelope and stack parsing for error reports (REQ-474); brings @sentry/conventions 0.37.0 | approved under George's delegation ([D-1771](../../DECISIONS.md)) |
 | zod | 4.6.7 | Parse the upstream response fields we read | approved |
 
 ### packages/contract

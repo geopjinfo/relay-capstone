@@ -92,6 +92,7 @@ const metricsServer = await startMetricsServer(metrics.registry, config.metrics,
     logger.error({ err }, 'metrics listener failed to start');
     await shutdown.stop();
     await shutdown.close();
+    await errors?.flush(ERROR_FLUSH_MS);
     process.exit(1);
   },
 );
@@ -103,11 +104,13 @@ onShutdownSignals(
         await Promise.all([shutdown.close(), metricsServer.close()]);
       } finally {
         // Last, so spans from the drain are flushed; bounded, and it never rejects.
-        const outcome = await tracing.shutdown();
+        // Side by side, so the two bounded flushes cost 2 s of the drain headroom, not 4.
+        const [outcome, errorsFlushed] = await Promise.all([
+          tracing.shutdown(),
+          errors === null ? Promise.resolve(true) : errors.flush(ERROR_FLUSH_MS),
+        ]);
         if (outcome !== 'flushed') logger.warn({ outcome }, 'trace flush incomplete');
-        if (errors !== null && !(await errors.flush(ERROR_FLUSH_MS))) {
-          logger.warn('error report flush incomplete');
-        }
+        if (!errorsFlushed) logger.warn('error report flush incomplete');
       }
     },
   },

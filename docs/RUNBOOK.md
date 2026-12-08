@@ -1412,7 +1412,7 @@ SENTRY_ENVIRONMENT=prod
 
 What gets sent: every error or fatal log line that has an error object (`unhandled error`, `claim failed`, `checkpoint failed on a database error`, and so on), as one event named by the log message. An event carries the error's type and stack, the service, and the line's `run_id`, `step_seq`, `trace_id`, `request_id`, `worker_id`, `component` and `error_code` as tags, so you can jump from an event to the run and its logs. The error's own message shows as `[Redacted]`, because it can quote a payload value; read it in the logs by `request_id` or `run_id`. Nothing else leaves: no request, header, cookie, user, breadcrumb or local variable.
 
-Each process sends at most 30 events a minute and drops the rest, so a database outage doesn't use up the project's quota; the logs keep every line. A send that fails or times out (5 s) never fails a request or a step. At shutdown the api and worker wait up to 2 s for queued events and log `error report flush incomplete` if some didn't go.
+Each process sends at most 30 events a minute and drops the rest, so a database outage doesn't use up the project's quota; the logs keep every line. A send that fails or times out (5 s) never fails a request or a step. At shutdown, and before exiting on a failed start, the api and worker wait up to 2 s for queued events, alongside the trace flush, and log `error report flush incomplete` if the wait ran out. A send that Sentry refused isn't retried or reported; check the project's stats if events seem missing.
 
 ## TLS and the reverse proxy
 

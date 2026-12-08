@@ -147,6 +147,7 @@ const refusals = await featureRefusals(config.flags, createWorkerPresenceReposit
         : 'feature check could not reach the database',
     );
     await pool.end();
+    await errors?.flush(2_000);
     process.exit(1);
   },
 );
@@ -403,14 +404,14 @@ const shutdown = createShutdown({
     () => db.destroy(),
     () => metricsServer.close(),
     // Bounded and never rejects: a collector that is down costs a warning, not exit 1.
+    // Side by side, so traces and error reports share one 2 s of the drain budget.
     async () => {
-      const outcome = await tracing.shutdown();
+      const [outcome, errorsFlushed] = await Promise.all([
+        tracing.shutdown(),
+        errors === null ? Promise.resolve(true) : errors.flush(2_000),
+      ]);
       if (outcome !== 'flushed') logger.warn({ outcome }, 'trace flush incomplete');
-    },
-    async () => {
-      if (errors !== null && !(await errors.flush(2_000))) {
-        logger.warn('error report flush incomplete');
-      }
+      if (!errorsFlushed) logger.warn('error report flush incomplete');
     },
   ],
   exit: (code) => process.exit(code),
