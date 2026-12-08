@@ -220,6 +220,9 @@ describe('tenant secrets on a workflow (REQ-384)', () => {
     expect(within(section).getByRole('combobox', { name: 'Sends for STRIPE_KEY' })).toHaveValue(
       'STRIPE_KEY_ACME',
     );
+    // Typing on past a listed name leaves its map behind.
+    await user.type(tenant, '-eu');
+    expect(within(section).getByRole('combobox', { name: 'Sends for STRIPE_KEY' })).toHaveValue('');
     await user.clear(tenant);
     await user.type(tenant, 'newco');
     // acme binds STRIPE_KEY, so leaving it unbound for newco would get newco's runs refused.

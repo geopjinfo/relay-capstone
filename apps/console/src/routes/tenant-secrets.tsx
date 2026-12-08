@@ -39,6 +39,8 @@ export function TenantSecrets(props: { workflow: Workflow }): JSX.Element {
   const [invalid, setInvalid] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  // The listed tenant whose map the form holds, so leaving that name drops its picks.
+  const [loadedFrom, setLoadedFrom] = useState<string | null>(null);
   const tenantInput = useRef<HTMLInputElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -53,9 +55,10 @@ export function TenantSecrets(props: { workflow: Workflow }): JSX.Element {
   );
   const choices = [...active].sort();
 
-  function load(label: string, current: Bindings): void {
+  function load(label: string, current: Bindings, from: string | null): void {
     setTenant(label);
     setMap({ ...current });
+    setLoadedFrom(from);
   }
 
   function clearMessages(): void {
@@ -66,7 +69,7 @@ export function TenantSecrets(props: { workflow: Workflow }): JSX.Element {
 
   function edit(target: TenantSecretBindings): void {
     clearMessages();
-    load(target.tenant, target.bindings);
+    load(target.tenant, target.bindings, target.tenant);
     tenantInput.current?.focus();
   }
 
@@ -76,7 +79,7 @@ export function TenantSecrets(props: { workflow: Workflow }): JSX.Element {
       {
         onSuccess: () => {
           // A fresh form, so the next tenant never inherits this one's picks.
-          load('', {});
+          load('', {}, null);
           setSaved(
             Object.keys(chosen).length === 0
               ? `Removed the bindings for ${label}.`
@@ -141,6 +144,8 @@ export function TenantSecrets(props: { workflow: Workflow }): JSX.Element {
       ),
     );
   const canManage = !isForbidden(secrets.error);
+  // Edit needs the form, which waits for the secrets list.
+  const canEdit = canManage && names.length > 0 && secrets.data !== undefined;
 
   let form: JSX.Element;
   if (!canManage)
@@ -185,7 +190,10 @@ export function TenantSecrets(props: { workflow: Workflow }): JSX.Element {
               // Typing a listed tenant starts from its map, so a save never drops a binding
               // nobody looked at.
               const existing = find(value.trim());
-              if (existing !== undefined) load(value, existing.bindings);
+              if (existing !== undefined) {
+                if (existing.tenant === loadedFrom) setTenant(value);
+                else load(value, existing.bindings, existing.tenant);
+              } else if (loadedFrom !== null) load(value, {}, null);
               else setTenant(value);
             }}
           />
@@ -248,7 +256,7 @@ export function TenantSecrets(props: { workflow: Workflow }): JSX.Element {
                 <th scope="col">Tenant</th>
                 <th scope="col">Sends</th>
                 <th scope="col">Updated</th>
-                {canManage && (
+                {canEdit && (
                   <th scope="col">
                     <span className="sr-only">Actions</span>
                   </th>
@@ -273,7 +281,7 @@ export function TenantSecrets(props: { workflow: Workflow }): JSX.Element {
                   <td>
                     <Time value={t.updated_at} /> by {t.updated_by}
                   </td>
-                  {canManage && (
+                  {canEdit && (
                     <td>
                       <Button
                         variant="secondary"
