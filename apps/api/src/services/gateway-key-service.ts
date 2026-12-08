@@ -7,7 +7,7 @@ import {
 } from '@relay/contract';
 import type { AuditRepository, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
-import type { GatewayAdmin, GatewayKeyRequest } from '../lib/gateway-admin-client.js';
+import type { GatewayAdmin, GatewayKeyRequest } from '../adapters/gateway-admin-client.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
@@ -27,7 +27,6 @@ export interface GatewayKeyService {
 
 // The same words as any other internal error, so the reply doesn't say which service failed.
 const UNAVAILABLE = 'Internal error';
-const REVOKE_SKEW_MS = 60_000;
 const KeyIdOnly = z.looseObject({ id: GatewayKey.shape.id });
 
 export function createGatewayKeyService(deps: {
@@ -35,10 +34,8 @@ export function createGatewayKeyService(deps: {
   /** Per workspace, so each audit row lands in the workspace whose key changed. */
   readonly uow: (workspaceId: string) => UnitOfWork<{ readonly audit: AuditRepository }>;
   readonly logger: Logger;
-  readonly now?: () => number;
 }): GatewayKeyService {
   const log = deps.logger;
-  const now = deps.now ?? Date.now;
 
   /**
    * A mint or revoke whose answer is lost may still have landed at the gateway with no audit row
@@ -140,13 +137,18 @@ export function createGatewayKeyService(deps: {
       );
     },
     async revoke(workspaceId, keyId, source) {
-      const asked = now();
+      // The gateway answers a repeat revoke with the first revoke time, and its clock isn't ours,
+      // so the key's state before the call decides whether this one changed anything. A read that
+      // fails or misses the key counts as a change: an extra row beats a missing one.
+      const before = await ask(workspaceId, { operation: 'list' }, GatewayKeyList);
+      const already =
+        before.ok && before.value.keys.some((k) => k.id === keyId && k.revoked_at !== null);
       const res = await ask(workspaceId, { operation: 'revoke', keyId }, GatewayKey);
       if (!res.ok) return res;
-      // The gateway keeps the first revoke time, so an older one means this call changed
-      // nothing and gets no second row. A minute of slack covers clock skew between the two.
-      const revokedAt = res.value.revoked_at === null ? NaN : Date.parse(res.value.revoked_at);
-      if (revokedAt < asked - REVOKE_SKEW_MS) return res;
+      if (already) {
+        log.warn({ key_id: keyId }, 'gateway key already revoked, no new audit row');
+        return res;
+      }
       return audited(
         workspaceId,
         source,

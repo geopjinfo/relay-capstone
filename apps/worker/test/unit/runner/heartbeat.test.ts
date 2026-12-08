@@ -38,6 +38,29 @@ describe('heartbeat', () => {
     }
   });
 
+  it('REQ-575: beats keep a fixed cadence, so a slow one delays the next by at most one interval', async () => {
+    vi.useFakeTimers();
+    const starts: number[] = [];
+    const t0 = Date.now();
+    const hb = startHeartbeat(lease, 10, {
+      // The first beat hangs for 15 ms; the rest answer at once.
+      beat: () => {
+        starts.push(Date.now() - t0);
+        return starts.length === 1 ? tick(15).then(() => undefined) : Promise.resolve();
+      },
+      onLost: () => undefined,
+      log,
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(41);
+      await hb.stop();
+      // 10 hangs to 25; the tick at 20 finds it running and skips; 30 and 40 beat on time.
+      expect(starts).toEqual([10, 30, 40]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('REQ-104: a lost lease stops the beat and reports it once', async () => {
     const lost: LeaseLostError[] = [];
     let beats = 0;

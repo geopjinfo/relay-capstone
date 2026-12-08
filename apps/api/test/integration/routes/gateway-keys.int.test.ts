@@ -227,10 +227,12 @@ describe('gateway keys API (REQ-423 part two)', () => {
       (await h.app.inject({ method: 'GET', url: '/ai/gateway-keys', headers: editor })).statusCode,
     ).toBe(403);
 
-    // The gateway stamps the revoke now; an older stamp is a repeat and writes no row.
-    const revokedAt = new Date().toISOString();
-    gw.reply = (_req, res) => {
-      json(res, 200, view(revokedAt));
+    // The gateway's clock may run behind the api's: a stamp 90 s old still audits, because the
+    // key was active in the list read just before the revoke.
+    const revokedAt = new Date(Date.now() - 90_000).toISOString();
+    gw.reply = (req, res) => {
+      if (req.method === 'GET') json(res, 200, { keys: [view(null)] });
+      else json(res, 200, view(revokedAt));
     };
     gw.calls.length = 0;
     const revoked = await h.app.inject({
@@ -241,6 +243,7 @@ describe('gateway keys API (REQ-423 part two)', () => {
     expect(revoked.statusCode, revoked.body).toBe(200);
     expect(GatewayKey.parse(revoked.json()).revoked_at).toBe(revokedAt);
     expect(gw.calls.map((c) => [c.method, c.url])).toEqual([
+      ['GET', `/admin/workspaces/${DEFAULT_WORKSPACE_ID}/gateway-keys`],
       ['POST', `/admin/workspaces/${DEFAULT_WORKSPACE_ID}/gateway-keys/${KEY_ID}/revoke`],
     ]);
     const audit = await h.tdb.pool.query<{ target_id: string; summary: unknown }>(

@@ -7,7 +7,7 @@ import {
 } from '../../src/repositories/meter-repository.js';
 import { createRequestRepository } from '../../src/repositories/request-repository.js';
 import { createGatewayService, type ChatRequest } from '../../src/services/gateway-service.js';
-import type { Upstream, UpstreamResult } from '../../src/services/ports.js';
+import type { Upstream, UpstreamResult } from '../../src/domain/ports.js';
 import { createPrismDb, usage, type PrismDb } from '../support/prism-db.js';
 
 let db: PrismDb;

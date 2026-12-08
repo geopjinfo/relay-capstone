@@ -175,6 +175,19 @@ function runHeader(t: RunTrace): Omit<Run, 'steps'> {
     ...(run.failureOf == null ? {} : { failure_of: run.failureOf }),
     ...(run.recoveryOf == null ? {} : { recovery_of: run.recoveryOf }),
     ...(t.recoveryChildId === undefined ? {} : { recovery_child_id: t.recoveryChildId }),
+    ...(t.parentRun === undefined
+      ? {}
+      : { parent_run: { run_id: t.parentRun.runId, step_seq: t.parentRun.stepSeq } }),
+    ...(t.childRuns === undefined
+      ? {}
+      : {
+          child_runs: t.childRuns.map((c) => ({
+            run_id: c.runId,
+            step_seq: c.stepSeq,
+            workflow_id: c.workflowId,
+            status: c.status,
+          })),
+        }),
     // The snapshot, secret redacted (REQ-004, REQ-045).
     definition: redactDefinition(run.snapshot),
   };

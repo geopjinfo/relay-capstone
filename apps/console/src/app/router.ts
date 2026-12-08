@@ -14,6 +14,8 @@ export type Route =
   | { name: 'builder'; workflowId: string }
   | { name: 'runs'; workflowId: string | null }
   | { name: 'run'; runId: string }
+  /** A recorded run to watch from the getting-started list (REQ-365); a signed-in session only. */
+  | { name: 'sample_run' }
   | { name: 'approvals' }
   /** One approval as a card, for a phone (REQ-363); a signed-in session only, so not v1's. */
   | { name: 'approval_card'; approvalId: string }
@@ -24,6 +26,8 @@ export type Route =
   /** The AI gateway's request log (REQ-419); a signed-in session's page, not v1's. */
   | { name: 'ai_requests' }
   | { name: 'ai_usage' }
+  /** Eval suites and their runs (REQ-283); a signed-in session's page. */
+  | { name: 'ai_evals' }
   /** The integrations catalog (REQ-476); a signed-in session only, so not v1's. */
   | { name: 'integrations' }
   /** Changes between two versions of an imported integration (REQ-495); a signed-in session only. */
@@ -34,6 +38,7 @@ export type Route =
   | { name: 'template_use'; templateId: string }
   /** Start a workflow from plain English (REQ-328); a signed-in session only. */
   | { name: 'describe' }
+  | { name: 'new_workflow' }
   | { name: 'support_desk' }
   | { name: 'settings'; page: SettingsPageId }
   | { name: 'not_found'; hash: string };
@@ -79,6 +84,7 @@ export function parseHash(hash: string): Route {
       return id === undefined ? { name: 'approvals' } : notFound;
     case 'ai':
       if (id === 'requests') return { name: 'ai_requests' };
+      if (id === 'evals') return { name: 'ai_evals' };
       return id === 'usage' ? { name: 'ai_usage' } : notFound;
     case 'settings':
       // The audit log (REQ-257); its filters are page state, not part of the route.
@@ -117,6 +123,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
         : `#/runs?${new URLSearchParams({ workflowId: route.workflowId }).toString()}`;
     case 'run':
       return `#/runs/${encodeURIComponent(route.runId)}`;
+    case 'sample_run':
+      return '#/getting-started/sample-run';
     case 'approvals':
       return '#/approvals';
     case 'approval_card':
@@ -135,6 +143,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return '#/ai/requests';
     case 'ai_usage':
       return '#/ai/usage';
+    case 'ai_evals':
+      return '#/ai/evals';
     case 'integrations':
       return '#/integrations';
     case 'integration_changes': {
@@ -148,6 +158,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return '#/templates';
     case 'describe':
       return '#/describe';
+    case 'new_workflow':
+      return '#/new';
     case 'template_use':
       return `#/templates/${encodeURIComponent(route.templateId)}/use`;
     case 'support_desk':

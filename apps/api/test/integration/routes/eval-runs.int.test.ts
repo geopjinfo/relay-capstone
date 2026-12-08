@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ErrorBody,
   EvalRun,
+  EvalRunComparison,
   EvalRunDetail,
   EvalRunList,
   type WorkspaceRole,
@@ -97,7 +98,7 @@ const CASES = [
 ];
 const suiteBody = (over: Record<string, unknown> = {}) => ({
   expectedVersion: 0,
-  prompt: 'Classify {{input.s}}',
+  prompt: 'Classify {{trigger.body.s}}',
   output_schema: SCHEMA,
   model: 'gpt-6-luna',
   cases: CASES,
@@ -387,6 +388,86 @@ describe('eval runs (REQ-283)', () => {
     for (const h of [noFlag, graded]) {
       expect((await get('/ai/eval-runs', {}, h)).statusCode).toBe(404);
       expect((await post('/ai/eval-suites/triage/runs', {}, {}, h)).statusCode).toBe(404);
+    }
+  });
+});
+
+describe('eval run compare (REQ-501)', () => {
+  it('REQ-501: compares a run with an earlier one of the same suite, case by case', async () => {
+    const before = await start('triage');
+    await result(before.id, 0, { outcome: 'pass', output: { category: 'billing' } });
+    await result(before.id, 1, { outcome: 'fail', output: { category: 'billing' } });
+    await result(before.id, 2, { outcome: 'pass', output: { category: 'billing' } });
+    await cancel(before.id);
+    const after = await start('triage');
+    await result(after.id, 0, { outcome: 'pass', output: { category: 'billing' } });
+    await result(after.id, 1, { outcome: 'pass', output: { category: 'bug', urgent: true } });
+    await result(after.id, 2, { outcome: 'error', error: 'ai_schema_invalid' });
+    await result(after.id, 3, { outcome: 'pass', output: { category: 'bug' } });
+
+    const res = await get(`/ai/eval-runs/${after.id}/compare?against=${before.id}`);
+    expect(res.statusCode, res.body).toBe(200);
+    const c = EvalRunComparison.parse(res.json());
+    expect([c.base.id, c.head.id]).toEqual([before.id, after.id]);
+    expect(c.counts).toEqual({ compared: 3, fixed: 1, broke: 1, answer_changed: 0, unchanged: 1 });
+    expect(c.changes.map((x) => [x.case_id, x.change])).toEqual([
+      ['crash', 'fixed'],
+      ['late', 'broke'],
+    ]);
+    expect(c.changes[1]?.head).toEqual({
+      outcome: 'error',
+      output: null,
+      mismatched: [],
+      error_code: 'ai_schema_invalid',
+    });
+    expect(c.pass_rate.base).toBeCloseTo(2 / 3);
+    expect(c.pass_rate.head).toBeCloseTo(2 / 3);
+    expect(c.pass_rate.delta).toBeCloseTo(0);
+    // The base run never scored "odd", so it is listed, not counted.
+    expect(c.only_in_head).toEqual(['odd']);
+    expect(c.only_in_base).toEqual([]);
+    await cancel(after.id);
+  });
+
+  it('REQ-501: runs of different suites are 422 eval_runs_not_comparable; an unknown run is 404', async () => {
+    const mine = await start('triage');
+    const other = await start('other');
+    const res = await get(`/ai/eval-runs/${mine.id}/compare?against=${other.id}`);
+    expect(res.statusCode, res.body).toBe(422);
+    expect(ErrorBody.parse(res.json()).error.code).toBe('eval_runs_not_comparable');
+    const unknown = 'evr_00000000-0000-4000-8000-00000000dead';
+    expect((await get(`/ai/eval-runs/${mine.id}/compare?against=${unknown}`)).statusCode).toBe(404);
+    expect((await get(`/ai/eval-runs/${unknown}/compare?against=${mine.id}`)).statusCode).toBe(404);
+    expect((await get(`/ai/eval-runs/${mine.id}/compare`)).statusCode).toBe(400);
+    await cancel(mine.id);
+    await cancel(other.id);
+  });
+
+  it("REQ-501: another workspace's run can't be compared against", async () => {
+    const mine = await start('triage');
+    const theirs = 'evr_00000000-0000-4000-8000-0000000000ab';
+    await prod.tdb.pool.query(
+      `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_evals_other', $1, 'Other')
+       ON CONFLICT DO NOTHING`,
+      [DEFAULT_ORG_ID],
+    );
+    await prod.tdb.pool.query(
+      `INSERT INTO eval_suites (workspace_id, name, version, prompt, output_schema, cases)
+       VALUES ('ws_evals_other', 'triage', 1, 'p', '{}', '[{"id":"a","input":{},"expected":{"x":1}}]')
+       ON CONFLICT DO NOTHING`,
+    );
+    await prod.tdb.pool.query(
+      `INSERT INTO eval_runs (id, workspace_id, suite_name, suite_version, cases_total)
+       VALUES ($1, 'ws_evals_other', 'triage', 1, 1)`,
+      [theirs],
+    );
+    expect((await get(`/ai/eval-runs/${mine.id}/compare?against=${theirs}`)).statusCode).toBe(404);
+    await cancel(mine.id);
+  });
+
+  it('REQ-501: with the flag off, and under graded, the compare route does not exist', async () => {
+    for (const h of [noFlag, graded]) {
+      expect((await get('/ai/eval-runs/x/compare?against=y', {}, h)).statusCode).toBe(404);
     }
   });
 });

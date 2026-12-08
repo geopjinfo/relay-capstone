@@ -1,6 +1,6 @@
 import type { ErrorBody } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
-import type { ProviderKeyInput, ProviderKeyList } from '../lib/gateway-admin-client.js';
+import type { ProviderKeyInput, ProviderKeyList } from '../lib/gateway-schemas.js';
 import type { ProviderKeyService } from '../services/provider-key-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 

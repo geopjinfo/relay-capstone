@@ -22,13 +22,17 @@
     "test:browser": "vitest run --mode browser --project root:browser",
     "relay": "node --conditions=@relay/source --import tsx apps/cli/src/main.ts",
     "cli:bundle": "node scripts/cli-bundle.mjs",
+    "sdk:pack": "node scripts/sdk-pack.mjs",
     "eval:nl": "node --conditions=@relay/source --import tsx examples/nl-eval/run.ts",
     "eval:openapi": "node --conditions=@relay/source --import tsx examples/openapi-corpus/run.ts",
+    "prism:eval:cache": "node --import tsx apps/prism-lite/src/eval-cache-main.ts",
     "prism:eval:routing": "node --import tsx apps/prism-lite/src/eval-routing-main.ts",
+    "prism:verify": "node --import tsx apps/prism-lite/src/verify-main.ts",
     "prism:fit:routing": "node --import tsx apps/prism-lite/src/fit-routing-main.ts",
     "eval:triage": "node --conditions=@relay/source --import tsx examples/support-triage/run-eval.ts",
     "eval:trustdesk": "node --conditions=@relay/source --import tsx examples/support-triage/run-trustdesk-eval.ts",
     "eval:publish": "node --conditions=@relay/source --import tsx examples/evals/publish.ts",
+    "eval:suites": "node --conditions=@relay/source --import tsx examples/eval-suites/run.ts",
     "req:coverage": "node scripts/req-coverage.mjs",
     "docs:check": "node scripts/docs-check.mjs",
     "wiki:build": "node scripts/wiki-build.mjs",
@@ -42,6 +46,7 @@
     "verify:dup": "python3 pack/scripts/duplication_check.py --url http://localhost:9210",
     "verify:stack": "bash scripts/verify-stack.sh",
     "load": "node scripts/load.mjs",
+    "site:stats": "node --import tsx apps/site/analytics/main.ts",
     "bench:scale": "node scripts/bench-scale.mjs",
     "check:bundle": "node scripts/check-bundle-size.mjs",
     "mock:world": "python3 pack/scripts/mock_world.py --port 9210",
@@ -50,6 +55,7 @@
     "ci:local": "bash scripts/ci-local.sh",
     "gate:graded": "bash scripts/gate-graded.sh",
     "drill:scale": "node scripts/scale-drill.mjs",
+    "drill:takeover": "node scripts/takeover-drill.mjs",
     "drill:real-api": "vitest run --mode drills --project root:drills",
     "chaos:faults": "node scripts/fault-suite.mjs",
     "db:migrate": "node --conditions=@relay/source --import tsx scripts/db-migrate.mjs",
@@ -88,7 +94,8 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
     "vite": "8.3.8",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

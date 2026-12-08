@@ -7,6 +7,7 @@ import { agentTurnSchema } from '../executors/agent.js';
 import { readAgentParams, type AgentTool } from '../executors/agent-params.js';
 import { sendEmailParamProblems } from '../executors/send-email-params.js';
 import { CheckCache, paramsProblem } from '../executors/call-operation.js';
+import { KNOWLEDGE_BASE_NAME, retrieveParamsProblem } from '../executors/retrieve.js';
 import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
 import {
   AIRTABLE_BASE_ID,
@@ -20,15 +21,23 @@ import {
   AIRTABLE_RECORD_ID,
   badMatchName,
 } from '../executors/airtable-find-update.js';
-import { badName, isFirstPartyNodeType } from '../executors/first-party.js';
+import { badName, findLimit, isFirstPartyNodeType } from '../executors/first-party.js';
 import { NOTION_ID, propertiesShapeProblem } from '../executors/notion-create-page.js';
 import { NOTION_QUERY_MAX, notionMatchShapeProblem } from '../executors/notion-query-update.js';
 import {
+  rowNumber,
+  SHEETS_FIND_MAX,
+  SHEETS_ROW_LIMIT,
+  sheetsMatchShapeProblem,
+} from '../executors/sheets-find-update.js';
+import {
   badTabName,
+  columnNumber,
   SHEETS_COLUMN,
   SHEETS_COLUMNS_MAX,
   SPREADSHEET_ID,
 } from '../executors/sheets-append-row.js';
+import { CALLED_WORKFLOW_ID } from '../executors/call-workflow.js';
 import type {
   Catalog,
   ExtensionCatalog,
@@ -91,8 +100,10 @@ export type PublishErrorCode =
   | 'invalid_redaction'
   | 'invalid_connection_ref'
   | 'invalid_operation'
+  | 'invalid_knowledge_base'
   | 'invalid_guards'
-  | 'invalid_ai_routes';
+  | 'invalid_ai_routes'
+  | 'invalid_prompt_ref';
 
 export type PublishWarningCode =
   'approval_path_missing' | 'approval_already_used' | 'limit_not_enforced' | 'ai_token_budget_zero';
@@ -578,7 +589,24 @@ function checkParams(
         continue;
       }
     }
-    if (spec.type === 'wait_event' && p.name === 'timeout_seconds' && typeof value === 'number') {
+    if (
+      spec.type === 'call_workflow' &&
+      p.name === 'workflow_id' &&
+      typeof value === 'string' &&
+      !CALLED_WORKFLOW_ID.test(value)
+    ) {
+      issues.error(
+        'invalid_param_type',
+        path,
+        'param "workflow_id" must be a workflow id: 1 to 60 letters, digits, _ or -, starting with a letter or digit',
+      );
+      continue;
+    }
+    if (
+      (spec.type === 'wait_event' || spec.type === 'call_workflow') &&
+      p.name === 'timeout_seconds' &&
+      typeof value === 'number'
+    ) {
       // At least a second: a zero wait would time out before any sender could answer.
       if (value < 1 || value > MAX_DELAY_SECONDS) {
         issues.error(
@@ -812,6 +840,41 @@ const hasTemplate = (value: unknown): boolean =>
 // REQ-494 (D-1517): the pinned operation must be in the workspace with the method the node
 // names, and values with no template must already pass its params check, so a step that can
 // only fail is caught at publish. A templated value is checked when the step runs.
+/** The knowledge base a retrieve node names, when it is a literal name. */
+export function retrieveKnowledgeBaseOf(node: NodeDef): string | null {
+  if (node.type !== 'retrieve') return null;
+  const kb = node.params?.['knowledge_base'];
+  return typeof kb === 'string' && KNOWLEDGE_BASE_NAME.test(kb) ? kb : null;
+}
+
+// The executor's own checks on the literal values; a templated query is checked when it renders.
+function checkRetrieve(
+  node: NodeDef,
+  base: string,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  const params = node.params ?? {};
+  const query = params['query'];
+  const literal = hasTemplate(query) ? { ...params, query: 'x' } : params;
+  const problem = retrieveParamsProblem(literal);
+  if (problem !== null) {
+    // A missing or blank param, or one of the wrong JSON type, already has its own error.
+    const value = params[problem.param];
+    const typed = problem.param === 'top_k' ? typeof value === 'number' : typeof value === 'string';
+    if (typed && !(typeof value === 'string' && value.trim() === ''))
+      issues.error('invalid_param_type', `${base}.params.${problem.param}`, problem.message);
+    return;
+  }
+  const kb = retrieveKnowledgeBaseOf(node);
+  if (kb !== null && options.knowledgeBases?.get(kb) === false)
+    issues.error(
+      'invalid_knowledge_base',
+      `${base}.params.knowledge_base`,
+      `knowledge base ${kb} does not exist in this workspace; make it at /knowledge-bases first`,
+    );
+}
+
 function checkPinnedOperation(
   node: NodeDef,
   base: string,
@@ -919,6 +982,10 @@ const FIRST_PARTY_CREDENTIAL: Readonly<Record<string, string>> = {
     'notion_query_pages sends one credential, as auth.authorization from a bearer or OAuth2 connection holding a Notion integration token',
   notion_update_page:
     'notion_update_page sends one credential, as auth.authorization from a bearer or OAuth2 connection holding a Notion integration token',
+  sheets_find_rows:
+    'sheets_find_rows sends one credential, as auth.authorization from an OAuth2 or bearer connection',
+  sheets_update_row:
+    'sheets_update_row sends one credential, as auth.authorization from an OAuth2 or bearer connection',
 };
 
 // First-party steps send one credential, always as Authorization (REQ-487, D-1535, D-1536): the
@@ -1073,6 +1140,63 @@ function checkNotionQueryUpdate(node: NodeDef, base: string, issues: IssueList):
       'invalid_param_type',
       `${base}.params.limit`,
       `limit is a whole number from 1 to ${String(NOTION_QUERY_MAX)}`,
+    );
+}
+
+// A Sheets find's match columns, scan and limit, and an update's literal row, are checked now
+// (REQ-473 part five, D-1661); values and a templated row are checked again when they render.
+function checkSheetsFindUpdate(node: NodeDef, base: string, issues: IssueList): void {
+  const row = node.params?.['row'];
+  if (typeof row === 'string' && !row.includes('{{') && rowNumber(row, null) === null)
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.row`,
+      `row is a row number from 1 to ${String(SHEETS_ROW_LIMIT)}`,
+    );
+  if (node.type !== 'sheets_find_rows') return;
+  const match = node.params?.['match'];
+  if (isJsonObject(match)) {
+    const problem = sheetsMatchShapeProblem(match);
+    if (problem !== null) issues.error('invalid_param_type', `${base}.params.match`, problem);
+    const last = node.params?.['last_column'];
+    const width = columnNumber(typeof last === 'string' && SHEETS_COLUMN.test(last) ? last : 'Z');
+    for (const [key, value] of Object.entries(match)) {
+      if (typeof value === 'object')
+        issues.error(
+          'invalid_param_type',
+          `${base}.params.match.${key}`,
+          value === null
+            ? 'a match value is never null; use "" to match an empty cell'
+            : 'a match value is text, a number, true/false or a template',
+        );
+      else if (SHEETS_COLUMN.test(key) && columnNumber(key) > width)
+        issues.error(
+          'invalid_param_type',
+          `${base}.params.match.${key}`,
+          `${key} sits past last_column; the find reads columns A to ${typeof last === 'string' ? last : 'Z'}`,
+        );
+    }
+  }
+  const limit = node.params?.['limit'];
+  if (typeof limit === 'number' && findLimit(limit, SHEETS_FIND_MAX) === null)
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.limit`,
+      `limit is a whole number from 1 to ${String(SHEETS_FIND_MAX)}`,
+    );
+  const first = node.params?.['first_row'];
+  if (typeof first === 'number' && rowNumber(first, null) === null)
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.first_row`,
+      `first_row is a row number from 1 to ${String(SHEETS_ROW_LIMIT)}`,
+    );
+  const last = node.params?.['last_column'];
+  if (typeof last === 'string' && !SHEETS_COLUMN.test(last))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.last_column`,
+      'last_column is a column letter, A to ZZ',
     );
 }
 
@@ -1339,6 +1463,12 @@ export interface ValidateOptions {
    * checked, so a caller that read nothing (graded, the flag off) changes nothing.
    */
   readonly operations?: ReadonlyMap<string, PublishOperation | null>;
+  /**
+   * REQ-475 (D-1665): whether each knowledge base a retrieve node names exists in the workspace,
+   * read before validation. A name that is missing from the map is not checked, so a caller that
+   * read nothing (graded, the flag off, the simulator) changes nothing.
+   */
+  readonly knowledgeBases?: ReadonlyMap<string, boolean>;
   /** Compiled params checks, shared across publishes; a new cache per call without it. */
   readonly operationChecks?: CheckCache;
   /** RELAY_SECRETS: `{"$secret": "NAME"}` is a reference to check (REQ-223), and a webhook may be signed (REQ-224). */
@@ -1520,7 +1650,15 @@ export function validateDefinition(
       if (spec.type === 'notion_create_page') checkNotionPage(node, base, issues);
       if (spec.type === 'notion_query_pages' || spec.type === 'notion_update_page')
         checkNotionQueryUpdate(node, base, issues);
-      if (spec.type === 'sheets_append_row') checkSheetsColumns(node, base, issues);
+      if (
+        spec.type === 'sheets_append_row' ||
+        spec.type === 'sheets_find_rows' ||
+        spec.type === 'sheets_update_row'
+      )
+        checkSheetsColumns(node, base, issues);
+      if (spec.type === 'sheets_find_rows' || spec.type === 'sheets_update_row')
+        checkSheetsFindUpdate(node, base, issues);
+      if (spec.type === 'retrieve') checkRetrieve(node, base, options, issues);
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);
     }

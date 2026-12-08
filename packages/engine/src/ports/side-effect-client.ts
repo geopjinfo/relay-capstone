@@ -66,6 +66,11 @@ export interface UpstreamErrorDetails extends ErrorOptions {
   readonly body?: unknown;
   /** A 2xx the client couldn't use was a receiver replay (x-mockworld-replayed: true). */
   readonly replayed?: boolean;
+  /**
+   * The connection was never made: the name didn't resolve or the port refused it, so no byte of
+   * the request left (REQ-585, D-1604). Still transient; recovery reads it as proof of no effect.
+   */
+  readonly notSent?: boolean;
 }
 
 export class UpstreamError extends Error {
@@ -74,6 +79,7 @@ export class UpstreamError extends Error {
   readonly status: number | undefined;
   readonly body: unknown;
   readonly replayed: boolean;
+  readonly notSent: boolean;
 
   constructor(
     readonly code: UpstreamErrorCode,
@@ -86,5 +92,6 @@ export class UpstreamError extends Error {
     this.status = details.status;
     this.body = details.body;
     this.replayed = details.replayed ?? false;
+    this.notSent = details.notSent ?? false;
   }
 }

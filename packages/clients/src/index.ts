@@ -5,6 +5,18 @@ export {
   type OpenAiCompatibleConfig,
 } from './ai/openai-compatible-provider.js';
 export {
+  createOpenAiEmbedder,
+  EMBED_BATCH,
+  type OpenAiEmbedderConfig,
+} from './ai/openai-embedder.js';
+export {
+  EMBEDDINGS_ENV_SHAPE,
+  embedderFor,
+  embeddingsSettings,
+  type EmbeddingsEnv,
+  type EmbeddingsRawEnv,
+} from './ai/embeddings-env.js';
+export {
   parseRecordings,
   RECORDED_META,
   RecordedAiProvider,

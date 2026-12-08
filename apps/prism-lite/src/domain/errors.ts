@@ -1,4 +1,4 @@
-import type { UpstreamFailure } from '../services/ports.js';
+import type { UpstreamFailure } from './ports.js';
 
 /** Every failure Prism-lite answers with, as `{error: {code, type, message}}` (REQ-122, REQ-529). */
 export const PRISM_ERRORS = {

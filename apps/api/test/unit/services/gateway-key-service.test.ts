@@ -4,7 +4,7 @@ import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditRepository, NewAuditEvent, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../../../src/lib/audit-source.js';
-import type { GatewayAdmin, GatewayKeyAnswer } from '../../../src/lib/gateway-admin-client.js';
+import type { GatewayAdmin, GatewayKeyAnswer } from '../../../src/adapters/gateway-admin-client.js';
 import { createGatewayKeyService } from '../../../src/services/gateway-key-service.js';
 
 const SOURCE: AuditSource = {
@@ -33,15 +33,16 @@ const view = (revoked: boolean) => ({
   revoked_at: revoked ? '2026-12-08T11:00:00.000Z' : null,
 });
 
-function harness(
-  answer: GatewayKeyAnswer,
-  auditFails = false,
-  now = Date.parse('2026-12-08T11:00:00.500Z'),
-) {
+// `before` is what the gateway lists before a revoke; it defaults to the one answer for every call.
+function harness(answer: GatewayKeyAnswer, auditFails = false, before?: GatewayKeyAnswer) {
   const rows: NewAuditEvent[] = [];
   const lines: string[] = [];
   const workspaces: string[] = [];
-  const gatewayKey = vi.fn<GatewayAdmin['gatewayKey']>().mockResolvedValue(answer);
+  const gatewayKey = vi
+    .fn<GatewayAdmin['gatewayKey']>()
+    .mockImplementation((_ws, request) =>
+      Promise.resolve(request.operation === 'list' && before !== undefined ? before : answer),
+    );
   const audit: AuditRepository = {
     append(e) {
       if (auditFails) return Promise.reject(new Error('audit insert refused'));
@@ -66,7 +67,6 @@ function harness(
       return uow;
     },
     logger,
-    now: () => now,
   });
   return { service, gatewayKey, rows, lines, workspaces };
 }
@@ -168,16 +168,42 @@ describe('gateway key service (REQ-423 part two)', () => {
     expect(log).not.toContain(key);
   });
 
-  it('REQ-423: revoking a key that was already revoked earlier answers it again with no second audit row', async () => {
-    // The gateway keeps the first revoke time; an hour later the answer is the same key, so
-    // nothing changed and the audit log must not show a second revocation.
-    const later = harness(
-      { kind: 'ok', body: view(true) },
+  it('REQ-423: revoking a key the gateway already listed as revoked answers it again with no second audit row, and says so', async () => {
+    const again = harness({ kind: 'ok', body: view(true) }, false, {
+      kind: 'ok',
+      body: { keys: [view(true)] },
+    });
+    expect(await again.service.revoke(WS, KEY_ID, SOURCE)).toEqual({ ok: true, value: view(true) });
+    expect(again.gatewayKey).toHaveBeenNthCalledWith(1, WS, { operation: 'list' });
+    expect(again.rows).toEqual([]);
+    expect(again.lines.join('')).toContain('gateway key already revoked');
+  });
+
+  it('REQ-423: a first revoke is audited even when the gateway clock runs 90 s behind the api', async () => {
+    // The answer's revoked_at sits 90 s before the api's clock; only the state before the call
+    // decides whether this revoke changed anything.
+    const behind = harness(
+      {
+        kind: 'ok',
+        body: { ...view(true), revoked_at: new Date(Date.now() - 90_000).toISOString() },
+      },
       false,
-      Date.parse('2026-12-08T12:00:00Z'),
+      { kind: 'ok', body: { keys: [view(false)] } },
     );
-    expect(await later.service.revoke(WS, KEY_ID, SOURCE)).toEqual({ ok: true, value: view(true) });
-    expect(later.rows).toEqual([]);
+    expect((await behind.service.revoke(WS, KEY_ID, SOURCE)).ok).toBe(true);
+    expect(behind.rows).toEqual([expect.objectContaining({ action: 'ai_gateway_key_revoked' })]);
+  });
+
+  it('REQ-423: when the read before a revoke fails or misses the key, the revoke is still audited', async () => {
+    for (const before of [
+      { kind: 'unavailable', reason: 'timeout' },
+      { kind: 'ok', body: { keys: [] } },
+      { kind: 'ok', body: { nope: true } },
+    ] as const) {
+      const h = harness({ kind: 'ok', body: view(true) }, false, before);
+      expect((await h.service.revoke(WS, KEY_ID, SOURCE)).ok).toBe(true);
+      expect(h.rows).toHaveLength(1);
+    }
   });
 
   it('REQ-423: a mint answer that fails the shape check logs the minted key id when it has one, never the key', async () => {

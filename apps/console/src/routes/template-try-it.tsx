@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import type { SimulationEvent, TemplateSummary } from '@relay/contract';
 import { Button } from '../components/button.js';
+import { PlaybackBar, usePlayTimer } from '../components/playback-bar.js';
 import { useTryTemplate } from '../hooks/use-templates.js';
 import { describeEvent } from '../narrator/describe-event.js';
 
@@ -8,7 +9,6 @@ const SMALL = 'px-2! py-0.5! text-xs';
 // Button styles only the native disabled state; these controls stay focusable, so say it visibly.
 const INERT =
   'aria-disabled:cursor-not-allowed aria-disabled:border-border aria-disabled:bg-subtle aria-disabled:text-fg-subtle';
-const PLAYBACK_MS = 700;
 
 type Trial =
   | { state: 'idle' }
@@ -31,15 +31,9 @@ export function TryIt(props: {
   const total = trial.state === 'done' ? trial.events.length : 0;
   const current = trial.state === 'done' ? trial.events[shown - 1] : undefined;
   const moving = playing && shown < total;
-  useEffect(() => {
-    if (!moving) return;
-    const timer = setTimeout(() => {
-      setShown((n) => n + 1);
-    }, PLAYBACK_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [moving, shown]);
+  usePlayTimer(moving, shown, () => {
+    setShown((n) => Math.min(n + 1, total));
+  });
 
   const run = (sample: string): void => {
     abort.current?.abort();
@@ -113,57 +107,29 @@ export function TryIt(props: {
       )}
       {trial.state === 'done' && (
         <section aria-label={`Simulation of ${trial.sample}`} className="grid gap-2">
-          <div role="group" aria-label="Playback" className="flex flex-wrap items-center gap-1">
-            <Button
-              variant="secondary"
-              aria-disabled={total === 0}
-              className={`${SMALL} ${INERT}`}
-              onClick={() => {
-                if (total === 0) return;
-                if (!moving && shown >= total) setShown(1);
-                setPlaying(!moving);
-              }}
-            >
-              {moving ? 'Pause' : 'Play'}
-            </Button>
-            <Button
-              variant="secondary"
-              className={`${SMALL} ${INERT}`}
-              aria-disabled={shown <= 1}
-              onClick={() => {
-                if (shown <= 1) return;
-                setPlaying(false);
-                setShown(shown - 1);
-              }}
-            >
-              Previous
-            </Button>
-            <Button
-              variant="secondary"
-              className={`${SMALL} ${INERT}`}
-              aria-disabled={shown >= total}
-              onClick={() => {
-                if (shown >= total) return;
-                setPlaying(false);
-                setShown(shown + 1);
-              }}
-            >
-              Next
-            </Button>
-            <Button
-              variant="secondary"
-              className={`${SMALL} ${INERT}`}
-              aria-disabled={shown >= total}
-              onClick={() => {
-                if (shown >= total) return;
-                setPlaying(false);
-                setShown(total);
-              }}
-            >
-              Show the end
-            </Button>
+          <PlaybackBar
+            noun="event"
+            at={shown}
+            total={total}
+            playing={moving}
+            unavailable={total === 0}
+            onGo={(n) => {
+              setPlaying(false);
+              setShown(n);
+            }}
+            onPlay={() => {
+              if (shown >= total) setShown(1);
+              setPlaying(true);
+            }}
+            onPause={() => {
+              setPlaying(false);
+            }}
+            onHold={() => {
+              setPlaying(false);
+            }}
+          >
             <span className="text-xs">{`Showing ${String(shown)} of ${String(total)}`}</span>
-          </div>
+          </PlaybackBar>
           <ol className="m-0 grid gap-1 pl-5 text-sm">
             {trial.events.slice(0, shown).map((e, i) => (
               // Events only ever append, so the position is a stable key.

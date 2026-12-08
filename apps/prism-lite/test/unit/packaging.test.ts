@@ -26,10 +26,33 @@ describe('apps/prism-lite/Dockerfile', () => {
     );
     expect(lines.join('\n')).toMatch(/--filter @relay\/prism-lite deploy --prod/);
     for (const copy of runtime.filter((l) => l.startsWith('COPY ')))
-      expect(copy).toMatch(/^COPY --from=build \/out\/apps\/prism-lite /);
+      expect(copy).toMatch(/^COPY --from=(build \/out\/apps\/prism-lite |model \/models )/);
     expect(runtime).toContain('USER node');
     expect(runtime).toContain('ENV NODE_ENV=production');
     expect(runtime.at(-1)).toBe('CMD ["node", "dist/main.js"]');
+  });
+
+  it('REQ-525: carries the embedding model only when built with one, fetched by its hash', () => {
+    const text = lines.join('\n');
+    expect(lines).toContain('ARG PRISM_MODEL=no-model');
+    expect(lines).toContain('FROM ${PRISM_MODEL} AS model');
+    expect(text).toMatch(
+      /ARG MINILM_MODEL_SHA256=6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452/,
+    );
+    const adds = lines.filter((l) => l.startsWith('ADD '));
+    expect(adds).toEqual([
+      'ADD --checksum=sha256:${MINILM_MODEL_SHA256} ${MINILM_RELEASE}/model.onnx /models/minilm-1/model.onnx',
+      'ADD --checksum=sha256:${MINILM_VOCAB_SHA256} ${MINILM_RELEASE}/vocab.txt /models/minilm-1/vocab.txt',
+    ]);
+    expect(text).toMatch(
+      /ARG MINILM_RELEASE=https:\/\/github\.com\/geopjinfo\/relay-capstone\/releases\/download\/models-minilm-1\n/,
+    );
+    expect(runtime).toContain('COPY --from=model /models /relay/models');
+    expect(runtime).toContain('ENV ORT_DISABLE_TELEMETRY=1');
+    // The runtime's macOS and Windows binaries never reach the Linux image.
+    const prune = lines.find((l) => l.startsWith('RUN find /out/apps/prism-lite/node_modules '));
+    expect(prune).toContain("-path '*/onnxruntime-node/bin/napi-v6/*'");
+    expect(prune).toMatch(/\\\( -name darwin -o -name win32 \\\) -prune -exec rm -rf \{\} \+$/);
   });
 
   it('REQ-127: ships its migrations with the build', () => {

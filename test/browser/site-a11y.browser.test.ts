@@ -87,9 +87,11 @@ describe('landing page accessibility (REQ-401)', () => {
     const box = await skip.boundingBox();
     expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
     await page.keyboard.press('Enter');
-    expect(new URL(page.url()).hash).toBe('#main');
+    // The fragment navigation can land after press() returns when the host is busy, so wait
+    // for it rather than read the URL once.
+    await expect.poll(() => new URL(page.url()).hash).toBe('#main');
     // main takes focus itself, so the next Tab starts inside it, past the header.
-    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('MAIN');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('MAIN');
     await page.close();
   }, 60_000);
 

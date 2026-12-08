@@ -1,7 +1,7 @@
 import type { Run, RunStatus } from '@relay/contract';
 import { STEP_LABELS } from '../copy/copy.js';
 import { explainRunError } from '../copy/errors.js';
-import { narrate, type NarratedStep, type StepNames } from './narrate.js';
+import { narrate, type NarratedStep, type StepNames } from '@relay/contract/narrate';
 
 type Step = Run['steps'][number];
 

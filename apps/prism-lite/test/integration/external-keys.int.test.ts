@@ -14,11 +14,17 @@ import { createMeterRepository } from '../../src/repositories/meter-repository.j
 import { createRequestRepository } from '../../src/repositories/request-repository.js';
 import type { PrismFastify } from '../../src/routes/chat-routes.js';
 import { createGatewayService } from '../../src/services/gateway-service.js';
-import type { NewExternalKey } from '../../src/services/ports.js';
+import type { NewExternalKey } from '../../src/domain/ports.js';
 import { createExternalKeys, MAX_ACTIVE_EXTERNAL_KEYS } from '../../src/services/external-keys.js';
 import { ok } from '../support/fakes.js';
 import { migratePrism } from '../../src/migrate.js';
-import { awayFromMinuteEdge, createPrismDb, type PrismDb, UNDO_0022 } from '../support/prism-db.js';
+import {
+  awayFromMinuteEdge,
+  createPrismDb,
+  type PrismDb,
+  UNDO_0022,
+  UNDO_0023,
+} from '../support/prism-db.js';
 
 let db: PrismDb;
 beforeAll(async () => {
@@ -323,6 +329,7 @@ describe('REQ-423: migration 0022 refuses to add the key functions over an unsaf
     async (_name, unsafe, undo, refusal) => {
       const own = await createPrismDb();
       try {
+        await own.pool.query(UNDO_0023);
         await own.pool.query(UNDO_0022);
         await own.pool.query(unsafe);
         await expect(migratePrism({ databaseUrl: own.url })).rejects.toThrow(refusal);
@@ -331,7 +338,10 @@ describe('REQ-423: migration 0022 refuses to add the key functions over an unsaf
         );
         expect(fn.rows[0]?.f).toBeNull();
         await own.pool.query(undo);
-        expect(await migratePrism({ databaseUrl: own.url })).toEqual(['0022_external_keys']);
+        expect(await migratePrism({ databaseUrl: own.url })).toEqual([
+          '0022_external_keys',
+          '0023_semantic_cache',
+        ]);
       } finally {
         await own.drop();
       }

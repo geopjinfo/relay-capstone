@@ -8,7 +8,7 @@ import {
   type GatewayConfig,
 } from '../../src/services/gateway-service.js';
 import type { VirtualKey } from '../../src/domain/keys.js';
-import type { StreamEvent, StreamingUpstream } from '../../src/services/ports.js';
+import type { StreamEvent, StreamingUpstream } from '../../src/domain/ports.js';
 import {
   delta,
   failed,

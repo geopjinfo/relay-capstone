@@ -13,6 +13,7 @@ LICENSE
 NOTICE
 .github/pull_request_template.md
 .github/workflows/*.yml
+.github/actions/*/action.yml
 .github/dependabot.yml
 package.json
 pnpm-lock.yaml

@@ -15,7 +15,7 @@ import type {
   UpstreamFailure,
   UpstreamResult,
   UpstreamStreamCall,
-} from '../../src/services/ports.js';
+} from '../../src/domain/ports.js';
 import { StreamFailure } from '../../src/clients/upstream-stream.js';
 
 export const KEY = 'pk_test_0123456789abcdef0123456789abcdef';

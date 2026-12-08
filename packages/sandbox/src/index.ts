@@ -15,3 +15,4 @@ export {
 } from './simulator.js';
 export { synthesize } from './synthesize.js';
 export { simulateRequest, type SimulateRequestOptions, type SimulationRefusal } from './request.js';
+export { expectationMismatches, sendingNodeIds } from './expectations.js';

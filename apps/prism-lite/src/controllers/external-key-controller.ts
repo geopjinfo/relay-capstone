@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ExternalKeyView } from '../services/ports.js';
+import type { ExternalKeyView } from '../domain/ports.js';
 import { ExternalKeyInput, type ExternalKeys } from '../services/external-keys.js';
 
 export interface KeyReply {

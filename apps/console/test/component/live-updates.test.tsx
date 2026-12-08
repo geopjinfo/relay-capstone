@@ -6,7 +6,6 @@ import type { RunList, RunStatus } from '@relay/contract';
 import { useState, type JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ANNOUNCE_GAP_MS, AnnouncerProvider, useAnnounce } from '../../src/app/announcer.js';
-import { overviewFrom } from '../../src/app/overview-range.js';
 import { apiError, json } from '../support/fake-api.js';
 import { runOf, summaryOf } from '../support/fixtures.js';
 import { renderConsole, renderSignedIn } from '../support/render.js';
@@ -76,9 +75,9 @@ describe('live updates', () => {
       allowRunEventStream();
       const now = Date.now();
       vi.spyOn(Date, 'now').mockReturnValue(now);
-      const path = overview
-        ? `${list}&${new URLSearchParams({ createdFrom: overviewFrom('24h', now) }).toString()}`
-        : list;
+      // A signed-in test session is production, where the attention list is every run nobody
+      // acknowledged rather than the range's (REQ-372).
+      const path = overview ? `${list}&unacknowledged=true` : list;
       let send: (frame: string) => void = () => {
         throw new Error('stream has not opened');
       };

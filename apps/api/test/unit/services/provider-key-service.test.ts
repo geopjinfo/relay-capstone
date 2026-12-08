@@ -4,7 +4,7 @@ import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditRepository, NewAuditEvent, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../../../src/lib/audit-source.js';
-import type { ConnectionAnswer, GatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
+import type { ConnectionAnswer, GatewayAdmin } from '../../../src/adapters/gateway-admin-client.js';
 import { createProviderKeyService } from '../../../src/services/provider-key-service.js';
 
 const SOURCE: AuditSource = {

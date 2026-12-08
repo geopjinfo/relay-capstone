@@ -1,0 +1,30 @@
+# Copy to .github/workflows/relay-preview.yml in the repository that keeps relay/workflows.
+# Runs on pull_request, forks included, with a read-only token and no secrets: the preview is
+# worked out offline and kept as an artifact. relay-preview-comment.yml posts it.
+# Replace <sha> with the full commit of the Relay release you use; never a tag or branch.
+name: relay-preview
+on:
+  pull_request:
+    paths:
+      - relay/**
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: geopjinfo/relay-capstone/.github/actions/relay-preview@<sha>
+        with:
+          mode: preview
+          report: relay-preview.json
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relay-preview
+          path: relay-preview.json
+          if-no-files-found: ignore
+          retention-days: 3

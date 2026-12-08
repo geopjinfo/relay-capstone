@@ -3,7 +3,7 @@ import { ApiError, type ApiClient } from '../../api/api-fetch.js';
 import type { ChaosStats } from '../../api/demo-endpoints.js';
 import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
-import { useKillWorker } from './use-trial.js';
+import { useEmailOutage, useKillWorker } from './use-trial.js';
 
 const COUNTERS: readonly { key: keyof ChaosStats; label: string }[] = [
   { key: 'kills', label: 'Workers killed' },
@@ -99,5 +99,57 @@ export function KillWorker(props: {
       </p>
       {kill.isError && refused === null && <ErrorBanner error={kill.error} />}
     </div>
+  );
+}
+
+const clock = (iso: string): string =>
+  new Date(iso).toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+
+/**
+ * Take the demo's email provider down for 45 s (REQ-585): an email step then fails before
+ * anything is sent, and its run can be recovered once email is back. It is down for every
+ * visitor, and can be pressed once a minute across all of them.
+ */
+export function EmailOutage(props: { client: ApiClient; downUntil: string | null }): JSX.Element {
+  const outage = useEmailOutage(props.client);
+  const headingId = useId();
+  // The controller clears it once email answers again, so null is the only sign it is back.
+  const down = props.downUntil !== null;
+  const tooSoon =
+    outage.error instanceof ApiError && outage.error.code === 'too_soon'
+      ? 'Email went down less than a minute ago. Try again in a minute.'
+      : null;
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <h2 id={headingId}>Email outage</h2>
+      <p>
+        Take email down, then start a run that emails a customer. The email step fails, almost
+        always without sending anything, while the steps before it, a refund say, still go through.
+        Once email is back, recover the run: what already succeeded is carried, not sent again, and
+        the email goes out once.
+      </p>
+      <div>
+        <Button
+          variant="secondary"
+          disabled={down}
+          aria-disabled={outage.isPending}
+          onClick={() => {
+            if (!outage.isPending) outage.mutate();
+          }}
+        >
+          {outage.isPending ? 'Taking email down…' : 'Take email down for 45 seconds'}
+        </Button>
+      </div>
+      <p aria-live="polite">
+        {down && props.downUntil !== null
+          ? `Email is down for everyone until ${clock(props.downUntil)}.`
+          : (tooSoon ?? '')}
+      </p>
+      {outage.isError && tooSoon === null && <ErrorBanner error={outage.error} />}
+    </section>
   );
 }

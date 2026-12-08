@@ -29,6 +29,7 @@ import {
   refusal,
 } from './settings-controls.js';
 import { AiRoutes } from './ai-routes.js';
+import { RunRouting } from './ai-run-routing.js';
 import { GatewayKeys } from './gateway-keys.js';
 
 function flagOn(boot: FlagsResponse, flag: FlagName): boolean {
@@ -594,6 +595,14 @@ export function AiSettingsPage(props: { boot: FlagsResponse; writable: boolean }
           </p>
         )}
       </section>
+      {flagOn(boot, 'RELAY_PROVIDER_CONNECTIONS') && (
+        <section aria-labelledby="ai-run-routing-title" className="grid min-w-0 gap-2">
+          <h2 id="ai-run-routing-title" className="m-0">
+            Routes for runs
+          </h2>
+          <RunRouting writable={writable} secretsOn={flagOn(boot, 'RELAY_SECRETS')} />
+        </section>
+      )}
       <section aria-labelledby="ai-gateway-keys-title" className="grid min-w-0 gap-2">
         <h2 id="ai-gateway-keys-title" className="m-0">
           Gateway keys
