@@ -20,27 +20,29 @@ export interface GettingStartedPrefs {
   readonly builderOpened: boolean;
 }
 
-// What this tab set, for when storage is off (private mode, quota): the change still holds for
-// the session and is forgotten on reload.
+// What this tab set but couldn't store (storage off, or full so only writes fail): it wins over
+// storage for the session and is forgotten on reload.
 const memory = new Map<string, boolean>();
 
 // Kept in this browser only: the list is a nudge, not account state, and storing it server-side
 // would be a write the graded profile must not make.
 function read(key: string): boolean {
+  const held = memory.get(key);
+  if (held !== undefined) return held;
   try {
     return window.localStorage.getItem(key) === 'true';
   } catch {
-    return memory.get(key) ?? false;
+    return false;
   }
 }
 
 function write(key: string, value: boolean): void {
-  memory.set(key, value);
   try {
     if (value) window.localStorage.setItem(key, 'true');
     else window.localStorage.removeItem(key);
+    memory.delete(key);
   } catch {
-    // Storage off: `memory` carries it.
+    memory.set(key, value);
   }
 }
 
@@ -73,6 +75,9 @@ function subscribe(listener: () => void): () => void {
   // Another tab hiding the list or opening the sample run updates this one too.
   const onStorage = (event: StorageEvent): void => {
     if (event.key !== null && !KEYS.includes(event.key)) return;
+    // Another tab managed to store it, so its value beats what this tab held back.
+    if (event.key === null) memory.clear();
+    else memory.delete(event.key);
     listener();
   };
   window.addEventListener('storage', onStorage);

@@ -43,6 +43,22 @@ describe('getting-started prefs', () => {
     expect(result.current.dismissed).toBe(true);
   });
 
+  it('REQ-365: with storage full, so only writes fail, Hide still hides for the session', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const { result } = renderHook(() => useGettingStartedPrefs());
+    act(() => {
+      hideGettingStarted();
+    });
+    expect(result.current.dismissed).toBe(true);
+    expect(window.localStorage.getItem('relay.gettingStarted.dismissed')).toBeNull();
+    act(() => {
+      showGettingStarted();
+    });
+    expect(result.current.dismissed).toBe(false);
+  });
+
   it('REQ-365: with storage off the list shows and nothing throws', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('denied');
