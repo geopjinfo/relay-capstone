@@ -157,30 +157,32 @@ const claimableRun = (features: readonly string[]) => sql<boolean>`(
     FROM runs r WHERE r.id = j.run_id)`;
 
 /**
- * The keyed claim's prefilter (REQ-264): each key's leased jobs, counted once per claim from
- * the partial index, so walking past thousands of a full key's due jobs costs one hashed lookup
- * each instead of a count each (E-027). A slot is any leased job of the key, expired or not:
- * renew fences on version and owner, not on expiry, so an expired lease can still come back
- * until someone reclaims it. Compared with the highest limit among the key's leased jobs: after a
- * definition raises the limit, a new job waits until the old leases end, never the other way
- * round. The recount under the key lock, with the candidate's own limit, decides.
+ * The keyed claim's prefilter (REQ-264): every key's leased jobs, counted once per claim from
+ * the partial index into one jsonb map of workspace to key to count. The probes read it as an
+ * InitPlan, so walking past thousands of a full key's due jobs costs one map lookup each instead
+ * of a count each (E-027); a join to the counts let the planner rescan them per walked job. A
+ * slot is any leased job of the key, expired or not: renew fences on version and owner, not on
+ * expiry, so an expired lease can still come back until someone reclaims it.
  */
-const keyLoad = sql`key_load AS MATERIALIZED (
-  SELECT workspace_id, concurrency_key, count(*) AS leased, max(concurrency_limit) AS top_limit
-    FROM jobs
-   WHERE state = 'leased' AND concurrency_key IS NOT NULL
-   GROUP BY workspace_id, concurrency_key
+const keyLoad = sql`key_load AS (
+  SELECT coalesce(jsonb_object_agg(workspace_id, keys), '{}'::jsonb) AS leased
+    FROM (SELECT workspace_id, jsonb_object_agg(concurrency_key, n) AS keys
+            FROM (SELECT workspace_id, concurrency_key, count(*) AS n
+                    FROM jobs
+                   WHERE state = 'leased' AND concurrency_key IS NOT NULL
+                   GROUP BY workspace_id, concurrency_key) per_key
+           GROUP BY workspace_id) per_workspace
 )`;
 
 /**
- * A ready job's key has room when its leased jobs are under the limit. An expired job is itself
- * one of the key's leased jobs, so its key has room for it unless the others alone fill it: that
- * lets a full key's expired job be reclaimed, handing its slot over.
+ * The recount's rule, against the job's own limit, so the probe never offers a job the recount
+ * would refuse: that job would come back as the oldest candidate on every poll and hold up the
+ * queue behind it. An expired job is itself one of the key's leases, so it is left out of its
+ * count, which lets a full key's expired job be reclaimed, handing its slot over.
  */
 const keyHasRoom = (self: 'ready' | 'leased') => sql<boolean>`(j.concurrency_key IS NULL
-  OR (j.workspace_id, j.concurrency_key) NOT IN (
-    SELECT workspace_id, concurrency_key FROM key_load
-     WHERE ${self === 'ready' ? sql`leased >= top_limit` : sql`leased > top_limit`}))`;
+  OR coalesce(((SELECT leased FROM key_load) -> j.workspace_id ->> j.concurrency_key)::bigint, 0)
+     - ${self === 'leased' ? sql`1` : sql`0`} < j.concurrency_limit)`;
 
 export function createJobRepository(
   db: Kysely<Database>,

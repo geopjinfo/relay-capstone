@@ -208,6 +208,25 @@ describe('keyed claim', () => {
     expect(await claimKeyed('w3')).toBeNull();
   });
 
+  it('REQ-264: after a key’s limit is lowered, its new job waits without holding up other work', async () => {
+    // Three jobs leased under the old limit of 5, then a run published with limit 1.
+    for (let i = 0; i < 3; i += 1) {
+      await keyedRun('tenant-a', 5, { runAtOffsetMs: -9_000 + i });
+      leaseOf(await claimKeyed(`old${String(i)}`));
+    }
+    const lowered = await keyedRun('tenant-a', 1, { runAtOffsetMs: -5_000 });
+    const other = await keyedRun('tenant-b', 1, { runAtOffsetMs: -4_000 });
+    const plain = await keyedRun(null, null, { runAtOffsetMs: -3_000 });
+    // The probe skips the lowered job, as the recount would refuse it, so the queue moves on.
+    expect(leaseOf(await claimKeyed('w1')).runId).toBe(other);
+    expect(leaseOf(await claimKeyed('w2')).runId).toBe(plain);
+    expect(await claimKeyed('w3')).toBeNull();
+    expect((await readJob(db.pool, lowered)).state).toBe('ready');
+    // A job under the old, higher limit still fits beside the three.
+    const raised = await keyedRun('tenant-a', 5, { runAtOffsetMs: -2_000 });
+    expect(leaseOf(await claimKeyed('w4')).runId).toBe(raised);
+  });
+
   it('REQ-264: a parked or finished run frees its slot', async () => {
     await keyedRun('tenant-a', 1, { runAtOffsetMs: -3_000 });
     const parked = leaseOf(await claimKeyed('w1'));
