@@ -83,10 +83,9 @@ export function createAiDriftRepository(
     },
 
     async nodeDays(day, baselineDays) {
-      // Read-only, and given longer than the api's request timeout: it runs once a day, off any
-      // request, and a big steps table can make the join a full scan (D-1812).
+      // Read-only. It runs under the api's query timeouts like any read; on a very large steps
+      // table the join can scan it whole and time out, and the day goes unjudged (D-1812).
       await sql`SET LOCAL transaction_read_only = on`.execute(db);
-      await sql`SET LOCAL statement_timeout = '120s'`.execute(db);
       // Days are UTC: a run belongs to the day its created_at falls on.
       const rows = await sql<{
         workflow_id: string;
