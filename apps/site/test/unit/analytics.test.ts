@@ -101,7 +101,6 @@ describe('site analytics on the server (REQ-403)', () => {
 
   it("REQ-403: on, the hit route takes a POST to one of the page's calls to action only", () => {
     const on = directives('analytics/on.caddy');
-    const ctaPaths = CTAS.map((cta) => `${HIT_PATH}${cta}`).join(' ');
     const block = (name: string): string => {
       const open = on.indexOf(`@${name} {`);
       if (open < 0) return '';
@@ -113,14 +112,19 @@ describe('site analytics on the server (REQ-403)', () => {
       }
       return '';
     };
-    // Exact paths and one method, so a stray name, method or long path is never logged.
-    expect(block('cta')).toMatch(/^\s*method POST\s*$/m);
-    expect(block('cta')).toMatch(new RegExp(`^\\s*path ${ctaPaths}\\s*$`, 'm'));
+    // One method and the exact raw targets, so a stray name, method, spelling or long path is
+    // never answered 204 or logged (the path matcher alone ignores case and cleans the path).
+    const exact = `{method} == 'POST' && {http.request.orig_uri} in [${CTAS.map((cta) => `'${HIT_PATH}${cta}'`).join(', ')}]`;
+    const cta = /^@cta expression `(.*)`$/m.exec(on)?.[1];
+    expect(cta).toBe(exact);
     expect(on).not.toMatch(/\/hit\/cta\/\*/);
+    expect(on).not.toMatch(/^\s*path \/hit\/cta\//m);
     expect(block('stray')).toMatch(/path \/hit\/\*/);
+    expect(block('stray')).toContain(`not expression \`${exact}\``);
     expect(on).toMatch(/respond @stray 404/);
-    expect(block('untracked')).toMatch(/not path \/ \/index\.html/);
-    expect(block('untracked')).toMatch(new RegExp(`method POST\\s+path ${ctaPaths}`));
+    expect(block('untracked')).toContain(
+      `not expression \`{http.request.orig_uri.path} in ['/', '/index.html'] || (${exact})\``,
+    );
   });
 
   it('REQ-403: the image and compose default to off, and one value drives the build and Caddy', () => {

@@ -1,28 +1,21 @@
 # Site analytics on (REQ-403, D-1509): counted from Caddy's own access log, so nothing leaves
 # this server and the page still runs no script and sets no cookie.
-# One method and the page's four exact names (CTAS in plugins/analytics.ts), so a stray name,
-# method or long path can't write to the log that holds the counts.
-@cta {
-	method POST
-	path /hit/cta/nav-docs /hit/cta/nav-source /hit/cta/hero-see-it-run /hit/cta/hero-docs
-}
+# One method and the page's four exact names (CTAS in plugins/analytics.ts), matched byte for
+# byte on the raw request target: the path matcher ignores case and cleans the path while the log
+# keeps it raw, so /HIT//cta/./nav-docs or a padded path would otherwise be answered and logged.
+@cta expression `{method} == 'POST' && {http.request.orig_uri} in ['/hit/cta/nav-docs', '/hit/cta/nav-source', '/hit/cta/hero-see-it-run', '/hit/cta/hero-docs']`
 respond @cta 204
+# The path matcher's loose reading is right here: every spelling under /hit is refused unlogged.
 @stray {
 	path /hit/*
-	not {
-		method POST
-		path /hit/cta/nav-docs /hit/cta/nav-source /hit/cta/hero-see-it-run /hit/cta/hero-docs
-	}
+	not expression `{method} == 'POST' && {http.request.orig_uri} in ['/hit/cta/nav-docs', '/hit/cta/nav-source', '/hit/cta/hero-see-it-run', '/hit/cta/hero-docs']`
 }
 respond @stray 404
 
-# Only page loads and call-to-action pings are logged; every other request stays out.
+# Only page loads and call-to-action pings are logged; every other request stays out. The page
+# is matched on its exact path too, so a padded or re-cased path is served but never counted.
 @untracked {
-	not path / /index.html
-	not {
-		method POST
-		path /hit/cta/nav-docs /hit/cta/nav-source /hit/cta/hero-see-it-run /hit/cta/hero-docs
-	}
+	not expression `{http.request.orig_uri.path} in ['/', '/index.html'] || ({method} == 'POST' && {http.request.orig_uri} in ['/hit/cta/nav-docs', '/hit/cta/nav-source', '/hit/cta/hero-see-it-run', '/hit/cta/hero-docs'])`
 }
 log_skip @untracked
 # A browser that asks not to be tracked is not counted at all.

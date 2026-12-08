@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
@@ -30,6 +31,20 @@ async function caddy(analytics: 'on' | 'off'): Promise<StartedTestContainer> {
 
 const base = (c: StartedTestContainer): string =>
   `http://${c.getHost()}:${String(c.getMappedPort(8080))}`;
+
+// fetch() normalises the URL (`/./` and `..` go), so look-alike targets go out byte for byte here.
+function raw(c: StartedTestContainer, method: string, path: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: c.getHost(), port: c.getMappedPort(8080), method, path }, (res) => {
+      res.resume();
+      res.on('end', () => {
+        resolve(res.statusCode ?? 0);
+      });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
 
 async function logs(c: StartedTestContainer): Promise<string[]> {
   // Caddy writes the access log as it answers; give the last line a moment to arrive.
@@ -120,6 +135,31 @@ describe('site analytics in Caddy (REQ-403)', () => {
     const after = await logs(onBox);
     expect(after).toHaveLength(before);
     expect(after.join('\n')).not.toMatch(/made-up|uid=42|aaaa|hit\/other/);
+  }, 30_000);
+
+  it('REQ-403: on, a look-alike spelling of a real name is refused and not logged', async () => {
+    if (onBox === undefined) throw new Error('not started');
+    const before = (await logs(onBox)).length;
+    // Caddy's path matcher ignores case and cleans the path, but the log keeps the raw target.
+    const lookAlikes = [
+      '/HIT/CTA/NAV-DOCS',
+      '/hit/cta/Nav-Docs',
+      '/hit/cta/nav%2Ddocs',
+      '/hit//cta/nav-docs',
+      '/hit/cta/./nav-docs',
+      '/hit/cta/x/../nav-docs',
+      `/hit${'/'.repeat(20_000)}cta/nav-docs`,
+      '/hit/cta/nav-docs?uid=42',
+      '/hit/cta/nav-docs/',
+    ];
+    for (const path of lookAlikes) {
+      expect(await raw(onBox, 'POST', path), path.slice(0, 40)).toBe(404);
+    }
+    // Page loads are matched as exactly: a padded path is served but never counted.
+    expect(await raw(onBox, 'GET', '/'.repeat(20_000))).toBeLessThan(500);
+    expect(await raw(onBox, 'GET', '/INDEX.HTML')).toBeLessThan(500);
+    const after = await logs(onBox);
+    expect(after).toHaveLength(before);
   }, 30_000);
 
   it('REQ-403: off, nothing is logged and there is no hit endpoint', async () => {
