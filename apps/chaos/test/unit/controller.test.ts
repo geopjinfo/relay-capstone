@@ -125,6 +125,17 @@ describe('REQ-491: chaos controller wiring', () => {
     ).toBe(8096);
   });
 
+  it('REQ-486: runs with no gate token, for a host with no Docker socket, and still checks one that is set', () => {
+    const env = {
+      DATABASE_URL: 'postgres://relay:relay@postgres:5432/relay',
+      RELAY_CHAOS_TOKEN: TOKEN,
+    };
+    expect(loadControllerConfig(env).CHAOS_GATE_TOKEN).toBeUndefined();
+    expect(() => loadControllerConfig({ ...env, CHAOS_GATE_TOKEN: 'short' })).toThrow(
+      'CHAOS_GATE_TOKEN',
+    );
+  });
+
   it('REQ-490: restarts a killed worker inside the kill gap, and keeps mock latency under the step timeout', () => {
     const gateEnv = { CHAOS_GATE_TOKEN: 'g'.repeat(40) };
     expect(loadGateConfig(gateEnv).CHAOS_RESTART_AFTER_MS).toBe(10_000);

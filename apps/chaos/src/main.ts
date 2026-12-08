@@ -95,18 +95,23 @@ const reset = config.RELAY_DEMO_ORDER_RESET
 // Every 3 s: a tick is one ledger read, and the gap is how long a refunded order goes unseen.
 const stopReset = reset?.every(3_000) ?? (() => undefined);
 
-const gate = gateOverHttp(config.CHAOS_GATE_URL, config.CHAOS_GATE_TOKEN);
+// No gate token, no kill switch: a host without a Docker socket runs the rest of the demo.
+const gate =
+  config.CHAOS_GATE_TOKEN === undefined
+    ? undefined
+    : gateOverHttp(config.CHAOS_GATE_URL, config.CHAOS_GATE_TOKEN);
+if (gate === undefined) log.info('no CHAOS_GATE_TOKEN: the kill switch is off');
 const leaseOwnerOf = leaseOwnerQuery(pool);
 const handle = createController({
   token: config.RELAY_CHAOS_TOKEN,
   leaseOwnerOf,
-  gate,
+  ...(gate === undefined ? {} : { gate }),
   log,
   // Trial visitors reach these through the demo edge, with their own token (REQ-490).
   visitor: createVisitorRoutes({
     ...visitorQueries(pool),
     leaseOwnerOf,
-    gate,
+    ...(gate === undefined ? {} : { gate }),
     ledger,
     log,
     ...(reset === undefined ? {} : { ordersResetting: reset.pending }),

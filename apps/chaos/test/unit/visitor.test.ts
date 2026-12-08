@@ -48,13 +48,16 @@ async function demo(opts: {
   dbFails?: boolean;
   allow?: (client: string) => boolean;
   email?: EmailRelay;
+  noGate?: boolean;
 }) {
   const killed: string[] = [];
   const owns = new Map([[hashOf(VISITOR).toString('hex'), RUN]]);
   const handle = createController({
     token: OPERATOR,
     leaseOwnerOf: () => Promise.reject(new Error('operator path not used')),
-    gate: { kill: () => Promise.reject(new Error('operator path not used')) },
+    ...(opts.noGate === true
+      ? {}
+      : { gate: { kill: () => Promise.reject(new Error('operator path not used')) } }),
     log: pino({ level: 'silent' }),
     visitor: createVisitorRoutes({
       isVisitor: (hash) =>
@@ -67,12 +70,16 @@ async function demo(opts: {
       ...(opts.email === undefined ? {} : { email: opts.email }),
       leaseOwnerOf: () =>
         Promise.resolve(opts.owner === undefined ? 'abc123def456:7:9f3a' : opts.owner),
-      gate: {
-        kill: (target) => {
-          killed.push(target);
-          return Promise.resolve(opts.answer ?? { status: 200, retryAfter: null });
-        },
-      },
+      ...(opts.noGate === true
+        ? {}
+        : {
+            gate: {
+              kill: (target: string) => {
+                killed.push(target);
+                return Promise.resolve(opts.answer ?? { status: 200, retryAfter: null });
+              },
+            },
+          }),
       ledger: () =>
         opts.ledgerFails === true
           ? Promise.reject(new Error('down'))
@@ -99,6 +106,27 @@ describe('REQ-490: the chaos demo visitor routes', () => {
     expect(stats.status).toBe(200);
     expect(stats.headers.get('cache-control')).toBe('no-store');
     expect(await stats.json()).toEqual({ kills: 1, executed: 3, replayed: 1, duplicates: 0 });
+  });
+
+  it('REQ-486: without a gate the kill routes answer 404 kill_unavailable, and the counters say so', async () => {
+    const d = await demo({ noGate: true });
+    const res = await d.call(`/demo/runs/${RUN}/kill-worker`);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({
+      error: { code: 'kill_unavailable', message: 'This demo has no kill switch' },
+    });
+    const operator = await d.call(`/runs/${RUN}/kill-worker`, OPERATOR);
+    expect(operator.status).toBe(404);
+    expect(await operator.json()).toEqual({ error: 'kill_unavailable' });
+    expect(d.killed).toEqual([]);
+    const stats = await d.call('/demo/stats', VISITOR, 'GET');
+    expect(await stats.json()).toEqual({
+      kills: 0,
+      executed: 3,
+      replayed: 1,
+      duplicates: 0,
+      kill_available: false,
+    });
   });
 
   it('REQ-490: another visitor, the operator token or no token kills nothing', async () => {

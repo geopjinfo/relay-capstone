@@ -105,7 +105,8 @@ export interface VisitorOptions {
   /** Whether this token belongs to a live visitor. */
   readonly isVisitor: (tokenHash: Buffer) => Promise<boolean>;
   readonly leaseOwnerOf: (runId: string) => Promise<string | null>;
-  readonly gate: GateClient;
+  /** The kill switch; without one (a host with no Docker socket) there is no kill route. */
+  readonly gate?: GateClient;
   readonly ledger: () => Promise<LedgerCounts>;
   readonly log: Logger;
   /** False when this caller has made too many requests; defaults to 60 a minute per address. */
@@ -173,7 +174,14 @@ export function createVisitorRoutes(opts: VisitorOptions) {
           : { email_down_until: down == null ? null : new Date(down).toISOString() };
       const resetting =
         opts.ordersResetting === undefined ? {} : { orders_resetting: opts.ordersResetting() };
-      send(res, 200, { kills, ...counts, ...email, ...resetting }, { 'cache-control': 'no-store' });
+      // Said only when there is no switch, so the page can leave its button out (D-1714).
+      const kill = opts.gate === undefined ? { kill_available: false } : {};
+      send(
+        res,
+        200,
+        { kills, ...counts, ...email, ...resetting, ...kill },
+        { 'cache-control': 'no-store' },
+      );
       return;
     }
     if (req.method === 'POST' && path === '/demo/email-outage' && opts.email !== undefined) {
@@ -201,6 +209,11 @@ export function createVisitorRoutes(opts: VisitorOptions) {
       return;
     }
     const runId = match[1];
+    const gate = opts.gate;
+    if (gate === undefined) {
+      send(res, 404, fail('kill_unavailable', 'This demo has no kill switch'));
+      return;
+    }
     let owner: string | null;
     try {
       if (!(await opts.ownsRun(hash, runId))) {
@@ -219,7 +232,7 @@ export function createVisitorRoutes(opts: VisitorOptions) {
       return;
     }
     // WORKER_ID defaults to hostname:pid:random, and a container's hostname is its short id.
-    const result = await opts.gate.kill(owner.split(':')[0] ?? '');
+    const result = await gate.kill(owner.split(':')[0] ?? '');
     if (result.status === 200) {
       kills += 1;
       opts.log.warn({ run_id: runId }, 'a visitor killed the worker holding its run');
