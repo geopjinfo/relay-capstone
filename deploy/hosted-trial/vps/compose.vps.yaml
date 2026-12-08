@@ -100,7 +100,7 @@ services:
     profiles: !override ["docker-socket-never-on-a-shared-host"]
 
   # The one way in: the hosted trial's edge, on loopback for the host's reverse proxy. It reads
-  # X-Forwarded-For right to left past private hops, so the proxy must append the visitor to it.
+  # X-Forwarded-For right to left past private hops, so the proxy must pass the visitor's address in it.
   demo-edge:
     <<: *limits
     environment:
