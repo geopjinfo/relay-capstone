@@ -29,8 +29,14 @@ const WORKFLOWS: DemoWorkflowList = {
   ],
 };
 
-function renderTry(routes: Record<string, Responder>, opts: { stored?: boolean } = {}) {
+function renderTry(
+  routes: Record<string, Responder>,
+  opts: { stored?: boolean; platformToken?: string } = {},
+) {
   window.sessionStorage.clear();
+  if (opts.platformToken !== undefined) {
+    window.sessionStorage.setItem('relay.token', opts.platformToken);
+  }
   if (opts.stored === true) {
     window.sessionStorage.setItem('relay.demo.visitor', TOKEN);
     window.sessionStorage.setItem('relay.demo.visitor_expires', EXPIRES);
@@ -154,7 +160,13 @@ describe('#/try (hosted trial)', () => {
     const box = await screen.findByLabelText('Input (JSON)');
     await user.clear(box);
     await user.type(box, 'not json');
-    expect(screen.getByRole('alert')).toHaveTextContent('The input must be a JSON object.');
+    expect(box).toHaveAccessibleDescription(/^Not valid JSON/);
+    await user.clear(box);
+    await user.type(box, '[[1]');
+    expect(box).toHaveAccessibleDescription('The input must be a JSON object, like {}.');
+    await user.clear(box);
+    await user.type(box, '{{"__proto__": {{}}');
+    expect(box).toHaveAccessibleDescription(/__proto__/);
     expect(screen.getByRole('button', { name: 'Start Expense approval' })).toBeDisabled();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
@@ -176,12 +188,21 @@ describe('#/try (hosted trial)', () => {
     expect(
       await screen.findByText('You have reached the trial limit for now. Try again in an hour.'),
     ).toBeInTheDocument();
+
+    cleanup();
+    renderTry({ 'POST /demo/visitors': () => apiError(503, 'unavailable', 'database down') });
+    await user.click(await screen.findByRole('button', { name: 'Start the trial' }));
+    expect(
+      await screen.findByText('The demo is busy right now. Try again in a minute.'),
+    ).toBeInTheDocument();
   });
 
   it('REQ-486: an expired stored token reads as none, and a refused one is dropped', async () => {
     window.sessionStorage.setItem('relay.demo.visitor', TOKEN);
     window.sessionStorage.setItem('relay.demo.visitor_expires', '2000-01-01T00:00:00.000Z');
     expect(createVisitorStore(window.sessionStorage).get()).toBeNull();
+    await Promise.resolve();
+    expect(window.sessionStorage.getItem('relay.demo.visitor')).toBeNull();
 
     const { visitors } = renderTry(
       {
@@ -192,5 +213,98 @@ describe('#/try (hosted trial)', () => {
     );
     expect(await screen.findByRole('button', { name: 'Start the trial' })).toBeInTheDocument();
     expect(visitors.get()).toBeNull();
+  });
+
+  it('REQ-486: a token that lapses mid-visit sends the visitor back to the join screen', async () => {
+    let now = Date.parse('2026-12-08T00:00:00.000Z');
+    window.sessionStorage.setItem('relay.demo.visitor', TOKEN);
+    window.sessionStorage.setItem('relay.demo.visitor_expires', '2026-12-08T00:00:10.000Z');
+    const visitors = createVisitorStore(window.sessionStorage, () => now);
+    const seen: (string | null)[] = [];
+    visitors.subscribe(() => {
+      seen.push(visitors.get());
+    });
+    expect(visitors.get()).toBe(TOKEN);
+    now += 11_000;
+    expect(visitors.get()).toBeNull();
+    // Dropped right after the read, and subscribers hear of it once.
+    await Promise.resolve();
+    expect(window.sessionStorage.getItem('relay.demo.visitor')).toBeNull();
+    expect(window.sessionStorage.getItem('relay.demo.visitor_expires')).toBeNull();
+    expect(seen).toEqual([null]);
+    // set() keeps the expiry setVisitor stored; with none stored the token stays unusable.
+    visitors.set(TOKEN);
+    expect(visitors.get()).toBeNull();
+  });
+
+  it('REQ-486: never sends the console token to the demo api, even when one is stored', async () => {
+    const user = userEvent.setup();
+    const platform = 'relay-platform-token-that-must-stay-home';
+    const { calls } = renderTry(
+      {
+        'POST /demo/visitors': visitorCreated,
+        'GET /demo/workflows': () => json(200, WORKFLOWS),
+        'GET /demo/runs': () => json(200, { runs: [] } satisfies DemoRunList),
+      },
+      { platformToken: platform },
+    );
+    await user.click(await screen.findByRole('button', { name: 'Start the trial' }));
+    expect(await screen.findByRole('button', { name: 'Start Expense approval' })).toBeEnabled();
+    expect(calls.length).toBeGreaterThan(0);
+    for (const c of calls) {
+      expect(c.headers.get('authorization') ?? '', c.path).not.toContain(platform);
+    }
+  });
+
+  it('REQ-486: rejecting a waiting run sends reject and shows it cancelled', async () => {
+    const user = userEvent.setup();
+    let status: Run['status'] = 'waiting_approval';
+    const { calls } = renderTry(
+      {
+        'GET /demo/workflows': () => json(200, WORKFLOWS),
+        'GET /demo/runs': () =>
+          json(200, {
+            runs: [
+              {
+                run_id: 'run_t2',
+                workflow_id: EXPENSE,
+                status,
+                created_at: '2026-12-08T00:00:00.000Z',
+                finished_at: null,
+              },
+            ],
+          } satisfies DemoRunList),
+        'GET /demo/runs/run_t2': () =>
+          json(200, runOf(EXPENSE, { run_id: 'run_t2', status, steps: [] })),
+        'POST /demo/runs/run_t2/reject': () => {
+          status = 'cancelled';
+          return json(200, {
+            id: 'apr_2',
+            run_id: 'run_t2',
+            workflow_id: EXPENSE,
+            node_id: 'finance_gate',
+            step_seq: 2,
+            message: 'Expense of $250',
+            status: 'rejected',
+            decided_by: 'demo-approver',
+            decided_at: '2026-12-08T00:00:01.000Z',
+            created_at: '2026-12-08T00:00:00.000Z',
+            run_status: 'waiting_approval',
+          });
+        },
+      },
+      { stored: true },
+    );
+    await user.click(await screen.findByRole('button', { name: /run_t2/ }));
+    await user.click(await screen.findByRole('button', { name: 'Reject' }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === 'POST' && c.path === '/demo/runs/run_t2/reject')).toBe(
+        true,
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+    });
+    expect(calls.some((c) => c.path.endsWith('/approve'))).toBe(false);
   });
 });

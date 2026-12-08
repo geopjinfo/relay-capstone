@@ -12,6 +12,7 @@ import {
   type JSX,
 } from 'react';
 import { ApiProvider, type ApiServices } from '../api/api-context.js';
+import { PageErrorBoundary } from '../components/error-boundary.js';
 import { Loading } from '../components/loading.js';
 import { CloseToastsOnEnd, ToastProvider } from '../components/toaster.js';
 import { endUndoOffers } from '../components/undo-toast.js';
@@ -43,9 +44,11 @@ function TrialPage(props: { demo: ApiServices['demo'] }): JSX.Element {
     );
   }
   return (
-    <Suspense fallback={<Loading />}>
-      <TryPage client={props.demo.client} visitors={props.demo.visitors} />
-    </Suspense>
+    <PageErrorBoundary>
+      <Suspense fallback={<Loading />}>
+        <TryPage client={props.demo.client} visitors={props.demo.visitors} />
+      </Suspense>
+    </PageErrorBoundary>
   );
 }
 

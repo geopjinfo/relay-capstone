@@ -1,7 +1,9 @@
 import type { DemoWorkflow } from '@relay/contract';
 import { useEffect, useId, useState, useSyncExternalStore, type JSX } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, type ApiClient } from '../../api/api-fetch.js';
 import type { VisitorStore } from '../../api/demo-visitor-store.js';
+import { parseJsonObject } from '../../app/json-input.js';
 import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
@@ -35,22 +37,12 @@ function sampleFor(workflowId: string): string {
   return JSON.stringify(SAMPLE_INPUTS[workflowId] ?? {}, null, 2);
 }
 
-function parseInput(text: string): Record<string, unknown> | null {
-  try {
-    const value: unknown = JSON.parse(text);
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-    return Object.fromEntries(Object.entries(value));
-  } catch {
-    return null;
-  }
-}
-
 /** A visitor's words for the limits the api answers with, instead of its codes. */
 function limitMessage(error: unknown): string | null {
   if (!(error instanceof ApiError)) return null;
-  if (error.code === 'rate_limited')
+  if (error.status === 429)
     return 'You have reached the trial limit for now. Try again in an hour.';
-  if (error.code === 'queue_full') return 'The demo is busy right now. Try again in a minute.';
+  if (error.status === 503) return 'The demo is busy right now. Try again in a minute.';
   return null;
 }
 
@@ -61,8 +53,10 @@ function StartForm(props: {
 }): JSX.Element {
   const { client, workflow } = props;
   const inputId = useId();
+  const problemId = useId();
   const [text, setText] = useState(() => sampleFor(workflow.workflow_id));
-  const input = parseInput(text);
+  const parsed = parseJsonObject(text);
+  const input = parsed.ok ? parsed.value : null;
   const start = useStartDemoRun(client, workflow.workflow_id, props.onStarted);
   const limited = limitMessage(start.error);
   return (
@@ -75,11 +69,12 @@ function StartForm(props: {
         className="min-h-24 font-mono text-sm"
         value={text}
         aria-invalid={input === null}
+        aria-describedby={parsed.ok ? undefined : problemId}
         onChange={(e) => {
           setText(e.target.value);
         }}
       />
-      {input === null && <p role="alert">The input must be a JSON object.</p>}
+      {!parsed.ok && <p id={problemId}>{parsed.message}</p>}
       {limited !== null ? (
         <p role="alert">{limited}</p>
       ) : (
@@ -179,10 +174,12 @@ function Trial(props: { client: ApiClient }): JSX.Element {
   const { client } = props;
   const [selected, setSelected] = useState<string | null>(null);
   const workflows = useDemoWorkflows(client);
+  const startId = useId();
+  const runsId = useId();
   return (
     <div className="flex flex-col gap-6">
-      <section aria-label="Workflows you can start">
-        <h2>Start a run</h2>
+      <section aria-labelledby={startId}>
+        <h2 id={startId}>Start a run</h2>
         {workflows.isPending ? (
           <Loading />
         ) : workflows.isError ? (
@@ -195,8 +192,8 @@ function Trial(props: { client: ApiClient }): JSX.Element {
           </ul>
         )}
       </section>
-      <section aria-label="Your runs list">
-        <h2>Your runs</h2>
+      <section aria-labelledby={runsId}>
+        <h2 id={runsId}>Your runs</h2>
         <RunList client={client} selected={selected} onSelect={setSelected} />
       </section>
       {selected !== null && <RunPanel client={client} runId={selected} />}
@@ -213,9 +210,14 @@ export function TryPage(props: { client: ApiClient; visitors: VisitorStore }): J
   const { client, visitors } = props;
   const token = useSyncExternalStore(visitors.subscribe, visitors.get);
   const join = useJoinTrial(client, visitors);
+  const queryClient = useQueryClient();
   useEffect(() => {
     document.title = 'Try Relay';
   }, []);
+  // A lapsed or refused token ends the visit: drop its runs so a new visitor starts clean.
+  useEffect(() => {
+    if (token === null) queryClient.removeQueries({ queryKey: ['try'] });
+  }, [token, queryClient]);
   const closed = join.error instanceof ApiError && join.error.status === 404;
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-4 p-6">

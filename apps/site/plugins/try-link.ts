@@ -15,7 +15,7 @@ export function tryUrl(env: NodeJS.ProcessEnv = process.env): string | null {
   const url = URL.canParse(value) ? new URL(value) : undefined;
   const ok =
     url !== undefined &&
-    (url.protocol === 'https:' || (url.protocol === 'http:' && url.hostname === '127.0.0.1')) &&
+    url.protocol === 'https:' &&
     url.username === '' &&
     url.password === '' &&
     url.search === '' &&

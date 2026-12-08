@@ -9,10 +9,29 @@ import {
   startDemoRun,
 } from '../../api/demo-endpoints.js';
 import type { VisitorStore } from '../../api/demo-visitor-store.js';
-import { isTerminal, RUN_POLL_MS } from '../../hooks/polling.js';
+import {
+  IDLE_POLL_MS,
+  isTerminal,
+  LIST_POLL_MS,
+  MAX_BACKOFF_MS,
+  RUN_POLL_MS,
+} from '../../hooks/polling.js';
 
 // The hosted trial's reads and writes (REQ-486), on the visitor's own client.
 const key = (part: string, id?: string) => ['try', part, id];
+
+/**
+ * A visitor tab has no live feed or pause, so it polls on its own terms: the base while work is
+ * moving, slower while a run only waits for a decision, and backing off while polls fail.
+ */
+export function trialPoll(
+  base: number,
+  state: { status: 'pending' | 'error' | 'success' },
+  idle: boolean,
+): number {
+  if (state.status === 'error') return Math.min(base * 4, MAX_BACKOFF_MS);
+  return idle ? Math.max(base, IDLE_POLL_MS) : base;
+}
 
 export function useJoinTrial(client: ApiClient, visitors: VisitorStore) {
   return useMutation({
@@ -50,8 +69,15 @@ export function useDemoRuns(client: ApiClient) {
   return useQuery({
     queryKey: key('runs'),
     queryFn: ({ signal }) => listDemoRuns(client, signal),
-    refetchInterval: (q) =>
-      q.state.data?.runs.some((r) => !isTerminal(r.status)) === true ? RUN_POLL_MS : false,
+    refetchInterval: (q) => {
+      const open = q.state.data?.runs.filter((r) => !isTerminal(r.status)) ?? [];
+      if (q.state.status === 'success' && open.length === 0) return false;
+      return trialPoll(
+        LIST_POLL_MS,
+        q.state,
+        open.length > 0 && open.every((r) => r.status === 'waiting_approval'),
+      );
+    },
   });
 }
 
@@ -60,8 +86,11 @@ export function useDemoRun(client: ApiClient, runId: string) {
   return useQuery({
     queryKey: key('run', runId),
     queryFn: ({ signal }) => getDemoRun(client, runId, signal),
-    refetchInterval: (q) =>
-      q.state.data !== undefined && isTerminal(q.state.data.status) ? false : RUN_POLL_MS,
+    refetchInterval: (q) => {
+      const status = q.state.data?.status;
+      if (status !== undefined && isTerminal(status)) return false;
+      return trialPoll(RUN_POLL_MS, q.state, status === 'waiting_approval');
+    },
   });
 }
 

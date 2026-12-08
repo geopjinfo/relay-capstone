@@ -48,6 +48,8 @@ export const LAZY_GROUPS: readonly LazyGroup[] = [
     ],
   },
   { name: 'support-desk', budgetKb: null, modules: ['src/routes/support-desk/'] },
+  // The hosted trial page (REQ-486): only a visitor at #/try loads it.
+  { name: 'try', budgetKb: null, modules: ['src/routes/try/'] },
   { name: 'charts', budgetKb: null, modules: ['node_modules/uplot/', 'src/charts/'] },
 ];
 

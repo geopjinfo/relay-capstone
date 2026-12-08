@@ -3,7 +3,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { tryUrl, withTryLink } from '../../plugins/try-link.js';
 
-const html = readFileSync(fileURLToPath(new URL('../../index.html', import.meta.url)), 'utf8');
+const read = (path: string): string =>
+  readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+const html = read('../../index.html');
 const TRY = 'https://demo.relay.example/console/#/try';
 
 describe('"Try it" in the hero (REQ-486)', () => {
@@ -26,6 +28,7 @@ describe('"Try it" in the hero (REQ-486)', () => {
   it('REQ-486: refuses an address that is not an https #/try page', () => {
     for (const bad of [
       'http://demo.relay.example/console/#/try',
+      'http://127.0.0.1:8080/console/#/try',
       'https://demo.relay.example/console/',
       'https://user:pw@demo.relay.example/console/#/try',
       'https://demo.relay.example/console/?x=1#/try',
@@ -33,5 +36,11 @@ describe('"Try it" in the hero (REQ-486)', () => {
     ]) {
       expect(() => tryUrl({ RELAY_SITE_TRY_URL: bad }), bad).toThrow(/RELAY_SITE_TRY_URL/);
     }
+  });
+
+  it('REQ-486: the build reads RELAY_SITE_TRY_URL, and the image takes it as a build argument', () => {
+    expect(read('../../vite.config.ts')).toMatch(/plugins: \[tryLink\(tryUrl\(\)\)/);
+    expect(read('../../Dockerfile')).toMatch(/^ARG RELAY_SITE_TRY_URL=$/m);
+    expect(read('../../Dockerfile')).toContain('RELAY_SITE_TRY_URL="$RELAY_SITE_TRY_URL" pnpm');
   });
 });
