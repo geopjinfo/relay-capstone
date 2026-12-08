@@ -3282,6 +3282,19 @@ Covered by REQ-591 with REQ-221 and REQ-212's validate route, closed with D-1800
 
 - With `publish_requires_review` on, an editor's publish is held (`review_required`) and the editor asks for a review of the stored draft (REQ-591). The reviewer reads the structural diff from the last published version to the draft (`GET /workflows/{id}/diff?from={n}&to=draft`) and publish's checks on it (`POST /workflows/validate`), then approves; the requester can't approve their own request, and nothing of this touches the run approvals tables.
 
+### REQ-345 Workspace templates, part one (v2 Could, G14, size S)
+
+Depends on REQ-341. Decision D-1802. Part two lists workspace templates in the gallery and instantiates them; the Save as template dialog is the console's.
+
+- With the production profile and `RELAY_WORKSPACE_TEMPLATES` on (off by default, forced off under graded; it needs `RELAY_TEMPLATES`, else startup fails), `POST /workflows/{workflowId}/template-preview` (`workflows:write`, since it runs up to 5 simulations) answers the manifest the workflow would be saved as, writing nothing:
+  - the trigger secret, credential headers, any value sent under a credential-looking name (auth, token, key, secret, password, session, cookie, signature) in a `headers`, `header`, `query` or `path` group, the value of any URL query parameter named that way and a URL's userinfo become `[Redacted]`, and each becomes a template field to fill in; a `$secret` or `$connection` reference is a name and stays;
+  - up to 5 trigger samples become template samples named `Sample N`, every string leaf replaced by a placeholder of the same shape (email, date, URL, text) unless the stripped definition itself spells that string; keys, numbers and booleans stay; each is re-run in the simulator for its `expected_status` and `sends`, and one that can't run is listed in `left_out`;
+  - `changes` lists every stripped secret and replaced string by pointer, and `preview_sha256` is the manifest's hash.
+- A workflow with no runnable trigger sample answers 409 `template_needs_sample`. A busy simulator (429) or one that fails unexpectedly answers that error instead of leaving the sample out.
+- `POST /workspace-templates` (`workflows:write`) builds the preview again and stores it only when its hash equals the `preview_sha256` sent (else 409 `template_preview_stale`). A built-in or taken id answers 409 `template_exists`; past 100 per workspace, 409 `template_limit_reached`. The save is audited as `template_saved` with counts only.
+- `GET /workspace-templates`, `GET /workspace-templates/{templateId}` (`workflows:read`) and `DELETE /workspace-templates/{templateId}` (`workflows:write`, audited) list, read and remove them.
+- Migration 0122 adds `workspace_templates` (workspace RLS, api SELECT, INSERT and DELETE, the source workflow as a plain id); the api caps a manifest at 256 KiB of JSON.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)

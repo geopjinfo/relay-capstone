@@ -152,6 +152,7 @@ describe('initial migration', () => {
       '0111_ai_health_drift',
       '0112_approval_receipts',
       '0113_integration_marks',
+      '0122_workspace_templates',
     ]);
   });
 

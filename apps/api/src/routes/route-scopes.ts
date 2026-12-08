@@ -69,6 +69,12 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /templates/:templateId/thumbnail': on('workflows:read'),
   'POST /templates/:templateId/simulate': on('workflows:read'),
   'POST /templates/:templateId/instantiate': on('workflows:write'),
+  // Up to 5 simulations a call, so it is held to the save's scope, not a reader's.
+  'POST /workflows/:workflowId/template-preview': on('workflows:write', 'workflow'),
+  'GET /workspace-templates': on('workflows:read'),
+  'POST /workspace-templates': on('workflows:write'),
+  'GET /workspace-templates/:templateId': on('workflows:read'),
+  'DELETE /workspace-templates/:templateId': on('workflows:write'),
   'GET /workflows': on('workflows:read'),
   'GET /workflows/:workflowId': on('workflows:read', 'workflow'),
   'POST /workflows': on('workflows:write'),

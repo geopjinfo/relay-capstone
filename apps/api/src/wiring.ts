@@ -281,6 +281,9 @@ import { createWorkflowReviewController } from './controllers/workflow-review-co
 import { workflowReviewRoutes } from './routes/workflow-review-routes.js';
 import { createGitSourceController } from './controllers/git-source-controller.js';
 import { gitSourceRoutes } from './routes/git-source-routes.js';
+import { createWorkspaceTemplateService } from './services/workspace-template-service.js';
+import { createWorkspaceTemplateController } from './controllers/workspace-template-controller.js';
+import { workspaceTemplateRoutes } from './routes/workspace-template-routes.js';
 import { createPromotionService } from './services/promotion-service.js';
 import { createPromotionController } from './controllers/promotion-controller.js';
 import { promotionRoutes } from './routes/promotion-routes.js';
@@ -1762,6 +1765,12 @@ export function wireApi(w: Wiring): WiredApi {
   if (production && flagOn(flags.flags, 'RELAY_TEMPLATES') && templateStore === undefined) {
     throw new Error('RELAY_TEMPLATES is on but no templates were loaded');
   }
+  const workspaceTemplatesOn = production && flagOn(flags.flags, 'RELAY_WORKSPACE_TEMPLATES');
+  if (workspaceTemplatesOn && templateStore === undefined) {
+    throw new Error(
+      'RELAY_WORKSPACE_TEMPLATES shares the template gallery, so it needs RELAY_TEMPLATES on',
+    );
+  }
   const sandbox = createSandboxService({
     catalog: w.catalog,
     code: w.extension?.nodeTypes.includes('code') === true,
@@ -2378,6 +2387,20 @@ export function wireApi(w: Wiring): WiredApi {
                   sandbox,
                   workflows,
                   flagOn: (name) => flagOn(flags.flags, name),
+                }),
+              ),
+            ),
+          ]
+        : []),
+      // Workspace templates (REQ-345): production with RELAY_WORKSPACE_TEMPLATES only.
+      ...(workspaceTemplatesOn && templateStore !== undefined
+        ? [
+            workspaceTemplateRoutes(
+              createWorkspaceTemplateController(
+                createWorkspaceTemplateService({
+                  uow,
+                  sandbox,
+                  builtInIds: new Set(templateStore.list().map((t) => t.manifest.id)),
                 }),
               ),
             ),

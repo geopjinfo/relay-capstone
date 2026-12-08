@@ -109,6 +109,12 @@ export {
   type WorkflowGitSourceRepository,
 } from './repositories/workflow-git-source-repository.js';
 export {
+  createWorkspaceTemplateRepository,
+  type WorkspaceTemplateInsert,
+  type WorkspaceTemplateRepository,
+  type WorkspaceTemplateRow,
+} from './repositories/workspace-template-repository.js';
+export {
   createWorkflowReviewRepository,
   type ReviewRequestOutcome,
   type WorkflowReviewStatus,

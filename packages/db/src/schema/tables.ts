@@ -1090,6 +1090,18 @@ export interface WorkflowGitSourcesTable {
   updated_at: Generated<Date>;
 }
 
+/** A template a member saved from a workflow (REQ-345); never updated. */
+export interface WorkspaceTemplatesTable {
+  workspace_id: string;
+  id: string;
+  name: string;
+  manifest: Json;
+  manifest_sha256: string;
+  source_workflow_id: string;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}
+
 /** A draft review (REQ-591): bound to the draft's sha256; decided rows stay as history. */
 export type WorkflowReviewStatus = 'requested' | 'approved' | 'changes_requested' | 'withdrawn';
 export interface WorkflowReviewsTable {
@@ -1276,6 +1288,7 @@ export interface Database {
   prompts: PromptsTable;
   workflow_git_sources: WorkflowGitSourcesTable;
   workflow_reviews: WorkflowReviewsTable;
+  workspace_templates: WorkspaceTemplatesTable;
   workflow_review_comments: WorkflowReviewCommentsTable;
   org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
