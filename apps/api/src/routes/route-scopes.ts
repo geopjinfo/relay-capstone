@@ -132,6 +132,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /runs/:runId/steps/:stepSeq': on('runs:read', 'run'),
   'GET /runs/:runId/version': on('runs:read', 'run'),
   'POST /runs/:runId/cancel': on('runs:cancel', 'run'),
+  // Acknowledging is an operator's call on a run, like cancel (REQ-372, D-1683).
+  'POST /runs/:runId/acknowledge': on('runs:cancel', 'run'),
   // A re-run starts a run, so it takes the trigger action, on the run's workflow (REQ-230).
   'GET /runs/:runId/rerun/preview': on('runs:trigger', 'run'),
   'POST /runs/:runId/rerun': on('runs:trigger', 'run'),

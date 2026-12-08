@@ -230,6 +230,8 @@ export interface RunListFilter {
   readonly createdTo?: string;
   /** Letters, digits, `_` and `-` only; matched literally, never as a LIKE pattern. */
   readonly idPrefix?: string;
+  /** Only runs with no `acknowledged` audit row (REQ-372); served by 0106's partial index. */
+  readonly unacknowledged?: boolean;
 }
 
 export interface RunPageQuery extends RunListFilter {
@@ -340,6 +342,16 @@ export interface RunRepository {
    * `invalid_argument` for a limit out of range or a malformed key.
    */
   listPage(query: RunPageQuery): Promise<RunPage>;
+  /**
+   * When this workspace first acknowledged the run (REQ-372), null if nobody has. Read it after
+   * `lockAcknowledgement`; a row from before that lock existed still counts, the earliest first.
+   */
+  acknowledgedAt(runId: string): Promise<Date | null>;
+  /**
+   * Serializes acknowledgements of one run until the transaction ends (REQ-372), so two at once
+   * write one audit row. An advisory lock: it touches no table, so the D-037 order is unchanged.
+   */
+  lockAcknowledgement(runId: string): Promise<void>;
 }
 
 const TERMINAL: readonly RunStatus[] = ['succeeded', 'failed', 'cancelled'];
@@ -471,6 +483,15 @@ export function checkRunFilter(f: RunListFilter): void {
 }
 
 /**
+ * The audit rows that acknowledge the outer `runs` row (REQ-372). The predicate is 0106's partial
+ * index word for word, so the planner can serve the NOT EXISTS from it.
+ */
+const ACKNOWLEDGEMENTS_OF = sql`SELECT occurred_at FROM audit_events
+  WHERE audit_events.workspace_id = runs.workspace_id AND audit_events.target_id = runs.id
+    AND audit_events.area = 'runs' AND audit_events.action = 'acknowledged'
+    AND audit_events.target_type = 'run' AND audit_events.outcome = 'success'`;
+
+/**
  * The run list filters (REQ-225) as one condition, shared by the list and by bulk actions
  * (REQ-232) so both match exactly the same runs. Call `checkRunFilter` first. Each filter is
  * written so its index from 0010_run_list_filters.sql can serve it.
@@ -492,6 +513,8 @@ export function runFilterWhere(
   // `_` is a LIKE wildcard and the only one ID_PREFIX lets through.
   if (f.idPrefix !== undefined)
     parts.push(eb(sql<string>`id COLLATE "C"`, 'like', `${f.idPrefix.replaceAll('_', '\\_')}%`));
+  // An acknowledgement is an audit row, never a run column (REQ-372, D-1683).
+  if (f.unacknowledged === true) parts.push(sql<SqlBool>`NOT EXISTS (${ACKNOWLEDGEMENTS_OF})`);
   return eb.and(parts);
 }
 
@@ -910,6 +933,27 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         next:
           rows.length > limit && last !== undefined ? emittedKey(last.created_key, last.id) : null,
       };
+    },
+
+    async acknowledgedAt(runId) {
+      // Scoped through the run, so another workspace's run reads as never acknowledged.
+      const row = await db
+        .selectFrom('runs')
+        .select(
+          sql<Date | null>`(SELECT min(ack.occurred_at) FROM (${ACKNOWLEDGEMENTS_OF}) ack)`.as(
+            'at',
+          ),
+        )
+        .where('id', '=', runId)
+        .where(runInWorkspace)
+        .executeTakeFirst();
+      return row?.at ?? null;
+    },
+
+    async lockAcknowledgement(runId) {
+      // Run ids are unique across workspaces, so every caller on one run takes the same key.
+      const key = `relay.run_ack:${runId}`;
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`.execute(db);
     },
 
     async limitCancelError(runId) {

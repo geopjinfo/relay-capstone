@@ -256,6 +256,25 @@ export const RunListQuery = z.strictObject({
     .describe('Only runs whose run_id starts with this'),
 });
 
+/**
+ * `GET /runs` under the production profile: the graded query plus `unacknowledged` (REQ-372).
+ * The graded schema stays strict and unchanged, so a graded stack still refuses the parameter.
+ */
+export const ProductionRunListQuery = RunListQuery.extend({
+  unacknowledged: z
+    .literal('true')
+    .optional()
+    .describe('Only runs nobody has acknowledged with POST /runs/{runId}/acknowledge (REQ-372)'),
+});
+
+/** `POST /runs/{runId}/acknowledge` (REQ-372): when the run was first acknowledged. */
+export const RunAcknowledgement = z.strictObject({
+  run_id: z.string(),
+  acknowledged_at: Timestamp.describe(
+    'When the run was first acknowledged; acknowledging again keeps this time and writes nothing',
+  ),
+});
+
 /** A row of `GET /runs`: no snapshot, no input, so nothing to redact (REQ-044). */
 export const RunSummary = z.strictObject({
   run_id: z.string(),
@@ -324,6 +343,8 @@ export type RunVersion = z.infer<typeof RunVersion>;
 export type RunListQuery = z.infer<typeof RunListQuery>;
 export type RunSummary = z.infer<typeof RunSummary>;
 export type RunList = z.infer<typeof RunList>;
+export type ProductionRunListQuery = z.infer<typeof ProductionRunListQuery>;
+export type RunAcknowledgement = z.infer<typeof RunAcknowledgement>;
 export type CancelResponse = z.infer<typeof CancelResponse>;
 export type RerunRequest = z.infer<typeof RerunRequest>;
 export type RerunResponse = z.infer<typeof RerunResponse>;
