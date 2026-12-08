@@ -859,7 +859,10 @@ export async function simulate(
       });
       toolApproval = null;
       currentNodeId = result.next;
-      if (input.stopAfter === node.id) return end('stopped', { node_id: node.id });
+      // An agent stays on its node until its last turn, so "up to here" means the whole loop.
+      if (input.stopAfter === node.id && result.next !== node.id) {
+        return end('stopped', { node_id: node.id });
+      }
     }
   } catch (err) {
     // A thrown error still ends the answer with its end line, naming only the error's kind; the

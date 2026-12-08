@@ -74,7 +74,7 @@
       }
     ]
   },
-  "why": "Each model turn and each tool call is its own step with its own key, the agent can only read, and the turn cap, step cap and AI token budget are hard limits. A person sees the drafted reply and its sources before anything leaves.",
+  "why": "Each model turn and each tool call is its own step with its own step_seq, the agent can only read, and the turn cap and step cap are hard limits (the AI token budget too, with RELAY_ENFORCE_LIMITS on). A person sees the drafted reply and its sources before anything leaves.",
   "fields": [
     {
       "label": "Knowledge base search URL",

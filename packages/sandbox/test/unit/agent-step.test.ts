@@ -174,4 +174,30 @@ describe('agent steps in the simulator (REQ-286, REQ-344)', () => {
     });
     expect(made.events.at(-1)).toMatchObject({ type: 'end', status: 'succeeded' });
   });
+
+  it('REQ-344: stop_after on an agent stops after its final turn, not after the first', async () => {
+    const result = await simulateRequest(
+      catalogs.pack,
+      request({
+        stop_after: 'agent',
+        ai: {
+          agent: {
+            turns: [
+              { action: 'call_tool', tool: 'lookup_order', arguments: { order_id: 'ord_1' } },
+              { action: 'finish', result: { decision: 'deny' } },
+            ],
+          },
+        },
+      }),
+      options,
+    );
+    if (!result.ok) throw new Error(result.refusal.message);
+    expect(trace(result.events)).toEqual([
+      'agent:succeeded',
+      'agent_tool:succeeded',
+      'agent:succeeded',
+      'end',
+    ]);
+    expect(result.events.at(-1)).toMatchObject({ type: 'end', status: 'stopped' });
+  });
 });

@@ -493,6 +493,28 @@ describe('template content', () => {
     expect(
       TemplateManifest.safeParse({ ...waiting, requires: ['RELAY_EXT_CATALOG'] }).success,
     ).toBe(true);
+    const agent = {
+      ...manifest,
+      definition: {
+        ...manifest.definition,
+        nodes: [
+          {
+            id: 'step',
+            type: 'agent',
+            params: { prompt: 'p', output_schema: { type: 'object' }, tools: {} },
+            next: null,
+          },
+        ],
+      },
+    };
+    const noAgentFlag = TemplateManifest.safeParse({ ...agent, requires: ['RELAY_EXT_CATALOG'] });
+    expect(noAgentFlag.success).toBe(false);
+    if (!noAgentFlag.success)
+      expect(noAgentFlag.error.issues[0]?.message).toContain('RELAY_AGENT_NODE');
+    expect(
+      TemplateManifest.safeParse({ ...agent, requires: ['RELAY_EXT_CATALOG', 'RELAY_AGENT_NODE'] })
+        .success,
+    ).toBe(true);
   });
 
   it('REQ-344: a sample can only name sends that are nodes of its template', () => {
