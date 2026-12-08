@@ -91509,6 +91509,16 @@
                               { "type": "null" }
                             ],
                             "description": "Seconds between reminders while the gate waits (REQ-488): each one goes to the notification channels subscribed to run.waiting_approval, at most 20 per gate. Null sends none."
+                          },
+                          "assignee_input_path": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_]{1,64}(\\.[A-Za-z0-9_]{1,64}){0,7}$"
+                              },
+                              { "type": "null" }
+                            ],
+                            "description": "A path into the run's trigger input, such as manager_email or employee.manager.email, whose text is an email (REQ-488). The workspace member with that email decides the gate alongside approver_user_ids. Null for none."
                           }
                         },
                         "required": [
@@ -91523,7 +91533,8 @@
                           "expires_after_seconds",
                           "escalate_after_seconds",
                           "escalation_user_ids",
-                          "remind_every_seconds"
+                          "remind_every_seconds",
+                          "assignee_input_path"
                         ],
                         "additionalProperties": false
                       },
@@ -92290,6 +92301,17 @@
                       { "type": "null" }
                     ],
                     "description": "Seconds between reminders while the gate waits (REQ-488): each one goes to the notification channels subscribed to run.waiting_approval, at most 20 per gate. Null sends none."
+                  },
+                  "assignee_input_path": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_]{1,64}(\\.[A-Za-z0-9_]{1,64}){0,7}$"
+                      },
+                      { "type": "null" }
+                    ],
+                    "description": "A path into the run's trigger input, such as manager_email or employee.manager.email, whose text is an email (REQ-488). The workspace member with that email decides the gate alongside approver_user_ids. Null for none."
                   }
                 },
                 "required": ["version", "required_approvals"],
@@ -92376,6 +92398,16 @@
                         { "type": "null" }
                       ],
                       "description": "Seconds between reminders while the gate waits (REQ-488): each one goes to the notification channels subscribed to run.waiting_approval, at most 20 per gate. Null sends none."
+                    },
+                    "assignee_input_path": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_]{1,64}(\\.[A-Za-z0-9_]{1,64}){0,7}$"
+                        },
+                        { "type": "null" }
+                      ],
+                      "description": "A path into the run's trigger input, such as manager_email or employee.manager.email, whose text is an email (REQ-488). The workspace member with that email decides the gate alongside approver_user_ids. Null for none."
                     }
                   },
                   "required": [
@@ -92390,7 +92422,8 @@
                     "expires_after_seconds",
                     "escalate_after_seconds",
                     "escalation_user_ids",
-                    "remind_every_seconds"
+                    "remind_every_seconds",
+                    "assignee_input_path"
                   ],
                   "additionalProperties": false
                 }
@@ -93577,6 +93610,10 @@
                         { "type": "null" }
                       ]
                     },
+                    "assignee_user_id": {
+                      "description": "The member the run's input names under assignee_input_path; null for none",
+                      "type": ["string", "null"]
+                    },
                     "required_approvals": { "type": "integer", "minimum": 1, "maximum": 10 },
                     "form_schema": {
                       "anyOf": [
@@ -93649,6 +93686,7 @@
                   },
                   "required": [
                     "policy_version",
+                    "assignee_user_id",
                     "required_approvals",
                     "form_schema",
                     "votes",

@@ -121,6 +121,7 @@ describe('initial migration', () => {
       '0080_worker_operation_reads',
       '0081_approval_escalation',
       '0082_approval_reminders',
+      '0083_approval_assignees',
     ]);
   });
 

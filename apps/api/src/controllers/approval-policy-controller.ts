@@ -39,6 +39,7 @@ const toWire = (p: ApprovalPolicyView): ApprovalPolicy => ({
   escalate_after_seconds: p.escalateAfterSeconds,
   escalation_user_ids: [...p.escalationUserIds],
   remind_every_seconds: p.remindEverySeconds,
+  assignee_input_path: p.assigneeInputPath,
 });
 
 export function createApprovalPolicyController(
@@ -64,6 +65,7 @@ export function createApprovalPolicyController(
           escalateAfterSeconds: body.escalate_after_seconds,
           escalationUserIds: body.escalation_user_ids,
           remindEverySeconds: body.remind_every_seconds,
+          assigneeInputPath: body.assignee_input_path,
         },
         actor,
         source,
@@ -75,11 +77,12 @@ export function createApprovalPolicyController(
     async votes(approvalId) {
       const res = await service.votes(approvalId);
       if (!res.ok) return toErrorResult(res.error);
-      const { policy, votes, answers } = res.value;
+      const { policy, assignee, votes, answers } = res.value;
       return {
         status: SUCCESS_STATUS.approvalVotes,
         body: {
           policy_version: policy?.version ?? null,
+          assignee_user_id: assignee,
           required_approvals: policy?.requiredApprovals ?? 1,
           form_schema:
             policy === null || policy.formSchema === null ? null : { ...policy.formSchema },

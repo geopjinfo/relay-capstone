@@ -15257,6 +15257,8 @@ export interface paths {
                 decision: 'approved' | 'rejected';
                 policy_version: number;
               }[];
+              /** @description The member the run's input names under assignee_input_path; null for none */
+              assignee_user_id: string | null;
               form_schema: {
                 [key: string]: unknown;
               } | null;
@@ -91610,6 +91612,8 @@ export interface paths {
               policies: {
                 /** @description Empty: anyone who may decide on the workflow */
                 approver_user_ids: string[];
+                /** @description A path into the run's trigger input, such as manager_email or employee.manager.email, whose text is an email (REQ-488). The workspace member with that email decides the gate alongside approver_user_ids. Null for none. */
+                assignee_input_path: string | null;
                 /** Format: date-time */
                 created_at: string;
                 created_by: string;
@@ -92238,6 +92242,11 @@ export interface paths {
             /** @default [] */
             approver_user_ids?: string[];
             /**
+             * @description A path into the run's trigger input, such as manager_email or employee.manager.email, whose text is an email (REQ-488). The workspace member with that email decides the gate alongside approver_user_ids. Null for none.
+             * @default null
+             */
+            assignee_input_path?: string | null;
+            /**
              * @description Seconds a gate waits after it opens before escalation_user_ids may decide it too (REQ-488); shorter than expires_after_seconds when both are set. Null never escalates.
              * @default null
              */
@@ -92279,6 +92288,8 @@ export interface paths {
             'application/json': {
               /** @description Empty: anyone who may decide on the workflow */
               approver_user_ids: string[];
+              /** @description A path into the run's trigger input, such as manager_email or employee.manager.email, whose text is an email (REQ-488). The workspace member with that email decides the gate alongside approver_user_ids. Null for none. */
+              assignee_input_path: string | null;
               /** Format: date-time */
               created_at: string;
               created_by: string;
