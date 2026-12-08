@@ -54,8 +54,8 @@ async function startUpstream(): Promise<Upstream> {
     const chunks: Buffer[] = [];
     for await (const chunk of req) if (Buffer.isBuffer(chunk)) chunks.push(chunk);
     const body = Chat.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-    // The repair call carries the bad answer and the validation errors as extra messages.
-    state.calls.push(body.messages.length > 2 ? 'repair' : 'first');
+    // Only the repair call carries the model's earlier answer back to it.
+    state.calls.push(body.messages.some((m) => m.role === 'assistant') ? 'repair' : 'first');
     arrived?.();
     arrived = undefined;
     if (state.hold !== undefined) await state.hold;
@@ -161,7 +161,7 @@ async function waitForEnd(runId: string, timeoutMs = 60_000): Promise<Run> {
   }
 }
 
-/** The step's gateway log rows, oldest first; the row lands just after the reply goes out. */
+/** The step's gateway log rows, oldest first; polled, since a row may trail the run's end. */
 async function logRows(runId: string, expected: number) {
   const deadline = Date.now() + 10_000;
   for (;;) {
@@ -183,18 +183,22 @@ async function crashAndResume(
   name: string,
 ): Promise<{ run: Run; reclaimers: number }> {
   const crashed = startWorker(CRASH_WORKER, `${name}-crash`, crash);
-  const landed = await crashed.waitFor(isMsg('crashing around ai call'), 60_000);
+  const landed = await crashed.waitFor(isMsg('crashing around ai call'), 30_000);
   expect(landed['key']).toBe(`${runId}:1`);
   expect(await crashed.ended()).toEqual({ code: null, signal: 'SIGKILL' });
   const resumed = Array.from({ length: resumers }, (_, i) =>
     startWorker(PRODUCT_WORKER, `${name}-resume-${String(i + 1)}`),
   );
-  const run = await waitForEnd(runId);
-  const reclaimers = resumed.filter((w) =>
-    w.lines.some(isMsg('run claimed', { run_id: runId, reclaimed: true })),
-  ).length;
-  await Promise.all(resumed.map((w) => w.kill()));
-  return { run, reclaimers };
+  try {
+    const run = await waitForEnd(runId, 45_000);
+    const reclaimers = resumed.filter((w) =>
+      w.lines.some(isMsg('run claimed', { run_id: runId, reclaimed: true })),
+    ).length;
+    return { run, reclaimers };
+  } finally {
+    // A worker left polling would claim the next drill's run.
+    await Promise.all(resumed.map((w) => w.kill()));
+  }
 }
 
 beforeAll(async () => {
@@ -248,6 +252,7 @@ afterAll(async () => {
 describe('answer replay drills (REQ-570)', () => {
   it('REQ-570: a worker killed after the answer, reclaimed by one of two workers, pays the provider once', async () => {
     upstream.calls.length = 0;
+    upstream.script = [];
     const runId = await trigger();
     const { run, reclaimers } = await crashAndResume(runId, ['1', 'after'], 2, 'after');
     expect(run.status).toBe('succeeded');
@@ -273,21 +278,29 @@ describe('answer replay drills (REQ-570)', () => {
 
   it('REQ-570: a gateway killed mid-call stored nothing, so the retry pays again and the count says 2', async () => {
     upstream.calls.length = 0;
+    upstream.script = [];
     let release: () => void = () => undefined;
     upstream.hold = new Promise((resolve) => {
       release = resolve;
     });
     const port = new URL(gatewayUrl).port;
     const worker = startWorker(PRODUCT_WORKER, 'gateway-kill');
-    const arrived = upstream.nextCall();
-    const runId = await trigger();
-    await arrived;
-    await gateway.kill();
-    upstream.hold = undefined;
-    release();
-    await startGateway(Number(port));
-    const run = await waitForEnd(runId);
-    await worker.kill();
+    let run: Run;
+    let runId: string;
+    try {
+      const arrived = upstream.nextCall();
+      runId = await trigger();
+      await arrived;
+      await gateway.kill();
+      upstream.hold = undefined;
+      release();
+      await startGateway(Number(port));
+      run = await waitForEnd(runId, 45_000);
+    } finally {
+      upstream.hold = undefined;
+      release();
+      await worker.kill();
+    }
     expect(run.status).toBe('succeeded');
     // Counted, not claimed as zero: the provider answered twice for one step.
     expect(upstream.calls).toEqual(['first', 'first']);
