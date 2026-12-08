@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  allowedUrl,
-  createRelayApi,
-  RouteNotAllowedError,
-} from '../../src/clients/relay-api.js';
+import { allowedUrl, createRelayApi, RouteNotAllowedError } from '../../src/clients/relay-api.js';
 
 const BASE = 'http://relay.test:8080';
 const KEY = `rly_test_${'a'.repeat(36)}`;
