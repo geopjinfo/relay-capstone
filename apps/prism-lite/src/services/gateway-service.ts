@@ -251,8 +251,9 @@ function answerOf(body: unknown): string | null {
 /**
  * Whether a route answer may be kept for the exact-match cache (REQ-422, D-1892): it finished on
  * its own (`stop`, not cut at `length` or filtered), and its content parses as JSON when the call
- * sent a `response_format` or came from a Relay run key, whose ai steps always answer JSON with
- * the schema in the prompt. The schema itself isn't checked; the worker's repair handles that.
+ * sent a `response_format` or came from a Relay run key, whose ai steps always answer a JSON
+ * object with the schema in the prompt. The schema itself isn't checked; the worker's repair
+ * handles that.
  */
 function worthKeeping(answer: unknown, request: ChatBody, origin: KeyPolicy['origin']): boolean {
   if (typeof answer !== 'object' || answer === null || !('choices' in answer)) return false;
@@ -265,8 +266,9 @@ function worthKeeping(answer: unknown, request: ChatBody, origin: KeyPolicy['ori
   const content = answerOf(answer);
   if (content === null) return false;
   try {
-    JSON.parse(content);
-    return true;
+    const parsed: unknown = JSON.parse(content);
+    // A bare string or number parses, but no ai step answers one.
+    return typeof parsed === 'object' && parsed !== null;
   } catch {
     return false;
   }
@@ -696,7 +698,8 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         throw new PrismError('model_not_allowed', `route ${alias}${which} is not live`);
       }
       routeVersion = route.version;
-      routeCache = route.cache === true;
+      // A version saved with cache and zero retention before the save check (D-1893) keeps nothing.
+      routeCache = route.cache === true && route.requires?.zeroRetention !== true;
       legs = await routeLegs(workspaceId, route, schema !== undefined, reservationId);
       if (legs.length === 0) {
         throw new PrismError('upstream_unavailable', `route ${alias} has no usable step`);

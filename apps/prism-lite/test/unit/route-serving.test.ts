@@ -44,6 +44,7 @@ const allowlist: clients.ProviderAllowlist = [
       'vendor/pricey': price(9_000_000),
       'vendor/plain': price(1_000_000, false),
     },
+    dataControls: { zeroRetention: true },
   },
 ];
 const FORMAT = {
@@ -141,7 +142,12 @@ async function setup(
     await connections.setEnabled(workspace, ids[name], true);
   }
   const versions: clients.RouteVersion[] = [];
-  const save = (steps: Step[], retired = false, cache = false) => {
+  const save = (
+    steps: Step[],
+    retired = false,
+    cache = false,
+    requires?: clients.RouteRequires,
+  ) => {
     versions.push({
       alias: 'smart',
       version: versions.length + 1,
@@ -152,6 +158,7 @@ async function setup(
         fallback: s.fallback ?? true,
       })),
       ...(cache ? { cache: true as const } : {}),
+      ...(requires === undefined ? {} : { requires }),
       retired,
       createdAt: '2026-12-07T23:00:00.000000Z',
     });
@@ -920,6 +927,11 @@ describe('exact-match cache on workspace routes (REQ-422 part three)', () => {
       ['external key, text, length', ok('Sure! A', 'length'), body, true, false],
       ['external key, text under a format', ok('Sure! A refund.'), formatted, true, false],
       ['external key, JSON under a format', ok(json), formatted, true, true],
+      // A JSON scalar parses, but no ai step answers one.
+      ['run key, JSON string, stop', ok('"refund"'), body, false, false],
+      ['run key, JSON number, stop', ok('42'), body, false, false],
+      ['run key, JSON array, stop', ok('[1,2]'), body, false, true],
+      ['external key, scalar under a JSON format', ok('null'), formatted, true, false],
     ];
     for (const [name, answer, request, external, kept] of cases) {
       const s = await setup({ cacheTtlMs: 60_000, answers: { a: answer }, external });
@@ -956,16 +968,31 @@ describe('exact-match cache on workspace routes (REQ-422 part three)', () => {
     expect(new Set(s.cache.puts.map((p) => p.entryHash)).size).toBe(5);
   });
 
-  it('REQ-422: a streamed call to a cached route neither reads nor writes the cache', async () => {
+  // Only a built-in key can stream, and a route only answers workspace keys, so a streamed call
+  // never gets as far as a cached route's cache.
+  it('REQ-422: a streamed call to a cached route is refused before the cache is read or written', async () => {
     const s = await setup({ cacheTtlMs: 60_000, answers: { a: ok('{"x":1}') } });
     s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
     await s.chat(body, ask);
     expect(s.cache.puts).toHaveLength(1);
     const gets = s.cache.gets.length;
     const streamed = await s.chat({ ...body, stream: true }, ask);
-    expect(streamed.headers['x-prism-cache']).not.toBe('hit');
+    expect(streamed.status).toBe(400);
+    expect(streamed.body).toMatchObject({ error: { code: 'invalid_request' } });
+    expect(streamed.headers['x-prism-cache']).toBeUndefined();
     expect(s.cache.gets).toHaveLength(gets);
     expect(s.cache.puts).toHaveLength(1);
+    expect(s.complete).toHaveBeenCalledTimes(1);
+  });
+
+  it('REQ-422: a version stored with both cache and zero retention, from before the save check, is served uncached', async () => {
+    const s = await setup({ cacheTtlMs: 60_000, answers: { a: ok('{"x":1}') } });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true, { zeroRetention: true });
+    expect((await s.chat(body, ask)).headers['x-prism-cache']).toBe('miss');
+    expect((await s.chat(body, ask)).headers['x-prism-cache']).toBe('miss');
+    expect(s.complete).toHaveBeenCalledTimes(2);
+    expect(s.cache.gets).toHaveLength(0);
+    expect(s.cache.puts).toHaveLength(0);
   });
 
   it("REQ-422: a hit writes no replay entry, so REQ-570's rows stay each step's own answer", async () => {
