@@ -92,7 +92,8 @@ export function createSemanticCache(
           keyId,
           alias,
           maxTokens,
-          params: { ...body, messages: undefined },
+          // Streamed or not, the answer is the same, so both kinds of call share entries.
+          params: { ...body, messages: undefined, stream: undefined, stream_options: undefined },
           history: messages.slice(0, -1).map((m) => ({ role: m.role ?? null, content: m.content })),
         }),
       );
