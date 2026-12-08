@@ -95,13 +95,14 @@ describe('migrate and seed', () => {
         });
       const first = await seedOnce();
       expect([...first.inserted].sort()).toEqual(
-        [...SEEDS, 'wf_refund_once', 'wf_triage_guarded'].sort(),
+        [...SEEDS, 'wf_incident_rollback', 'wf_refund_once', 'wf_triage_guarded'].sort(),
       );
       const rows = await fresh.pool.query<{ id: string; status: string; secret: string }>(
         `SELECT id, status, definition->'trigger'->>'secret' AS secret FROM workflows
-          WHERE id IN ('wf_refund_once', 'wf_triage_guarded') ORDER BY id`,
+          WHERE id IN ('wf_incident_rollback', 'wf_refund_once', 'wf_triage_guarded') ORDER BY id`,
       );
       expect(rows.rows.map((r) => [r.id, r.status])).toEqual([
+        ['wf_incident_rollback', 'published'],
         ['wf_refund_once', 'published'],
         ['wf_triage_guarded', 'published'],
       ]);
@@ -110,7 +111,7 @@ describe('migrate and seed', () => {
       const again = await seedOnce();
       expect(again.inserted).toEqual([]);
       expect(again.existing).toEqual(
-        expect.arrayContaining(['wf_refund_once', 'wf_triage_guarded']),
+        expect.arrayContaining(['wf_incident_rollback', 'wf_refund_once', 'wf_triage_guarded']),
       );
     } finally {
       await fresh.drop();

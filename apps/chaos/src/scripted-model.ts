@@ -11,7 +11,7 @@ import type { Logger } from 'pino';
  */
 export const SCRIPTED_MODEL = 'relay-demo-scripted';
 
-const PLACEHOLDER = /\{\{\s*([^}]+?)\s*\}\}/g;
+export const PLACEHOLDER = /\{\{\s*([^}]+?)\s*\}\}/g;
 const MAX_BODY_BYTES = 256 * 1024;
 
 interface Sample {
@@ -37,12 +37,12 @@ export type ScriptedAnswer =
       readonly message: string;
     };
 
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
+export const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function lookup(root: unknown, path: readonly string[]): unknown {
+export function lookup(root: unknown, path: readonly string[]): unknown {
   let at = root;
   for (const key of path) {
     if (!isRecord(at)) return undefined;
@@ -52,7 +52,7 @@ function lookup(root: unknown, path: readonly string[]): unknown {
 }
 
 // The template engine's own rendering of a scalar: strings as they are, other values as JSON.
-const rendered = (v: unknown): string | undefined =>
+export const rendered = (v: unknown): string | undefined =>
   v === undefined ? undefined : typeof v === 'string' ? v : JSON.stringify(v);
 
 /** Every `ai` step of the given template manifests that has at least one sample answer. */
@@ -104,8 +104,8 @@ export function scriptFromManifests(manifests: readonly unknown[]): readonly Scr
   return steps;
 }
 
-/** Reads every `templates/<id>/manifest.json` that marks itself a showcase. */
-export function loadShowcaseScript(templatesDir: string): readonly ScriptedStep[] {
+/** Every `templates/<id>/manifest.json` that marks itself a showcase. */
+export function loadShowcaseManifests(templatesDir: string): readonly unknown[] {
   const manifests: unknown[] = [];
   for (const entry of readdirSync(templatesDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
@@ -120,8 +120,11 @@ export function loadShowcaseScript(templatesDir: string): readonly ScriptedStep[
     const manifest: unknown = JSON.parse(raw);
     if (isRecord(manifest) && isRecord(manifest['showcase'])) manifests.push(manifest);
   }
-  return scriptFromManifests(manifests);
+  return manifests;
 }
+
+export const loadShowcaseScript = (templatesDir: string): readonly ScriptedStep[] =>
+  scriptFromManifests(loadShowcaseManifests(templatesDir));
 
 /**
  * The sample answer for a resolved prompt. A sample fits when every `trigger.body` value the
@@ -185,7 +188,7 @@ export interface ScriptedModelOptions {
   readonly log: Logger;
 }
 
-function send(res: ServerResponse, status: number, body: unknown): void {
+export function send(res: ServerResponse, status: number, body: unknown): void {
   const text = JSON.stringify(body);
   res.writeHead(status, {
     'content-type': 'application/json',
@@ -198,7 +201,7 @@ const refuse = (res: ServerResponse, status: number, type: string, message: stri
   send(res, status, { error: { type, message } });
 };
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
+export async function readBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {

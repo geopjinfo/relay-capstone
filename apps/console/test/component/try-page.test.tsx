@@ -261,6 +261,11 @@ describe('#/try (hosted trial)', () => {
   });
 
   it("REQ-509: the showcase samples on the page are the templates' own sample inputs", () => {
+    expect(Object.keys(SHOWCASE_SAMPLES)).toEqual([
+      'wf_refund_once',
+      'wf_triage_guarded',
+      'wf_incident_rollback',
+    ]);
     for (const [id, samples] of Object.entries(SHOWCASE_SAMPLES)) {
       // One per distinct input, in the template's order; a gate-only variant is the visitor's call.
       const fromTemplate: { name: string; input: unknown }[] = [];

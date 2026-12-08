@@ -16,6 +16,8 @@ const TOKENS = {
   RELAY_DEMO_TOKEN: 'x'.repeat(43),
   RELAY_CHAOS_TOKEN: 'c'.repeat(40),
   CHAOS_GATE_TOKEN: 'g'.repeat(40),
+  RELAY_DEMO_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
+  RELAY_DEMO_GITHUB_TOKEN: 'h'.repeat(40),
 };
 
 const out = execFileSync(
@@ -144,6 +146,60 @@ describe('REQ-490: the chaos demo deployment', () => {
       'deploy/hosted-trial/railway/mocks.json',
     ])
       expect(read(path), path).not.toMatch(/RELAY_SEED_DEMO[\s\S]{0,40}showcase/);
+  });
+
+  it('REQ-509: the incident showcase reaches only the mock GitHub, with a token the demo stores once', () => {
+    expect(String(env('api')['RELAY_DEMO_WORKFLOWS']).split(',').slice(0, 3)).toEqual([
+      'wf_refund_once',
+      'wf_triage_guarded',
+      'wf_incident_rollback',
+    ]);
+    // The seeds' GitHub host is the alias and port chaos serves the mock on.
+    const seedUrl = /DEMO_GITHUB_URL = '([^']+)'/.exec(
+      read('apps/worker/src/setup/demo-showcase.ts'),
+    )?.[1];
+    expect(seedUrl).toBe('http://mock-github:9213');
+    const aliases = record(record(service('chaos').networks)['default']).aliases;
+    expect(list(aliases)).toEqual(['mock-github']);
+    expect(env('chaos')['RELAY_DEMO_GITHUB_PORT']).toBe('9213');
+    // The only extra host the workers' SSRF guard lets through.
+    expect(env('worker')['RELAY_SSRF_ALLOWLIST']).toBe('mock-github:9213');
+    for (const name of ['api', 'worker']) expect(env(name)['RELAY_SECRETS'], name).toBe('true');
+    // One KEK for the api, the workers and the step that seals the token.
+    const kek = env('api')['RELAY_SECRETS_KEK'];
+    expect(kek).toBe(TOKENS.RELAY_DEMO_SECRETS_KEK);
+    for (const name of ['worker', 'demo-secrets'])
+      expect(env(name)['RELAY_SECRETS_KEK'], name).toBe(kek);
+    // What the mock checks is what the store holds.
+    expect(env('demo-secrets')['RELAY_SECRET_VALUE']).toBe(
+      `Bearer ${String(env('chaos')['RELAY_DEMO_GITHUB_TOKEN'])}`,
+    );
+    expect(service('demo-secrets').command).toEqual([
+      'node',
+      'dist/secret-put.js',
+      '--name',
+      'GITHUB_TOKEN',
+      '--if-absent',
+    ]);
+    expect(record(record(service('demo-secrets').depends_on)['migrate']).condition).toBe(
+      'service_completed_successfully',
+    );
+    expect(record(record(service('api').depends_on)['demo-secrets']).condition).toBe(
+      'service_completed_successfully',
+    );
+    expect(list(service('demo-secrets').ports)).toEqual([]);
+  });
+
+  it('REQ-509: core compose and the hosted deploy templates never name the mock GitHub', () => {
+    for (const path of [
+      'compose.yaml',
+      'compose.bench.yaml',
+      'deploy/hosted-trial/render.yaml',
+      'deploy/hosted-trial/railway/api.json',
+      'deploy/hosted-trial/railway/worker.json',
+      'deploy/hosted-trial/railway/mocks.json',
+    ])
+      expect(read(path), path).not.toMatch(/mock-github|RELAY_DEMO_GITHUB/);
   });
 
   it('REQ-585: the demo api has recovery on, so a failed trial run can be recovered', () => {
