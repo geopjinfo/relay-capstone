@@ -1,32 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { buildApp } from './app.js';
-import { createConnectionClient } from './clients/connection-client.js';
-import { createUpstreamClient } from './clients/upstream-client.js';
 import { ConfigError, loadPrismConfig, type PrismConfig } from './config.js';
-import { loadConsoleAssets } from './console-assets.js';
-import { createAdminController } from './controllers/admin-controller.js';
-import { createChatController } from './controllers/chat-controller.js';
+import { composeGateway } from './compose.js';
 import { createPrismPool } from './database.js';
 import { createLogger } from './logger.js';
-import { createLocalSecretCipher } from './provider-connection-dependencies.js';
-import { createCacheRepository } from './repositories/cache-repository.js';
-import { createCaptureAdmin, createCaptureRepository } from './repositories/capture-repository.js';
-import { loadCatalog } from './repositories/catalog-repository.js';
-import { createConnectionRepository } from './repositories/connection-repository.js';
 import { createKeyRepository } from './repositories/key-repository.js';
-import { createMeterRepository } from './repositories/meter-repository.js';
-import { createRequestRepository } from './repositories/request-repository.js';
-import { createGatewayService } from './services/gateway-service.js';
-import { createProviderConnections } from './services/provider-connections.js';
-import { createWorkspaceRoutes } from './services/workspace-routes.js';
-import { createRunKeys } from './services/run-keys.js';
-import { createRunKeyRepository } from './repositories/run-key-repository.js';
-import { createRouteRepository } from './repositories/route-repository.js';
-import { createRequestLogService } from './services/request-log-service.js';
-import { startSweeper } from './services/sweep-service.js';
-
-// Expired holds released per sweep statement; a full batch sweeps again at once.
-const SWEEP_BATCH = 500;
 
 // Composition root: config -> data sources -> services -> routes.
 function configOrExit(): PrismConfig {
@@ -45,11 +21,6 @@ const pool = await createPrismPool(config.databaseUrl, config.providerConnection
 pool.on('error', (err) => {
   logger.warn({ err }, 'idle database client lost');
 });
-const meter = createMeterRepository(pool);
-const requests = createRequestRepository(pool);
-const cache = createCacheRepository(pool);
-const capture = createCaptureRepository(pool);
-const upstream = createUpstreamClient(config.upstream);
 const keys = createKeyRepository(pool);
 // Pack keys are public in the repo, so they must never be live on a production gateway, even if
 // the migrate job was run without RELAY_PROFILE (D-1091).
@@ -58,120 +29,7 @@ if (config.profile === 'production' && (await keys.hasShowcaseKeys())) {
   await pool.end();
   process.exit(1);
 }
-const catalog = await loadCatalog(pool);
-logger.info(
-  catalog === undefined
-    ? { catalog: 'built-in' }
-    : { catalog: 'pack', aliases: Object.keys(catalog.routes).sort() },
-  'alias chains loaded',
-);
-const connectionSettings = config.providerConnections;
-const connectionClient =
-  connectionSettings === undefined
-    ? undefined
-    : createConnectionClient({
-        timeoutMs: config.gateway.attemptTimeoutMs,
-        maxResponseBytes: config.upstream.maxResponseBytes,
-      });
-const connections =
-  connectionSettings === undefined || connectionClient === undefined
-    ? undefined
-    : {
-        adminToken: connectionSettings.adminToken,
-        service: createProviderConnections({
-          repo: createConnectionRepository(pool),
-          cipher: createLocalSecretCipher(
-            connectionSettings.keks.current,
-            connectionSettings.keks.previous,
-          ),
-          allowlist: connectionSettings.allowlist,
-          probe: (baseUrl, apiKey, models, api) =>
-            connectionClient.probe(baseUrl, apiKey, models, api),
-          complete: (baseUrl, apiKey, request, api) =>
-            connectionClient.complete(baseUrl, apiKey, request, api),
-          newId: randomUUID,
-          log: logger,
-        }),
-      };
-// Workspace routes ride on the connections they name (REQ-415).
-const routeRepo = connections === undefined ? undefined : createRouteRepository(pool);
-const routes =
-  connections === undefined || routeRepo === undefined
-    ? undefined
-    : {
-        adminToken: connections.adminToken,
-        service: createWorkspaceRoutes({
-          repo: routeRepo,
-          models: (workspaceId, id) => connections.service.models(workspaceId, id),
-        }),
-      };
-const runKeys =
-  connections === undefined || connectionSettings === undefined
-    ? undefined
-    : {
-        adminToken: connections.adminToken,
-        service: createRunKeys({
-          repo: createRunKeyRepository(pool),
-          limits: connectionSettings.runKey,
-        }),
-      };
-const gateway = createGatewayService(config.gateway, {
-  keys,
-  ...(connections === undefined ? {} : { connections: connections.service }),
-  ...(routeRepo === undefined ? {} : { routes: routeRepo }),
-  meter,
-  upstream,
-  streamer: upstream,
-  requests,
-  cache,
-  capture,
-  ...(catalog === undefined ? {} : { catalog }),
-  log: logger,
-  newId: randomUUID,
-  now: () => performance.now(),
-});
-const app = buildApp({
-  logger,
-  chat: createChatController(gateway),
-  ...(connections === undefined ? {} : { connections }),
-  ...(routes === undefined ? {} : { routes }),
-  ...(runKeys === undefined ? {} : { runKeys }),
-  ...(config.adminToken === undefined
-    ? {}
-    : {
-        admin: createAdminController(
-          config.adminToken,
-          createRequestLogService(requests),
-          createCaptureAdmin(pool),
-        ),
-        ...(config.opsConsole ? { console: loadConsoleAssets() } : {}),
-      }),
-});
-const sweeper = startSweeper({
-  sweep: (limit) => meter.sweep(limit),
-  everyMs: config.sweepMs,
-  batch: SWEEP_BATCH,
-  log: logger,
-});
-
-// Expired cache and answer-replay entries (REQ-570) go on the same cadence; with both off there
-// are none to find.
-const cachePurge = startSweeper({
-  sweep: (limit) => cache.purge(limit),
-  everyMs: config.sweepMs,
-  batch: SWEEP_BATCH,
-  label: { done: 'purged expired cache entries', failed: 'cache purge failed' },
-  log: logger,
-});
-
-// Captured prompts past their own retention (REQ-419); with capture never on there are none.
-const capturePurge = startSweeper({
-  sweep: (limit) => capture.purge(limit),
-  everyMs: config.sweepMs,
-  batch: SWEEP_BATCH,
-  label: { done: 'purged captured prompts', failed: 'capture purge failed' },
-  log: logger,
-});
+const gateway = await composeGateway(config, { pool, logger });
 
 let draining = false;
 async function shutdown(signal: string): Promise<void> {
@@ -188,11 +46,8 @@ async function shutdown(signal: string): Promise<void> {
   deadline.unref();
   try {
     // In-flight calls settle their holds before the pool closes; any left are swept later.
-    await app.close();
-    await sweeper.stop();
-    await cachePurge.stop();
-    await capturePurge.stop();
-    await connectionClient?.close();
+    await gateway.app.close();
+    await gateway.stop();
     await pool.end();
   } catch (err) {
     logger.error({ err }, 'shutdown failed');
@@ -205,4 +60,4 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, (s) => void shutdown(s));
 }
 
-await app.listen({ host: config.http.host, port: config.http.port });
+await gateway.app.listen({ host: config.http.host, port: config.http.port });

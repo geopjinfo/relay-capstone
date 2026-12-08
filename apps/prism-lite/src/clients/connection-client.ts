@@ -30,8 +30,10 @@ const MAX_PROBE_TIMEOUT_MS = 3_000;
 export function createConnectionClient(options: {
   readonly timeoutMs: number;
   readonly maxResponseBytes: number;
+  /** Private `host:port` pairs the guard lets through; only a test provider sets any (REQ-427). */
+  readonly allow?: readonly string[];
 }) {
-  const dispatcher = createSsrfGuardedAgent({ allow: [] });
+  const dispatcher = createSsrfGuardedAgent({ allow: options.allow ?? [] });
   const request = (req: Parameters<typeof exchange>[0], timeoutMs: number) =>
     exchange(req, {
       dispatcher,
