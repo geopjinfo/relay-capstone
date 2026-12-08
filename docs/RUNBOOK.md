@@ -351,6 +351,8 @@ Migration 0003 replaces the reservation status constraint under a brief exclusiv
 
 Enable `RELAY_FAILURE_ROUTING=true` on the production api after applying migration `0036_failure_routing.sql`. Publish a handler with `"trigger": {"type": "on_failure"}` and add `"on_failure": {"workflow_id": "wf_handler"}` to the source workflow before publishing it. Handler templates can read `{{trigger.body.failed_run.id}}`, `workflow_id`, `error_code`, `node_id` and `failed_at` under `trigger.body.failed_run`. Run detail shows `failure_of` on the handler run.
 
+- **Undo handlers (REQ-583):** `failed_run` also carries `input`, `succeeded_nodes` and `steps.<node>.output`, which compiled undo handlers read. A failed undo shows in the dead-letter view. Recover it from the failed step (`POST /runs/{runId}/recover`), not with a re-run: a re-run gets new step keys, so an undo that already landed, such as a refund, would be sent again. Rejecting an undo's approval cancels the handler, so the older undos don't run and the run isn't in the dead-letter view: look for cancelled `on_failure` runs.
+
 - Use `GET /stats/failures` with `runs:read` to see failure groups in your workspace. The default window is 24 hours, up to 31 days with `from` and `to`. Use `workflowId` to narrow the view. `routed` counts failures with a handler run, including handlers that later failed.
 - Check `relay_change_feed_lag_seconds{consumer="failures"}` when routing is delayed. The `failures` cursor starts at the current feed head when first created.
 - Watch `relay_failure_routes_total{outcome="refused"}` and look for `failure handler refused` in the api log. Use `run_id`, `handler_id` and the logged reason to check the handler's serving version and its active secrets. The cursor passes these misses. Trigger a fresh source run or re-run a finished run after fixing the workflow.
@@ -513,6 +515,15 @@ With `RELAY_AI_BUDGETS=true` on the api (production profile only, and only with 
 - **Runs fail `ai_budget_exceeded`.** The run's error names the budget, its limit, what is spent, what other running steps hold and what this step could cost. A step holds both its calls at full length (prompt plus `AI_MAX_TOKENS`, twice), so a budget with less room than that refuses even if the real call would be cheaper; lower `AI_MAX_TOKENS` or raise the budget. Re-run the run once there is room. To see what is held now: `SELECT workflow_id, run_id, hold_micros, expires_at FROM ai_budget_holds WHERE workspace_id = $1 AND expires_at > now();`. A hold left by a crashed worker stops counting after twice `AI_TIMEOUT_MS` plus `WORKER_LEASE_MS`.
 - **A model with no price.** It holds nothing, so only a budget already spent stops it. Give `AI_MODEL` a price in `ai_prices` (above) so holds mean something.
 - **Turning it off.** Set `RELAY_AI_BUDGETS=false` on the workers to stop holding, and on the api to hide the routes; restart them; the rows stay in `ai_budgets` and come back when it's on again.
+
+## Per-node models
+
+With `RELAY_AI_NODE_MODELS=true` on the workers (production profile only), `AI_NODE_MODELS` maps `workflow_id/node_id` to a model on `AI_MODEL_ALLOWLIST` (`AI_MODEL` is always allowed) (REQ-289, D-1505). Each run pins its workflow's choices in `runs.ai_node_models` at its first claim and keeps them (D-1506).
+
+- **Change the map.** Edit `AI_NODE_MODELS` and roll the workers; no drain is needed. Runs already pinned keep their models to the end, and only runs claimed for the first time after the deploy use the new map. To see what a run uses: `SELECT id, ai_node_models FROM runs WHERE id = $1;` (null: not pinned, because the flag was off at its claims or it has no `ai` or `agent` node).
+- **The worker won't start.** The log names the variable: a malformed map, a key that isn't `workflow_id/node_id`, a node mapped to a model off the allowlist, a `-latest` or floating OpenRouter model on the list under `AI_PROVIDER=direct`, or either setting without the flag.
+- **Steps fail `ai_model_not_allowed`.** The run pinned a model that a later deploy took off `AI_MODEL_ALLOWLIST`, so the step fails before any hold or call, and it is permanent. Put the model back on the list and re-run, or re-run as is: a new run pins the current map. Find them with `SELECT run_id, node_id, error->>'message' FROM steps WHERE error->>'code' = 'ai_model_not_allowed' ORDER BY started_at DESC LIMIT 20`.
+- **Turning it off.** Set `RELAY_AI_NODE_MODELS=false` and remove both settings, then restart the workers. Every call asks for `AI_MODEL` again, pinned runs included; the pins stay on the runs and are ignored.
 
 ## Secrets store
 

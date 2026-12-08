@@ -397,6 +397,7 @@ describe('templates that need v2 capabilities', () => {
         RELAY_TEMPLATES: 'true',
         RELAY_EXT_CATALOG: 'true',
         RELAY_SCHEDULES: 'true',
+        RELAY_AGENT_NODE: 'true',
       },
     });
   });
@@ -409,6 +410,8 @@ describe('templates that need v2 capabilities', () => {
     ['wait_for_photo', 'Reply describes damage and a replacement ships', 'succeeded'],
     ['scheduled_health_check', 'Degraded service posts to ops', 'succeeded'],
     ['scheduled_health_check', "Endpoint that doesn't answer fails the run", 'failed'],
+    ['research_agent', 'Researched reply approved and sent', 'succeeded'],
+    ['research_agent', 'Knowledge base down fails the run', 'failed'],
   ] as const)('REQ-344: %s simulates "%s" to %s', async (id, sample, status) => {
     const res = await call(capable, 'POST', `/templates/${id}/simulate`, { sample });
     expect(res.statusCode, res.body).toBe(200);

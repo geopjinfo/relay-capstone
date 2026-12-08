@@ -192,6 +192,14 @@ export type {
 } from './types.js';
 export { aiExecutor, aiMessages, PROMPT_VERSION, type AiExecutorDeps } from './executors/ai.js';
 export {
+  modelFor,
+  modelNotAllowed,
+  nodeModelKey,
+  pinFor,
+  type ModelPin,
+  type NodeModels,
+} from './executors/node-models.js';
+export {
   AGENT_PROMPT_VERSION,
   AGENT_TOOL_STEP,
   agentExecutor,
@@ -248,6 +256,13 @@ export {
   SLACK_TEXT_MAX,
   slackMessageExecutor,
 } from './executors/slack-message.js';
+export {
+  SHEETS_API_ORIGIN,
+  SHEETS_CELL_MAX,
+  SHEETS_COLUMN,
+  SHEETS_COLUMNS_MAX,
+  sheetsAppendRowExecutor,
+} from './executors/sheets-append-row.js';
 export type {
   OperationMethod,
   OperationRef,

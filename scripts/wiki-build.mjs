@@ -14,7 +14,12 @@ export const README_PAGES = {
   Architecture: ['Architecture', 'Deployment view'],
   'Design-decisions': ['Design decisions'],
   'Run-state-machine-and-recovery': ['Run state machine', 'Exactly-once recovery approach'],
-  'Verification-and-limitations': ['Verification', 'Throughput and capacity', 'Known limitations'],
+  'Verification-and-limitations': [
+    'Verification',
+    'Published proof',
+    'Throughput and capacity',
+    'Known limitations',
+  ],
   Glossary: ['Glossary'],
 };
 /** README sections that go on Home, after the intro and before the page table. */

@@ -96,6 +96,7 @@ export const TemplateManifest = z
     if (definition.trigger.type === 'schedule') needs('RELAY_SCHEDULES', 'a schedule trigger');
     for (const { type } of definition.nodes) {
       if (!PACK_NODE_TYPES.has(type)) needs('RELAY_EXT_CATALOG', `a ${type} step`);
+      if (type === 'agent') needs('RELAY_AGENT_NODE', 'an agent step');
     }
     // Publish checks dedupe whenever it is set, false included.
     if (definition.trigger.dedupe !== undefined) needs('RELAY_TRIGGER_IDEMPOTENCY', 'dedupe');

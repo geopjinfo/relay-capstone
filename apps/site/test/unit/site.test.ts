@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -30,14 +31,28 @@ afterAll(() => {
 });
 
 describe('site app (REQ-390)', () => {
-  it('REQ-390: builds static HTML and one stylesheet, with no script at all', () => {
+  it('REQ-390: builds static HTML and one stylesheet, with only the demo script', () => {
     expect(html).toMatch(/<h1[^>]*>Every run finishes, and you can show how\.<\/h1>/);
-    expect(html).not.toMatch(/<script\b/);
+    // The one script is the demo's (REQ-392): an external module, so deferred and CSP-safe.
+    const scripts = [...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0]).toMatch(
+      /^<script type="module" crossorigin src="\/assets\/index-[\w-]+\.js">$/,
+    );
+    expect(html).not.toMatch(/<script\b[^>]*>[^<]+<\/script>/);
     expect(html).not.toMatch(/<style\b/);
     expect(html).not.toMatch(/\sstyle=/);
     expect(html).not.toMatch(/\son[a-z]+=/);
     expect(assets.filter((f) => f.endsWith('.css'))).toHaveLength(1);
-    expect(assets.filter((f) => f.endsWith('.js'))).toEqual([]);
+    expect(assets.filter((f) => f.endsWith('.js'))).toHaveLength(1);
+  });
+
+  it('REQ-392: the demo script stays under 30 KB gzip and pulls in nothing but motion/mini', () => {
+    const [script = ''] = assets.filter((f) => f.endsWith('.js'));
+    const code = readFileSync(join(outDir, 'assets', script));
+    expect(gzipSync(code).length).toBeLessThan(30 * 1024);
+    // The recorder and the simulator are test-only; the page ships the recording alone.
+    expect(code.toString()).not.toMatch(/node_catalog|@relay\/sandbox|loadCatalogs/);
   });
 
   it('REQ-390: everything the page loads is a same-origin file, never data: or another host', () => {

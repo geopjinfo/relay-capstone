@@ -8,6 +8,12 @@ import { readAgentParams, type AgentTool } from '../executors/agent-params.js';
 import { sendEmailParamProblems } from '../executors/send-email-params.js';
 import { CheckCache, paramsProblem } from '../executors/call-operation.js';
 import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
+import {
+  badTabName,
+  SHEETS_COLUMN,
+  SHEETS_COLUMNS_MAX,
+  SPREADSHEET_ID,
+} from '../executors/sheets-append-row.js';
 import type {
   Catalog,
   ExtensionCatalog,
@@ -741,7 +747,7 @@ function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): vo
       issues.error(
         'invalid_connection_ref',
         at,
-        'a connection reference can only be an http_request header value or a call_operation or slack_message auth value; it would be sent as written here',
+        'a connection reference can only be an http_request header value or a call_operation, slack_message or sheets_append_row auth value; it would be sent as written here',
       );
     }
   }
@@ -847,9 +853,16 @@ function checkOperationAuth(
       );
 }
 
-// slack_message sends one credential, the bot token, always as Authorization (REQ-487, D-1535):
-// the same refs-only rule as call_operation's auth, plus exactly that one header.
-function checkSlackAuth(
+const FIRST_PARTY_CREDENTIAL: Readonly<Record<string, string>> = {
+  slack_message:
+    'slack_message sends one credential, as auth.authorization from a bearer connection',
+  sheets_append_row:
+    'sheets_append_row sends one credential, as auth.authorization from an OAuth2 or bearer connection',
+};
+
+// First-party steps send one credential, always as Authorization (REQ-487, D-1535, D-1536): the
+// same refs-only rule as call_operation's auth, plus exactly that one header.
+function checkFirstPartyAuth(
   node: NodeDef,
   base: string,
   options: ValidateOptions,
@@ -865,11 +878,54 @@ function checkSlackAuth(
     issues.error(
       'invalid_connection_ref',
       `${base}.params.auth`,
-      'slack_message sends one credential, as auth.authorization from a bearer connection',
+      FIRST_PARTY_CREDENTIAL[node.type] ?? 'one credential, as auth.authorization',
     );
     return;
   }
   checkOperationAuth(node, base, options, issues);
+}
+
+// A row's cells, keyed by column letter (REQ-487 part two, D-1536). Keys never render, so they
+// are checked here; values may be templates, checked again when they render.
+function checkSheetsColumns(node: NodeDef, base: string, issues: IssueList): void {
+  // Literal ids and tab names are checked now, so a typo fails publish rather than every run.
+  const id = node.params?.['spreadsheet_id'];
+  if (typeof id === 'string' && !id.includes('{{') && !SPREADSHEET_ID.test(id.trim()))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.spreadsheet_id`,
+      'spreadsheet_id is not a Google spreadsheet id',
+    );
+  const sheet = node.params?.['sheet'];
+  if (typeof sheet === 'string' && !sheet.includes('{{') && badTabName(sheet))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.sheet`,
+      'sheet is not a tab name Sheets accepts',
+    );
+  const columns = node.params?.['columns'];
+  if (!isJsonObject(columns)) return;
+  const keys = Object.keys(columns);
+  if (keys.length === 0 || keys.length > SHEETS_COLUMNS_MAX)
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.columns`,
+      `columns names 1 to ${String(SHEETS_COLUMNS_MAX)} columns`,
+    );
+  for (const [key, value] of Object.entries(columns)) {
+    if (!SHEETS_COLUMN.test(key))
+      issues.error(
+        'invalid_param_type',
+        `${base}.params.columns.${key}`,
+        `${key} is not a column letter, A to ZZ`,
+      );
+    else if (typeof value === 'object' && value !== null)
+      issues.error(
+        'invalid_param_type',
+        `${base}.params.columns.${key}`,
+        'a cell is text, a number, a boolean or a template',
+      );
+  }
 }
 
 function checkEdgeShape(
@@ -1259,7 +1315,9 @@ export function validateDefinition(
         checkOperationAuth(node, base, options, issues);
         checkPinnedOperation(node, base, options, issues);
       }
-      if (spec.type === 'slack_message') checkSlackAuth(node, base, options, issues);
+      if (spec.type === 'slack_message' || spec.type === 'sheets_append_row')
+        checkFirstPartyAuth(node, base, options, issues);
+      if (spec.type === 'sheets_append_row') checkSheetsColumns(node, base, issues);
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);
     }

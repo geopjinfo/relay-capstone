@@ -71,16 +71,19 @@ describe('performance and SEO (REQ-400)', () => {
     expect([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1])).toEqual([`${ORIGIN}/`]);
   });
 
-  it('REQ-400: the hero face is preloaded, and the page weighs under 400 KB with no script', () => {
+  it('REQ-400: the hero face is preloaded, and the page weighs under 400 KB besides the demo script', () => {
     const preload =
       /<link rel="preload" href="([^"]+)" as="font" type="font\/woff2" crossorigin>/.exec(html);
     expect(preload?.[1]).toMatch(/^\/assets\/ibm-plex-sans-latin-wght-normal-[\w-]+\.woff2$/);
     const files = readdirSync(join(outDir, 'assets'));
-    expect(files.filter((f) => f.endsWith('.js'))).toEqual([]);
-    // Everything a first visit could fetch: the page, its stylesheet and every font face.
+    // The demo's script has its own 30 KB gzip cap (REQ-392), held in site.test.ts.
+    expect(files.filter((f) => f.endsWith('.js'))).toHaveLength(1);
+    // Everything else a first visit could fetch: the page, its stylesheet and every font face.
     const bytes =
       statSync(join(outDir, 'index.html')).size +
-      files.reduce((sum, f) => sum + statSync(join(outDir, 'assets', f)).size, 0);
+      files
+        .filter((f) => !f.endsWith('.js'))
+        .reduce((sum, f) => sum + statSync(join(outDir, 'assets', f)).size, 0);
     expect(bytes).toBeLessThan(400 * 1024);
   });
 

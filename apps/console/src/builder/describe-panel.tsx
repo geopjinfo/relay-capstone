@@ -9,6 +9,7 @@ import {
   type DescribeOutcome,
   type Drafted,
 } from './use-describe.js';
+import type { DraftedHandoff } from './drafted-steps.js';
 import type { Checks } from './use-validation.js';
 
 const SMALL = 'justify-self-start px-2! py-0.5! text-xs';
@@ -210,6 +211,47 @@ export function DescribeReview(props: {
         </Button>
       </div>
       {props.error !== null && <ErrorBanner error={props.error} />}
+    </section>
+  );
+}
+
+/**
+ * The note on a workflow the describe page just drafted (REQ-328): what the compiler said, what
+ * it assumed, and that nothing runs until it is published.
+ */
+export function DraftedNote(props: {
+  handoff: DraftedHandoff;
+  onDismiss: () => void;
+}): JSX.Element {
+  const { handoff: h } = props;
+  const headingId = useId();
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="grid gap-2 rounded-control border border-primary p-3"
+    >
+      <h2 id={headingId} className="m-0 text-base">
+        Drafted from your description
+      </h2>
+      <p className="m-0 text-sm">{h.explanation}</p>
+      {h.recorded !== null && <p className="m-0 text-xs text-fg-muted">{h.recorded}</p>}
+      {h.warnings.length > 0 && (
+        <>
+          <h3 className="m-0 text-sm">What it assumed</h3>
+          <ul className="m-0 grid gap-1 pl-5 text-sm">
+            {h.warnings.map((w, i) => (
+              <li key={`${String(i)}:${w}`}>{w}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="m-0 text-sm">
+        Not published. Nothing runs until you publish it. Steps marked AI drafted are as the
+        compiler wrote them; editing a step removes its mark.
+      </p>
+      <Button variant="secondary" className={SMALL} onClick={props.onDismiss}>
+        Got it
+      </Button>
     </section>
   );
 }
