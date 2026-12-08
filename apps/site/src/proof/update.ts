@@ -88,8 +88,10 @@ function main(): void {
     const mine = filesOf(proof, byReq).map((f) => counts.get(f) ?? { passed: 0, total: 0 });
     const passed = mine.reduce((sum, c) => sum + c.passed, 0);
     const total = mine.reduce((sum, c) => sum + c.total, 0);
+    // A file the run never reported counts as a failure, not as zero tests.
+    const allRan = mine.every((c) => c.total > 0);
     const result =
-      total > 0 && passed === total
+      allRan && total > 0 && passed === total
         ? `${String(passed)} of ${String(total)} tests passed in ${String(mine.length)} files`
         : `FAILED: ${String(passed)} of ${String(total)} tests passed in ${String(mine.length)} files`;
     return { ...raw, result, date, commit };
