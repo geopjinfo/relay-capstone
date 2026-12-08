@@ -6,7 +6,16 @@ import { STACK_STOP_MS } from '../e2e/support/in-process-stack.js';
 import { startDrillStack, type DrillStack } from '../e2e/support/kill-drill.js';
 import { drillRounds, type RoundCount } from './support/stripe.js';
 import { startVendorStandIn, type VendorStandIn } from './support/vendor-stand-in.js';
-import { drillReport, prepareVendor, vendorRound } from './support/vendor-round.js';
+import { startLossyRelay, type LossyRelay } from './support/lossy-relay.js';
+import {
+  drillReport,
+  lostAnswerLines,
+  lostAnswerRound,
+  prepareLostAnswer,
+  prepareVendor,
+  vendorRound,
+  type LostAnswerMode,
+} from './support/vendor-round.js';
 import { isSkipped, vendors, type Skipped, type Vendor } from './support/vendors.js';
 
 // REQ-592, run by hand with `pnpm drill:vendors`, never in CI: keys stay in local env (D-PROOF).
@@ -25,6 +34,11 @@ let planned: (Vendor | Skipped)[] = [];
 const counts = new Map<string, RoundCount[]>();
 // A vendor that fails stops only its own rounds; the others still run and report.
 const failures = new Map<string, string>();
+// Part two: a lossy relay in front of each vendor, and the counts per lost-answer mode.
+const relays = new Map<string, LossyRelay>();
+const lostModes = new Map<string, LostAnswerMode[]>();
+const lostCounts = new Map<string, Map<LostAnswerMode, RoundCount[]>>();
+const lostFailures = new Map<string, string>();
 
 const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const ready = (): Vendor[] => planned.filter((v): v is Vendor => !isSkipped(v));
@@ -35,8 +49,14 @@ beforeAll(async () => {
   for (const v of planned)
     if (isSkipped(v)) process.stdout.write(`skipped ${v.name}: ${v.skipped}\n`);
   if (ready().length === 0) return;
-  drill = await startDrillStack({ ssrfAllowlist: standIn.hostPort });
-  for (const v of ready()) await prepareVendor(drill, v);
+  for (const v of ready()) relays.set(v.name, await startLossyRelay(v.origin));
+  const relayHosts = [...relays.values()].map((r) => r.hostPort);
+  drill = await startDrillStack({ ssrfAllowlist: [standIn.hostPort, ...relayHosts].join(',') });
+  for (const v of ready()) {
+    const relay = relays.get(v.name);
+    await prepareVendor(drill, v, relay?.origin);
+    if (relay !== undefined) lostModes.set(v.name, await prepareLostAnswer(drill, v, relay.origin));
+  }
 }, LOCK_WAIT_MS + 60_000);
 
 afterAll(async () => {
@@ -54,6 +74,9 @@ afterAll(async () => {
       rounds,
       counts,
       failures,
+      ready().flatMap((v) =>
+        lostAnswerLines(v, rounds, lostCounts.get(v.name) ?? new Map(), lostFailures.get(v.name)),
+      ),
     );
     const text = `${JSON.stringify(report, null, 2)}\n`;
     const path = process.env['RELAY_DRILL_OUT'];
@@ -63,6 +86,7 @@ afterAll(async () => {
     try {
       await drill?.stop();
     } finally {
+      for (const relay of relays.values()) await relay.close();
       await standIn?.close();
     }
   }
@@ -97,5 +121,35 @@ describe('vendor duplicate drills (REQ-592)', () => {
       expect(Object.fromEntries(failures)).toEqual({});
     },
     3 * rounds * ROUND_TIMEOUT_MS,
+  );
+
+  it(
+    'REQ-592: when a send lands and its answer is lost, the retry sends again, and a checked-first send that is recovered does not',
+    async () => {
+      if (drill === undefined) return;
+      for (const vendor of ready()) {
+        const relay = relays.get(vendor.name);
+        if (relay === undefined) continue;
+        const byMode = new Map<LostAnswerMode, RoundCount[]>();
+        lostCounts.set(vendor.name, byMode);
+        try {
+          for (const mode of lostModes.get(vendor.name) ?? []) {
+            const mine: RoundCount[] = [];
+            byMode.set(mode, mine);
+            for (let i = 0; i < rounds; i += 1) {
+              const round = await lostAnswerRound(drill, relay, vendor, mode);
+              mine.push({ effects: round.effects, ok: round.ok });
+              const once = vendor.honoursKey || mode === 'checked_first';
+              expect.soft(round.ok, `${vendor.name} ${mode}`).toBe(true);
+              expect.soft(round.made, `${vendor.name} ${mode}`).toHaveLength(once ? 1 : 2);
+            }
+          }
+        } catch (err) {
+          lostFailures.set(vendor.name, err instanceof Error ? err.message : String(err));
+        }
+      }
+      expect(Object.fromEntries(lostFailures)).toEqual({});
+    },
+    5 * rounds * ROUND_TIMEOUT_MS,
   );
 });

@@ -1,4 +1,4 @@
-import { Run, TriggerResponse } from '@relay/contract';
+import { ProductionRunResponse, RecoveryCreated, Run, TriggerResponse } from '@relay/contract';
 import { createTestDatabase, type TestDatabase } from '../../harness/test-db.js';
 import { isMsg, spawnWorker, type WorkerProcess } from '../../harness/worker-process.js';
 import { startApiStack, STACK_TOKEN, type ApiStack } from './in-process-stack.js';
@@ -11,12 +11,28 @@ const CRASH_WORKER = './crash-after-call-worker.ts';
 const KEK = Buffer.alloc(32, 7).toString('base64');
 const LEASE_MS = 4_000;
 
+// A production run can carry recovery links the graded Run schema refuses; the drill keeps
+// `recovery_of` and reads the rest as a graded run.
+export type DrillRun = Run & { readonly recovery_of?: string };
+
+function drillRun(json: unknown): DrillRun {
+  const parsed = ProductionRunResponse.parse(json);
+  const rest: Record<string, unknown> = { ...parsed };
+  delete rest['recovery_of'];
+  delete rest['recovery_child_id'];
+  const run = Run.parse(rest);
+  return parsed.recovery_of === undefined ? run : { ...run, recovery_of: parsed.recovery_of };
+}
+
 const PRODUCTION = {
   RELAY_PROFILE: 'production',
   RELAY_EXT_CATALOG: 'true',
   RELAY_SECRETS: 'true',
   RELAY_SECRETS_KEK: KEK,
   RELAY_CONNECTIONS: 'true',
+  // REQ-592 part two pins a send to one attempt and recovers the failed run.
+  RELAY_RETRY_POLICIES: 'true',
+  RELAY_RECOVERY: 'true',
 };
 
 export interface DrillStackOptions {
@@ -29,13 +45,19 @@ export interface KillDrillResult {
   /** How the crashed worker ended; `{ code: null, signal: 'SIGKILL' }` when the drill is sound. */
   readonly crash: { readonly code: number | null; readonly signal: NodeJS.Signals | null };
   /** The resumed run once it ended. */
-  readonly run: Run;
+  readonly run: DrillRun;
 }
 
 export interface DrillStack {
   api(method: string, path: string, body?: unknown): Promise<Response>;
   /** Publishes a manual-trigger workflow whose only step is `node`. */
   publishOneStep(id: string, node: Readonly<Record<string, unknown>>): Promise<void>;
+  /** Publishes a manual-trigger workflow with these nodes. */
+  publish(id: string, entry: string, nodes: readonly unknown[]): Promise<void>;
+  /** Triggers the workflow and lets a product worker run it to its end. */
+  runToEnd(workflowId: string, input?: Readonly<Record<string, unknown>>): Promise<DrillRun>;
+  /** Recovers a failed run (REQ-582) and lets a product worker run the child to its end. */
+  recoverToEnd(runId: string): Promise<DrillRun>;
   /**
    * Triggers the workflow, lets a worker crash right after the first call landed, then lets a
    * product worker reclaim the run and finish it.
@@ -106,32 +128,57 @@ export async function startDrillStack(options: DrillStackOptions = {}): Promise<
     return w;
   };
 
-  const waitForEnd = async (runId: string, timeoutMs: number): Promise<Run> => {
+  const waitForEnd = async (runId: string, timeoutMs: number): Promise<DrillRun> => {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
-      const run = Run.parse(await (await api('GET', `/runs/${runId}`)).json());
+      const run = drillRun(await (await api('GET', `/runs/${runId}`)).json());
       if (run.status === 'succeeded' || run.status === 'failed') return run;
       if (Date.now() > deadline) throw new Error(`run ${runId} is still ${run.status}`);
       await new Promise((r) => setTimeout(r, 100));
     }
   };
 
+  const publish = async (id: string, entry: string, nodes: readonly unknown[]): Promise<void> => {
+    await expectStatus(
+      api('POST', '/workflows', {
+        id,
+        name: id,
+        trigger: { type: 'manual' },
+        entry,
+        limits: { max_steps: 10 },
+        nodes,
+      }),
+      201,
+    );
+    await expectStatus(api('POST', `/workflows/${id}/publish`), 200);
+  };
+
   let drills = 0;
+  const runWithWorker = async (runId: string): Promise<DrillRun> => {
+    drills += 1;
+    const worker = start(PRODUCT_WORKER, `drill-run-${String(drills)}`);
+    try {
+      return await waitForEnd(runId, 60_000);
+    } finally {
+      await worker.kill();
+    }
+  };
+
   return {
     api,
-    async publishOneStep(id, node) {
-      await expectStatus(
-        api('POST', '/workflows', {
-          id,
-          name: id,
-          trigger: { type: 'manual' },
-          entry: 'act',
-          limits: { max_steps: 5 },
-          nodes: [{ id: 'act', ...node, next: null }],
-        }),
-        201,
-      );
-      await expectStatus(api('POST', `/workflows/${id}/publish`), 200);
+    publish,
+    publishOneStep: (id, node) => publish(id, 'act', [{ id: 'act', ...node, next: null }]),
+    async runToEnd(workflowId, input = {}) {
+      const res = await api('POST', `/workflows/${workflowId}/trigger`, { input });
+      if (res.status !== 202) throw new Error(`trigger answered ${String(res.status)}`);
+      return runWithWorker(TriggerResponse.parse(await res.json()).run_id);
+    },
+    async recoverToEnd(runId) {
+      const res = await api('POST', `/runs/${runId}/recover`, { confirm: true });
+      if (res.status !== 202) {
+        throw new Error(`recover answered ${String(res.status)}: ${await res.text()}`);
+      }
+      return runWithWorker(RecoveryCreated.parse(await res.json()).run_id);
     },
     async killAfterFirstCall(workflowId, input = {}) {
       drills += 1;
