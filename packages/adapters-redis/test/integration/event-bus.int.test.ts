@@ -11,12 +11,14 @@ const quiet = { warn: () => undefined, info: () => undefined };
 /** An in-memory feed standing in for Postgres, counting the reads that reach it. */
 function memoryFeed() {
   const log: EventReference[] = [];
-  const after = vi.fn((position: RunEventPosition, limit: number) => {
+  const hooks: { onRead?: (position: RunEventPosition) => Promise<void> } = {};
+  const after = vi.fn(async (position: RunEventPosition, limit: number) => {
+    await hooks.onRead?.(position);
     const i =
       position.eventId === '0'
         ? 0
         : log.findIndex((e) => e.position.eventId === position.eventId) + 1;
-    return Promise.resolve(log.slice(i, i + limit));
+    return log.slice(i, i + limit);
   });
   const source: EventBus<EventReference> = {
     after,
@@ -27,6 +29,7 @@ function memoryFeed() {
   return {
     source,
     after,
+    hooks,
     append(runId: string): EventReference {
       const n = String(log.length + 1);
       const event = {
@@ -95,6 +98,8 @@ async function busFor(
     onFallback?: () => void;
     publisher?: RedisConnection;
     subscriber?: RedisConnection;
+    pollMs?: number;
+    log?: { warn(obj: object, msg: string): void; info(obj: object, msg: string): void };
   } = {},
 ): Promise<RedisEventBus<EventReference>> {
   const bus = createRedisEventBus({
@@ -415,5 +420,81 @@ describe('Redis event feed fan-out', () => {
       expect((await bus.after(START, 10)).map((e) => e.runId)).toEqual(['run_a']);
     });
     expect(fallbacks).toHaveBeenCalled();
+  });
+
+  it('REQ-587a: a lease holder publishes at most four pages a tick and saves the cursor after each', async () => {
+    const feed = memoryFeed();
+    const prefix = `t${String((prefixN += 1))}:`;
+    const owner = await connect();
+    await busFor(feed, 'api-1', prefix, { pollMs: 500 });
+    await vi.waitFor(async () => {
+      expect(await owner.get(`${prefix}leader`)).toBe('api-1');
+    });
+    const reads: { at: number; from: string }[] = [];
+    feed.hooks.onRead = (position) => {
+      reads.push({ at: Date.now(), from: position.eventId });
+      return Promise.resolve();
+    };
+    for (let i = 0; i < 2_300; i += 1) feed.append(`run_${String(i)}`);
+    await vi.waitFor(
+      async () => {
+        expect(await owner.get(`${prefix}cursor`)).toBe(
+          JSON.stringify({ xactId: '2300', eventId: '2300' }),
+        );
+      },
+      { timeout: 10_000 },
+    );
+    // Reads in one tick follow each other at once; the next tick waits pollMs.
+    const ticks: string[][] = [];
+    for (const [i, r] of reads.entries()) {
+      const prev = reads[i - 1];
+      if (prev === undefined || r.at - prev.at > 250) ticks.push([r.from]);
+      else ticks.at(-1)?.push(r.from);
+    }
+    const busy = ticks.filter((t) => t.length > 1 || t[0] !== '2300');
+    expect(busy).toEqual([['0', '500', '1000', '1500'], ['2000']]);
+  });
+
+  it('REQ-587a: a lease lost mid-backlog stops the drain with a warning, and the next holder resumes from the cursor', async () => {
+    const feed = memoryFeed();
+    const prefix = `t${String((prefixN += 1))}:`;
+    const owner = await connect();
+    const warned: { obj: object; msg: string }[] = [];
+    await busFor(feed, 'api-1', prefix, {
+      pollMs: 100,
+      log: { warn: (obj, msg) => warned.push({ obj, msg }), info: () => undefined },
+    });
+    await vi.waitFor(async () => {
+      expect(await owner.get(`${prefix}leader`)).toBe('api-1');
+    });
+    let stolen = false;
+    feed.hooks.onRead = async (position) => {
+      // Another replica takes the lease while the first page of the backlog is being read.
+      if (!stolen && position.eventId === '0') {
+        stolen = true;
+        await owner.set(`${prefix}leader`, 'api-2', { expiration: { type: 'PX', value: 600 } });
+      }
+    };
+    for (let i = 0; i < 1_200; i += 1) feed.append(`run_${String(i)}`);
+    await vi.waitFor(() => {
+      expect(warned.map((w) => w.msg)).toContain('event feed lease lost mid-backlog; following');
+    });
+    expect(warned.find((w) => w.msg.includes('mid-backlog'))?.obj).toEqual({
+      instance_id: 'api-1',
+      pages_published: 1,
+    });
+    expect(await owner.get(`${prefix}cursor`)).toBe(
+      JSON.stringify({ xactId: '500', eventId: '500' }),
+    );
+    // Once api-2's lease lapses, api-1 takes it back and goes on from 500, not from the head.
+    await vi.waitFor(
+      async () => {
+        expect(await owner.get(`${prefix}cursor`)).toBe(
+          JSON.stringify({ xactId: '1200', eventId: '1200' }),
+        );
+      },
+      { timeout: 10_000 },
+    );
+    expect(feed.after.mock.calls.map(([p]) => p.eventId)).toContain('500');
   });
 });
