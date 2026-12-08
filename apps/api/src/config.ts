@@ -443,7 +443,7 @@ export interface DemoSettings {
   readonly workflowIds: readonly string[];
   /** Runs one visitor may start in an hour. */
   readonly startsPerHour: number;
-  /** Unfinished demo runs across every visitor; past it a start gets 503 queue_full. */
+  /** Queued or running demo runs across every visitor; past it a start gets 503 queue_full. */
   readonly activeRuns: number;
   /** New visitors one address may get in an hour. */
   readonly visitorsPerAddressHour: number;

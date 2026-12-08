@@ -44,9 +44,9 @@ export interface DemoRepository {
   /** How many runs the visitor started in the last `seconds`. */
   startsSince(visitorId: string, seconds: number): Promise<number>;
   /**
-   * Demo runs started in the last `seconds` that haven't finished, across every visitor: the
-   * pool's load. Older ones are left out, so a run parked on an approval nobody decides
-   * stops holding a slot once its visitor could no longer decide it.
+   * Demo runs started in the last `seconds` that are queued or running, across every visitor:
+   * the load on the workers. A run parked on an approval costs no worker, so it holds no slot;
+   * otherwise a few visitors could park runs and keep everyone else out for a day.
    */
   activeRuns(seconds: number): Promise<number>;
   recordRun(runId: string, visitorId: string): Promise<void>;
@@ -71,6 +71,9 @@ export function createDemoRepository(db: Kysely<Database>, scope: WorkspaceScope
             .select('id')
             .where('workspace_id', '=', ws)
             .where('expires_at', '<=', sql<Date>`now()`)
+            .orderBy('id')
+            // No FOR UPDATE: it needs an UPDATE grant the api doesn't hold. Two sweeps at once
+            // can deadlock; the unit of work retries a deadlock once.
             .limit(SWEEP_BATCH),
         )
         .execute();
@@ -128,7 +131,7 @@ export function createDemoRepository(db: Kysely<Database>, scope: WorkspaceScope
         .select((eb) => eb.fn.countAll<string>().as('n'))
         .where('d.workspace_id', '=', ws)
         .where('d.created_at', '>', sql<Date>`now() - make_interval(secs => ${seconds}::integer)`)
-        .where('r.status', 'in', ['queued', 'running', 'waiting_approval'])
+        .where('r.status', 'in', ['queued', 'running'])
         .executeTakeFirstOrThrow();
       return Number(row.n);
     },

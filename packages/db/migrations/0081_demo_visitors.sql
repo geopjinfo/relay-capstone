@@ -13,21 +13,28 @@ CREATE TABLE demo_visitors (
   address_hash  bytea NOT NULL CHECK (octet_length(address_hash) = 32),
   created_at    timestamptz NOT NULL DEFAULT now(),
   expires_at    timestamptz NOT NULL,
-  CHECK (expires_at > created_at)
+  CHECK (expires_at > created_at),
+  -- The target of demo_runs' composite key, so a link can't name another workspace's visitor.
+  CONSTRAINT demo_visitors_id_workspace_key UNIQUE (id, workspace_id)
 );
 -- The per-address count on each new visitor, and the sweep of expired ones.
 CREATE INDEX demo_visitors_address_idx ON demo_visitors (workspace_id, address_hash, created_at);
 CREATE INDEX demo_visitors_expires_idx ON demo_visitors (workspace_id, expires_at);
 
 CREATE TABLE demo_runs (
-  run_id        text PRIMARY KEY REFERENCES runs (id) ON DELETE CASCADE,
+  run_id        text PRIMARY KEY,
   workspace_id  text NOT NULL REFERENCES workspaces (id),
-  visitor_id    text NOT NULL REFERENCES demo_visitors (id) ON DELETE CASCADE,
-  created_at    timestamptz NOT NULL DEFAULT now()
+  visitor_id    text NOT NULL,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  -- Composite like every child of runs (0003): a wrong workspace fails the write instead of
+  -- linking a run or visitor from another tenant.
+  FOREIGN KEY (run_id, workspace_id) REFERENCES runs (id, workspace_id) ON DELETE CASCADE,
+  FOREIGN KEY (visitor_id, workspace_id) REFERENCES demo_visitors (id, workspace_id)
+    ON DELETE CASCADE
 );
 -- A visitor's own runs, newest first, and their starts inside the limit's window.
 CREATE INDEX demo_runs_visitor_idx ON demo_runs (visitor_id, created_at DESC);
--- The pool cap counts demo runs that haven't finished, recent ones first.
+-- The pool cap counts recent demo runs that are queued or running.
 CREATE INDEX demo_runs_created_idx ON demo_runs (workspace_id, created_at);
 
 GRANT SELECT, INSERT, DELETE ON demo_visitors TO relay_api;

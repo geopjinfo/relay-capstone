@@ -97,7 +97,7 @@ export function demoRoutes(controller: DemoController): RouteRegistrar {
             tags,
             description:
               'Start one of the demo workflows. Each visitor has an hourly limit (429), and the ' +
-              'demo as a whole a cap on unfinished runs (503 queue_full).',
+              'demo as a whole a cap on queued and running runs (503 queue_full).',
             body: DemoRunRequest,
             response: {
               202: TriggerResponse,
@@ -164,6 +164,8 @@ export function demoRoutes(controller: DemoController): RouteRegistrar {
               response: {
                 200: DecisionResponse,
                 400: ErrorBody,
+                // A gate whose approval policy names approvers refuses the demo approver.
+                403: ErrorBody,
                 404: ErrorBody,
                 409: ErrorBody,
                 415: ErrorBody,

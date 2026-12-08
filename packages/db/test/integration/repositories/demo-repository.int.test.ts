@@ -141,13 +141,15 @@ describe('demo repository', () => {
     expect(await asApi((d) => d.startsSince(a.id, 3 * 3_600))).toBe(2);
   });
 
-  it('REQ-486: the pool counts recent demo runs that have not finished', async () => {
+  it('REQ-486: the pool counts recent demo runs that are queued or running, not parked ones', async () => {
     const before = await asApi((d) => d.activeRuns(DAY));
     const v = await added();
     const live = await insertQueuedRun(db.pool, { workflowId: wf });
     const done = await insertQueuedRun(db.pool, { workflowId: wf });
     const stale = await insertQueuedRun(db.pool, { workflowId: wf });
-    for (const r of [live, done, stale]) await asApi((d) => d.recordRun(r, v.id));
+    const parked = await insertQueuedRun(db.pool, { workflowId: wf });
+    for (const r of [live, done, stale, parked]) await asApi((d) => d.recordRun(r, v.id));
+    await db.pool.query(`UPDATE runs SET status = 'waiting_approval' WHERE id = $1`, [parked]);
     await db.pool.query(
       `UPDATE runs SET status = 'succeeded', started_at = now(), finished_at = now() WHERE id = $1`,
       [done],
@@ -157,6 +159,21 @@ describe('demo repository', () => {
       [stale],
     );
     expect(await asApi((d) => d.activeRuns(DAY))).toBe(before + 1);
+  });
+
+  it('REQ-486: a link must name a run and visitor of its own workspace', async () => {
+    const v = await added();
+    const run = await insertQueuedRun(db.pool, { workflowId: wf });
+    await db.pool.query(
+      `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_other', 'org_default', 'Other')
+       ON CONFLICT DO NOTHING`,
+    );
+    await expect(
+      db.pool.query(
+        `INSERT INTO demo_runs (run_id, workspace_id, visitor_id) VALUES ($1, 'ws_other', $2)`,
+        [run, v.id],
+      ),
+    ).rejects.toThrow(/demo_runs_(run_id|visitor_id)_workspace_id_fkey/);
   });
 
   it('REQ-486: another workspace sees none of these rows', async () => {

@@ -226,6 +226,45 @@ describe('/demo (production, RELAY_HOSTED_DEMO on)', () => {
     expect(errorOf(res.body).code).toBe('approval_already_decided');
   });
 
+  it('REQ-486: starts and decisions are audited as the system with the request id', async () => {
+    const v = await visitor();
+    const run = await started(v);
+    const approvalId = `apr_demo_${String((seq += 1))}`;
+    await pauseAtApproval(h.db, run, { approvalId });
+    const decided = await h.app.inject({
+      method: 'POST',
+      url: `/demo/runs/${run}/approve`,
+      headers: { ...bearer(v), 'x-request-id': 'req-demo-audit' },
+    });
+    expect(decided.statusCode, decided.body).toBe(200);
+    const rows = await h.db
+      .selectFrom('audit_events')
+      .select(['actor_type', 'actor_id', 'channel', 'request_id', 'target_id'])
+      .where('target_id', 'in', [run, approvalId])
+      .execute();
+    expect(rows.map((r) => r.target_id).sort()).toEqual([approvalId, run].sort());
+    for (const r of rows) {
+      expect(r).toMatchObject({ actor_type: 'system', actor_id: null, channel: 'api' });
+      expect(r.request_id).not.toBeNull();
+    }
+  });
+
+  it('REQ-486: a run input over 16 KiB is refused with 413', async () => {
+    const res = await start(await visitor(), EXPENSE, { note: 'x'.repeat(17 * 1_024) });
+    expect(res.statusCode).toBe(413);
+  });
+
+  it('REQ-486: addresses in one IPv6 /64 share the per-address limit', async () => {
+    await visitor('2001:db8:5:6::1');
+    await visitor('2001:db8:5:6::2');
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/demo/visitors',
+      remoteAddress: '2001:db8:5:6:ffff::3',
+    });
+    expect(res.statusCode).toBe(429);
+  });
+
   it('REQ-486: past the cap on unfinished demo runs a start answers 503 queue_full', async () => {
     const active = async () =>
       Number(
@@ -234,7 +273,7 @@ describe('/demo (production, RELAY_HOSTED_DEMO on)', () => {
             .selectFrom('demo_runs as d')
             .innerJoin('runs as r', 'r.id', 'd.run_id')
             .select((eb) => eb.fn.countAll<string>().as('n'))
-            .where('r.status', 'in', ['queued', 'running', 'waiting_approval'])
+            .where('r.status', 'in', ['queued', 'running'])
             .executeTakeFirstOrThrow()
         ).n,
       );
