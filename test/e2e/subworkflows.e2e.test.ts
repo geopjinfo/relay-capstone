@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Run, TriggerResponse } from '@relay/contract';
+import { ProductionRunResponse, TriggerResponse } from '@relay/contract';
 import { runDuplicationCheck, startMockWorld, type MockWorld } from '../harness/mock-world.js';
 import { createTestDatabase, type TestDatabase } from '../harness/test-db.js';
 import { isMsg, spawnWorker, type WorkerProcess } from '../harness/worker-process.js';
@@ -11,6 +11,8 @@ import {
   type ApiStack,
   type InProcessStack,
 } from './support/in-process-stack.js';
+
+type Run = ReturnType<typeof ProductionRunResponse.parse>;
 
 // REQ-285 part two: a call_workflow step through the real api, the child-run router and the
 // product worker. The child is the pack's expense seed: a small amount sends one email at once,
@@ -67,8 +69,9 @@ function client(base: () => string) {
       headers: body === undefined ? AUTH : { ...AUTH, 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+  // Production answers carry the run's links (REQ-285), so the graded schema would refuse them.
   const readRun = async (runId: string): Promise<Run> =>
-    Run.parse(await (await api('GET', `/runs/${runId}`)).json());
+    ProductionRunResponse.parse(await (await api('GET', `/runs/${runId}`)).json());
   return {
     api,
     readRun,
@@ -93,7 +96,9 @@ function client(base: () => string) {
       }
     },
     async callOutput(runId: string): Promise<unknown> {
-      return (await readRun(runId)).steps.find((s) => s.node_id === 'call')?.output;
+      const step = (await readRun(runId)).steps.find((s) => s.node_id === 'call');
+      // The full trace: a summary step has no output.
+      return step !== undefined && 'output' in step ? step.output : undefined;
     },
   };
 }
@@ -152,6 +157,14 @@ describe('sub-workflows through the api and two workers (REQ-285)', () => {
       expect(await c.callOutput(parent)).toMatchObject({
         run_id: children[0]?.id,
         status: 'succeeded',
+      });
+      // The trace links both ways.
+      expect(run.child_runs).toEqual([
+        expect.objectContaining({ run_id: children[0]?.id, status: 'succeeded' }),
+      ]);
+      expect((await c.readRun(children[0]?.id ?? '')).parent_run).toEqual({
+        run_id: parent,
+        step_seq: 1,
       });
       const check = await runDuplicationCheck(world?.url);
       expect(check.code, check.output).toBe(0);
