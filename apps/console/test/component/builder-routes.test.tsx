@@ -157,6 +157,22 @@ describe('AI step routes in the builder (REQ-416 part four)', () => {
     ).toBeVisible();
   });
 
+  it('REQ-416: a route the workspace no longer has is marked not found', async () => {
+    const base = workflowFor(WF);
+    const { canvas, user } = await openBuilder(
+      {},
+      { ...base, definition: { ...base.definition, ai_routes: { classify: 'gone' } } },
+    );
+    await select(user, card(canvas, 'classify'));
+    const picker = await screen.findByRole('combobox', { name: 'Route' });
+    expect(await within(picker).findByRole('option', { name: 'gone (not found)' })).toBeVisible();
+    expect(
+      screen.getByText(
+        "gone isn't a route in this workspace: runs that reach this step will fail. Pick another route.",
+      ),
+    ).toBeVisible();
+  });
+
   it('REQ-416: deleting a routed step drops its route from the draft', async () => {
     const base = workflowFor(WF);
     const { canvas, user, calls } = await openBuilder(
@@ -209,6 +225,7 @@ describe('AI step routes in the builder (REQ-416 part four)', () => {
     await select(user, card(canvas, 'classify'));
     const picker = await screen.findByRole('combobox', { name: 'Route' });
     await user.selectOptions(picker, 'fast');
+    expect(picker).toHaveValue('fast');
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     await select(user, card(canvas, 'classify'));
     expect(await screen.findByRole('combobox', { name: 'Route' })).toHaveValue('');
