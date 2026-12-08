@@ -399,7 +399,7 @@ Checks: an automated axe pass in the component tests (`vitest-axe` or `axe-core`
 
 ### 5.7 Observability
 
-Kept minimal. The error boundary and a `window` `unhandledrejection` handler log to the browser console. There's no third-party error reporting. Every request carries an `x-request-id` header the console generates (`crypto.randomUUID()`), which the api logs as `request_id`, so a console error can be matched to api logs. A `POST /client-errors` endpoint is not planned.
+Kept minimal. The page and section error boundaries and a `window` `unhandledrejection` handler log to the browser console. In production they also post the error's type and stack lines, never its message, to `POST /ops/client-errors` on the same origin, which the api sends to Sentry when `SENTRY_DSN` is set, through the same scrubbing and rate limit as its own errors (REQ-474, [D-1773](../../DECISIONS.md)). The browser never talks to Sentry, so the CSP keeps `connect-src 'self'` and the DSN stays on the server. At most ten distinct errors leave one page load. Every request carries an `x-request-id` header the console generates (`crypto.randomUUID()`), which the api logs as `request_id`, so a console error can be matched to api logs.
 
 ### 5.8 Tests
 

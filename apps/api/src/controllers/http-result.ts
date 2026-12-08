@@ -41,6 +41,7 @@ export const SUCCESS_STATUS = {
   describeBuilderDraft: 200,
   builderPresence: 200,
   leaveBuilder: 204,
+  reportClientError: 204,
   listStepComments: 200,
   addStepComment: 201,
   resolveStepThread: 200,

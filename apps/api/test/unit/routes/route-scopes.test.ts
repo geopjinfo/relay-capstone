@@ -1047,6 +1047,7 @@ describe('route scopes', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'GET /ops/health': 'settings:manage',
+      'POST /ops/client-errors': 'no_key',
       'GET /organization': 'no_key',
       'PATCH /organization': 'no_key',
       'GET /workspace': 'no_key',
@@ -1406,6 +1407,7 @@ describe('route scopes', () => {
         'GET /teams/links',
         'DELETE /teams/links/:tenantId/:aadObjectId',
         'GET /teams/conversations',
+        'POST /ops/client-errors',
         'GET /audit-events',
         'GET /audit-events/verify',
         'GET /audit-events/export',

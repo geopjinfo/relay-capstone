@@ -106,6 +106,34 @@ describe('REQ-433: System health in Admin > System', () => {
     expect(checks[2]).toHaveTextContent('4 jobs due and no live worker to run them');
   });
 
+  it('REQ-474: the panel says where traces and error reports go, or that they are off', async () => {
+    const base = report();
+    if (base.instance === undefined) throw new Error('fixture has an instance');
+    renderSignedIn({
+      hash: SYSTEM,
+      routes: health(
+        report({
+          instance: {
+            ...base.instance,
+            telemetry: {
+              tracing: true,
+              otlp_preset: 'grafana',
+              error_reporting: false,
+              error_environment: null,
+            },
+          },
+        }),
+      ),
+    });
+    const panel = within(await screen.findByRole('region', { name: 'Health' }));
+    expect(await panel.findByText('On, to Grafana Cloud (RELAY_OTLP_PRESET)')).toBeInTheDocument();
+    expect(panel.getByText(/^Off \(SENTRY_DSN\)\./)).toBeInTheDocument();
+    expect(panel.getByRole('link', { name: 'Error reporting' })).toHaveAttribute(
+      'href',
+      `${RUNBOOK}#error-reporting`,
+    );
+  });
+
   it('REQ-433: only a warning or failure links to its fix in the runbook', async () => {
     renderSignedIn({ hash: SYSTEM, routes: health() });
     const panel = within(await screen.findByRole('region', { name: 'Health' }));

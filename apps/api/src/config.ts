@@ -385,6 +385,13 @@ export interface ApiConfig {
     readonly secretsKek: 'env' | 'file' | 'off';
     readonly previousKeks: number;
   };
+  /** What System health says about traces and errors: on or off and the preset, never a key, a DSN or a host (REQ-474). */
+  readonly telemetry: {
+    readonly tracing: boolean;
+    readonly otlpPreset: 'datadog' | 'grafana' | 'honeycomb' | null;
+    readonly errorReporting: boolean;
+    readonly errorEnvironment: string | null;
+  };
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
   readonly oidc: OidcSettings | null;
   /**
@@ -923,6 +930,13 @@ export function loadApiConfig(
       ...otelTarget(e),
     },
     errors: errorReportingConfig(e, profile.profile),
+    telemetry: {
+      tracing: e.OTEL_ENABLED,
+      otlpPreset: e.RELAY_OTLP_PRESET ?? null,
+      errorReporting: e.SENTRY_DSN !== undefined,
+      errorEnvironment:
+        e.SENTRY_DSN === undefined ? null : (e.SENTRY_ENVIRONMENT ?? profile.profile),
+    },
   });
 }
 

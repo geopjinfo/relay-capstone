@@ -31,6 +31,19 @@ export type SystemHealthCheck = z.infer<typeof SystemHealthCheck>;
 /** Where the secrets store's key comes from; `off` without RELAY_SECRETS (REQ-433). */
 export const KEK_SOURCES = ['env', 'file', 'off'] as const;
 
+/** Where this api process sends traces and errors (REQ-474): on or off and the target's kind, never a key. */
+export const HealthTelemetry = z.strictObject({
+  tracing: z.boolean().check(z.describe('OTEL_ENABLED on this api process')),
+  otlp_preset: z
+    .nullable(z.enum(['datadog', 'grafana', 'honeycomb']))
+    .check(z.describe('RELAY_OTLP_PRESET; null when traces go to OTEL_EXPORTER_OTLP_ENDPOINT')),
+  error_reporting: z.boolean().check(z.describe('SENTRY_DSN is set on this api process')),
+  error_environment: z
+    .nullable(z.string())
+    .check(z.describe('The Sentry environment; null with error reporting off')),
+});
+export type HealthTelemetry = z.infer<typeof HealthTelemetry>;
+
 /** The answering api process (REQ-433): facts, not checks, so they carry no status. */
 export const HealthInstance = z.strictObject({
   version: z
@@ -43,6 +56,8 @@ export const HealthInstance = z.strictObject({
   previous_keks: z
     .int()
     .check(z.minimum(0), z.describe('Older KEKs still accepted for opening, during a rotation')),
+  // Optional, so a newer client reads an api from before REQ-474.
+  telemetry: z.optional(HealthTelemetry),
 });
 export type HealthInstance = z.infer<typeof HealthInstance>;
 

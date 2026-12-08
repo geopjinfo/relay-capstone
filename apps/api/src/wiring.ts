@@ -9,6 +9,7 @@ import {
   verifyApprovalLink,
   type ExchangeOptions,
   type KekSealer,
+  type ErrorReporter,
 } from '@relay/clients';
 import { failoverBuckets } from '@relay/adapters-redis';
 import type { EventBus, RateLimitBuckets } from '@relay/platform';
@@ -114,7 +115,11 @@ import { createSandboxController } from './controllers/sandbox-controller.js';
 import { createTemplateController } from './controllers/template-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
-import { createHealthController, createOpsController } from './controllers/ops-controller.js';
+import {
+  createClientErrorController,
+  createHealthController,
+  createOpsController,
+} from './controllers/ops-controller.js';
 import { createRunController } from './controllers/run-controller.js';
 import { createStatsController } from './controllers/stats-controller.js';
 import { createAiBudgetController } from './controllers/ai-budget-controller.js';
@@ -147,7 +152,13 @@ import { mapDatabaseFailures } from './adapters/rate-limit-buckets.js';
 import { approvalRoutes } from './routes/approval-routes.js';
 import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
-import { opsFlagsRoutes, opsHealthRoutes, opsRoutes } from './routes/ops-routes.js';
+import {
+  opsClientErrorRoutes,
+  opsFlagsRoutes,
+  opsHealthRoutes,
+  opsRoutes,
+} from './routes/ops-routes.js';
+import { createClientErrorService } from './services/client-error-service.js';
 import { createHealthService } from './services/health-service.js';
 import { runRoutes } from './routes/run-routes.js';
 import {
@@ -534,7 +545,16 @@ export interface Wiring {
     readonly version: string | null;
     readonly secretsKek: 'env' | 'file' | 'off';
     readonly previousKeks: number;
+    /** Where this process sends traces and errors (REQ-474); left out of the block when absent. */
+    readonly telemetry?: {
+      readonly tracing: boolean;
+      readonly otlpPreset: 'datadog' | 'grafana' | 'honeycomb' | null;
+      readonly errorReporting: boolean;
+      readonly errorEnvironment: string | null;
+    };
   };
+  /** Sentry (REQ-474); console errors go through it. Null or absent with SENTRY_DSN unset. */
+  readonly errors?: ErrorReporter | null;
 }
 
 /** The migrations shipped with @relay/db, as node-pg-migrate names them (no extension). */
@@ -2075,6 +2095,9 @@ export function wireApi(w: Wiring): WiredApi {
         ? [
             featuresRoutes(flags.flags),
             settingsRoutes(createSettingsController(settings)),
+            opsClientErrorRoutes(
+              createClientErrorController(createClientErrorService(w.errors ?? null)),
+            ),
             opsHealthRoutes(
               createHealthController(
                 createHealthService({

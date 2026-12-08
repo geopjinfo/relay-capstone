@@ -2005,6 +2005,15 @@ Decisions D-1771 (dependency) and D-1772. Off by default: nothing is sent unless
 - An event holds the error's type and stack frames (file, function, line, column), the log message, the service as server name, the environment, the runtime, and these fields as tags when the line has them: `service`, `component`, `worker_id`, `request_id`, `run_id`, `step_seq`, `trace_id`, `error_code`. The error's message becomes `[Redacted]`. No request, user, cookie, header, breadcrumb, local variable or other field is sent: the event is rebuilt from that allowlist just before it leaves.
 - At most 30 events a minute leave one process. A failed send never fails the request, step or log call. At shutdown the api and worker wait up to 2 s for queued events.
 
+### REQ-474 Observability export presets, part three: console errors and the System panel (v2 Could, G5, size S)
+
+Decision D-1773. Off unless `SENTRY_DSN` is set on the api.
+
+- The console's page and section error boundaries and its `unhandledrejection` handler post `{source, name, frames}` to `POST /ops/client-errors` (production, any signed-in member, never an API key): the error's type and its stack lines in the V8 `    at fn (url:line:col)` form, Firefox and Safari lines rewritten to it, at most 50. The message is never sent, and a stack line that is really part of the message is skipped.
+- The api answers 204 whether or not error reporting is on. On, it sends one event per report through the part two reporter, as service `relay-console`, named by the console's own log message, with the source as `component` and the request id; stack lines not in the V8 form are dropped. A body with any other field, a bad name, more than 50 frames or over 32 KB is refused.
+- One page load sends at most ten reports, each distinct error (type and first frame) once. A failed send is ignored and never touches the session.
+- Admin > System shows Traces (off, on to the endpoint variable, or on to the preset's backend) and Error reports (off, or on with the Sentry environment) for the answering api process, from a new optional `instance.telemetry` block on `GET /ops/health`. It never shows a key, a DSN or a host. An api from before this part shows neither row.
+
 ### REQ-442 Limits, api part (v2 Should, G9, size S)
 
 Depends on REQ-260, REQ-261 and REQ-430. Decision D-1493.

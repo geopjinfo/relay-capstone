@@ -1,7 +1,11 @@
 import { z } from 'zod';
-import { ErrorBody, FlagsResponse, SystemHealth } from '@relay/contract';
+import { ClientErrorReport, ErrorBody, FlagsResponse, NoBody, SystemHealth } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
-import type { HealthController, OpsController } from '../controllers/ops-controller.js';
+import type {
+  ClientErrorController,
+  HealthController,
+  OpsController,
+} from '../controllers/ops-controller.js';
 import { sendResult } from './send-result.js';
 
 export const HealthResponse = z.strictObject({ status: z.literal('ok') });
@@ -72,6 +76,42 @@ export function opsHealthRoutes(controller: HealthController): RouteRegistrar {
         },
       },
       async (_req, reply) => sendResult(reply, await controller.health()),
+    );
+  };
+}
+
+/** Holds 50 stack lines of 500 characters with room to spare; anything bigger is refused. */
+const CLIENT_ERROR_BODY_BYTES = 32 * 1024;
+
+/**
+ * Console errors (REQ-474 part three): production only, any signed-in member. Forwarded to
+ * Sentry when SENTRY_DSN is set; 204 either way.
+ */
+export function opsClientErrorRoutes(controller: ClientErrorController): RouteRegistrar {
+  return (app) => {
+    app.post(
+      '/ops/client-errors',
+      {
+        bodyLimit: CLIENT_ERROR_BODY_BYTES,
+        schema: {
+          tags: ['ops'],
+          description:
+            "One console error: its type and stack lines, never its message. The api sends it to Sentry when error reporting is on, with the api's scrubbing and rate limit, and answers 204 either way.",
+          body: ClientErrorReport,
+          response: {
+            204: NoBody,
+            400: ErrorBody,
+            401: ErrorBody,
+            403: ErrorBody,
+            413: ErrorBody,
+            415: ErrorBody,
+            429: ErrorBody,
+            500: ErrorBody,
+            503: ErrorBody,
+          },
+        },
+      },
+      async (req, reply) => sendResult(reply, controller.report(req.body, req.id)),
     );
   };
 }
