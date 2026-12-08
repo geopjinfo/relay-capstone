@@ -94,7 +94,7 @@ export interface EvalRunStartSpec {
 
 /** Eval runs of a workspace's suites (REQ-283 part two, D-1672). */
 export interface EvalRunService {
-  /** `workspaceId` is the caller's, for asking the gateway about its routes (REQ-500 part three). */
+  /** `workspaceId` is the one runs are stored in, whose gateway routes a start may name (REQ-500 part three). */
   start(
     name: string,
     spec: EvalRunStartSpec,
