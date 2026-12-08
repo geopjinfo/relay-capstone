@@ -113,13 +113,24 @@ describe('airtable_create_record step', () => {
     const cases: [Record<string, unknown>, string][] = [
       [params({ A: 1 }, { base_id: '{{trigger.body.bad}}' }), 'base_id is not'],
       [params({ A: 1 }, { table: '{{trigger.body.blank}}' }), 'table is not'],
+      [params({ A: 1 }, { table: '{{trigger.body.dots}}' }), 'table is not'],
+      [params({ A: 1 }, { table: '{{trigger.body.long}}' }), 'table is not'],
       [params('{{trigger.body.list}}'), 'fields is not an object'],
       [params({ A: '{{trigger.body.big}}' }), 'fields is over 1000000 characters'],
     ];
     for (const [p, message] of cases) {
       const client = new FakeSideEffectClient();
       const result = await airtableCreateRecordExecutor({ client }).execute(
-        opened(planned(p, { bad: 'appShort', blank: ' ', list: [1], big: 'x'.repeat(1_000_001) })),
+        opened(
+          planned(p, {
+            bad: 'appShort',
+            blank: ' ',
+            dots: '..',
+            long: 't'.repeat(256),
+            list: [1],
+            big: 'x'.repeat(1_000_001),
+          }),
+        ),
         ctx,
       );
       expect(result, message).toMatchObject({
@@ -202,6 +213,12 @@ describe('airtable_create_record publish checks', () => {
     ]);
     expect(errors(params({})).map((e) => e[1])).toEqual(['nodes.0.params.fields']);
     expect(errors(params({ ' ': 1 })).map((e) => e[1])).toEqual(['nodes.0.params.fields']);
+    expect(errors(params({ ['f'.repeat(256)]: 1 })).map((e) => e[1])).toEqual([
+      'nodes.0.params.fields',
+    ]);
+    expect(errors(params({ A: 1 }, { table: '.' })).map((e) => e[1])).toEqual([
+      'nodes.0.params.table',
+    ]);
     expect(errors(params({ A: { $connection: 'airtable_pat' } })).map((e) => e[1])).toContain(
       'nodes.0.params.fields.A',
     );

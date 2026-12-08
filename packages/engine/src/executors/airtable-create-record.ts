@@ -25,6 +25,14 @@ export const AIRTABLE_BASE_ID = /^app[A-Za-z0-9]{14}$/;
 export const AIRTABLE_NAME_MAX = 255;
 
 /**
+ * A table id or name that can sit in the path: encodeURIComponent leaves "." and "..", which a
+ * URL parser would then read as path steps and drop the base id with them.
+ */
+export function badTableName(name: string): boolean {
+  return badName(name, AIRTABLE_NAME_MAX) || name === '.' || name === '..';
+}
+
+/**
  * The fields to write, checked: 1 to 200 names, each a name Airtable could hold, and at most
  * 1,000,000 characters of JSON. Values go as given: Airtable checks them against each field's type.
  */
@@ -57,7 +65,7 @@ export function airtableCreateRecordExecutor(deps: { client: SideEffectClient })
       if (base === null || !AIRTABLE_BASE_ID.test(base))
         return refused('invalid_params', 'base_id is not an Airtable base id');
       const table = scalarText(step.input['table']);
-      if (table === null || badName(table, AIRTABLE_NAME_MAX))
+      if (table === null || badTableName(table))
         return refused('invalid_params', 'table is not an Airtable table id or name');
       const fields = step.input['fields'];
       const problem = fieldsProblem(fields);
@@ -81,11 +89,16 @@ export function airtableCreateRecordExecutor(deps: { client: SideEffectClient })
             attempts: [sentRecord(response, 'upstream_invalid_response')],
           };
         const created = isRecord(body) ? body['createdTime'] : undefined;
+        if (typeof created !== 'string')
+          return {
+            ...refused('upstream_invalid_response', 'Airtable answered without createdTime'),
+            attempts: [sentRecord(response, 'upstream_invalid_response')],
+          };
         return {
           kind: 'succeeded',
           output: {
             record_id: id,
-            created_time: typeof created === 'string' ? created : null,
+            created_time: created,
           },
           next: nextOf(step),
           attempts: [sentRecord(response)],

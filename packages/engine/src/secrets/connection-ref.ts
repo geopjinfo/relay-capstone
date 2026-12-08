@@ -55,7 +55,7 @@ export function connectionKeySites(
 
 /**
  * A connection is a credential for a request, so it may only be a header value (D-1272): an
- * `http_request` header, or a `call_operation`, `slack_message` or `sheets_append_row` auth header (D-1516, D-1535, D-1536). The worker renders it for
+ * `http_request` header, or a `call_operation` or first-party step auth header (D-1516, D-1535, D-1536, D-1537). The worker renders it for
  * that header, checks the request's origin against the connection's allowed origins, and never
  * puts it anywhere a body, URL or log would show it.
  */

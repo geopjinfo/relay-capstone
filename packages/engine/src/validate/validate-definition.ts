@@ -12,6 +12,7 @@ import {
   AIRTABLE_BASE_ID,
   AIRTABLE_FIELDS_MAX,
   AIRTABLE_NAME_MAX,
+  badTableName,
 } from '../executors/airtable-create-record.js';
 import { badName, isFirstPartyNodeType } from '../executors/first-party.js';
 import {
@@ -904,7 +905,7 @@ function checkAirtableRecord(node: NodeDef, base: string, issues: IssueList): vo
       'base_id is not an Airtable base id (app and 14 letters or digits)',
     );
   const table = node.params?.['table'];
-  if (typeof table === 'string' && !table.includes('{{') && badName(table, AIRTABLE_NAME_MAX))
+  if (typeof table === 'string' && !table.includes('{{') && badTableName(table))
     issues.error(
       'invalid_param_type',
       `${base}.params.table`,
