@@ -30,9 +30,6 @@ import { Narration } from '../narrator/narration.js';
 import { TryIt } from './template-try-it.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
-// Button styles only the native disabled state; these controls stay focusable, so say it visibly.
-const INERT =
-  'aria-disabled:cursor-not-allowed aria-disabled:border-border aria-disabled:bg-subtle aria-disabled:text-fg-subtle';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
 
 /** `#/templates`: the template gallery (REQ-342). */
@@ -301,7 +298,7 @@ function Card(props: {
         )}
         <Button
           variant="secondary"
-          className={`${SMALL} ${INERT} justify-self-start`}
+          className={`${SMALL} justify-self-start`}
           aria-disabled={reason !== null}
           aria-describedby={reason === null ? undefined : `${id}-reason`}
           onClick={() => {

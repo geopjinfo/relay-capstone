@@ -4,6 +4,7 @@ import type { StepIdempotency } from '@relay/contract/idempotency';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { JsonDiff } from '../components/json-diff.js';
+import { limitsEnforced, useBootFlags } from '../hooks/use-profile.js';
 import { useVersionAction } from '../hooks/use-workflow-console.js';
 import { Narration } from '../narrator/narration.js';
 import type { StepNames } from '@relay/contract/narrate';
@@ -53,6 +54,7 @@ export function PublishDialog(props: {
   const { checks, definition, workflowId } = props;
   const saveDraft = useSaveDraft(workflowId);
   const publish = useVersionAction(workflowId);
+  const boot = useBootFlags();
   const handlerWrites = useUndoHandlerWrites();
   const undo = props.undoSave ?? null;
   // How far the handler got, by its content: a retry never creates it twice, and a definition
@@ -192,7 +194,7 @@ export function PublishDialog(props: {
           }}
         />
       )}
-      <PublishEstimate definition={definition} />
+      <PublishEstimate definition={definition} limitsEnforced={limitsEnforced(boot)} />
       <Narration
         definition={definition}
         names={props.names}

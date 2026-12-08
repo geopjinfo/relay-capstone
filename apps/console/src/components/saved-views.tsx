@@ -232,7 +232,7 @@ function ViewRow(props: {
             <Button
               key={dir}
               variant="ghost"
-              className={`${TARGET} aria-disabled:cursor-not-allowed aria-disabled:text-fg-subtle aria-disabled:hover:bg-transparent`}
+              className={TARGET}
               data-move={dir}
               aria-label={`Move view ${view.name} ${dir}`}
               // aria-disabled, not disabled, so focus stays on a view moved to the end.
