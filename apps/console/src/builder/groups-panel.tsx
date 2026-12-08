@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { Button } from '../components/button.js';
-import { GROUP_LABEL_MAX, type Group } from './groups.js';
+import { GROUP_LABEL_MAX, groupName, type Group } from './groups.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
 
@@ -55,7 +55,7 @@ export function GroupsPanel(props: GroupsPanelProps): JSX.Element {
                   <Button
                     variant="secondary"
                     className={SMALL}
-                    aria-label={`Select its steps: group ${n}`}
+                    aria-label={`Select its steps: ${groupName(group)}`}
                     disabled={steps.length === 0}
                     onClick={() => {
                       props.onSelect(steps);
@@ -66,7 +66,7 @@ export function GroupsPanel(props: GroupsPanelProps): JSX.Element {
                   <Button
                     variant="secondary"
                     className={SMALL}
-                    aria-label={`Ungroup group ${n}`}
+                    aria-label={`Ungroup ${groupName(group)}`}
                     onClick={() => {
                       props.onUngroup(group.id);
                     }}

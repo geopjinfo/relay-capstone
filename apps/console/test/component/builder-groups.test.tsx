@@ -2,7 +2,7 @@
 import '../support/dom.js';
 import '../support/react-flow.js';
 import '../support/builder-chunk.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { WorkflowUiRequest, type ValidateResponse, type WorkflowUi } from '@relay/contract';
@@ -66,7 +66,7 @@ const lastSave = async (calls: readonly Recorded[], check: (ui: WorkflowUi) => v
 describe('groups on the builder canvas (REQ-326 part four)', () => {
   it('REQ-326: opens with the stored groups framed on the canvas and listed, saving nothing', async () => {
     const { canvas, calls } = await openBuilder();
-    expect(within(canvas).getByRole('group', { name: 'Group Intake, 2 steps' })).toHaveTextContent(
+    expect(within(canvas).getByRole('group', { name: 'Group: Intake, 2 steps' })).toHaveTextContent(
       'Intake',
     );
     expect(within(groupsPanel()).getByRole('textbox', { name: 'Group 1 name' })).toHaveValue(
@@ -86,7 +86,7 @@ describe('groups on the builder canvas (REQ-326 part four)', () => {
       'Grouped 1 step as Group 2. Name it in the Groups list.',
     );
     expect(
-      within(canvas).getByRole('group', { name: 'Group Group 2, 1 step' }),
+      within(canvas).getByRole('group', { name: 'Group: Group 2, 1 step' }),
     ).toBeInTheDocument();
     await lastSave(calls, (ui) => {
       expect(ui.groups.map((g) => g.label)).toEqual(['Intake', 'Group 2']);
@@ -101,7 +101,7 @@ describe('groups on the builder canvas (REQ-326 part four)', () => {
     await user.clear(name);
     await user.type(name, 'Sorting');
     expect(
-      within(canvas).getByRole('group', { name: 'Group Sorting, 2 steps' }),
+      within(canvas).getByRole('group', { name: 'Group: Sorting, 2 steps' }),
     ).toBeInTheDocument();
     await lastSave(calls, (ui) => {
       expect(ui.groups).toEqual([{ id: 'g1', label: 'Sorting' }]);
@@ -111,25 +111,59 @@ describe('groups on the builder canvas (REQ-326 part four)', () => {
   it('REQ-326: Select its steps selects the group, and Remove from group takes a step out', async () => {
     const { canvas, calls, user } = await openBuilder();
     await user.click(
-      within(groupsPanel()).getByRole('button', { name: 'Select its steps: group 1' }),
+      within(groupsPanel()).getByRole('button', { name: 'Select its steps: Intake' }),
     );
     expect(screen.getByRole('heading', { name: '2 steps selected' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Remove from group' }));
-    expect(within(canvas).queryByRole('group', { name: /^Group Intake/ })).toBeNull();
-    expect(groupsPanel()).toHaveTextContent('No steps');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The selected steps are in no group now. Intake had no steps left and is gone.',
+    );
+    expect(within(canvas).queryByRole('group', { name: /^Group: Intake/ })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Group 1 name' })).toBeNull();
     await lastSave(calls, (ui) => {
       expect(ui.nodes['classify']?.group_id).toBeUndefined();
-      expect(ui.groups).toEqual([{ id: 'g1', label: 'Intake' }]);
+      expect(ui.groups).toEqual([]);
     });
+  });
+
+  it('REQ-326: grouping steps already in a group moves them, and a group left empty goes', async () => {
+    const { canvas, calls, user } = await openBuilder();
+    await user.click(
+      within(groupsPanel()).getByRole('button', { name: 'Select its steps: Intake' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Group' }));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Grouped 2 steps as Group 2. Name it in the Groups list. Intake had no steps left and is gone.',
+    );
+    expect(
+      within(canvas).getByRole('group', { name: 'Group: Group 2, 2 steps' }),
+    ).toBeInTheDocument();
+    await lastSave(calls, (ui) => {
+      expect(ui.groups.map((g) => g.label)).toEqual(['Group 2']);
+      expect(ui.nodes['route']?.group_id).toBe(ui.groups[0]?.id);
+    });
+  });
+
+  it('REQ-326: a deleted step no longer counts as a member', async () => {
+    const { canvas, user } = await openBuilder();
+    card(canvas, 'classify').focus();
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Delete step' }));
+    await waitFor(() => {
+      expect(groupsPanel()).toHaveTextContent('1 step: route');
+    });
+    expect(
+      within(canvas).getByRole('group', { name: 'Group: Intake, 1 step' }),
+    ).toBeInTheDocument();
   });
 
   it('REQ-326: Ungroup removes the group and its frame; its steps stay', async () => {
     const { canvas, calls, user } = await openBuilder();
-    await user.click(within(groupsPanel()).getByRole('button', { name: 'Ungroup group 1' }));
+    await user.click(within(groupsPanel()).getByRole('button', { name: 'Ungroup Intake' }));
     expect(screen.getByRole('status')).toHaveTextContent(
       'Ungrouped Intake. Its steps stay where they are.',
     );
-    expect(within(canvas).queryByRole('group', { name: /^Group Intake/ })).toBeNull();
+    expect(within(canvas).queryByRole('group', { name: /^Group: Intake/ })).toBeNull();
     expect(card(canvas, 'classify')).toBeInTheDocument();
     await lastSave(calls, (ui) => {
       expect(ui.groups).toEqual([]);
@@ -137,11 +171,20 @@ describe('groups on the builder canvas (REQ-326 part four)', () => {
     });
   });
 
-  it('REQ-326: a frame is drawn, not a stop: arrows skip it and it takes no focus', async () => {
+  it('REQ-326: a frame is drawn, not a stop: no tab stop, no move help, and the arrows skip it', async () => {
     const { canvas } = await openBuilder();
-    const frame = within(canvas).getByRole('group', { name: 'Group Intake, 2 steps' });
-    expect(frame).not.toHaveAttribute('tabindex', '0');
+    const frame = within(canvas).getByRole('group', { name: 'Group: Intake, 2 steps' });
+    expect(frame).not.toHaveAttribute('tabindex');
+    expect(frame).not.toHaveAttribute('aria-describedby');
     expect(frame.className).not.toContain('selectable');
+    expect(frame.className).toContain('react-flow__node-frame');
+    // classify sits under the frame's top edge in reading order; Up goes to the trigger.
+    const classify = card(canvas, 'classify');
+    act(() => {
+      classify.focus();
+    });
+    fireEvent.keyDown(classify, { key: 'ArrowUp' });
+    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/trigger/);
   });
 
   it("REQ-326: outside production groups aren't offered", async () => {

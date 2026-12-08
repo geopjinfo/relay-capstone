@@ -505,13 +505,18 @@ export function Canvas(props: CanvasProps): JSX.Element {
   }, [marked, stop, editing, arriving]);
   const { groups, groupOf } = props;
   // From the cards as drawn, so a frame follows a card while it's dragged.
-  const flowNodes = useMemo(() => {
-    if (!editing || groups === undefined || groups.length === 0 || groupOf === undefined) {
-      return shownNodes;
-    }
-    const frames = groupFrames(nodes, groups, groupOf);
-    return frames.length === 0 ? shownNodes : [...frames, ...shownNodes];
-  }, [editing, groups, groupOf, nodes, shownNodes]);
+  // Apart from the tab stop's memo, so moving the stop doesn't redraw every frame.
+  const frames = useMemo(
+    () =>
+      !editing || groups === undefined || groups.length === 0 || groupOf === undefined
+        ? []
+        : groupFrames(nodes, groups, groupOf),
+    [editing, groups, groupOf, nodes],
+  );
+  const flowNodes = useMemo(
+    () => (frames.length === 0 ? shownNodes : [...frames, ...shownNodes]),
+    [frames, shownNodes],
+  );
   const cardOf = (target: EventTarget): HTMLElement | null =>
     target instanceof HTMLElement ? target.closest<HTMLElement>('.react-flow__node') : null;
 

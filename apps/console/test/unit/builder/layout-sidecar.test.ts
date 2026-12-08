@@ -117,3 +117,37 @@ describe('layoutTooLarge (REQ-326 part three)', () => {
     expect(layoutTooLarge(ui(1, 'x'.repeat(448 * 1_024)))).toBe('it is over 448 KiB');
   });
 });
+
+describe('groups through a conflict (REQ-326 part four)', () => {
+  it("REQ-326: a step this page never grouped keeps another tab's new group", () => {
+    const stored: WorkflowUi = {
+      ...EMPTY_UI,
+      nodes: {
+        route: { x: 0, y: 0, group_id: 'theirs' },
+        classify: { x: 0, y: 0, group_id: 'g1' },
+      },
+      groups: [
+        { id: 'g1', label: 'Ungrouped here' },
+        { id: 'theirs', label: 'Billing' },
+      ],
+    };
+    const ui = uiFor(
+      stored,
+      definition,
+      {
+        names: {},
+        branchNames: {},
+        pinned: {},
+        notes: [],
+        knownNotes: new Set(),
+        groups: [],
+        groupOf: {},
+        knownGroups: new Set(['g1']),
+      },
+      laid,
+    );
+    expect(ui.groups).toEqual([{ id: 'theirs', label: 'Billing' }]);
+    expect(ui.nodes['route']?.group_id).toBe('theirs');
+    expect(ui.nodes['classify']?.group_id).toBeUndefined();
+  });
+});

@@ -15,10 +15,21 @@ const LABEL_ROOM = 28;
 // As with notes, a frame's id can't match an author's step id.
 const PREFIX = '\u0000group:';
 
-/** The steps in each group, in the order the steps are listed. */
-export function membersOf(groupOf: Readonly<Record<string, string>>): Map<string, string[]> {
+/** The name a group is shown by; the contract allows an empty one. */
+export const groupName = (group: Group): string =>
+  group.label.trim() === '' ? 'Unnamed group' : group.label;
+
+/**
+ * The steps in each group. A deleted step keeps its group so undo brings it back grouped, so
+ * only steps in `live` count.
+ */
+export function membersOf(
+  groupOf: Readonly<Record<string, string>>,
+  live?: ReadonlySet<string>,
+): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const [step, group] of Object.entries(groupOf)) {
+    if (live !== undefined && !live.has(step)) continue;
     out.set(group, [...(out.get(group) ?? []), step]);
   }
   return out;
@@ -53,14 +64,16 @@ export function groupFrames(
       width: right - left,
       height: bottom - top,
       zIndex: -1,
-      data: { kind: 'group', label: group.label, type: null, goesTo: '', current: false },
+      data: { kind: 'group', label: groupName(group), type: null, goesTo: '', current: false },
       draggable: false,
       selectable: false,
       focusable: false,
       connectable: false,
       deletable: false,
       ariaRole: 'group' as const,
-      ariaLabel: `Group ${group.label}, ${String(count)} ${count === 1 ? 'step' : 'steps'}`,
+      ariaLabel: `Group: ${groupName(group)}, ${String(count)} ${count === 1 ? 'step' : 'steps'}`,
+      // React Flow describes every node with the move help; a frame can't be moved.
+      domAttributes: { 'aria-describedby': undefined },
     };
     return [frame];
   });
@@ -83,6 +96,16 @@ export function newGroupId(taken: readonly Group[]): string {
     const id = `group_${crypto.randomUUID().slice(0, 8)}`;
     if (!used.has(id)) return id;
   }
+}
+
+/** The groups that still have a live step; the rest go, so empty ones don't pile up. */
+export function withMembers(
+  groups: readonly Group[],
+  groupOf: Readonly<Record<string, string>>,
+  live: ReadonlySet<string>,
+): Group[] {
+  const members = membersOf(groupOf, live);
+  return groups.filter((g) => (members.get(g.id)?.length ?? 0) > 0);
 }
 
 /** "Group 3": the first number no group's name uses yet. */

@@ -6,6 +6,7 @@ import {
   membersOf,
   mergeGroups,
   nextGroupLabel,
+  withMembers,
 } from '../../../src/builder/groups.js';
 
 const card = (id: string, x: number, y: number): StepNode => ({
@@ -30,7 +31,7 @@ describe('groups (REQ-326 part four)', () => {
     expect(frame?.zIndex).toBe(-1);
     expect(frame?.focusable).toBe(false);
     // A step a fold hides still counts; it just isn't framed.
-    expect(frame?.ariaLabel).toBe('Group Intake, 3 steps');
+    expect(frame?.ariaLabel).toBe('Group: Intake, 3 steps');
     expect(groupFrames([card('c', 0, 0)], [{ id: 'g', label: 'x' }], { a: 'g' })).toEqual([]);
   });
 
@@ -65,5 +66,22 @@ describe('groups (REQ-326 part four)', () => {
   it('REQ-326: a new group gets the first free "Group N" name', () => {
     expect(nextGroupLabel([])).toBe('Group 1');
     expect(nextGroupLabel([{ id: 'a', label: 'Group 2' }])).toBe('Group 3');
+  });
+});
+
+describe('group membership (REQ-326 part four)', () => {
+  it('REQ-326: only live steps count, and groups left with none go', () => {
+    const live = new Set(['a']);
+    expect([...membersOf({ a: 'g', gone: 'h' }, live)]).toEqual([['g', ['a']]]);
+    expect(
+      withMembers(
+        [
+          { id: 'g', label: 'kept' },
+          { id: 'h', label: 'empty' },
+        ],
+        { a: 'g', gone: 'h' },
+        live,
+      ),
+    ).toEqual([{ id: 'g', label: 'kept' }]);
   });
 });

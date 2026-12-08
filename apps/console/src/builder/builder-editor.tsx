@@ -26,7 +26,15 @@ import { Canvas, type CardPosition } from './canvas.js';
 import { newNotePlace, seedFromUi, uiFor, type LayoutSeed } from './layout-sidecar.js';
 import { NotesPanel } from './notes-panel.js';
 import { GroupsPanel } from './groups-panel.js';
-import { GROUPS_MAX, membersOf, newGroupId, nextGroupLabel, type Group } from './groups.js';
+import {
+  GROUPS_MAX,
+  groupName,
+  membersOf,
+  newGroupId,
+  nextGroupLabel,
+  withMembers,
+  type Group,
+} from './groups.js';
 import { NOTE_SIZE, newNoteId, noteCardId, type Note } from './notes.js';
 import { layoutGraph } from './layout.js';
 import { useLayoutSave } from './use-layout-save.js';
@@ -251,7 +259,22 @@ export function BuilderEditor(props: {
   const [groups, setGroups] = useState<readonly Group[]>(seed.groups);
   const [groupOf, setGroupOf] = useState<Readonly<Record<string, string>>>(seed.groupOf);
   const knownGroups = useRef(new Set(seed.knownGroups));
-  const members = useMemo(() => membersOf(groupOf), [groupOf]);
+  const liveIds = useMemo(() => new Set(definition.nodes.map((n) => n.id)), [definition]);
+  const members = useMemo(() => membersOf(groupOf, liveIds), [groupOf, liveIds]);
+  // What the canvas frames: deleted steps keep their group only for undo.
+  const liveGroupOf = useMemo(
+    () => Object.fromEntries(Object.entries(groupOf).filter(([step]) => liveIds.has(step))),
+    [groupOf, liveIds],
+  );
+  /** Applies new memberships and drops the groups they leave empty, saying which. */
+  const regroup = (next: Readonly<Record<string, string>>, added?: Group): string => {
+    const all = added === undefined ? groups : [...groups, added];
+    const kept = withMembers(all, next, liveIds);
+    const emptied = all.filter((g) => !kept.includes(g)).map(groupName);
+    setGroupOf(next);
+    setGroups(kept);
+    return emptied.length === 0 ? '' : ` ${emptied.join(', ')} had no steps left and is gone.`;
+  };
   // The canvas's "go to a card", so the Notes list can show a note.
   const showCard = useRef<((id: string) => void) | null>(null);
   const forget = (ids: readonly string[]): void => {
@@ -824,7 +847,7 @@ export function BuilderEditor(props: {
                     onPinnedChange={setPinned}
                     {...(props.layout == null
                       ? {}
-                      : { notes, onNotesChange: setNotes, groups, groupOf })}
+                      : { notes, onNotesChange: setNotes, groups, groupOf: liveGroupOf })}
                     showRef={showCard}
                   />
                 </TestRunContext.Provider>
@@ -995,14 +1018,13 @@ export function BuilderEditor(props: {
                   const id = newGroupId(groups);
                   const label = nextGroupLabel(groups);
                   knownGroups.current.add(id);
-                  setGroups((prev) => [...prev, { id, label }]);
-                  setGroupOf((prev) => ({
-                    ...prev,
-                    ...Object.fromEntries(picked.map((step) => [step, id])),
-                  }));
+                  const gone = regroup(
+                    { ...groupOf, ...Object.fromEntries(picked.map((step) => [step, id])) },
+                    { id, label },
+                  );
                   const n = picked.length;
                   setStatus(
-                    `Grouped ${String(n)} ${n === 1 ? 'step' : 'steps'} as ${label}. Name it in the Groups list.`,
+                    `Grouped ${String(n)} ${n === 1 ? 'step' : 'steps'} as ${label}. Name it in the Groups list.${gone}`,
                   );
                 }}
               >
@@ -1014,15 +1036,13 @@ export function BuilderEditor(props: {
                 variant="secondary"
                 className={SMALL}
                 onClick={() => {
-                  setGroupOf((prev) =>
+                  const gone = regroup(
                     Object.fromEntries(
-                      Object.entries(prev).filter(([step]) => !picked.includes(step)),
+                      Object.entries(groupOf).filter(([step]) => !picked.includes(step)),
                     ),
                   );
                   setStatus(
-                    picked.length === 1
-                      ? `${picked[0] ?? ''} is in no group now.`
-                      : 'The selected steps are in no group now.',
+                    `${picked.length === 1 ? `${picked[0] ?? ''} is` : 'The selected steps are'} in no group now.${gone}`,
                   );
                 }}
               >
@@ -1044,7 +1064,8 @@ export function BuilderEditor(props: {
             setStatus(selectionSaid(steps));
           }}
           onUngroup={(id) => {
-            const label = groups.find((g) => g.id === id)?.label ?? 'The group';
+            const group = groups.find((g) => g.id === id);
+            const label = group === undefined ? 'the group' : groupName(group);
             setGroups((prev) => prev.filter((g) => g.id !== id));
             setGroupOf((prev) =>
               Object.fromEntries(Object.entries(prev).filter(([, g]) => g !== id)),

@@ -95,7 +95,12 @@ export function uiFor(
         ([k]) => k !== 'label' && k !== 'branch_labels' && k !== 'group_id',
       ),
     );
-    const group = Object.hasOwn(seed.groupOf, id) ? seed.groupOf[id] : undefined;
+    // A step this page never grouped keeps a group another tab made, so that group isn't emptied.
+    const theirs =
+      stored?.group_id !== undefined && !seed.knownGroups.has(stored.group_id)
+        ? stored.group_id
+        : undefined;
+    const group = Object.hasOwn(seed.groupOf, id) ? seed.groupOf[id] : theirs;
     const { x, y } = placeOf(id);
     const name = Object.hasOwn(seed.names, id) ? seed.names[id]?.trim() : undefined;
     const branches = Object.hasOwn(seed.branchNames, id) ? seed.branchNames[id] : undefined;
