@@ -4,12 +4,15 @@ import type { RouteChange, RouteStep, RouteVersion } from '../../../src/api/ai-s
 import {
   checkDraft,
   describeChanges,
+  describeRequires,
   draftOf,
   emptyStep,
   gateProof,
   gateRuns,
   moveStep,
   refusedStep,
+  requiresOf,
+  requiresText,
   sortRoutes,
   stepDetail,
   type RouteDraft,
@@ -288,5 +291,50 @@ describe('REQ-501: route gate helpers', () => {
       ok: true,
       proof: { evidence: { base_run: 'b', head_run: 'h' } },
     });
+  });
+});
+
+describe('REQ-420: route data requirement helpers', () => {
+  it('REQ-420: the form controls become the stored rule, and no rule is stored as none', () => {
+    expect(requiresOf('', false)).toBeUndefined();
+    expect(requiresOf('eu', false)).toEqual({ region: 'eu' });
+    expect(requiresOf('', true)).toEqual({ zeroRetention: true });
+    expect(requiresOf('us', true)).toEqual({ region: 'us', zeroRetention: true });
+    expect(requiresText(undefined)).toBe('None');
+    expect(requiresText({ region: 'eu', zeroRetention: true })).toBe('EU only, no data retention');
+    expect(describeRequires({ region: 'eu' }, { region: 'eu' })).toBeNull();
+    expect(describeRequires(undefined, { region: 'us' })).toBe(
+      'Data requirements: None became US only.',
+    );
+  });
+
+  it("REQ-420: puts the gateway's data-requirement refusal on that step's connection", () => {
+    expect(
+      refusedStep("Step 2 names a connection that doesn't meet the route's data requirements"),
+    ).toEqual({ index: 1, part: 'connection' });
+  });
+
+  it("REQ-420: checks each step's connection against the rule, leaving unreported ones to the gateway", () => {
+    const d = { ...draft('eu-only', [{ connectionId: A, model: 'gpt-a', timeoutSeconds: '30' }]) };
+    const eu = { region: 'eu', zeroRetention: false, dataCollection: null } as const;
+    const withRule = (requires: RouteDraft['requires']) => ({ ...d, requires });
+    expect(checkDraft(withRule({ region: 'eu' }), null, new Set(), () => eu).ok).toBe(true);
+    expect(checkDraft(withRule({ region: 'us' }), null, new Set(), () => eu)).toEqual({
+      ok: false,
+      problem: {
+        field: 'step',
+        index: 0,
+        part: 'connection',
+        message: "Step 1: the route is US only, and this connection isn't marked US.",
+      },
+    });
+    expect(checkDraft(withRule({ zeroRetention: true }), null, new Set(), () => eu)).toMatchObject({
+      ok: false,
+      problem: { index: 0, part: 'connection' },
+    });
+    expect(checkDraft(withRule({ region: 'us' }), null, new Set(), () => undefined).ok).toBe(true);
+    // A removed provider reports no region and no retention, so it meets no requirement.
+    const gone = { region: null, zeroRetention: false, dataCollection: null };
+    expect(checkDraft(withRule({ region: 'eu' }), null, new Set(), () => gone).ok).toBe(false);
   });
 });

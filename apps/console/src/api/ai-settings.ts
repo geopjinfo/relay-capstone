@@ -13,6 +13,16 @@ import type {
 import type { ApiClient } from './api-fetch.js';
 
 /**
+ * Where a connection's provider keeps data, as the gateway operator vouches for it (REQ-420).
+ * Null means the operator didn't say, which meets no route requirement.
+ */
+export interface DataControls {
+  region: 'eu' | 'us' | 'global' | null;
+  zeroRetention: boolean;
+  dataCollection: 'deny' | null;
+}
+
+/**
  * A provider connection as `GET /ai/connections` answers it (REQ-411). The api checks it against
  * the schema in packages/clients; the console takes nothing from that package, so it is restated.
  */
@@ -24,6 +34,8 @@ export interface ProviderConnection {
   enabled: boolean;
   keyLastFour: string;
   keyFingerprint: string;
+  /** Absent from a gateway older than REQ-420. */
+  dataControls?: DataControls;
 }
 
 export interface ProviderConnectionInput {

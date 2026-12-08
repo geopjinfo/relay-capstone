@@ -1,5 +1,6 @@
 import type { EvalRun } from '@relay/contract';
 import type {
+  DataControls,
   RouteChange,
   RouteInput,
   RouteRequires,
@@ -27,7 +28,7 @@ export interface RouteDraft {
   name: string;
   steps: StepDraft[];
   /** Carried through an edit unchanged, so saving a new version keeps the route's rule. */
-  requires?: RouteRequires;
+  requires?: RouteRequires | undefined;
 }
 
 /** Which control of a step a problem is about, when it is about one. */
@@ -101,6 +102,7 @@ export function checkDraft(
   draft: RouteDraft,
   expectedVersion: number | null,
   taken: ReadonlySet<string> = new Set(),
+  controlsOf: (connectionId: string) => DataControls | undefined = () => undefined,
 ): { ok: true; alias: string; input: RouteInput } | { ok: false; problem: DraftProblem } {
   if (expectedVersion === null && taken.has(draft.name)) {
     return {
@@ -143,6 +145,8 @@ export function checkDraft(
         `the timeout is ${String(MIN_TIMEOUT_S)} to ${String(MAX_TIMEOUT_S)} seconds.`,
       );
     }
+    const missed = unmet(controlsOf(step.connectionId), draft.requires);
+    if (missed !== null) return at('connection', missed);
     const pair = `${step.connectionId}/${step.model}`;
     if (seen.has(pair)) return at('model', 'that connection and model are already a step.');
     seen.add(pair);
@@ -210,6 +214,54 @@ export function describeChanges(change: RouteChange, name: ConnectionName): stri
         return `Moved ${stepLabel(c.step, name)} from step ${String(c.from + 1)} to ${String(c.to + 1)}.`;
     }
   });
+}
+
+const REGION_NAME = { eu: 'EU', us: 'US' } as const;
+
+/**
+ * Why a connection can't be a step of a route with these requirements, or null when it can. A
+ * gateway that doesn't report controls is left to refuse on save, as it checks the same rule.
+ */
+function unmet(controls: DataControls | undefined, requires: RouteRequires | undefined) {
+  if (controls === undefined || requires === undefined) return null;
+  if (requires.region !== undefined && controls.region !== requires.region) {
+    const region = REGION_NAME[requires.region];
+    return `the route is ${region} only, and this connection isn't marked ${region}.`;
+  }
+  if (requires.zeroRetention === true && !controls.zeroRetention) {
+    return "the route needs no data retention, and this connection doesn't promise it.";
+  }
+  return null;
+}
+
+/** The form's two controls as the stored rule; no requirement at all is stored as none. */
+export function requiresOf(
+  region: '' | 'eu' | 'us',
+  zeroRetention: boolean,
+): RouteRequires | undefined {
+  if (region === '' && !zeroRetention) return undefined;
+  return {
+    ...(region === '' ? {} : { region }),
+    ...(zeroRetention ? { zeroRetention: true as const } : {}),
+  };
+}
+
+/** "EU only, no data retention", or "None" for a route that asks nothing. */
+export function requiresText(requires: RouteRequires | undefined): string {
+  const parts: string[] = [];
+  if (requires?.region !== undefined) parts.push(`${REGION_NAME[requires.region]} only`);
+  if (requires?.zeroRetention === true) parts.push('no data retention');
+  return parts.length === 0 ? 'None' : parts.join(', ');
+}
+
+/** The gateway's diff covers steps only, so a change to the requirements gets its own line. */
+export function describeRequires(
+  before: RouteRequires | undefined,
+  after: RouteRequires | undefined,
+): string | null {
+  const from = requiresText(before);
+  const to = requiresText(after);
+  return from === to ? null : `Data requirements: ${from} became ${to}.`;
 }
 
 /** Live routes first by name, then retired ones by name. */

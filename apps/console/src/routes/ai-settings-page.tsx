@@ -8,6 +8,7 @@ import {
   budgetUpdateOf,
   checkConnectionDraft,
   connectionHealthText,
+  dataControlsText,
   sortBudgets,
   validApiKey,
 } from '../app/ai-settings.js';
@@ -242,6 +243,10 @@ function ConnectionCard({
           <div>
             <dt className="text-fg-muted">Status</dt>
             <dd className="m-0">{connection.enabled ? 'On' : 'Off'}</dd>
+          </div>
+          <div>
+            <dt className="text-fg-muted">Data</dt>
+            <dd className="m-0">{dataControlsText(connection.dataControls)}</dd>
           </div>
           <div>
             <dt className="text-fg-muted">Health</dt>
