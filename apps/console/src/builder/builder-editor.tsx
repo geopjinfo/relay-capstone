@@ -12,6 +12,7 @@ import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { PresenceBar } from './presence-bar.js';
 import { useBuilderPresence } from './use-presence.js';
+import { StepComments } from './step-comments.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
 import { nlCompilerEnabled, useBootFlags } from '../hooks/use-profile.js';
@@ -856,6 +857,11 @@ export function BuilderEditor(props: {
               onFix={(fix) => {
                 applyFix(fix, 'step');
               }}
+            />
+            <StepComments
+              key={`comments:${only.id}`}
+              workflowId={props.workflowId}
+              nodeId={only.id}
             />
             {portsOf(only).map((port) => (
               <WayOut

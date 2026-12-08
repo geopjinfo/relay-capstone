@@ -36,6 +36,9 @@ export const queryKeys = {
   // Its own root: a version never changes, so the history's refreshes must not read it again.
   workflowVersion: (workflowId: string, version: number) =>
     ['workflow-version', workflowId, version] as const,
+  /** Review threads on one step (REQ-331); under the workflow's prefix of its own. */
+  stepComments: (workflowId: string, nodeId: string) =>
+    ['step-comments', workflowId, nodeId] as const,
   workflowDiff: (workflowId: string, from: string, to: string) =>
     ['workflow-diff', workflowId, from, to] as const,
   runs: () => ['runs'] as const,

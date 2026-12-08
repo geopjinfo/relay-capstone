@@ -2593,6 +2593,13 @@ Decision D-1624. Behind `RELAY_STEP_COMMENTS` (production off, refused under gra
 - All four routes take workflows:read, so a reviewer who may not edit can still comment and resolve.
 - A workflow holds at most 1,000 comments; the next is 409 `comment_limit_reached`. An unknown workflow is 404 and writes nothing; without the flag, or under graded, none of the routes exist.
 
+### REQ-331 Review comments on steps, console part (v2 Could, G7b)
+Decision D-1625. Only in production with `RELAY_STEP_COMMENTS` on; otherwise the step panel has no Comments section and asks for none.
+- With one step selected in the builder, a "Comments" section under its settings lists that step's open threads oldest first: author (with "(you)" on the caller's own), relative time, body as typed, a "Mentions you" chip, and replies under the thread.
+- "New comment on {step}" posts a thread; "Reply" opens "Reply to {author}" under a thread. Ctrl+Enter sends; a sent comment clears its box and the answer replaces the thread in place, with no second read.
+- "Resolve thread" moves a thread under a closed "Resolved threads (n)" disclosure that names who resolved it; "Reopen thread" brings it back.
+- A refused write keeps the typed text and says "Not saved:" and why in a polite live region. A list that fails to load shows the error with "Try again".
+
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
 - Under `RELAY_PROFILE=production`, `PUT /workflows/{id}/builder/draft` with `{definition, ui}` and `If-Match: <revision>` (0 to start) autosaves; the definition only has to be a JSON object of at most 1 MiB, as `PUT /workflows/{id}` takes (413 `payload_too_large` otherwise). It never changes `workflows.definition`, the status or a version, so a published workflow's hooks keep answering 202.
