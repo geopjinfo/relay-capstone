@@ -639,7 +639,7 @@ With `RELAY_AI_DRIFT=true` on the api (production profile only), each api sweeps
 - **Nothing flags.** The day needs at least 20 ended steps of the node and the 7 days before at least 50, and the day's rate must be at least 0.10 above the week's and twice it. Timeouts and provider errors don't count as drift.
 - **Judge yesterday again.** The sweep only ever judges the last whole UTC day. Before midnight UTC, `DELETE FROM ai_health_drift_days WHERE workspace_id = $1 AND day = $2;` as the owner role and the next pass judges it again; a flag already recorded isn't recorded or sent twice. An older day can't be judged again.
 - **Sweep fails.** It logs `ai drift sweep failed` and tries again next hour. The read joins 8 days of runs to their steps under the api's usual query timeouts (`DATABASE_STATEMENT_TIMEOUT_MS`, and about 6 s on the client); on a very large `steps` table it can time out every pass, and the day goes unjudged. The fix is a daily rollup (D-1812).
-- **Flags aren't sent.** Delivery needs `RELAY_WEBHOOKS=true` and an active endpoint subscribed to `ai.health_drift`; one scoped to a workflow gets only that workflow's flags.
+- **Flags aren't sent.** Delivery needs `RELAY_WEBHOOKS=true` and an active endpoint subscribed to `ai.health_drift`; one scoped to a workflow gets only that workflow's flags. A Slack, Teams or email channel gets one line with the step, workflow, day and both rates; a standard endpoint gets the JSON body.
 - **Turning it off.** Set `RELAY_AI_DRIFT=false` on the api and restart it; the sweep stops, `drift` reads null, and the rows stay.
 ## Per-node models
 

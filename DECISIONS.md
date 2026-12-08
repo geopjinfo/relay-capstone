@@ -5880,3 +5880,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** add `@lhci/cli` 0.16.1 (Lighthouse 13.6) as a root dev dependency, exact pin, as the coordinator approved. `test/browser/site-lighthouse.browser.test.ts` runs `lhci collect` once against the built page in the Playwright Chromium (`CHROME_PATH`) and fails below 0.95 in any of the four categories, naming the audits that cost points. It is a dev dependency only, so the images and `THIRD_PARTY_NOTICES.md` don't change.
 - **Why:** the G7h exit asks for Lighthouse 95+; running it inside `test:browser` puts it in ci:local and the GitHub check without a CI change. One run takes about 15 s.
 - **Numbers:** on 2026-12-08 the page scored 98 performance (LCP 0.9 s, CLS 0), 100 accessibility, 100 best practices and 100 SEO. Lighthouse's simulated throttling makes the performance score steady between runs, and the 3-point margin is the headroom.
+
+## D-1885 Slack, Teams and email channels get a one-line drift summary
+
+- **Date:** 2026-12-08
+- **Decision:** a chat or email channel subscribed to `ai.health_drift` now gets one line built from the payload: "AI step drift: step classify of workflow wf_support_triage on 2026-12-07 had 30% of its 20 ended steps repaired or failing the schema, against 10% of 50 over the 7 days before." Until now the event fell through to the run line and read "Run unknown of workflow … is now unknown." (follow-up from #778).
+- **Why:** spend anomalies (REQ-598) and digests (REQ-599) already have their own line; a drift flag sent to Slack or Teams should say what drifted just as plainly.
+- **Safety:** ids go through the same `plain` filter as every other line (no chat markup, links or dots), the day must be `YYYY-MM-DD`, rates are rebuilt as whole percents only when they are finite numbers from 0 to 1, and step counts only when they are whole numbers. Anything else reads as unknown or is left out, so payload text never reaches the channel as given. Standard webhook endpoints still get the stored body unchanged.

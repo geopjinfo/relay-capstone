@@ -1969,6 +1969,7 @@ Part two (D-1812) is the drift alert.
 - A node is flagged when the day has at least 20 ended steps, the 7 days at least 50, and the day's rate is at least 0.10 above the 7-day rate and at least twice it. A flag is recorded once per workspace, workflow, node and day, so several apis or repeated sweeps never duplicate it; the day is marked judged in the same transaction, and later passes read nothing.
 - With `RELAY_WEBHOOKS` on, a new flag is queued as an `ai.health_drift` delivery to every active endpoint subscribed to it (one scoped to a workflow gets only that workflow's flags), carrying the workflow, node, day, both rates and both step counts. With the flag off the api refuses an endpoint subscribing to it (400) and the console's webhook form doesn't offer it.
 - `GET /workflows/{id}/ai-health` gives each node `drift`: its newest flag whose day falls in the window (`{day, rate, baseline_rate, steps, baseline_steps}`), else null; always null with the flag off. The panel marks a drifting step with the day and the two rates.
+- Slack, Teams and email channels (D-1885) get one plain line per flag: the step, workflow and day, the day's repaired or schema-failed share and step count, and the 7 days before's. Ids lose chat markup, and a rate or count outside its range is left out or reads as unknown.
 - Under `graded` nothing of this exists and `apps/api/openapi.json` is unchanged.
 
 ### REQ-372 Acknowledge runs on the attention list (v2 Should, G7, size S)
