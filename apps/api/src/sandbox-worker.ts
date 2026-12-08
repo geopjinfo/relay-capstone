@@ -82,8 +82,16 @@ interface SimulationJob {
   readonly omitNodeTypes: readonly string[];
   /** The thread's end of the live model channel, for a live simulation only (REQ-338). */
   readonly live: { readonly port: MessagePort; readonly maxCalls: number } | null;
-  /** The operations call_operation steps pin, by `operationKey`, as the api read them (D-1881). */
-  readonly operations: readonly (readonly [string, PinnedOperation])[];
+  readonly operations: SimulatedOperations;
+}
+
+/**
+ * The operations call_operation steps pin, by `operationKey`, as the api read them, and the pins
+ * it didn't read with the reason (D-1881).
+ */
+export interface SimulatedOperations {
+  readonly found: readonly (readonly [string, PinnedOperation])[];
+  readonly unread: readonly (readonly [string, string])[];
 }
 
 interface RejectedRequest {
@@ -169,7 +177,7 @@ export async function runSimulationWorker(
   code = false,
   omitNodeTypes: readonly string[] = [],
   live: LiveBridge | null = null,
-  operations: readonly (readonly [string, PinnedOperation])[] = [],
+  operations: SimulatedOperations = { found: [], unread: [] },
 ): Promise<Result<readonly SimulationEvent[]>> {
   const deadline = performance.now() + budget.maxMs;
   const events: SimulationEvent[] = [];

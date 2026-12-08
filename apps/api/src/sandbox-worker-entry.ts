@@ -3,7 +3,7 @@ import { SimulateRequest } from '@relay/contract';
 import { sandboxCodeRunner } from '@relay/code-sandbox';
 import {
   BRANCHES,
-  CALL_OPERATION_METHODS,
+  OPERATION_METHODS,
   EXTENSION_CATALOG_FILE,
   EXTENSION_TYPES,
   extensionFileWithout,
@@ -77,19 +77,22 @@ const Job = z.object({
     .nullable()
     .default(null),
   operations: z
-    .array(
-      z.tuple([
-        z.string(),
-        z.object({
-          method: z.enum(CALL_OPERATION_METHODS),
-          path: z.string(),
-          servers: z.array(z.string()),
-          paramsCheck: z.record(z.string(), z.unknown()),
-          outputCheck: z.unknown(),
-        }),
-      ]),
-    )
-    .default([]),
+    .object({
+      found: z.array(
+        z.tuple([
+          z.string(),
+          z.object({
+            method: z.enum(OPERATION_METHODS),
+            path: z.string(),
+            servers: z.array(z.string()),
+            paramsCheck: z.record(z.string(), z.unknown()),
+            outputCheck: z.unknown(),
+          }),
+        ]),
+      ),
+      unread: z.array(z.tuple([z.string(), z.string()])),
+    })
+    .default({ found: [], unread: [] }),
 });
 
 // The API sends its request with a cloneable snapshot of the pack catalog.
@@ -211,7 +214,8 @@ const result = await simulateRequest(catalog, input, {
           ),
           runner: sandboxCodeRunner,
           runCreatedAtMs: Date.now(),
-          operations: new Map(operations),
+          operations: new Map(operations.found),
+          unreadOperations: new Map(operations.unread),
         },
       }
     : {}),

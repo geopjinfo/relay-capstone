@@ -1,6 +1,6 @@
 import type { IntegrationRepository, UnitOfWork } from '@relay/db';
 import {
-  CALL_OPERATION_METHODS,
+  OPERATION_METHODS,
   operationKey,
   type PinnedOperation,
   type PinnedOperationRef,
@@ -40,17 +40,19 @@ export function pinnedOperationReads(
   };
 }
 
-const METHODS: ReadonlySet<string> = new Set(CALL_OPERATION_METHODS);
+const METHODS: ReadonlySet<string> = new Set(OPERATION_METHODS);
 
 /**
  * Reads the operations a simulated definition pins (G12, D-1881), so its call_operation steps
- * build the request a run would. Only what was found and sendable comes back: a missing pin fails
- * its step as not imported, as the worker's read would. A failed read logs and returns nothing.
+ * build the request a run would. A missing pin is left out, so its step fails as not imported, as
+ * the worker's read would; a TRACE row comes back so the executor names it. A row whose checks
+ * aren't an object is left out. A failed read logs and returns null, so the steps say the import
+ * couldn't be read.
  */
 export function simulationOperationReads(
   uow: UnitOfWork<{ integrations: Pick<IntegrationRepository, 'pinnedOperation'> }>,
   log: Logger,
-): (pins: readonly PinnedOperationRef[]) => Promise<ReadonlyMap<string, PinnedOperation>> {
+): (pins: readonly PinnedOperationRef[]) => Promise<ReadonlyMap<string, PinnedOperation> | null> {
   return async (pins) => {
     try {
       const res = await uow.transaction(async ({ integrations }) => {
@@ -76,10 +78,10 @@ export function simulationOperationReads(
       });
       if (res.ok) return res.value;
       log.warn('simulation could not read the pinned operations');
-      return new Map();
+      return null;
     } catch (err) {
       log.warn({ err }, 'simulation could not read the pinned operations');
-      return new Map();
+      return null;
     }
   };
 }

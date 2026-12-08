@@ -1,6 +1,15 @@
 /** The HTTP methods an imported operation can have (REQ-493), in upper case as they go out. */
-export type OperationMethod =
-  'GET' | 'PUT' | 'POST' | 'DELETE' | 'OPTIONS' | 'HEAD' | 'PATCH' | 'TRACE';
+export const OPERATION_METHODS = [
+  'GET',
+  'PUT',
+  'POST',
+  'DELETE',
+  'OPTIONS',
+  'HEAD',
+  'PATCH',
+  'TRACE',
+] as const;
+export type OperationMethod = (typeof OPERATION_METHODS)[number];
 
 /** Methods that only read: no step key, no dispatching row (D-004). */
 export const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);

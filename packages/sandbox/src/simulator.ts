@@ -154,6 +154,8 @@ export interface SimulatedCode {
    * A pin missing here fails its step as not imported, as the worker's read would.
    */
   readonly operations?: ReadonlyMap<string, PinnedOperation>;
+  /** Pins the api didn't read, with why: past its cap, or the database failed. */
+  readonly unreadOperations?: ReadonlyMap<string, string>;
 }
 
 export type SimulationEvent =
@@ -595,10 +597,11 @@ function withSecretMarks(planned: PlannedStep): PlannedStep {
   const marks = new Map(sites.map((s) => [s.name, secretMark(s.name)]));
   const secrets =
     sites.length === 0 ? planned.input : materializeSecrets(planned.input, sites, marks);
+  if (refs.length === 0) return { ...planned, input: secrets };
   // Marked like a secret, so the step's request shows which connection its header would carry.
   const headers = new Map(refs.map((r) => [r.header, connectionMark(r.name)]));
-  const input = refs.length === 0 ? secrets : materializeConnections(secrets, refs, headers);
-  return { ...planned, input };
+  // A header spelled like one a connection fills is refused by validation, as at publish.
+  return { ...planned, input: materializeConnections(secrets, refs, headers) };
 }
 
 /** A fixture map's own entry; a node id like `toString` must not read the prototype. */
@@ -705,7 +708,9 @@ export async function simulate(
   // The operation the api read for the pin, sent to the step's http fixture (G12, D-1881).
   const callOperation = code?.extension.nodeTypes.includes('call_operation') === true;
   const operations = code?.operations ?? new Map<string, PinnedOperation>();
-  const operationChecks = new CheckCache(8);
+  const unreadOperations = code?.unreadOperations ?? new Map<string, string>();
+  // Two checks per pin the api reads, so a loop over them never recompiles one.
+  const operationChecks = new CheckCache(64);
   const sendEmail =
     code?.extension.nodeTypes.includes('send_email') === true
       ? sendEmailExecutor({
@@ -831,10 +836,13 @@ export async function simulate(
             client,
             checks: operationChecks,
             operations: {
-              get: (ref) =>
-                Promise.resolve(
-                  operations.get(operationKey(ref.integration, ref.version, ref.operation)) ?? null,
-                ),
+              get: (ref) => {
+                const key = operationKey(ref.integration, ref.version, ref.operation);
+                const reason = unreadOperations.get(key);
+                // The executor words a thrown read as "could not be read: <reason>".
+                if (reason !== undefined) return Promise.reject(new Error(reason));
+                return Promise.resolve(operations.get(key) ?? null);
+              },
             },
           }).execute(withSecretMarks(planned), {
             attempt,

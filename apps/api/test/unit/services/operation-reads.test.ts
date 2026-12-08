@@ -55,7 +55,7 @@ describe('simulationOperationReads (D-1881)', () => {
       pino({ level: 'silent' }),
     );
 
-  it('REQ-494: reads each pin as a run sends it, leaving out missing and unsendable rows', async () => {
+  it('REQ-494: reads each pin as a run sends it, leaving out missing and unreadable rows', async () => {
     const found = await reads({
       Pay: row,
       Trace: { ...row, method: 'trace' },
@@ -66,15 +66,19 @@ describe('simulationOperationReads (D-1881)', () => {
       { ...pin, integration: 'Trace' },
       { ...pin, integration: 'Odd' },
     ]);
-    expect([...found.keys()]).toEqual([operationKey('Pay', 2, 'create')]);
-    expect(found.get(operationKey('Pay', 2, 'create'))).toEqual({ ...row, method: 'GET' });
+    // TRACE comes back so the executor can say the step can't send it, as a run does.
+    expect([...(found?.keys() ?? [])]).toEqual([
+      operationKey('Pay', 2, 'create'),
+      operationKey('Trace', 2, 'create'),
+    ]);
+    expect(found?.get(operationKey('Pay', 2, 'create'))).toEqual({ ...row, method: 'GET' });
   });
 
-  it('REQ-494: a failed read returns nothing, so the steps fail as not imported', async () => {
+  it("REQ-494: a failed read returns null, so the steps say the import couldn't be read", async () => {
     const failing = simulationOperationReads(
       { transaction: () => Promise.reject(new Error('connection reset')) },
       pino({ level: 'silent' }),
     );
-    expect((await failing([pin])).size).toBe(0);
+    expect(await failing([pin])).toBeNull();
   });
 });

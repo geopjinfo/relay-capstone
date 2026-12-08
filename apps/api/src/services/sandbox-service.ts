@@ -14,7 +14,11 @@ import {
   type SimulationBudget,
   type SimulationEvent,
 } from '@relay/sandbox';
-import { runSimulationWorker, type LiveBridge } from '../sandbox-worker.js';
+import {
+  runSimulationWorker,
+  type LiveBridge,
+  type SimulatedOperations,
+} from '../sandbox-worker.js';
 import type { Result } from './result.js';
 
 export type { SimulationEvent } from '@relay/sandbox';
@@ -27,6 +31,9 @@ export const LIVE_SIMULATION_CONCURRENCY = 2;
 export const LIVE_BUDGET: SimulationBudget = { ...DEFAULT_BUDGET, maxMs: 120_000 };
 /** Pinned operations one simulation reads, as publish caps its own read (D-1517, D-1881). */
 export const MAX_SIMULATED_OPERATIONS = 30;
+/** Versions are a Postgres integer. */
+const MAX_STORED_VERSION = 2_147_483_647;
+const NO_OPERATIONS: SimulatedOperations = { found: [], unread: [] };
 
 export interface SandboxService {
   /** With `live`, ai steps call the real model through it (REQ-338). */
@@ -54,20 +61,38 @@ export function createSandboxService(deps: {
    */
   readonly operationReads?: (
     pins: readonly PinnedOperationRef[],
-  ) => Promise<ReadonlyMap<string, PinnedOperation>>;
+  ) => Promise<ReadonlyMap<string, PinnedOperation> | null>;
 }): SandboxService {
-  /** The definition's pins, to read before the thread starts: it has no database. */
-  const pinsOf = (req: SimulateRequest): readonly PinnedOperationRef[] => {
-    if (deps.operationReads === undefined) return [];
+  /**
+   * The definition's pins, read before the thread starts since it has no database. A pin that
+   * can't be read goes in with its reason, so its step says why instead of "not imported".
+   */
+  const operationsFor = async (req: SimulateRequest): Promise<SimulatedOperations> => {
+    const reads = deps.operationReads;
+    if (reads === undefined) return NO_OPERATIONS;
     const pins = new Map<string, PinnedOperationRef>();
+    const unread = new Map<string, string>();
     for (const node of req.definition.nodes) {
       const pin = pinnedOperationOf(node);
       if (pin === null) continue;
-      // Past the cap a step fails as not imported, so one request can't read a whole catalog.
-      if (pins.size >= MAX_SIMULATED_OPERATIONS) break;
-      pins.set(operationKey(pin.integration, pin.version, pin.operation), pin);
+      const key = operationKey(pin.integration, pin.version, pin.operation);
+      // No stored version can be this high, and reading it would fail the others' transaction.
+      if (pin.version > MAX_STORED_VERSION || pins.has(key)) continue;
+      // Bounded, so one request can't read a whole catalog.
+      if (pins.size >= MAX_SIMULATED_OPERATIONS) {
+        unread.set(
+          key,
+          `a simulation reads at most ${String(MAX_SIMULATED_OPERATIONS)} pinned operations`,
+        );
+      } else pins.set(key, pin);
     }
-    return [...pins.values()];
+    if (pins.size === 0) return { found: [], unread: [...unread] };
+    const found = await reads([...pins.values()]);
+    if (found === null) {
+      for (const key of pins.keys()) unread.set(key, 'the import could not be read; try again');
+      return { found: [], unread: [...unread] };
+    }
+    return { found: [...found], unread: [...unread] };
   };
 
   const limit = deps.concurrency ?? SIMULATION_CONCURRENCY;
@@ -90,12 +115,9 @@ export function createSandboxService(deps: {
       running += 1;
       if (live !== undefined) runningLive += 1;
       try {
-        const pins = pinsOf(req);
-        // Awaited only with pins, so a plain request starts its thread on this tick.
+        // Awaited only with reads wired, so a plain request starts its thread on this tick.
         const operations =
-          pins.length === 0 || deps.operationReads === undefined
-            ? []
-            : [...(await deps.operationReads(pins))];
+          deps.operationReads === undefined ? NO_OPERATIONS : await operationsFor(req);
         const result = await runSimulationWorker(
           deps.catalog,
           req,

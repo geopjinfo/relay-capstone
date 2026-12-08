@@ -116,6 +116,16 @@ describe('call_operation in the simulator (G12, D-1881)', () => {
     expect(result.events.at(-1)).toMatchObject({ type: 'end', status: 'failed' });
   });
 
+  it('REQ-494: with no fixture the call gets 200 {} and the output check still applies', async () => {
+    const result = await simulateRequest(catalogs.pack, request(), options());
+    if (!result.ok) throw new Error(result.refusal.message);
+    expect(result.events[0]).toMatchObject({
+      status: 'failed',
+      error: { code: 'output_mismatch' },
+      sent: [{ method: 'GET' }],
+    });
+  });
+
   it('REQ-494: a pin the api found no row for fails as not imported, sending nothing', async () => {
     const result = await simulateRequest(catalogs.pack, request({}, 'DeleteCustomer'), options());
     if (!result.ok) throw new Error(result.refusal.message);
@@ -190,5 +200,29 @@ describe('connection marks in the simulator (D-1881)', () => {
       status: 'succeeded',
       sent: [{ headers: { Authorization: '[connection SHOP]' } }],
     });
+  });
+
+  it("REQ-460: a header spelled like the connection's is refused before simulating, as publish refuses it", async () => {
+    const result = await simulateRequest(
+      catalogs.pack,
+      request({
+        definition: {
+          ...request().definition,
+          nodes: [
+            {
+              ...request().definition.nodes[0],
+              params: {
+                ...request().definition.nodes[0]?.params,
+                auth: { Authorization: { $connection: 'VENDOR' }, authorization: 'Bearer literal' },
+              },
+            },
+          ],
+        },
+        http: { lookup: { status: 200, body: { id: 'cus_1', object: 'customer' } } },
+      }),
+      options(),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.ok ? '' : result.refusal.message).toMatch(/repeats a header a connection fills/);
   });
 });
