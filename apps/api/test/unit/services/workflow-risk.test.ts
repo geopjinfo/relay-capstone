@@ -266,4 +266,24 @@ describe('workflow risk rubric (REQ-601)', () => {
     expect(budgetedFor([b('workflow', 'wf_b'), b('run', 'wf_b')], 'wf_a')).toBe(false);
     expect(budgetedFor([], 'wf_a')).toBe(false);
   });
+  it('REQ-601: a loop back to the gate ends the walk, and a message after a spent approval is still covered', () => {
+    const loop = definition({
+      ...base,
+      entry: 'gate',
+      nodes: [
+        gate('gate', 'pay'),
+        pay('pay', 'tell'),
+        {
+          id: 'tell',
+          type: 'notify',
+          params: { channel: 'email', to: 'a@example.com', message: 'done' },
+          next: 'gate',
+        },
+      ],
+    });
+    expect(riskOf(loop, NONE).reasons.map((r) => [r.nodeId, r.points, r.guards])).toEqual([
+      ['pay', 1, ['approval', 'idempotency']],
+      ['tell', 0, ['approval']],
+    ]);
+  });
 });

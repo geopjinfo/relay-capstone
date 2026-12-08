@@ -11,7 +11,7 @@ export const RISK_TOUCHES = {
   money: 4,
   /** `http_request` with a writing method, or a writing `call_operation`. */
   data_write: 3,
-  /** `notify`: an outbound email or message. */
+  /** `notify` or `send_email`: an outbound email or message. */
   message: 1,
   /** `http_request` or `call_operation` that only reads. */
   external_http: 1,
@@ -31,7 +31,10 @@ export const RISK_TOUCH_CODES = [
 export type RiskTouch = (typeof RISK_TOUCH_CODES)[number];
 
 export const RISK_GUARDS = {
-  /** An `approval` node on every path to the step (it dominates the step). */
+  /**
+   * An approval on every path to the step, read as publish reads paths; a money step needs one no
+   * earlier money step used.
+   */
   approval: 2,
   /** The step's idempotency badge is `honoured`, so a retry can't repeat it. */
   idempotency: 1,
