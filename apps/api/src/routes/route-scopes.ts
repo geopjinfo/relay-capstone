@@ -128,6 +128,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /events': on('runs:read'),
   'GET /runs/:runId': on('runs:read', 'run'),
   'GET /runs/:runId/steps/:stepSeq': on('runs:read', 'run'),
+  'GET /runs/:runId/steps/:stepSeq/retries': on('runs:read', 'run'),
   'GET /runs/:runId/version': on('runs:read', 'run'),
   'POST /runs/:runId/cancel': on('runs:cancel', 'run'),
   // A re-run starts a run, so it takes the trigger action, on the run's workflow (REQ-230).

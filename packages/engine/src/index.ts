@@ -388,6 +388,7 @@ export {
   nodeRetryPolicyProblems,
   RETRYABLE_STEP_CODES,
   retryPolicy,
+  stepCodeClass,
   type NodeRetryPolicyInput,
   type RetryDecision,
   type RetryPolicy,

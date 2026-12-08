@@ -174,6 +174,7 @@ export async function startApi(
     catalog: catalogs.pack,
     extension: catalogs.extension,
     stepCeiling: config.stepCeiling,
+    retryRule: config.retry,
     catalogFiles: catalogFilesFor(
       catalogJson,
       catalogs.extension !== null,

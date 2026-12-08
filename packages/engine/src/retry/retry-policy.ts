@@ -140,6 +140,15 @@ function isStepCode(code: string): code is StepErrorCode {
 }
 
 /**
+ * How decideRetry treats a stored error code, for readers explaining a past decision (REQ-386):
+ * `permanent` never retries, `caller` follows the failure's own class, null is a code this engine
+ * doesn't know.
+ */
+export function stepCodeClass(code: string): 'permanent' | 'caller' | null {
+  return isStepCode(code) ? CODE_CLASS[code] : null;
+}
+
+/**
  * The codes a node's retry policy may list (REQ-584): the ones whose class the failure itself
  * decides. A permanent code stays permanent, so a policy can narrow v1's retries, never widen them.
  */

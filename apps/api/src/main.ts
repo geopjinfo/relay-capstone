@@ -208,6 +208,7 @@ const wired = wireApi({
   catalog,
   extension: catalogs.extension,
   stepCeiling: config.stepCeiling,
+  retryRule: config.retry,
   logger,
   state,
   metrics,

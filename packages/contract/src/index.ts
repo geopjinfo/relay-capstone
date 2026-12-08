@@ -771,3 +771,12 @@ export {
   type Narration,
   type StepNames,
 } from './narrate.js';
+export {
+  RETRY_OUTCOMES,
+  RETRY_REASONS,
+  StepRetries,
+  StepRetryAttempt,
+  StepRetryPolicy,
+  type RetryOutcome,
+  type RetryReason,
+} from './step-retries.js';

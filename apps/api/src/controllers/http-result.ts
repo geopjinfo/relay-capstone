@@ -215,6 +215,7 @@ export const SUCCESS_STATUS = {
   createProject: 201,
   deleteProject: 204,
   assignProject: 204,
+  getStepRetries: 200,
 } as const;
 
 export function errorBody(failure: ServiceFailure): ErrorBody {

@@ -53,6 +53,8 @@ services:
       DATABASE_PURGE_URL: postgres://relay:relay@postgres:5432/relay
       # The edge is the only proxy, on a compose network; the api's own port stays on loopback.
       RELAY_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      # The worker's retry rule, so a step's Retries card shows the waits it really used (REQ-386).
+      HTTP_MAX_RETRIES: "2"
 
   # One origin for the console, the trial api and the chaos visitor routes (REQ-490).
   demo-edge:
