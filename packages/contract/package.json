@@ -28,6 +28,11 @@
       "types": "./dist/feature-flags.d.ts",
       "default": "./dist/feature-flags.js"
     },
+    "./check-before-send": {
+      "@relay/source": "./src/check-before-send.ts",
+      "types": "./dist/check-before-send.d.ts",
+      "default": "./dist/check-before-send.js"
+    },
     "./idempotency": {
       "@relay/source": "./src/idempotency.ts",
       "types": "./dist/idempotency.d.ts",

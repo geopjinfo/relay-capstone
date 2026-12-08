@@ -1,4 +1,5 @@
 import type { CatalogNode, WorkflowDefinition } from '@relay/contract';
+import { addCheckFirst, type PatternNode } from '@relay/contract/check-before-send';
 import {
   connect,
   deleteSteps,
@@ -92,6 +93,39 @@ function deleteFix(id: string, node: NodeDef): Fix {
     label: `Delete ${id}`,
     said: `Deleted ${id}.`,
     apply: (d) => deleteSteps(d, [id], isCondition(node) ? { [id]: 'end' } : {}),
+  };
+}
+
+// The lookup a new check starts with: "send when the lookup finds none". The author sets the URL,
+// which the next check flags until it's there, and can change what the check compares.
+const CHECK_FIRST_DEFAULT = { url: '', field: 'body.count', op: 'equals', value: '0' } as const;
+
+/**
+ * REQ-481: puts a GET lookup and a condition in front of a send. The helper's nodes are plain
+ * TypeScript, so existing steps keep their own params and only take the helper's edges; the two
+ * it adds carry text params only.
+ */
+function checkFirst(d: WorkflowDefinition, sendId: string): ReturnType<Fix['apply']> {
+  const result = addCheckFirst(d, sendId, CHECK_FIRST_DEFAULT);
+  if (!result.ok) {
+    return fail('unknown_node', `${sendId} changed since the check. Wait for the next check.`);
+  }
+  const before = new Map(d.nodes.map((n) => [n.id, n]));
+  const edges = (n: PatternNode) =>
+    Object.fromEntries(EDGE_KEYS.flatMap((k) => (n[k] === undefined ? [] : [[k, n[k]]])));
+  const nodes = result.definition.nodes.map((n): NodeDef => {
+    const old = before.get(n.id);
+    if (old !== undefined) return { ...old, ...edges(n) };
+    const params = Object.fromEntries(
+      Object.entries(n.params ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string'),
+    );
+    return { id: n.id, type: n.type, params, ...edges(n) };
+  });
+  return {
+    ...done({ ...d, entry: result.definition.entry, nodes }),
+    select: [result.lookupId],
+    added: [result.lookupId, result.checkId],
+    said: `Added ${result.lookupId} and ${result.checkId} before ${sendId}. Set the lookup's URL, then what the check compares.`,
   };
 }
 
@@ -281,6 +315,19 @@ export function fixesFor(
             delete limits.max_ai_tokens;
             return done({ ...d, limits });
           },
+        },
+      ];
+    }
+    case 'unprotected_send': {
+      if (!single(definition, node)) return [];
+      // Offered only where the helper would add it: not on a send already checked first.
+      if (!addCheckFirst(definition, node.id, CHECK_FIRST_DEFAULT).ok) return [];
+      const id = node.id;
+      return [
+        {
+          label: `Check before ${id} sends`,
+          said: `Added a lookup and a check before ${id}.`,
+          apply: (d) => checkFirst(d, id),
         },
       ];
     }
