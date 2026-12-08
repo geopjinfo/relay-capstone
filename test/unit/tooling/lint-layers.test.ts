@@ -178,6 +178,11 @@ describe('console contract entry points (D-1316)', () => {
       "import { stepIdempotency } from '@relay/contract/idempotency';",
     ],
     ['apps/console/src/routes/x.tsx', "import * as z from '@relay/contract/browser-zod';"],
+    // REQ-481: plain TypeScript, like the idempotency badge.
+    [
+      'apps/console/src/builder/x.tsx',
+      "import { addCheckFirst } from '@relay/contract/check-before-send';",
+    ],
   ])('REQ-650: %s allows %s', async (file, code) => {
     expect(await importErrors(file, code)).toEqual([]);
   });
