@@ -41,10 +41,12 @@ import {
   createHierarchyRepository,
   createRepositories,
   createWorkflowGitSourceRepository,
+  createWorkflowSecretBindingRepository,
   createWorkflowRepository,
   createRecoveryRepository,
   createWebhookRepository,
   createSpendAnomalyRepository,
+  createAiInsightDigestRepository,
   createAiInsightRepository,
   createWebhookDeriveRepository,
   createApprovalSlaRepository,
@@ -281,6 +283,12 @@ import { createWorkflowReviewController } from './controllers/workflow-review-co
 import { workflowReviewRoutes } from './routes/workflow-review-routes.js';
 import { createGitSourceController } from './controllers/git-source-controller.js';
 import { gitSourceRoutes } from './routes/git-source-routes.js';
+import { createExampleService } from './services/example-service.js';
+import { createExampleController } from './controllers/example-controller.js';
+import { exampleRoutes } from './routes/example-routes.js';
+import { createSecretBindingService } from './services/secret-binding-service.js';
+import { createSecretBindingController } from './controllers/secret-binding-controller.js';
+import { secretBindingRoutes } from './routes/secret-binding-routes.js';
 import { createPromotionService } from './services/promotion-service.js';
 import { createPromotionController } from './controllers/promotion-controller.js';
 import { promotionRoutes } from './routes/promotion-routes.js';
@@ -304,7 +312,12 @@ import { connectionDeclarations, createRerunPreviewService } from './services/re
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
 import { createAiSpendForecastService } from './services/ai-spend-forecast-service.js';
-import { createAiInsightService } from './services/ai-insight-service.js';
+import { createAiInsightService, type AiInsightService } from './services/ai-insight-service.js';
+import {
+  createAiInsightDigestService,
+  createInsightDigestSweeper,
+  type InsightDigestSweeper,
+} from './services/ai-insight-digest-service.js';
 import { createAiInsightController } from './controllers/ai-insight-controller.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createDemoService } from './services/demo-service.js';
@@ -391,6 +404,7 @@ import { createAiDefaultRouteService } from './services/ai-default-route-service
 import { aiRouteGateRoutes } from './routes/ai-route-gate-routes.js';
 import { createAiRouteGateController } from './controllers/ai-route-gate-controller.js';
 import { createAiRouteGateService } from './services/ai-route-gate-service.js';
+import { gatewayKeyRoutes } from './routes/gateway-key-routes.js';
 import { createAiRunKeyController } from './controllers/ai-run-key-controller.js';
 import {
   createAiRunKeyService,
@@ -426,12 +440,14 @@ import { createAiDriftSweeper, type AiDriftSweeper } from './services/ai-drift-s
 import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createProviderKeyController } from './controllers/provider-key-controller.js';
+import { createGatewayKeyController } from './controllers/gateway-key-controller.js';
 import { createAiRequestController } from './controllers/ai-request-controller.js';
 import { createAiRequestService } from './services/ai-request-service.js';
 import { createAiCaptureService } from './services/ai-capture-service.js';
 import type { ProviderConnectionAudit } from './lib/provider-connection-audit.js';
 import { createProviderConnectionAudit } from './services/provider-connection-audit.js';
 import { createProviderKeyService } from './services/provider-key-service.js';
+import { createGatewayKeyService } from './services/gateway-key-service.js';
 import type { GatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
@@ -445,6 +461,8 @@ const APPROVAL_REMINDER_SWEEP_MS = 30_000;
 // The anomaly job judges yesterday; hourly passes catch midnight within the hour (REQ-598).
 const SPEND_ANOMALY_SWEEP_MS = 3_600_000;
 const AI_DRIFT_SWEEP_MS = 3_600_000;
+// The digest covers the week that ended on Monday; hourly checks catch it within the hour (REQ-599).
+const INSIGHT_DIGEST_SWEEP_MS = 3_600_000;
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -795,9 +813,26 @@ export function wireDemoSweep(w: {
  * The change feed relay's repositories (REQ-235): unscoped, since the relay reads every
  * workspace's events, plus what each consumer needs. main.ts and the tests both build them here.
  */
+/**
+ * Per-tenant secret bindings (REQ-384): production only, on top of the secrets store. One test
+ * for the api and main.ts's change feed, so a failure handler's repositories can't drift from it.
+ */
+export function secretBindingsEnabled(
+  profile: string,
+  flags: Parameters<typeof flagOn>[0],
+): boolean {
+  return (
+    profile === 'production' &&
+    flagOn(flags, 'RELAY_SECRETS') &&
+    flagOn(flags, 'RELAY_SECRET_BINDINGS')
+  );
+}
+
 export function changeFeedRepositories(opts: {
   readonly secrets: boolean;
   readonly connections?: boolean;
+  /** RELAY_SECRET_BINDINGS (REQ-384): a handler run keeps its failed run's tenant. */
+  readonly secretBindings?: boolean;
 }) {
   return (ex: Kysely<Database>) => ({
     ...createRepositories(ex),
@@ -811,6 +846,12 @@ export function changeFeedRepositories(opts: {
         ...(opts.secrets ? { secrets: createSecretRepository(ex, scope) } : {}),
         ...(opts.connections === true
           ? { connections: createConnectionRepository(ex, scope) }
+          : {}),
+        ...(opts.secretBindings === true
+          ? {
+              apiKeys: createApiKeyRepository(ex, scope),
+              secretBindings: createWorkflowSecretBindingRepository(ex, scope),
+            }
           : {}),
       };
     },
@@ -834,6 +875,7 @@ export type WiredApi = ApiDeps & {
   readonly spendAnomalies?: SpendAnomalySweeper;
   /** RELAY_AI_DRIFT (REQ-376 part two): the daily ai step drift sweep. */
   readonly aiDrift?: AiDriftSweeper;
+  readonly insightDigests?: InsightDigestSweeper;
 };
 
 /**
@@ -1089,6 +1131,7 @@ export function wireApi(w: Wiring): WiredApi {
   const flags = w.flags ?? gradedDefaults();
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const connectionsOn = flagOn(flags.flags, 'RELAY_CONNECTIONS');
+  const secretBindingsOn = secretBindingsEnabled(flags.profile, flags.flags);
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
@@ -1105,6 +1148,7 @@ export function wireApi(w: Wiring): WiredApi {
     failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
     aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
     aiRoutes: flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS'),
+    aiCache: flagOn(flags.flags, 'RELAY_AI_CACHE'),
     agentNode: flagOn(flags.flags, 'RELAY_AGENT_NODE'),
     // The config refuses RELAY_MCP_CLIENT without RELAY_CONNECTIONS (REQ-470). Publish derives its
     // own from the connection read below; this one lets the simulator accept such a definition.
@@ -1274,6 +1318,12 @@ export function wireApi(w: Wiring): WiredApi {
             ...(connectionsOn
               ? { connections: createConnectionRepository(ex, DEFAULT_SCOPE) }
               : {}),
+            ...(secretBindingsOn
+              ? {
+                  apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                  secretBindings: createWorkflowSecretBindingRepository(ex, DEFAULT_SCOPE),
+                }
+              : {}),
           }),
           hooks,
         )
@@ -1284,6 +1334,7 @@ export function wireApi(w: Wiring): WiredApi {
     uow: triggerUow,
     secrets: secretsOn,
     connections: connectionsOn,
+    ...(secretBindingsOn ? { secretBindings: true } : {}),
     ...(priorityOn ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS } : {}),
     ...(w.secretCipher === undefined
       ? {}
@@ -1368,6 +1419,7 @@ export function wireApi(w: Wiring): WiredApi {
                 hooks,
               ),
               env: apiKeyEnv,
+              ...(secretBindingsOn ? { secretBindings: true } : {}),
             }),
           ),
         ),
@@ -1409,6 +1461,25 @@ export function wireApi(w: Wiring): WiredApi {
                     }),
                   ),
                 ),
+                // Keys for apps outside Relay (REQ-423): their own flag, on top of connections.
+                ...(flagOn(flags.flags, 'RELAY_GATEWAY_KEYS')
+                  ? [
+                      gatewayKeyRoutes(
+                        createGatewayKeyController(
+                          createGatewayKeyService({
+                            gateway: w.aiGateway,
+                            uow: (workspaceId) =>
+                              createUnitOfWork(
+                                w.db,
+                                (ex) => ({ audit: createAuditRepository(ex, { workspaceId }) }),
+                                { ...hooks, workspaceId },
+                              ),
+                            logger: w.logger,
+                          }),
+                        ),
+                      ),
+                    ]
+                  : []),
                 // The run key is sealed under the workspace key, so it needs the secrets store.
                 ...(w.secretCipher === undefined || !flagOn(flags.flags, 'RELAY_SECRETS')
                   ? []
@@ -1805,6 +1876,19 @@ export function wireApi(w: Wiring): WiredApi {
           ),
         )
       : undefined;
+  const templateService =
+    templateStore === undefined
+      ? undefined
+      : createTemplateService({
+          store: templateStore,
+          sandbox,
+          workflows,
+          flagOn: (name) => flagOn(flags.flags, name),
+        });
+  const examplesOn = production && flagOn(flags.flags, 'RELAY_EXAMPLES');
+  if (examplesOn && templateService === undefined) {
+    throw new Error('RELAY_EXAMPLES loads templates, so it needs RELAY_TEMPLATES on');
+  }
   const workflowController = createWorkflowController(workflows);
   const statsController = createStatsController(
     createStatsService({ uow, maxWindowDays: STATS_MAX_WINDOW_DAYS }),
@@ -1902,6 +1986,41 @@ export function wireApi(w: Wiring): WiredApi {
         log: w.logger,
       })
     : undefined;
+  // AI insights read the ledger; the weekly digest is stored either way and sent only with
+  // RELAY_WEBHOOKS (REQ-599).
+  const insightService: AiInsightService | undefined =
+    production &&
+    flagOn(flags.flags, 'RELAY_AI_INSIGHTS') &&
+    flagOn(flags.flags, 'RELAY_COST_LEDGER')
+      ? createAiInsightService({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({ aiInsights: createAiInsightRepository(ex, DEFAULT_SCOPE) }),
+            hooks,
+          ),
+          forecast: createAiSpendForecastService({ uow }),
+          ...(spendAnomalies === undefined ? {} : { anomalies: uow }),
+        })
+      : undefined;
+  const digestUow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      aiInsightDigests: createAiInsightDigestRepository(ex, DEFAULT_SCOPE),
+      webhookDerive: createWebhookDeriveRepository(ex),
+    }),
+    hooks,
+  );
+  const insightDigests: InsightDigestSweeper | undefined =
+    insightService === undefined
+      ? undefined
+      : createInsightDigestSweeper({
+          uow: digestUow,
+          insights: insightService,
+          workspaceId: DEFAULT_SCOPE.workspaceId,
+          everyMs: INSIGHT_DIGEST_SWEEP_MS,
+          notify: flagOn(flags.flags, 'RELAY_WEBHOOKS'),
+          log: w.logger,
+        });
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -1999,23 +2118,16 @@ export function wireApi(w: Wiring): WiredApi {
                 ),
               ]
             : []),
-          ...(flagOn(flags.flags, 'RELAY_AI_INSIGHTS') && flagOn(flags.flags, 'RELAY_COST_LEDGER')
-            ? [
+          ...(insightService === undefined
+            ? []
+            : [
                 aiInsightRoutes(
                   createAiInsightController(
-                    createAiInsightService({
-                      uow: createUnitOfWork(
-                        w.db,
-                        (ex) => ({ aiInsights: createAiInsightRepository(ex, DEFAULT_SCOPE) }),
-                        hooks,
-                      ),
-                      forecast: createAiSpendForecastService({ uow }),
-                      ...(spendAnomalies === undefined ? {} : { anomalies: uow }),
-                    }),
+                    insightService,
+                    createAiInsightDigestService({ uow: digestUow }),
                   ),
                 ),
-              ]
-            : []),
+              ]),
           ...(spendAnomalies === undefined
             ? []
             : [
@@ -2237,6 +2349,24 @@ export function wireApi(w: Wiring): WiredApi {
           extension: w.extension ?? null,
           stepCeiling: w.stepCeiling ?? DEFAULT_STEP_CEILING,
           ...(declarations === undefined ? {} : { declarations }),
+          ...(secretBindingsOn
+            ? {
+                // Its own short transaction, so the workspace RLS setting applies to the read.
+                callerTenant: async (actor) => {
+                  const keyId = actor.actorType === 'api_key' ? actor.actorId : null;
+                  if (keyId === null) return null;
+                  const read = await createUnitOfWork(
+                    w.db,
+                    (ex) => ({ apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE) }),
+                    hooks,
+                  ).transaction(async ({ apiKeys }) => ({
+                    ok: true,
+                    tenant: await apiKeys.tenantOf(keyId),
+                  }));
+                  return read.tenant;
+                },
+              }
+            : {}),
           ...(priorityOn
             ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }
             : {}),
@@ -2268,6 +2398,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(childRuns === undefined ? {} : { childRuns }),
     ...(spendAnomalies === undefined ? {} : { spendAnomalies }),
     ...(aiDrift === undefined ? {} : { aiDrift }),
+    ...(insightDigests === undefined ? {} : { insightDigests }),
     apiKeys,
     sessions,
     access,
@@ -2369,17 +2500,14 @@ export function wireApi(w: Wiring): WiredApi {
       ...authoringRoutes,
       sandboxRoutes(createSandboxController(sandbox)),
       ...(sandboxLive === undefined ? [] : [sandboxLive]),
-      ...(templateStore !== undefined
+      ...(templateService !== undefined
+        ? [templateRoutes(createTemplateController(templateService))]
+        : []),
+      // Example workflows (REQ-346): production with RELAY_EXAMPLES (and so RELAY_TEMPLATES) only.
+      ...(examplesOn && templateService !== undefined
         ? [
-            templateRoutes(
-              createTemplateController(
-                createTemplateService({
-                  store: templateStore,
-                  sandbox,
-                  workflows,
-                  flagOn: (name) => flagOn(flags.flags, name),
-                }),
-              ),
+            exampleRoutes(
+              createExampleController(createExampleService({ uow, templates: templateService })),
             ),
           ]
         : []),
@@ -2432,6 +2560,26 @@ export function wireApi(w: Wiring): WiredApi {
       ...(promptsOn ? [promptRoutes(createPromptController(createPromptService({ uow })))] : []),
       ...(gitWorkflows
         ? [gitSourceRoutes(createGitSourceController(createGitSourceService({ uow })))]
+        : []),
+      ...(secretBindingsOn
+        ? [
+            secretBindingRoutes(
+              createSecretBindingController(
+                createSecretBindingService({
+                  uow: createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                      secretBindings: createWorkflowSecretBindingRepository(ex, DEFAULT_SCOPE),
+                      secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                    }),
+                    hooks,
+                  ),
+                }),
+              ),
+            ),
+          ]
         : []),
       ...(draftReview
         ? [
@@ -2530,13 +2678,11 @@ export function wireApi(w: Wiring): WiredApi {
       ...teams.platform,
       ...integrationsRoutes,
       ...aiRoutes,
-      ...webhookEndpointRoutesFor(
-        w,
-        hooks,
-        flagOn(flags.flags, 'RELAY_WEBHOOKS'),
-        spendAnomalies !== undefined,
-        aiDrift !== undefined,
-      ),
+      ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS'), {
+        spendAnomalies: spendAnomalies !== undefined,
+        spendDigests: insightDigests !== undefined,
+        aiDrift: aiDrift !== undefined,
+      }),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
     ],
   };
@@ -2819,8 +2965,11 @@ function webhookEndpointRoutesFor(
   w: Wiring,
   hooks: UnitOfWorkHooks,
   on: boolean,
-  spendAnomalies: boolean,
-  aiDrift: boolean,
+  jobs: {
+    readonly spendAnomalies: boolean;
+    readonly spendDigests: boolean;
+    readonly aiDrift: boolean;
+  },
 ): RouteRegistrar[] {
   if (!on) return [];
   if (w.secretCipher === undefined) {
@@ -2840,8 +2989,9 @@ function webhookEndpointRoutesFor(
     cipher: w.secretCipher,
     workspaceId: DEFAULT_SCOPE.workspaceId,
     teamsBot: w.teams !== undefined,
-    spendAnomalies,
-    aiDrift,
+    spendAnomalies: jobs.spendAnomalies,
+    spendDigests: jobs.spendDigests,
+    aiDrift: jobs.aiDrift,
   });
   return [webhookEndpointRoutes(createWebhookController(service))];
 }

@@ -1,0 +1,23 @@
+# Only when the host's reverse proxy runs in a container (Traefik, Caddy or nginx proxy manager in
+# Docker): a loopback port on the host isn't reachable from there, so the trial edge also joins
+# the proxy's network as relay-trial-edge. deploy.sh adds this file when RELAY_VPS_PROXY_NETWORK
+# names that network. The labels route the domain for a Traefik that reads Docker labels; other
+# proxies ignore them and forward to http://relay-trial-edge:8088.
+services:
+  demo-edge:
+    networks:
+      default: {}
+      proxy:
+        aliases: [relay-trial-edge]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${RELAY_VPS_PROXY_NETWORK:?set RELAY_VPS_PROXY_NETWORK}
+      traefik.http.routers.relay-trial.rule: Host(`${RELAY_VPS_DOMAIN:?set RELAY_VPS_DOMAIN}`)
+      traefik.http.routers.relay-trial.entrypoints: ${RELAY_VPS_TRAEFIK_ENTRYPOINT:-websecure}
+      traefik.http.routers.relay-trial.tls.certresolver: ${RELAY_VPS_TRAEFIK_RESOLVER:-letsencrypt}
+      traefik.http.services.relay-trial.loadbalancer.server.port: "8088"
+
+networks:
+  proxy:
+    external: true
+    name: ${RELAY_VPS_PROXY_NETWORK:?set RELAY_VPS_PROXY_NETWORK}

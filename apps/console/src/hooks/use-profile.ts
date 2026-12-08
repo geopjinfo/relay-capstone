@@ -63,6 +63,14 @@ export function spendAnomaliesEnabled(boot: FlagsResponse | undefined): boolean 
   );
 }
 
+/** The api serves `/examples` only in production with `RELAY_EXAMPLES` on (REQ-346). */
+export function examplesEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_EXAMPLES' && value)
+  );
+}
+
 /** The builder can describe a draft only in production with `NL_COMPILER_ENABLED` on (REQ-562). */
 export function nlCompilerEnabled(boot: FlagsResponse | undefined): boolean {
   return (
@@ -191,7 +199,8 @@ function useCachedBootFlagsStatus(): string | undefined {
   );
 }
 
-function useCachedBootFlags(): FlagsResponse | undefined {
+/** The boot flags the shell already read, without asking for them again. */
+export function useCachedBootFlags(): FlagsResponse | undefined {
   const queryClient = useQueryClient();
   const subscribe = useCallback(
     (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),

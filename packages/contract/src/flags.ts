@@ -72,6 +72,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
   },
   {
+    name: 'RELAY_AI_CACHE',
+    description:
+      "A workflow may set ai_cache, so its ai steps' first calls ask the gateway's exact-match cache: needs RELAY_AI_GATEWAY (REQ-422)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    reportInGraded: false,
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_PROVIDER_CONNECTIONS',
     description: 'Workspace provider connection management (REQ-411)',
     graded: 'forced_off',
@@ -470,6 +479,16 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_SECRET_BINDINGS',
+    description:
+      "Per-tenant secret bindings: an API key can carry a tenant, and /workflows/{id}/secret-bindings maps the secret names a workflow references to that tenant's own secrets, pinned on each run the key starts; needs RELAY_SECRETS (REQ-384)",
+    graded: 'forced_off',
+    // Off by default: it needs RELAY_SECRETS, which needs an operator's KEK.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_DRAFT_REVIEW',
     description:
       'Draft review: /workflows/{id}/reviews asks for a review of the stored draft, another member approves or asks for changes, and with publish_requires_review on, publish needs an approved review of the exact draft (REQ-591)',
@@ -595,6 +614,24 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_EXAMPLES',
+    description:
+      'Example workflows: /examples loads the showcase templates as drafts tagged Example and removes the ones still untouched in one call; needs RELAY_TEMPLATES (REQ-346)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_GATEWAY_KEYS',
+    description:
+      'Admins mint and revoke gateway keys for apps outside Relay at /ai/gateway-keys, audited (REQ-423); needs RELAY_PROVIDER_CONNECTIONS',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -604,6 +641,7 @@ export const FLAG_NAMES = [
   'RELAY_EXT_CATALOG',
   'RELAY_AI_STRUCTURED_OUTPUT',
   'RELAY_AI_GATEWAY',
+  'RELAY_AI_CACHE',
   'RELAY_PROVIDER_CONNECTIONS',
   'RELAY_API_KEYS',
   'RELAY_DEMO_TOKEN_DISABLED',
@@ -650,6 +688,7 @@ export const FLAG_NAMES = [
   'RELAY_MCP_CLIENT',
   'RELAY_INBOUND_EMAIL',
   'RELAY_GIT_WORKFLOWS',
+  'RELAY_SECRET_BINDINGS',
   'RELAY_DRAFT_REVIEW',
   'RELAY_HOSTED_DEMO',
   'RELAY_AI_NODE_MODELS',
@@ -664,6 +703,8 @@ export const FLAG_NAMES = [
   'RELAY_AI_INSIGHTS',
   'RELAY_AI_DRIFT',
   'RELAY_APPROVAL_RECEIPTS',
+  'RELAY_EXAMPLES',
+  'RELAY_GATEWAY_KEYS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

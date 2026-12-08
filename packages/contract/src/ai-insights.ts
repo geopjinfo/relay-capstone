@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { Timestamp } from './common.js';
+import { SPEND_DIGEST_EVENT_TYPE } from './webhook-events.js';
 
 // AI spend insights (REQ-599, D-1741): production profile route behind RELAY_AI_INSIGHTS.
 
@@ -84,3 +86,42 @@ export const AiInsights = z.strictObject({
   }),
 });
 export type AiInsights = z.infer<typeof AiInsights>;
+
+// Weekly digests (REQ-599 part two, D-1742).
+
+export const AI_INSIGHT_DIGEST_ID_PATTERN = /^aid_[0-9a-f]{32}$/;
+
+export const AiInsightDigest = z.strictObject({
+  id: z.string().regex(AI_INSIGHT_DIGEST_ID_PATTERN),
+  from: Day.describe("The week's Monday, UTC"),
+  to: Day.describe("The week's Sunday, included"),
+  created_at: Timestamp,
+  insights: AiInsights.describe(
+    'The insights for that week, as they were when the digest was made',
+  ),
+});
+export type AiInsightDigest = z.infer<typeof AiInsightDigest>;
+
+export const AiInsightDigestList = z.strictObject({
+  digests: z.array(AiInsightDigest).describe('The newest 12 weeks first'),
+});
+export type AiInsightDigestList = z.infer<typeof AiInsightDigestList>;
+
+/** The body a `standard` endpoint gets for a new weekly digest. */
+export const SpendDigestWebhookPayload = z.strictObject({
+  type: z.literal(SPEND_DIGEST_EVENT_TYPE),
+  timestamp: Timestamp,
+  data: z.strictObject({
+    workspace_id: z.string(),
+    event_id: z.string(),
+    digest_id: z.string().regex(AI_INSIGHT_DIGEST_ID_PATTERN),
+    from: Day,
+    to: Day,
+    week_micros: Micros,
+    prior_week_micros: Micros,
+    change_pct: z.int().nullable(),
+    open_anomalies: z.int().nonnegative().nullable(),
+    suggestions: AiInsights.shape.suggestions,
+  }),
+});
+export type SpendDigestWebhookPayload = z.infer<typeof SpendDigestWebhookPayload>;

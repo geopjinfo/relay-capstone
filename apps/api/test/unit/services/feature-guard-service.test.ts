@@ -291,6 +291,25 @@ describe('feature guard for routed ai steps (REQ-416)', () => {
   });
 });
 
+describe('feature guard for the exact-match cache (REQ-422)', () => {
+  it('REQ-422: RELAY_AI_CACHE on while a live worker lacks ai_cache is refused, naming it', async () => {
+    const on: ResolvedFlag[] = [
+      {
+        name: 'RELAY_AI_CACHE',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'ai cache',
+      },
+    ];
+    const p = presence([{ owner: 'worker-direct', workerVersion: 'claim-features/1' }]);
+    const refusals = await featureRefusals(on, p);
+    expect(p.asked).toEqual([['ai_cache', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'ai_cache', flag: 'RELAY_AI_CACHE' }]);
+    expect(describeRefusals(refusals)).toContain('worker-direct');
+  });
+});
+
 describe('retrieve_step guard (REQ-475)', () => {
   const flag = (name: 'RELAY_KNOWLEDGE_BASE' | 'RELAY_EXT_CATALOG'): ResolvedFlag => ({
     name,

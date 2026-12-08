@@ -340,6 +340,15 @@ export {
   PutGitSourceRequest,
 } from './git-sources.js';
 export {
+  PutSecretBindingsRequest,
+  SECRET_BINDINGS_MAX,
+  SecretBindingList,
+  SecretBindingParams,
+  Tenant,
+  TENANT_PATTERN,
+  TenantSecretBindings,
+} from './secret-bindings.js';
+export {
   REVIEW_COMMENTS_MAX,
   REVIEW_LIST_MAX,
   REVIEW_NOTE_MAX,
@@ -443,7 +452,14 @@ export {
   RouteChangeEvidence,
   RouteChangeOverride,
 } from './ai-route-gates.js';
-export { AiInsights, AiInsightsQuery } from './ai-insights.js';
+export {
+  AI_INSIGHT_DIGEST_ID_PATTERN,
+  AiInsightDigest,
+  AiInsightDigestList,
+  AiInsights,
+  AiInsightsQuery,
+  SpendDigestWebhookPayload,
+} from './ai-insights.js';
 export {
   AiSpendAnomalies,
   AiSpendAnomaliesQuery,
@@ -454,6 +470,14 @@ export {
   SpendAnomalyDriver,
   SpendAnomalyWebhookPayload,
 } from './ai-spend-anomalies.js';
+export {
+  GatewayKey,
+  GatewayKeyInput,
+  GatewayKeyList,
+  GatewayKeyParams,
+  MAX_ACTIVE_GATEWAY_KEYS,
+  MintedGatewayKey,
+} from './gateway-keys.js';
 export {
   AiSpend,
   AiSpendBreakdown,
@@ -533,6 +557,7 @@ export {
   RunEventType,
   SPEND_ANOMALY_EVENT_TYPE,
   AI_DRIFT_EVENT_TYPE,
+  SPEND_DIGEST_EVENT_TYPE,
   WEBHOOK_ID_PATTERN,
   WEBHOOK_KINDS,
   WebhookDeliveriesQuery,
@@ -583,6 +608,14 @@ export {
   SettingsRollback,
 } from './settings-rollback.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
+export {
+  EXAMPLE_TEMPLATES,
+  ExampleKeptReason,
+  ExampleList,
+  ExampleLoadResponse,
+  ExampleRemoveResponse,
+  ExampleWorkflow,
+} from './examples.js';
 export { TemplateManifest } from './template-manifest.js';
 export {
   TemplateDetail,

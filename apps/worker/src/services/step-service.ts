@@ -920,6 +920,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       // A seeded code step's clock: fixed per run, so every attempt and reclaim reads the same.
       runCreatedAtMs: p.run.createdAt.getTime(),
       ...(aiRoute === undefined ? {} : { aiRoute }),
+      ...(p.run.snapshot.ai_cache === true ? { aiCache: true } : {}),
       ...(deps.nodeModels === undefined ? {} : { nodeModels: pinnedModels(p) }),
       workspaceId: p.run.workspaceId,
     };

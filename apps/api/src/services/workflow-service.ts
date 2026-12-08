@@ -131,11 +131,15 @@ export interface WorkflowService {
     readonly limit: number;
     readonly cursor?: string;
   }): Promise<Result<DiscoveryPageView>>;
-  /** A draft holding the definition as sent; validation waits for publish (D-093). */
+  /**
+   * A draft holding the definition as sent; validation waits for publish (D-093). `afterCreate`
+   * runs in the same transaction, and a failure it returns rolls the draft back too.
+   */
   create(
     definition: WorkflowDefinition,
     log: Logger,
     source: AuditSource,
+    afterCreate?: AfterCreate,
   ): Promise<Result<WorkflowRecord>>;
   /**
    * Replaces the definition. A published workflow moves back to draft (D-024), or with live edit
@@ -347,6 +351,9 @@ export function unprotectedSends(
   });
 }
 
+/** Work done in a new draft's own transaction (REQ-346 tags an example there). */
+export type AfterCreate = (repos: Repositories, workflow: WorkflowRecord) => Promise<Result<void>>;
+
 export function createWorkflowService(deps: {
   readonly uow: UnitOfWork<Repositories>;
   readonly workspaceId: string;
@@ -401,6 +408,8 @@ export function createWorkflowService(deps: {
   readonly guardsField?: boolean;
   /** RELAY_PROVIDER_CONNECTIONS: a definition may carry an `ai_routes` block (REQ-416). */
   readonly aiRoutes?: boolean;
+  /** RELAY_AI_CACHE: a definition may set `ai_cache` (REQ-422). */
+  readonly aiCache?: boolean;
   /**
    * Masking a new workflow gets when its definition has no `redaction` block of its own; production
    * sets the built-in patterns (REQ-571). An explicit block, even an empty one, is kept as sent.
@@ -449,7 +458,8 @@ export function createWorkflowService(deps: {
           },
         ])
       : undefined;
-  // Graded never takes ai_routes (REQ-416): refused as v1 refused any unknown key.
+  // Graded never takes ai_routes (REQ-416) or ai_cache (REQ-422): refused as v1 refused any
+  // unknown key.
   const aiRoutesRefused = (definition: WorkflowDefinition) =>
     deps.guardsField === false && definition.ai_routes !== undefined
       ? fail('invalid_request', 'ai_routes is accepted under the production profile only', [
@@ -459,7 +469,15 @@ export function createWorkflowService(deps: {
             message: 'not accepted under the graded profile',
           },
         ])
-      : undefined;
+      : deps.guardsField === false && definition.ai_cache !== undefined
+        ? fail('invalid_request', 'ai_cache is accepted under the production profile only', [
+            {
+              code: 'invalid_request',
+              path: 'body.ai_cache',
+              message: 'not accepted under the graded profile',
+            },
+          ])
+        : undefined;
 
   const redactionRefused = (definition: WorkflowDefinition) =>
     deps.redaction === false && definition.redaction !== undefined
@@ -492,6 +510,7 @@ export function createWorkflowService(deps: {
     failureRouting: deps.failureRouting === true,
     aiInputGuard: deps.aiInputGuard === true,
     aiRoutes: deps.aiRoutes === true,
+    aiCache: deps.aiCache === true,
     agentNode: deps.agentNode === true,
     mcpTools: deps.mcpConnections !== undefined,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
@@ -863,7 +882,7 @@ export function createWorkflowService(deps: {
         return wf === null ? notFound(id) : ok(wf);
       }),
 
-    create: (definition, log, source) =>
+    create: (definition, log, source, afterCreate) =>
       uow.transaction(async (repos) => {
         const refused = guardsRefused(definition);
         if (refused !== undefined) return refused;
@@ -883,6 +902,10 @@ export function createWorkflowService(deps: {
         );
         if (res.kind === 'duplicate') {
           return fail('workflow_already_exists', `Workflow ${definition.id} already exists`);
+        }
+        if (afterCreate !== undefined) {
+          const after = await afterCreate(repos, res.workflow);
+          if (!after.ok) return after;
         }
         await recordAudit(repos.audit, source, {
           ...target(res.workflow),

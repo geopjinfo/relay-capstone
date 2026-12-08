@@ -97,6 +97,12 @@ export interface RunState {
   readonly workspaceId: string;
   /** Secret name to the version the trigger pinned (REQ-223); empty when none is referenced. */
   readonly secretPins: Readonly<Record<string, number>>;
+  /**
+   * The tenant whose bindings the trigger applied, and each definition name it replaced with
+   * that tenant's secret (REQ-384); `secretPins` holds the bound secret's version under the
+   * definition name. Absent for every other run.
+   */
+  readonly secretBinding?: SecretBinding;
   /** Connection name to the version the trigger pinned (REQ-460); absent in fakes means none. */
   readonly connectionPins?: Readonly<Record<string, number>>;
   /** AI route name to the version the run pinned on first use (REQ-416); absent in fakes means none. */
@@ -114,6 +120,12 @@ export interface RunState {
   /** Node id to model, pinned at the first claim with RELAY_AI_NODE_MODELS on (REQ-289); null until then. */
   readonly aiNodeModels?: Readonly<Record<string, string>> | null;
 }
+
+const secretBinding = z.strictObject({
+  tenant: z.string().min(1),
+  aliases: z.record(z.string(), z.string()),
+});
+export type SecretBinding = z.infer<typeof secretBinding>;
 
 const recoveryContinuation = z.strictObject({
   gateStepSeq: z.int().positive(),
@@ -139,6 +151,8 @@ export interface NewRun {
   readonly traceParent: string | null;
   /** The secret versions this run uses (REQ-223); omitted means none. */
   readonly secretPins?: Readonly<Record<string, number>>;
+  /** A tenant's bindings applied to `secretPins` (REQ-384); omitted means none. */
+  readonly secretBinding?: SecretBinding;
   /** The connection versions this run uses (REQ-460); omitted means none. */
   readonly connectionPins?: Readonly<Record<string, number>>;
   /** Its job will carry priority credit (REQ-265), so only a credit-aware worker may claim it. */
@@ -412,6 +426,7 @@ const COLUMNS = [
   'recovery_failure_of',
   'recovery_continuation',
   'ai_node_models',
+  'secret_binding',
 ] as const;
 
 const secretPins = z.record(z.string(), z.number().int().min(1));
@@ -483,7 +498,16 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
       ? {}
       : { recoveryContinuation: recoveryContinuation.parse(row.recovery_continuation) }),
     aiNodeModels: parseAiNodeModels(row.id, row.ai_node_models),
+    ...(row.secret_binding == null
+      ? {}
+      : { secretBinding: parseSecretBinding(row.id, row.secret_binding) }),
   };
+}
+
+function parseSecretBinding(id: string, value: unknown): SecretBinding {
+  const parsed = secretBinding.safeParse(value);
+  if (!parsed.success) throw bad(id, 'secret_binding', parsed.error);
+  return parsed.data;
 }
 
 const ID_PREFIX = /^[A-Za-z0-9_-]{1,64}$/;
@@ -615,6 +639,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'trace_parent',
           'workspace_id',
           'secret_pins',
+          'secret_binding',
           'connection_pins',
           'triggered_by_user_id',
           'workflow_version',
@@ -641,6 +666,11 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               sql<string | null>`${run.traceParent}`.as('trace_parent'),
               'workspace_id',
               sql<string>`${JSON.stringify(run.secretPins ?? {})}::jsonb`.as('secret_pins'),
+              sql<
+                string | null
+              >`${run.secretBinding === undefined ? null : JSON.stringify(run.secretBinding)}::jsonb`.as(
+                'secret_binding',
+              ),
               sql<string>`${JSON.stringify(run.connectionPins ?? {})}::jsonb`.as('connection_pins'),
               sql<string | null>`${run.triggeredByUserId ?? null}`.as('triggered_by_user_id'),
               // A re-run of the original version pins that version; every other run takes the
@@ -650,7 +680,12 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
                 : 'published_version as workflow_version',
               // What the claiming worker must declare (REQ-223b, D-313); '{}' for a v1-shaped run.
               withPinnedConnectionFeatures(
-                requiredFeatures(run),
+                requiredFeatures({
+                  ...run,
+                  ...(run.secretBinding === undefined
+                    ? {}
+                    : { secretAliases: run.secretBinding.aliases }),
+                }),
                 sql`${JSON.stringify(run.connectionPins ?? {})}::jsonb`,
                 sql.ref('workflows.workspace_id'),
               ).as('required_features'),

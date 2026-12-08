@@ -69,6 +69,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /templates/:templateId/thumbnail': on('workflows:read'),
   'POST /templates/:templateId/simulate': on('workflows:read'),
   'POST /templates/:templateId/instantiate': on('workflows:write'),
+  'GET /examples': on('workflows:read'),
+  'POST /examples': on('workflows:write'),
+  // Removal deletes workflows, so it asks for what publish asks for.
+  'DELETE /examples': on('workflows:publish'),
   'GET /workflows': on('workflows:read'),
   'GET /workflows/:workflowId': on('workflows:read', 'workflow'),
   'POST /workflows': on('workflows:write'),
@@ -142,6 +146,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ai/spend-anomalies': on('runs:read'),
   // Insights read the same spend as the usage page (REQ-599).
   'GET /ai/insights': on('runs:read'),
+  'GET /ai/insights/digests': on('runs:read'),
   'POST /ai/spend-anomalies/:id/acknowledge': on('ai:manage'),
   // The change feed as SSE (REQ-235): the same reach as reading runs.
   'GET /events': on('runs:read'),
@@ -231,6 +236,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /workflows/:workflowId/git-source': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/git-source': on('workflows:publish', 'workflow'),
   'DELETE /workflows/:workflowId/git-source': on('workflows:publish', 'workflow'),
+  // A binding picks which credential a tenant's runs spend, so it is secrets management (REQ-384).
+  'GET /workflows/:workflowId/secret-bindings': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/secret-bindings/:tenant': on('secrets:manage', 'workflow'),
   'POST /api-keys': on('keys:manage'),
   'GET /api-keys': on('keys:manage'),
   'GET /api-keys/:keyId': on('keys:manage'),
@@ -327,6 +335,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ai/prompts': on('ai:read'),
   'GET /ai/prompts/:name': on('ai:read'),
   'POST /ai/prompts/:name': on('workflows:write'),
+  // Gateway keys for apps outside Relay (REQ-423): key metadata is credential data, admins only.
+  'GET /ai/gateway-keys': on('ai:manage'),
+  'POST /ai/gateway-keys': on('ai:manage'),
+  'POST /ai/gateway-keys/:keyId/revoke': on('ai:manage'),
   'GET /ai/capture': on('ai:manage'),
   'PUT /ai/capture': on('ai:manage'),
   'GET /ai/requests/:requestId/content': on('ai:manage'),

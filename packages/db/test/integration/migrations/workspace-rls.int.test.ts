@@ -88,6 +88,8 @@ const TENANT_TABLES = [
   'ai_budgets',
   // AI spend anomaly flags (REQ-598): the api's sweep records them, members acknowledge them.
   'ai_spend_anomalies',
+  // Weekly AI spend digests (REQ-599): the api's weekly check stores them.
+  'ai_insight_digests',
   // Daily spend rollups and the days rolled and judged (REQ-598): the api's sweep writes both.
   'ai_spend_daily',
   'ai_spend_anomaly_days',
@@ -106,8 +108,11 @@ const TENANT_TABLES = [
   'teams_link_codes',
   // Which workflows a Git repository manages (REQ-504).
   'workflow_git_sources',
+  // Each tenant's secret bindings per workflow (REQ-384).
+  'workflow_secret_bindings',
   // Review comments on steps (REQ-331).
   'workflow_comments',
+  'workflow_examples',
   // Hosted-trial visitors and the runs they started (REQ-486).
   'demo_visitors',
   'demo_runs',
@@ -363,6 +368,12 @@ beforeAll(async () => {
      VALUES ('ws_default', $1, 'home', '{}'), ('ws_other', $2, 'other', '{}')`,
     [homeWf, otherWf],
   );
+  // And an example tag in each (REQ-346).
+  await db.pool.query(
+    `INSERT INTO workflow_examples (workspace_id, workflow_id, template_id, loaded_sha256)
+     VALUES ('ws_default', $1, 'tpl_home', sha256('home')), ('ws_other', $2, 'tpl_other', sha256('other'))`,
+    [homeWf, otherWf],
+  );
   // And a builder draft in each (REQ-314).
   await db.pool.query(
     `INSERT INTO workflow_builder_drafts (workspace_id, workflow_id, definition, ui, base_sha256)
@@ -587,6 +598,13 @@ beforeAll(async () => {
             ($2, 'ws_other', 'workflow', 'wf_other', '2026-12-01', 'daily_spend', 9, 1, 5, 'unclear', '{}')`,
     [`san_${'a'.repeat(32)}`, `san_${'b'.repeat(32)}`],
   );
+  // A weekly insight digest in each workspace (REQ-599).
+  await db.pool.query(
+    `INSERT INTO ai_insight_digests (id, workspace_id, week_from, week_to, insights)
+     VALUES ($1, 'ws_default', '2026-11-30', '2026-12-06', '{}'),
+            ($2, 'ws_other', '2026-11-30', '2026-12-06', '{}')`,
+    [`aid_${'a'.repeat(32)}`, `aid_${'b'.repeat(32)}`],
+  );
   await db.pool.query(
     `INSERT INTO ai_spend_anomaly_days (workspace_id, day)
      VALUES ('ws_default', '2026-12-01'), ('ws_other', '2026-12-01')`,
@@ -638,6 +656,13 @@ beforeAll(async () => {
      VALUES ('ws_default', $1, 'https://example.com/r', 'relay/workflows/a.json', 'main', $3, 'usr_x'),
             ('ws_other', $2, 'https://example.com/r', 'relay/workflows/b.json', 'main', $3, 'usr_x')`,
     [homeWf, otherWf, 'a'.repeat(40)],
+  );
+  // A tenant binding in each workspace (REQ-384).
+  await db.pool.query(
+    `INSERT INTO workflow_secret_bindings (workspace_id, workflow_id, tenant, name, bound_to, updated_by)
+     VALUES ('ws_default', $1, 'acme', 'KEY', 'KEY_ACME', 'usr_x'),
+            ('ws_other', $2, 'acme', 'KEY', 'KEY_ACME', 'usr_x')`,
+    [homeWf, otherWf],
   );
   // A live hold in each workspace (REQ-417 part two).
   await db.pool.query(
