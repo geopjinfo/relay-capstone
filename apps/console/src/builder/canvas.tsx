@@ -116,6 +116,24 @@ function ariaLabelOf(
   return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${repeat}${issues}${onPath}${tested}`;
 }
 
+export interface CardPosition {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Cards placed by hand keep their place over the layout; an unknown id is ignored. */
+function pinnedOver(
+  nodes: StepNode[],
+  pinned: Readonly<Record<string, CardPosition>> | undefined,
+): StepNode[] {
+  // The same array with nothing pinned, so the layout's own cards stay the drawn ones.
+  if (pinned === undefined || Object.keys(pinned).length === 0) return nodes;
+  return nodes.map((n) => {
+    const at = Object.hasOwn(pinned, n.id) ? pinned[n.id] : undefined;
+    return at === undefined ? n : { ...n, position: { x: at.x, y: at.y } };
+  });
+}
+
 export interface CanvasProps {
   readonly graph: Graph;
   /** The region's accessible name. */
@@ -139,6 +157,10 @@ export interface CanvasProps {
   readonly onFailure?: string;
   /** Steps a description just drafted (REQ-562): their cards fade in, staggered. */
   readonly arriving?: ReadonlySet<string>;
+  /** In edit mode: cards placed by hand, by card id; the rest follow the layout (REQ-326). */
+  readonly pinned?: Readonly<Record<string, CardPosition>>;
+  /** Every hand placement as it lands, and `{}` on Tidy. */
+  readonly onPinnedChange?: (pinned: Readonly<Record<string, CardPosition>>) => void;
 }
 
 function placed(
@@ -336,10 +358,12 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const badges = useContext(IdempotencyContext);
   const testRun = useContext(TestRunContext);
   const drafted = useContext(DraftedContext);
-  const initial = useMemo(
+  const laidOut = useMemo(
     () => placed(laid.nodes, stepHref, editing, categoryOf, badges, testRun),
     [laid, stepHref, editing, categoryOf, badges, testRun],
   );
+  const pinned = editing ? props.pinned : undefined;
+  const initial = useMemo(() => pinnedOver(laidOut, pinned), [laidOut, pinned]);
   const selectedIds = editing ? props.selected : undefined;
   // Reset to the layout when the graph changes; React's documented way to derive state.
   const [state, setState] = useState({ from: initial, nodes: initial, sel: selectedIds });
@@ -547,8 +571,23 @@ export function Canvas(props: CanvasProps): JSX.Element {
     [graph],
   );
 
+  // Where each card being moved is now; handed up once the move lands.
+  const moving = useRef(new Map<string, CardPosition>());
+  const { onPinnedChange } = props;
   const onNodesChange = (changes: NodeChange<StepNode>[]): void => {
     setState((s) => ({ ...s, nodes: applyNodeChanges(changes, s.nodes) }));
+    if (onPinnedChange === undefined) return;
+    const landed: Record<string, CardPosition> = {};
+    for (const c of changes) {
+      if (c.type !== 'position') continue;
+      if (c.position !== undefined) moving.current.set(c.id, c.position);
+      // A drag reports `dragging: false` at its end; a keyboard move reports no dragging at all.
+      if (c.dragging === true) continue;
+      const at = moving.current.get(c.id);
+      moving.current.delete(c.id);
+      if (at !== undefined) landed[c.id] = { x: at.x, y: at.y };
+    }
+    if (Object.keys(landed).length > 0) onPinnedChange({ ...pinned, ...landed });
   };
 
   return (
@@ -636,7 +675,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
               {...(editing
                 ? {
                     onTidy: () => {
-                      setState({ from: initial, nodes: initial, sel: selectedIds });
+                      setState({ from: laidOut, nodes: laidOut, sel: selectedIds });
+                      onPinnedChange?.({});
                     },
                   }
                 : {})}

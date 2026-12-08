@@ -2556,6 +2556,14 @@ Part two, finding steps and drawing only what's in view (D-1635):
 - The read-only canvas on workflow and run pages is unchanged: no search, every card drawn.
 - Not in part two: notes and groups. Both live in the layout sidecar (REQ-313), which the builder doesn't load or save yet, so they wait for that.
 
+Part three, keeping the layout (D-1636):
+
+- Under the production profile the builder reads `GET /workflows/{id}/builder` once when it opens, and opens with the stored step names, branch names and the cards placed by hand where they were left. A stored place that matches where the layout puts the card counts as the layout's, so that card still follows the layout after an edit.
+- A card moved by hand (dragged, or moved with the arrow keys) keeps its place through later edits until Tidy, which puts every card back on the layout.
+- When a card, a name, a branch name or a placement changes, the builder saves the whole layout with `PUT /workflows/{id}/builder/ui` 800 ms after changes pause, one save at a time, each at the revision the last one returned. Every step's place is stored, with its name and branch names; notes, groups and any other stored field are kept as loaded. A settings edit alone saves nothing, and opening saves nothing.
+- A save refused as `revision_conflict` (another tab saved first) reads the current revision and saves this layout over it once. Any other failure says "The layout didn't save" in the builder's status line, and the next change tries again. Leaving the builder sends a waiting save at once.
+- Under graded, or when the layout fails to load, the builder opens as before with the layout as page state and makes no layout call.
+
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
 - Under `RELAY_PROFILE=production`, `PUT /workflows/{id}/builder/draft` with `{definition, ui}` and `If-Match: <revision>` (0 to start) autosaves; the definition only has to be a JSON object of at most 1 MiB, as `PUT /workflows/{id}` takes (413 `payload_too_large` otherwise). It never changes `workflows.definition`, the status or a version, so a published workflow's hooks keep answering 202.
