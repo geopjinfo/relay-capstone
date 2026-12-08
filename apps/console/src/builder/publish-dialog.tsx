@@ -8,6 +8,7 @@ import { useVersionAction } from '../hooks/use-workflow-console.js';
 import { Narration } from '../narrator/narration.js';
 import type { StepNames } from '../narrator/narrate.js';
 import { IdempotencySummary } from './idempotency-badge.js';
+import { PublishEstimate } from './publish-estimate-panel.js';
 import { whereOf } from './issues-panel.js';
 import { useSaveDraft } from './use-save-draft.js';
 import { useUndoHandlerWrites } from './use-undo-handler.js';
@@ -199,6 +200,7 @@ export function PublishDialog(props: {
           }}
         />
       )}
+      <PublishEstimate definition={definition} />
       <Narration
         definition={definition}
         names={props.names}

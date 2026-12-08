@@ -2526,6 +2526,16 @@ Decision D-1485.
 - Publishing an edited definition saves it with `PUT /workflows/{id}`, then publishes; an unchanged one only publishes. If publish refuses after the save, the dialog says the edits are kept as the draft, and the saved definition becomes the baseline for the next try.
 - Publish validation stays structural: the dialog blocks only on publish's own errors, never on a warning or lint finding.
 
+### REQ-373 Step and cost estimate at publish (v2 Should, G7b, size S)
+Depends on REQ-312 and REQ-323. Decision D-1751. Built in parts. Part one, below, is the step estimate. Part two, not built, adds a cost estimate from the REQ-281 cost ledger's prices.
+
+Part one:
+- The publish dialog has a "The most one run can take" section, worked out from the definition on screen alone, before anything is saved or sent. It lists Steps, AI calls, Approvals, Delays and Caps.
+- Steps: the longest path from the entry, by the same links the graph draws, with "the cap is N". If a loop is reachable, it's the step cap: "a loop can repeat until the run stops there". If there's no loop but the longest path is longer than the cap, it says a run that takes that path fails at the cap.
+- Each count takes its own worst path, since the path with the most AI steps need not be the longest. AI calls is up to 2 per AI step (the call and its one repair). With a reachable loop it gives the AI steps per pass and says a loop repeats them, with no total. Approvals counts the approval steps on the worst path, each waiting for a person.
+- Delays sums fixed `seconds` along the worst path, shown in its two largest units ("1 h 5 min"), per pass when a loop is reachable. A delay whose `seconds` is a template adds "some set when the run starts". A target that names no step ends the path, as the engine ends it. An empty draft counts zero.
+- Caps lists the step cap and, where set, the timeout and the AI token cap.
+
 ### REQ-512 Edge semantics (v2 Must, G7b)
 - A condition's edges carry its branch names, or Yes and No (REQ-320, already built).
 - An approval's way on, to its next step or its End pill, is labelled "Approved", and its accessible name ends ", approved".
