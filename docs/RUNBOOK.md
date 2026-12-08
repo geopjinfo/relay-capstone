@@ -1401,6 +1401,19 @@ What a trace holds: the api request span, `run.trigger`, each claim's `worker.cl
 
 If spans stop arriving, look for `trace flush incomplete` at shutdown and for 401 or 403 answers at the collector (a wrong header). An export that fails never fails a request or a step.
 
+## Error reporting
+
+Off by default (REQ-474, D-1772). Set `SENTRY_DSN` on the api and every worker to send errors to a Sentry project; `SENTRY_ENVIRONMENT` names the environment and defaults to the profile:
+
+```sh
+SENTRY_DSN=https://<key>@o0.ingest.sentry.io/<project id>   # a secret: keep it in the secret store
+SENTRY_ENVIRONMENT=prod
+```
+
+What gets sent: every error or fatal log line that has an error object (`unhandled error`, `claim failed`, `checkpoint failed on a database error`, and so on), as one event named by the log message. An event carries the error's type and stack, the service, and the line's `run_id`, `step_seq`, `trace_id`, `request_id`, `worker_id`, `component` and `error_code` as tags, so you can jump from an event to the run and its logs. The error's own message shows as `[Redacted]`, because it can quote a payload value; read it in the logs by `request_id` or `run_id`. Nothing else leaves: no request, header, cookie, user, breadcrumb or local variable.
+
+Each process sends at most 30 events a minute and drops the rest, so a database outage doesn't use up the project's quota; the logs keep every line. A send that fails or times out (5 s) never fails a request or a step. At shutdown the api and worker wait up to 2 s for queued events and log `error report flush incomplete` if some didn't go.
+
 ## TLS and the reverse proxy
 
 The api speaks plain HTTP. In production, put a reverse proxy in front of it to end TLS, and keep the api's port off the public network (REQ-269). Under `RELAY_PROFILE=production` the api sends `Strict-Transport-Security`, so once a browser has seen the site over HTTPS it refuses plain HTTP for a year. Only turn the profile on behind a working certificate.

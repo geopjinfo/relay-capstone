@@ -1636,6 +1636,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `OTEL_ENABLED` | boolean | `false` | no | api, worker | `false`; `true` with `--profile addons` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | url; refused with `RELAY_OTLP_PRESET` | `http://localhost:4318`, or the preset's | no | api, worker | `http://jaeger:4318` |
 | `RELAY_OTLP_PRESET` | `datadog`, `grafana` or `honeycomb`, with `RELAY_OTLP_PRESET_KEY` (secret), `RELAY_OTLP_PRESET_REGION`, and for Grafana `RELAY_OTLP_PRESET_ENDPOINT` and `RELAY_OTLP_PRESET_INSTANCE` ([D-1770](../../DECISIONS.md)) | unset | no | api, worker | unset |
+| `SENTRY_DSN` | Sentry DSN, a secret; with `SENTRY_ENVIRONMENT` (default the profile) ([D-1772](../../DECISIONS.md)) | unset (off) | no | api, worker | unset |
 | `OTEL_TRACES_SAMPLER` | not in the Zod schema; the OpenTelemetry SDK reads it | `parentbased_always_on` ([D-122](../../DECISIONS.md)) | no | api, worker (SDK) | default |
 | `RELAY_EXT_CATALOG` | boolean, a v2 (`forced_off`) flag: on under `graded` is a startup error | `false` | no | api, worker | unset |
 | `RELAY_API_KEYS` | boolean, a v2 (`forced_off`) flag: platform routes also take workspace API keys (REQ-212) | `false` under `graded`, `true` under `production` | no | api | unset |
