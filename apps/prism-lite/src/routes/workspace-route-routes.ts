@@ -21,6 +21,7 @@ type RouteRefusal =
       readonly reason:
         'unknown_connection' | 'unknown_model' | 'no_structured_output' | 'data_controls';
     }
+  | { readonly kind: 'cache_zero_retention' }
   | { readonly kind: 'conflict'; readonly latest: number }
   | { readonly kind: 'route_limit' }
   | { readonly kind: 'version_limit' }
@@ -62,6 +63,7 @@ const error = (code: string, message: string, extra: Record<string, unknown> = {
 
 const REFUSALS = {
   invalid_step: 400,
+  cache_zero_retention: 400,
   conflict: 409,
   route_limit: 409,
   version_limit: 409,
@@ -75,6 +77,11 @@ function refusal(r: RouteRefusal) {
         index: r.index,
         reason: r.reason,
       });
+    case 'cache_zero_retention':
+      return error(
+        'route_cache_zero_retention',
+        'a route that requires zero retention cannot keep answers in the cache',
+      );
     case 'conflict':
       return error('route_version_conflict', 'the route changed since that version', {
         latestVersion: r.latest,

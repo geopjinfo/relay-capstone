@@ -9,7 +9,7 @@ import type {
   RouteTestResult,
 } from '../lib/gateway-schemas.js';
 import type { AiRouteGateService, RouteChangeProof } from '../services/ai-route-gate-service.js';
-import type { AiRouteService } from '../services/ai-route-service.js';
+import { cacheRefusal, type AiRouteService } from '../services/ai-route-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 export interface AiRouteController {
@@ -55,6 +55,9 @@ export function createAiRouteController(
     },
     async save(workspaceId, alias, input, source) {
       const { evidence, override, ...route } = input;
+      // A zero-retention route can't take the cache (REQ-422): refused before the gate runs evals.
+      const refused = cacheRefusal(route);
+      if (refused?.ok === false) return toErrorResult(refused.error);
       // Checked before the gateway hears of it: a refused change stores no version.
       const verdict = await gate?.check(workspaceId, alias, route, { evidence, override });
       if (verdict?.ok === false) return toErrorResult(verdict.error);

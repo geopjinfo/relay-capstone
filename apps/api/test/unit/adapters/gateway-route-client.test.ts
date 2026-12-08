@@ -55,6 +55,9 @@ describe('gateway route client (REQ-415 part three)', () => {
       expect(await save()).toEqual({ kind: 'invalid_step', index: 0, reason: 'data_controls' });
       answer(409, { error: { code: 'route_version_conflict', message: 'x', latestVersion: 3 } });
       expect(await save()).toEqual({ kind: 'conflict', latestVersion: 3 });
+      // REQ-422: a zero-retention route that asks for the cache.
+      answer(400, { error: { code: 'route_cache_zero_retention', message: 'x' } });
+      expect(await save()).toEqual({ kind: 'cache_zero_retention' });
       answer(409, { error: { code: 'route_limit', message: 'x' } });
       expect(await save()).toEqual({ kind: 'route_limit' });
       answer(409, { error: { code: 'route_version_limit', message: 'x' } });

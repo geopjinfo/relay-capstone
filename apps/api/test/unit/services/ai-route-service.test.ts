@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuditRepository, NewAuditEvent, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../../../src/lib/audit-source.js';
 import type { GatewayAdmin, RouteAnswer } from '../../../src/adapters/gateway-admin-client.js';
+import { createAiRouteController } from '../../../src/controllers/ai-route-controller.js';
+import type { AiRouteGateService } from '../../../src/services/ai-route-gate-service.js';
 import { createAiRouteService } from '../../../src/services/ai-route-service.js';
 
 const SOURCE: AuditSource = {
@@ -99,6 +101,37 @@ describe('ai route service (REQ-415 part three)', () => {
     expect(h.rows[0]?.summary).toMatchObject({ version: 2, cache: true });
   });
 
+  it('REQ-422: a zero-retention route that asks for the cache is refused on the cache field, and the gateway, the gate and the audit never hear of it', async () => {
+    const h = harness({ kind: 'ok', body: SAVED });
+    const input = {
+      steps: [step],
+      requires: { zeroRetention: true as const },
+      cache: true as const,
+    };
+    const res = await h.service.save(WS, 'smart', input, SOURCE);
+    expect(res.ok ? undefined : res.error).toMatchObject({
+      code: 'route_cache_zero_retention',
+      details: [expect.objectContaining({ code: 'cache_zero_retention', path: 'cache' })],
+    });
+    expect(h.route).not.toHaveBeenCalled();
+    expect(h.rows).toHaveLength(0);
+    const check = vi.fn<AiRouteGateService['check']>();
+    const save = vi.spyOn(h.service, 'save');
+    const controller = createAiRouteController(h.service, { check });
+    const answered = await controller.save(WS, 'smart', input, SOURCE);
+    expect(answered.status).toBe(400);
+    expect(answered.body).toMatchObject({ error: { code: 'route_cache_zero_retention' } });
+    expect(check).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    // Either half alone is a plain save.
+    for (const ok of [
+      { steps: [step], cache: true as const },
+      { steps: [step], requires: { zeroRetention: true as const } },
+    ]) {
+      expect((await h.service.save(WS, 'smart', ok, SOURCE)).ok).toBe(true);
+    }
+  });
+
   it('REQ-415: retiring is audited as a change to a retired version', async () => {
     const h = harness({
       kind: 'ok',
@@ -118,6 +151,7 @@ describe('ai route service (REQ-415 part three)', () => {
     const cases: [RouteAnswer, string, number?][] = [
       [{ kind: 'invalid_step', index: 1, reason: 'no_structured_output' }, 'invalid_route_step'],
       [{ kind: 'conflict', latestVersion: 4 }, 'route_version_conflict'],
+      [{ kind: 'cache_zero_retention' }, 'route_cache_zero_retention'],
       [{ kind: 'route_limit' }, 'route_limit_reached'],
       [{ kind: 'version_limit' }, 'route_version_limit_reached'],
       [{ kind: 'not_found' }, 'not_found'],

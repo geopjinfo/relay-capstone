@@ -73,6 +73,8 @@ export type RouteAnswer =
   | { readonly kind: 'ok'; readonly body: unknown }
   | { readonly kind: 'invalid_step'; readonly index: number; readonly reason: RouteStepReason }
   | { readonly kind: 'conflict'; readonly latestVersion: number }
+  /** A save asked a zero-retention route to keep answers in the cache (REQ-422). */
+  | { readonly kind: 'cache_zero_retention' }
   | { readonly kind: 'refused' | 'not_found' | 'route_limit' | 'version_limit' }
   /** A test asked of a workspace whose run key the gateway doesn't hold (REQ-426). */
   | { readonly kind: 'run_key_missing' }
@@ -147,6 +149,7 @@ const RouteRefusal = z.object({
       ]),
     }),
     z.object({ code: z.literal('route_version_conflict'), latestVersion: z.int().min(0) }),
+    z.object({ code: z.literal('route_cache_zero_retention') }),
     z.object({ code: z.literal('route_limit') }),
     z.object({ code: z.literal('route_version_limit') }),
   ]),
@@ -454,6 +457,8 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
                 return { kind: 'invalid_step', index: e.index, reason: e.reason };
               case 'route_version_conflict':
                 return { kind: 'conflict', latestVersion: e.latestVersion };
+              case 'route_cache_zero_retention':
+                return { kind: 'cache_zero_retention' };
               case 'route_limit':
                 return { kind: 'route_limit' };
               case 'route_version_limit':

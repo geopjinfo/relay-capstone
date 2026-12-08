@@ -4655,6 +4655,14 @@ Part three, per route (D-1776):
 - Relay sends `x-prism-cache: allow` on a routed `ai` step's first call too, when its workflow set `ai_cache`; both the workflow and the route have to opt in.
 - The route's audit row records `cache: true` when the version has it. The console's route editor has an "Answer repeat calls from the cache" checkbox, the route card says when a route caches, and a save that turns it on or off says so.
 
+Part three guards (D-1892, D-1893):
+
+- A route save with `cache: true` and `requires.zeroRetention: true` is refused with 400 `route_cache_zero_retention` and stores no version, at the gateway's admin route API and at the api's `POST /ai/routes/{alias}`, where it is refused before the eval gate or the gateway hears of it, with a detail on `cache`. The console shows the refusal on the cache checkbox. Either setting alone saves as before.
+- On a route version with the cache, the gateway keeps an answer only when its first choice finished with `finish_reason: "stop"` and, when the call sent a `response_format` or came from a Relay run key, its content parses as JSON; any other answer goes back to the caller and is not stored. An external key's answer without a `response_format` needs only `stop`.
+- A different `response_format`, prompt or `max_tokens` is a different entry; a stream neither reads nor writes the cache; a hit writes no answer-replay row, so REQ-570's rows stay each step's own answer.
+- A hit is logged and booked with the stored answer's prompt and completion tokens at cost 0 (`x-prism-cost-usd: 0.000000`); a workflow without `ai_cache` never asks, routed or not.
+- Purging is by a new route version or `PRISM_CACHE_TTL_SECONDS=0`, never by deleting from `prism.cache`, which also holds REQ-570's replay rows (RUNBOOK).
+
 ### REQ-423 External virtual keys (v2 Could, G8, size S)
 
 Depends on REQ-410 and REQ-122, and routes through a workspace's provider connections (REQ-411). Decision D-1610 (decided D-K2: Could, production only, off by default). Built in two parts: the gateway (part one), then the api proxy with its audit rows and the console (part two).

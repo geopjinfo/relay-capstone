@@ -110,6 +110,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   key_limit_reached: 409,
   invalid_route_step: 400,
   route_version_conflict: 409,
+  route_cache_zero_retention: 400,
   route_limit_reached: 409,
   route_version_limit_reached: 409,
   run_key_mint_in_progress: 409,
@@ -303,6 +304,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     "AI route: a step names a connection this workspace doesn't have, a model outside its catalog, or a model without structured output; details name the step (REQ-415, production profile)",
   route_version_conflict:
     'AI route: the route changed since the version this edit was made from; details carry the latest version to reload (REQ-415, production profile)',
+  route_cache_zero_retention:
+    'AI route: a route that requires zero retention cannot keep answers in the exact-match cache; details name the cache field (REQ-422, production profile)',
   route_limit_reached:
     'AI route: the workspace holds 100 route names, retired ones included (REQ-415, production profile)',
   route_version_limit_reached:
