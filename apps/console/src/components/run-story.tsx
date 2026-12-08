@@ -1,6 +1,6 @@
 import { useId, type JSX } from 'react';
 import type { StoryLine } from '../narrator/run-story.js';
-import { plainText } from '../narrator/narrate.js';
+import { plainText } from '@relay/contract/narrate';
 
 /**
  * The run story (REQ-361): what each step did in one sentence, linked to the step, with the

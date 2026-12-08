@@ -84,6 +84,7 @@ const CONTRACT_BROWSER_ENTRIES = [
   'event-stream',
   'feature-flags',
   'idempotency',
+  'narrate',
   'relay-profiles',
   'retention',
   'settings',
