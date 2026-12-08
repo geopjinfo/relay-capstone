@@ -2943,7 +2943,7 @@ Part five (D-1608) puts it on the Try page:
 - Where the chaos demo has the email switch, an "Email outage" panel takes email down for 45 s and says until when; a second press within the minute is explained.
 - While `orders_resetting` is true the page says the demo is resetting its sample orders and the Start buttons wait, so a visitor never meets a refund's 409.
 
-Part six (D-1609) gives the trial a refund workflow that runs on the mock model:
+Part six (D-1609) gives the trial a refund workflow that runs on the mock model (retired by REQ-509 part two, D-1712, which seeds the template itself on the scripted model):
 - With `RELAY_SEED_DEMO=true`, under any profile, `migrate` also publishes `wf_refund_once_demo`, named "Refund once (demo, rule-based check)". It is the `wf_refund_once` template's steps after the policy check, with the AI check replaced by a condition (`days_since_delivery` under 31), a manual trigger and no AI tokens. Without `RELAY_SEED_DEMO=true` it is not seeded, so graded's seeds are the pack's four.
 - The chaos demo lists it first on the Try page, with a sample input on seeded order `ord_2001`. Since every visitor refunds that same order, the quiet-moment reset (part four) now fires once any seeded order is refunded, not only once all three are.
 
@@ -2958,6 +2958,11 @@ Part one (D-1711), a scripted demo model:
 - With `RELAY_DEMO_MODEL_PORT` set, the chaos controller serves `POST /v1/chat/completions`. It answers an `ai` step of a showcase template (a `templates/*/manifest.json` with a `showcase` block) with the template's own sample answer, chosen by matching the resolved prompt to the step's prompt and the quoted `trigger.body` values to a sample's.
 - A prompt that matches no showcase step, matches no sample, or fits samples with different answers gets a 422, so the step fails. Nothing is guessed. The injection sample has no answer, so the input guard holds it.
 - Demo workers call it as `relay-demo-scripted`. Graded compose and the hosted deploy templates never name it.
+
+Part two (D-1712), the showcases as their templates define them:
+- With `RELAY_SEED_DEMO=true`, `migrate` publishes `wf_refund_once` and `wf_triage_guarded` from `templates/`, unchanged except for a fresh random webhook secret in place of the template's redacted one, and validated with the input guard allowed. The rule-based copy from REQ-585 part six is no longer seeded or listed.
+- The demo api turns on `RELAY_AI_INPUT_GUARD` and lists the two showcases first; the pack's `wf_support_triage` is no longer offered, since the scripted model has no answers for it.
+- On `#/try` a showcase says its AI steps run on a scripted demo model that only answers the sample inputs, and offers its template's named samples (including "Try an injection") to fill the input.
 
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
 

@@ -121,9 +121,13 @@ describe('REQ-490: the chaos demo deployment', () => {
     for (const name of ['chaos', 'chaos-gate']) expect(list(service(name).ports), name).toEqual([]);
   });
 
-  it('REQ-585: the rule-based refund copy leads the Try page, seeded because RELAY_SEED_DEMO is on', () => {
-    expect(String(env('api')['RELAY_DEMO_WORKFLOWS']).split(',')[0]).toBe('wf_refund_once_demo');
+  it('REQ-509: the showcases lead the Try page, seeded because RELAY_SEED_DEMO is on, with their guard on', () => {
+    const ids = String(env('api')['RELAY_DEMO_WORKFLOWS']).split(',');
+    expect(ids.slice(0, 2)).toEqual(['wf_refund_once', 'wf_triage_guarded']);
+    // The scripted model has no answers for the pack's own triage prompt.
+    expect(ids).not.toContain('wf_support_triage');
     expect(env('migrate')['RELAY_SEED_DEMO']).toBe('true');
+    expect(env('api')['RELAY_AI_INPUT_GUARD']).toBe('true');
   });
 
   it('REQ-585: the demo api has recovery on, so a failed trial run can be recovered', () => {

@@ -870,8 +870,8 @@ export interface MigrateConfig {
    */
   readonly seed: boolean;
   /**
-   * The hosted trial's refund showcase (REQ-585, D-1609): only with RELAY_SEED_DEMO=true, so the
-   * graded seed set stays the pack's four.
+   * The hosted trial's showcase templates (REQ-509, D-1712): only with RELAY_SEED_DEMO=true, so
+   * the graded seed set stays the pack's four.
    */
   readonly showcase: boolean;
 }
