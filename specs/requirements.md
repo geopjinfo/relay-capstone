@@ -3244,6 +3244,18 @@ Depends on part one and the notification channels of REQ-440 (Slack, Teams) and 
 - A notice owed while no endpoint is subscribed is still recorded, so it is not sent later when one appears.
 - Under `graded`, routes, responses, the graded OpenAPI document and deliveries are unchanged, and the sweep never runs.
 
+### REQ-488 part three: approvers chosen from run data (v2 Should, G11, GR)
+
+Depends on parts one and two. Decision D-1573.
+
+- A policy version may set `assignee_input_path`: dot-separated keys or array indexes into the run's trigger input, 1 to 8 segments of `[A-Za-z0-9_]`, at most 64 characters each (for example `manager.email` or `items.0.owner_email`). It is a lookup path, never an expression. Anything else is 400 and stores nothing. Migration `0083_approval_assignees.sql` adds the column with the same check.
+- The assignee is the active workspace member whose email equals the text at that path, compared without case. It is read under the job lock at each decision. The run's input never changes, so the same member is found each time unless their account changes. A missing value, a non-text value, an email nobody in the workspace has, or a disabled user finds nobody.
+- The assignee decides and votes as one more named approver. `required_approvals` may be at most the named approvers plus one. A decision or vote only the assignee rule allowed records `assigned: true` in its audit.
+- A version with a path is never open to everyone, even when the input names nobody. It therefore needs `approver_user_ids` or `escalation_user_ids` as a fallback, and an assignee counts as someone to escalate from.
+- No-self-approval still applies: an assignee who started the run is refused.
+- `GET /approvals/{id}/votes` shows `assignee_user_id`, or null. `GET` and `PUT` policy answers and the `policy_changed` audit show the path.
+- Under `graded`, routes, responses and the graded OpenAPI document are unchanged.
+
 ### REQ-499 Injection guard on AI steps, part one: rules, record and block (v2 Should, G12, size M)
 
 Depends on REQ-238's engine-feature pattern and REQ-546's rules. Decision D-1195.
