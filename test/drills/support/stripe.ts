@@ -5,14 +5,17 @@ const TIMEOUT_MS = 15_000;
 export const STRIPE_ORIGIN = 'https://api.stripe.com';
 
 /**
- * Stripe's origin, or a loopback stand-in from STRIPE_DRILL_ORIGIN so the drill itself can be
- * checked without a sandbox. Nothing else is accepted, so a typo can't send the key elsewhere.
+ * Where the Stripe half goes: Stripe itself, or `stand-in` for the committed loopback stand-in
+ * (stripe-stand-in.ts) that checks the drill without a sandbox. Nothing else is accepted, so a
+ * typo can't send the key to another host.
  */
-export function stripeOrigin(env: Readonly<Record<string, string | undefined>>): string {
-  const origin = env['STRIPE_DRILL_ORIGIN'];
-  if (origin === undefined || origin === '') return STRIPE_ORIGIN;
-  if (origin === STRIPE_ORIGIN || /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(origin)) return origin;
-  throw new Error('STRIPE_DRILL_ORIGIN must be https://api.stripe.com or http://127.0.0.1:<port>');
+export function stripeTarget(
+  env: Readonly<Record<string, string | undefined>>,
+): 'stripe' | 'stand-in' {
+  const target = env['STRIPE_DRILL_TARGET'];
+  if (target === undefined || target === '' || target === 'stripe') return 'stripe';
+  if (target === 'stand-in') return 'stand-in';
+  throw new Error('STRIPE_DRILL_TARGET must be stripe or stand-in');
 }
 
 /** The key from STRIPE_TEST_SECRET_KEY, refused unless it is a test-mode secret or restricted key. */
@@ -48,9 +51,7 @@ export function createdIds(before: ReadonlySet<string>, after: readonly string[]
 }
 
 export interface RoundCount {
-  /** Calls the target received for the step; two when a crash came after the first landed. */
-  readonly sends: number;
-  /** Objects or effects the target made. */
+  /** Objects or effects the target made for one kill. */
   readonly effects: number;
 }
 
@@ -106,4 +107,38 @@ export async function customerIdsSince(
 
 export async function deleteCustomer(origin: string, key: string, id: string): Promise<void> {
   await stripe(origin, key, 'DELETE', `/customers/${encodeURIComponent(id)}`);
+}
+
+export interface DrillReportInput {
+  readonly date: Date;
+  readonly commit: string;
+  readonly dirty: boolean;
+  readonly node: string;
+  readonly rounds: number;
+  readonly target: 'stripe' | 'stand-in';
+  readonly stripe: readonly RoundCount[];
+  readonly ignoring: readonly RoundCount[];
+}
+
+/**
+ * What RELAY_DRILL_OUT gets. `complete` is true only when every round of both halves finished,
+ * so a drill that died partway can't pass for a release's number (REQ-484).
+ */
+export function drillReport(input: DrillReportInput): Record<string, unknown> {
+  const half = (counts: readonly RoundCount[]) => ({
+    kills: counts.length,
+    duplicates: duplicates(counts),
+  });
+  return {
+    req: 'REQ-483',
+    date: input.date.toISOString(),
+    commit: input.commit,
+    dirty: input.dirty,
+    node: input.node,
+    rounds: input.rounds,
+    complete: input.stripe.length === input.rounds && input.ignoring.length === input.rounds,
+    stripe_target: input.target,
+    stripe: half(input.stripe),
+    ignores_key: half(input.ignoring),
+  };
 }

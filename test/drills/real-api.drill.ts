@@ -9,12 +9,14 @@ import {
   createdIds,
   customerIdsSince,
   deleteCustomer,
+  drillReport,
   drillRounds,
-  duplicates,
-  stripeOrigin,
+  STRIPE_ORIGIN,
+  stripeTarget,
   stripeTestKey,
   type RoundCount,
 } from './support/stripe.js';
+import { startStripeStandIn, type StripeStandIn } from './support/stripe-stand-in.js';
 
 // REQ-483, run by hand with `pnpm drill:real-api` and a Stripe sandbox key, never in CI. Each
 // round triggers a run whose one step makes a side effect, kills the worker with SIGKILL right
@@ -23,22 +25,29 @@ import {
 // ignores the key, so it should act twice. The counts go to RELAY_DRILL_OUT for EXPERIMENTS.md.
 const key = stripeTestKey(process.env);
 const rounds = drillRounds(process.env);
-const origin = stripeOrigin(process.env);
-const ROUND_TIMEOUT_MS = 150_000;
+const target = stripeTarget(process.env);
+const ROUND_TIMEOUT_MS = 180_000;
 // Room for clock skew between this machine and Stripe when listing what a round created.
 const SKEW_S = 600;
 
 const counts: { stripe: RoundCount[]; ignoring: RoundCount[] } = { stripe: [], ignoring: [] };
+let origin = STRIPE_ORIGIN;
+let standIn: StripeStandIn | undefined;
 let receiver: NoDedupeReceiver | undefined;
 let drill: DrillStack | undefined;
 
+const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8' }).trim();
+
 beforeAll(async () => {
+  if (target === 'stand-in') {
+    standIn = await startStripeStandIn(key);
+    origin = standIn.origin;
+  }
   receiver = await startNoDedupeReceiver();
   drill = await startDrillStack({
-    ssrfAllowlist: [
-      receiver.hostPort,
-      ...(origin.startsWith('http://') ? [new URL(origin).host] : []),
-    ].join(','),
+    ssrfAllowlist: [receiver.hostPort, ...(standIn === undefined ? [] : [standIn.hostPort])].join(
+      ',',
+    ),
   });
   const put = await drill.api('PUT', '/connections/stripe_test', {
     type: 'bearer',
@@ -64,25 +73,25 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try {
-    const out = {
-      req: 'REQ-483',
-      date: new Date().toISOString(),
-      commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    const report = drillReport({
+      date: new Date(),
+      commit: git('rev-parse', 'HEAD'),
       // A drill on uncommitted code can't stand as a release's number (REQ-484).
-      dirty: execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim() !== '',
+      dirty: git('status', '--porcelain') !== '',
       node: process.version,
       rounds,
-      stripe_origin: origin,
-      stripe: { kills: counts.stripe.length, duplicates: duplicates(counts.stripe) },
-      ignores_key: { kills: counts.ignoring.length, duplicates: duplicates(counts.ignoring) },
-    };
-    const text = `${JSON.stringify(out, null, 2)}\n`;
+      target,
+      stripe: counts.stripe,
+      ignoring: counts.ignoring,
+    });
+    const text = `${JSON.stringify(report, null, 2)}\n`;
     const path = process.env['RELAY_DRILL_OUT'];
     if (path !== undefined && path !== '') writeFileSync(path, text);
     process.stdout.write(text);
   } finally {
     try {
       await receiver?.close();
+      await standIn?.close();
     } finally {
       await drill?.stop();
     }
@@ -97,18 +106,22 @@ describe('real-API duplicate drills (REQ-483)', () => {
       for (let i = 0; i < rounds; i += 1) {
         const since = Math.floor(Date.now() / 1000) - SKEW_S;
         const before = new Set(await customerIdsSince(origin, key, since));
-        const { runId, sentKey, crash, run } = await drill.killAfterFirstCall('wf_stripe_customer');
-        const made = createdIds(before, await customerIdsSince(origin, key, since));
-        // Clean up before asserting, so a failed round leaves the sandbox as it found it.
-        for (const id of made) await deleteCustomer(origin, key, id);
-        counts.stripe.push({ sends: 2, effects: made.length });
+        let made: string[];
+        let result;
+        try {
+          result = await drill.killAfterFirstCall('wf_stripe_customer');
+        } finally {
+          // Even when the round throws, the customer it made goes, so the sandbox is left as found.
+          made = createdIds(before, await customerIdsSince(origin, key, since));
+          for (const id of made) await deleteCustomer(origin, key, id);
+        }
+        counts.stripe.push({ effects: made.length });
 
-        expect(crash).toEqual({ code: null, signal: 'SIGKILL' });
-        expect(sentKey).toBe(`${runId}:1`);
-        expect(run.status).toBe('succeeded');
+        expect(result.crash).toEqual({ code: null, signal: 'SIGKILL' });
+        expect(result.run.status).toBe('succeeded');
         expect(made).toHaveLength(1);
         // Stripe answered the repeat with the first customer, so the run records that one.
-        expect(run.steps.find((s) => s.node_id === 'act')?.output).toMatchObject({
+        expect(result.run.steps.find((s) => s.node_id === 'act')?.output).toMatchObject({
           body: { id: made[0] },
         });
       }
@@ -124,7 +137,7 @@ describe('real-API duplicate drills (REQ-483)', () => {
         const from = receiver.effects.length;
         const { runId, crash, run } = await drill.killAfterFirstCall('wf_no_dedupe');
         const mine = receiver.effects.slice(from);
-        counts.ignoring.push({ sends: mine.length, effects: mine.length });
+        counts.ignoring.push({ effects: mine.length });
 
         expect(crash).toEqual({ code: null, signal: 'SIGKILL' });
         expect(run.status).toBe('succeeded');

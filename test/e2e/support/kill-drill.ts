@@ -3,9 +3,9 @@ import { createTestDatabase, type TestDatabase } from '../../harness/test-db.js'
 import { isMsg, spawnWorker, type WorkerProcess } from '../../harness/worker-process.js';
 import { startApiStack, STACK_TOKEN, type ApiStack } from './in-process-stack.js';
 
-// The kill -9 drill shared by the REQ-477 style e2e tests and the manual real-API drill
-// (REQ-483): the api in this process on the production profile, workers as real processes, and
-// a worker that kills itself with SIGKILL right after its first side-effect call returned.
+// The REQ-477 kill -9 drill as a helper for REQ-483's e2e test and manual real-API drill: the api
+// in this process on the production profile, workers as real processes, and a worker that kills
+// itself with SIGKILL right after its first side-effect call returned.
 const PRODUCT_WORKER = '../../apps/worker/src/main.ts';
 const CRASH_WORKER = './crash-after-call-worker.ts';
 const KEK = Buffer.alloc(32, 7).toString('base64');
@@ -26,8 +26,6 @@ export interface DrillStackOptions {
 
 export interface KillDrillResult {
   readonly runId: string;
-  /** The step key the crashed worker sent, `{run_id}:1` when the drill is sound. */
-  readonly sentKey: unknown;
   /** How the crashed worker ended; `{ code: null, signal: 'SIGKILL' }` when the drill is sound. */
   readonly crash: { readonly code: number | null; readonly signal: NodeJS.Signals | null };
   /** The resumed run once it ended. */
@@ -140,10 +138,14 @@ export async function startDrillStack(options: DrillStackOptions = {}): Promise<
       const crashed = start(CRASH_WORKER, `drill-crash-${String(drills)}`, ['1']);
       const landed = await crashed.waitFor(isMsg('crashing after call'), 60_000);
       const crash = await crashed.ended();
+      // A run an earlier failed round left open could be claimed instead; its numbers aren't ours.
+      if (landed['key'] !== `${runId}:1`) {
+        throw new Error(`the crash worker sent ${String(landed['key'])}, not ${runId}:1`);
+      }
       const next = start(PRODUCT_WORKER, `drill-resume-${String(drills)}`);
       try {
         await next.waitFor(isMsg('run claimed', { run_id: runId, reclaimed: true }), 30_000);
-        return { runId, sentKey: landed['key'], crash, run: await waitForEnd(runId, 60_000) };
+        return { runId, crash, run: await waitForEnd(runId, 60_000) };
       } finally {
         await next.kill();
       }

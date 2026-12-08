@@ -1289,12 +1289,12 @@ Run REQ-483 by hand before a release, never in CI. It needs Docker for the test 
 
 ```sh
 export STRIPE_TEST_SECRET_KEY=sk_test_...
-RELAY_DRILL_ROUNDS=10 RELAY_DRILL_OUT=drill.json pnpm drill:real-api
+RELAY_DRILL_ROUNDS=10 RELAY_DRILL_OUT=/tmp/drill.json pnpm drill:real-api
 ```
 
-Each round starts a run, kills the worker with SIGKILL right after its call landed, and lets another worker finish the run with the same step key. Stripe must make one customer per round, and the run must record that customer; a local receiver that ignores the key must act exactly twice per round. The drill deletes the customers it made. `drill.json` holds the date, commit, `dirty` flag and both duplicate counts; copy them into EXPERIMENTS.md (E-025) for the release, and only from a clean tree.
+Each round starts a run, kills the worker with SIGKILL right after its call landed, and lets another worker finish the run with the same step key. Stripe must make one customer per round, and the run must record that customer; a local receiver that ignores the key must act exactly twice per round. The drill deletes the customers it made, also when a round fails. Write the report outside the repository, so it doesn't mark the next run dirty. It holds the date, commit, `dirty` and `complete` flags and both duplicate counts; copy them into EXPERIMENTS.md (E-025) only when `complete` is true and `dirty` is false.
 
-The worker calls Stripe directly, so run it on a machine with direct HTTPS access; Node's fetch doesn't use `HTTPS_PROXY`. A key that isn't `sk_test_` or `rk_test_` is refused before anything starts. To check the drill itself without a sandbox, point `STRIPE_DRILL_ORIGIN` at a stand-in on `http://127.0.0.1:<port>` that serves `/v1/customers`.
+The worker calls Stripe directly, so run it on a machine with direct HTTPS access; Node's fetch doesn't use `HTTPS_PROXY`. A key that isn't `sk_test_` or `rk_test_` is refused before anything starts. To check the drill itself without a sandbox, set `STRIPE_DRILL_TARGET=stand-in` and any `sk_test_` key: the drill then starts a loopback stand-in that keeps answers per key as Stripe documents. That proves the drill, not Stripe, and the report says `stripe_target: stand-in`.
 
 ## Kubernetes (Helm)
 

@@ -7,7 +7,8 @@ import { startNoDedupeReceiver, type NoDedupeReceiver } from './support/no-dedup
 // REQ-483: the other half of the duplicate story. REQ-477 drills receivers that dedupe on
 // Idempotency-Key; this one ignores it. A crash after the call landed and before its checkpoint
 // gives exactly one repeat, with the same key: what the badge's "not honoured" stands for (REQ-480).
-const DRILL_TIMEOUT_MS = 120_000;
+// Above the helper's own waits (60 + 30 + 60 s), so a slow run fails with the worker's log tail.
+const DRILL_TIMEOUT_MS = 180_000;
 
 let receiver: NoDedupeReceiver | undefined;
 let drill: DrillStack | undefined;
@@ -35,10 +36,9 @@ describe(
   () => {
     it('REQ-483: a worker killed right after the call landed gives one repeat with the same key, and the run keeps the second answer', async () => {
       if (drill === undefined || receiver === undefined) throw new Error('drill not started');
-      const { runId, sentKey, crash, run } = await drill.killAfterFirstCall('wf_no_dedupe');
+      const { runId, crash, run } = await drill.killAfterFirstCall('wf_no_dedupe');
 
       expect(crash).toEqual({ code: null, signal: 'SIGKILL' });
-      expect(sentKey).toBe(`${runId}:1`);
       expect(run.status).toBe('succeeded');
       // Two effects, one key: the duplicate count for a target that ignores the key is one.
       expect(receiver.effects).toEqual([
