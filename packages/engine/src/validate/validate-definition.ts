@@ -100,7 +100,8 @@ export type PublishErrorCode =
   | 'invalid_connection_ref'
   | 'invalid_operation'
   | 'invalid_guards'
-  | 'invalid_ai_routes';
+  | 'invalid_ai_routes'
+  | 'invalid_prompt_ref';
 
 export type PublishWarningCode =
   'approval_path_missing' | 'approval_already_used' | 'limit_not_enforced' | 'ai_token_budget_zero';

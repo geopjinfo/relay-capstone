@@ -20,10 +20,12 @@ import {
   agentMcpConnections,
   approvalWitness,
   CheckCache,
+  definitionPromptHashes,
   nextFireAfter,
   operationKey,
   pinnedOperationOf,
   lintDefinition,
+  resolvePromptRefs,
   MAX_CODE_SOURCE_BYTES,
   validateDefinition,
   type Catalog,
@@ -42,6 +44,7 @@ import type { CodeLanguage } from '@relay/code-sandbox';
 import type { AuditSource } from '../lib/audit-source.js';
 import { canonicalJson } from '../lib/canonical-json.js';
 import { definitionSha256 } from '../lib/definition-sha.js';
+import { promptHash } from '../lib/prompt-hash.js';
 import { decide, denialMessage, type Actor } from '../lib/permissions.js';
 import { restoreRedacted } from '../lib/redact.js';
 import type { Logger } from '../observability/logger.js';
@@ -184,6 +187,8 @@ export const MAX_CODE_CHECKS = 25;
 const UNREAD = Symbol('unread');
 /** Pinned operations one publish reads before its transaction (REQ-494, D-1517). */
 const MAX_OPERATION_READS = 30;
+// The same 1 MiB the request body allows, so a frozen version is never bigger than a sent one.
+const MAX_FROZEN_BYTES = 1_048_576;
 // Compiled checks shared by every publish; two per pin, so one publish's all fit (issue #466).
 const operationChecks = new CheckCache(2 * MAX_OPERATION_READS + 4);
 type StoredDefinition = WorkflowDefinition | null | typeof UNREAD;
@@ -322,6 +327,11 @@ export function createWorkflowService(deps: {
   readonly webhookDedupe?: boolean;
   /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
   readonly liveEdit?: boolean;
+  /**
+   * RELAY_PROMPT_REGISTRY (REQ-282): an ai or agent prompt may be `{"$prompt": "<sha256>"}`, and
+   * publish freezes the text it names into the version, so a run never reads the registry.
+   */
+  readonly promptRegistry?: boolean;
   /** RELAY_GIT_WORKFLOWS (REQ-504): workflows managed in Git refuse edits that name no commit. */
   readonly gitWorkflows?: boolean;
   /**
@@ -597,6 +607,48 @@ export function createWorkflowService(deps: {
     return parts === null ? null : deps.pageKey(parts[0] ?? '', parts[1] ?? '');
   };
 
+  /** Freezes `definition` with the texts read for its hashes, and caps the result (REQ-282). */
+  const freezeWith = (
+    definition: WorkflowDefinition,
+    stored: ReadonlyMap<string, string>,
+  ): Result<WorkflowDefinition> => {
+    // Trust no stored pair: a text filed under a hash it doesn't hash to resolves as unknown.
+    const bodies = new Map([...stored].filter(([hash, body]) => promptHash(body) === hash));
+    const res = resolvePromptRefs(definition, bodies);
+    if (!res.ok) {
+      const [first] = res.problems;
+      return fail(
+        'invalid_prompt_ref',
+        first?.message ?? 'a prompt reference could not be resolved',
+        res.problems.map((p) => ({ code: 'invalid_prompt_ref', path: p.path, message: p.message })),
+      );
+    }
+    // Each reference can grow by 32 KiB, so the body limit no longer bounds what gets frozen.
+    if (Buffer.byteLength(JSON.stringify(res.definition), 'utf8') > MAX_FROZEN_BYTES) {
+      const message = 'With its prompts frozen in, the definition is over 1 MiB';
+      return fail('invalid_prompt_ref', message, [
+        { code: 'invalid_prompt_ref', path: 'nodes', message },
+      ]);
+    }
+    return ok(res.definition);
+  };
+
+  /**
+   * The definition with each prompt reference replaced by its text, read in the caller's
+   * transaction (REQ-282). With the registry off it is the definition as stored, and a reference
+   * meets the catalog's check as the object it is.
+   */
+  const freezePrompts = async (
+    repos: Pick<Repositories, 'prompts'>,
+    definition: WorkflowDefinition,
+  ): Promise<Result<WorkflowDefinition>> => {
+    if (deps.promptRegistry !== true) return ok(definition);
+    const hashes = definitionPromptHashes(definition);
+    const stored =
+      hashes.length === 0 ? new Map<string, string>() : await repos.prompts.bodiesByHash(hashes);
+    return freezeWith(definition, stored);
+  };
+
   /**
    * The one publish path (REQ-220): validates the stored draft and freezes it as the next
    * version, inside the caller's transaction. Publish and rollback (REQ-221) both come here, and
@@ -618,7 +670,9 @@ export function createWorkflowService(deps: {
   ): Promise<Result<PublishedWorkflow>> => {
     const wf = await repos.workflows.get(id);
     if (wf === null) return notFound(id);
-    const checked = validateDefinition(wf.definition, catalog, checks);
+    const frozen = await freezePrompts(repos, wf.definition);
+    if (!frozen.ok) return frozen;
+    const checked = validateDefinition(frozen.value, catalog, checks);
     if (!checked.ok) {
       const [first] = checked.errors;
       const details: ErrorDetail[] = checked.errors.map((e) => ({ ...e }));
@@ -652,7 +706,8 @@ export function createWorkflowService(deps: {
         return fail('forbidden', denialMessage(verdict, action));
       }
     }
-    const res = await repos.workflows.publish(id, wf.definition);
+    // The draft keeps its references; the version holds the text they named (REQ-282).
+    const res = await repos.workflows.publish(id, wf.definition, frozen.value);
     if (res.kind === 'not_found') return notFound(id);
     if (res.kind === 'changed') {
       return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
@@ -796,7 +851,27 @@ export function createWorkflowService(deps: {
       );
     },
 
-    validate: async (definition) => {
+    validate: async (sent) => {
+      // Only a definition naming a well-formed hash needs the registry, so only that one reads it.
+      const frozen =
+        deps.promptRegistry !== true
+          ? ok(sent)
+          : definitionPromptHashes(sent).length === 0
+            ? freezeWith(sent, new Map())
+            : await uow.transaction((repos) => freezePrompts(repos, sent));
+      // A reference publish would refuse is the answer; checking the rest would only add a type
+      // error for the reference itself.
+      if (!frozen.ok)
+        return {
+          errors: (frozen.error.details ?? []).map((d) => ({
+            code: 'invalid_prompt_ref' as const,
+            path: d.path,
+            message: d.message,
+          })),
+          warnings: [],
+          lint: [],
+        };
+      const definition = frozen.value;
       const checked = validateDefinition(definition, catalog, await optionsFor(definition));
       return {
         errors: checked.ok ? [] : checked.errors.map((e) => ({ ...e })),

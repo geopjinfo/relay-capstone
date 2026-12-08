@@ -281,6 +281,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'PUT /ai/default-route': on('provider_connections:manage'),
   'GET /ai/route-gates': on('ai:read'),
   'PUT /ai/route-gates': on('provider_connections:manage'),
+  // Prompts (REQ-282): readers see them like routes; saving one changes nothing that serves until
+  // a workflow naming it is published, so editors may.
+  'GET /ai/prompts': on('ai:read'),
+  'GET /ai/prompts/:name': on('ai:read'),
+  'POST /ai/prompts/:name': on('workflows:write'),
   'GET /ai/capture': on('ai:manage'),
   'PUT /ai/capture': on('ai:manage'),
   'GET /ai/requests/:requestId/content': on('ai:manage'),

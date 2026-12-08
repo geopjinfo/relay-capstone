@@ -311,6 +311,15 @@ export {
   RetryPolicyParams,
 } from './retry-policies.js';
 export {
+  Prompt,
+  PROMPT_MAX_BYTES,
+  PROMPT_NAME_PATTERN,
+  PromptHistory,
+  PromptList,
+  PromptParams,
+  SavePromptRequest,
+} from './prompts.js';
+export {
   GIT_COMMIT_HEADER,
   GIT_COMMIT_PATTERN,
   GitSource,

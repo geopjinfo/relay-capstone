@@ -104,6 +104,17 @@ export {
   type SecretRefValue,
 } from './secrets/secret-ref.js';
 export {
+  definitionPromptHashes,
+  isPromptRef,
+  PROMPT_HASH_PATTERN,
+  PROMPT_REF_KEY,
+  PROMPT_REF_NODE_TYPES,
+  resolvePromptRefs,
+  type PromptRefProblem,
+  type PromptRefValue,
+  type PromptResolution,
+} from './definition/prompt-ref.js';
+export {
   CONNECTION_REF_KEY,
   connectionSecretRef,
   connectionTokenRef,

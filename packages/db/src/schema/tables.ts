@@ -1021,6 +1021,16 @@ export interface WorkflowReviewsTable {
   note: string | null;
 }
 
+export interface PromptsTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  hash: string;
+  body: string;
+  created_by: string;
+  created_at: Generated<Date>;
+}
+
 export interface RetryPoliciesTable {
   workspace_id: string;
   workflow_id: string;
@@ -1141,6 +1151,7 @@ export interface Database {
   security_acceptances: SecurityAcceptancesTable;
   approval_answers: ApprovalAnswersTable;
   retry_policies: RetryPoliciesTable;
+  prompts: PromptsTable;
   workflow_git_sources: WorkflowGitSourcesTable;
   workflow_reviews: WorkflowReviewsTable;
   org_settings: OrgSettingsTable;

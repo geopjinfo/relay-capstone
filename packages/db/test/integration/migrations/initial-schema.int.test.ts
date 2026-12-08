@@ -140,6 +140,7 @@ describe('initial migration', () => {
       '0099_workflow_reviews',
       '0100_eval_run_routes',
       '0101_ai_spend_anomalies',
+      '0102_prompts',
     ]);
   });
 
