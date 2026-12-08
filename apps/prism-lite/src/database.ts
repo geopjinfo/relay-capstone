@@ -85,13 +85,11 @@ export async function createPrismPool(
             AND attname = 'workspace_id' AND atttypid = 'text'::pg_catalog.regtype
             AND attnum > 0 AND NOT attisdropped
         )
-        -- 0020, 0021 and 0024: without these every log write, replay read and route read would
-        -- fail, quietly, per call.
+        -- 0020 and 0021: without these every log write and replay read would fail, quietly, per call.
         AND (
-          SELECT count(*) = 3 FROM pg_catalog.pg_attribute
+          SELECT count(*) = 2 FROM pg_catalog.pg_attribute
           WHERE ((attrelid = pg_catalog.to_regclass('prism.requests') AND attname = 'replayed')
-              OR (attrelid = pg_catalog.to_regclass('prism.cache') AND attname = 'route_version')
-              OR (attrelid = pg_catalog.to_regclass('prism.workspace_routes') AND attname = 'requires'))
+              OR (attrelid = pg_catalog.to_regclass('prism.cache') AND attname = 'route_version'))
             AND attnum > 0 AND NOT attisdropped
         )
         -- 0023: the semantic cache's table (REQ-524).
@@ -105,6 +103,12 @@ export async function createPrismPool(
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.provider_credentials'), 'INSERT')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.workspace_routes'), 'SELECT')
         AND pg_catalog.has_table_privilege(pg_catalog.to_regclass('prism.workspace_routes'), 'INSERT')
+        -- 0024: routes are read only with connections on, and every read selects requires.
+        AND EXISTS (
+          SELECT 1 FROM pg_catalog.pg_attribute
+          WHERE attrelid = pg_catalog.to_regclass('prism.workspace_routes')
+            AND attname = 'requires' AND attnum > 0 AND NOT attisdropped
+        )
         AND pg_catalog.has_function_privilege(
           pg_catalog.to_regprocedure('prism.set_run_key(text,text,integer,bigint)'), 'EXECUTE'
         )
@@ -147,7 +151,7 @@ export async function createPrismPool(
     // the migration is what to fix.
     if (!check.migrations_ready) {
       throw new Error(
-        'Prism database needs migrations 0013_provider_connections, 0014_request_workspaces, 0017_provider_keys, 0020_request_replayed, 0021_replay_route_version, 0023_semantic_cache and 0024_route_requirements (RUNBOOK)',
+        'Prism database needs migrations 0013_provider_connections, 0014_request_workspaces, 0017_provider_keys, 0020_request_replayed, 0021_replay_route_version and 0023_semantic_cache (RUNBOOK)',
       );
     }
     if (!check.ready) {
@@ -157,7 +161,7 @@ export async function createPrismPool(
     }
     if (!check.provider_grants_ready) {
       throw new Error(
-        'With provider connections on, Prism needs migrations 0018_workspace_routes and 0019_run_keys, and prism_gateway needs the provider connection, credential and route table grants and EXECUTE on prism.set_run_key, with no direct write on prism.keys (RUNBOOK)',
+        'With provider connections on, Prism needs migrations 0018_workspace_routes, 0019_run_keys and 0024_route_requirements, and prism_gateway needs the provider connection, credential and route table grants and EXECUTE on prism.set_run_key, with no direct write on prism.keys (RUNBOOK)',
       );
     }
     if (!check.external_grants_ready) {
