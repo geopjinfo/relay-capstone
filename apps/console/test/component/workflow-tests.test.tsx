@@ -20,7 +20,7 @@ const REFUND: TestCase = {
     expect: {
       status: 'cancelled',
       path: ['classify', 'route'],
-      sends: [],
+      sends: ['notify_customer'],
       outputs: { classify: { category: 'refund_request' } },
     },
   },
@@ -76,7 +76,9 @@ describe('workflow Tests page (REQ-337)', () => {
     const refund = await screen.findByRole('listitem', { name: REFUND.name });
     expect(within(refund).getByText('cancelled')).toBeInTheDocument();
     expect(within(refund).getByText('classify → route')).toBeInTheDocument();
-    expect(within(refund).getByText('nothing')).toBeInTheDocument();
+    expect(within(refund).getByText('notify_customer')).toBeInTheDocument();
+    expect(within(refund).getByText('classify')).toBeInTheDocument();
+    expect(within(refund).getByText(/^saved/)).toHaveTextContent(/saved \S/);
     expect(within(refund).getByText('Not run yet')).toBeInTheDocument();
     // No `expect`: the old rule, which the case still passes by.
     expect(within(card(PLAIN.name)).getByText('succeeded or stopped')).toBeInTheDocument();
@@ -107,6 +109,7 @@ describe('workflow Tests page (REQ-337)', () => {
     });
     const refund = card(REFUND.name);
     expect(within(refund).getByText('Failed')).toBeInTheDocument();
+    expect(within(refund).getByText(/ended succeeded after 4 steps/)).toBeInTheDocument();
     expect(
       within(within(refund).getByRole('list', { name: `Why ${REFUND.name} failed` })).getByText(
         'expected status: cancelled, got succeeded',
@@ -181,6 +184,40 @@ describe('workflow Tests page (REQ-337)', () => {
     const put = view.calls.find((c) => c.method === 'PUT');
     // Create only, so Undo never overwrites a case saved under that name since.
     expect(JSON.parse(put?.body ?? 'null')).toEqual({ case: REFUND.case, revision: 0 });
+  });
+
+  it('REQ-337: two quick deletes each get their own Undo window and hold their own button', async () => {
+    const answers: (() => void)[] = [];
+    const view = openTests({
+      [`DELETE ${BASE}/${REFUND.name}`]: () =>
+        new Promise<Response>((resolve) => {
+          answers.push(() => {
+            resolve(new Response(null, { status: 204 }));
+          });
+        }),
+      [`DELETE ${BASE}/${PLAIN.name}`]: () =>
+        new Promise<Response>((resolve) => {
+          answers.push(() => {
+            resolve(new Response(null, { status: 204 }));
+          });
+        }),
+    });
+    await pageHeading(`Tests: ${WF.name}`);
+    const user = userEvent.setup();
+    const first = await screen.findByRole('button', { name: /^Delete ?refund-goes-to-approval$/ });
+    await user.click(first);
+    await user.click(screen.getByRole('button', { name: /^Delete ?question$/ }));
+    // The first is still in flight: its button stays held after the second delete starts.
+    expect(first).toHaveAttribute('aria-disabled', 'true');
+    await user.click(first);
+    expect(view.calls.filter((c) => c.method === 'DELETE')).toHaveLength(2);
+    await waitFor(() => {
+      expect(answers).toHaveLength(2);
+    });
+    answers[0]?.();
+    expect(await screen.findByText(`Deleted test case ${REFUND.name}`)).toBeInTheDocument();
+    answers[1]?.();
+    expect(await screen.findByText(`Deleted test case ${PLAIN.name}`)).toBeInTheDocument();
   });
 
   it('REQ-337: no saved cases shows how to add some', async () => {

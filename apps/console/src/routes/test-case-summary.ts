@@ -5,13 +5,17 @@ export interface ExpectLine {
   readonly detail: string;
 }
 
-/** What a saved case checks, in words (REQ-337). A case with no `expect` keeps the old rule. */
+/**
+ * What a saved case checks, in words (REQ-337). A case with no `expect` keeps the old rule
+ * (ends succeeded or stopped); with `expect`, only the keys it names count, so no status means
+ * any end.
+ */
 export function expectLines(file: TestCaseFile): ExpectLine[] {
   const expect = file.expect;
   const lines: ExpectLine[] = [
     {
       term: 'Ends',
-      detail: expect?.status ?? 'succeeded or stopped',
+      detail: expect === undefined ? 'succeeded or stopped' : (expect.status ?? 'any way'),
     },
   ];
   if (expect?.path !== undefined)

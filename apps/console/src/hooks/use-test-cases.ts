@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TestCase, TestCaseRunResponse } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { deleteTestCase, listTestCases, putTestCase, runTestCases } from '../api/endpoints.js';
-import { queryKeys } from '../hooks/query-keys.js';
+import { queryKeys } from './query-keys.js';
 
 /**
  * A workflow's saved test cases and the calls the Tests page makes (REQ-337). `workflowId` is
@@ -21,15 +21,18 @@ export function useTestCases(workflowId: string | null) {
   const run = useMutation({
     mutationFn: (): Promise<TestCaseRunResponse> => runTestCases(client, id),
   });
-  const remove = useMutation({
-    mutationFn: (name: string) => deleteTestCase(client, id, name),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
-  });
   return {
     list,
     run,
-    remove,
     key,
+    // A plain call, not a shared mutation: a second delete must not drop the first one's Undo.
+    remove: async (name: string): Promise<void> => {
+      try {
+        await deleteTestCase(client, id, name);
+      } finally {
+        void queryClient.invalidateQueries({ queryKey: key });
+      }
+    },
     /** Puts a deleted case back as it was: create only, so a newer one of that name stays. */
     restore: (saved: TestCase) =>
       putTestCase(client, id, saved.name, { case: saved.case, revision: 0 }),

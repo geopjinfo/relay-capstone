@@ -1,4 +1,4 @@
-import { useRef, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
 import type { TestCase, TestCaseResult } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
 import { Button } from '../components/button.js';
@@ -10,9 +10,9 @@ import { Time } from '../components/time.js';
 import { useUndoToast } from '../components/undo-toast.js';
 import { VERBS } from '../copy/copy.js';
 import { useBootFlagsQuery } from '../hooks/use-profile.js';
+import { useTestCases } from '../hooks/use-test-cases.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
 import { expectLines, RESULT_LABEL, runSummary } from './test-case-summary.js';
-import { useTestCases } from './use-test-cases.js';
 
 const RESULT_ICON = { passed: CircleCheck, failed: CircleX, invalid: CircleSlash } as const;
 const RESULT_TONE = {
@@ -115,21 +115,39 @@ export function WorkflowTestsPage(props: { workflowId: string }): JSX.Element {
   const results = new Map((cases.run.data?.results ?? []).map((r) => [r.name, r]));
   const saved = cases.list.data ?? [];
 
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
+  const [removeError, setRemoveError] = useState<unknown>(null);
+
   const remove = (target: TestCase): void => {
+    if (deleting.has(target.name)) return;
     undo.withdraw();
+    setRemoveError(null);
+    setDeleting((names) => new Set(names).add(target.name));
     // The button goes with its card, so focus waits on the heading instead of the page body.
     heading.current?.focus();
-    cases.remove.mutate(target.name, {
-      onSuccess: () => {
-        undo.offer({
-          title: `Deleted test case ${target.name}`,
-          label: VERBS.undo,
-          undo: () => cases.restore(target),
-          done: `Test case ${target.name} is back.`,
-          refresh: [cases.key],
+    cases
+      .remove(target.name)
+      .then(
+        () => {
+          undo.offer({
+            title: `Deleted test case ${target.name}`,
+            label: VERBS.undo,
+            undo: () => cases.restore(target),
+            done: `Test case ${target.name} is back.`,
+            refresh: [cases.key],
+          });
+        },
+        (error: unknown) => {
+          setRemoveError(error);
+        },
+      )
+      .finally(() => {
+        setDeleting((names) => {
+          const next = new Set(names);
+          next.delete(target.name);
+          return next;
         });
-      },
-    });
+      });
   };
 
   return (
@@ -155,11 +173,11 @@ export function WorkflowTestsPage(props: { workflowId: string }): JSX.Element {
       {flags.isError && <ErrorBanner error={flags.error} />}
       {production && cases.list.isPending && <Loading />}
       {cases.list.isError && <ErrorBanner error={cases.list.error} />}
-      {cases.remove.isError && <ErrorBanner error={cases.remove.error} />}
+      {removeError !== null && <ErrorBanner error={removeError} />}
       {cases.list.data !== undefined && saved.length === 0 && (
         <EmptyState title="No test cases yet">
-          Keep case files in <code>relay/tests/{workflowId}/</code> and save them here, or run them
-          with <code>relay test</code>.
+          Save a case file with <code>PUT /workflows/{workflowId}/test-cases/&lt;name&gt;</code>, or
+          run the files in <code>relay/tests/{workflowId}/</code> with <code>relay test</code>.
         </EmptyState>
       )}
       {saved.length > 0 && (
@@ -188,7 +206,7 @@ export function WorkflowTestsPage(props: { workflowId: string }): JSX.Element {
                 key={c.name}
                 saved={c}
                 result={results.get(c.name)}
-                deleting={cases.remove.isPending && cases.remove.variables === c.name}
+                deleting={deleting.has(c.name)}
                 onDelete={() => {
                   remove(c);
                 }}
