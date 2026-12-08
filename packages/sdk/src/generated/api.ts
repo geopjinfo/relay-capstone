@@ -150742,6 +150742,8 @@ export interface paths {
               /** Format: date-time */
               from: string;
               runs: {
+                /** @description Calls the gateway answered from its exact-match cache, at no cost (REQ-422) */
+                cache_hits: number;
                 /** @description Model calls booked */
                 calls: number;
                 completion_tokens: number;
@@ -150756,6 +150758,8 @@ export interface paths {
               /** Format: date-time */
               to: string;
               total: {
+                /** @description Calls the gateway answered from its exact-match cache, at no cost (REQ-422) */
+                cache_hits: number;
                 /** @description Model calls booked */
                 calls: number;
                 completion_tokens: number;
@@ -150766,6 +150770,8 @@ export interface paths {
                 unpriced_calls: number;
               };
               workflows: {
+                /** @description Calls the gateway answered from its exact-match cache, at no cost (REQ-422) */
+                cache_hits: number;
                 /** @description Model calls booked */
                 calls: number;
                 completion_tokens: number;
@@ -151343,6 +151349,8 @@ export interface paths {
           content: {
             'application/json': {
               days: {
+                /** @description Calls the gateway answered from its exact-match cache, at no cost (REQ-422) */
+                cache_hits: number;
                 /** @description Model calls booked */
                 calls: number;
                 completion_tokens: number;
@@ -151357,6 +151365,8 @@ export interface paths {
               /** Format: date-time */
               from: string;
               models: {
+                /** @description Calls the gateway answered from its exact-match cache, at no cost (REQ-422) */
+                cache_hits: number;
                 /** @description Model calls booked */
                 calls: number;
                 completion_tokens: number;
@@ -151369,6 +151379,8 @@ export interface paths {
                 unpriced_calls: number;
               }[];
               nodes: {
+                /** @description Calls the gateway answered from its exact-match cache, at no cost (REQ-422) */
+                cache_hits: number;
                 /** @description Model calls booked */
                 calls: number;
                 completion_tokens: number;
@@ -151383,6 +151395,8 @@ export interface paths {
               /** Format: date-time */
               to: string;
               total: {
+                /** @description Calls the gateway answered from its exact-match cache, at no cost (REQ-422) */
+                cache_hits: number;
                 /** @description Model calls booked */
                 calls: number;
                 completion_tokens: number;

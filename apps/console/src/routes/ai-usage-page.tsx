@@ -84,6 +84,13 @@ function download(spend: AiSpend, range: TimeRange): void {
   }, 0);
 }
 
+/** Whole percent, never 100 until every call hit, so a near miss doesn't read as all cached. */
+export function hitRate(hits: number, calls: number): string {
+  if (calls <= 0) return '0%';
+  const pct = Math.floor((hits * 100) / calls);
+  return `${String(pct)}%`;
+}
+
 function Usage(props: { spend: AiSpend }): JSX.Element {
   const { spend } = props;
   const { total } = spend;
@@ -97,6 +104,11 @@ function Usage(props: { spend: AiSpend }): JSX.Element {
           {count(total.prompt_tokens)} / {count(total.completion_tokens)}
         </Tile>
         <Tile label="Unpriced calls">{count(total.unpriced_calls)}</Tile>
+        {total.cache_hits > 0 && (
+          <Tile label="Cache hits">
+            {count(total.cache_hits)} ({hitRate(total.cache_hits, total.calls)})
+          </Tile>
+        )}
       </dl>
       {total.unpriced_calls > 0 && (
         <p className="m-0 text-sm text-fg-muted">

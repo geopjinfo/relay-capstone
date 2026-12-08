@@ -26,6 +26,7 @@ const totals = {
   completion_tokens: 0,
   cost_micros: '0',
   unpriced_calls: 0,
+  cache_hits: 0,
 };
 
 describe('REQ-418: AI usage page helpers', () => {
@@ -114,6 +115,7 @@ describe('REQ-418: AI usage page helpers', () => {
         completion_tokens: 6,
         cost_micros: '1500000',
         unpriced_calls: 1,
+        cache_hits: 0,
       },
       workflows: [
         {
@@ -124,6 +126,7 @@ describe('REQ-418: AI usage page helpers', () => {
           completion_tokens: 6,
           cost_micros: '1500000',
           unpriced_calls: 1,
+          cache_hits: 0,
         },
       ],
       runs: [
@@ -145,6 +148,7 @@ describe('REQ-418: AI usage page helpers', () => {
           completion_tokens: 2,
           cost_micros: '500000',
           unpriced_calls: 1,
+          cache_hits: 0,
         },
       ],
     };

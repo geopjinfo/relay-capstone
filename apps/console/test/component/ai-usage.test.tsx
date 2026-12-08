@@ -6,6 +6,7 @@ import type { AiSpend, AiSpendBreakdown } from '@relay/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
+import { hitRate } from '../../src/routes/ai-usage-page.js';
 import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
 
 const NOW = new Date('2026-12-06T12:00:00.000Z');
@@ -24,6 +25,7 @@ const zero = {
   completion_tokens: 0,
   cost_micros: '0',
   unpriced_calls: 0,
+  cache_hits: 0,
 };
 const span = { from: '2026-11-06T12:00:00.000000Z', to: '2026-12-06T12:00:00.000000Z' };
 
@@ -35,6 +37,7 @@ const spend: AiSpend = {
     completion_tokens: 300,
     cost_micros: '3000000',
     unpriced_calls: 1,
+    cache_hits: 0,
   },
   workflows: [
     {
@@ -44,6 +47,7 @@ const spend: AiSpend = {
       completion_tokens: 200,
       cost_micros: '2000000',
       unpriced_calls: 0,
+      cache_hits: 0,
     },
     {
       workflow_id: 'wf_refund',
@@ -52,6 +56,7 @@ const spend: AiSpend = {
       completion_tokens: 100,
       cost_micros: '1000000',
       unpriced_calls: 1,
+      cache_hits: 0,
     },
   ],
   runs: [
@@ -63,6 +68,7 @@ const spend: AiSpend = {
       completion_tokens: 150,
       cost_micros: '1500000',
       unpriced_calls: 0,
+      cache_hits: 0,
     },
   ],
 };
@@ -96,6 +102,7 @@ const breakdown: AiSpendBreakdown = {
       completion_tokens: 200,
       cost_micros: '2000000',
       unpriced_calls: 0,
+      cache_hits: 0,
     },
     {
       model: 'mini',
@@ -104,6 +111,7 @@ const breakdown: AiSpendBreakdown = {
       completion_tokens: 100,
       cost_micros: '1000000',
       unpriced_calls: 1,
+      cache_hits: 0,
     },
   ],
   nodes: [
@@ -115,6 +123,7 @@ const breakdown: AiSpendBreakdown = {
       completion_tokens: 200,
       cost_micros: '2000000',
       unpriced_calls: 0,
+      cache_hits: 0,
     },
     {
       workflow_id: 'wf_refund',
@@ -124,6 +133,7 @@ const breakdown: AiSpendBreakdown = {
       completion_tokens: 100,
       cost_micros: '1000000',
       unpriced_calls: 1,
+      cache_hits: 0,
     },
   ],
   days: [
@@ -134,6 +144,7 @@ const breakdown: AiSpendBreakdown = {
       completion_tokens: 100,
       cost_micros: '1000000',
       unpriced_calls: 1,
+      cache_hits: 0,
     },
     {
       day: '2026-12-01',
@@ -142,6 +153,7 @@ const breakdown: AiSpendBreakdown = {
       completion_tokens: 200,
       cost_micros: '2000000',
       unpriced_calls: 0,
+      cache_hits: 0,
     },
   ],
 };
@@ -200,6 +212,7 @@ describe('REQ-418: AI usage page', () => {
     expect(screen.getByText('Model calls').closest('div')).toHaveTextContent('4');
     expect(screen.getByText('Tokens in / out').closest('div')).toHaveTextContent('1,200 / 300');
     expect(screen.getByText(/Unpriced calls had no provider cost/)).toBeInTheDocument();
+    expect(screen.queryByText('Cache hits')).not.toBeInTheDocument();
 
     const byWorkflow = screen.getByRole('table', { name: 'Spend by workflow, dearest first' });
     const rows = within(byWorkflow).getAllByRole('row').slice(1);
@@ -219,6 +232,16 @@ describe('REQ-418: AI usage page', () => {
     expect(within(runs).getByText('$1.50')).toBeInTheDocument();
     expect(screen.queryByText(/Only the dearest 100/)).not.toBeInTheDocument();
     expect(spendCalls(calls)).toEqual([MONTH.slice(4)]);
+  });
+
+  it('REQ-422: a window with cache hits shows how many calls the cache answered, and none shows no tile', async () => {
+    const cached: AiSpend = { ...spend, total: { ...spend.total, calls: 3, cache_hits: 2 } };
+    renderSignedIn({ hash: '#/ai/usage', routes: { ...ON, [MONTH]: () => json(200, cached) } });
+    await pageHeading('AI usage');
+    expect((await screen.findByText('Cache hits')).closest('div')).toHaveTextContent('2 (66%)');
+    expect(hitRate(0, 0)).toBe('0%');
+    expect(hitRate(999, 1000)).toBe('99%');
+    expect(hitRate(5, 5)).toBe('100%');
   });
 
   it('REQ-418: the window lives in the URL and a new window reads once more', async () => {
