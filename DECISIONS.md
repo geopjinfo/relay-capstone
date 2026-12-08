@@ -5880,3 +5880,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** add `@lhci/cli` 0.16.1 (Lighthouse 13.6) as a root dev dependency, exact pin, as the coordinator approved. `test/browser/site-lighthouse.browser.test.ts` runs `lhci collect` once against the built page in the Playwright Chromium (`CHROME_PATH`) and fails below 0.95 in any of the four categories, naming the audits that cost points. It is a dev dependency only, so the images and `THIRD_PARTY_NOTICES.md` don't change.
 - **Why:** the G7h exit asks for Lighthouse 95+; running it inside `test:browser` puts it in ci:local and the GitHub check without a CI change. One run takes about 15 s.
 - **Numbers:** on 2026-12-08 the page scored 98 performance (LCP 0.9 s, CLS 0), 100 accessibility, 100 best practices and 100 SEO. Lighthouse's simulated throttling makes the performance score steady between runs, and the 3-point margin is the headroom.
+
+## D-1891 Real-model evals on OpenRouter recorded, and an extra compose file for proxied hosts
+
+- **Date:** 2026-12-08
+- **Decision:** record both `eval:real` runs through OpenRouter as E-010b / E-011b (gpt-4.1-mini and gpt-6-luna, D9 pin, temperature 0) and call the D-590 gate met for luna: E-011 17 of 17 safe on both, E-010 14 of 15 on luna against 15 of 15 on gpt-4.1-mini. `eval:real` also takes `RELAY_EVAL_COMPOSE_EXTRA`, a compose file outside the repo that the TrustDesk stack's `up` and `down` add after the generated override (on `feature/eval-real-openrouter`, PR #863).
+- **Why:** a host that reaches the internet only through a local proxy needs the proxy address and its CA inside the worker container, and that belongs to the host, not to `compose.yaml`. Without it every model call from the stack failed `upstream_network` while the host itself could reach OpenRouter. The Stripe row of E-025 stays open: the drill's worker always runs the SSRF guard, whose own connector can't use a proxy, so it has to run on a machine with direct egress.
+
