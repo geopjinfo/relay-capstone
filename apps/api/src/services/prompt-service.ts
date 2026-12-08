@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import type { AuditRepository, PromptRepository, PromptVersion, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
+import { hasLoneSurrogate, promptHash } from '../lib/prompt-hash.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
@@ -22,10 +22,6 @@ export interface PromptService {
     source: AuditSource,
   ): Promise<Result<{ readonly prompt: PromptVersion; readonly created: boolean }>>;
 }
-
-/** A prompt version's address: the sha256 of its UTF-8 text, as the engine's pattern expects. */
-export const promptHash = (body: string): string =>
-  createHash('sha256').update(body, 'utf8').digest('hex');
 
 const MAX_BYTES = 32_768;
 
@@ -51,6 +47,8 @@ export function createPromptService(deps: {
             'invalid_request',
             `A prompt holds at most ${String(MAX_BYTES)} bytes of UTF-8`,
           );
+        if (hasLoneSurrogate(body))
+          return fail('invalid_request', 'A prompt must be well-formed Unicode text');
         const saved = await repos.prompts.save(name, body, promptHash(body), actor);
         if (saved.created) {
           // The summary names the version and hash, never the text.

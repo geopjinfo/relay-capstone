@@ -158,6 +158,76 @@ describe('REQ-282: prompt registry', () => {
     });
   });
 
+  it('REQ-282: accepts a 32 KiB prompt however its JSON is escaped, and refuses a lone surrogate', async () => {
+    // 8,000 four-byte characters, sent as an ASCII-only client writes them: about 96 KB on the wire.
+    const emoji = '\u{1F600}'.repeat(8_000);
+    const escaped = JSON.stringify({ body: emoji }).replace(
+      /[\u0080-￿]/g,
+      (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+    );
+    const wide = await on.app.inject({
+      method: 'POST',
+      url: '/ai/prompts/emoji',
+      headers: JSON_AUTH,
+      payload: escaped,
+    });
+    expect(wide.statusCode, wide.body).toBe(201);
+    expect(Prompt.parse(JSON.parse(wide.body)).hash).toBe(sha(emoji));
+
+    const lone = await post(on, '/ai/prompts/lone', { body: 'before \ud800 after' });
+    expect(lone.statusCode, lone.body).toBe(400);
+    expect(errorOf(lone.body).code).toBe('invalid_request');
+  });
+
+  it('REQ-282: publish refuses a stored text whose sha256 is not the hash it is filed under', async () => {
+    const forged = sha('the text the hash was made from');
+    await on.tdb.pool.query(
+      `INSERT INTO prompts (workspace_id, name, version, hash, body, created_by)
+       SELECT workspace_id, 'forged', 1, $1, 'some other text', 'test' FROM workflows LIMIT 1`,
+      [forged],
+    );
+    expect(
+      (await post(on, '/workflows', def('wf_prompt_forged', { $prompt: forged }))).statusCode,
+    ).toBe(201);
+    const res = await post(on, '/workflows/wf_prompt_forged/publish');
+    expect(res.statusCode, res.body).toBe(422);
+    expect(errorOf(res.body)).toMatchObject({
+      code: 'invalid_prompt_ref',
+      details: [{ code: 'invalid_prompt_ref', path: 'nodes.0.params.prompt' }],
+    });
+  });
+
+  it('REQ-282: publish refuses a definition whose frozen prompts pass the 1 MiB definition cap', async () => {
+    const big = Prompt.parse(
+      JSON.parse((await post(on, '/ai/prompts/big', { body: 'x'.repeat(32_000) })).body),
+    );
+    const many = def('wf_prompt_big', { $prompt: big.hash });
+    const nodes = Array.from({ length: 40 }, (_, i) => ({
+      id: `n${String(i)}`,
+      type: 'ai',
+      params: {
+        prompt: { $prompt: big.hash },
+        output_schema: {
+          type: 'object',
+          properties: { category: { type: 'string', enum: ['a', 'b'] } },
+          required: ['category'],
+        },
+      },
+      next: i === 39 ? null : `n${String(i + 1)}`,
+    }));
+    const body = { ...many, entry: 'n0', limits: { max_steps: 50 }, nodes };
+    const created = await post(on, '/workflows', body);
+    expect(created.statusCode, created.body).toBe(201);
+    const res = await post(on, '/workflows/wf_prompt_big/publish');
+    expect(res.statusCode, res.body).toBe(422);
+    expect(errorOf(res.body).code).toBe('invalid_prompt_ref');
+    expect(errorOf(res.body).message).toMatch(/1 MiB/);
+    const versions = await on.tdb.pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM workflow_versions WHERE workflow_id = 'wf_prompt_big'`,
+    );
+    expect(versions.rows[0]?.n).toBe(0);
+  });
+
   it('REQ-282: with the flag off the routes are absent and a reference is just a wrong-typed prompt', async () => {
     expect((await get(off, '/ai/prompts')).statusCode).toBe(404);
     expect((await get(graded, '/ai/prompts')).statusCode).toBe(404);

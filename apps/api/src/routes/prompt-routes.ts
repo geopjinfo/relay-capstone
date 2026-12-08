@@ -51,7 +51,8 @@ export function promptRoutes(controller: PromptController): RouteRegistrar {
     app.post(
       '/ai/prompts/:name',
       {
-        bodyLimit: 65_536,
+        // 32 KiB of text can be six times that once a client escapes it as \uXXXX.
+        bodyLimit: 262_144,
         schema: {
           tags: ['ai'],
           description:

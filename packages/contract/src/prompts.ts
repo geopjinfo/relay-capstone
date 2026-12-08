@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { Timestamp } from './common.js';
 
-/** A prompt name, the same pattern as migration 0110's check (REQ-282). */
+/** A prompt name, the same pattern as migration 0089's check (REQ-282). */
 export const PROMPT_NAME_PATTERN = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 /** The most UTF-8 bytes one prompt version holds; the table's check has the same number. */
 export const PROMPT_MAX_BYTES = 32_768;

@@ -632,3 +632,54 @@ it('REQ-494: publish reads pinned operations before its transaction, at most 30,
     await db.destroy();
   }
 });
+
+it('REQ-282: validate opens no transaction for a definition that names no prompt, and one when it does', async () => {
+  const db = createDb(new Pool());
+  try {
+    const repositories = createRepositories(db);
+    vi.spyOn(repositories.prompts, 'bodiesByHash').mockResolvedValue(new Map());
+    let opened = 0;
+    const service = createWorkflowService({
+      uow: {
+        transaction: (fn) => {
+          opened += 1;
+          return fn(repositories);
+        },
+      },
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      catalog: loadCatalog(catalogJson),
+      pageKey: () => null,
+      promptRegistry: true,
+    });
+    const withPrompt = (prompt: unknown) => ({
+      id: 'wf_p',
+      name: 'P',
+      trigger: { type: 'manual' as const },
+      entry: 'a',
+      limits: { max_steps: 5 },
+      nodes: [
+        {
+          id: 'a',
+          type: 'ai',
+          params: {
+            prompt,
+            output_schema: {
+              type: 'object',
+              properties: { c: { type: 'string', enum: ['x'] } },
+              required: ['c'],
+            },
+          },
+          next: null,
+        },
+      ],
+    });
+    await service.validate(withPrompt('inline text'));
+    await service.validate(withPrompt({ $prompt: 'short' }));
+    expect(opened).toBe(0);
+    const named = await service.validate(withPrompt({ $prompt: 'a'.repeat(64) }));
+    expect(opened).toBe(1);
+    expect(named.errors.map((e) => e.code)).toEqual(['invalid_prompt_ref']);
+  } finally {
+    await db.destroy();
+  }
+});
