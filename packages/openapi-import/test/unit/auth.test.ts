@@ -354,7 +354,7 @@ describe('operation tags and auth', () => {
     expect(wide.ok ? 'ok' : wide.code).toBe('output_too_large');
 
     // Against the same bytes in an extension the importer never reads, so a slow machine slows
-    // both and only the walk of the security list is measured.
+    // both. This guards against cost that grows with operations times list length, not a few ms.
     const list = Array.from({ length: 300_000 }, () => ({ ghost: [] }));
     const time = (text: string) => {
       const started = performance.now();
@@ -437,7 +437,7 @@ describe('operation tags and auth', () => {
     expect(Object.keys(reserved)).toHaveLength(4);
   });
 
-  it('REQ-494: leaves out an OAuth2 URL with a NUL or a lone surrogate instead of rewriting it', () => {
+  it('REQ-494: leaves out an OAuth2 URL with a control character or a lone surrogate instead of rewriting it', () => {
     const text = spec({
       paths: { '/a': { get: { responses: ok } } },
       components: {
@@ -453,6 +453,13 @@ describe('operation tags and auth', () => {
               },
             },
           },
+          n: {
+            type: 'oauth2',
+            flows: {
+              // The parser drops the newline and would suggest https://a.example.com/token.
+              clientCredentials: { tokenUrl: 'https://a.example.com/to\nken', scopes: {} },
+            },
+          },
         },
       },
     })
@@ -466,6 +473,8 @@ describe('operation tags and auth', () => {
     if (o?.kind !== 'oauth2') throw new Error('not oauth2');
     expect(o.client_credentials).toEqual({});
     expect(o.authorization_code).toEqual({ authorization_url: 'https://a.example.com/ok' });
+    const n = imported(importOpenApi(text)).auth_schemes['n'];
+    expect(n?.kind === 'oauth2' ? n.client_credentials : null).toEqual({});
   });
 
   it('REQ-494: suggests only as many scopes as fit one 1,000-character connection scope', () => {
@@ -475,15 +484,24 @@ describe('operation tags and auth', () => {
         '',
       ]),
     );
+    const more = Object.fromEntries(
+      Object.keys(scopes).map((k): [string, string] => [`b${k}`, '']),
+    );
+    // Two flows share one budget: the second flow's scopes are all new, yet only some fit.
     const s = schemesOf({
       o: {
         type: 'oauth2',
-        flows: { clientCredentials: { scopes }, authorizationCode: { scopes } },
+        flows: {
+          clientCredentials: { scopes: Object.fromEntries(Object.entries(scopes).slice(0, 5)) },
+          authorizationCode: { scopes: more },
+        },
       },
     })['o'];
     const kept = s?.kind === 'oauth2' ? s.scopes : [];
-    // Nine of 100 characters and their eight spaces is 908; a tenth would be 1,009.
+    // Five of 100 characters from the first flow, then four of 101 from the second: 913 with
+    // spaces; a tenth would pass 1,000.
     expect(kept).toHaveLength(9);
+    expect(kept.slice(5).every((k) => k.startsWith('b'))).toBe(true);
     expect(kept.join(' ').length).toBeLessThanOrEqual(1000);
     expect(new Set(kept).size).toBe(kept.length);
   });
@@ -536,5 +554,34 @@ describe('operation tags and auth', () => {
       'GET /p0 and 149 other operations need auth no supported scheme can carry',
     ]);
     expect(OPENAPI_IMPORT_LIMITS.maxWarnings).toBe(100);
+  });
+
+  it('REQ-494: keeps the auth summary even when schema warnings fill every other slot', () => {
+    const paths: Record<string, unknown> = Object.fromEntries(
+      Array.from({ length: 120 }, (_, i) => [
+        `/f${String(i)}`,
+        {
+          get: {
+            operationId: `f${String(i)}`,
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': { schema: { type: 'string', format: `fmt${String(i)}` } },
+                },
+              },
+            },
+          },
+        },
+      ]),
+    );
+    paths['/locked'] = { get: { operationId: 'locked', security: [{ d: [] }], responses: ok } };
+    const s = imported(
+      importOpenApi(
+        spec({ paths, components: { securitySchemes: { d: { type: 'http', scheme: 'digest' } } } }),
+      ),
+    );
+    expect(s.warnings).toHaveLength(OPENAPI_IMPORT_LIMITS.maxWarnings);
+    expect(s.warnings.at(-1)).toBe('GET /locked needs auth no supported scheme can carry');
   });
 });

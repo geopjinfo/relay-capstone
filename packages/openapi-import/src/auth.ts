@@ -61,6 +61,8 @@ const RESERVED_HEADERS = new Set([
   'transfer-encoding',
 ]);
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+// eslint-disable-next-line no-control-regex -- control characters are what it looks for
+const CONTROL = /[\x00-\x1f\x7f]/;
 // RFC 6749 scope-token: printable ASCII except space, `"` and `\`.
 const SCOPE_TOKEN = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
 
@@ -80,9 +82,9 @@ function unsupported(reason: string): AuthScheme {
 /** https with no user info, query or fragment, at most 2,048 characters once normalised. */
 function httpsUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > AUTH_LIMITS.maxUrlLength) return undefined;
-  // The URL parser would rewrite these (a lone surrogate to U+FFFD, NUL dropped) into a URL the
-  // spec never named, so it's left out, as unstorable names are.
-  if (!storable(value)) return undefined;
+  // The URL parser rewrites these into a URL the spec never named (a lone surrogate to U+FFFD,
+  // NUL percent-encoded, tab and newlines dropped), so such a URL is left out instead.
+  if (CONTROL.test(value) || LONE_SURROGATE.test(value)) return undefined;
   const url = URL.parse(value.trim());
   if (url?.protocol !== 'https:' || url.username !== '' || url.password !== '') return undefined;
   if (url.search !== '' || url.hash !== '' || url.href.length > AUTH_LIMITS.maxUrlLength)
