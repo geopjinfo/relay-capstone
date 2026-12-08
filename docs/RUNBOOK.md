@@ -1286,6 +1286,31 @@ If a scenario fails, keep the stack with `--keep` and read the worker and Postgr
 
 PgBouncer isn't part of the core compose stack. The settings above come from its documentation; the REQ-593 fault drills run the worker through it (E-019).
 
+## MCP server
+
+`apps/mcp-server` (REQ-471) lets an MCP client, such as a desktop chat app or an IDE, list published workflows and start, read and cancel runs. It runs on stdio, started by the client, and is never in compose. It can't approve or reject: a run that reaches a gate waits for a person in the console.
+
+1. **Mint a key** with only the scopes it needs, as an admin or with the demo token: `POST /api-keys` with `{"name":"mcp server","scopes":["workflows:read","runs:read","runs:write"]}`. Never give it `approvals:decide`; the server can't see a key's scopes, so this is the step that keeps approvals human.
+2. **Build** once: `pnpm build`.
+3. **Point the client at it.** Most clients take a command and an env block:
+
+```json
+{
+  "command": "node",
+  "args": ["/path/to/relay-capstone/apps/mcp-server/dist/main.js"],
+  "env": {
+    "RELAY_API_URL": "https://relay.example.com",
+    "RELAY_API_KEY": "rly_live_...",
+    "RELAY_CONSOLE_URL": "https://relay.example.com/console/",
+    "MCP_WORKFLOW_ALLOWLIST": "wf_refund_approval"
+  }
+}
+```
+
+`RELAY_API_URL` must be an origin with no path. `MCP_WORKFLOW_ALLOWLIST` narrows every tool to those workflows; empty means every published one. `MCP_HTTP_TIMEOUT_MS` (100 to 60000, 5000 by default) caps each api call. A bad value stops the server with the variable's name on stderr; logs never go to stdout, which carries the protocol.
+
+`start_run` is not idempotent: a client that re-sends it after a lost answer starts a second run (REQ-135). To cut access, revoke the key with `POST /api-keys/{keyId}/revoke`; the server's next call gets 401.
+
 ## Kubernetes (Helm)
 
 `deploy/helm/relay` deploys the api and workers to Kubernetes 1.30 or later (REQ-270, D-415). Postgres isn't in the chart: bring a primary that fails over synchronously ("Postgres failover and PgBouncer").

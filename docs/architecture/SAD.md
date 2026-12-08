@@ -2277,7 +2277,7 @@ The add-ons come after the `v1.0-graded` gate, in D-011 order with the MCP serve
 | 1. Support-triage injection corpus (REQ-110) | `examples/support-triage`, `test/adversarial` | The normal webhook on `wf_support_triage`; `FakeAiProvider` modes; real-model eval with `AI_PROVIDER=direct` | Not loaded by core; tests run in `pnpm test` on the fake |
 | 2. NL workflow compiler (REQ-101) | `packages/nl-compiler` + one api route | `AiProvider` and the publish validator as referee; the compiler is pure. Route -> controller -> `CompileService`, which calls the compiler and writes the draft through `WorkflowRepository`, the same method `POST /workflows` uses | `NL_COMPILER_ENABLED=false` |
 | 3. Prism-lite gateway (REQ-120) | `apps/prism-lite`, its own service and `prism` schema (D-235) | `AI_PROVIDER=prism` changes only the provider's base URL and key | `--profile addons`, `AI_PROVIDER=mock` |
-| 4. Relay MCP server (REQ-130) | `apps/mcp-server`, a stdio process | MCP clients call four public API routes through it with a run-scoped token the api refuses on approval routes (D-043, REQ-136) | Not in compose; `RELAY_RUN_TOKEN` unset in the api |
+| 4. Relay MCP server (REQ-130, REQ-471) | `apps/mcp-server`, a stdio process | MCP clients call four public API routes through it with a REQ-212 API key scoped to `workflows:read`, `runs:read` and `runs:write`, which the api refuses on approval routes (D-043, D-1591) | Not in compose; nothing runs until an MCP client starts it |
 
 ```mermaid
 flowchart LR

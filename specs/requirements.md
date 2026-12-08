@@ -413,7 +413,7 @@ Fourth add-on, built last and cut first (D-043). Design: [addons.md §4](../docs
 
 ### REQ-134 MCP server isolated and off by default (A, D-001, D-043, D-045, addons.md §4)
 - `apps/mcp-server` has its own package.json, parses API responses with the `packages/contract` schemas, and imports nothing from `packages/engine`, `packages/db` or `packages/clients` (lint rule from CODING_STANDARDS section 4).
-- Core compose doesn't start it. Its env (`RELAY_API_URL`, `RELAY_RUN_TOKEN`, `RELAY_CONSOLE_URL`, `MCP_WORKFLOW_ALLOWLIST`, `MCP_HTTP_TIMEOUT_MS`) is parsed with Zod at start, and a bad value exits non-zero naming the variable. Every API call has a timeout. Logs go to stderr, never stdout.
+- Core compose doesn't start it. Its env (`RELAY_API_URL`, `RELAY_API_KEY` since REQ-471, `RELAY_CONSOLE_URL`, `MCP_WORKFLOW_ALLOWLIST`, `MCP_HTTP_TIMEOUT_MS`) is parsed with Zod at start, and a bad value exits non-zero naming the variable. Every API call has a timeout. Logs go to stderr, never stdout.
 - Its tests run offline over an in-memory transport and are outside the graded suite (PLAYBOOK testing section). `pnpm test:graded` gives the same results with `apps/mcp-server` present or absent.
 
 ### REQ-135 `start_run` is at-least-once (A, D-044, addons.md §4)
@@ -2817,6 +2817,16 @@ Depends on REQ-626 and REQ-627. Decision D-1342. Part one (email notification ch
 - Publish refuses `signature_scheme` without `signing_secret` and any other value, with 422 `unknown_trigger_config`. The scheme is left out of the run's definition snapshot, and the graded OpenAPI document doesn't change.
 - Part two: `templates/` gains `github_issue_triage`, `stripe_dispute_review` and `zendesk_ticket_triage`, each with a webhook trigger signed by its vendor, the signing secret's name as an editable field, and simulator samples for every route (D-1541). GitHub and Zendesk triage sort with an `ai` step. GitHub and Stripe end quietly, with no model call, on events they don't handle (GitHub's setup ping or an edited issue, a Stripe event that isn't a new dispute), decided by a condition rather than the model. A Stripe dispute above the editable threshold waits for an approval to contest it, which posts to the evidence channel; a smaller one goes to finance. Every field a template reads is one its vendor's event carries.
 - A template manifest may list `requires`, the flags its definition needs to publish. A signed trigger must list `RELAY_SECRETS`, and `dedupe` must list `RELAY_TRIGGER_IDEMPOTENCY`; the template check simulates each manifest with those flags on.
+
+### REQ-471 Relay as an MCP server (v2 Should, G10, size S)
+
+Depends on REQ-130..135 (the add-on design, addons.md §4) and REQ-212 (API keys). Decision D-1591. REQ-136's run-scoped token is superseded by a scoped API key and is not built.
+
+- `apps/mcp-server` serves four tools on stdio, `list_workflows`, `start_run`, `get_run` and `cancel_run`, as REQ-131..135 describe, and no tool that approves or rejects.
+- It authenticates with `RELAY_API_KEY`, a REQ-212 key, and refuses to start on anything else, so the demo token can't be handed to it. The key it should hold has `workflows:read`, `runs:read` and `runs:write` only; the api answers 403 `forbidden` to that key on approve and reject, so a client that reads the key out of the server's config still can't decide a gate.
+- Every request's method and resolved path must be one of the four routes, on the configured origin, with no query or fragment, or it isn't sent. `RELAY_API_URL` must be an origin with no path.
+- On the production profile, with the api and worker running: a run started with `start_run` parks at its gate and stays there through `list_workflows`, `get_run` and another `start_run`; the planted input never appears in a tool result; two `start_run` calls start two runs; `cancel_run` ends a waiting run and a second cancel comes back as a tool error; a workflow off `MCP_WORKFLOW_ALLOWLIST` is refused without starting a run.
+- The workspace stays out of the graded suite and core compose.
 
 ## v2 G12 developer experience
 
