@@ -168,6 +168,15 @@
     padding: 0 0.25rem;
   }
 
+  /*
+   * A table is a column of names and ids, and a column of violet reads as visited (#662). Cells
+   * keep the underline in the link colour, so a link still shows as one without relying on hue.
+   */
+  td a {
+    color: var(--fg);
+    text-decoration-color: var(--link);
+  }
+
   nav {
     display: flex;
     flex-wrap: wrap;
@@ -226,6 +235,25 @@
     border-radius: 2px;
   }
 
+  /* A select is a field too, so a filter bar's controls line up and none looks unstyled (#662). */
+  select {
+    padding: 0.25rem 0.5rem;
+    font: inherit;
+    color: var(--fg);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 2px;
+  }
+
+  /* Checkboxes and radios keep their native box, in the brand ink rather than the browser's blue. */
+  input[type='checkbox'],
+  input[type='radio'] {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    accent-color: var(--primary);
+  }
+
   /* Tabular figures, so counts, durations and times line up down a column (REQ-302). */
   table {
     border-collapse: collapse;
@@ -270,6 +298,10 @@
     color: var(--status-queued-fg);
     background: var(--status-queued-bg);
     border-radius: 2px;
+  }
+
+  .status-badge[data-labelled] {
+    font-family: var(--font-sans);
   }
 
   .status-badge[data-status='running'],

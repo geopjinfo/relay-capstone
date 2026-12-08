@@ -165,8 +165,10 @@ export function WorkflowsExplorer(props: {
   const known = stats.data !== undefined && !stats.isError;
   return (
     <section aria-labelledby="workflows-title" className="grid gap-3">
-      <div className="flex items-center gap-2">
-        <h1 id="workflows-title">Workflows</h1>
+      <div className="mb-4 flex items-center gap-2">
+        <h1 id="workflows-title" className="m-0">
+          Workflows
+        </h1>
         <ConceptHelp term="Workflow" />
         <span className="ml-auto flex gap-3 text-sm">
           {describing && <a href={hrefFor({ name: 'describe' })}>Start from plain English</a>}
