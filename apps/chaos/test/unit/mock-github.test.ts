@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
 import { githubAnswerFor, githubCallsFromManifests, mockGithub } from '../../src/mock-github.js';
+import type { LedgerEntry, LedgerResult, MockLedger } from '../../src/mock-ledger.js';
 import { loadShowcaseManifests } from '../../src/scripted-model.js';
 
 // REQ-509 part three: the demo's mock GitHub answers the incident showcase's revert call with the
@@ -160,5 +161,101 @@ describe('REQ-509: mock GitHub for the incident showcase', () => {
       const res = await raw('{not json');
       expect(res.status).toBe(400);
     });
+  });
+});
+
+describe('REQ-574: the mock GitHub keeps its answers in a ledger', () => {
+  const log = pino({ level: 'silent' });
+  let stop: (() => Promise<void>) | undefined;
+  afterEach(async () => {
+    await stop?.();
+    stop = undefined;
+  });
+
+  async function serve(answer: (e: LedgerEntry) => Promise<LedgerResult>) {
+    const seen: LedgerEntry[] = [];
+    const ledger: MockLedger = {
+      record: (e) => {
+        seen.push(e);
+        return answer(e);
+      },
+    };
+    const gh = mockGithub({
+      calls,
+      authorization: 'Bearer demo-token-for-the-test-only',
+      host: '127.0.0.1',
+      port: 0,
+      log,
+      ledger,
+    });
+    const port = await gh.start();
+    stop = () => gh.stop();
+    const post = (body: unknown, key?: string) =>
+      fetch(`http://127.0.0.1:${String(port)}${PULLS}`, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer demo-token-for-the-test-only',
+          'content-type': 'application/json',
+          ...(key === undefined ? {} : { 'idempotency-key': key }),
+        },
+        body: JSON.stringify(body),
+      });
+    return { gh, post, seen };
+  }
+
+  it('REQ-574: stores the answer with the step key before sending it', async () => {
+    const { gh, post, seen } = await serve(() => Promise.resolve({ kind: 'stored' }));
+    const res = await post(revert('812'), 'run_1:4');
+    expect(res.status).toBe(201);
+    expect(res.headers.get('idempotent-replayed')).toBeNull();
+    expect(seen).toEqual([
+      {
+        idempotencyKey: 'run_1:4',
+        method: 'POST',
+        path: PULLS,
+        request: revert('812'),
+        status: 201,
+        body: { number: 813, html_url: 'https://github.com/example-org/shop/pull/813' },
+        sample: 'Rollback approved',
+      },
+    ]);
+    expect(gh.opened()).toBe(1);
+    // A request without a key is still on the ledger, with no key.
+    await post(revert('812'));
+    expect(seen[1]?.idempotencyKey).toBeUndefined();
+  });
+
+  it('REQ-574: a repeated key gets the stored answer, marked replayed, and opens nothing', async () => {
+    const { gh, post } = await serve(() =>
+      Promise.resolve({ kind: 'replayed', status: 201, body: { number: 813 } }),
+    );
+    const res = await post(revert('812'), 'run_1:4');
+    expect(res.status).toBe(201);
+    expect(res.headers.get('idempotent-replayed')).toBe('true');
+    expect(await res.json()).toEqual({ number: 813 });
+    expect(gh.opened()).toBe(0);
+  });
+
+  it('REQ-574: a key reused with another request is a 422', async () => {
+    const { post } = await serve(() => Promise.resolve({ kind: 'key_reused' }));
+    const res = await post(revert('812'), 'run_1:4');
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ code: 'idempotency_key_reused' });
+  });
+
+  it('REQ-574: a ledger it cannot write is a 503, so the step retries and nothing is answered', async () => {
+    const { gh, post } = await serve(() => Promise.reject(new Error('connection refused')));
+    const res = await post(revert('812'), 'run_1:4');
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: 'ledger_unavailable' });
+    expect(gh.opened()).toBe(0);
+  });
+
+  it('REQ-574: refusals and over-long keys never reach the ledger', async () => {
+    const { post, seen } = await serve(() => Promise.resolve({ kind: 'stored' }));
+    expect((await post(revert('999'), 'run_1:4')).status).toBe(422);
+    const long = await post(revert('812'), 'k'.repeat(256));
+    expect(long.status).toBe(400);
+    expect(seen).toEqual([]);
   });
 });

@@ -188,9 +188,15 @@ export interface ScriptedModelOptions {
   readonly log: Logger;
 }
 
-export function send(res: ServerResponse, status: number, body: unknown): void {
+export function send(
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Readonly<Record<string, string>> = {},
+): void {
   const text = JSON.stringify(body);
   res.writeHead(status, {
+    ...headers,
     'content-type': 'application/json',
     'content-length': Buffer.byteLength(text),
   });
