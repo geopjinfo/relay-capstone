@@ -38,18 +38,32 @@ export function orderReset(opts: OrderResetOptions) {
   const resetTimeoutMs = 1_000;
   let pending = false;
 
+  // The ledger, not GET /orders: admin routes skip the demo latency, so a tick takes
+  // milliseconds and can run every few seconds (D-1710). A reset empties it.
   async function anyRefunded(): Promise<boolean> {
-    for (const id of opts.orderIds) {
-      const res = await fetch(`${opts.mockWorldUrl}/orders/${encodeURIComponent(id)}`, {
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (!res.ok) throw new Error(`mock world order ${id} answered ${String(res.status)}`);
-      const body: unknown = await res.json();
-      const status: unknown =
-        typeof body === 'object' && body !== null ? Reflect.get(body, 'status') : null;
-      if (status === 'refunded') return true;
-    }
-    return false;
+    const res = await fetch(`${opts.mockWorldUrl}/admin/ledger`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) throw new Error(`mock world ledger answered ${String(res.status)}`);
+    const body: unknown = await res.json();
+    const entries: unknown =
+      typeof body === 'object' && body !== null ? Reflect.get(body, 'entries') : null;
+    if (!Array.isArray(entries)) throw new Error('mock world ledger has no entries list');
+    return entries.some((e: unknown) => {
+      if (typeof e !== 'object' || e === null) return false;
+      const status: unknown = Reflect.get(e, 'status');
+      const payload: unknown = Reflect.get(e, 'payload');
+      const order: unknown =
+        typeof payload === 'object' && payload !== null ? Reflect.get(payload, 'order_id') : null;
+      return (
+        Reflect.get(e, 'action') === 'order.refund' &&
+        typeof status === 'number' &&
+        status >= 200 &&
+        status < 300 &&
+        typeof order === 'string' &&
+        opts.orderIds.includes(order)
+      );
+    });
   }
 
   async function tick(): Promise<ResetTick> {

@@ -94,6 +94,10 @@ describe('REQ-490: the chaos demo deployment', () => {
     expect(env('migrate')['RELAY_SEED_DEMO']).toBe('true');
   });
 
+  it('REQ-585: the demo api has recovery on, so a failed trial run can be recovered', () => {
+    expect(env('api')['RELAY_RECOVERY']).toBe('true');
+  });
+
   it('REQ-490: the edge passes only /chaos/demo/* to the controller, and the rest to the api', () => {
     const caddy = read('apps/chaos/edge.Caddyfile').replace(/^\s*#.*$/gm, '');
     const chaosBlock = /handle_path \/chaos\/\* \{([\s\S]*?)\n\t\}/.exec(caddy)?.[1] ?? '';

@@ -58,7 +58,8 @@ const reset = config.RELAY_DEMO_ORDER_RESET
       },
     })
   : undefined;
-const stopReset = reset?.every(30_000) ?? (() => undefined);
+// Every 3 s: a tick is one ledger read, and the gap is how long a refunded order goes unseen.
+const stopReset = reset?.every(3_000) ?? (() => undefined);
 
 const gate = gateOverHttp(config.CHAOS_GATE_URL, config.CHAOS_GATE_TOKEN);
 const leaseOwnerOf = leaseOwnerQuery(pool);

@@ -21,14 +21,22 @@ async function world(opts: { refunded: string[]; resetStatus?: number; resetLand
       res.end('{"ok":true}');
       return;
     }
-    const id = (req.url ?? '').split('/')[2] ?? '';
+    // The ledger as the pack's mock world writes it: a refund that was carried out, one it
+    // refused, and an email, which never count as a refunded order.
+    const entries = [
+      ...opts.refunded.map((id, i) => ({
+        seq: i + 1,
+        action: 'order.refund',
+        payload: { order_id: id },
+        replayed: false,
+        status: 200,
+      })),
+      { seq: 90, action: 'order.refund', payload: { order_id: 'ord_2002' }, status: 409 },
+      { seq: 91, action: 'order.refund', payload: { order_id: 'ord_9999' }, status: 200 },
+      { seq: 92, action: 'email.send', payload: { to: 'a@example.com' }, status: 200 },
+    ];
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(
-      JSON.stringify({
-        order_id: id,
-        status: opts.refunded.includes(id) ? 'refunded' : 'processing',
-      }),
-    );
+    res.end(JSON.stringify({ entries, count: entries.length }));
   });
   servers.push(server);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -81,7 +89,7 @@ function subject(url: string, db: ReturnType<typeof database>, seen: string[] = 
 }
 
 describe('REQ-585: the quiet-moment order reset', () => {
-  it('REQ-585: does nothing while no seeded order is refunded', async () => {
+  it('REQ-585: does nothing while the ledger holds no carried-out refund of a seeded order', async () => {
     const w = await world({ refunded: [] });
     const db = database(false);
     const s = subject(w.url, db);

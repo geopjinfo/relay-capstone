@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- The chaos demo turns on recovery for the trial, and its order reset now reads the mock-world ledger every 3 s instead of the orders every 30 s, so a visitor who starts the refund showcase just after another's refund no longer hits a 409 (REQ-585 part seven, D-1710).
 - Refund showcase for the trial (REQ-585 part six, D-1609): with `RELAY_SEED_DEMO=true`, `migrate` also publishes `wf_refund_once_demo`, "Refund once (demo, rule-based check)", the refund template with its AI policy check replaced by a 30-day rule and a manual trigger, so the refund story runs on the mock model. The chaos demo lists it first on the Try page with a sample input on a seeded order.
 - Recover and email outage on the Try page (REQ-585 part five, D-1608): a visitor's failed run on `#/try` shows the recovery plan and a Recover button that opens the new run; on the chaos demo an Email outage panel takes email down for 45 s; and while the demo resets its sample orders the page says so and holds the Start buttons.
 - Quiet-moment order reset for the chaos demo (REQ-585 part four, D-1607), demo overlay only: with `RELAY_DEMO_ORDER_RESET` on, the chaos controller resets the mock world once a seeded order is refunded and no demo run is queued, running or waiting, under a share lock on `runs`, so the refund showcase keeps working. `/chaos/demo/stats` adds `orders_resetting`, and the counters keep their totals across the reset.
