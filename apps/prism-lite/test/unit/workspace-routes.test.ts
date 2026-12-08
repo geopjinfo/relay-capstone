@@ -324,3 +324,77 @@ describe('workspace routes (REQ-415 part one)', () => {
     expect(clients.RouteStep.safeParse(step(connA, 'smart')).success).toBe(true);
   });
 });
+
+describe('route test admin route (REQ-426 part one)', () => {
+  it('REQ-426: POST .../routes/{alias}/test runs the tester under the admin token; no run key is 409, no live route 404', async () => {
+    const { routes } = service();
+    const adminToken = randomUUID();
+    const result = {
+      alias: 'smart',
+      ok: true as const,
+      status: 200,
+      latencyMs: 12,
+      connectionId: connA,
+      model: 'vendor/smart',
+      fallback: false,
+      answer: 'ready',
+    };
+    const test = vi.fn((ws: string, alias: string) =>
+      Promise.resolve(
+        ws !== workspace
+          ? { kind: 'run_key_missing' as const }
+          : alias === 'gone'
+            ? { kind: 'not_found' as const }
+            : result,
+      ),
+    );
+    const app = buildApp({
+      logger: pino({ level: 'silent' }),
+      chat: { completions: vi.fn() },
+      routes: { adminToken, service: routes, tester: { test } },
+    });
+    const headers = { authorization: `Bearer ${adminToken}` };
+    const at = (ws: string, alias: string) => `/admin/workspaces/${ws}/routes/${alias}/test`;
+    try {
+      expect((await app.inject({ method: 'POST', url: at(workspace, 'smart') })).statusCode).toBe(
+        401,
+      );
+      const ok = await app.inject({ method: 'POST', url: at(workspace, 'smart'), headers });
+      expect(ok.statusCode, ok.body).toBe(200);
+      expect(ok.json()).toEqual(result);
+      expect(test).toHaveBeenCalledWith(workspace, 'smart');
+      const missing = await app.inject({ method: 'POST', url: at('ws_none', 'smart'), headers });
+      expect(missing.statusCode).toBe(409);
+      expect(missing.json()).toMatchObject({ error: { code: 'run_key_missing' } });
+      const gone = await app.inject({ method: 'POST', url: at(workspace, 'gone'), headers });
+      expect(gone.statusCode).toBe(404);
+      expect(gone.json()).toMatchObject({ error: { code: 'not_found' } });
+      expect(
+        (await app.inject({ method: 'POST', url: at(workspace, 'Bad'), headers })).statusCode,
+      ).toBe(400);
+      expect(test).toHaveBeenCalledTimes(3);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('REQ-426: without a tester there is no test route', async () => {
+    const { routes } = service();
+    const adminToken = randomUUID();
+    const app = buildApp({
+      logger: pino({ level: 'silent' }),
+      chat: { completions: vi.fn() },
+      routes: { adminToken, service: routes },
+    });
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/admin/workspaces/${workspace}/routes/smart/test`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      expect(res.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+});

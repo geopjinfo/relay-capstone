@@ -4216,6 +4216,14 @@ Dependencies REQ-274 and REQ-377. Decision D-1784. Prism-lite traces its own wor
 - The gateway samples every request it serves, whatever the incoming `traceparent`'s sampled flag, so a caller can choose which trace the spans join but can't turn them off. It installs no auto-instrumentation, so no `traceparent` goes out to a model provider.
 - Relay already sends both headers the spans join on: the worker's undici instrumentation sends `traceparent` with tracing on (REQ-126), and `X-Relay-Trace-Id` goes only with `RELAY_AI_GATEWAY` on, which graded refuses (REQ-419, D-811), so the graded profile sends nothing new.
 
+### REQ-426 Onboarding for AI (v2 Should, G8, size S)
+Dependencies REQ-411, REQ-415 and REQ-359. Decisions D-1787 onward. Settings > AI walks a new workspace through three steps (add a provider key, pick a default route, run a test prompt), templates with AI steps say when no AI provider is set, and Simple view names routes instead of models. Built in two parts: a route test through the gateway and api (D-1787), then the console (D-1788).
+
+Part one (D-1787):
+- The gateway's `POST /admin/workspaces/{workspaceId}/routes/{alias}/test` (admin token) sends one fixed short prompt through the route as the workspace's run key (`run:<workspaceId>`), on the normal chat path: the run key's rate limit and budget apply, the call is billed, logged in the request log under that key and traced like a run's. Each attempt is cut to a 30-second deadline. With no enabled run key for that workspace it answers 409 `run_key_missing`, and for a route that is missing or retired 404 `not_found`; neither sends anything. A 200 body the test can't read is reported as `ok: false` with code `internal`.
+- It answers `{alias, ok: true, status, latencyMs, connectionId, model, fallback, answer}` (the answer cut to 200 characters) or, when the call fails, still 200 with `{alias, ok: false, status, latencyMs, error: {code, message}}`; the schema is `RouteTestResult` in packages/clients.
+- Relay's `POST /ai/routes/{alias}/test` (admin session, `provider_connections:manage`) proxies it for the session's workspace: 409 `run_key_missing`, 404 for an unknown route, and an answer about another route is a 500. Each test that ran, answered or failed, writes one `ai_route_tested` audit row with the route, outcome, status, latency and the answering connection or the error code, never the answer text.
+
 ### REQ-419 Request log (v2 Must, G8, size S)
 
 Decisions D-810 onward. Built in parts (D-810): the step link, the gateway's searchable log, prompt capture, then the api route and console page. Each part's criteria are below; the REQ is done when all four have landed.

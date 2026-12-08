@@ -10,6 +10,7 @@ import {
   RouteList,
   RouteParams,
   RouteRetire,
+  RouteTestResult,
 } from '../lib/gateway-schemas.js';
 import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
@@ -116,6 +117,28 @@ export function aiRouteRoutes(
         return sendResult(
           reply,
           await controller.retire(workspaceId, req.params.alias, req.body, auditSourceFor(req)),
+        );
+      },
+    );
+
+    app.post(
+      '/ai/routes/:alias/test',
+      {
+        bodyLimit: 1_024,
+        schema: {
+          tags: ['ai'],
+          description:
+            "Send one short fixed prompt through a route as the workspace's run key and report what came back: the connection and model that answered, the time taken and the first 200 characters, or the gateway's error code. A failed call is still a 200 with ok false; 409 run_key_missing means no run key was minted yet. The call is billed and logged like a run's. An audit event.",
+          params: RouteParams,
+          response: { 200: RouteTestResult, 409: ErrorBody, ...lookupErrors },
+        },
+      },
+      async (req, reply) => {
+        const workspaceId = sessionWorkspace(req, reply);
+        if (workspaceId === undefined) return reply;
+        return sendResult(
+          reply,
+          await controller.test(workspaceId, req.params.alias, auditSourceFor(req)),
         );
       },
     );

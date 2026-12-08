@@ -14,6 +14,8 @@ import {
 import { createGatewayService } from '../../src/services/gateway-service.js';
 import type { UpstreamCall, UpstreamResult } from '../../src/domain/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
+import { createRouteTester, TEST_DEADLINE_MS, TEST_PROMPT } from '../../src/services/route-test.js';
+import { ANY_ROUTE, type VirtualKey } from '../../src/domain/keys.js';
 import {
   fakeCache,
   fakeKeys,
@@ -80,6 +82,7 @@ async function setup(
     answerReplay?: boolean;
     health?: ConnectionHealth;
     log?: pino.Logger;
+    admission?: Parameters<typeof fakeMeter>[0];
   } = {},
 ) {
   const rows: StoredConnection[] = [];
@@ -147,7 +150,7 @@ async function setup(
       createdAt: '2026-12-07T23:00:00.000000Z',
     });
   };
-  const meter = fakeMeter();
+  const meter = fakeMeter(opts.admission);
   const requests = memoryLog();
   const gateway = createGatewayService(
     {
@@ -198,7 +201,7 @@ async function setup(
       model: call.target.model,
       timeoutMs: call.timeoutMs,
     }));
-  return { chat, complete, calledWith, connections, ids, meter, requests, rows, save };
+  return { chat, complete, calledWith, connections, gateway, ids, meter, requests, rows, save };
 }
 
 describe('serving workspace routes (REQ-415 part two)', () => {
@@ -565,5 +568,112 @@ describe('connection health and circuit breaker in the route chain (REQ-421 part
     // a was called, b skipped, and nothing after b's fallback-off step ran.
     expect(s.calledWith()).toEqual([{ who: 'a', model: 'vendor/smart', timeoutMs: 5_000 }]);
     expect(s.requests.rows.at(-1)).toMatchObject({ provider: s.ids.a, attempts: 1 });
+  });
+});
+
+describe('testing a route from Admin (REQ-426 part one)', () => {
+  const runKey = (over: Partial<VirtualKey> = {}): VirtualKey => ({
+    ...VKEY,
+    id: `run:${workspace}`,
+    workspaceId: workspace,
+    allowedModels: [ANY_ROUTE],
+    ...over,
+  });
+  const tester = (
+    gateway: Parameters<typeof createRouteTester>[0]['gateway'],
+    key?: VirtualKey,
+    retired = false,
+  ) =>
+    createRouteTester({
+      keys: { findById: (id) => Promise.resolve(id === key?.id ? key : undefined) },
+      routes: {
+        find: (ws, alias) =>
+          Promise.resolve(ws === workspace && alias === 'smart' ? { retired } : undefined),
+      },
+      gateway,
+      now: () => 0,
+    });
+
+  it("REQ-426: sends one fixed prompt through the route as the workspace's run key, metered and logged like a run's call", async () => {
+    const s = await setup({ answers: { a: down } });
+    s.save([
+      { connection: 'a', model: 'vendor/smart' },
+      { connection: 'b', model: 'vendor/smart' },
+    ]);
+    const out = await tester(s.gateway, runKey()).test(workspace, 'smart');
+    expect(out).toEqual({
+      alias: 'smart',
+      ok: true,
+      status: 200,
+      latencyMs: 0,
+      connectionId: s.ids.b,
+      model: null,
+      fallback: true,
+      answer: 'b',
+    });
+    expect(s.complete.mock.calls.map(([, , call]) => call.body['messages'])).toEqual([
+      [{ role: 'user', content: TEST_PROMPT }],
+      [{ role: 'user', content: TEST_PROMPT }],
+    ]);
+    expect(s.meter.admits).toHaveLength(1);
+    expect(s.requests.rows).toEqual([
+      expect.objectContaining({ keyId: `run:${workspace}`, workspaceId: workspace, status: 200 }),
+    ]);
+  });
+
+  it('REQ-426: a route that fails answers its code, and no run key means nothing is sent', async () => {
+    const s = await setup({ answers: { a: down, b: down } });
+    s.save([
+      { connection: 'a', model: 'vendor/smart' },
+      { connection: 'b', model: 'vendor/smart' },
+    ]);
+    const failed = await tester(s.gateway, runKey()).test(workspace, 'smart');
+    expect(failed).toMatchObject({
+      ok: false,
+      status: 502,
+      error: { code: 'upstream_unavailable' },
+    });
+    const calls = s.complete.mock.calls.length;
+    expect(await tester(s.gateway, runKey()).test(workspace, 'nope')).toEqual({
+      kind: 'not_found',
+    });
+    expect(await tester(s.gateway, runKey(), true).test(workspace, 'smart')).toEqual({
+      kind: 'not_found',
+    });
+    for (const key of [
+      undefined,
+      runKey({ enabled: false }),
+      runKey({ workspaceId: 'ws_other' }),
+      // An operator's key that took the run key's id is not the key runs use.
+      runKey({ allowedModels: ['smart'] }),
+      runKey({ policy: { ...VKEY.policy, origin: 'showcase' } }),
+    ]) {
+      expect(await tester(s.gateway, key).test(workspace, 'smart')).toEqual({
+        kind: 'run_key_missing',
+      });
+    }
+    expect(s.complete.mock.calls.length).toBe(calls);
+  });
+
+  it("REQ-426: a test is cut to 30 seconds whatever the step's timeout, and the run key's limits refuse it like a run's call", async () => {
+    const s = await setup();
+    s.save([{ connection: 'a', model: 'vendor/smart', timeoutMs: 120_000 }]);
+    expect(await tester(s.gateway, runKey()).test(workspace, 'smart')).toMatchObject({ ok: true });
+    const [first] = s.calledWith();
+    expect(first?.timeoutMs).toBeGreaterThan(0);
+    expect(first?.timeoutMs).toBeLessThanOrEqual(TEST_DEADLINE_MS);
+
+    for (const [admission, status] of [
+      ['rate_limited', 429],
+      ['budget_exhausted', 402],
+    ] as const) {
+      const limited = await setup({ admission });
+      limited.save([{ connection: 'a', model: 'vendor/smart' }]);
+      expect(await tester(limited.gateway, runKey()).test(workspace, 'smart')).toMatchObject({
+        ok: false,
+        status,
+      });
+      expect(limited.complete).not.toHaveBeenCalled();
+    }
   });
 });

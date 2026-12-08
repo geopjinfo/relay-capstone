@@ -198,4 +198,100 @@ describe('ai route service (REQ-415 part three)', () => {
     expect(res.ok ? undefined : res.error.code).toBe('internal_error');
     expect(unaudited.lines.join('')).toContain('ai route change unaudited');
   });
+
+  it('REQ-426: a route test passes the result on and audits it whether it answered or failed', async () => {
+    const answered = {
+      alias: 'smart',
+      ok: true,
+      status: 200,
+      latencyMs: 840,
+      connectionId: CONNECTION,
+      model: 'vendor/chat',
+      fallback: true,
+      answer: 'ready',
+    };
+    const h = harness({ kind: 'ok', body: answered });
+    const res = await h.service.test(WS, 'smart', SOURCE);
+    expect(res).toEqual({ ok: true, value: answered });
+    expect(h.route).toHaveBeenCalledWith(WS, { operation: 'test', alias: 'smart' });
+    expect(h.rows).toEqual([
+      expect.objectContaining({
+        action: 'ai_route_tested',
+        targetType: 'ai_route',
+        targetId: 'smart',
+        summary: {
+          route: 'smart',
+          ok: true,
+          status: 200,
+          latency_ms: 840,
+          connection_id: CONNECTION,
+          fallback: true,
+        },
+      }),
+    ]);
+    // The answer text never goes into the audit row.
+    expect(JSON.stringify(h.rows)).not.toContain('ready');
+
+    const failed = harness({
+      kind: 'ok',
+      body: {
+        alias: 'smart',
+        ok: false,
+        status: 502,
+        latencyMs: 3,
+        error: { code: 'upstream_unavailable', message: 'no step answered' },
+      },
+    });
+    expect((await failed.service.test(WS, 'smart', SOURCE)).ok).toBe(true);
+    expect(failed.rows[0]?.summary).toEqual({
+      route: 'smart',
+      ok: false,
+      status: 502,
+      latency_ms: 3,
+      error_code: 'upstream_unavailable',
+    });
+  });
+
+  it('REQ-426: no run key, a missing route or an answer about another route is an error with no audit row', async () => {
+    const missing = harness({ kind: 'run_key_missing' });
+    const res = await missing.service.test(WS, 'smart', SOURCE);
+    expect(res.ok ? undefined : res.error.code).toBe('run_key_missing');
+    const gone = harness({ kind: 'not_found' });
+    const lost = await gone.service.test(WS, 'smart', SOURCE);
+    expect(lost.ok ? undefined : lost.error.code).toBe('not_found');
+    const other = harness({
+      kind: 'ok',
+      body: {
+        alias: 'other',
+        ok: false,
+        status: 502,
+        latencyMs: 1,
+        error: { code: 'x', message: 'y' },
+      },
+    });
+    const wrong = await other.service.test(WS, 'smart', SOURCE);
+    expect(wrong.ok ? undefined : wrong.error.code).toBe('internal_error');
+    expect([...missing.rows, ...gone.rows, ...other.rows]).toHaveLength(0);
+  });
+
+  it('REQ-426: a lost audit row is logged and the result still goes back', async () => {
+    const h = harness(
+      {
+        kind: 'ok',
+        body: {
+          alias: 'smart',
+          ok: true,
+          status: 200,
+          latencyMs: 1,
+          connectionId: null,
+          model: null,
+          fallback: false,
+          answer: '',
+        },
+      },
+      true,
+    );
+    expect((await h.service.test(WS, 'smart', SOURCE)).ok).toBe(true);
+    expect(h.lines.join('')).toContain('ai route test unaudited');
+  });
 });

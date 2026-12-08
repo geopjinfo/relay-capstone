@@ -99,3 +99,33 @@ export const RouteChange = z.strictObject({
   changes: z.array(RouteStepChange).max(ROUTE_MAX_STEPS * 2),
 });
 export type RouteChange = z.infer<typeof RouteChange>;
+
+/** The longest answer a route test returns (REQ-426): proof it answered, not the whole text. */
+export const ROUTE_TEST_ANSWER_CHARS = 200;
+
+/**
+ * One test prompt sent through a route as the workspace's run key (REQ-426). A failed call is a
+ * result too, with the gateway's error code; only a test that couldn't be sent is an error.
+ */
+export const RouteTestResult = z.discriminatedUnion('ok', [
+  z.strictObject({
+    alias: RouteAlias,
+    ok: z.literal(true),
+    status: z.int().min(200).max(299),
+    latencyMs: z.int().min(0),
+    /** The connection that answered; null if the gateway didn't name one. */
+    connectionId: z.string().max(200).nullable(),
+    model: z.string().max(200).nullable(),
+    fallback: z.boolean(),
+    answer: z.string().max(ROUTE_TEST_ANSWER_CHARS),
+  }),
+  z.strictObject({
+    alias: RouteAlias,
+    ok: z.literal(false),
+    status: z.int().min(400).max(599),
+    latencyMs: z.int().min(0),
+    error: z.strictObject({ code: z.string().max(100), message: z.string().max(500) }),
+  }),
+]);
+export type RouteTestResult = z.infer<typeof RouteTestResult>;
+

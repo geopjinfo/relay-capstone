@@ -94,4 +94,44 @@ describe('gateway route client (REQ-415 part three)', () => {
       exchange.mockRestore();
     }
   });
+
+  it('REQ-426: a route test posts to .../test with a longer timeout and maps a missing run key', async () => {
+    const workspaceId = 'ws_routes';
+    const adminToken = randomUUID();
+    const adminUrl = 'https://gateway.example.com';
+    const gateway = createGatewayAdmin({ adminUrl, adminToken, timeoutMs: 300 });
+    const exchange = vi.spyOn(clients, 'exchange');
+    const response = { headers: {}, tooLarge: false, unparsedJson: false };
+    const answer = (status: number, body: unknown) =>
+      exchange.mockResolvedValueOnce({ ...response, status, body });
+    const test = () => gateway.route(workspaceId, { operation: 'test', alias: 'smart' });
+    try {
+      answer(200, { alias: 'smart', ok: true });
+      expect(await test()).toEqual({ kind: 'ok', body: { alias: 'smart', ok: true } });
+      expect(exchange).toHaveBeenLastCalledWith(
+        {
+          method: 'POST',
+          url: `${adminUrl}/admin/workspaces/${workspaceId}/routes/smart/test`,
+          headers: { authorization: `Bearer ${adminToken}` },
+          json: {},
+        },
+        expect.objectContaining({ timeoutMs: 35_000 }),
+      );
+      answer(409, { error: { code: 'run_key_missing', message: 'x' } });
+      expect(await test()).toEqual({ kind: 'run_key_missing' });
+      answer(404, { error: { code: 'not_found', message: 'x' } });
+      expect(await test()).toEqual({ kind: 'not_found' });
+      // Only a test can be missing a run key; a save meeting the code is a broken gateway.
+      answer(409, { error: { code: 'run_key_missing', message: 'x' } });
+      expect(
+        await gateway.route(workspaceId, {
+          operation: 'save',
+          alias: 'smart',
+          input: { steps: [] },
+        }),
+      ).toEqual({ kind: 'unavailable', reason: 'unexpected_conflict' });
+    } finally {
+      exchange.mockRestore();
+    }
+  });
 });
