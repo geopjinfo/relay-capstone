@@ -408,6 +408,14 @@ export {
 } from './eval-suites.js';
 export { AiDefaultRoute, AiDefaultRouteWrite, AiRunKey, RUN_KEY_SEAL_NAME } from './ai-run-keys.js';
 export {
+  AiRouteGate,
+  AiRouteGates,
+  AiRouteGatesWrite,
+  ROUTE_GATE_LIMIT,
+  RouteChangeEvidence,
+  RouteChangeOverride,
+} from './ai-route-gates.js';
+export {
   AiSpend,
   AiSpendBreakdown,
   AiSpendForecast,

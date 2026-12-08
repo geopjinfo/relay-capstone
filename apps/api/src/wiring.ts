@@ -50,6 +50,8 @@ import {
   type UnitOfWorkHooks,
   createUnitOfWork,
   createSettingsRepository,
+  createEvalRunRepository,
+  createEvalSuiteRepository,
   isDatabaseFailure,
   pingDatabase,
   toApprovalPageKey,
@@ -330,6 +332,9 @@ import { aiRunKeyRoutes } from './routes/ai-run-key-routes.js';
 import { aiDefaultRouteRoutes } from './routes/ai-default-route-routes.js';
 import { createAiDefaultRouteController } from './controllers/ai-default-route-controller.js';
 import { createAiDefaultRouteService } from './services/ai-default-route-service.js';
+import { aiRouteGateRoutes } from './routes/ai-route-gate-routes.js';
+import { createAiRouteGateController } from './controllers/ai-route-gate-controller.js';
+import { createAiRouteGateService } from './services/ai-route-gate-service.js';
 import { createAiRunKeyController } from './controllers/ai-run-key-controller.js';
 import {
   createAiRunKeyService,
@@ -1258,7 +1263,31 @@ export function wireApi(w: Wiring): WiredApi {
                         ),
                       ),
                     ]),
-                aiRouteRoutes(createAiRouteController(routeService(w, w.aiGateway, hooks))),
+                ...(() => {
+                  // Route changes are gated on eval runs only where eval suites exist (REQ-501).
+                  const routes = routeService(w, w.aiGateway, hooks);
+                  if (!flagOn(flags.flags, 'RELAY_EVAL_SUITES')) {
+                    return [aiRouteRoutes(createAiRouteController(routes))];
+                  }
+                  const gates = createAiRouteGateService({
+                    routes,
+                    uow: (workspaceId) =>
+                      createUnitOfWork(
+                        w.db,
+                        (ex) => ({
+                          settings: createSettingsRepository(ex, { workspaceId }),
+                          evalSuites: createEvalSuiteRepository(ex, { workspaceId }),
+                          evalRuns: createEvalRunRepository(ex, { workspaceId }),
+                          audit: createAuditRepository(ex, { workspaceId }),
+                        }),
+                        { ...hooks, workspaceId },
+                      ),
+                  });
+                  return [
+                    aiRouteRoutes(createAiRouteController(routes, gates), { gated: true }),
+                    aiRouteGateRoutes(createAiRouteGateController(gates)),
+                  ];
+                })(),
                 aiDefaultRouteRoutes(
                   createAiDefaultRouteController(
                     createAiDefaultRouteService({

@@ -4081,7 +4081,7 @@ Part three, runs on a route (D-1678):
 
 ### REQ-501 Model change diff (v2 Should, G12, size M)
 
-Depends on REQ-500 and REQ-415. Decisions D-1677 onward. Before a route's model or prompt changes, the eval suite runs on the old and the new, the diff shows the answers that changed per case and the pass-rate delta, and publishing the route change is blocked below a threshold unless overridden (audited). Built in parts: comparing two runs first, then the route-change gate once eval runs can be pinned to a route version.
+Depends on REQ-500 and REQ-415. Decisions D-1677 onward. Before a route's model or prompt changes, the eval suite runs on the old and the new, the diff shows the answers that changed per case and the pass-rate delta, and publishing the route change is blocked below a threshold unless overridden (audited). Built in parts: comparing two runs first, then the route-change gate in the api once eval runs can be pinned to a route version, then the gate in the console's route editor.
 
 Part one, comparing runs (D-1677):
 
@@ -4090,6 +4090,16 @@ Part one, comparing runs (D-1677):
 - Each compared case is `fixed` (passes now and didn't), `broke` (passed and doesn't now), `answer_changed` (same pass or not, but another answer, another error code, other wrong fields, or fail turned error or back), or unchanged. Answers compare by value, so key order doesn't count. `changes` lists each changed case with both sides' outcome, answer, wrong fields and error code, in the head run's case order; `counts` totals them.
 - `pass_rate` gives both runs' pass rates over the compared cases and their delta (head minus base), all null when no case was compared.
 - The console's run panel has "Compare with an earlier run": picking a run of the suite started before this one shows the two pass rates, the change in points, the fixed, broke and changed counts and a table of changed cases. It reads again while either run is still going. Under graded, or with the flag off, the route doesn't exist (404) and the graded `apps/api/openapi.json` is unchanged.
+
+Part two, the route-change gate (D-1679):
+
+- With `RELAY_EVAL_SUITES`, `RELAY_AI_GATEWAY` and `RELAY_PROVIDER_CONNECTIONS` on, `GET /ai/route-gates` (any signed-in member) answers the workspace's route gates, `{"gates": {"<route>": {"suite", "max_drop_points"}}, "version"}`, and `PUT /ai/route-gates` (a workspace admin) replaces them, sending the version it read; a stale one is 409 `revision_conflict`. A gate names an eval suite of the workspace (else 400 on `body.gates.<route>.suite`) and `max_drop_points`, 0 to 100, the most pass-rate points a change may lose. At most 100 gated routes. An API key gets 403. Each change is audited as `ai_route_gates_changed` with the gates before and after.
+- `POST /ai/routes/{alias}` on a gated route, replacing a version (`expectedVersion` 1 or more), needs one of the following. A stored gate row this version can't read refuses the save with a 500 rather than treating the route as ungated.
+  - `evidence: {base_run, head_run}`: two `succeeded` eval runs of the same version of the gate's suite. `base_run` ran on this route at `expectedVersion`; `head_run` ran on a pinned version, of any route, whose steps are exactly the new steps, so a change is scored by saving it first under a candidate route. Anything else is 422 `invalid_route_evidence` naming `evidence.base_run`, `evidence.head_run` or `expectedVersion` (when it is left out). The runs are compared case by case as in part one; runs that share no scored case are 422 on `evidence`. A pass-rate drop of more than `max_drop_points` (rounded to a tenth of a point) is 409 `route_eval_below_threshold`, giving the drop.
+  - `override: {reason}`: 1 to 500 characters, saves without evidence and writes an `ai_route_gate_overridden` audit row with the route, the new version, the suite, the gate and the reason.
+  - Neither is 409 `route_eval_required`. Every refusal is decided before the gateway is called, so no version is stored. `evidence` and `override` are never sent to the gateway.
+- A passed or overridden save's `ai_route_changed` row carries `gate` with the outcome (and, when passed, both runs and the delta). A route with no gate, a new route (`expectedVersion` 0) and retiring a route are never gated. With `RELAY_EVAL_SUITES` off, saves are never gated and the gate routes don't exist. Under graded nothing changes and the graded `apps/api/openapi.json` is unchanged.
+- Part three: the console's route editor shows a route's gate and sends evidence or an override.
 
 ### REQ-284 `wait_event` step (v2 Should, G6, GR, size M)
 

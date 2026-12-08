@@ -120,6 +120,8 @@ export const SUCCESS_STATUS = {
   mintAiRunKey: 200,
   getAiDefaultRoute: 200,
   putAiDefaultRoute: 200,
+  getAiRouteGates: 200,
+  putAiRouteGates: 200,
   verifyAudit: 200,
   exportAudit: 200,
   listDecisions: 200,

@@ -88,6 +88,9 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   eval_run_finished: 409,
   invalid_eval_schedule: 422,
   eval_runs_not_comparable: 422,
+  route_eval_required: 409,
+  invalid_route_evidence: 422,
+  route_eval_below_threshold: 409,
   key_rotation_in_progress: 409,
   key_limit_reached: 409,
   invalid_route_step: 400,
@@ -240,6 +243,12 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Eval schedule: the cron is not five valid fields, or the timezone is not an IANA zone; details name which (REQ-500, production profile)',
   eval_runs_not_comparable:
     'Eval run compare: the two runs are of different suites (REQ-501, production profile)',
+  route_eval_required:
+    'Route change: the route has an eval gate, so the change needs evidence (two eval runs) or an override with a reason (REQ-501, production profile)',
+  invalid_route_evidence:
+    'Route change: an evidence run is unknown, unfinished, of another suite, or not on the route version it must be; details name which (REQ-501, production profile)',
+  route_eval_below_threshold:
+    "Route change: the new steps' pass rate dropped more than the gate allows; details give the drop (REQ-501, production profile)",
   key_rotation_in_progress:
     'Provider key rotation: the connection already has two active keys; revoke one before adding another (REQ-412, production profile)',
   key_limit_reached:
