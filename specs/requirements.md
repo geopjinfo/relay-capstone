@@ -3329,6 +3329,7 @@ Depends on REQ-341. Decision D-1802. Part two lists workspace templates in the g
 - `POST /workspace-templates` (`workflows:write`) builds the preview again and stores it only when its hash equals the `preview_sha256` sent (else 409 `template_preview_stale`). A built-in or taken id answers 409 `template_exists`; past 100 per workspace, 409 `template_limit_reached`. The save is audited as `template_saved` with counts only.
 - `GET /workspace-templates`, `GET /workspace-templates/{templateId}` (`workflows:read`) and `DELETE /workspace-templates/{templateId}` (`workflows:write`, audited) list, read and remove them.
 - Migration 0117 adds `workspace_templates` (workspace RLS, api SELECT, INSERT and DELETE, the source workflow as a plain id); the api caps a manifest at 256 KiB of JSON.
+- Console (D-1854): with the flag on, a workflow's page shows "Save as template…" to editors, admins and owners only. The dialog asks for a template id (suggested from the workflow id, checked against the id pattern before any call) and an optional name, then shows the preview: each stripped secret by pointer, each sample with how many values were replaced and its expected status, and what was left out and why. Save sends the previewed `preview_sha256`; a stale preview returns to the first step and asks for a new one, a taken id is a field error, and no runnable sample or the workspace limit is a plain message. On success the dialog closes and a status line names the saved template.
 
 ## v2 G14 failed-run recovery
 

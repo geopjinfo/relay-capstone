@@ -1,4 +1,8 @@
 import type {
+  SaveWorkspaceTemplateRequest,
+  TemplatePreview,
+  TemplatePreviewRequest,
+  WorkspaceTemplate,
   AiHealth,
   StepRetries,
   ApprovalReceiptChain,
@@ -246,6 +250,29 @@ export async function createWorkflow(
   definition: WorkflowDefinition,
 ): Promise<Workflow> {
   return (await client.request<Workflow>('/workflows', { method: 'POST', body: definition })).body;
+}
+
+/** What the workflow would be saved as a template as, with what was stripped (REQ-345). */
+export async function previewWorkspaceTemplate(
+  client: ApiClient,
+  workflowId: string,
+  body: TemplatePreviewRequest,
+): Promise<TemplatePreview> {
+  return (
+    await client.request<TemplatePreview>(`/workflows/${seg(workflowId)}/template-preview`, {
+      method: 'POST',
+      body,
+    })
+  ).body;
+}
+
+/** Saves the previewed template; a stale `preview_sha256` is a 409 (REQ-345). */
+export async function saveWorkspaceTemplate(
+  client: ApiClient,
+  body: SaveWorkspaceTemplateRequest,
+): Promise<WorkspaceTemplate> {
+  return (await client.request<WorkspaceTemplate>('/workspace-templates', { method: 'POST', body }))
+    .body;
 }
 
 /** Replaces the stored definition; a published workflow goes back to draft (D-024). */
