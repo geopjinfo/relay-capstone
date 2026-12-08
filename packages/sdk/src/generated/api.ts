@@ -17065,7 +17065,7 @@ export interface paths {
                 node_id: string;
                 /** Format: date-time */
                 opened_at: string;
-                /** @description Past due_at, so the gate has escalated */
+                /** @description Past due_at: escalated, or past expiry and waiting for the sweep when the policy does not escalate */
                 overdue: boolean;
                 run_id: string;
                 waiting_seconds: number;

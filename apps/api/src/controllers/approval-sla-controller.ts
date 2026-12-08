@@ -34,7 +34,7 @@ export function createApprovalSlaController(service: ApprovalSlaService): Approv
               opened_at: g.openedAt.toISOString(),
               waiting_seconds: g.waitingSeconds,
               due_at: iso(due),
-              overdue: due !== null && due <= at,
+              overdue: g.overdue,
               escalates_at: iso(g.escalatesAt),
               expires_at: iso(g.expiresAt),
               escalated_to: [...g.escalatedTo],

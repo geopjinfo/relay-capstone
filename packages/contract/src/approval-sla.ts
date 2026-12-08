@@ -23,7 +23,11 @@ export const PendingApprovalSla = z.strictObject({
   due_at: Timestamp.nullable().describe(
     "The gate's first deadline: its escalation, else its expiry. Null when its policy sets neither",
   ),
-  overdue: z.boolean().describe('Past due_at, so the gate has escalated'),
+  overdue: z
+    .boolean()
+    .describe(
+      'Past due_at: escalated, or past expiry and waiting for the sweep when the policy does not escalate',
+    ),
   escalates_at: Timestamp.nullable(),
   expires_at: Timestamp.nullable(),
   escalated_to: z

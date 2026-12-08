@@ -150,6 +150,16 @@ describe('approval SLA (production, RELAY_APPROVAL_POLICIES)', () => {
     const g = (await slaOf(h)).pending.find((p) => p.approval_id === expiring.approvalId);
     expect(g?.due_at).toBe(g?.expires_at);
     expect(g?.escalates_at).toBeNull();
+    expect(g?.overdue).toBe(false);
+
+    // Past its expiry but not yet ended by the sweep: overdue, with nobody escalated to.
+    await openedAgo(h, expiring.approvalId, 8_000);
+    const after = await slaOf(h);
+    const past = after.pending.find((p) => p.approval_id === expiring.approvalId);
+    expect(past).toMatchObject({ overdue: true, escalated_to: [] });
+    // `at` is the instant the waits were measured from.
+    const measured = (Date.parse(after.at) - Date.parse(past?.opened_at ?? '')) / 1000;
+    expect(Math.abs(measured - (past?.waiting_seconds ?? 0))).toBeLessThanOrEqual(1);
     await putPolicy({});
   });
 

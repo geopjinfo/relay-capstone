@@ -19,6 +19,8 @@ export interface PendingGateSla {
   readonly expiresAt: Date | null;
   /** The backup approvers once escalated, else empty. */
   readonly escalatedTo: readonly string[];
+  /** Past escalation, or past expiry when the version doesn't escalate. */
+  readonly overdue: boolean;
 }
 
 /** One workflow's time-to-decision over a window, and its gates waiting now (REQ-489). */
@@ -66,9 +68,15 @@ export function createApprovalSlaRepository(
         escalates_at: Date | null;
         expires_at: Date | null;
         escalation_user_ids: string[] | null;
+        escalated: boolean;
+        overdue: boolean;
       }>`
+        SELECT d.*,
+               coalesce(d.escalates_at <= now(), false) AS escalated,
+               coalesce(coalesce(d.escalates_at, d.expires_at) <= now(), false) AS overdue
+          FROM (
         SELECT a.id, a.run_id, r.workflow_id, a.node_id, a.created_at,
-               floor(extract(epoch FROM now() - a.created_at))::bigint AS waiting,
+               greatest(0, floor(extract(epoch FROM now() - a.created_at)))::bigint AS waiting,
                a.created_at + make_interval(secs => pin.escalate_after_seconds) AS escalates_at,
                a.created_at + make_interval(secs => pin.expires_after_seconds) AS expires_at,
                pin.escalation_user_ids
@@ -88,8 +96,12 @@ export function createApprovalSlaRepository(
          WHERE a.workspace_id = ${ws}
            AND a.status = 'pending'
          ORDER BY a.created_at, a.id
-         LIMIT ${limit}`.execute(db);
-      // now() is the transaction's start, so it is the same instant the rows were measured at.
+         LIMIT ${limit}
+          ) d
+         ORDER BY d.created_at, d.id`.execute(db);
+      // now() is the transaction's start, so it is the same instant the rows were measured at. A gate
+      // committed after that start can still be read at READ COMMITTED, hence the clamp on waiting.
+      // Deadlines are compared in SQL so microseconds match the decision path (pastWait).
       const at = (await sql<{ at: Date }>`SELECT now() AS at`.execute(db)).rows[0]?.at;
       if (at === undefined) throw new Error('now() returned no row');
       return {
@@ -103,8 +115,8 @@ export function createApprovalSlaRepository(
           waitingSeconds: Number(r.waiting),
           escalatesAt: r.escalates_at,
           expiresAt: r.expires_at,
-          escalatedTo:
-            r.escalates_at !== null && r.escalates_at <= at ? (r.escalation_user_ids ?? []) : [],
+          escalatedTo: r.escalated ? (r.escalation_user_ids ?? []) : [],
+          overdue: r.overdue,
         })),
       };
     },
