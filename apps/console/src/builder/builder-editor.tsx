@@ -275,7 +275,7 @@ export function BuilderEditor(props: {
       }),
     );
     const group = groups.find((g) => g.id === id);
-    const name = group === undefined ? 'The group' : groupName(group);
+    const name = group === undefined ? 'the group' : groupName(group);
     setStatus(folded ? `Folded ${name} into one card.` : `Unfolded ${name}.`);
   };
   /** Applies new memberships and drops the groups they leave empty, saying which. */

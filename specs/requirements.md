@@ -2576,7 +2576,8 @@ Part four B, groups (D-1638):
 - When the layout is kept, the step actions offer Group for the selected steps, which puts them in a new group named "Group N" (a step is in one group at a time), and Remove from group when any selected step is in one. Either drops a group it leaves with no steps and says so. A workflow keeps up to 200 groups.
 - A Groups list beside the canvas names each group in a labelled text box (up to 120 characters), lists its steps, and offers Select its steps and Ungroup. Ungroup removes the group; its steps stay where they are.
 - The canvas draws a named frame behind each group's drawn cards, sized to them as they move. A frame is drawn only: it takes no focus or selection, the arrows skip it, and the pointer reaches the canvas through it.
-- Groups and each step's `group_id` are saved like any other layout change. On a `revision_conflict` a group another tab added is kept and one ungrouped here stays gone; which group a step is in follows this page. 
+- Groups and each step's `group_id` are saved like any other layout change. On a `revision_conflict` a group another tab added is kept and one ungrouped here stays gone; which group a step is in follows this page.
+
 Part five, folding a group (D-1639):
 
 - The Groups list offers Fold and Unfold for each group with steps. A folded group's drawn steps become one card named "Group <name>, folded: N steps", in their place on the layout. Links into the group meet that card, once per step and branch they leave from, and links out of the group leave from it, keeping Yes and No.

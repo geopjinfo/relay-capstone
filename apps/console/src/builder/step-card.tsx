@@ -154,13 +154,17 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
     return (
       <div className="graph-chip flex h-full w-full items-center justify-between gap-2 rounded-control border border-dashed px-3 text-xs">
         <Handle type="target" position={Position.Top} isConnectable={false} />
-        <span className="min-w-0 truncate">{`${data.group}: ${data.label}`}</span>
+        <span className="min-w-0 truncate">{`${data.group}, folded: ${data.label}`}</span>
         {fold !== null && (
           <Button
             variant="secondary"
             className={FOLD_BUTTON}
             aria-label={`Expand group ${data.group}, ${data.label}`}
             {...(data.inTabOrder === false ? { tabIndex: -1 } : {})}
+            onFocus={(event) => {
+              if (!fold.isPointerPressed() && event.currentTarget.matches(':focus-visible'))
+                showCard();
+            }}
             onKeyDown={keepKeys}
             onClick={(event) => {
               fold.toggle(key, 'Expand', event.detail === 0);

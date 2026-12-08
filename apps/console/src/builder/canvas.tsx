@@ -61,7 +61,7 @@ const READ_ONLY_HELP = {
 // In the builder a card can be selected and moved with the arrow keys; the step actions beside
 // the canvas change what's selected (REQ-316).
 const EDIT_HELP_TEXT =
-  'The arrow keys go to the next or previous card, and Home and End to the first and last. Press Enter or Space to select the card, with Shift to add it to the selection; while it is selected, the arrow keys move it. Tab goes on to any buttons on the card, the Expand buttons of folded branches and the canvas toolbar, then out of the canvas. ' +
+  'The arrow keys go to the next or previous card, and Home and End to the first and last. Press Enter or Space to select the card, with Shift to add it to the selection; while it is selected, the arrow keys move it. Tab goes on to any buttons on the card, the Expand buttons of folded branches and groups, and the canvas toolbar, then out of the canvas. ' +
   ZOOM_HELP;
 const EDIT_HELP = {
   'node.a11yDescription.default': EDIT_HELP_TEXT,
@@ -262,6 +262,12 @@ function revealing(graph: Graph, collapsed: ReadonlySet<string>, id: string): Se
 
 const NAV_KEYS = new Set(['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End']);
 
+interface FoldedGroup {
+  readonly id: string;
+  readonly name: string;
+  readonly steps: readonly string[];
+}
+
 function nextStop(order: readonly string[], from: string, key: string): string | undefined {
   const at = order.indexOf(from);
   if (key === 'Home') return order[0];
@@ -366,10 +372,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const pendingFocus = useRef<{ key: string; previousAction: 'Collapse' | 'Expand' } | null>(null);
   // Read when a chip's Expand is pressed, so the fold controls stay one object.
   const groupFold = useRef<{
-    toFirstOf: (group: string) => void;
+    toFirstOf: (group: string) => boolean;
     fold: CanvasProps['onGroupFold'];
   }>({
-    toFirstOf: () => undefined,
+    toFirstOf: () => false,
     fold: undefined,
   });
   const fold = useMemo<FoldControls>(
@@ -378,10 +384,12 @@ export function Canvas(props: CanvasProps): JSX.Element {
       toggle(key, action, keyboard) {
         const group = groupOfFoldKey(key);
         if (group !== null) {
-          // The Fold button is in the Groups list, so focus goes to the group's first step.
           pendingFocus.current = null;
-          groupFold.current.fold?.(group, false);
-          if (keyboard) groupFold.current.toFirstOf(group);
+          // The Fold button is in the Groups list, so focus goes to the group's first step;
+          // going there unfolds the group.
+          if (!keyboard || !groupFold.current.toFirstOf(group)) {
+            groupFold.current.fold?.(group, false);
+          }
           return;
         }
         pendingFocus.current = keyboard ? { key, previousAction: action } : null;
@@ -401,17 +409,37 @@ export function Canvas(props: CanvasProps): JSX.Element {
     [],
   );
   const { groups, groupOf } = props;
+  const branchesFolded = useMemo(
+    () => (editing ? collapse(graph, collapsed) : graph),
+    [graph, collapsed, editing],
+  );
+  // Only what a fold depends on, kept as the same array while its text is the same, so a
+  // settings edit or renaming an open group (each makes a new groupOf or groups) doesn't lay the
+  // whole graph out again. React's documented way to derive state.
+  const foldedNow: FoldedGroup[] =
+    editing && groups !== undefined && groupOf !== undefined
+      ? groups
+          .filter((g) => g.collapsed === true)
+          .map((g) => ({
+            id: g.id,
+            name: groupName(g),
+            steps: Object.keys(groupOf).filter((step) => groupOf[step] === g.id),
+          }))
+      : [];
+  const foldText = JSON.stringify(foldedNow);
+  const [foldedGroups, setFoldedGroups] = useState({ text: foldText, list: foldedNow });
+  const folded = foldedGroups.text === foldText ? foldedGroups.list : foldedNow;
+  if (foldedGroups.text !== foldText) setFoldedGroups({ text: foldText, list: foldedNow });
   const shown = useMemo(() => {
-    if (!editing) return graph;
-    const folded = collapse(graph, collapsed);
-    if (groups === undefined || groupOf === undefined || !groups.some((g) => g.collapsed === true))
-      return folded;
+    if (folded.length === 0) return branchesFolded;
+    const members: Record<string, string> = {};
+    for (const g of folded) for (const step of g.steps) members[step] = g.id;
     return foldGroups(
-      folded,
-      groups.map((g) => ({ ...g, name: groupName(g) })),
-      groupOf,
+      branchesFolded,
+      folded.map((g) => ({ id: g.id, name: g.name, collapsed: true })),
+      members,
     );
-  }, [graph, collapsed, editing, groups, groupOf]);
+  }, [branchesFolded, folded]);
   const laid = useMemo(() => layoutGraph(shown), [shown]);
   const categoryOf = useContext(CategoryContext);
   const badges = useContext(IdempotencyContext);
@@ -659,8 +687,13 @@ export function Canvas(props: CanvasProps): JSX.Element {
     groupFold.current = {
       fold: onGroupFold,
       toFirstOf: (group) => {
-        const first = graph.nodes.find((n) => n.data.kind === 'step' && groupOf?.[n.id] === group);
-        if (first !== undefined) goTo(first.id);
+        // Top to bottom, then left to right, as the arrows go, on the unfolded layout.
+        const first = layoutGraph(graph)
+          .nodes.filter((n) => n.data.kind === 'step' && groupOf?.[n.id] === group)
+          .toSorted((a, b) => a.position.y - b.position.y || a.position.x - b.position.x)[0];
+        if (first === undefined) return false;
+        goTo(first.id);
+        return true;
       },
     };
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { foldGroups, groupFoldKey } from '../../../src/builder/collapse.js';
+import { branchKey, collapse, foldGroups, groupFoldKey } from '../../../src/builder/collapse.js';
 import { buildGraph, TRIGGER_ID } from '../../../src/builder/graph-model.js';
 import { workflowFor } from '../../support/fixtures.js';
 
@@ -25,5 +25,25 @@ describe('foldGroups (REQ-326 part five)', () => {
   it('REQ-326: an open group, or one with no drawn step, changes nothing', () => {
     expect(foldGroups(graph, [{ ...intake, collapsed: false }], { classify: 'g1' })).toBe(graph);
     expect(foldGroups(graph, [intake], { gone: 'g1' })).toBe(graph);
+  });
+});
+
+describe('foldGroups with branch folds (REQ-326 part five)', () => {
+  it('REQ-326: links in are drawn once per source and branch', () => {
+    const shown = foldGroups(graph, [intake], { refund_gate: 'g1', notify_support: 'g1' });
+    const into = shown.edges
+      .filter((e) => e.target === chip)
+      .map((e) => [e.source, e.data?.branch]);
+    expect(into).toEqual([
+      ['route', 'Yes'],
+      ['route', 'No'],
+    ]);
+  });
+
+  it("REQ-326: a step a folded branch already hides isn't counted on the group's card", () => {
+    const branches = collapse(graph, new Set([branchKey('route', 'Yes')]));
+    const shown = foldGroups(branches, [intake], { refund_gate: 'g1', notify_support: 'g1' });
+    const card = shown.nodes.find((n) => n.id === chip);
+    expect(card?.data.hidden).toBe(1);
   });
 });

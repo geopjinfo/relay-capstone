@@ -64,7 +64,7 @@ describe('folding a group (REQ-326 part five)', () => {
     const { canvas, calls } = await openBuilder(ui(true));
     expect(
       within(canvas).getByRole('group', { name: 'Group Intake, folded: 2 steps' }),
-    ).toHaveTextContent('Intake: 2 steps');
+    ).toHaveTextContent('Intake, folded: 2 steps');
     expect(cardIn(canvas, 'classify')).toBeNull();
     expect(cardIn(canvas, 'route')).toBeNull();
     expect(within(groups()).getByRole('button', { name: 'Unfold Intake' })).toBeInTheDocument();
@@ -80,7 +80,7 @@ describe('folding a group (REQ-326 part five)', () => {
       within(canvas).getByRole('group', { name: 'Group Intake, folded: 2 steps' }),
     ).toBeInTheDocument();
     expect(cardIn(canvas, 'route')).toBeNull();
-    // Links into and out of the group now meet its card.
+    // A folded group draws no frame; its card carries the name.
     expect(within(canvas).queryByRole('group', { name: /^Group: Intake/ })).toBeNull();
     await saved(calls, (u) => {
       expect(u.groups).toEqual([{ id: 'g1', label: 'Intake', collapsed: true }]);
@@ -96,6 +96,19 @@ describe('folding a group (REQ-326 part five)', () => {
       expect(cardIn(canvas, 'classify')).toHaveFocus();
     });
     expect(screen.getByRole('status')).toHaveTextContent('Unfolded Intake.');
+    await saved(calls, (u) => {
+      expect(u.groups).toEqual([{ id: 'g1', label: 'Intake' }]);
+    });
+  });
+
+  it('REQ-326: Unfold in the Groups list draws the steps again and saves the group open', async () => {
+    const { canvas, calls, user } = await openBuilder(ui(true));
+    await user.click(within(groups()).getByRole('button', { name: 'Unfold Intake' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Unfolded Intake.');
+    await waitFor(() => {
+      expect(cardIn(canvas, 'route')).not.toBeNull();
+    });
+    expect(within(canvas).queryByRole('group', { name: /folded/ })).toBeNull();
     await saved(calls, (u) => {
       expect(u.groups).toEqual([{ id: 'g1', label: 'Intake' }]);
     });
