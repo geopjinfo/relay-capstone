@@ -111,6 +111,11 @@ describe('undo actions in the builder (REQ-583 part two)', () => {
     expect(
       undoModeOf(SOURCE, SOURCE, true, { kind: 'loaded', workflow: handler }, needsApproval),
     ).toMatchObject({ kind: 'ours', saved: {} });
+    // Idle and naming a step deleted since: nothing runs it, so the builder may write over it.
+    const gone = { ...SOURCE, nodes: SOURCE.nodes.slice(1), entry: 'mail' };
+    expect(
+      undoModeOf(gone, gone, true, { kind: 'loaded', workflow: handler }, needsApproval),
+    ).toMatchObject({ kind: 'ours', saved: {} });
     // After a publish the saved source routes to the handler while the edit history never held
     // that on_failure: the saved routing decides, so the undos stay.
     expect(

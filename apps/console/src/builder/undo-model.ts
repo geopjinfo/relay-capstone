@@ -91,15 +91,15 @@ export function undoModeOf(
     const again = compileUndoHandler(source, read.undos, { id: handlerId, requiresApproval });
     return again.ok && shape(again.definition) === shape(stored);
   };
+  // What runs is the saved source: its undos are in force only while it routes to the handler.
+  // The edit's on_failure to our handler is derived from the undos, so it isn't consulted. An idle
+  // handler in the compiled shape may name steps since deleted; nothing runs it, so it's ours to
+  // overwrite.
+  if (saved.on_failure?.workflow_id !== handlerId) {
+    return { kind: 'ours', handlerId, saved: {}, handler: handler.workflow };
+  }
   if (!gives(saved) && !gives(present)) return { kind: 'edited', handlerId };
-  return {
-    kind: 'ours',
-    handlerId,
-    // What runs is the saved source: its undos are in force only while it routes to the handler.
-    // The edit's on_failure to our handler is derived from the undos, so it isn't consulted.
-    saved: saved.on_failure?.workflow_id === handlerId ? read.undos : {},
-    handler: handler.workflow,
-  };
+  return { kind: 'ours', handlerId, saved: read.undos, handler: handler.workflow };
 }
 
 /**
