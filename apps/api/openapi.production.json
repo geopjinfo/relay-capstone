@@ -169680,6 +169680,10 @@
                               { "type": "null" }
                             ],
                             "description": "none: no hold; settled: charged_micros was charged; expired: the hold lapsed first; failed: the settle failed"
+                          },
+                          "replayed": {
+                            "description": "Answered from the gateway's replay store for a retried step, with no upstream call",
+                            "type": ["boolean", "null"]
                           }
                         },
                         "required": [
@@ -169705,7 +169709,8 @@
                           "route_reason",
                           "attempts",
                           "charged_micros",
-                          "charge_status"
+                          "charge_status",
+                          "replayed"
                         ],
                         "additionalProperties": false
                       }

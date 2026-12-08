@@ -9803,6 +9803,8 @@ export interface paths {
                 model: string | null;
                 otel_trace_id: string | null;
                 prompt_tokens: number | null;
+                /** @description Answered from the gateway's replay store for a retried step, with no upstream call */
+                replayed: boolean | null;
                 route: string | null;
                 /** @description Why the gateway chose the route, when it chose it; null when the caller named it */
                 route_reason: string | null;

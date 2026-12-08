@@ -93,6 +93,11 @@ export const AiRequestEntry = z.strictObject({
     .describe(
       'none: no hold; settled: charged_micros was charged; expired: the hold lapsed first; failed: the settle failed',
     ),
+  // REQ-570's column; null when the gateway is older than it.
+  replayed: z
+    .boolean()
+    .nullable()
+    .describe("Answered from the gateway's replay store for a retried step, with no upstream call"),
 });
 export type AiRequestEntry = z.infer<typeof AiRequestEntry>;
 

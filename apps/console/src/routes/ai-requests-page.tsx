@@ -135,7 +135,7 @@ export function AiRequestTable(props: {
               {fallbackText(row)}
             </td>
             <td role="cell" data-label="Cache" className={CELL}>
-              {row.cache ?? (row.cache_hit ? 'hit' : NONE)}
+              {row.replayed === true ? 'replay' : (row.cache ?? (row.cache_hit ? 'hit' : NONE))}
             </td>
             <td role="cell" data-label="Latency" className={`${CELL} tabular-nums`}>
               {row.latency_ms} ms
