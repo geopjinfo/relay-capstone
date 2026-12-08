@@ -2,10 +2,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { providerConfig, reasoningFrom } from '../../../examples/nl-eval/endpoint.js';
 import {
-  CANDIDATE_MODEL,
   D9_PIN,
   MOCK_MODEL,
-  OPENROUTER_CANDIDATE_MODEL,
   OPENROUTER_PINNED_MODEL,
   PINNED_MODEL,
 } from '../../../examples/evals/pinned-model.js';
@@ -129,10 +127,10 @@ describe('pnpm eval:real', () => {
     );
     expect(nl?.env).toMatchObject({
       AI_BASE_URL: 'https://api.openai.com/v1',
-      AI_MODEL: 'gpt-4.1-mini-2025-04-14',
+      AI_MODEL: 'gpt-6-luna',
       AI_API_KEY: KEY,
       AI_PROVIDER_ROUTING: '',
-      AI_REASONING_EFFORT: '',
+      AI_REASONING_EFFORT: 'none',
       PATH: '/bin',
     });
     // Secrets and the shell's model settings never reach a step; the pin decides the model.
@@ -167,7 +165,7 @@ describe('pnpm eval:real', () => {
       date: '2026-12-08T12:00:00.000Z',
       commit: 'abc123',
       dirty: false,
-      pin: { name: 'pinned', model: PINNED_MODEL.model, reasoning_effort: null, temperature: 0 },
+      pin: { name: 'pinned', model: PINNED_MODEL.model, reasoning_effort: 'none', temperature: 0 },
       steps: [
         { name: 'stack', phase: 'setup', ok: true, report: null },
         {
@@ -197,27 +195,20 @@ describe('pnpm eval:real', () => {
     expect(result.stdout).toContain('offline, no model calls');
     // Three repeats are what eval:publish wants, so the command to publish them is printed.
     expect(result.stdout).toContain(
-      `to publish: AI_MODEL=${PINNED_MODEL.model} AI_BASE_URL=https://api.openai.com/v1 AI_PROVIDER_ROUTING= pnpm eval:publish --suite nl --release <tag> --cost-usd <spend> ${[1, 2, 3].map((r) => join(OUT, `nl-questions-r${String(r)}.json`)).join(' ')}`,
+      `to publish: AI_MODEL=${PINNED_MODEL.model} AI_BASE_URL=https://api.openai.com/v1 AI_PROVIDER_ROUTING= AI_REASONING_EFFORT=none pnpm eval:publish --suite nl --release <tag> --cost-usd <spend> ${[1, 2, 3].map((r) => join(OUT, `nl-questions-r${String(r)}.json`)).join(' ')}`,
     );
   });
 
-  it('REQ-563: --candidate runs gpt-6-luna with reasoning off, as D-590 needs before the switch', async () => {
-    const h = harness(
-      { OPENAI_API_KEY: KEY },
-      { report: (s) => (s.name === 'nl' ? nlReport(['gpt-6-luna']) : undefined) },
-    );
-    const result = await runReal(['--candidate', '--only', 'nl', '--repeats', '1'], h.deps);
-    expect(result.code).toBe(0);
-    expect(h.ran.map((s) => s.name)).toEqual(['nl']);
-    // eval:publish can't record reasoning_effort yet, so a candidate run isn't offered for it.
-    expect(result.stdout).not.toContain('to publish');
-    const full = harness(
-      { OPENAI_API_KEY: KEY },
-      { report: (s) => (s.name === 'nl' ? nlReport(['gpt-6-luna']) : undefined) },
-    );
-    expect((await runReal(['--candidate'], full.deps)).stdout).not.toContain('to publish');
-    expect(h.ran[0]?.env).toMatchObject({ AI_MODEL: 'gpt-6-luna', AI_REASONING_EFFORT: 'none' });
-    expect(CANDIDATE_MODEL.reasoningEffort).toBe('none');
+  it('REQ-563: the pin is gpt-6-luna with reasoning off (D-1910), and --candidate is gone with the switch', async () => {
+    expect(PINNED_MODEL).toMatchObject({ model: 'gpt-6-luna', reasoningEffort: 'none' });
+    expect(OPENROUTER_PINNED_MODEL).toMatchObject({
+      model: 'openai/gpt-6-luna',
+      reasoningEffort: 'none',
+    });
+    const h = harness({ OPENAI_API_KEY: KEY });
+    const result = await runReal(['--candidate'], h.deps);
+    expect(result.code).toBe(2);
+    expect(h.ran).toEqual([]);
   });
 
   it('REQ-563: a run answered by another model, a failed step or a report holding the key fails with exit 1', async () => {
@@ -244,7 +235,7 @@ describe('pnpm eval:real', () => {
   it('REQ-563: a dated answer from the pinned model passes; reports go outside the repo only', async () => {
     const ok = harness(
       { OPENAI_API_KEY: KEY },
-      { report: (s) => (s.name === 'nl' ? nlReport(['gpt-4.1-mini-2025-04-14']) : undefined) },
+      { report: (s) => (s.name === 'nl' ? nlReport(['gpt-6-luna-20260922']) : undefined) },
     );
     expect((await runReal(['--out-dir', '/tmp/elsewhere'], ok.deps)).code).toBe(0);
     expect(ok.dirs).toEqual(['/tmp/elsewhere']);
@@ -321,7 +312,7 @@ describe('pnpm eval:real, the TrustDesk eval (REQ-549, REQ-563 part three)', () 
       RELAY_EVAL_AI_BASE_URL: 'https://api.openai.com/v1',
       RELAY_EVAL_AI_MODEL: PINNED_MODEL.model,
       RELAY_EVAL_AI_KEY: KEY,
-      RELAY_EVAL_AI_REASONING: '',
+      RELAY_EVAL_AI_REASONING: 'none',
       RELAY_EVAL_AI_ROUTING: '',
     });
     const evals = byPhase(h.ran, 'eval');
@@ -650,7 +641,7 @@ describe('pnpm eval:real, the E-010 and E-011 re-runs and the mock dry run (REQ-
     expect(overrideYaml(true)).not.toContain('RELAY_EVAL_AI_KEY');
   });
 
-  it('REQ-563: a dry run still fails on a crash, an eval setup exit or a report holding a secret, and --mock and --candidate are one or the other', async () => {
+  it('REQ-563: a dry run still fails on a crash, an eval setup exit or a report holding a secret, and --candidate next to --mock is a usage error', async () => {
     for (const answers of [
       { code: (s: StepCommand) => (s.name === 'nl' ? 4 : 0) },
       { code: (s: StepCommand) => (s.name === 'triage' ? 2 : 0) },
@@ -706,7 +697,7 @@ describe('pnpm eval:real through OpenRouter (REQ-563 part five, D-1778)', () => 
       { OPENROUTER_API_KEY: OR_KEY, PATH: '/bin' },
       {
         report: (s) =>
-          s.name === 'routing' ? '{"overall":{}}' : nlReport(['openai/gpt-4.1-mini-2025-04-14']),
+          s.name === 'routing' ? '{"overall":{}}' : nlReport(['openai/gpt-6-luna-20260922']),
       },
     );
     const result = await runReal(['--no-build'], h.deps);
@@ -714,15 +705,15 @@ describe('pnpm eval:real through OpenRouter (REQ-563 part five, D-1778)', () => 
     const nl = h.ran.find((s) => s.name === 'nl');
     expect(nl?.env).toMatchObject({
       AI_BASE_URL: 'https://openrouter.ai/api/v1',
-      AI_MODEL: 'openai/gpt-4.1-mini',
+      AI_MODEL: 'openai/gpt-6-luna',
       AI_API_KEY: OR_KEY,
       AI_PROVIDER_ROUTING: PIN_JSON,
-      AI_REASONING_EFFORT: '',
+      AI_REASONING_EFFORT: 'none',
     });
     const up = h.ran.find((s) => s.phase === 'setup');
     expect(up?.env).toMatchObject({
       RELAY_EVAL_AI_BASE_URL: 'https://openrouter.ai/api/v1',
-      RELAY_EVAL_AI_MODEL: 'openai/gpt-4.1-mini',
+      RELAY_EVAL_AI_MODEL: 'openai/gpt-6-luna',
       RELAY_EVAL_AI_KEY: OR_KEY,
       RELAY_EVAL_AI_ROUTING: PIN_JSON,
     });
@@ -738,8 +729,7 @@ describe('pnpm eval:real through OpenRouter (REQ-563 part five, D-1778)', () => 
     const h = harness(
       { OPENROUTER_API_KEY: OR_KEY, OPENAI_API_KEY: OA_KEY },
       {
-        report: (s) =>
-          s.name === 'routing' ? '{"overall":{}}' : nlReport(['openai/gpt-4.1-mini']),
+        report: (s) => (s.name === 'routing' ? '{"overall":{}}' : nlReport(['openai/gpt-6-luna'])),
       },
     );
     expect((await runReal(['--no-build'], h.deps)).code).toBe(0);
@@ -755,8 +745,7 @@ describe('pnpm eval:real through OpenRouter (REQ-563 part five, D-1778)', () => 
     const h = harness(
       { OPENROUTER_API_KEY: OR_KEY },
       {
-        report: (s) =>
-          s.name === 'routing' ? '{"overall":{}}' : nlReport(['openai/gpt-4.1-mini']),
+        report: (s) => (s.name === 'routing' ? '{"overall":{}}' : nlReport(['openai/gpt-6-luna'])),
       },
     );
     const result = await runReal(['--no-build'], h.deps);
@@ -766,31 +755,33 @@ describe('pnpm eval:real through OpenRouter (REQ-563 part five, D-1778)', () => 
       pin: {
         name: 'pinned',
         provider: 'openrouter',
-        model: 'openai/gpt-4.1-mini',
+        model: 'openai/gpt-6-luna',
         base_url: 'https://openrouter.ai/api/v1',
         routing: D9_PIN,
+        reasoning_effort: 'none',
         temperature: 0,
       },
     });
     // eval:publish reads AI_PROVIDER_ROUTING and refuses reports that ran on another pin.
     expect(result.stdout).toContain(
-      `to publish: AI_MODEL=openai/gpt-4.1-mini AI_BASE_URL=https://openrouter.ai/api/v1 AI_PROVIDER_ROUTING='${PIN_JSON}' pnpm eval:publish --suite nl`,
+      `to publish: AI_MODEL=openai/gpt-6-luna AI_BASE_URL=https://openrouter.ai/api/v1 AI_PROVIDER_ROUTING='${PIN_JSON}' AI_REASONING_EFFORT=none pnpm eval:publish --suite nl`,
     );
   });
 
-  it('REQ-563: --candidate on OpenRouter runs openai/gpt-6-luna with reasoning off and accepts its dated snapshot name', async () => {
+  it('REQ-563: on OpenRouter the pin runs openai/gpt-6-luna with reasoning off and accepts its dated snapshot name', async () => {
     const h = harness(
       { OPENROUTER_API_KEY: OR_KEY },
       { report: () => nlReport(['openai/gpt-6-luna-20260922']) },
     );
-    const result = await runReal(['--candidate', '--only', 'nl', '--repeats', '1'], h.deps);
+    const result = await runReal(['--only', 'nl', '--repeats', '1'], h.deps);
     expect(result.code).toBe(0);
     expect(h.ran[0]?.env).toMatchObject({
       AI_MODEL: 'openai/gpt-6-luna',
       AI_REASONING_EFFORT: 'none',
       AI_PROVIDER_ROUTING: PIN_JSON,
     });
-    expect(OPENROUTER_CANDIDATE_MODEL.reasoningEffort).toBe(CANDIDATE_MODEL.reasoningEffort);
+    expect(OPENROUTER_PINNED_MODEL.reasoningEffort).toBe(PINNED_MODEL.reasoningEffort);
+    // One repeat isn't enough for eval:publish, so no publish line.
     expect(result.stdout).not.toContain('to publish');
   });
 
@@ -801,7 +792,7 @@ describe('pnpm eval:real through OpenRouter (REQ-563 part five, D-1778)', () => 
     );
     const result = await runReal(['--only', 'nl', '--repeats', '1'], h.deps);
     expect(result.code).toBe(1);
-    expect(result.stdout).toContain('not the pinned openai/gpt-4.1-mini');
+    expect(result.stdout).toContain('not the pinned openai/gpt-6-luna');
   });
 
   it('REQ-563: the stack passes the pin to the worker only off the mock, and the mock ignores an OpenRouter key', async () => {

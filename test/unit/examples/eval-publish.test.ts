@@ -127,6 +127,18 @@ describe('published eval runs (REQ-550)', () => {
     expect(parseRun(runFile()).repeats).toHaveLength(3);
   });
 
+  it('REQ-550: a run file records the reasoning effort it ran with, and an older file without one reads as none sent', () => {
+    expect(
+      parseRun(runFile({ model: { ...MODEL, reasoning_effort: 'none' } })).model,
+    ).toMatchObject({
+      reasoning_effort: 'none',
+    });
+    expect(parseRun(runFile()).model.reasoning_effort).toBeNull();
+    expect(problemsOf({ model: { ...MODEL, reasoning_effort: 'turbo' } })).toContain(
+      'model.reasoning_effort',
+    );
+  });
+
   it.each([
     ['two repeats', { repeats: foldTrustdeskReports([report(), report()]).repeats }, 'exactly 3'],
     ['temperature above 0', { model: { ...MODEL, temperature: 0.2 } }, 'temperature'],
@@ -423,10 +435,36 @@ describe('pnpm eval:publish (REQ-550)', () => {
 
   const MOCK_ENV = { AI_MODEL: 'alpha-small', AI_BASE_URL: 'http://mock-llm:9001/v1' };
   const BAD_PIN_ENV = { ...MOCK_ENV, AI_PROVIDER_ROUTING: '{only' };
+
+  it('REQ-550: records AI_REASONING_EFFORT in the run file and on its page', () => {
+    const { root, input, readRunFile } = setup();
+    const base = input().env;
+    expect(publishRun(input({ env: { ...base, AI_REASONING_EFFORT: 'none' } }))).toMatchObject({
+      code: 0,
+    });
+    expect(parseRun(readRunFile('trustdesk-2026-12-08')).model.reasoning_effort).toBe('none');
+    expect(readFileSync(join(root, 'docs/evals/trustdesk-2026-12-08.md'), 'utf8')).toContain(
+      '| Reasoning effort | none |',
+    );
+    expect(evalPageProblems(pathToFileURL(`${root}/docs/evals/`))).toEqual([]);
+  });
+
   it.each([
     ['a dirty checkout', { git: () => ' M README.md' }, 'uncommitted changes'],
     ['a missing report file', { args: [...MAIN_ARGS, '1', 'nope.json'] }, 'ENOENT'],
     ['a pin that is not JSON', { env: BAD_PIN_ENV }, 'JSON'],
+    [
+      'an unknown reasoning effort',
+      {
+        env: {
+          AI_MODEL: 'openai/gpt-6-luna',
+          AI_BASE_URL: 'https://openrouter.ai/api/v1',
+          AI_PROVIDER_ROUTING: JSON.stringify(PIN),
+          AI_REASONING_EFFORT: 'turbo',
+        },
+      },
+      'model.reasoning_effort',
+    ],
     ['an empty cost', { args: [...MAIN_ARGS, '', 'r.json'] }, '--cost-usd must be a dollar'],
     ['the mock model', { env: MOCK_ENV }, 'model.slug'],
     ['an unknown suite', { args: ['--suite', 'prism'] }, 'no publisher for suite prism'],

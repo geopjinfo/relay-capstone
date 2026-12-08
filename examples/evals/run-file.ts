@@ -23,7 +23,27 @@ export interface RunModel {
   readonly base_url: string;
   /** OpenRouter's provider pin; null for a call straight to the vendor. */
   readonly routing: ProviderRouting | null;
+  /** AI_REASONING_EFFORT as sent (D-1910); null when none was sent. */
+  readonly reasoning_effort: ReasoningEffort | null;
   readonly temperature: 0;
+}
+
+/** The values the worker and eval:nl accept for AI_REASONING_EFFORT (REQ-288). */
+export const REASONING_EFFORTS = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+// A run file from before D-1910 has no reasoning_effort; none was sent then.
+function readReasoning(model: Json): ReasoningEffort | null {
+  const r = model.reasoning_effort;
+  return REASONING_EFFORTS.find((e) => e === r) ?? null;
 }
 
 export interface PromptHash {
@@ -209,6 +229,12 @@ export function readRun(v: unknown): { run: PublishedRun; problems: string[] } {
   need(model.temperature === 0, 'model.temperature must be 0');
   out.push(...baseUrlProblems(text(model, 'base_url')));
   out.push(...routingProblems(model));
+  need(
+    model.reasoning_effort === undefined ||
+      model.reasoning_effort === null ||
+      REASONING_EFFORTS.some((e) => e === model.reasoning_effort),
+    `model.reasoning_effort must be null or one of ${REASONING_EFFORTS.join(', ')}`,
+  );
 
   const prompts = Array.isArray(o.prompts) ? o.prompts : [];
   need(
@@ -257,6 +283,7 @@ export function readRun(v: unknown): { run: PublishedRun; problems: string[] } {
       slug,
       base_url: text(model, 'base_url'),
       routing: readRouting(model),
+      reasoning_effort: readReasoning(model),
       temperature: 0,
     },
     prompts: prompts.map((p) => {

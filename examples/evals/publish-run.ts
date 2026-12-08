@@ -65,6 +65,9 @@ function publish(input: PublishInput): string[] {
   const readJson = (path: string): unknown => JSON.parse(readFileSync(new URL(path, root), 'utf8'));
   const routingText = env.AI_PROVIDER_ROUTING ?? '';
   const routing: unknown = routingText.trim() === '' ? null : JSON.parse(routingText);
+  // Checked by readRun below, so an unknown value is a refusal that names the field.
+  const reasoningText = (env.AI_REASONING_EFFORT ?? '').trim();
+  const reasoningEffort = reasoningText === '' ? null : reasoningText;
   let prompts: PromptHash[];
   let folded: FoldedRepeats;
   if (suite === 'trustdesk') {
@@ -82,9 +85,9 @@ function publish(input: PublishInput): string[] {
       adversarial_sha256: fileHash(SUITE_FILES.adversarial),
     });
     // eval:nl records its own endpoint, so the published one must be what it really called.
-    if (ran !== nlRanOn(env.AI_MODEL ?? '', env.AI_BASE_URL ?? '', routing))
+    if (ran !== nlRanOn(env.AI_MODEL ?? '', env.AI_BASE_URL ?? '', routing, reasoningEffort))
       throw new Refused(
-        'the reports ran on a different AI_MODEL, AI_BASE_URL or AI_PROVIDER_ROUTING than this shell exports',
+        'the reports ran on a different AI_MODEL, AI_BASE_URL, AI_PROVIDER_ROUTING or AI_REASONING_EFFORT than this shell exports',
       );
     folded = rest;
   }
@@ -103,7 +106,13 @@ function publish(input: PublishInput): string[] {
     release,
     date,
     commit,
-    model: { slug: env.AI_MODEL ?? '', base_url: env.AI_BASE_URL ?? '', routing, temperature: 0 },
+    model: {
+      slug: env.AI_MODEL ?? '',
+      base_url: env.AI_BASE_URL ?? '',
+      routing,
+      reasoning_effort: reasoningEffort,
+      temperature: 0,
+    },
     prompts,
     ...folded,
     cost_usd: Number(costText),
