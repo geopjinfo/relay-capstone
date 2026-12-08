@@ -104,8 +104,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Bulk cancel and re-run (REQ-232): an action and its frozen runs are created, worked and
     // stopped; never deleted.
     // Builder presence and its soft lock (REQ-330): heartbeats upsert, leaving deletes.
-    builder_locks: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
-    builder_presence: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    builder_locks: ['DELETE', 'INSERT', 'SELECT'],
+    builder_presence: ['DELETE', 'INSERT', 'SELECT'],
     bulk_action_runs: ['INSERT', 'SELECT', 'UPDATE'],
     bulk_actions: ['INSERT', 'SELECT', 'UPDATE'],
     // Connections (REQ-460): versions are added, never rewritten; the connection row moves only
@@ -357,7 +357,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'builder_locks', 'builder_presence', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -382,6 +382,14 @@ describe('database roles', () => {
       },
       { table_name: 'ai_spend_anomaly_days', column_name: 'flags', privilege_type: 'UPDATE' },
       { table_name: 'ai_spend_anomaly_days', column_name: 'judged_at', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'expires_at', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'holder', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'holder_label', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'taken_from', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'updated_at', privilege_type: 'UPDATE' },
+      { table_name: 'builder_presence', column_name: 'editing', privilege_type: 'UPDATE' },
+      { table_name: 'builder_presence', column_name: 'label', privilege_type: 'UPDATE' },
+      { table_name: 'builder_presence', column_name: 'seen_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_checked_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_error', privilege_type: 'UPDATE' },

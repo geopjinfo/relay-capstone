@@ -628,6 +628,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Builder presence (#617, D-1797): the api login can update only the presence and lock columns the repository writes (migration 0114), a heartbeat lists at most 50 viewers, a holder re-claiming its own lapsed lock no longer replays an old take-over notice, and a label over 320 characters is cut instead of failing with a 500.
 - Run errors and re-runs in plain words (D-1815): a run stopped by its step cap now says how many steps ran and that it may be stuck in a loop; the Re-run dialog's lead no longer says "up to 0" beside a side effect that may happen again, a disabled Re-run says to tick the acknowledgement first, and the Simple view leaves out the idempotency key format.
 - The RUNBOOK's knowledge base recovery step pointed `psql -f` at `0096_knowledge_bases.sql`, a pre-renumber name; it is `0105_knowledge_bases.sql`.
 - The site analytics test that checks Caddy's log holds no client address now looks for whole IPv4 addresses, so an epoch timestamp such as 1796733172.38 no longer fails it (REQ-403).

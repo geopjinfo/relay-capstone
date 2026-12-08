@@ -2912,6 +2912,7 @@ Decision D-1622. Behind `RELAY_BUILDER_PRESENCE` (production off, refused under 
 - `DELETE /workflows/{id}/builder/presence` (workflows:read) drops the caller from the list and lets go of its lock (204).
 - The lock is soft: saves, draft commits and publishes never read either table.
 - An unknown workflow is 404 and writes nothing; without the flag, or under graded, none of the routes exist.
+- Follow-up (D-1797): migration `0114_builder_presence_grants` narrows `relay_api`'s UPDATE to `label`, `editing`, `seen_at` on presence and `holder`, `holder_label`, `expires_at`, `taken_from`, `updated_at` on locks. A heartbeat lists at most 50 viewers. A holder claiming its own lapsed lock again clears the take-over notice. A label over 320 characters (a long email from an identity provider) is cut to 320 with an ellipsis instead of failing the write.
 
 ### REQ-330 Presence and soft lock, console part (v2 Could, G7b)
 Decision D-1623. Only in production with `RELAY_BUILDER_PRESENCE` on; otherwise the builder sends no presence call and shows nothing new.
