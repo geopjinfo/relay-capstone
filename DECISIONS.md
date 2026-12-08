@@ -4897,6 +4897,12 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the REQ-447 browser test stops the wizard in the builder with a blank workflow, and it changes three settings, not all of them. The exit row asks for a first run and for every setting.
 - **Trade-off:** the sweep writes each setting to its current value. That proves the permission check and the audit diff, but not every value range. The ranges are covered per key in `settings-service.test.ts`.
 
+## D-1559 wait_event and the agent loop get process kill -9 drills
+- **Date:** 2026-12-08
+- **Decision:** REQ-284 and REQ-286 each get an e2e drill that SIGKILLs real worker processes, built on the REQ-285 pattern (`crash-after-call-worker.ts`, the pack's `duplication_check.py`). wait_event: kill the worker that parked the run, deliver the event through `POST /wait-events` with no worker alive, then crash the next worker right after the reply email lands. Agent loop: crash the worker right after an approved tool call's send lands, before its result checkpoint. Each drill asserts the step left `dispatching` under its `{run_id}:{step_seq}` key, then that a fresh worker ends the run `succeeded` with 0 duplicates and the resend absorbed as a replay.
+- **Why:** G6's exit row asks for the kill-and-resume proof on the new long-lived steps. The in-process lease-loss tests (`wait-event.int`, `agent-step.int`) abort a lease inside one process, which leaves the pool, the heartbeat timer and any in-memory state alive. A SIGKILL leaves none of that, so only a process drill shows the durable rows alone carry the run.
+- **Trade-off:** the kill points are the ones a wrapped side-effect client can hit (after a send). A kill inside the wait_event timeout settle, which sends nothing, stays covered only in-process. The agent drill scripts the model over HTTP, so it proves the replay doesn't re-ask the model (2 requests), not anything about a real model.
+
 ## D-1691 Production leases default to 10 s with a 2.5 s heartbeat; graded keeps 20 s
 - **Date:** 2026-12-08
 - **Decision:** REQ-575. With `WORKER_LEASE_MS` unset the worker takes 20 s under the graded profile (D-025) and 10 s under production; an unset `WORKER_HEARTBEAT_MS` is a quarter of the lease in force (5 s and 2.5 s). The heartbeat-below-half-the-lease check runs on the numbers in force, defaults included. `.env.example` no longer pins 20 s, so copying it keeps the profile's numbers. `pnpm drill:takeover` measures any other setting on a running stack.
