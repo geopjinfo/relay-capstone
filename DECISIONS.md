@@ -6033,9 +6033,14 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** G12 asked for the showcases on mock worlds, not only in the simulator. Reusing the demo's mocks means the test runs what the hosted trial runs, from one source of truth: the templates' samples.
 - **Trade-off:** the scripted model answers from the samples, so this proves the paths, the gates, the guard, the secret and the effects, not a model's judgment; the real-model evals cover that. The mock world listens on its fixed port, so this file takes the shared mock-world lock like the other world tests.
 
-## D-1888 A weekly digest's delivery event id can't match a drift flag's
+## D-1888 Digest and drift flag delivery event ids can't match
 
 - **Date:** 2026-12-08
-- **Decision:** a weekly digest delivery (REQ-599) now has the event id `0-1` followed by its seq padded to 19 digits, for example `0-10000000000000000042`. Drift flag deliveries (REQ-376) keep `0-<seq>`.
-- **Why:** both used `0-<seq>`, and each seq starts at 1, so a digest and a drift flag with the same seq made the same id. `webhook_deliveries` keeps one row per (endpoint, event id) with `ON CONFLICT DO NOTHING`. An endpoint subscribed to both `ai.spend_digest` and `ai.health_drift` therefore lost whichever came second, without any error. Prefixes `1-` (notices) and `2-` (spend flags) are taken, and run events start at `3-`, so the digest stays under `0-`. It takes a 20-digit number there, a length no drift seq (at most 19 digits) or test delivery (19 digits) reaches. The id still fits the table's `^[0-9]{1,20}-[0-9]{1,20}$` check.
-- **Trade-off:** digests already sent keep their old ids. A receiver that deduplicates by event id sees each new digest under a new id anyway.
+- **Decision:** under `0-`, the two kinds that count a seq now use a 20-digit number: a kind digit, then the seq padded to 19 digits.
+  - A weekly digest (REQ-599) is `0-1…`, for example `0-10000000000000000042`.
+  - A drift flag (REQ-376) is `0-2…`.
+  - Test deliveries keep `0-` and 19 digits.
+  - Any later kind under `0-` takes the next kind digit.
+- **Why:** digests and drift flags both used `0-<seq>`, and each seq starts at 1, so a digest and a drift flag with the same seq made the same id. `webhook_deliveries` keeps one row per (endpoint, event id), inserted with `ON CONFLICT DO NOTHING`, so an endpoint subscribed to both events lost whichever came second, with no error. `1-` (notices) and `2-` (spend flags) are taken and run events start at `3-`, so both kinds stay under `0-`. The ids still fit the table's `^[0-9]{1,20}-[0-9]{1,20}$` check.
+- **Why both moved:** moving only the digest would leave old digest ids (`0-<seq>`) in place for a later drift seq to hit. With both moved, no new id can repeat any id sent before (all shorter than 20 digits), in either direction.
+- **Trade-off:** deliveries already sent keep their old ids. A receiver that deduplicates by event id sees each new event under a new id anyway.

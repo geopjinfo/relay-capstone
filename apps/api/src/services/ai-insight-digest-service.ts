@@ -24,11 +24,9 @@ const DAY_MS = 86_400_000;
 const DIGEST_LIST_LIMIT = 12;
 
 /**
- * A digest's delivery event id: digits, apart from run events (`>=3-`), notices (`1-`) and spend
- * flags (`2-`) (D-1742). Drift flags use `0-<seq>` and test deliveries `0-` with 19 digits, so a
- * digest takes `0-1` and its seq padded to 19 digits: 20 digits, which neither ever reaches
- * (D-1888). Before, a digest and a drift flag with the same seq made the same id, and an endpoint
- * subscribed to both kept only the first.
+ * A digest's delivery event id: `0-1` and the seq padded to 19 digits (D-1888); see
+ * `driftEventIdOf` for how the `0-` kinds stay apart. Before, digests and drift flags both used
+ * `0-<seq>`, and an endpoint subscribed to both kept only the first of a matching pair.
  */
 export function digestEventIdOf(seq: string): string {
   if (!/^\d{1,19}$/.test(seq)) throw new Error(`not a digest seq: ${seq}`);

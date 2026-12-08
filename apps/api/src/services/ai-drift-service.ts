@@ -15,9 +15,14 @@ import { deliveryIdOf } from './webhook-deriver.js';
 
 /**
  * A drift flag's delivery event id: digits, apart from runs (`>=3-`), notices (`1-`) and spend
- * flags (`2-`); test deliveries share `0-` with a 19-digit number, which a seq never reaches.
+ * flags (`2-`). Under `0-`, the kinds that count a seq take a 20-digit number, a kind digit then
+ * the seq padded to 19: digests `1`, drift flags `2` (D-1888). Test deliveries use 19 digits, and
+ * the shorter `0-<seq>` ids sent before D-1888 can't meet a 20-digit one.
  */
-export const driftEventIdOf = (seq: string): string => `0-${seq}`;
+export function driftEventIdOf(seq: string): string {
+  if (!/^\d{1,19}$/.test(seq)) throw new Error(`not a drift seq: ${seq}`);
+  return `0-2${seq.padStart(19, '0')}`;
+}
 
 export function driftPayload(
   d: AiDrift,

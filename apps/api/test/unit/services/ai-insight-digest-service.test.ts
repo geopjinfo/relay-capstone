@@ -36,7 +36,11 @@ describe('digestMonday', () => {
     for (const seq of ['1', '42', '9223372036854775807']) {
       expect(digestEventIdOf(seq)).not.toBe(driftEventIdOf(seq));
       expect(digestEventIdOf(seq)).toMatch(/^[0-9]{1,20}-[0-9]{1,20}$/);
+      expect(driftEventIdOf(seq)).toMatch(/^0-2[0-9]{19}$/);
+      // Ids sent before D-1888 were `0-<seq>`; no new id of either kind can repeat one.
+      expect([digestEventIdOf(seq), driftEventIdOf(seq)]).not.toContain(`0-${seq}`);
     }
+    expect(() => driftEventIdOf('')).toThrow();
     // Test deliveries are `0-` and 19 digits; a digest id is 20.
     expect(digestEventIdOf('1').length - 2).toBe(20);
     expect(() => digestEventIdOf('12x')).toThrow();
