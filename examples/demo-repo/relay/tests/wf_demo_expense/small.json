@@ -1,0 +1,6 @@
+{
+  "trigger": {
+    "body": { "amount_usd": 40, "employee_email": "sam@example.com", "description": "train ticket" }
+  },
+  "expect": { "status": "succeeded", "path": ["is_large", "auto_ok"], "sends": ["auto_ok"] }
+}
