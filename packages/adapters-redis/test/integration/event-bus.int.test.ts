@@ -445,7 +445,7 @@ describe('Redis event feed fan-out', () => {
     const feed = memoryFeed();
     const prefix = `t${String((prefixN += 1))}:`;
     const owner = await connect();
-    // Ticks 2 s apart, so a page's publishes (well under 1 s) never look like a new tick.
+    // The next tick starts pollMs (2 s) after the last one ends, so only a gap that long splits ticks.
     await busFor(feed, 'api-1', prefix, { pollMs: 2_000 });
     await vi.waitFor(
       async () => {
@@ -466,7 +466,7 @@ describe('Redis event feed fan-out', () => {
     const ticks: string[][] = [];
     for (const [i, r] of feed.reads.entries()) {
       const prev = feed.reads[i - 1];
-      if (prev === undefined || r.at - prev.at > 1_000) ticks.push([r.from]);
+      if (prev === undefined || r.at - prev.at > 1_900) ticks.push([r.from]);
       else ticks.at(-1)?.push(r.from);
     }
     expect(ticks).toEqual([['0', '500', '1000', '1500'], ['2000']]);
