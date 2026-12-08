@@ -177180,7 +177180,16 @@
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
-                                "priority": { "type": "string" }
+                                "priority": { "type": "string" },
+                                "concurrency": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -177556,7 +177565,8 @@
                               "RELAY_APPROVAL_RECEIPTS",
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
-                              "RELAY_WORKSPACE_TEMPLATES"
+                              "RELAY_WORKSPACE_TEMPLATES",
+                              "RELAY_CONCURRENCY_KEYS"
                             ]
                           }
                         }
@@ -180128,7 +180138,16 @@
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
-                                "priority": { "type": "string" }
+                                "priority": { "type": "string" },
+                                "concurrency": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -180504,7 +180523,8 @@
                               "RELAY_APPROVAL_RECEIPTS",
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
-                              "RELAY_WORKSPACE_TEMPLATES"
+                              "RELAY_WORKSPACE_TEMPLATES",
+                              "RELAY_CONCURRENCY_KEYS"
                             ]
                           }
                         }
@@ -182056,7 +182076,16 @@
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
                                 "catch_up": { "type": "string" },
-                                "priority": { "type": "string" }
+                                "priority": { "type": "string" },
+                                "concurrency": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": { "type": "string" },
+                                    "limit": { "type": "number" }
+                                  },
+                                  "required": ["key", "limit"],
+                                  "additionalProperties": false
+                                }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -182432,7 +182461,8 @@
                               "RELAY_APPROVAL_RECEIPTS",
                               "RELAY_EXAMPLES",
                               "RELAY_GATEWAY_KEYS",
-                              "RELAY_WORKSPACE_TEMPLATES"
+                              "RELAY_WORKSPACE_TEMPLATES",
+                              "RELAY_CONCURRENCY_KEYS"
                             ]
                           }
                         }
