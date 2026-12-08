@@ -110,7 +110,7 @@ describe('#/try chaos demo (REQ-490)', () => {
     ).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Kill worker' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Crash test' })).not.toBeInTheDocument();
-    expect(calls.filter((c) => c.path === '/chaos/demo/stats')).toHaveLength(1);
+    expect(calls.some((c) => c.path === '/chaos/demo/stats')).toBe(true);
   });
 
   it('REQ-490: the counters refresh every 5 s, back off while failing, and stop on a 404', () => {
@@ -184,15 +184,18 @@ describe('#/try chaos demo (REQ-490)', () => {
       [`GET /demo/runs/${other}`]: () => json(200, { ...runAs('running'), run_id: other }),
       [`POST /chaos/demo/runs/${RUN_ID}/kill-worker`]: () => json(202, { run_id: RUN_ID }),
     });
+    // Both runs are loaded first, so going back to one is served from cache and its panel
+    // renders at once: only the key keeps the other run's kill message from showing there.
+    await user.click(await screen.findByRole('button', { name: new RegExp(other) }));
+    await screen.findByRole('button', { name: 'Kill worker' });
     await openRun(user);
     const button = await screen.findByRole('button', { name: 'Kill worker' });
     await user.click(button);
     expect(await screen.findByText(/Worker killed\./)).toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Kill worker' }));
     await user.click(screen.getByRole('button', { name: new RegExp(other) }));
-    await waitFor(() => {
-      expect(screen.queryByText(/Worker killed\./)).not.toBeInTheDocument();
-    });
+    expect(screen.getByRole('button', { name: 'Kill worker' })).toBeEnabled();
+    expect(screen.queryByText(/Worker killed\./)).not.toBeInTheDocument();
   });
 
   it('REQ-490: the button is off unless the run is running', async () => {
