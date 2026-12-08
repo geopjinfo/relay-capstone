@@ -129,4 +129,43 @@ describe('gateway route client (REQ-415 part three)', () => {
       exchange.mockRestore();
     }
   });
+  it('REQ-338: a route completion posts the messages to .../complete as the run key', async () => {
+    const workspaceId = 'ws_routes';
+    const adminToken = randomUUID();
+    const adminUrl = 'https://gateway.example.com';
+    const gateway = createGatewayAdmin({ adminUrl, adminToken, timeoutMs: 300 });
+    const exchange = vi.spyOn(clients, 'exchange');
+    const response = { headers: {}, tooLarge: false, unparsedJson: false };
+    const answer = (status: number, body: unknown) =>
+      exchange.mockResolvedValueOnce({ ...response, status, body });
+    const input = {
+      messages: [{ role: 'user' as const, content: 'Classify this ticket' }],
+      maxTokens: 256,
+      temperature: 0,
+    };
+    const complete = () =>
+      gateway.route(workspaceId, { operation: 'complete', alias: 'smart', input });
+    try {
+      answer(200, { alias: 'smart', ok: true, text: '{}' });
+      expect(await complete()).toEqual({
+        kind: 'ok',
+        body: { alias: 'smart', ok: true, text: '{}' },
+      });
+      expect(exchange).toHaveBeenLastCalledWith(
+        {
+          method: 'POST',
+          url: `${adminUrl}/admin/workspaces/${workspaceId}/routes/smart/complete`,
+          headers: { authorization: `Bearer ${adminToken}` },
+          json: input,
+        },
+        expect.objectContaining({ timeoutMs: 35_000 }),
+      );
+      answer(409, { error: { code: 'run_key_missing', message: 'x' } });
+      expect(await complete()).toEqual({ kind: 'run_key_missing' });
+      answer(404, { error: { code: 'not_found', message: 'x' } });
+      expect(await complete()).toEqual({ kind: 'not_found' });
+    } finally {
+      exchange.mockRestore();
+    }
+  });
 });
