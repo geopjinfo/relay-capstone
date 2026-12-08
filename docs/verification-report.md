@@ -433,6 +433,17 @@ On main `2109464`, 2026-11-29, `pnpm ci:local` with every step passing. All 15 G
 
 No README known limitation closes at G0. The `limits` bullet names REQ-202 and REQ-234; REQ-202 made both limits warn at publish, and the bullet closes when REQ-234 enforces them in G3.
 
+### G7a Brand and design system
+
+On main `c3cd2759`, 2026-12-08. All 10 G7a requirements are merged (REQ-300 to REQ-309).
+
+| Exit check | Result |
+|---|---|
+| Every brand C contrast and chip pair asserted in both themes (REQ-301) | `apps/console/test/unit/styles.test.ts`: 31 role pairs and 6 status chips (text 4.5:1, dot 3:1) in light and dark, 74 tests, each also pinned to the ratio the brand table computed; the more-contrast layer adds 72 more |
+| Plex fonts load from `'self'` with zero CSP violations (REQ-302) | `build.test.ts`: only the Latin Plex Sans file is preloaded, as a same-origin font, with no `data:` fonts. `pnpm test:browser test/browser/console-csp.browser.test.ts`: every route in light and dark under the api's CSP, 5 passed, 0 violations |
+| Claims grep green on UI strings (REQ-307) | `copy.test.ts`: 7 tests, including "no console string breaks the voice rules or overclaims" over every console source |
+| Simple view shows no mono labels, ids or dotted grid (REQ-302, REQ-303, REQ-359) | `test/browser/console-simple-view.browser.test.ts` (D-1554): the runs list, empty approvals inbox, workflows list and a run page in Chromium, light and dark, read what the browser computes: no visible `label-caps` in a mono face or uppercase, no element with the dotted grid's `radial-gradient`, and the run id nowhere on screen. 8 passed, and the Developer view on the same run shows the id, so the check can fail |
+
 ## 11. Published proof gate run (REQ-484)
 
 The duplicate count the landing page and the README publish. Main at `bac8fe3b` in a fresh `git worktree`, started 2026-12-08 01:40 UTC, `pnpm gate:graded --skip-suite` (the graded suite runs in every `ci:local`, so the gate run here covers the stack and the drills): fresh volume, images built from that commit, core compose under the graded profile with the pack's mock world. Excerpt of the output; the smoke test's per-check lines and the repeated results block are left out.
