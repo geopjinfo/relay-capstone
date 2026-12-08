@@ -9,7 +9,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { pressOutcome, settled, verdict, waitAfter } from './demo-kill-drill-plan.mjs';
+import { edgeUrl, pressOutcome, settled, verdict, waitAfter } from './demo-kill-drill-plan.mjs';
 
 const PROJECT = 'relay-demo-drill';
 const FILES = ['-f', 'compose.yaml', '-f', 'compose.demo.yaml'];
@@ -70,7 +70,7 @@ function overlay(env, ...args) {
 function call(method, path, token, body) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
-    const url = new URL(path, opt.edge);
+    const url = edgeUrl(opt.edge, path);
     const request = url.protocol === 'https:' ? httpsRequest : httpRequest;
     const req = request(
       url,
@@ -175,16 +175,23 @@ async function main() {
     }
     // A resend in the last step can land after a cached read; wait until two reads agree.
     let after = null;
-    for (let i = 0; ; i += 1) {
+    let steady = false;
+    for (let i = 0; i <= 10 && !steady; i += 1) {
       await sleep(STATS_CACHE_MS);
       const next = await must('GET', '/chaos/demo/stats', token);
-      if (settled(after, next) || i >= 10) {
-        after = next;
-        break;
-      }
+      steady = settled(after, next);
       after = next;
     }
-    const result = verdict({ status: run.status, kills, wanted, before, after, fresh: opt.up });
+    if (!steady) log('ledger counts were still changing after 11 reads');
+    const result = verdict({
+      status: run.status,
+      kills,
+      wanted,
+      before,
+      after,
+      fresh: opt.up,
+      steady,
+    });
     console.log(
       JSON.stringify(
         { run_id: runId, status: run.status, kills, wanted, before, after, ...result },

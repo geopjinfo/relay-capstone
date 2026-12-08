@@ -10,15 +10,43 @@ export const REPOSITORY =
 export const CHANGE_BRANCH = 'raise-expense-limit';
 
 /**
- * The example workflow file pinned to one commit. Its leading comment, which tells the reader to
- * replace `<sha>`, gives way to a line naming the pinned commit.
+ * The example workflow file pinned to one commit. The leading comment keeps what it says about
+ * tokens and forks; only the sentence telling the reader to replace `<sha>` goes, and a line naming
+ * the pinned commit comes first (D-1922).
  */
 export function pinActions(yaml, sha) {
   if (!FULL_SHA.test(sha)) throw new Error(`--sha must be a full 40-character commit, got ${sha}`);
   if (!yaml.includes('@<sha>')) throw new Error('the example workflow has no @<sha> to pin');
   const lines = yaml.split('\n');
-  const body = lines.slice(lines.findIndex((l) => !l.startsWith('#')));
-  return [`# Pinned to Relay commit ${sha}.`, ...body].join('\n').replaceAll('@<sha>', `@${sha}`);
+  const start = lines.findIndex((l) => !l.startsWith('#'));
+  const prose = lines
+    .slice(0, start)
+    .map((l) => l.replace(/^#\s?/, '').trim())
+    .join(' ')
+    .split(/(?<=\.)\s+/)
+    .filter((sentence) => sentence !== '' && !sentence.includes('<sha>'));
+  return [
+    `# Pinned to Relay commit ${sha}.`,
+    ...wrapComment(prose.join(' ')),
+    ...lines.slice(start),
+  ]
+    .join('\n')
+    .replaceAll('@<sha>', `@${sha}`);
+}
+
+/** Comment lines of at most 100 characters, as the examples are written. */
+function wrapComment(text) {
+  const out = [];
+  let line = '#';
+  for (const word of text.split(' ').filter((w) => w !== '')) {
+    if (line.length + 1 + word.length > 100 && line !== '#') {
+      out.push(line);
+      line = '#';
+    }
+    line = `${line} ${word}`;
+  }
+  if (line !== '#') out.push(line);
+  return out;
 }
 
 /** relay/relay.config.json for the new repository. */
