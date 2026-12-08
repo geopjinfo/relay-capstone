@@ -58,7 +58,10 @@ export const REVIEW_COMMENTS_MAX = 500;
 export const ReviewComment = z.strictObject({
   id: z.string(),
   review_id: z.string(),
-  node_id: z.string().nullable().describe('The node of the draft it is about; null for the whole draft'),
+  node_id: z
+    .string()
+    .nullable()
+    .describe('The node of the draft it is about; null for the whole draft'),
   author: z.string(),
   body: z.string(),
   created_at: Timestamp,

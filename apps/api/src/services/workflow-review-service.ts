@@ -155,7 +155,10 @@ export function createWorkflowReviewService(deps: {
         if (review.requestedBy === who.id)
           return fail('forbidden', 'Someone other than the requester must review this draft');
         // The requester may not be who wrote the draft; whoever edited it can't approve it either.
-        if (verdict === 'approved' && (await workflowReviews.editedSincePublish(workflowId, who.id)))
+        if (
+          verdict === 'approved' &&
+          (await workflowReviews.editedSincePublish(workflowId, who.id))
+        )
           return fail(
             'forbidden',
             'You edited this draft since it was last published, so someone else must approve it',
