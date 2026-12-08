@@ -80,6 +80,7 @@ export function useRunHistory(query: string | null | Omit<RunListParams, 'cursor
     params.trigger ?? null,
     params.createdFrom ?? null,
     params.idPrefix ?? null,
+    params.retrying ?? false,
   ]);
   const live = useLive();
   const first = useQuery({

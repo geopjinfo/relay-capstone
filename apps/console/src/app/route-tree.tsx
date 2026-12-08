@@ -236,6 +236,7 @@ const runsRoute = createRoute({
       range: text(search['range']),
       q: text(search['q']),
       sort: text(search['sort']),
+      retrying: text(search['retrying']),
     };
   },
   component: function RunsRoute(): JSX.Element {
