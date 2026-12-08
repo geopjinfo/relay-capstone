@@ -1,0 +1,57 @@
+import type {
+  EvalRun,
+  EvalRunDetail,
+  EvalRunList,
+  EvalSuite,
+  EvalSuiteList,
+} from '@relay/contract';
+import type { ApiClient } from './api-fetch.js';
+
+// Eval suites and runs (REQ-283) are a signed-in session's only, so no bearer token is sent.
+const SESSION = { cookieOnly: true } as const;
+
+export async function listEvalSuites(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<EvalSuiteList> {
+  return (await client.request<EvalSuiteList>('/ai/eval-suites', { ...SESSION, signal })).body;
+}
+
+/** The newest version of one suite, with its prompt, schema and cases. */
+export async function getEvalSuite(
+  client: ApiClient,
+  name: string,
+  signal: AbortSignal,
+): Promise<EvalSuite> {
+  const path = `/ai/eval-suites/${encodeURIComponent(name)}`;
+  return (await client.request<EvalSuite>(path, { ...SESSION, signal })).body;
+}
+
+export async function listEvalRuns(
+  client: ApiClient,
+  suite: string,
+  signal: AbortSignal,
+): Promise<EvalRunList> {
+  const path = `/ai/eval-runs?${new URLSearchParams({ suite }).toString()}`;
+  return (await client.request<EvalRunList>(path, { ...SESSION, signal })).body;
+}
+
+export async function getEvalRun(
+  client: ApiClient,
+  id: string,
+  signal: AbortSignal,
+): Promise<EvalRunDetail> {
+  const path = `/ai/eval-runs/${encodeURIComponent(id)}`;
+  return (await client.request<EvalRunDetail>(path, { ...SESSION, signal })).body;
+}
+
+/** Queues a run of the suite's newest version. */
+export async function startEvalRun(client: ApiClient, suite: string): Promise<EvalRun> {
+  const path = `/ai/eval-suites/${encodeURIComponent(suite)}/runs`;
+  return (await client.request<EvalRun>(path, { ...SESSION, method: 'POST', body: {} })).body;
+}
+
+export async function cancelEvalRun(client: ApiClient, id: string): Promise<EvalRun> {
+  const path = `/ai/eval-runs/${encodeURIComponent(id)}/cancel`;
+  return (await client.request<EvalRun>(path, { ...SESSION, method: 'POST' })).body;
+}
