@@ -1230,6 +1230,20 @@ describe('api OTLP export config (REQ-274)', () => {
     expect(err.message).not.toContain('k_throwaway');
   });
 
+  it('REQ-474: Sentry is off by default and on with a DSN, the environment defaulting to the profile', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: STRONG }).errors).toBeNull();
+    const dsn = 'https://k_throwaway@o1.ingest.sentry.io/42';
+    const c = loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: STRONG, SENTRY_DSN: dsn });
+    expect(c.errors).toEqual({ dsn, environment: c.profile });
+    const err = errorFor({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      SENTRY_DSN: 'https://o1.ingest.sentry.io/k_throwaway',
+    });
+    expect(err.variables).toEqual(['SENTRY_DSN']);
+    expect(err.message).not.toContain('k_throwaway');
+  });
+
   it('REQ-274: a bad export variable stops the boot, naming it and never quoting the value', () => {
     const err = errorFor({
       ...BASE,

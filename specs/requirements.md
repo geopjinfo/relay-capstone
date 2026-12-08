@@ -2059,6 +2059,15 @@ Depends on REQ-274. Decision D-1770. Off by default: nothing is exported unless 
 - Every rule is checked at start, tracing on or off, an empty value counting as unset. The process stops naming the variable, never quoting the key, when: a preset lacks a variable it needs, sets one it doesn't read, or has a bad region, endpoint, instance id or key (1 to 512 printable ASCII, no space or comma); a preset variable is set without `RELAY_OTLP_PRESET`; `OTEL_EXPORTER_OTLP_ENDPOINT` is set alongside a preset; `OTEL_EXPORTER_OTLP_HEADERS` sets the preset's own header.
 - Other `OTEL_EXPORTER_OTLP_HEADERS` (a Honeycomb Classic dataset, say), the timeout, sampler and resource attributes apply as before. Without a preset, export is unchanged.
 
+### REQ-474 Observability export presets, part two: Sentry errors for the api and worker (v2 Could, G5, size S)
+
+Decisions D-1771 (dependency) and D-1772. Off by default: nothing is sent unless `SENTRY_DSN` is set.
+
+- `SENTRY_DSN` (an http(s) Sentry DSN with a key and project id) turns error reporting on for the api and the worker; `SENTRY_ENVIRONMENT` (1 to 64 letters, digits, `_ . -`) names the environment and defaults to `RELAY_PROFILE`. A bad DSN, or an environment without a DSN, stops the process naming the variable and never quoting the DSN.
+- Every error or fatal log line that carries an error object (`log.error({ err }, 'msg')`) is also sent as one event. Warnings, and error lines without an error, are not.
+- An event holds the error's type and stack frames (file, function, line, column), the log message, the service as server name, the environment, the runtime, and these fields as tags when the line has them: `service`, `component`, `worker_id`, `request_id`, `run_id`, `step_seq`, `trace_id`, `error_code`. The error's message becomes `[Redacted]`. No request, user, cookie, header, breadcrumb, local variable or other field is sent: the event is rebuilt from that allowlist just before it leaves.
+- At most 30 events a minute leave one process. A failed send never fails the request, step or log call. At shutdown the api and worker wait up to 2 s for queued events.
+
 ### REQ-442 Limits, api part (v2 Should, G9, size S)
 
 Depends on REQ-260, REQ-261 and REQ-430. Decision D-1493.

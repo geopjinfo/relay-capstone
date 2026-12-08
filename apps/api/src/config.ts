@@ -25,6 +25,10 @@ import {
   type LocalKeks,
   OTLP_ENV_SHAPE,
   otelTarget,
+  SENTRY_ENV_SHAPE,
+  errorReportingConfig,
+  sentryIssues,
+  type ErrorReportingConfig,
   otlpIssues,
   type OtlpExport,
   resolveSecretFiles,
@@ -295,6 +299,8 @@ export const API_ENV_SCHEMA = z
     ...OTLP_ENV_SHAPE,
     // Knowledge base embeddings (REQ-475): read only while RELAY_KNOWLEDGE_BASE is on.
     ...EMBEDDINGS_ENV_SHAPE,
+    // Error reporting to Sentry, off unless SENTRY_DSN is set (REQ-474, D-1772).
+    ...SENTRY_ENV_SHAPE,
   })
   .superRefine((env, ctx) => {
     if (env.API_METRICS_PORT === env.RELAY_API_PORT) {
@@ -490,6 +496,8 @@ export interface ApiConfig {
     /** Holds the exporter's auth headers: never log it. */
     readonly export: OtlpExport;
   };
+  /** Sentry error reporting (REQ-474); null when SENTRY_DSN is unset. Holds the DSN: never log it. */
+  readonly errors: ErrorReportingConfig | null;
 }
 
 export interface DemoSettings {
@@ -738,6 +746,7 @@ export function loadApiConfig(
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_KNOWLEDGE_BASE')
       ? embeddingIssuesOf(parsed.data)
       : []),
+    ...(parsed.success ? sentryIssues(parsed.data) : []),
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
     !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
@@ -964,6 +973,7 @@ export function loadApiConfig(
       enabled: e.OTEL_ENABLED,
       ...otelTarget(e),
     },
+    errors: errorReportingConfig(e, profile.profile),
   });
 }
 

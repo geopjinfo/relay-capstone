@@ -121,6 +121,17 @@ export {
 } from './telemetry/otlp-env.js';
 export { DATADOG_SITES, OTLP_PRESETS, type OtlpPreset } from './telemetry/otlp-presets.js';
 export {
+  createErrorReporter,
+  errorReportingConfig,
+  REPORTED_TAGS,
+  reportFromLog,
+  SENTRY_ENV_SHAPE,
+  sentryIssues,
+  type ErrorReport,
+  type ErrorReporter,
+  type ErrorReportingConfig,
+} from './telemetry/error-reporter.js';
+export {
   DATA_REGIONS,
   DataControls,
   DataRegion,

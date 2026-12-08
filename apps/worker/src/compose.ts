@@ -21,6 +21,8 @@ import {
   embedderFor,
   ResendTransport,
   SmtpTransport,
+  createErrorReporter,
+  type ErrorReporter,
 } from '@relay/clients';
 import { EVAL_SUITE_LIMITS, flagOn } from '@relay/contract';
 import {
@@ -185,6 +187,8 @@ export interface ComposeOptions {
 
 export interface ComposedWorker {
   readonly logger: Logger;
+  /** Sentry (REQ-474); main.ts flushes it last at shutdown. Null when off. */
+  readonly errors: ErrorReporter | null;
   /** What onShutdownSignals drains and closes. */
   readonly shutdown: ShutdownTarget;
   /** main.ts serves its registry on the metrics listener. */
@@ -501,7 +505,11 @@ export function workerExecutors(
 }
 
 export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): ComposedWorker {
-  const logger = createLogger(config.log);
+  const errors =
+    config.errors === null
+      ? null
+      : createErrorReporter({ ...config.errors, service: 'relay-worker' });
+  const logger = createLogger(config.log, undefined, errors);
   const pool = createPool(config.database, {
     onIdleClientError: (err) => {
       logger.warn({ err }, 'idle database client failed');
@@ -746,6 +754,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   });
   return {
     logger,
+    errors,
     metrics,
     shutdown: {
       stop: async () => {

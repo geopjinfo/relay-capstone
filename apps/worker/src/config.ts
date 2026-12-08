@@ -10,6 +10,10 @@ import {
   type LocalKeks,
   OTLP_ENV_SHAPE,
   otelTarget,
+  SENTRY_ENV_SHAPE,
+  errorReportingConfig,
+  sentryIssues,
+  type ErrorReportingConfig,
   otlpIssues,
   type OtlpExport,
   resolveSecretFiles,
@@ -211,6 +215,8 @@ export const WORKER_ENV_SCHEMA = z
     // OTLP export: endpoint, headers, timeout, sampler and resource attributes (REQ-274, D-330),
     // and the hosted backend presets (REQ-474, D-1770).
     ...OTLP_ENV_SHAPE,
+    // Error reporting to Sentry, off unless SENTRY_DSN is set (REQ-474, D-1772).
+    ...SENTRY_ENV_SHAPE,
     // Compose only (D-016): pipe 127.0.0.1:9210 to this host:port for the seeds' localhost URLs.
     WORKER_LOOPBACK_TARGET: z
       .string()
@@ -490,6 +496,8 @@ export interface WorkerConfig {
     /** Holds the exporter's auth headers: never log it. */
     readonly export: OtlpExport;
   };
+  /** Sentry error reporting (REQ-474); null when SENTRY_DSN is unset. Holds the DSN: never log it. */
+  readonly errors: ErrorReportingConfig | null;
   /** Set only in compose; null means no forwarder. */
   readonly loopbackTarget: { readonly host: string; readonly port: number } | null;
   /** REQ-268: whether outbound http calls go through the guard, and the host:port pairs it skips. */
@@ -659,6 +667,7 @@ export function loadWorkerConfig(
           .map((name) => ({ path: name, message: 'is required when RELAY_EMAIL_APPROVALS=true' }))
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
+    ...(parsed.success ? sentryIssues(parsed.data) : []),
     // Prism-lite refuses fields it doesn't hold budget for and the mock ignores them, so only the
     // direct provider may send response_format (REQ-428).
     ...(parsed.success &&
@@ -808,6 +817,7 @@ export function loadWorkerConfig(
       enabled: e.OTEL_ENABLED,
       ...otelTarget(e),
     },
+    errors: errorReportingConfig(e, profile.profile),
     loopbackTarget: toTarget(e.WORKER_LOOPBACK_TARGET),
     ssrf: {
       enabled: flagOn(profile.flags, 'RELAY_SSRF_GUARD'),
