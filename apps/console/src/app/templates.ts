@@ -62,19 +62,23 @@ export interface TemplateGroup {
 }
 
 export const SHOWCASE_TITLE = 'Showcases';
+export const SAVED_TITLE = 'Saved in this workspace';
 
 /**
- * Showcases first, by rank (REQ-507), then the rest in category order, empty groups left out;
- * unknown triggers go last.
+ * Showcases first, by rank (REQ-507), then the workspace's own saved templates (REQ-345), then
+ * the rest in category order, empty groups left out; unknown triggers go last.
  */
 export function groupTemplates(list: readonly TemplateSummary[]): TemplateGroup[] {
-  const showcases = list
+  const saved = list.filter((t) => t.source === 'workspace');
+  const shipped = list.filter((t) => t.source !== 'workspace');
+  const showcases = shipped
     .filter((t) => t.showcase !== null)
     .sort((a, b) => (a.showcase?.rank ?? 0) - (b.showcase?.rank ?? 0));
-  const rest = list.filter((t) => t.showcase === null);
+  const rest = shipped.filter((t) => t.showcase === null);
   const known = new Set(TEMPLATE_CATEGORIES.map((c) => c.trigger));
   const groups: TemplateGroup[] = [
     { title: SHOWCASE_TITLE, templates: showcases, showcase: true },
+    { title: SAVED_TITLE, templates: saved, showcase: false },
     ...TEMPLATE_CATEGORIES.map((c) => ({
       title: c.title,
       templates: rest.filter((t) => t.trigger_type === c.trigger),

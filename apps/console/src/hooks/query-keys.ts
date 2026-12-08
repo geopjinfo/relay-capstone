@@ -73,6 +73,9 @@ export const queryKeys = {
   // Under 'runs', so a decision's invalidation reads the chain again.
   approvalReceipts: (runId: string, decided: number) =>
     ['runs', 'approval-receipts', runId, decided] as const,
+  // Under 'runs' and keyed by the run's poll, so each poll of a waiting run reads it again.
+  runWaitReason: (runId: string, polledAt: number) =>
+    ['runs', 'wait-reason', runId, polledAt] as const,
   overviewStats: (range: string) => ['runs', 'overview-stats', range] as const,
   overviewRuns: (filter: string) => ['runs', 'overview', filter] as const,
   approvals: () => ['approvals'] as const,

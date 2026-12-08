@@ -11,6 +11,7 @@ import { JsonView } from '../components/json-view.js';
 import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { ApprovalReceipts } from '../components/approval-receipts.js';
+import { WaitReasonChip } from '../components/wait-reason-chip.js';
 import { RunActions } from '../components/run-actions.js';
 import { RunCallouts } from '../components/run-callouts.js';
 import { SectionBoundary } from '../components/section-boundary.js';
@@ -23,7 +24,12 @@ import { StepInspector } from '../components/step-inspector.js';
 import { TechnicalDetails } from '../components/technical-details.js';
 import { useView } from '../app/view.js';
 import { useRun, useRunVersion } from '../hooks/use-runs.js';
-import { useAiUsageNav, useApprovalReceiptsOn, useBootFlagsQuery } from '../hooks/use-profile.js';
+import {
+  useAiUsageNav,
+  useApprovalReceiptsOn,
+  useBootFlagsQuery,
+  useWaitReasonOn,
+} from '../hooks/use-profile.js';
 import { useRunAiCost } from '../hooks/use-run-ai-cost.js';
 import { useSignedIn } from '../app/use-signed-in.js';
 import { formatMicros } from '../app/ai-request-filter.js';
@@ -168,13 +174,14 @@ function TenantFact(props: { run: Run & RunSecretBinding; simple: boolean }): JS
 }
 
 /** Two rows: what ran and where it stands, then the numbers (REQ-245). */
-function Summary(props: { run: Run; now: number }): JSX.Element {
+function Summary(props: { run: Run; now: number; waitReasonOn: boolean }): JSX.Element {
   const { run, now } = props;
   const simple = useView() === 'simple';
   return (
     <div className="grid gap-2">
       <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
         <LiveStatusChip status={run.status} labelled />
+        <WaitReasonChip run={run} polledAt={now} enabled={props.waitReasonOn} />
         <a href={hrefFor({ name: 'workflow', workflowId: run.workflow_id })}>{run.workflow_name}</a>
         {!simple && <span className="font-mono text-xs text-fg-muted">{run.workflow_id}</span>}
         {run.rerun_of !== undefined && (
@@ -229,7 +236,9 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
   const simple = useView() === 'simple';
   // The retries route is production only (REQ-386); other profiles never ask for it.
   const retries = useBootFlagsQuery().data?.profile === 'production';
-  const receiptsOn = useApprovalReceiptsOn(useSignedIn());
+  const signedIn = useSignedIn();
+  const receiptsOn = useApprovalReceiptsOn(signedIn);
+  const waitReasonOn = useWaitReasonOn(signedIn);
   // Said through the shared announcer, at most once per 5 s for this run (REQ-253a).
   const data = run.data;
   const story = useMemo(
@@ -296,7 +305,7 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
       {run.isError && <ErrorBanner error={run.error} />}
       {run.data !== undefined && (
         <>
-          <Summary run={run.data} now={now} />
+          <Summary run={run.data} now={now} waitReasonOn={waitReasonOn} />
           <RunCallouts run={run.data} now={now} stepHref={stepHref} />
           <div
             className={`grid gap-4 ${

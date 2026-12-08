@@ -654,6 +654,7 @@ export {
   type RunLinks,
   type RunSecretBinding,
 } from './recovery.js';
+export { RunWaitReason } from './wait-reason.js';
 export {
   HierarchyNameWrite,
   Organization,

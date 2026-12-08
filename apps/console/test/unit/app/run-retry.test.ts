@@ -18,6 +18,7 @@ const RETRY = {
   node_id: 'call',
   step_seq: 2,
   failed_attempts: 2,
+  max_attempts: 5,
   next_attempt_at: '2026-12-08T14:02:00.000Z',
 };
 
@@ -30,9 +31,24 @@ describe('a run row’s open retry (REQ-369)', () => {
     expect(retryOf({ ...ROW, ...{ retry: { ...RETRY, next_attempt_at: 'soon' } } })).toBeNull();
   });
 
+  it('REQ-369: the label names the attempt cap, and leaves it out when the api sent none or a bad one', () => {
+    const before = Date.parse(RETRY.next_attempt_at) - 60_000;
+    const older: Partial<typeof RETRY> = { ...RETRY };
+    delete older.max_attempts;
+    const read = (retry: unknown) => {
+      const found = retryOf({ ...ROW, ...{ retry } });
+      if (found === null) throw new Error('no retry');
+      return retryLabel(found, before).attempt;
+    };
+    expect(read(RETRY)).toBe('attempt 3 of 5');
+    expect(read(older)).toBe('attempt 3');
+    expect(read({ ...RETRY, max_attempts: 0 })).toBe('attempt 3');
+    expect(read({ ...RETRY, max_attempts: '5' })).toBe('attempt 3');
+  });
+
   it('REQ-369: the label names the attempt that runs next', () => {
     const before = Date.parse(RETRY.next_attempt_at) - 60_000;
-    expect(retryLabel(RETRY, before).attempt).toBe('attempt 3');
+    expect(retryLabel(RETRY, before).attempt).toBe('attempt 3 of 5');
     expect(retryLabel(RETRY, before).when).toMatch(/^at \S/);
   });
 

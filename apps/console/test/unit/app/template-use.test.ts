@@ -10,6 +10,7 @@ import {
   beforePublish,
   credentialSummary,
   initialDraft,
+  isHeaderField,
   requestOf,
   valueAt,
   type UseDraft,
@@ -175,7 +176,14 @@ describe('use-template credentials (REQ-344)', () => {
   it('REQ-344: a redacted header is a required credential, never prefilled with the marker', () => {
     const d = initialDraft(keyed);
     expect(d.fields).toEqual([
-      { label: 'CRM token', pointer: TOKEN, kind: 'credential', text: '', source: 'token' },
+      {
+        label: 'CRM token',
+        pointer: TOKEN,
+        kind: 'credential',
+        text: '',
+        source: 'token',
+        header: true,
+      },
     ]);
     const empty = requestOf(keyed, d);
     expect(empty.ok ? null : empty.problems[TOKEN]).toBe(
@@ -208,5 +216,49 @@ describe('use-template credentials (REQ-344)', () => {
       'A stored secret is checked when you publish, and needs RELAY_SECRETS on. A pasted token is kept in the workflow and shown as [Redacted].',
     );
     expect(beforePublish(detail, false).some((l) => l.includes('stored secret'))).toBe(false);
+  });
+});
+
+describe('saved workspace templates in the use form (REQ-345)', () => {
+  it('REQ-345: a text value still holding the marker is a problem and is not sent; the rewritten string is', () => {
+    const d = initialDraft(detail);
+    const masked: UseDraft = {
+      ...d,
+      fields: d.fields.map((f) =>
+        f.pointer === '/nodes/0/params/to' ? { ...f, text: 'https://x.test/?key=[Redacted]' } : f,
+      ),
+    };
+    expect(requestOf(detail, masked)).toEqual({
+      ok: false,
+      problems: { '/nodes/0/params/to': 'Replace [Redacted] with the real value.' },
+    });
+    const filled: UseDraft = {
+      ...d,
+      fields: d.fields.map((f) =>
+        f.pointer === '/nodes/0/params/to' ? { ...f, text: 'https://x.test/?key=k1' } : f,
+      ),
+    };
+    const result = requestOf(detail, filled);
+    expect(result.ok && result.body.values?.['/nodes/0/params/to']).toBe('https://x.test/?key=k1');
+  });
+
+  it('REQ-345: only an http_request header value counts as a header, as the engine allows a stored secret there', () => {
+    const t: TemplateDetail = {
+      ...detail,
+      definition: {
+        ...detail.definition,
+        nodes: [
+          { id: 'h', type: 'http_request', params: { headers: { A: '[Redacted]' } }, next: 'o' },
+          { id: 'o', type: 'call_operation', params: { header: { A: '[Redacted]' } }, next: null },
+        ],
+      },
+    };
+    expect(isHeaderField(t, '/nodes/0/params/headers/A')).toBe(true);
+    expect(isHeaderField(t, '/nodes/0/params/query/A')).toBe(false);
+    expect(isHeaderField(t, '/nodes/0/params/headers')).toBe(false);
+    expect(isHeaderField(t, '/nodes/0/params/tools/0/headers/A')).toBe(false);
+    expect(isHeaderField(t, '/nodes/1/params/header/A')).toBe(false);
+    expect(isHeaderField(t, '/nodes/1/params/headers/A')).toBe(false);
+    expect(isHeaderField(t, '/nodes/9/params/headers/A')).toBe(false);
   });
 });
