@@ -7,6 +7,7 @@ import { JsonView } from '../components/json-view.js';
 import { Loading } from '../components/loading.js';
 import { SectionBoundary } from '../components/section-boundary.js';
 import { StatusChip } from '../components/status-chip.js';
+import { secretBindingsEnabled, useBootFlags } from '../hooks/use-profile.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
 
 // v2 only, so a lazy chunk: token tabs never load the audit table (REQ-244 budget).
@@ -19,6 +20,12 @@ const AuditHistory = lazy(async () => {
 const WorkflowOperations = lazy(async () => {
   const m = await import('../components/workflow-operations.js');
   return { default: m.WorkflowOperations };
+});
+
+// Production only behind RELAY_SECRET_BINDINGS (REQ-384), so its own chunk.
+const TenantSecrets = lazy(async () => {
+  const m = await import('./tenant-secrets.js');
+  return { default: m.TenantSecrets };
 });
 
 // The graph view (REQ-249) is the builder canvas, so it loads with the lazy builder chunk.
@@ -125,6 +132,7 @@ export function WorkflowDetailPage(props: {
 }): JSX.Element {
   const workflow = useWorkflow(props.workflowId);
   const signedIn = useSignedIn();
+  const boot = useBootFlags();
   return (
     <section aria-labelledby="workflow-title">
       {workflow.data === undefined && <h1 id="workflow-title">Workflow {props.workflowId}</h1>}
@@ -152,6 +160,7 @@ export function WorkflowDetailPage(props: {
           </section>
           <Suspense fallback={<Loading />}>
             <WorkflowOperations workflow={masked(workflow.data)} compare={props.compare ?? null} />
+            {secretBindingsEnabled(boot) && <TenantSecrets workflow={workflow.data} />}
             <AuditHistory targetType="workflow" targetId={workflow.data.id} />
           </Suspense>
         </>
