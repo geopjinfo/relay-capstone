@@ -770,7 +770,9 @@ function checkOperationAuth(
       issues.error(
         'invalid_connection_ref',
         `${base}.params.auth.${name}`,
-        `auth values are connection references, {"${CONNECTION_REF_KEY}": "NAME"}; put other headers in header`,
+        node.type === 'slack_message'
+          ? `auth values are connection references, {"${CONNECTION_REF_KEY}": "NAME"}`
+          : `auth values are connection references, {"${CONNECTION_REF_KEY}": "NAME"}; put other headers in header`,
       );
   }
   const header = node.params?.['header'];

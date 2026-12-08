@@ -10,10 +10,10 @@ export const SLACK_API_ORIGIN = 'https://slack.com';
 /** Slack's own limit on a message's text. */
 export const SLACK_TEXT_MAX = 40_000;
 
-// Slack answers 200 with ok:false. These are Slack's own trouble, so another attempt can pass;
-// every other error is about the request and would fail the same way. fatal_error stays
-// permanent: Slack says part of the call may have gone through, so a retry could post twice.
-const SLACK_OUTAGES = new Set(['internal_error', 'service_unavailable', 'ratelimited']);
+// Slack answers 200 with ok:false. These two say Slack did nothing (busy or throttled), so another
+// attempt is safe. internal_error and fatal_error stay permanent: Slack says part of the call may
+// have gone through, so a retry could post twice. Every other error would fail the same way again.
+const SLACK_OUTAGES = new Set(['service_unavailable', 'ratelimited']);
 // The credential itself is the problem: the admin fixes the connection, not the step.
 const SLACK_AUTH_ERRORS = new Set([
   'not_authed',
@@ -24,6 +24,9 @@ const SLACK_AUTH_ERRORS = new Set([
   'no_permission',
   'missing_scope',
   'not_allowed_token_type',
+  'ekm_access_denied',
+  'team_access_not_granted',
+  'two_factor_setup_required',
 ]);
 
 type Failed = Extract<StepResult, { kind: 'failed' }>;
@@ -45,18 +48,21 @@ function authorization(auth: unknown): string | null {
   return null;
 }
 
-// Templates render to text; a whole-value template can hand over a number or boolean instead.
-const text = (value: unknown): string =>
+// Templates render to text; a whole-value template can hand over a number or boolean instead,
+// and an object or a list is refused by name rather than read as empty.
+const text = (value: unknown): string | null =>
   typeof value === 'string'
     ? value
     : typeof value === 'number' || typeof value === 'boolean'
       ? String(value)
-      : '';
+      : value === undefined || value === null
+        ? ''
+        : null;
 
 /**
  * Posts one message with chat.postMessage (REQ-487, D-1535). A side effect, so the step key goes
  * out as Idempotency-Key like every send; Slack ignores it, so a step that was dispatched and
- * then lost its lease posts again on reclaim (its badge says `not_honoured`).
+ * then lost its lease posts again on reclaim. Showing that as a "May repeat" badge is a follow-up.
  */
 export function slackMessageExecutor(deps: { client: SideEffectClient }): NodeExecutor {
   return {
@@ -65,13 +71,20 @@ export function slackMessageExecutor(deps: { client: SideEffectClient }): NodeEx
       const credential = authorization(step.input['auth']);
       if (credential === null)
         return refused('connection_unusable', 'auth.authorization has no opened credential');
-      const channel = text(step.input['channel']).trim();
+      const fields = {
+        channel: text(step.input['channel']),
+        text: text(step.input['text']),
+        thread_ts: text(step.input['thread_ts']),
+      };
+      for (const [name, value] of Object.entries(fields))
+        if (value === null) return refused('invalid_params', `${name} is not text`);
+      const channel = (fields.channel ?? '').trim();
       if (channel === '') return refused('invalid_params', 'channel is empty');
-      const message = text(step.input['text']);
+      const message = fields.text ?? '';
       if (message.trim() === '') return refused('invalid_params', 'text is empty');
       if (message.length > SLACK_TEXT_MAX)
         return refused('invalid_params', `text is over ${String(SLACK_TEXT_MAX)} characters`);
-      const thread = text(step.input['thread_ts']).trim();
+      const thread = (fields.thread_ts ?? '').trim();
       try {
         const response = await deps.client.send(
           {
@@ -108,11 +121,17 @@ export function slackMessageExecutor(deps: { client: SideEffectClient }): NodeEx
         }
         const posted = isRecord(body['message']) ? body['message'] : {};
         const threadTs = posted['thread_ts'];
+        // The catalog promises strings: a ts that later threads a reply must never render empty.
+        if (typeof body['ts'] !== 'string' || body['ts'] === '')
+          return {
+            ...refused('upstream_invalid_response', 'Slack answered ok without the message ts'),
+            attempts: [sentRecord(response, 'upstream_invalid_response')],
+          };
         return {
           kind: 'succeeded',
           output: {
-            channel: body['channel'] ?? channel,
-            ts: body['ts'] ?? null,
+            channel: typeof body['channel'] === 'string' ? body['channel'] : channel,
+            ts: body['ts'],
             ...(typeof threadTs === 'string' ? { thread_ts: threadTs } : {}),
           },
           next: nextOf(step),

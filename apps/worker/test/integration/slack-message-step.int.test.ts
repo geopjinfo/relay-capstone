@@ -62,9 +62,16 @@ class Client implements SideEffectClient {
     body: { ok: true, channel: 'C024BE91L', ts: '1700000000.000100' },
     replayed: false,
   };
-  send(req: OutboundRequest): Promise<OutboundResponse> {
+  // The step row as the send saw it: the dispatching checkpoint must already hold the key.
+  readonly atSend: unknown[] = [];
+  async send(req: OutboundRequest): Promise<OutboundResponse> {
     this.sent.push(req);
-    return Promise.resolve(this.answer);
+    const row = await db.pool.query<{ status: string; idempotency_key: string | null }>(
+      'SELECT status, idempotency_key FROM steps WHERE idempotency_key = $1',
+      [req.idempotencyKey ?? null],
+    );
+    this.atSend.push(row.rows[0]);
+    return this.answer;
   }
 }
 let client = new Client();
@@ -270,7 +277,8 @@ describe('slack_message through the worker', () => {
     ]);
     expect(JSON.stringify(step?.resolved_input)).not.toContain('xoxb-secret-1');
     expect(step?.resolved_input['auth']).toEqual({ authorization: { $connection: 'slack_bot' } });
-    // The dispatching checkpoint wrote the key before the send, and the result kept it.
+    expect(client.atSend).toEqual([{ status: 'dispatching', idempotency_key: `${runId}:1` }]);
+    // The result checkpoint kept the key.
     const row = await db.pool.query<{ idempotency_key: string; output: unknown }>(
       'SELECT idempotency_key, output FROM steps WHERE run_id = $1',
       [runId],

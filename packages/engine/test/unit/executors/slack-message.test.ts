@@ -125,12 +125,14 @@ describe('slack_message step', () => {
       class: 'permanent',
       error: { code: 'connection_unusable' },
     });
-    for (const outage of ['internal_error', 'service_unavailable', 'ratelimited'])
+    for (const outage of ['service_unavailable', 'ratelimited'])
       expect(await run(outage), outage).toMatchObject({
         class: 'transient',
         error: { code: 'upstream_http' },
       });
-    expect(await run('fatal_error')).toMatchObject({ class: 'permanent' });
+    // Slack says part of the call may have gone through, so a retry could post twice.
+    for (const maybePosted of ['internal_error', 'fatal_error'])
+      expect(await run(maybePosted), maybePosted).toMatchObject({ class: 'permanent' });
   });
 
   it('REQ-487: an HTTP failure keeps the client’s class, and an answer without ok is invalid', async () => {
@@ -217,6 +219,38 @@ describe('slack_message publish checks', () => {
     expect(errors({ auth: AUTH, channel: 'C', text: 'x' }, false)).toEqual([
       expect.arrayContaining(['invalid_connection_ref', 'nodes.0.params.auth']),
     ]);
+  });
+
+  it('REQ-487: publish refuses a templated token and a connection reference outside auth', () => {
+    expect(
+      errors({ auth: { authorization: 'Bearer {{trigger.body.token}}' }, channel: 'C', text: 'x' }),
+    ).toEqual([
+      expect.arrayContaining(['invalid_connection_ref', 'nodes.0.params.auth.authorization']),
+    ]);
+    const misplaced = errors({ auth: AUTH, channel: 'C', text: { $connection: 'slack_bot' } });
+    expect(misplaced.length).toBeGreaterThan(0);
+    expect(misplaced.map((e) => e[1])).toContain('nodes.0.params.text');
+    const inChannel = errors({ auth: AUTH, channel: { $connection: 'slack_bot' }, text: 'x' });
+    expect(inChannel.map((e) => e[1])).toContain('nodes.0.params.channel');
+  });
+
+  it('REQ-487: a value that renders to an object is refused by name, and an answer without ts is invalid', async () => {
+    const odd = await slackMessageExecutor({ client: new FakeSideEffectClient() }).execute(
+      opened(planned({ auth: AUTH, channel: 'C1', text: { a: 1 } })),
+      ctx,
+    );
+    expect(odd).toMatchObject({
+      kind: 'failed',
+      error: { code: 'invalid_params', message: 'text is not text' },
+    });
+    const noTs = await slackMessageExecutor({
+      client: new FakeSideEffectClient().answer({
+        status: 200,
+        body: { ok: true },
+        replayed: false,
+      }),
+    }).execute(opened(planned({ auth: AUTH, channel: 'C1', text: 'x' })), ctx);
+    expect(noTs).toMatchObject({ kind: 'failed', error: { code: 'upstream_invalid_response' } });
   });
 
   it('REQ-487: a run pins the connection and needs the slack_message_step feature', () => {

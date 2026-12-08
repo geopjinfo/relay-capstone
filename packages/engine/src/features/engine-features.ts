@@ -49,8 +49,9 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * run retries by whichever worker happened to claim it (REQ-584).
  * `call_operation_step` is needed by a run with a `call_operation` node (REQ-494). A worker
  * declares it only when it can read imported operations, which RELAY_OPENAPI_IMPORT turns on.
- * `slack_message_step` is needed by a run with a `slack_message` node (REQ-487). A worker declares
- * it only with connections on, since the step's credential is always a connection.
+ * `slack_message_step` is needed by a run with a `slack_message` node (REQ-487) and guards
+ * RELAY_EXT_CATALOG. Every worker with the extension catalog declares it; a run also pins a
+ * connection, so its `connection_refs` keeps it from a worker without connections.
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
