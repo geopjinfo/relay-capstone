@@ -100,12 +100,13 @@ const TRIGGER_NAMES: Readonly<Record<string, string>> = {
   schedule: 'Schedule trigger',
 };
 
-interface Link {
+export interface Link {
   readonly target: string;
   readonly label?: 'Yes' | 'No';
 }
 
-function linksOf(node: WorkflowDefinition['nodes'][number]): Link[] {
+/** Every way out a node names, whatever its type, as the graph draws them. */
+export function linksOf(node: WorkflowDefinition['nodes'][number]): Link[] {
   const links: Link[] = [];
   if (node.next != null) links.push({ target: node.next });
   if (node.on_true != null) links.push({ target: node.on_true, label: 'Yes' });

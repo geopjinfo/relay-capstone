@@ -1,7 +1,16 @@
-import type { WorkflowDefinition } from '@relay/contract';
-import { linksOf, type NodeDef } from './edits.js';
 import { MarkerType } from '@xyflow/react';
-import { buildGraph, TRIGGER_ID, type Graph, type GraphEdge } from './graph-model.js';
+import type { WorkflowDefinition } from '@relay/contract';
+import {
+  BACK_IN,
+  BACK_OUT,
+  buildGraph,
+  linksOf,
+  TRIGGER_ID,
+  type Graph,
+  type GraphEdge,
+} from './graph-model.js';
+
+type NodeDef = WorkflowDefinition['nodes'][number];
 
 /** How a step or edge differs between the two definitions compared. */
 export type DiffMark = 'added' | 'removed' | 'changed';
@@ -32,10 +41,15 @@ function settingsOf(node: NodeDef): string {
 const edgeKey = (source: string, label: string | undefined, target: string): string =>
   `${source}\u0000${label ?? ''}\u0000${target}`;
 
-function edgesOf(
-  definition: WorkflowDefinition,
-): Map<string, { source: string; label?: 'Yes' | 'No'; target: string }> {
-  const out = new Map<string, { source: string; label?: 'Yes' | 'No'; target: string }>();
+interface Way {
+  readonly source: string;
+  readonly target: string;
+  readonly label?: 'Yes' | 'No';
+}
+
+/** Every way a definition draws, keyed by step ids: the trigger's to the entry, then each step's. */
+function waysOf(definition: WorkflowDefinition): Map<string, Way> {
+  const out = new Map<string, Way>();
   if (definition.entry !== '') {
     out.set(edgeKey(TRIGGER_ID, undefined, definition.entry), {
       source: TRIGGER_ID,
@@ -44,31 +58,26 @@ function edgesOf(
   }
   const seen = new Set<string>();
   for (const node of definition.nodes) {
-    // A repeated id (a draft) keeps its first copy, as the graph does.
+    // A repeated id (a draft) keeps its first copy, as the graph's edges do.
     if (seen.has(node.id)) continue;
     seen.add(node.id);
     for (const l of linksOf(node)) {
-      const label = l.port === 'on_true' ? 'Yes' : l.port === 'on_false' ? 'No' : undefined;
-      out.set(edgeKey(node.id, label, l.target), {
-        source: node.id,
-        target: l.target,
-        ...(label === undefined ? {} : { label }),
-      });
+      out.set(edgeKey(node.id, l.label, l.target), { source: node.id, ...l });
     }
   }
   return out;
 }
 
-/** The edge's key from what the graph drew: its source card, branch and the step it reaches. */
-function keyOfDrawn(edge: GraphEdge, targetOf: (cardId: string) => string): string {
-  return edgeKey(edge.source, edge.data?.branch, targetOf(edge.target));
-}
+const GHOST = '\u0000ghost:';
+/** A ghost's card id: its own id could be what a dangling link on the newer side names. */
+const ghostId = (id: string): string => `${GHOST}${id}`;
 
 /**
  * Two definitions as one graph (REQ-325): the `to` side's steps, with steps only `from` had drawn
  * as ghosts, each card and edge marked added, removed or changed. Changed means a step's type or
  * params differ; a step that only goes somewhere new is unchanged and its edges say so. The trigger
- * card is changed when the trigger is.
+ * card is changed when the trigger is. Counts cover steps and the ways between them, not End or
+ * Run stops pills.
  */
 export function diffGraph(
   from: WorkflowDefinition,
@@ -78,9 +87,22 @@ export function diffGraph(
   for (const n of from.nodes) if (!before.has(n.id)) before.set(n.id, n);
   const after = new Map<string, NodeDef>();
   for (const n of to.nodes) if (!after.has(n.id)) after.set(n.id, n);
-  const ghosts = [...before.values()].filter((n) => !after.has(n.id));
-  const merged: WorkflowDefinition = { ...to, nodes: [...to.nodes, ...ghosts] };
-  const base = buildGraph(merged);
+  const gone = new Set([...before.keys()].filter((id) => !after.has(id)));
+  // A ghost's links reach other ghosts by their card ids and live steps by theirs; a link on the
+  // newer side to a step it no longer has stays dangling, so it draws as missing, as anywhere.
+  const cardOf = (id: string): string => (gone.has(id) ? ghostId(id) : id);
+  const retarget = (target: string | null | undefined): string | null | undefined =>
+    target == null ? target : cardOf(target);
+  const ghosts: NodeDef[] = [...before.values()]
+    .filter((n) => gone.has(n.id))
+    .map((n) => ({
+      ...n,
+      id: ghostId(n.id),
+      ...(n.next === undefined ? {} : { next: retarget(n.next) }),
+      ...(n.on_true === undefined ? {} : { on_true: retarget(n.on_true) }),
+      ...(n.on_false === undefined ? {} : { on_false: retarget(n.on_false) }),
+    }));
+  const base = buildGraph({ ...to, nodes: [...to.nodes, ...ghosts] });
 
   const marks = new Map<string, DiffMark>();
   for (const [id, node] of after) {
@@ -88,66 +110,107 @@ export function diffGraph(
     if (old === undefined) marks.set(id, 'added');
     else if (settingsOf(old) !== settingsOf(node)) marks.set(id, 'changed');
   }
-  for (const g of ghosts) marks.set(g.id, 'removed');
+  for (const id of gone) marks.set(ghostId(id), 'removed');
   if (canonical(from.trigger) !== canonical(to.trigger)) marks.set(TRIGGER_ID, 'changed');
 
-  const oldEdges = edgesOf(from);
-  const newEdges = edgesOf(to);
-  const label = (id: string): string => base.nodes.find((n) => n.id === id)?.data.label ?? id;
-  const targetOf = (cardId: string): string => {
-    const card = base.nodes.find((n) => n.id === cardId);
-    return card?.data.kind === 'step' || card?.data.kind === 'missing' ? card.data.label : cardId;
+  const oldWays = waysOf(from);
+  const newWays = waysOf(to);
+  const cards = new Map(base.nodes.map((n) => [n.id, n]));
+  /** The step a card stands for, or null for the trigger's and pills' own cards. */
+  const stepOf = (cardId: string): string | null => {
+    if (cardId.startsWith(GHOST)) return cardId.slice(GHOST.length);
+    const card = cards.get(cardId);
+    return card?.data.kind === 'step' || card?.data.kind === 'missing' ? card.data.label : null;
   };
+  const nameOf = (cardId: string): string =>
+    cardId === TRIGGER_ID
+      ? (cards.get(TRIGGER_ID)?.data.label ?? 'Trigger')
+      : (stepOf(cardId) ?? cardId);
 
   let edgesAdded = 0;
   let edgesRemoved = 0;
   const drawn = new Set<string>();
+  const ghostPills = new Set<string>();
   const edges: GraphEdge[] = base.edges.map((edge) => {
-    const key = keyOfDrawn(edge, targetOf);
+    const source = edge.source === TRIGGER_ID ? TRIGGER_ID : stepOf(edge.source);
+    const target = stepOf(edge.target);
+    const fromGhost = marks.get(edge.source) === 'removed';
+    if (source === null || target === null) {
+      // An End or Run stops pill: only a ghost's is marked, and pills are never counted.
+      if (!fromGhost) return edge;
+      ghostPills.add(edge.target);
+      return withMark(edge, 'removed');
+    }
+    const key = edgeKey(source, edge.data?.branch, target);
     drawn.add(key);
-    // A ghost's own edges came from the old definition; every other edge is the new one's.
-    const ghostEdge = marks.get(edge.source) === 'removed';
-    const mark: DiffMark | null = ghostEdge
-      ? 'removed'
-      : !oldEdges.has(key) && newEdges.has(key)
-        ? 'added'
-        : null;
+    const mark = fromGhost ? 'removed' : !oldWays.has(key) && newWays.has(key) ? 'added' : null;
     if (mark === null) return edge;
     if (mark === 'added') edgesAdded += 1;
     else edgesRemoved += 1;
     return withMark(edge, mark);
   });
-  // Edges only the old definition had, between steps the new one still has: drawn dashed.
-  for (const [key, e] of oldEdges) {
-    if (newEdges.has(key) || drawn.has(key)) continue;
-    const target = base.nodes.some((n) => n.id === e.target) ? e.target : null;
-    if (target === null) continue;
+
+  // Ways only the older side had, between cards still drawn: dashed, in a loop's lane when they
+  // closed a loop, and so left out of layout like any loop.
+  const forward = new Map<string, string[]>();
+  for (const e of edges) {
+    if (e.data?.back === true) continue;
+    forward.set(e.source, [...(forward.get(e.source) ?? []), e.target]);
+  }
+  const reaches = (start: string, goal: string): boolean => {
+    const seen = new Set<string>();
+    const todo = [start];
+    while (todo.length > 0) {
+      const at = todo.pop();
+      if (at === undefined || seen.has(at)) continue;
+      if (at === goal) return true;
+      seen.add(at);
+      todo.push(...(forward.get(at) ?? []));
+    }
+    return false;
+  };
+  for (const [key, way] of oldWays) {
+    if (newWays.has(key) || drawn.has(key)) continue;
+    const source = way.source === TRIGGER_ID ? TRIGGER_ID : cardOf(way.source);
+    const target = cardOf(way.target);
+    // An old way to a step neither side has can't be drawn; the list of changes still has it.
+    if (!cards.has(source) || !cards.has(target)) continue;
+    const back = reaches(target, source);
     edgesRemoved += 1;
     edges.push(
       withMark(
         {
           id: `\u0000was:${key}`,
-          source: e.source,
+          source,
           target,
-          type: 'smoothstep',
+          type: back ? 'back' : 'smoothstep',
           markerEnd: { type: MarkerType.ArrowClosed },
-          ...(e.label === undefined ? {} : { label: e.label }),
-          ariaLabel: `${label(e.source)} to ${label(target)}${e.label === undefined ? '' : `, ${e.label}`}`,
-          className: 'graph-edge',
-          data: {
-            back: false,
-            taken: false,
-            ...(e.label === undefined ? {} : { branch: e.label }),
-          },
+          ...(back ? { sourceHandle: BACK_OUT, targetHandle: BACK_IN } : {}),
+          ...(way.label === undefined ? {} : { label: way.label }),
+          ariaLabel: `${nameOf(source)} to ${nameOf(target)}${way.label === undefined ? '' : `, ${way.label}`}${back ? ', loops back' : ''}`,
+          className: back ? 'graph-edge graph-edge-back' : 'graph-edge',
+          data: { back, taken: false, ...(way.label === undefined ? {} : { branch: way.label }) },
         },
         'removed',
       ),
     );
   }
 
+  // A ghost card shows its own id, not the card id that keeps it apart.
   const nodes = base.nodes.map((n) => {
-    const mark = marks.get(n.id);
-    return mark === undefined ? n : { ...n, data: { ...n.data, diff: mark } };
+    const mark = ghostPills.has(n.id) ? 'removed' : marks.get(n.id);
+    const ghost = n.id.startsWith(GHOST);
+    const goesTo = n.data.goesTo.replaceAll(GHOST, '');
+    if (mark === undefined && !ghost && goesTo === n.data.goesTo) return n;
+    return {
+      ...n,
+      data: {
+        ...n.data,
+        goesTo,
+        ...(ghost ? { label: n.id.slice(GHOST.length) } : {}),
+        ...(mark === undefined ? {} : { diff: mark }),
+      },
+    };
   });
   let added = 0;
   let removed = 0;
@@ -159,7 +222,16 @@ export function diffGraph(
     else changed += 1;
   }
   return {
-    graph: { ...base, nodes, edges },
+    // buildGraph named ways by card ids; a ghost's reads as its own id.
+    graph: {
+      ...base,
+      nodes,
+      edges: edges.map((e) =>
+        e.ariaLabel?.includes(GHOST) === true
+          ? { ...e, ariaLabel: e.ariaLabel.replaceAll(GHOST, '') }
+          : e,
+      ),
+    },
     counts: { added, removed, changed, edgesAdded, edgesRemoved },
   };
 }

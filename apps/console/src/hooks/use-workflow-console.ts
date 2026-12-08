@@ -122,6 +122,7 @@ export function useVersionDefinition(
       (await getWorkflowVersion(client, workflowId, version ?? 0, signal)).definition,
     enabled: version !== null,
     staleTime: Infinity,
+    gcTime: Infinity,
   });
 }
 

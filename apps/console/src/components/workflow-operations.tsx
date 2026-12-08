@@ -141,7 +141,6 @@ function ChangeRow(props: { change: DiffChange }): JSX.Element {
   );
 }
 
-/** Two pickers and the structural diff between what they name (REQ-221's diff route). */
 // The canvas view of a diff (REQ-325) is the builder's canvas, so it loads with that lazy chunk.
 const DiffGraph = lazy(async () => {
   const m = await import('../graph/graph-view.js');
@@ -171,6 +170,7 @@ function DiffOnCanvas(props: {
   );
 }
 
+/** Two pickers and the structural diff between what they name (REQ-221's diff route). */
 function Changes(props: {
   workflow: Workflow;
   workflowId: string;

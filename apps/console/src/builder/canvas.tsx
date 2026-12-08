@@ -111,7 +111,7 @@ function ariaLabelOf(
   const test =
     data.kind === 'step' && data.duplicate !== true ? testRun?.steps.get(node.id) : undefined;
   const tested = test === undefined ? '' : `, test run: ${TEST_STATE_LABELS[test.state]}`;
-  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${diff}${repeat}${issues}${onPath}${tested}`;
+  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${repeat}${issues}${onPath}${tested}${diff}`;
 }
 
 export interface CanvasProps {

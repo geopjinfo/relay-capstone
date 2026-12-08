@@ -87,8 +87,12 @@ async function openCompare() {
   return { ...view, user: userEvent.setup() };
 }
 
+// A ghost's card id carries a prefix, so a card matches its step id with or without it.
 const card = (graph: HTMLElement, id: string): HTMLElement => {
-  const found = graph.querySelector(`[data-id="${id}"]`);
+  const found = [...graph.querySelectorAll('.react-flow__node')].find((el) => {
+    const at = el.getAttribute('data-id') ?? '';
+    return at === id || at === `\u0000ghost:${id}`;
+  });
   if (!(found instanceof HTMLElement)) throw new Error(`no card ${id}`);
   return found;
 };
@@ -150,5 +154,51 @@ describe('version diff on the graph (REQ-325)', () => {
     expect(await screen.findByText(/no such version/)).toBeVisible();
     expect(screen.getByRole('list', { name: 'Changes' })).toBeVisible();
     expect(view.calls.some((c) => c.path === `/workflows/${WF}/versions/1`)).toBe(true);
+  });
+
+  it('REQ-325: the draft compares as the workflow’s own definition, and closing the view removes the graph', async () => {
+    const draft: typeof V2 = {
+      ...V2,
+      nodes: V2.nodes.map((n) =>
+        n.id === 'auto_ok' ? { ...n, params: { ...n.params, message: 'Draft words' } } : n,
+      ),
+    };
+    const { calls } = renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: routes({
+        [`GET /workflows/${WF}`]: () => json(200, { ...NOW, status: 'draft', definition: draft }),
+        [`GET /workflows/${WF}/versions`]: () => json(200, { ...history, draft_changed: true }),
+        [`GET /workflows/${WF}/diff?from=2&to=draft`]: () =>
+          json(200, {
+            ...DIFF,
+            from: 2,
+            to: 'draft',
+            changes: [{ path: ['nodes', 'auto_ok', 'params', 'message'], kind: 'changed' }],
+          }),
+      }),
+    });
+    await pageHeading(NOW.name);
+    await screen.findByText('1 change from version 2 to draft.');
+    const user = userEvent.setup();
+    const toggle = screen.getByRole('button', { name: 'Show on the graph' });
+    await user.click(toggle);
+    const graph = await screen.findByRole('group', { name: 'Version changes graph' });
+    await waitFor(() => {
+      expect(diffOf(graph, 'auto_ok')).toBe('changed');
+    });
+    // Only the version is read; the draft is the workflow the page already has.
+    expect(
+      calls.filter((c) => c.path.startsWith(`/workflows/${WF}/versions/`)).map((c) => c.path),
+    ).toEqual([`/workflows/${WF}/versions/2`]);
+    // The page's own graph and this one each describe their cards with their own ids.
+    const described = [...document.querySelectorAll('[aria-describedby]')].flatMap(
+      (el) => el.getAttribute('aria-describedby')?.split(' ') ?? [],
+    );
+    for (const id of new Set(described)) {
+      expect(document.querySelectorAll(`[id="${id}"]`)).toHaveLength(1);
+    }
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('group', { name: 'Version changes graph' })).toBeNull();
   });
 });

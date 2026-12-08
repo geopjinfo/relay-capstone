@@ -24,23 +24,37 @@ const TO = def([
   { id: 'tell', type: 'notify', params: { message: 'Done' }, next: null },
 ]);
 
-const marks = (from: WorkflowDefinition, to: WorkflowDefinition) =>
-  Object.fromEntries(
-    diffGraph(from, to)
-      .graph.nodes.filter((n) => n.data.diff !== undefined)
-      .map((n) => [n.id, n.data.diff]),
-  );
+// Cards by what they show: a step's id, the trigger's card id, a pill's kind.
+const named = (graph: ReturnType<typeof diffGraph>['graph']) => {
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  return (cardId: string): string => {
+    const n = byId.get(cardId);
+    if (cardId === TRIGGER_ID || n === undefined) return cardId;
+    return n.data.kind === 'step' || n.data.kind === 'missing' ? n.data.label : n.data.kind;
+  };
+};
 
-const edgeMarks = (from: WorkflowDefinition, to: WorkflowDefinition) =>
-  diffGraph(from, to)
-    .graph.edges.filter((e) => e.data?.diff !== undefined)
-    .map((e) => `${e.source} > ${e.target} ${e.data?.diff ?? ''}`)
+const marks = (from: WorkflowDefinition, to: WorkflowDefinition) => {
+  const { graph } = diffGraph(from, to);
+  const name = named(graph);
+  return Object.fromEntries(
+    graph.nodes.filter((n) => n.data.diff !== undefined).map((n) => [name(n.id), n.data.diff]),
+  );
+};
+
+const edgeMarks = (from: WorkflowDefinition, to: WorkflowDefinition) => {
+  const { graph } = diffGraph(from, to);
+  const name = named(graph);
+  return graph.edges
+    .filter((e) => e.data?.diff !== undefined)
+    .map((e) => `${name(e.source)} > ${name(e.target)} ${e.data?.diff ?? ''}`)
     .sort();
+};
 
 describe('version diff graph (REQ-325)', () => {
   it('REQ-325: added, changed and removed steps are marked, and removed ones stay as ghosts', () => {
     expect(marks(FROM, TO)).toEqual({ classify: 'changed', check: 'added', refund: 'removed' });
-    const ghost = diffGraph(FROM, TO).graph.nodes.find((n) => n.id === 'refund');
+    const ghost = diffGraph(FROM, TO).graph.nodes.find((n) => n.data.label === 'refund');
     expect(ghost?.data).toMatchObject({ kind: 'step', type: 'order_action', diff: 'removed' });
     expect(diffGraph(FROM, TO).counts).toEqual({
       added: 1,
@@ -59,7 +73,7 @@ describe('version diff graph (REQ-325)', () => {
       'route > refund removed',
     ]);
     const removed = diffGraph(FROM, TO).graph.edges.find(
-      (e) => e.source === 'route' && e.target === 'refund',
+      (e) => e.source === 'route' && e.ariaLabel?.startsWith('route to refund') === true,
     );
     expect(removed?.className).toContain('graph-edge-removed');
     expect(removed?.ariaLabel).toBe('route to refund, Yes, removed');
@@ -94,5 +108,42 @@ describe('version diff graph (REQ-325)', () => {
   it('REQ-325: the same definition on both sides has no marks', () => {
     expect(marks(FROM, structuredClone(FROM))).toEqual({});
     expect(edgeMarks(FROM, structuredClone(FROM))).toEqual([]);
+  });
+
+  it('REQ-325: a link the newer side left dangling draws as missing, not into the ghost', () => {
+    const from = def([
+      { id: 'a', type: 'notify', params: {}, next: 'b' },
+      { id: 'b', type: 'notify', params: {}, next: null },
+    ]);
+    const to = def([{ id: 'a', type: 'notify', params: {}, next: 'b' }]);
+    const { graph } = diffGraph(from, to);
+    const kinds = graph.nodes.filter((n) => n.data.label === 'b').map((n) => n.data.kind);
+    expect(kinds.sort()).toEqual(['missing', 'step']);
+    expect(marks(from, to)).toMatchObject({ b: 'removed' });
+    expect(graph.edges.some((e) => e.ariaLabel?.includes('\u0000') === true)).toBe(false);
+  });
+
+  it('REQ-325: a removed approval counts one way, not its End or Run stops pills', () => {
+    const from = def([
+      { id: 'a', type: 'notify', params: {}, next: 'g' },
+      { id: 'g', type: 'approval', params: { message: 'ok?' }, next: null },
+    ]);
+    const to = def([{ id: 'a', type: 'notify', params: {}, next: null }]);
+    expect(diffGraph(from, to).counts).toMatchObject({ removed: 1, edgesRemoved: 1 });
+    expect(marks(from, to)).toMatchObject({ g: 'removed', end: 'removed', stop: 'removed' });
+  });
+
+  it('REQ-325: a removed loop is drawn in a loop lane and named as one', () => {
+    const from = def([
+      { id: 'a', type: 'notify', params: {}, next: 'b' },
+      { id: 'b', type: 'notify', params: {}, next: 'a' },
+    ]);
+    const to = def([
+      { id: 'a', type: 'notify', params: {}, next: 'b' },
+      { id: 'b', type: 'notify', params: {}, next: null },
+    ]);
+    const loop = diffGraph(from, to).graph.edges.find((e) => e.data?.diff === 'removed');
+    expect(loop).toMatchObject({ type: 'back', data: { back: true } });
+    expect(loop?.ariaLabel).toBe('b to a, loops back, removed');
   });
 });
