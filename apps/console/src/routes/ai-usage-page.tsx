@@ -6,6 +6,7 @@ import {
   barPercent,
   cutLists,
   fillDays,
+  hitRate,
   parseUsageRange,
   shareOf,
   SPEND_LIST_MAX,
@@ -104,6 +105,11 @@ function Usage(props: { spend: AiSpend }): JSX.Element {
           {count(total.prompt_tokens)} / {count(total.completion_tokens)}
         </Tile>
         <Tile label="Unpriced calls">{count(total.unpriced_calls)}</Tile>
+        {total.cache_hits > 0 && (
+          <Tile label="Cache hits">
+            {count(total.cache_hits)} ({hitRate(total.cache_hits, total.calls)})
+          </Tile>
+        )}
       </dl>
       {total.unpriced_calls > 0 && (
         <p className="m-0 text-sm text-fg-muted">

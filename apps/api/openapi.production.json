@@ -88906,6 +88906,12 @@
                           "minimum": 0,
                           "maximum": 9007199254740991,
                           "description": "Calls with no provider cost and no price"
+                        },
+                        "cache_hits": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Calls the gateway answered from its exact-match cache, at no cost (REQ-422)"
                         }
                       },
                       "required": [
@@ -88913,7 +88919,8 @@
                         "prompt_tokens",
                         "completion_tokens",
                         "cost_micros",
-                        "unpriced_calls"
+                        "unpriced_calls",
+                        "cache_hits"
                       ],
                       "additionalProperties": false
                     },
@@ -88950,6 +88957,12 @@
                             "minimum": 0,
                             "maximum": 9007199254740991,
                             "description": "Calls with no provider cost and no price"
+                          },
+                          "cache_hits": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991,
+                            "description": "Calls the gateway answered from its exact-match cache, at no cost (REQ-422)"
                           }
                         },
                         "required": [
@@ -88958,7 +88971,8 @@
                           "prompt_tokens",
                           "completion_tokens",
                           "cost_micros",
-                          "unpriced_calls"
+                          "unpriced_calls",
+                          "cache_hits"
                         ],
                         "additionalProperties": false
                       }
@@ -88997,6 +89011,12 @@
                             "minimum": 0,
                             "maximum": 9007199254740991,
                             "description": "Calls with no provider cost and no price"
+                          },
+                          "cache_hits": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991,
+                            "description": "Calls the gateway answered from its exact-match cache, at no cost (REQ-422)"
                           }
                         },
                         "required": [
@@ -89006,7 +89026,8 @@
                           "prompt_tokens",
                           "completion_tokens",
                           "cost_micros",
-                          "unpriced_calls"
+                          "unpriced_calls",
+                          "cache_hits"
                         ],
                         "additionalProperties": false
                       }
@@ -89731,6 +89752,12 @@
                           "minimum": 0,
                           "maximum": 9007199254740991,
                           "description": "Calls with no provider cost and no price"
+                        },
+                        "cache_hits": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Calls the gateway answered from its exact-match cache, at no cost (REQ-422)"
                         }
                       },
                       "required": [
@@ -89738,7 +89765,8 @@
                         "prompt_tokens",
                         "completion_tokens",
                         "cost_micros",
-                        "unpriced_calls"
+                        "unpriced_calls",
+                        "cache_hits"
                       ],
                       "additionalProperties": false
                     },
@@ -89775,6 +89803,12 @@
                             "minimum": 0,
                             "maximum": 9007199254740991,
                             "description": "Calls with no provider cost and no price"
+                          },
+                          "cache_hits": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991,
+                            "description": "Calls the gateway answered from its exact-match cache, at no cost (REQ-422)"
                           }
                         },
                         "required": [
@@ -89783,7 +89817,8 @@
                           "prompt_tokens",
                           "completion_tokens",
                           "cost_micros",
-                          "unpriced_calls"
+                          "unpriced_calls",
+                          "cache_hits"
                         ],
                         "additionalProperties": false
                       }
@@ -89822,6 +89857,12 @@
                             "minimum": 0,
                             "maximum": 9007199254740991,
                             "description": "Calls with no provider cost and no price"
+                          },
+                          "cache_hits": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991,
+                            "description": "Calls the gateway answered from its exact-match cache, at no cost (REQ-422)"
                           }
                         },
                         "required": [
@@ -89831,7 +89872,8 @@
                           "prompt_tokens",
                           "completion_tokens",
                           "cost_micros",
-                          "unpriced_calls"
+                          "unpriced_calls",
+                          "cache_hits"
                         ],
                         "additionalProperties": false
                       }
@@ -89873,6 +89915,12 @@
                             "minimum": 0,
                             "maximum": 9007199254740991,
                             "description": "Calls with no provider cost and no price"
+                          },
+                          "cache_hits": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991,
+                            "description": "Calls the gateway answered from its exact-match cache, at no cost (REQ-422)"
                           }
                         },
                         "required": [
@@ -89881,7 +89929,8 @@
                           "prompt_tokens",
                           "completion_tokens",
                           "cost_micros",
-                          "unpriced_calls"
+                          "unpriced_calls",
+                          "cache_hits"
                         ],
                         "additionalProperties": false
                       }
