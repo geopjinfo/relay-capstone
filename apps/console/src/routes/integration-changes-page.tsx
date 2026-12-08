@@ -43,6 +43,8 @@ export function IntegrationChangesPage(props: {
   integration: string;
   from: number | null;
   to: number | null;
+  /** Puts the picked versions in the address. */
+  onVersions: (from: number, to: number) => void;
 }): JSX.Element {
   const detail = useIntegration(props.integration);
   const single = detail.data !== undefined && detail.data.current_version < 2;
@@ -73,8 +75,8 @@ export function IntegrationChangesPage(props: {
         <>
           <VersionPicker
             detail={detail.data}
-            from={diff.data?.from_version ?? props.from}
-            to={diff.data?.to_version ?? props.to}
+            {...shown(detail.data, props.from, props.to)}
+            onVersions={props.onVersions}
           />
           {diff.isPending ? (
             <Loading />
@@ -89,27 +91,30 @@ export function IntegrationChangesPage(props: {
   );
 }
 
+/**
+ * The versions the pickers show: the address's, else the api's defaults (the current version and
+ * the one before it), so they read right while the diff loads or after it fails.
+ */
+function shown(
+  detail: Integration,
+  from: number | null,
+  to: number | null,
+): { from: number; to: number } {
+  const newer = to ?? detail.current_version;
+  return { from: from ?? Math.max(1, newer - 1), to: newer };
+}
+
 /** Two version lists; picking one moves to that comparison's address. */
 function VersionPicker(props: {
   detail: Integration;
-  from: number | null;
-  to: number | null;
+  from: number;
+  to: number;
+  onVersions: (from: number, to: number) => void;
 }): JSX.Element {
   const id = useId();
-  const go = (from: number | null, to: number | null) => {
-    window.location.hash = hrefFor({
-      name: 'integration_changes',
-      integration: props.detail.name,
-      from,
-      to,
-    });
-  };
   // The detail lists the latest 50; an older version named in the address is still offered.
   const versions = [
-    ...new Set([
-      ...props.detail.versions.map((v) => v.version),
-      ...[props.from, props.to].filter((v): v is number => v !== null),
-    ]),
+    ...new Set([...props.detail.versions.map((v) => v.version), props.from, props.to]),
   ].sort((a, b) => b - a);
   const options = versions.map((v) => (
     <option key={v} value={v}>
@@ -123,9 +128,9 @@ function VersionPicker(props: {
         Compare
         <select
           id={`${id}-from`}
-          value={props.from ?? ''}
+          value={props.from}
           onChange={(e) => {
-            go(Number(e.target.value), props.to);
+            props.onVersions(Number(e.target.value), props.to);
           }}
         >
           {options}
@@ -135,9 +140,9 @@ function VersionPicker(props: {
         With
         <select
           id={`${id}-to`}
-          value={props.to ?? ''}
+          value={props.to}
           onChange={(e) => {
-            go(props.from, Number(e.target.value));
+            props.onVersions(props.from, Number(e.target.value));
           }}
         >
           {options}

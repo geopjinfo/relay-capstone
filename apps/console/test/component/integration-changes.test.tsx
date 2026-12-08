@@ -238,3 +238,41 @@ it('REQ-495: a busy diff shows the error with a way to try again', async () => {
     expect(screen.getByRole('region', { name: 'Removed operations' })).toBeVisible();
   });
 });
+
+it('REQ-495: a version named in the address is offered even when older than the listed ones, and an unknown one shows the error', async () => {
+  // The detail lists only the latest versions; version 1 isn't among them here.
+  const recent = { ...detail('Shop', 3), versions: [version(3), version(2)] };
+  renderSignedIn({
+    hash: '#/integrations/Shop/changes?from=1&to=3',
+    routes: {
+      'GET /integrations/Shop': () => json(200, recent),
+      'GET /integrations/Shop/diff?from=1&to=3': () => json(200, { ...DIFF, from_version: 1 }),
+      'GET /integrations/Shop/diff?from=1&to=9': () =>
+        apiError(404, 'not_found', 'version 1 or 9 of integration Shop not found'),
+    },
+  });
+  const compare = await screen.findByRole('combobox', { name: 'Compare' });
+  expect(compare).toHaveValue('1');
+  expect(
+    within(compare)
+      .getAllByRole('option')
+      .map((o) => o.textContent),
+  ).toEqual(['Version 3 (current)', 'Version 2', 'Version 1']);
+  window.location.hash = '#/integrations/Shop/changes?from=1&to=9';
+  expect(await screen.findByText('version 1 or 9 of integration Shop not found')).toBeVisible();
+  expect(screen.getByRole('combobox', { name: 'With' })).toHaveValue('9');
+});
+
+it('REQ-495: while the default diff is refused, the pickers show the versions the api would compare', async () => {
+  renderSignedIn({
+    hash: '#/integrations/Shop/changes',
+    routes: {
+      'GET /integrations/Shop': () => json(200, detail('Shop', 3)),
+      'GET /integrations/Shop/diff': () =>
+        apiError(429, 'rate_limited', 'a version diff is already running; try again shortly'),
+    },
+  });
+  expect(await screen.findByRole('button', { name: 'Try again' })).toBeVisible();
+  expect(screen.getByRole('combobox', { name: 'Compare' })).toHaveValue('2');
+  expect(screen.getByRole('combobox', { name: 'With' })).toHaveValue('3');
+});

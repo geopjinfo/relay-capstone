@@ -4,12 +4,11 @@ import { useApi } from '../api/api-context.js';
 import { getIntegration, getIntegrationDiff, listIntegrations } from '../api/integrations.js';
 import { queryKeys } from './query-keys.js';
 
-export function useIntegrations(enabled = true): UseQueryResult<IntegrationList> {
+export function useIntegrations(): UseQueryResult<IntegrationList> {
   const { client } = useApi();
   return useQuery({
     queryKey: queryKeys.integrations(),
     queryFn: ({ signal }) => listIntegrations(client, signal),
-    enabled,
   });
 }
 
@@ -23,7 +22,8 @@ export function useIntegration(name: string): UseQueryResult<Integration> {
 
 /**
  * A diff of two stored versions (REQ-495). Versions never change once stored, but the workflows
- * pinned to them do, so it is read again on each visit rather than kept for the session.
+ * pinned to them do, so it is refetched on each visit (the default `staleTime: 0`), not kept
+ * for the session.
  */
 export function useIntegrationDiff(
   name: string,

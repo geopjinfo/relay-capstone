@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createMemoryHistory } from '@tanstack/react-router';
 import { describe, expect, it, vi } from 'vitest';
-import { routeFromState } from '../../../src/app/current-route.js';
+import { routeFromState, version } from '../../../src/app/current-route.js';
 import { createConsoleRouter, parseSearch, stringifySearch } from '../../../src/app/route-tree.js';
 import { sectionOf, titleFor } from '../../../src/app/page-title.js';
 import { hrefFor, parseHash, type Route } from '../../../src/app/router.js';
@@ -180,6 +180,28 @@ describe('console router', () => {
     expect(at('/integrations/x', true).name).toBe('not_found');
     expect(titleFor(route)).toBe('Integrations · Relay');
     expect(sectionOf(route)).toBe('integrations');
+  });
+
+  it('REQ-495: #/integrations/{name}/changes is a diff page for a session, with versions from the address', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    const route = { name: 'integration_changes', integration: 'Shop', from: 2, to: 5 } as const;
+    expect(hrefFor(route)).toBe('#/integrations/Shop/changes?from=2&to=5');
+    expect(at('/integrations/Shop/changes?from=2&to=5', true)).toEqual(route);
+    expect(at('/integrations/Shop/changes', true)).toEqual({ ...route, from: null, to: null });
+    expect(hrefFor({ ...route, from: null, to: null })).toBe('#/integrations/Shop/changes');
+    expect(at('/integrations/Shop/changes', false).name).toBe('not_found');
+    expect(at('/integrations/Shop/changes/x', true).name).toBe('not_found');
+    expect(titleFor(route)).toBe('Shop changes · Relay');
+    expect(sectionOf(route)).toBe('integrations');
+    // Anything but a whole number from 1 leaves the version to the api.
+    for (const bad of ['abc', '0', '01', '-1', '1.5', '9999999999', ''])
+      expect(at(`/integrations/Shop/changes?from=${bad}`, true)).toMatchObject({ from: null });
+    expect(version('42')).toBe(42);
+    expect(version(7)).toBe(7);
+    expect(version(undefined)).toBeNull();
   });
 
   it('REQ-342: #/templates is the gallery for a session and not found for a token tab', () => {

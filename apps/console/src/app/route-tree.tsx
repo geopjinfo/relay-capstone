@@ -428,6 +428,7 @@ const integrationChangesRoute = createRoute({
   component: function IntegrationChangesRoute(): JSX.Element {
     const { integration } = integrationChangesRoute.useParams();
     const { from, to } = integrationChangesRoute.useSearch();
+    const navigate = integrationChangesRoute.useNavigate();
     const signedIn = useSignedIn();
     if (!signedIn) return <NotFoundPage />;
     return (
@@ -437,6 +438,9 @@ const integrationChangesRoute = createRoute({
           integration={integration}
           from={version(from)}
           to={version(to)}
+          onVersions={(older, newer) => {
+            void navigate({ search: { from: String(older), to: String(newer) } });
+          }}
         />
       </Suspense>
     );
