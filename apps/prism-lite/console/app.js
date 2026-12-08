@@ -95,7 +95,7 @@ function recent(page) {
         cell(r.route ?? '—'),
         cell(r.model ?? '—'),
         cell(String(r.status), true),
-        cell(r.cache ?? (r.cache_hit ? 'hit' : '—')),
+        cell(r.replayed ? 'replay' : (r.cache ?? (r.cache_hit ? 'hit' : '—'))),
         cell(r.fallback ? 'yes' : 'no'),
         cell(`${String(r.latency_ms)} ms`, true),
         cell(dollars(r.cost_micros), true),
