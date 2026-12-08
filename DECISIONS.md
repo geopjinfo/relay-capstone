@@ -5925,6 +5925,12 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the G7h exit asks for Lighthouse 95+; running it inside `test:browser` puts it in ci:local and the GitHub check without a CI change. One run takes about 15 s.
 - **Numbers:** on 2026-12-08 the page scored 98 performance (LCP 0.9 s, CLS 0), 100 accessibility, 100 best practices and 100 SEO. Lighthouse's simulated throttling makes the performance score steady between runs, and the 3-point margin is the headroom.
 
+## D-1885 Slack, Teams and email channels get a one-line drift summary
+
+- **Date:** 2026-12-08
+- **Decision:** a chat or email channel subscribed to `ai.health_drift` now gets one line built from the payload: "AI step drift: step classify of workflow wf_support_triage on 2026-12-07 had 30% of its 20 ended steps repaired or failing the schema, against 10% of 50 over the 7 days before." Until now the event fell through to the run line and read "Run unknown of workflow … is now unknown." (follow-up from #778).
+- **Why:** spend anomalies (REQ-598) and digests (REQ-599) already have their own line; a drift flag sent to Slack or Teams should say what drifted just as plainly.
+- **Safety:** ids go through the same `plain` filter as every other line (no chat markup, links or dots), the day must be `YYYY-MM-DD`, rates are rebuilt as whole percents (a share below 0.5% reads "under 1%") only when they are finite numbers from 0 to 1, and step counts only when they are positive whole numbers. Anything else reads as unknown or is left out, so payload text never reaches the channel as given. Standard webhook endpoints still get the stored body unchanged.
 ## D-1763 A queued run's wait reason is its own production route, worked out when asked
 - **Date:** 2026-12-08
 - **Decision:** REQ-382. With `RELAY_CONCURRENCY_KEYS` on, production only, `GET /runs/{runId}/wait-reason` (scope `runs:read`) answers `{ waiting: null | { kind: 'concurrency_key', key, limit, leased } }`. `jobs.waitReason(runId)` reads the job by primary key and counts the key's other leased jobs on `jobs_concurrency_leased_idx`, in the workspace scope, with no locks, using the keyed claim's recount rule: set only while the job is `ready`, due and keyed, and the count is at or over its limit. Run detail shows "Waiting: concurrency key <key> (leased/limit)" beside the status while the run hasn't finished, read again with each poll; only a signed-in session on a production api with the flag on asks.
