@@ -74,13 +74,13 @@ export interface RealRunResult {
 }
 
 const USAGE =
-  'usage: pnpm eval:real [--candidate | --mock] [--only nl,nl-pack,trustdesk,triage,routing] [--repeats 1-5] [--out-dir <dir outside the repo>] [--no-build] [--keep-stack]';
+  'usage: pnpm eval:real [--mock] [--only nl,nl-pack,trustdesk,triage,routing] [--repeats 1-5] [--out-dir <dir outside the repo>] [--no-build] [--keep-stack]';
 /** Three, so the reports can go straight to `pnpm eval:publish`. */
 export const DEFAULT_REPEATS = 3;
 
 interface Options {
   /** Which model; the key in the environment decides who serves it. */
-  readonly model: 'pinned' | 'candidate' | 'mock';
+  readonly model: 'pinned' | 'mock';
   /** A dry run on the pack's mock model: no key, and the scores mean nothing (D-1777). */
   readonly mock: boolean;
   readonly only: readonly StepName[];
@@ -104,10 +104,8 @@ function parseArgs(argv: readonly string[]): Options | string {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--') continue;
-    if (arg === '--candidate' || arg === '--mock') {
-      if (model !== 'pinned') return '--candidate and --mock are one or the other';
-      model = arg === '--mock' ? 'mock' : 'candidate';
-    } else if (arg === '--no-build') build = false;
+    if (arg === '--mock') model = 'mock';
+    else if (arg === '--no-build') build = false;
     else if (arg === '--keep-stack') keepStack = true;
     else if (arg === '--only' || arg === '--out-dir' || arg === '--repeats') {
       const value = argv[i + 1];
@@ -420,7 +418,7 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
       stderr: '',
     };
   }
-  const pin = opts.model === 'mock' ? MOCK_MODEL : pinFor(opts.model, viaOpenRouter);
+  const pin = opts.model === 'mock' ? MOCK_MODEL : pinFor(viaOpenRouter);
   const outDir = opts.outDir === null ? deps.tempDir() : resolve(deps.cwd, opts.outDir);
   // Run output never goes in the repo, where a stray `git add` could publish it.
   if (inside(deps.realPath(resolve(deps.root)), deps.realPath(outDir))) {
@@ -515,14 +513,13 @@ export async function runReal(argv: readonly string[], deps: RealRunDeps): Promi
         ? ['dry run on the mock model: the plumbing ran, the scores are not results']
         : []),
       `reports in ${outDir}; summary ${summaryPath}`,
-      // eval:publish doesn't record reasoning_effort, so only the pinned run is offered (D-590).
       ...(failed || pin.name !== 'pinned' || opts.repeats !== 3
         ? []
         : (['nl', 'trustdesk'] as const)
             .filter((suite) => opts.only.includes(suite))
             .map(
               (suite) =>
-                `to publish: AI_MODEL=${pin.model} AI_BASE_URL=${pin.baseUrl} AI_PROVIDER_ROUTING=${pin.routing === undefined ? '' : `'${routingEnv(pin)}'`} pnpm eval:publish --suite ${suite} --release <tag> --cost-usd <spend> ${steps
+                `to publish: AI_MODEL=${pin.model} AI_BASE_URL=${pin.baseUrl} AI_PROVIDER_ROUTING=${pin.routing === undefined ? '' : `'${routingEnv(pin)}'`} AI_REASONING_EFFORT=${pin.reasoningEffort ?? ''} pnpm eval:publish --suite ${suite} --release <tag> --cost-usd <spend> ${steps
                   .filter((s) => s.name === suite && s.phase === 'eval')
                   .map((s) => s.report ?? '')
                   .join(' ')}`,

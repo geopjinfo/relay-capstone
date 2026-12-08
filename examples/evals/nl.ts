@@ -25,8 +25,13 @@ const sha256 = (text: string): string => createHash('sha256').update(text).diges
 export class NlReportError extends Error {}
 
 /** What `foldNlReports` compares `ran` with: the run the publisher is about to record. */
-export function nlRanOn(model: string, baseUrl: string, routing: unknown): string {
-  return JSON.stringify([model, baseUrl, routing]);
+export function nlRanOn(
+  model: string,
+  baseUrl: string,
+  routing: unknown,
+  reasoningEffort: unknown,
+): string {
+  return JSON.stringify([model, baseUrl, routing, reasoningEffort]);
 }
 
 /**
@@ -160,7 +165,12 @@ export function foldNlReports(reports: readonly unknown[], checkout: NlCheckout)
   if (first.pack !== checkout.pack_sha256 || first.adversarial !== checkout.adversarial_sha256)
     throw new NlReportError('the reports ran on case files other than this checkout has');
   const ranOn = (r: unknown): string =>
-    nlRanOn(String(at(r, 'model')), String(at(r, 'base_url')), at(r, 'routing') ?? null);
+    nlRanOn(
+      String(at(r, 'model')),
+      String(at(r, 'base_url')),
+      at(r, 'routing') ?? null,
+      at(r, 'reasoning_effort') ?? null,
+    );
   const ran = ranOn(reports[0]);
   const version = at(reports[0], 'prompt_version');
   if (typeof version !== 'string') throw new NlReportError('report 1 has no prompt_version');

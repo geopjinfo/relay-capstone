@@ -1,5 +1,12 @@
 import type { SimulateRequest } from '@relay/contract';
-import type { Catalog, ValidateOptions } from '@relay/engine';
+import {
+  operationKey,
+  pinnedOperationOf,
+  type Catalog,
+  type PinnedOperation,
+  type PinnedOperationRef,
+  type ValidateOptions,
+} from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import {
   DEFAULT_BUDGET,
@@ -7,7 +14,11 @@ import {
   type SimulationBudget,
   type SimulationEvent,
 } from '@relay/sandbox';
-import { runSimulationWorker, type LiveBridge } from '../sandbox-worker.js';
+import {
+  runSimulationWorker,
+  type LiveBridge,
+  type SimulatedOperations,
+} from '../sandbox-worker.js';
 import type { Result } from './result.js';
 
 export type { SimulationEvent } from '@relay/sandbox';
@@ -18,6 +29,11 @@ export const SIMULATION_CONCURRENCY = 4;
 export const LIVE_SIMULATION_CONCURRENCY = 2;
 /** A live simulation's wall clock: room for a few gateway calls of up to 30 s each. */
 export const LIVE_BUDGET: SimulationBudget = { ...DEFAULT_BUDGET, maxMs: 120_000 };
+/** Pinned operations one simulation reads, as publish caps its own read (D-1517, D-1881). */
+export const MAX_SIMULATED_OPERATIONS = 30;
+/** Versions are a Postgres integer. */
+const MAX_STORED_VERSION = 2_147_483_647;
+const NO_OPERATIONS: SimulatedOperations = { found: [], unread: [] };
 
 export interface SandboxService {
   /** With `live`, ai steps call the real model through it (REQ-338). */
@@ -39,7 +55,46 @@ export function createSandboxService(deps: {
   /** Extension node types left out by flags; the thread loads the extension without them. */
   readonly omitNodeTypes?: readonly string[];
   readonly liveBudget?: SimulationBudget;
+  /**
+   * RELAY_OPENAPI_IMPORT: reads the operations call_operation steps pin, by `operationKey`, so
+   * the simulation sends what a run would (G12, D-1881).
+   */
+  readonly operationReads?: (
+    pins: readonly PinnedOperationRef[],
+  ) => Promise<ReadonlyMap<string, PinnedOperation> | null>;
 }): SandboxService {
+  /**
+   * The definition's pins, read before the thread starts since it has no database. A pin that
+   * can't be read goes in with its reason, so its step says why instead of "not imported".
+   */
+  const operationsFor = async (req: SimulateRequest): Promise<SimulatedOperations> => {
+    const reads = deps.operationReads;
+    if (reads === undefined) return NO_OPERATIONS;
+    const pins = new Map<string, PinnedOperationRef>();
+    const unread = new Map<string, string>();
+    for (const node of req.definition.nodes) {
+      const pin = pinnedOperationOf(node);
+      if (pin === null) continue;
+      const key = operationKey(pin.integration, pin.version, pin.operation);
+      // No stored version can be this high, and reading it would fail the others' transaction.
+      if (pin.version > MAX_STORED_VERSION || pins.has(key)) continue;
+      // Bounded, so one request can't read a whole catalog.
+      if (pins.size >= MAX_SIMULATED_OPERATIONS) {
+        unread.set(
+          key,
+          `a simulation reads at most ${String(MAX_SIMULATED_OPERATIONS)} pinned operations`,
+        );
+      } else pins.set(key, pin);
+    }
+    if (pins.size === 0) return { found: [], unread: [...unread] };
+    const found = await reads([...pins.values()]);
+    if (found === null) {
+      for (const key of pins.keys()) unread.set(key, 'the import could not be read; try again');
+      return { found: [], unread: [...unread] };
+    }
+    return { found: [...found], unread: [...unread] };
+  };
+
   const limit = deps.concurrency ?? SIMULATION_CONCURRENCY;
   let running = 0;
   let runningLive = 0;
@@ -60,6 +115,9 @@ export function createSandboxService(deps: {
       running += 1;
       if (live !== undefined) runningLive += 1;
       try {
+        // Awaited only with reads wired, so a plain request starts its thread on this tick.
+        const operations =
+          deps.operationReads === undefined ? NO_OPERATIONS : await operationsFor(req);
         const result = await runSimulationWorker(
           deps.catalog,
           req,
@@ -72,6 +130,7 @@ export function createSandboxService(deps: {
           deps.code === true,
           deps.omitNodeTypes ?? [],
           live ?? null,
+          operations,
         );
         if (!result.ok) return result;
         const events = result.value;

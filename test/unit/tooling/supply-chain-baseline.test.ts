@@ -54,4 +54,15 @@ describe('supply-chain baseline', () => {
     for (const wf of ['ci.yml', 'nightly-drills.yml', 'pack-verification.yml'])
       expect(read(`.github/workflows/${wf}`)).not.toMatch(/auto-?merge|dependabot/i);
   });
+
+  it('D-1709: Dependabot holds TypeScript majors until typescript-eslint can load them', () => {
+    const config: unknown = parse(read('.github/dependabot.yml'));
+    const npm = list(field(config, 'updates')).find((u) => field(u, 'package-ecosystem') === 'npm');
+    expect(field(npm, 'ignore')).toEqual([
+      { 'dependency-name': 'typescript', 'update-types': ['version-update:semver-major'] },
+    ]);
+    // Minors and patches still come through; only the major that breaks lint waits.
+    const tsVersion = String(field(pkg, 'devDependencies', 'typescript'));
+    expect(tsVersion).toMatch(/^6\./);
+  });
 });

@@ -39,7 +39,7 @@ export const SimulateRequest = z.strictObject({
       )
       .refine((r) => Object.keys(r).length <= 10, { error: 'at most 10 tools' }),
   ),
-  /** Per http_request node: the simulated upstream's answer; 200 `{}` when left out. */
+  /** Per http_request or call_operation node: the simulated upstream's answer; 200 `{}` when left out. */
   http: fixtures(
     z.strictObject({ status: z.int().min(100).max(599), body: z.unknown().optional() }),
   ),
