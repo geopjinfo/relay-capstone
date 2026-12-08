@@ -156,7 +156,15 @@ describe('REQ-449: Organization in Admin', () => {
         const value = cleared ? null : 300;
         const next =
           value === null
-            ? { ...hookIp, org_value: null, value: 600, source: 'default', org_version: 6 }
+            ? {
+                ...hookIp,
+                org_value: null,
+                value: 600,
+                source: 'default',
+                org_version: 6,
+                org_changed_by: null,
+                org_changed_at: null,
+              }
             : { ...hookIp, org_value: value, value, org_version: 5 };
         current = [next, totp, boot];
         return json(200, next);
