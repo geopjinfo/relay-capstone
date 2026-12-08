@@ -473,6 +473,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The published-proof check (REQ-484) names a cited commit missing from the clone, and says when the clone is shallow, instead of failing on a bare git error (D-1595).
 - The run page's step timeline no longer breaks words in its cells when a step is open beside it (REQ-398).
 - The traceability row for Teams interactive approvals (REQ-462) reads `done`: all three parts are on main.
 - The TrustDesk eval stack's own pg pool listens for errors, so `DROP DATABASE ... WITH (FORCE)` at teardown can't fail the run with an uncaught `57P01`, and the pool guard test now scans test support modules too, not only test files (D-1553).
