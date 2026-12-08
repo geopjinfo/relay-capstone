@@ -346,8 +346,9 @@ export function createWorkflowService(deps: {
   const optionsFor = async (def: StoredDefinition): Promise<ValidateOptions> => {
     const base = await codeOptionsFor(def);
     const read = deps.mcpConnections;
-    // Unread or not stored yet: publish can't know the names, and the worker still refuses at dispatch.
-    if (read === undefined || def === UNREAD || def === null) return base;
+    // Not stored: publish answers not found. Unread: publish can't know the names, so it refuses.
+    if (read === undefined || def === null) return base;
+    if (def === UNREAD) return { ...base, mcpConnections: 'unread' };
     const names = [
       ...new Set(
         def.nodes.flatMap((n) => (n.type === 'agent' ? agentMcpConnections(n.params ?? {}) : [])),
@@ -412,13 +413,13 @@ export function createWorkflowService(deps: {
     read: (repos: Repositories) => Promise<WorkflowDefinition | null>,
     log: Logger,
   ): Promise<StoredDefinition> => {
-    if (deps.codeCheck === undefined) return null;
+    if (deps.codeCheck === undefined && deps.mcpConnections === undefined) return null;
     try {
       const res = await uow.transaction(async (repos) => ok(await read(repos)));
       return res.ok ? res.value : UNREAD;
     } catch (err) {
       // Publish's own transaction then runs, and fails loudly if the database is really down.
-      log.warn({ err }, 'code check could not read the workflow');
+      log.warn({ err }, 'publish checks could not read the workflow');
       return UNREAD;
     }
   };

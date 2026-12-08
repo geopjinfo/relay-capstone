@@ -361,6 +361,14 @@ function checkAgentMcp(
     }
     const known = options.mcpConnections;
     if (known === undefined) continue;
+    if (known === 'unread') {
+      issues.error(
+        'invalid_connection_ref',
+        `${at}.connection`,
+        'publish could not read the workflow to check its MCP connections; try again',
+      );
+      continue;
+    }
     const view = known[tool.connection] ?? null;
     if (view === null) {
       issues.error(
@@ -935,9 +943,10 @@ export interface ValidateOptions {
   /**
    * Each connection an agent's MCP tools name, as the caller read it before publish: null when
    * the workspace has none by that name or it's disabled. Absent skips the check, as the
-   * simulator and the builder's offline lint do; the worker still refuses at dispatch.
+   * simulator and the builder's offline lint do; the worker still refuses at dispatch. `unread`
+   * means the caller couldn't read the draft, so every MCP tool is refused rather than passed.
    */
-  readonly mcpConnections?: Readonly<Record<string, McpConnectionView | null>>;
+  readonly mcpConnections?: Readonly<Record<string, McpConnectionView | null>> | 'unread';
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
   /** The limits RELAY_ENFORCE_LIMITS enforces, which publish no longer warns about (REQ-234). */

@@ -313,7 +313,11 @@ async function invoke(
   meta: Readonly<Record<string, string>>,
 ): Promise<McpToolResult> {
   const result: unknown = await client.callTool(
-    { name, arguments: { ...args }, _meta: { ...meta } },
+    {
+      name,
+      arguments: { ...args },
+      ...(Object.keys(meta).length === 0 ? {} : { _meta: { ...meta } }),
+    },
     request,
   );
   if (!isRecord(result))

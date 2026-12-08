@@ -397,4 +397,21 @@ describe('agent MCP tools', () => {
       ).toMatchObject({ kind: 'failed', class: err.class, error: { code: err.code } });
     }
   });
+
+  it("REQ-470: an HTTP tool's approval message shows only the arguments that will be sent", () => {
+    const def = definition({
+      refund: {
+        description: 'Refunds.',
+        input_schema: schema,
+        request: { method: 'POST', url: 'http://localhost:9210/refunds' },
+      },
+    });
+    const parked = step({ def, history: call('refund') });
+    if (parked.result?.kind !== 'wait_approval') throw new Error('not parked');
+    expect(parked.result.message).toContain(
+      'refund (POST http://localhost:9210/refunds) with {"query":"bug"}. Approve',
+    );
+    expect(parked.result.message).not.toContain('extra');
+    expect(parked.input).toMatchObject({ body: { query: 'bug' } });
+  });
 });

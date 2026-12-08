@@ -315,15 +315,12 @@ export function createConnectionResolver(deps: {
         return version === undefined ? [] : [[name, version] as const];
       });
       if (pinned.length === 0) return {};
-      const rows = await deps.uow.transaction(async ({ connectionReads }) => ({
-        ok: true,
-        rows: await Promise.all(
-          pinned.map(async ([name, version]) => ({
-            name,
-            row: await connectionReads.version(run.workspaceId, name, version),
-          })),
-        ),
-      }));
+      const rows = await deps.uow.transaction(async ({ connectionReads }) => {
+        const found = [];
+        for (const [name, version] of pinned)
+          found.push({ name, row: await connectionReads.version(run.workspaceId, name, version) });
+        return { ok: true, rows: found };
+      });
       const out: Record<string, string[]> = {};
       for (const { name, row } of rows.rows)
         if (row?.type === 'mcp') out[name] = mcpToolNames(row.config['read_only_tools']);

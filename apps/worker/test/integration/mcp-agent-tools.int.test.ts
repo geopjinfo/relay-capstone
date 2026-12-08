@@ -457,4 +457,24 @@ describe('agent MCP tools in the worker', () => {
     }
     expect(calls).toEqual([]);
   });
+
+  it('REQ-470: a run with no pin for the connection, or a pinned version no longer stored, fails as connection_unusable with nothing sent', async () => {
+    await put('pin_gone');
+    for (const [pins, says] of [
+      [{}, 'has no version pinned'],
+      [{ pin_gone: 99 }, 'version 99 is no longer stored'],
+    ] as const) {
+      const runId = await start(definition('pin_gone'), pins);
+      await drive(runId, new ScriptedProvider([callTool('search')]));
+      // Nothing pinned is read-only, so the call parks first.
+      expect((await state(runId)).run?.status).toBe('waiting_approval');
+      await approve(runId);
+      await drive(runId, new ScriptedProvider([]));
+      const s = await state(runId);
+      expect(s.run?.status).toBe('failed');
+      expect(s.steps.at(-1)?.error).toMatchObject({ code: 'connection_unusable' });
+      expect(s.steps.at(-1)?.error?.message).toContain(says);
+    }
+    expect(calls).toEqual([]);
+  });
 });
