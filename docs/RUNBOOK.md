@@ -1321,6 +1321,8 @@ SELECT r.workflow_id, count(*) FROM jobs j JOIN runs r ON r.id = j.run_id
  WHERE j.intake_held_at IS NOT NULL AND j.state = 'parked' GROUP BY 1;
 ```
 
+To check a build before relying on it, run `pnpm drill:intake-hold` with `RELAY_DEMO_TOKEN` set and the local images built: it starts its own compose project, kills a worker while a held backlog waits, holds and releases 20 runs over two workers, and checks that no held run was claimed and nothing was sent twice.
+
 **Turning it off.** Release every hold first. With the flag off, a production api refuses to start while any hold or held run exists, because nothing could release them and the queue TTL would cancel them.
 
 ## SLOs and alerts
