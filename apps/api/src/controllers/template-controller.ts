@@ -42,6 +42,7 @@ function toSummary({ manifest }: StoredTemplate): TemplateSummary {
     step_types: [...new Set(definition.nodes.map((n) => n.type))].sort(),
     fields: manifest.fields.map((f) => ({ label: f.label, pointer: f.pointer })),
     samples: manifest.samples.map((s) => ({ name: s.name, expected_status: s.expected_status })),
+    showcase: manifest.showcase ?? null,
   };
 }
 
@@ -56,7 +57,10 @@ export function createTemplateController(service: TemplateService): TemplateCont
       if (!res.ok) return toErrorResult(res.error);
       return {
         status: SUCCESS_STATUS.getTemplate,
-        body: { ...toSummary(res.value), definition: res.value.manifest.definition },
+        body: {
+          ...toSummary(res.value),
+          definition: res.value.manifest.definition,
+        },
       };
     },
     thumbnail(id) {

@@ -313,6 +313,7 @@ export {
 export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
+  CompileQuestions,
   CompileRefusalResponse,
   CompileRequest,
 } from './compile.js';
@@ -363,6 +364,27 @@ export {
   AiBudgetScope,
   AiBudgetUpdate,
 } from './ai-budgets.js';
+export {
+  EVAL_SUITE_LIMITS,
+  EvalCase,
+  EvalCaseResult,
+  EvalRun,
+  EvalRunDetail,
+  EvalRunList,
+  EvalRunListQuery,
+  EvalRunParams,
+  EvalRunStart,
+  EvalRunState,
+  EvalRunSummary,
+  EvalSuite,
+  EvalSuiteList,
+  EvalSuiteName,
+  EvalSuiteParams,
+  EvalSuiteSave,
+  EvalSuiteSummary,
+  EvalSuiteVersionParams,
+  EvalSuiteVersions,
+} from './eval-suites.js';
 export { AiRunKey, RUN_KEY_SEAL_NAME } from './ai-run-keys.js';
 export {
   AiSpend,
@@ -399,9 +421,22 @@ export {
   WorkflowUiResponse,
 } from './builder.js';
 export {
+  BuilderLock,
+  BuilderLockRequest,
+  BuilderPresence,
+  BuilderViewer,
+} from './builder-presence.js';
+export {
+  CaptureBody,
+  CaptureParams,
+  CaptureReceipt,
   PinParams,
   PinRequest,
   Sample,
+  SampleCapture,
+  SampleCaptureCreateRequest,
+  SampleCaptureOpened,
+  SampleCaptureParams,
   SampleCreateRequest,
   SampleList,
   SampleParams,
@@ -639,3 +674,27 @@ export {
   type PostureSeverity,
   type PostureWarningCode,
 } from './security-posture.js';
+export {
+  RISK_BOUNDS,
+  RISK_GUARD_CODES,
+  RISK_GUARDS,
+  RISK_LEVELS,
+  RISK_TOUCH_CODES,
+  RISK_TOUCHES,
+  RiskReason,
+  WorkflowRisk,
+  WorkflowRiskQuery,
+  type RiskGuard,
+  type RiskLevel,
+  type RiskTouch,
+} from './workflow-risk.js';
+export {
+  COMMENT_BODY_MAX,
+  COMMENT_ID,
+  StepComment,
+  StepCommentCreateRequest,
+  StepCommentListQuery,
+  StepThread,
+  StepThreadList,
+  StepThreadParams,
+} from './comments.js';

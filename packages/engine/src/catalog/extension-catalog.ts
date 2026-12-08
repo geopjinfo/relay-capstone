@@ -342,5 +342,158 @@ export const EXTENSION_CATALOG_FILE: {
       notes:
         'Text over 2,000 characters is split into several text items, up to 200,000. An empty value clears a select, date, url, email or phone number. Requests pin Notion-Version 2026-03-11.',
     }),
+    Object.freeze({
+      type: 'airtable_find_records',
+      description:
+        'Finds the records in an Airtable table whose fields equal the given values (REQ-473). A read: it changes nothing and is retried like any read.',
+      side_effect: false,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: a bearer connection holding a personal access token with data.records:read, which allows https://api.airtable.com; needs RELAY_CONNECTIONS',
+        }),
+        base_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the base's id, app followed by 14 letters or digits",
+        }),
+        table: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the table's id (tbl…) or name; an id keeps working after a rename",
+        }),
+        match: Object.freeze({
+          type: 'object',
+          required: true,
+          templatable: true,
+          description:
+            'the fields to match, 1 to 10, each equal to text, a number or true/false: {"Email": "{{trigger.body.email}}"}. Names may not hold braces',
+        }),
+        limit: Object.freeze({
+          type: 'number',
+          required: false,
+          description: 'at most this many records, 1 to 100; 10 when left out',
+        }),
+      }),
+      output: Object.freeze({ records: 'array', count: 'number', truncated: 'boolean' }),
+      notes:
+        'Each record is {id, created_time, fields}. A match is exact: text compares case and all, and an empty field equals "" or false. Later steps read {{nodes.<id>.output.records.0.id}} and branch on {{nodes.<id>.output.count}}; when truncated is true more than 100 records matched the formula, so a count of 0 is not proof of none.',
+    }),
+    Object.freeze({
+      type: 'airtable_update_record',
+      description:
+        'Sets fields on one Airtable record (REQ-473). A side effect, but setting the same values again leaves the same record, so a timeout is retried.',
+      side_effect: true,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: a bearer connection holding a personal access token with data.records:write, which allows https://api.airtable.com; needs RELAY_CONNECTIONS',
+        }),
+        base_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the base's id, app followed by 14 letters or digits",
+        }),
+        table: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the table's id (tbl…) or name; an id keeps working after a rename",
+        }),
+        record_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description:
+            'the record to change, rec followed by 14 letters or digits, often {{nodes.<find>.output.records.0.id}}',
+        }),
+        fields: Object.freeze({
+          type: 'object',
+          required: true,
+          templatable: true,
+          description:
+            'the fields to set, keyed by name or id; fields left out keep their values. Values must fit their field types as they are',
+        }),
+      }),
+      output: Object.freeze({ record_id: 'string' }),
+      notes: 'Typecast is off: a value that does not fit its field fails the step (422).',
+    }),
+    Object.freeze({
+      type: 'notion_query_pages',
+      description:
+        'Finds the pages in a Notion data source whose properties equal the given values (REQ-473). A read: it changes nothing and is retried like any read.',
+      side_effect: false,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: a bearer connection holding an internal integration token, or an OAuth2 connection, which allows https://api.notion.com; needs RELAY_CONNECTIONS',
+        }),
+        data_source_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description:
+            "the data source's id, from the database's Manage data sources menu; share the database with the integration first",
+        }),
+        match: Object.freeze({
+          type: 'object',
+          required: true,
+          templatable: true,
+          description:
+            'the properties to match, 1 to 10, each one type and a plain value: {"Email": {"email": "{{trigger.body.email}}"}, "Done": {"checkbox": false}}. Types: title, rich_text, number, checkbox, select, status, url, email, phone_number',
+        }),
+        limit: Object.freeze({
+          type: 'number',
+          required: false,
+          description: 'at most this many pages, 1 to 100; 10 when left out',
+        }),
+      }),
+      output: Object.freeze({ pages: 'array', count: 'number', truncated: 'boolean' }),
+      notes:
+        'Each page is {id, url, created_time, properties}, with properties as plain values (text, numbers, true/false, option names, a date\'s start); people, relations, files and formulas are left out. A match is exact: text compares case and all, and "" matches an empty property. Later steps read {{nodes.<id>.output.pages.0.id}}; when truncated is true more than 100 pages matched the filter, so a count of 0 is not proof of none. Requests pin Notion-Version 2026-03-11.',
+    }),
+    Object.freeze({
+      type: 'notion_update_page',
+      description:
+        'Sets properties on one Notion page (REQ-473). A side effect, but setting the same values again leaves the same page, so a timeout is retried.',
+      side_effect: true,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: a bearer connection holding an internal integration token, or an OAuth2 connection, which allows https://api.notion.com; needs RELAY_CONNECTIONS',
+        }),
+        page_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: 'the page to change, often {{nodes.<query>.output.pages.0.id}}',
+        }),
+        properties: Object.freeze({
+          type: 'object',
+          required: true,
+          templatable: true,
+          description:
+            'the properties to set, in the same shorthand as notion_create_page: {"Stage": {"status": "Done"}}; properties left out keep their values',
+        }),
+      }),
+      output: Object.freeze({ page_id: 'string', url: 'string' }),
+      notes:
+        'An empty value clears a select, date, url, email or phone number. A page in the trash fails the step (400). Requests pin Notion-Version 2026-03-11.',
+    }),
   ]),
 });

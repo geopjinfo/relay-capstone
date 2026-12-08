@@ -16,6 +16,7 @@ const CHECKS: Readonly<Record<HealthCheckName, { label: string; fix: string }>> 
   retention: { label: 'Retention', fix: 'run-retention' },
   migrations: { label: 'Migrations', fix: 'system-health-production' },
   workers: { label: 'Workers', fix: 'rolling-out-a-feature-the-worker-must-support' },
+  backup: { label: 'Backup', fix: 'backup-and-restore' },
 };
 
 const STATUS: Readonly<Record<HealthStatus, { label: string; tone: string }>> = {
@@ -78,7 +79,46 @@ export function workerRows(health: SystemHealth): WorkerRow[] {
   });
 }
 
-function Instance({ instance }: { instance: HealthInstance | undefined }): JSX.Element {
+/** Read defensively: an api before REQ-433 part two has no backup check, and details are loose. */
+export function lastBackup(
+  health: SystemHealth,
+): { kind: string; finishedAt: string; bytes: number | null } | null {
+  const details = health.checks.find((c) => c.name === 'backup')?.details;
+  const at = details?.['finished_at'];
+  if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return null;
+  const raw = details?.['kind'];
+  // A kind this console doesn't know is shown as sent, like an unknown check.
+  const kind =
+    raw === 'pitr_base'
+      ? 'PITR base backup'
+      : raw === 'dump'
+        ? 'Dump'
+        : typeof raw === 'string'
+          ? raw
+          : 'Backup';
+  const bytes = details?.['bytes'];
+  return { kind, finishedAt: at, bytes: typeof bytes === 'number' ? bytes : null };
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${String(n)} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(1)} ${units[i] ?? 'TB'}`;
+}
+
+function Instance({
+  instance,
+  backup,
+}: {
+  instance: HealthInstance | undefined;
+  backup: ReturnType<typeof lastBackup>;
+}): JSX.Element {
   return (
     <dl className={`m-0 grid gap-2 sm:grid-cols-2 ${CARD}`}>
       <div>
@@ -121,7 +161,14 @@ function Instance({ instance }: { instance: HealthInstance | undefined }): JSX.E
       <div className="sm:col-span-2">
         <dt className="text-fg-muted">Last backup</dt>
         <dd className="m-0">
-          Not recorded: Relay doesn&apos;t see backups taken outside it.{' '}
+          {backup === null ? (
+            <>Not recorded: Relay doesn&apos;t see backups taken outside it. </>
+          ) : (
+            <>
+              {backup.kind}, <Time value={backup.finishedAt} />
+              {backup.bytes !== null && `, ${formatBytes(backup.bytes)}`}.{' '}
+            </>
+          )}
           <a href={`${RUNBOOK}#backup-and-restore`} target="_blank" rel="noreferrer">
             Backup and restore
           </a>
@@ -142,7 +189,7 @@ function Report({ health }: { health: SystemHealth }): JSX.Element {
         Overall: <span className={`font-semibold ${top.tone}`}>{top.label}</span>, checked{' '}
         <Time value={health.checked_at} />.
       </p>
-      <Instance instance={health.instance} />
+      <Instance instance={health.instance} backup={lastBackup(health)} />
       <ul className="m-0 grid list-none gap-2 p-0" aria-label="Checks">
         {health.checks.map((check) => {
           // An api newer than this console may name a check or status it doesn't know: show it as sent.

@@ -10,7 +10,15 @@ import type {
 import { createGatewayService } from '../../src/services/gateway-service.js';
 import type { UpstreamCall, UpstreamResult } from '../../src/services/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
-import { fakeKeys, fakeMeter, KEY, memoryLog, scriptedUpstream, VKEY } from '../support/fakes.js';
+import {
+  fakeCache,
+  fakeKeys,
+  fakeMeter,
+  KEY,
+  memoryLog,
+  scriptedUpstream,
+  VKEY,
+} from '../support/fakes.js';
 
 const workspace = randomUUID();
 const BASE = 'https://models.example.com/v1';
@@ -65,6 +73,7 @@ async function setup(
     answers?: Partial<Record<'a' | 'b', UpstreamResult>>;
     allowed?: string[];
     keyWorkspace?: string;
+    answerReplay?: boolean;
   } = {},
 ) {
   const rows: StoredConnection[] = [];
@@ -135,9 +144,16 @@ async function setup(
   const meter = fakeMeter();
   const requests = memoryLog();
   const gateway = createGatewayService(
-    { attemptTimeoutMs: 10_000, minAttemptMs: 100, defaultMaxTokens: 100, holdGraceMs: 30_000 },
+    {
+      attemptTimeoutMs: 10_000,
+      minAttemptMs: 100,
+      defaultMaxTokens: 100,
+      holdGraceMs: 30_000,
+      answerReplay: opts.answerReplay ?? false,
+    },
     {
       connections,
+      cache: fakeCache(),
       routes: {
         find: (ws, alias, version) =>
           Promise.resolve(
@@ -233,6 +249,22 @@ describe('serving workspace routes (REQ-415 part two)', () => {
     ]);
     await short.chat({ model: 'smart', messages }, { 'x-prism-timeout-ms': '1500' });
     expect(short.calledWith().map((c) => c.timeoutMs)).toEqual([1_500, 1_500]);
+  });
+
+  it('REQ-570: a replayed answer names the route version that answered it, not the newest one', async () => {
+    const s = await setup({ answerReplay: true });
+    s.save([{ connection: 'a', model: 'vendor/smart' }]);
+    const step = { 'idempotency-key': 'run_r1:2', 'x-relay-call-phase': 'first' };
+    const first = await s.chat({ model: 'smart', messages }, step);
+    expect(first.headers['x-prism-route-version']).toBe('1');
+    // A new version goes live between the crash and the retry.
+    s.save([{ connection: 'b', model: 'vendor/smart' }]);
+    const again = await s.chat({ model: 'smart', messages }, step);
+    expect(again.headers['x-prism-replay']).toBe('true');
+    expect(again.headers['x-prism-route-version']).toBe('1');
+    expect(again.headers['x-prism-provider']).toBe(s.ids.a);
+    expect(s.calledWith().map((c) => c.who)).toEqual(['a']);
+    expect(s.requests.rows.map((r) => r.replayed)).toEqual([false, true]);
   });
 
   it('REQ-415: x-prism-route-version pins a version, and a bad, missing or retired one is refused before any hold', async () => {

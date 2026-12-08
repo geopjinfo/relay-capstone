@@ -2,7 +2,7 @@ import type { ErrorObject, ValidateFunction } from 'ajv';
 import { DomainError } from '../errors.js';
 import { keyFor } from '../idempotency/key-for.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
-import type { AiProvider, ChatMessage } from '../ports/ai-provider.js';
+import { ROUTE_VERSION_HEADER, type AiProvider, type ChatMessage } from '../ports/ai-provider.js';
 import { compileOutputSchema } from '../schema/json-schema.js';
 import type { AiCallRecord, InputGuardRecord, StepResult, TokenUsage } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
@@ -173,7 +173,12 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
       }
 
       const checker: ValidateFunction = validate;
-      const model = stepModel(deps.allowedModels, deps.model, step, ctx.nodeModels);
+      // A routed step's model is the route's to choose (D-1643); only an unrouted step reads the
+      // run's pinned per-node model and the allowlist.
+      const model =
+        ctx.aiRoute === undefined
+          ? stepModel(deps.allowedModels, deps.model, step, ctx.nodeModels)
+          : { ok: true, model: ctx.aiRoute.name };
       if (!model.ok) {
         // Refused before any call, so a model the operator didn't allow is never billed.
         return modelNotAllowed(step.node.id, model.model);
@@ -198,10 +203,13 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
         };
         return calls.length === 0 ? failed : { ...failed, tokens: sum(calls), attempts: calls };
       };
+      // A routed step's repair call goes to the version its first call got (REQ-416).
+      let route = ctx.aiRoute;
       async function call(n: 1 | 2, messages: readonly ChatMessage[]): Promise<Checked> {
         const response = await deps.provider.complete(
           {
             model: model.model,
+            ...(route === undefined ? {} : { route }),
             messages,
             temperature: TEMPERATURE,
             maxTokens: deps.maxTokens,
@@ -227,6 +235,10 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
           finishReason: response.finishReason,
           ...(response.meta === undefined ? {} : { meta: response.meta }),
         });
+        const answered = routeVersionOf(response.meta);
+        if (route !== undefined && route.version === undefined && answered !== undefined) {
+          route = { ...route, version: answered };
+        }
         return checked;
       }
 
@@ -271,6 +283,15 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
     },
   };
   return guarded(unguarded);
+}
+
+/** The route version a gateway answer names, when it is a well-formed one. */
+export function routeVersionOf(
+  meta: Readonly<Record<string, string>> | undefined,
+): number | undefined {
+  const raw = meta?.[ROUTE_VERSION_HEADER];
+  if (raw === undefined || !/^[1-9]\d{0,3}$/.test(raw)) return undefined;
+  return Number(raw);
 }
 
 /** Applies the planner's input guard verdict, when the workflow has one (REQ-499, D-1195). */

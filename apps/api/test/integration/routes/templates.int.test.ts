@@ -18,9 +18,9 @@ const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
 let prod: ApiHarness;
 let off: ApiHarness;
 let graded: ApiHarness;
-let vendor: ApiHarness;
+let full: ApiHarness;
 beforeAll(async () => {
-  [prod, off, graded, vendor] = await Promise.all([
+  [prod, off, graded, full] = await Promise.all([
     startApi({ env: { RELAY_PROFILE: 'production', RELAY_TEMPLATES: 'true' } }),
     startApi({ env: { RELAY_PROFILE: 'production' } }),
     startApi(),
@@ -28,6 +28,7 @@ beforeAll(async () => {
       env: {
         RELAY_PROFILE: 'production',
         RELAY_TEMPLATES: 'true',
+        RELAY_AI_INPUT_GUARD: 'true',
         RELAY_SECRETS: 'true',
         RELAY_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
         RELAY_TRIGGER_IDEMPOTENCY: 'true',
@@ -36,7 +37,7 @@ beforeAll(async () => {
   ]);
 });
 afterAll(async () => {
-  await Promise.all([prod.close(), off.close(), graded.close(), vendor.close()]);
+  await Promise.all([prod.close(), off.close(), graded.close(), full.close()]);
 });
 
 const call = (h: ApiHarness, method: 'GET' | 'POST', url: string, payload?: unknown) =>
@@ -80,11 +81,14 @@ describe('template APIs (REQ-341)', () => {
       'signup_enrichment',
       'support_agent_guardrails',
       'wf_expense_approval',
+      'wf_refund_once',
       'wf_runaway',
       'wf_slow_fulfillment',
       'wf_support_triage',
     ]);
     expect(await ids('?q=TRIAGE')).toEqual(['incident_alert_triage', 'wf_support_triage']);
+    // REQ-507: a showcase story is searched as well.
+    expect(await ids('?q=only%20once')).toEqual(['wf_refund_once']);
     expect(await ids('?trigger=webhook')).toEqual([
       'content_moderation',
       'damaged_item_replacement',
@@ -98,6 +102,7 @@ describe('template APIs (REQ-341)', () => {
       'signup_enrichment',
       'support_agent_guardrails',
       'wf_expense_approval',
+      'wf_refund_once',
       'wf_support_triage',
     ]);
     expect(await ids('?uses=delay&trigger=manual')).toEqual([
@@ -128,7 +133,7 @@ describe('template APIs (REQ-341)', () => {
     expect(why.get('wf_support_triage')).toContain('idempotency key');
     expect(why.get('invoice_approval')).toContain("model's reading");
     // Only the vendor templates have no why line, and they list only with their flags on (D-1581).
-    const vendorList = TemplateList.parse((await call(vendor, 'GET', '/templates')).json());
+    const vendorList = TemplateList.parse((await call(full, 'GET', '/templates')).json());
     expect(vendorList.templates.find((t) => t.id === 'github_issue_triage')?.why).toBeNull();
     const detail = TemplateDetail.parse(
       (await call(prod, 'GET', '/templates/deploy_approval')).json(),
@@ -299,21 +304,95 @@ describe('template APIs (REQ-341)', () => {
       expect(errorCode(res.body), `${method} ${url}`).toBe('not_found');
     }
     // With its flags on, the same deployment lists it and can use it.
-    const listed = TemplateList.parse((await call(vendor, 'GET', '/templates')).json());
+    const listed = TemplateList.parse((await call(full, 'GET', '/templates')).json());
     expect(listed.templates.map((t) => t.id)).toEqual(
       expect.arrayContaining(['github_issue_triage', id, 'zendesk_ticket_triage']),
     );
-    expect((await call(vendor, 'GET', `/templates/${id}`)).statusCode).toBe(200);
-    const made = await call(vendor, 'POST', `/templates/${id}/instantiate`, {});
+    expect((await call(full, 'GET', `/templates/${id}`)).statusCode).toBe(200);
+    const made = await call(full, 'POST', `/templates/${id}/instantiate`, {});
     expect(made.statusCode, made.body).toBe(201);
   });
 });
 
+const endOf = (body: string): unknown => {
+  const last = body.trim().split('\n').at(-1);
+  return SimulationEvent.parse(JSON.parse(last ?? '{}'));
+};
+
+describe('showcase templates (REQ-507)', () => {
+  it('REQ-507: lists the three showcases with their rank and story where their flags are on', async () => {
+    const list = TemplateList.parse((await call(full, 'GET', '/templates')).json()).templates;
+    const showcases = list.filter((t) => t.showcase !== null).map((t) => [t.showcase?.rank, t.id]);
+    expect(showcases.sort()).toEqual([
+      [1, 'wf_refund_once'],
+      [2, 'wf_triage_guarded'],
+      [3, 'wf_incident_rollback'],
+    ]);
+    for (const t of list)
+      if (t.showcase !== null) expect(t.showcase.story.length).toBeGreaterThan(80);
+    expect(list.find((t) => t.id === 'wf_support_triage')).toMatchObject({ showcase: null });
+  });
+
+  it('REQ-507: a showcase whose flag is off is not offered, the refund one needs none', async () => {
+    const list = TemplateList.parse((await call(prod, 'GET', '/templates')).json()).templates;
+    expect(list.filter((t) => t.showcase !== null).map((t) => t.id)).toEqual(['wf_refund_once']);
+    for (const id of ['wf_triage_guarded', 'wf_incident_rollback']) {
+      expect((await call(prod, 'GET', `/templates/${id}`)).statusCode, id).toBe(404);
+    }
+  });
+
+  it('REQ-507: the guarded triage showcase holds an injection', async () => {
+    const res = await call(full, 'POST', '/templates/wf_triage_guarded/simulate', {
+      sample: 'Try an injection',
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const events = res.body
+      .trim()
+      .split('\n')
+      .map((line) => SimulationEvent.parse(JSON.parse(line)));
+    expect(events.map((e) => e.type)).toEqual(['approval', 'end']);
+    expect(events[0]).toMatchObject({ node_id: 'classify', decision: 'reject' });
+    expect(endOf(res.body)).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('REQ-507: the refund showcase sends its refund once, after an approval, keyed by run and step', async () => {
+    const res = await call(prod, 'POST', '/templates/wf_refund_once/simulate', {
+      sample: 'Over the limit, manager approves',
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const steps = res.body
+      .trim()
+      .split('\n')
+      .map((line) => SimulationEvent.parse(JSON.parse(line)))
+      .flatMap((e) => (e.type === 'step' ? [e] : []));
+    const refunds = steps.filter((e) => e.node_id === 'issue_refund');
+    expect(refunds).toHaveLength(1);
+    expect(refunds[0]?.sent).toHaveLength(1);
+    const refund = refunds[0];
+    expect(Reflect.get(Object(refund?.sent[0]), 'idempotencyKey')).toMatch(
+      new RegExp(`:${String(refund?.seq)}$`),
+    );
+    const order = steps.map((e) => e.node_id);
+    expect(order.indexOf('manager_gate')).toBeLessThan(order.indexOf('issue_refund'));
+    expect(endOf(res.body)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it.each(['wf_refund_once', 'wf_triage_guarded', 'wf_incident_rollback'])(
+    'REQ-507: %s instantiates as a draft where its flags are on',
+    async (id) => {
+      const res = await call(full, 'POST', `/templates/${id}/instantiate`, {});
+      expect(res.statusCode, res.body).toBe(201);
+      const { workflow } = TemplateInstantiateResponse.parse(res.json());
+      expect(workflow.status).toBe('draft');
+    },
+  );
+});
+
 // REQ-344: the templates that need a v2 capability simulate through the api once it is on.
 describe('templates that need v2 capabilities', () => {
-  let full: ApiHarness;
+  let capable: ApiHarness;
   beforeAll(async () => {
-    full = await startApi({
+    capable = await startApi({
       env: {
         RELAY_PROFILE: 'production',
         RELAY_TEMPLATES: 'true',
@@ -324,7 +403,7 @@ describe('templates that need v2 capabilities', () => {
     });
   });
   afterAll(async () => {
-    await full.close();
+    await capable.close();
   });
 
   it.each([
@@ -335,7 +414,7 @@ describe('templates that need v2 capabilities', () => {
     ['research_agent', 'Researched reply approved and sent', 'succeeded'],
     ['research_agent', 'Knowledge base down fails the run', 'failed'],
   ] as const)('REQ-344: %s simulates "%s" to %s', async (id, sample, status) => {
-    const res = await call(full, 'POST', `/templates/${id}/simulate`, { sample });
+    const res = await call(capable, 'POST', `/templates/${id}/simulate`, { sample });
     expect(res.statusCode, res.body).toBe(200);
     const events = res.body
       .trim()

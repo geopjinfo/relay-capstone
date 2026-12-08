@@ -17,6 +17,7 @@ import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
+  createAiBudgetRepository,
   createMembersRepository,
   createApiKeyRepository,
   createAuditReadRepository,
@@ -111,6 +112,11 @@ import { createRunController } from './controllers/run-controller.js';
 import { createStatsController } from './controllers/stats-controller.js';
 import { createAiBudgetController } from './controllers/ai-budget-controller.js';
 import { aiBudgetRoutes } from './routes/ai-budget-routes.js';
+import { createEvalRunController } from './controllers/eval-run-controller.js';
+import { createEvalSuiteController } from './controllers/eval-suite-controller.js';
+import { evalSuiteRoutes } from './routes/eval-suite-routes.js';
+import { createEvalRunService } from './services/eval-run-service.js';
+import { createEvalSuiteService } from './services/eval-suite-service.js';
 import { createAiSpendForecastController } from './controllers/ai-spend-forecast-controller.js';
 import { createAiBudgetService } from './services/ai-budget-service.js';
 import { createTriggerController } from './controllers/trigger-controller.js';
@@ -254,9 +260,18 @@ import { versionRoutes } from './routes/version-routes.js';
 import { createBuilderController } from './controllers/builder-controller.js';
 import { createScheduleController } from './controllers/schedule-controller.js';
 import { builderRoutes } from './routes/builder-routes.js';
+import { builderPresenceRoutes } from './routes/builder-presence-routes.js';
+import { createBuilderPresenceController } from './controllers/builder-presence-controller.js';
+import { createBuilderPresenceService } from './services/builder-presence-service.js';
+import { stepCommentRoutes } from './routes/step-comment-routes.js';
+import { createStepCommentController } from './controllers/step-comment-controller.js';
+import { createStepCommentService } from './services/step-comment-service.js';
 import { sampleRoutes } from './routes/sample-routes.js';
 import { createSampleController } from './controllers/sample-controller.js';
 import { createSampleService } from './services/sample-service.js';
+import { captureRoutes, sampleCaptureRoutes } from './routes/sample-capture-routes.js';
+import { createSampleCaptureController } from './controllers/sample-capture-controller.js';
+import { createSampleCaptureService } from './services/sample-capture-service.js';
 import { scheduleRoutes } from './routes/schedule-routes.js';
 import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
@@ -322,6 +337,9 @@ import { createDecisionLogService } from './services/decision-log-service.js';
 import { securityPostureRoutes } from './routes/security-posture-routes.js';
 import { createSecurityPostureController } from './controllers/security-posture-controller.js';
 import { createSecurityPostureService } from './services/security-posture-service.js';
+import { workflowRiskRoutes } from './routes/workflow-risk-routes.js';
+import { createWorkflowRiskController } from './controllers/workflow-risk-controller.js';
+import { createWorkflowRiskService } from './services/workflow-risk-service.js';
 import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createProviderKeyController } from './controllers/provider-key-controller.js';
@@ -916,6 +934,7 @@ export function wireApi(w: Wiring): WiredApi {
     priority: priorityOn,
     failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
     aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
+    aiRoutes: flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS'),
     agentNode: flagOn(flags.flags, 'RELAY_AGENT_NODE'),
     // The config refuses RELAY_MCP_CLIENT without RELAY_CONNECTIONS (REQ-470). Publish derives its
     // own from the connection read below; this one lets the simulator accept such a definition.
@@ -1298,6 +1317,18 @@ export function wireApi(w: Wiring): WiredApi {
   }
   const lifetimes = w.sessionLifetimes ?? DEFAULT_SESSION_LIFETIMES;
   const production = flags.profile === 'production';
+  // A failed connections read leaves every badge unknown, so a risk score can only go up (REQ-601).
+  const riskDeclarations =
+    declarations === undefined
+      ? undefined
+      : async () => {
+          try {
+            return await declarations();
+          } catch (err) {
+            w.logger.warn({ err }, 'connection declarations unreadable for risk scores');
+            return new Map<string, IdempotencySupport>();
+          }
+        };
   const requireTotpForAdmins = async () =>
     (await settings.runtime('require_totp_for_admins')).value === 1;
   const lifetimesFor = settings.sessionLimits;
@@ -1455,10 +1486,10 @@ export function wireApi(w: Wiring): WiredApi {
     catalog: w.catalog,
     code: w.extension?.nodeTypes.includes('code') === true,
     ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
-    // The simulator doesn't play a guard, so it refuses guarded definitions (REQ-344).
     validation: {
       ...publishFlags,
-      aiInputGuard: false,
+      // Publish turns these on with connections (workflow-service); simulation must match.
+      httpRequestParams: connectionsOn,
       enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
     },
   });
@@ -1504,6 +1535,11 @@ export function wireApi(w: Wiring): WiredApi {
           hooks,
         )
       : undefined;
+  // Sample capture sessions (REQ-336): the builder's routes and the public URL, both behind the flag.
+  const sampleCaptures =
+    production && w.catalogFiles !== undefined && flagOn(flags.flags, 'RELAY_SAMPLE_CAPTURE')
+      ? createSampleCaptureController(createSampleCaptureService({ uow }))
+      : undefined;
   // Node retry policies (REQ-584): the routes exist only with the flag; workers read the pins.
   const retryUow = production && flagOn(flags.flags, 'RELAY_RETRY_POLICIES') ? uow : undefined;
   const builderService = createBuilderService({
@@ -1523,7 +1559,47 @@ export function wireApi(w: Wiring): WiredApi {
           catalogRoutes(createCatalogController(w.catalogFiles, createMemoryCache())),
           builderRoutes(createBuilderController(builderService, describeService)),
           sampleRoutes(createSampleController(createSampleService({ uow }))),
+          ...(sampleCaptures === undefined ? [] : [sampleCaptureRoutes(sampleCaptures)]),
+          ...(flagOn(flags.flags, 'RELAY_BUILDER_PRESENCE')
+            ? [
+                builderPresenceRoutes(
+                  createBuilderPresenceController(
+                    createBuilderPresenceService({
+                      uow: createUnitOfWork(
+                        w.db,
+                        (ex) => ({
+                          ...createRepositories(ex, DEFAULT_SCOPE),
+                          users: createUserRepository(ex),
+                          apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                        }),
+                        hooks,
+                      ),
+                    }),
+                  ),
+                ),
+              ]
+            : []),
           workflowDiscoveryRoutes(workflowController),
+          ...(flagOn(flags.flags, 'RELAY_STEP_COMMENTS')
+            ? [
+                stepCommentRoutes(
+                  createStepCommentController(
+                    createStepCommentService({
+                      uow: createUnitOfWork(
+                        w.db,
+                        (ex) => ({
+                          ...createRepositories(ex, DEFAULT_SCOPE),
+                          users: createUserRepository(ex),
+                          apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                          members: createMembersRepository(ex, DEFAULT_SCOPE),
+                        }),
+                        hooks,
+                      ),
+                    }),
+                  ),
+                ),
+              ]
+            : []),
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),
           ...(failureRouter === undefined ? [] : [failureStatsRoutes(statsController)]),
@@ -1537,6 +1613,14 @@ export function wireApi(w: Wiring): WiredApi {
             : []),
           ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
             ? [aiBudgetRoutes(createAiBudgetController(createAiBudgetService({ uow })))]
+            : []),
+          ...(flagOn(flags.flags, 'RELAY_EVAL_SUITES')
+            ? [
+                evalSuiteRoutes(
+                  createEvalSuiteController(createEvalSuiteService({ uow })),
+                  createEvalRunController(createEvalRunService({ uow })),
+                ),
+              ]
             : []),
           rerunRoutes(
             createRerunController(
@@ -1590,6 +1674,24 @@ export function wireApi(w: Wiring): WiredApi {
               }),
             ),
           ),
+          // Risk per workflow version (REQ-601, D-1576): read-only.
+          workflowRiskRoutes(
+            createWorkflowRiskController(
+              createWorkflowRiskService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                    ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
+                      ? { budgets: createAiBudgetRepository(ex, DEFAULT_SCOPE) }
+                      : {}),
+                  }),
+                  hooks,
+                ),
+                ...(riskDeclarations === undefined ? {} : { declarations: riskDeclarations }),
+              }),
+            ),
+          ),
           // The security page (REQ-600, D-1575): read-only, its own transaction per call.
           securityPostureRoutes(
             createSecurityPostureController(
@@ -1602,10 +1704,14 @@ export function wireApi(w: Wiring): WiredApi {
                     secrets: createSecretRepository(ex, DEFAULT_SCOPE),
                     members: createMembersRepository(ex, DEFAULT_SCOPE),
                     auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
+                    ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
+                      ? { budgets: createAiBudgetRepository(ex, DEFAULT_SCOPE) }
+                      : {}),
                   }),
                   hooks,
                 ),
                 catalog: w.catalog,
+                ...(riskDeclarations === undefined ? {} : { declarations: riskDeclarations }),
                 // With the off switch off, config refuses to start without the token.
                 demoTokenAccepted: !flagOn(flags.flags, 'RELAY_DEMO_TOKEN_DISABLED'),
                 apiKeys: flagOn(flags.flags, 'RELAY_API_KEYS'),
@@ -1768,6 +1874,9 @@ export function wireApi(w: Wiring): WiredApi {
       ...slack.open,
       ...teams.open,
       ...demo,
+      ...(sampleCaptures === undefined
+        ? []
+        : [captureRoutes(sampleCaptures, { limiter: rateLimiter ?? null, ...eventsDep })]),
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),

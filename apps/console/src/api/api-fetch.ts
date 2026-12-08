@@ -58,6 +58,8 @@ export interface RequestOptions {
   ifMatch?: number;
   /** Overrides API_TIMEOUT_MS for a call known to wait on a model (REQ-562). */
   timeoutMs?: number;
+  /** Lets the request outlive a closing page (`fetch` keepalive), for a goodbye such as REQ-330's. */
+  keepalive?: boolean;
 }
 
 /** The answer and its status; cancel tells 200 from 202 by it (REQ-035). */
@@ -165,6 +167,7 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
           headers,
           signal,
           ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+          ...(options.keepalive === true ? { keepalive: true } : {}),
         });
         text = await response.text();
       } catch (cause) {

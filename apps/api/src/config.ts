@@ -97,6 +97,8 @@ export const API_ENV_SCHEMA = z
     // The api's own names, so a worker in .env replaying or recording doesn't drag the api along.
     NL_COMPILER_RECORDINGS_FILE: z.preprocess(blankIsUnset, z.string().min(1).optional()),
     NL_COMPILER_RECORD_TO: z.preprocess(blankIsUnset, z.string().min(1).optional()),
+    // Clarifying questions change the prompt, so they stay off until an eval run measures them (REQ-328).
+    NL_COMPILER_QUESTIONS: bool.default(false),
     // Session lifetimes for local login (REQ-211); ASVS L2's ceilings by default.
     [RUNTIME_SETTINGS.session_idle_minutes.env]: z.coerce
       .number()
@@ -397,6 +399,8 @@ export interface ApiConfig {
         readonly maxTokens: number;
         /** NL_COMPILER_RECORD_TO: each answered call is appended here as a recordings line. */
         readonly recordTo: string | null;
+        /** NL_COMPILER_QUESTIONS: the prompt asks for clarifying questions (REQ-328). */
+        readonly questions: boolean;
       }
     | {
         readonly mode: 'recorded';
@@ -404,6 +408,7 @@ export interface ApiConfig {
         readonly recordingsFile: string;
         readonly timeoutMs: number;
         readonly maxTokens: number;
+        readonly questions: boolean;
       }
     | null;
   /** The run_events relay and its retention (REQ-235). */
@@ -565,7 +570,8 @@ export function loadApiConfig(
           },
         ]
       : []),
-    // Graded answers come from the mock model only, never a replay or a recording (REQ-551).
+    // Graded answers come from the mock model only, never a replay or a recording (REQ-551), on the
+    // v1 prompt (REQ-328).
     ...(parsed.success && profile.ok && profile.profile === 'graded'
       ? [
           ...(parsed.data.NL_COMPILER_AI === 'recorded'
@@ -584,6 +590,15 @@ export function loadApiConfig(
                   message: 'can not be set under RELAY_PROFILE=graded',
                 },
               ]),
+          // Questions change the prompt, and graded keeps the measured v1 prompt (REQ-328).
+          ...(parsed.data.NL_COMPILER_QUESTIONS
+            ? [
+                {
+                  path: 'NL_COMPILER_QUESTIONS',
+                  message: 'can not be on under RELAY_PROFILE=graded',
+                },
+              ]
+            : []),
         ]
       : []),
     // While the demo token is accepted it must be set (graded always accepts it).
@@ -900,6 +915,7 @@ function compilerAiOf(e: ApiEnv): ApiConfig['compilerAi'] {
       recordingsFile: e.NL_COMPILER_RECORDINGS_FILE,
       timeoutMs: e.AI_TIMEOUT_MS,
       maxTokens: e.AI_MAX_TOKENS,
+      questions: e.NL_COMPILER_QUESTIONS,
     };
   }
   if (e.AI_API_KEY === undefined) return null;
@@ -911,6 +927,7 @@ function compilerAiOf(e: ApiEnv): ApiConfig['compilerAi'] {
     timeoutMs: e.AI_TIMEOUT_MS,
     maxTokens: e.AI_MAX_TOKENS,
     recordTo: e.NL_COMPILER_RECORD_TO ?? null,
+    questions: e.NL_COMPILER_QUESTIONS,
   };
 }
 const OIDC_VARIABLES = [

@@ -33,6 +33,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_input_schema: 422,
   invalid_on_failure: 422,
   invalid_guards: 422,
+  invalid_ai_routes: 422,
   invalid_redaction: 422,
   invalid_connection_ref: 422,
   invalid_operation: 422,
@@ -48,6 +49,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   run_not_finished: 409,
   revision_conflict: 409,
   sample_limit_reached: 409,
+  comment_limit_reached: 409,
   bulk_action_active: 409,
   retention_unavailable: 409,
   bulk_count_changed: 409,
@@ -75,6 +77,12 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   teams_link_invalid: 422,
   spec_refused: 422,
   budget_not_nested: 422,
+  eval_suite_version_conflict: 409,
+  eval_suite_limit_reached: 409,
+  eval_suite_version_limit_reached: 409,
+  invalid_eval_case: 422,
+  eval_run_limit_reached: 409,
+  eval_run_finished: 409,
   key_rotation_in_progress: 409,
   key_limit_reached: 409,
   invalid_route_step: 400,
@@ -127,6 +135,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   invalid_on_failure:
     'Publish: on_failure with RELAY_FAILURE_ROUTING off, naming the workflow itself, or on an on_failure workflow (REQ-238)',
   invalid_guards: 'Publish: a guards block with RELAY_AI_INPUT_GUARD off (REQ-499)',
+  invalid_ai_routes:
+    'Publish: an ai_routes block with RELAY_PROVIDER_CONNECTIONS off, an entry for a node that is not an ai node, a route name the gateway would refuse, or more than 100 entries (REQ-416, production profile)',
   invalid_redaction:
     'Publish: a redaction path that is not under trigger.body or a node output of this workflow, or an unknown pattern (REQ-571)',
   workflow_already_exists: 'Create with an id that is taken',
@@ -144,6 +154,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Saving the builder layout, or saving, committing or discarding a builder draft, with an If-Match revision that is no longer current; read it again and retry (production profile)',
   sample_limit_reached:
     'Adding a sample to a workflow that already has 50 live samples and pins; delete one first (production profile)',
+  comment_limit_reached:
+    'Adding a review comment to a workflow that already has 1,000 comments (production profile)',
   bulk_action_active:
     'Bulk cancel or re-run while another bulk action of the workspace is still queued or running (production profile)',
   bulk_count_changed:
@@ -202,6 +214,17 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Integration import: the OpenAPI spec is refused as a whole (too large, a remote $ref, an unsupported version and the like); the message names the importer code (REQ-493, production profile)',
   budget_not_nested:
     'AI budget: the change would leave a budget larger than one it spends inside (a workflow budget or run cap above the workspace budget, or a run cap above the budget of a workflow it applies to), raising the inner one or lowering the outer one alike; details name each pair (REQ-417, production profile)',
+  eval_suite_version_conflict:
+    'Eval suite: another save landed since the version this one names; details carry the latest version (REQ-283, production profile)',
+  eval_suite_limit_reached:
+    'Eval suite: the workspace already keeps 100 suites (REQ-283, production profile)',
+  eval_suite_version_limit_reached:
+    'Eval suite: the suite already has 1000 versions; save it under a new name (REQ-283, production profile)',
+  invalid_eval_case:
+    'Eval suite: a case expects a field the output_schema does not declare, or a value outside its enum; details name each (REQ-283, production profile)',
+  eval_run_limit_reached:
+    'Eval run: the workspace already has 3 eval runs queued or running (REQ-283, production profile)',
+  eval_run_finished: 'Eval run: the run has already finished (REQ-283, production profile)',
   key_rotation_in_progress:
     'Provider key rotation: the connection already has two active keys; revoke one before adding another (REQ-412, production profile)',
   key_limit_reached:

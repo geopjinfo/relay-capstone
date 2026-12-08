@@ -21,8 +21,17 @@ export interface HealthSnapshot {
   readonly migrations: readonly string[];
 }
 
+/** The newest backup the backup scripts recorded (REQ-433 part two). */
+export interface LastBackup {
+  readonly kind: 'dump' | 'pitr_base';
+  readonly finishedAt: Date;
+  readonly bytes: number;
+}
+
 export interface HealthRepository {
   snapshot(freshSeconds: number): Promise<HealthSnapshot>;
+  /** Null when none was recorded; `unavailable` before the backup migration is applied. */
+  lastBackup(): Promise<LastBackup | null | 'unavailable'>;
   /**
    * This workspace's finished runs older than `days`, counted up to `cap` so a large backlog
    * costs a bounded scan of the purge's own index.
@@ -63,6 +72,20 @@ function workersOf(raw: unknown): HealthWorker[] {
 
 export function createHealthRepository(db: Kysely<Database>): HealthRepository {
   return {
+    async lastBackup() {
+      // An api ahead of `db:migrate` must still answer, so the migrations check can say why.
+      const has = await sql<{ present: boolean }>`
+        SELECT to_regprocedure('relay_last_backup()') IS NOT NULL AS present`.execute(db);
+      if (has.rows[0]?.present !== true) return 'unavailable';
+      const res = await sql<{ kind: string; finished_at: Date; bytes: string }>`
+        SELECT * FROM relay_last_backup()`.execute(db);
+      const row = res.rows[0];
+      if (row === undefined) return null;
+      if (row.kind !== 'dump' && row.kind !== 'pitr_base') {
+        throw new Error(`relay_last_backup: unknown kind ${row.kind}`);
+      }
+      return { kind: row.kind, finishedAt: row.finished_at, bytes: Number(row.bytes) };
+    },
     async snapshot(freshSeconds) {
       const res = await sql<SnapshotRow>`
         SELECT * FROM relay_health_snapshot(${freshSeconds})`.execute(db);

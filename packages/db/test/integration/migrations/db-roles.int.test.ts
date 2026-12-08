@@ -74,12 +74,20 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     approval_votes: ['INSERT', 'SELECT'],
     approval_answers: ['INSERT', 'SELECT'],
     approval_notices: ['INSERT', 'SELECT'],
+    // Append-only suite versions (REQ-283): nothing changes or deletes a version.
+    eval_suites: ['INSERT', 'SELECT'],
+    // Runs are queued and cancelled (a column grant, checked below); results are the worker's (REQ-283).
+    eval_runs: ['SELECT'],
+    eval_results: ['SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],
     audit_seals: ['SELECT'],
     // Bulk cancel and re-run (REQ-232): an action and its frozen runs are created, worked and
     // stopped; never deleted.
+    // Builder presence and its soft lock (REQ-330): heartbeats upsert, leaving deletes.
+    builder_locks: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    builder_presence: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     bulk_action_runs: ['INSERT', 'SELECT', 'UPDATE'],
     bulk_actions: ['INSERT', 'SELECT', 'UPDATE'],
     // Connections (REQ-460): versions are added, never rewritten; the connection row moves only
@@ -109,6 +117,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     run_event_cursors: ['INSERT', 'SELECT', 'UPDATE'],
     run_recoveries: ['INSERT', 'SELECT'],
     runs: ['INSERT', 'SELECT', 'UPDATE'],
+    // Sample capture sessions (REQ-336): opened, spent and swept; spending is a column grant.
+    sample_captures: ['DELETE', 'INSERT', 'SELECT'],
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).
     schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -154,6 +164,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_builder_drafts: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Builder samples and pins (REQ-334): test data the editor adds, edits and deletes.
     workflow_samples: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Review comments (REQ-331): written once; resolving is a column grant.
+    workflow_comments: ['INSERT', 'SELECT'],
     // Git links (REQ-504): a CLI deploy sets one, detaching removes it.
     workflow_git_sources: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
@@ -175,6 +187,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     ai_budgets: ['SELECT'],
     // Holds an AI attempt's most it can cost and drops the hold when it commits (REQ-417).
     ai_budget_holds: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Reads the suite version it runs, leases runs (a column grant) and stores each result once (REQ-283).
+    eval_suites: ['SELECT'],
+    eval_runs: ['SELECT'],
+    eval_results: ['INSERT', 'SELECT'],
     // Read only, to call the workspace's routes with its run key (REQ-416).
     ai_run_keys: ['SELECT'],
     approvals: ['INSERT', 'SELECT'],
@@ -230,6 +246,29 @@ describe('database roles', () => {
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
   });
 
+  it('REQ-336: the api can spend a capture session but never change its token, owner or deadline', async () => {
+    for (const sql of [
+      `UPDATE sample_captures SET token_hash = '\\x00'`,
+      `UPDATE sample_captures SET workflow_id = 'wf_other'`,
+      `UPDATE sample_captures SET workspace_id = 'ws_other'`,
+      `UPDATE sample_captures SET expires_at = now() + interval '1 day'`,
+    ]) {
+      await denied('relay_api', sql);
+    }
+  });
+
+  it('REQ-331: the api can resolve a comment thread but never rewrite or delete a comment', async () => {
+    for (const sql of [
+      `UPDATE workflow_comments SET body = 'edited'`,
+      `UPDATE workflow_comments SET author = 'user:someone'`,
+      `UPDATE workflow_comments SET mention_user_ids = '{}'`,
+      `UPDATE workflow_comments SET workspace_id = 'ws_other'`,
+      `DELETE FROM workflow_comments`,
+    ]) {
+      await denied('relay_api', sql);
+    }
+  });
+
   it('REQ-461, REQ-462: the api can not rewrite which Slack account, Teams conversation or workspace a row is for', async () => {
     for (const sql of [
       `UPDATE slack_user_links SET slack_user_id = 'U9'`,
@@ -248,7 +287,7 @@ describe('database roles', () => {
     }
   });
 
-  it('REQ-218, REQ-461: each runtime role holds exactly its listed table privileges, and none is a login role', async () => {
+  it('REQ-218, REQ-283, REQ-461: each runtime role holds exactly its listed table privileges, and none is a login role', async () => {
     for (const role of ROLES) {
       const res = await db.pool.query<{ table_name: string; privilege_type: string }>(
         `SELECT table_name, privilege_type FROM information_schema.role_table_grants
@@ -266,7 +305,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('ai_budgets', 'ai_run_keys', 'connections', 'integrations', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'ai_run_keys', 'connections', 'eval_runs', 'integrations', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -285,6 +324,10 @@ describe('database roles', () => {
       { table_name: 'connections', column_name: 'status', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'type', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'updated_at', privilege_type: 'UPDATE' },
+      { table_name: 'eval_runs', column_name: 'finished_at', privilege_type: 'UPDATE' },
+      { table_name: 'eval_runs', column_name: 'lease_expires_at', privilege_type: 'UPDATE' },
+      { table_name: 'eval_runs', column_name: 'lease_owner', privilege_type: 'UPDATE' },
+      { table_name: 'eval_runs', column_name: 'state', privilege_type: 'UPDATE' },
       { table_name: 'integrations', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'integrations', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'project_grants', column_name: 'created_by', privilege_type: 'UPDATE' },
@@ -304,6 +347,37 @@ describe('database roles', () => {
          AND table_name = 'waitpoints' ORDER BY 1`,
     );
     expect(settle.rows.map((r) => r.column_name)).toEqual(['settled_at', 'status']);
+    // REQ-283: the api queues a run with no state or lease of its own choosing, and the worker
+    // moves a run's state and lease but never what it runs or who started it.
+    const evalCols = await db.pool.query<{
+      grantee: string;
+      privilege_type: string;
+      column_name: string;
+    }>(
+      `SELECT grantee, privilege_type, column_name FROM information_schema.role_column_grants
+       WHERE grantee IN ('relay_api', 'relay_worker') AND table_schema = current_schema()
+         AND table_name = 'eval_runs' AND privilege_type IN ('INSERT', 'UPDATE') ORDER BY 1, 2, 3`,
+    );
+    expect(evalCols.rows.map((r) => `${r.grantee} ${r.privilege_type} ${r.column_name}`)).toEqual([
+      'relay_api INSERT cases_total',
+      'relay_api INSERT created_by',
+      'relay_api INSERT id',
+      'relay_api INSERT model',
+      'relay_api INSERT suite_name',
+      'relay_api INSERT suite_version',
+      'relay_api INSERT workspace_id',
+      'relay_api UPDATE finished_at',
+      'relay_api UPDATE lease_expires_at',
+      'relay_api UPDATE lease_owner',
+      'relay_api UPDATE state',
+      'relay_worker UPDATE error_code',
+      'relay_worker UPDATE error_message',
+      'relay_worker UPDATE finished_at',
+      'relay_worker UPDATE lease_expires_at',
+      'relay_worker UPDATE lease_owner',
+      'relay_worker UPDATE started_at',
+      'relay_worker UPDATE state',
+    ]);
     // The api names every audit column but id, occurred_at and tx_id, which keep their defaults.
     const audit = await db.pool.query<{ column_name: string }>(
       `SELECT column_name FROM information_schema.role_column_grants

@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { SimulationEvent, WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
-import { useProfile } from '../hooks/use-profile.js';
+import { sampleCaptureEnabled, useBootFlags, useProfile } from '../hooks/use-profile.js';
+import { CaptureSample } from './capture-sample.js';
 import {
   aiSteps,
   approvalSteps,
@@ -140,6 +141,7 @@ export function TestPanel(props: {
   const profile = useProfile();
   const storeId = profile === 'production' ? (props.workflowId ?? null) : null;
   const stored = useStoredTestData(storeId);
+  const captureOn = sampleCaptureEnabled(useBootFlags());
   // Pins write through only once the store has answered; until then they're page state.
   const pinStore = stored.query.isSuccess ? storeId : null;
   // Saved pins replace the page's own whenever they're read: after a pin write, they agree.
@@ -387,6 +389,22 @@ export function TestPanel(props: {
             {savedNote}
           </span>
         </div>
+      )}
+      {storeId !== null && captureOn && (
+        <CaptureSample
+          workflowId={storeId}
+          name={sampleName.trim() === '' ? 'Captured request' : sampleName.trim()}
+          onError={(error) => {
+            setProblem({ error });
+          }}
+          onCaptured={(id) => {
+            void attempt(async () => {
+              await stored.refresh();
+              const sample = await calls.getSample(storeId, id);
+              setSettings((s) => ({ ...s, triggerText: JSON.stringify(sample.data, null, 2) }));
+            });
+          }}
+        />
       )}
       {storeId !== null && stored.query.isError && (
         <p className="m-0 text-sm text-fg-muted">

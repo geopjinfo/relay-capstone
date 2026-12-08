@@ -21,4 +21,10 @@ fi
 docker compose exec -T postgres pg_restore --list < "$tmp" > /dev/null
 mv "$tmp" "$file"
 chmod 600 "$file"
-echo "db:backup: wrote $file ($(wc -c < "$file" | tr -d ' ') bytes)"
+bytes=$(wc -c < "$file" | tr -d ' ')
+echo "db:backup: wrote $file ($bytes bytes)"
+# System health shows the newest recorded backup (REQ-433); the dump is good either way.
+if ! docker compose exec -T postgres psql -U relay -d relay -v ON_ERROR_STOP=1 -qc \
+  "INSERT INTO backup_records (kind, bytes) VALUES ('dump', $bytes)" > /dev/null; then
+  echo "db:backup: warning: couldn't record the backup for System health" >&2
+fi
