@@ -2934,7 +2934,7 @@ Part three (D-1606) gives the chaos demo an email outage switch:
 
 Part four (D-1607) keeps the refund showcase working on a long-lived demo:
 - The mock world refunds each seeded order once (a second refund answers 409), and `pack/` can't change. With `RELAY_DEMO_ORDER_RESET` on, the chaos controller checks every 3 s (from part seven; it was 30 s) and calls the mock world's `POST /admin/reset` only when a seeded order is refunded (any one, since part six) and no demo run is `queued`, `running` or `waiting_approval`.
-- The check and the reset run inside one transaction holding `LOCK TABLE runs IN SHARE MODE`, so no run or recovered child can be created between them. The lock waits at most 1 s. The ledger is read once more under the lock, so the counters miss no entry, and a reset whose answer is lost counts once the orders show it landed.
+- The check and the reset run inside one transaction holding `LOCK TABLE runs IN SHARE MODE`, so no run or recovered child can be created between them. The lock waits at most 1 s. The ledger is read once more under the lock, so the counters miss no entry, and a reset whose answer is lost counts once the emptied ledger shows it landed.
 - `GET /chaos/demo/stats` adds `orders_resetting`, true while a seeded order is refunded and the reset waits for a quiet moment. The counters keep their totals across a reset, and the demo latency is set again.
 - Never a reset while any demo run is live.
 
@@ -2949,7 +2949,7 @@ Part six (D-1609) gives the trial a refund workflow that runs on the mock model:
 
 Part seven (D-1710) fixes what the end-to-end drill found:
 - The demo overlay turns on `RELAY_RECOVERY` for the api, so Recover shows on the Try page.
-- The quiet-moment reset learns that an order was refunded from the mock world's ledger (`GET /admin/ledger`, a carried-out `order.refund` of a seeded order), which skips the demo latency, and checks every 3 s. A visitor who starts the showcase a few seconds after another's refund sees the resetting notice instead of a 409.
+- The quiet-moment reset learns that an order was refunded from the mock world's ledger (`GET /admin/ledger`, a carried-out `order.refund` of a seeded order), which skips the demo latency, and checks every 3 s, reading only the entries after the last one it saw. While a demo run is live it checks with a plain read and doesn't ask for the lock. A visitor who starts the showcase a few seconds after another's refund sees the resetting notice instead of a 409.
 
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
 

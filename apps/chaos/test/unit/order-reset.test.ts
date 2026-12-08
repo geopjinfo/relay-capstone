@@ -11,7 +11,13 @@ afterEach(() => {
 
 const ORDERS = ['ord_2001', 'ord_2002', 'ord_2003'];
 
-async function world(opts: { refunded: string[]; resetStatus?: number; resetLands?: boolean }) {
+async function world(opts: {
+  refunded: string[];
+  resetStatus?: number;
+  resetLands?: boolean;
+  ledgerStatus?: number;
+  ledgerBody?: string;
+}) {
   const calls: string[] = [];
   const server = createServer((req, res) => {
     calls.push(`${req.method ?? ''} ${req.url ?? ''}`);
@@ -35,8 +41,15 @@ async function world(opts: { refunded: string[]; resetStatus?: number; resetLand
       { seq: 91, action: 'order.refund', payload: { order_id: 'ord_9999' }, status: 200 },
       { seq: 92, action: 'email.send', payload: { to: 'a@example.com' }, status: 200 },
     ];
+    if (opts.ledgerStatus !== undefined || opts.ledgerBody !== undefined) {
+      res.writeHead(opts.ledgerStatus ?? 200, { 'content-type': 'application/json' });
+      res.end(opts.ledgerBody ?? '{}');
+      return;
+    }
+    const since = Number(new URL(req.url ?? '/', 'http://x').searchParams.get('since') ?? '0');
+    const after = entries.filter((e) => e.seq > since);
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ entries, count: entries.length }));
+    res.end(JSON.stringify({ entries: after, count: after.length }));
   });
   servers.push(server);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -45,14 +58,18 @@ async function world(opts: { refunded: string[]; resetStatus?: number; resetLand
   return { url: `http://127.0.0.1:${String(port)}`, calls };
 }
 
-function database(live: boolean) {
+// live: a run is live at every read; 'under_lock': only once the lock is taken (a run started
+// between the plain read and the lock).
+function database(live: boolean | 'under_lock') {
   const statements: string[] = [];
   let connections = 0;
   let released: (Error | undefined)[] = [];
   const client: TxClient = {
     query(text) {
       statements.push(text);
-      const rows = text.startsWith('SELECT 1 FROM runs') && live ? [{ '?column?': 1 }] : [];
+      const locked = statements.includes('LOCK TABLE runs IN SHARE MODE');
+      const isLive = live === true || (live === 'under_lock' && locked);
+      const rows = text.startsWith('SELECT 1 FROM runs') && isLive ? [{ '?column?': 1 }] : [];
       return Promise.resolve({ rows });
     },
     release(err) {
@@ -107,12 +124,9 @@ describe('REQ-585: the quiet-moment order reset', () => {
     expect(s.reset.pending()).toBe(true);
     expect(w.calls).not.toContain('POST /admin/reset');
     expect(s.resets()).toBe(0);
+    // A plain read sees the live run, so the tick never queues for the lock.
     expect(db.statements).toEqual([
-      'BEGIN',
-      `SET LOCAL lock_timeout = '1s'`,
-      'LOCK TABLE runs IN SHARE MODE',
       `SELECT 1 FROM runs WHERE status IN ('queued', 'running', 'waiting_approval') LIMIT 1`,
-      'ROLLBACK',
     ]);
     expect(db.released()).toEqual([undefined]);
   });
@@ -123,8 +137,9 @@ describe('REQ-585: the quiet-moment order reset', () => {
     const s = subject(w.url, db);
     expect(await s.reset.tick()).toBe('reset');
     expect(w.calls.at(-1)).toBe('POST /admin/reset');
-    // The lock is taken before the check and held until after the reset.
+    // A plain read first; then the lock is taken before the check and held until after the reset.
     expect(db.statements).toEqual([
+      `SELECT 1 FROM runs WHERE status IN ('queued', 'running', 'waiting_approval') LIMIT 1`,
       'BEGIN',
       `SET LOCAL lock_timeout = '1s'`,
       'LOCK TABLE runs IN SHARE MODE',
@@ -157,7 +172,7 @@ describe('REQ-585: the quiet-moment order reset', () => {
     ]);
   });
 
-  it('REQ-585: a reset whose answer was lost still counts once the orders show it landed', async () => {
+  it('REQ-585: a reset whose answer was lost still counts once the emptied ledger shows it landed', async () => {
     const w = await world({ refunded: [...ORDERS], resetStatus: 500, resetLands: true });
     const db = database(false);
     const s = subject(w.url, db);
@@ -166,12 +181,44 @@ describe('REQ-585: the quiet-moment order reset', () => {
     expect(s.resets()).toBe(1);
   });
 
-  it('REQ-585: a live run seen under the lock never reads the ledger or resets', async () => {
+  it('REQ-585: a run that starts between the plain read and the lock is seen under the lock', async () => {
     const w = await world({ refunded: [...ORDERS] });
-    const db = database(true);
+    const db = database('under_lock');
     const seen: string[] = [];
     const s = subject(w.url, db, seen);
-    await s.reset.tick();
+    expect(await s.reset.tick()).toBe('waiting');
     expect(seen).toEqual([]);
+    expect(db.statements.at(-1)).toBe('ROLLBACK');
+    expect(w.calls).not.toContain('POST /admin/reset');
+  });
+
+  it('REQ-585: reads only new ledger entries, and remembers a refund it has already seen', async () => {
+    const w = await world({ refunded: ['ord_2001'] });
+    const db = database(true);
+    const s = subject(w.url, db);
+    expect(await s.reset.tick()).toBe('waiting');
+    expect(await s.reset.tick()).toBe('waiting');
+    const reads = w.calls.filter((c) => c.startsWith('GET /admin/ledger'));
+    expect(reads).toEqual(['GET /admin/ledger?since=0', 'GET /admin/ledger?since=92']);
+  });
+
+  it('REQ-585: starts reading from the first entry again after its own reset', async () => {
+    const w = await world({ refunded: ['ord_2001'] });
+    const s = subject(w.url, database(false));
+    expect(await s.reset.tick()).toBe('reset');
+    w.calls.length = 0;
+    await s.reset.tick();
+    expect(w.calls[0]).toBe('GET /admin/ledger?since=0');
+  });
+
+  it('REQ-585: a ledger it cannot read fails the tick and resets nothing', async () => {
+    for (const bad of [{ ledgerStatus: 500 }, { ledgerBody: '{"count":0}' }]) {
+      const w = await world({ refunded: [...ORDERS], ...bad });
+      const db = database(false);
+      const s = subject(w.url, db);
+      await expect(s.reset.tick()).rejects.toThrow(/mock world ledger/);
+      expect(db.connections()).toBe(0);
+      expect(w.calls).not.toContain('POST /admin/reset');
+    }
   });
 });
