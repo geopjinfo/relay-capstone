@@ -121,6 +121,30 @@ describe('relay preview', () => {
     expect(md).toContain('end cancelled');
   });
 
+  it("REQ-337: a case's expect decides it: an expected rejection passes, a wrong path fails with why", async () => {
+    const { root, base } = repo();
+    write(root, 'relay/tests/wf_expense_approval/rejected.json', {
+      ...big,
+      approvals: { finance_gate: 'reject' },
+      expect: { status: 'cancelled', path: ['is_large'], sends: [] },
+    });
+    write(root, 'relay/tests/wf_expense_approval/wrong.json', {
+      ...big,
+      expect: { path: ['is_large', 'approved_notice'] },
+    });
+    write(root, 'relay/tests/wf_expense_approval/bad.json', { ...big, expect: { colour: 'red' } });
+    const { code, out, md } = await preview(root, base);
+    expect(out).toEqual([
+      '"relay/workflows/wf_expense_approval.json" tests valid: "bad.json" invalid, "rejected.json" passed, "wrong.json" failed',
+    ]);
+    expect(code).toBe(EXIT.failed);
+    expect(md).toContain(`<details><summary>${inCode('rejected.json')} passed</summary>`);
+    expect(md).toContain(
+      'expected path: expected is_large, approved_notice, got is_large, finance_gate, approved_notice',
+    );
+    expect(md).toContain('error invalid_request: expect');
+  });
+
   it('REQ-505: an invalid definition exits 1 with its errors, and its test cases are listed as not run', async () => {
     const { root, base } = repo();
     write(root, 'relay/workflows/wf_old.json', { ...notify('wf_old', 'x'), entry: 'missing' });

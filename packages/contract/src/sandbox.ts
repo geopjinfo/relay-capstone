@@ -60,6 +60,15 @@ export const SimulateRequest = z.strictObject({
 });
 export type SimulateRequest = z.infer<typeof SimulateRequest>;
 
+/** The run ends a simulation can reach; a test case's `expect.status` names one (REQ-337). */
+export const SIMULATION_END_STATUSES = [
+  'succeeded',
+  'failed',
+  'cancelled',
+  'stopped',
+  'budget_exceeded',
+] as const;
+
 /** One line of the NDJSON answer. The last line is always `type: "end"`. */
 export const SimulationEvent = z.discriminatedUnion('type', [
   z.object({
@@ -87,7 +96,7 @@ export const SimulationEvent = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('end'),
-    status: z.enum(['succeeded', 'failed', 'cancelled', 'stopped', 'budget_exceeded']),
+    status: z.enum(SIMULATION_END_STATUSES),
     node_id: z.string().optional(),
     error: z.object({ code: z.string(), message: z.string() }).optional(),
     steps_executed: z.int(),
@@ -95,3 +104,21 @@ export const SimulationEvent = z.discriminatedUnion('type', [
   }),
 ]);
 export type SimulationEvent = z.infer<typeof SimulationEvent>;
+
+const NodeIds = z.array(z.string().min(1).max(200)).max(500);
+
+/**
+ * What a workflow test case says the simulated run must do (REQ-337). Every key is optional;
+ * a case with no `expect` passes when the run ends `succeeded` or `stopped`, as before.
+ */
+export const TestCaseExpect = z.strictObject({
+  /** The end status the run must reach. */
+  status: z.enum(SIMULATION_END_STATUSES).optional(),
+  /** The node ids of the steps that succeeded, in order: which branch the run took. */
+  path: NodeIds.optional(),
+  /** The side-effect steps tried (succeeded or failed), in order; a GET is a read. */
+  sends: NodeIds.optional(),
+  /** Per node: an object its last succeeded output must contain (arrays compare whole). */
+  outputs: z.record(z.string().min(1).max(200), JsonObject).optional(),
+});
+export type TestCaseExpect = z.infer<typeof TestCaseExpect>;
