@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import type { CatalogNode, StepCategory } from '@relay/contract';
 import { FormDialog } from '../components/form-dialog.js';
+import { IntegrationMark, vendorOf } from '../components/integration-mark.js';
 import { CATEGORIES, CategoryMark } from './categories.js';
 import { readRecent, rememberStep } from './recent-steps.js';
 
@@ -104,7 +105,10 @@ export function StepPalette(props: {
             }}
           />
           <span className="grid flex-1">
-            <span>{s.name}</span>
+            <span className="flex items-center gap-1">
+              <PickerMark type={s.type} />
+              {s.name}
+            </span>
             {s.description !== '' && <span className="text-xs text-fg-muted">{s.description}</span>}
           </span>
           <CategoryMark category={s.category} />
@@ -172,4 +176,9 @@ export function StepPalette(props: {
       </div>
     </FormDialog>
   );
+}
+
+function PickerMark(props: { type: string }): JSX.Element | null {
+  const vendor = vendorOf(props.type);
+  return vendor === null ? null : <IntegrationMark name={vendor} />;
 }
