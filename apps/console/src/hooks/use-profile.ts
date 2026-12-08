@@ -145,6 +145,19 @@ export function useRecoveryAction(signedIn: boolean): boolean {
   );
 }
 
+/**
+ * Whether run detail reads the approval receipt chain (REQ-383): production with
+ * `RELAY_APPROVAL_RECEIPTS` on, from the cache like Recover above.
+ */
+export function useApprovalReceiptsOn(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return (
+    signedIn &&
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_APPROVAL_RECEIPTS' && value)
+  );
+}
+
 function useCachedBootFlags(): FlagsResponse | undefined {
   const queryClient = useQueryClient();
   const subscribe = useCallback(

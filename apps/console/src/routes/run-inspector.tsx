@@ -10,6 +10,7 @@ import { FieldsWithJson } from '../components/fields-with-json.js';
 import { JsonView } from '../components/json-view.js';
 import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
+import { ApprovalReceipts } from '../components/approval-receipts.js';
 import { RunActions } from '../components/run-actions.js';
 import { RunCallouts } from '../components/run-callouts.js';
 import { SectionBoundary } from '../components/section-boundary.js';
@@ -22,7 +23,7 @@ import { StepInspector } from '../components/step-inspector.js';
 import { TechnicalDetails } from '../components/technical-details.js';
 import { useView } from '../app/view.js';
 import { useRun, useRunVersion } from '../hooks/use-runs.js';
-import { useAiUsageNav } from '../hooks/use-profile.js';
+import { useAiUsageNav, useApprovalReceiptsOn } from '../hooks/use-profile.js';
 import { useRunAiCost } from '../hooks/use-run-ai-cost.js';
 import { useSignedIn } from '../app/use-signed-in.js';
 import { formatMicros } from '../app/ai-request-filter.js';
@@ -203,6 +204,7 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
   const { runId } = props;
   const run = useRun(runId);
   const simple = useView() === 'simple';
+  const receiptsOn = useApprovalReceiptsOn(useSignedIn());
   // Said through the shared announcer, at most once per 5 s for this run (REQ-253a).
   const data = run.data;
   const story = useMemo(
@@ -296,6 +298,7 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                   </Suspense>
                 </SectionBoundary>
               </section>
+              <ApprovalReceipts run={run.data} enabled={receiptsOn} />
               {simple ? (
                 // The Simple view's readers come for what was sent, so it is open, not a disclosure.
                 <section aria-labelledby="trigger-input-title" className="grid gap-2">

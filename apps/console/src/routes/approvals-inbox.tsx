@@ -282,7 +282,12 @@ export function ApprovalsInbox(props: {
     focusHeading.current = next === null;
     setSending((ids) => new Set([...ids, request.approval.id]));
     onChange({ ...filter, approval: next?.id ?? null });
-    decide.mutate({ approvalId: request.approval.id, decision: request.decision, comment });
+    decide.mutate({
+      approvalId: request.approval.id,
+      decision: request.decision,
+      comment,
+      contextSha256: request.approval.context_sha256,
+    });
   };
 
   const message = outcome === null ? null : outcomeText(outcome);

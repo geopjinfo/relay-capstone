@@ -151,6 +151,14 @@ export function ApprovalDetail(props: {
             <dd className={`${VALUE} font-mono text-xs`}>
               {approval.node_id}, step {approval.step_seq}
             </dd>
+            {approval.context_sha256 !== undefined && (
+              <>
+                <dt className={TERM}>Context hash</dt>
+                <dd className={`${VALUE} text-xs`}>
+                  <IdCell id={approval.context_sha256} />
+                </dd>
+              </>
+            )}
           </>
         )}
         <dt className={TERM}>{pending ? 'Waiting since' : 'Created'}</dt>
@@ -194,6 +202,14 @@ export function ApprovalDetail(props: {
             <dd className={`${VALUE} font-mono text-xs`}>
               {approval.node_id}, step {approval.step_seq}
             </dd>
+            {approval.context_sha256 !== undefined && (
+              <>
+                <dt className={TERM}>Context hash</dt>
+                <dd className={`${VALUE} text-xs`}>
+                  <IdCell id={approval.context_sha256} />
+                </dd>
+              </>
+            )}
           </dl>
         </TechnicalDetails>
       )}

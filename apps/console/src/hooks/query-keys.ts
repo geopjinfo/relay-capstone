@@ -61,6 +61,9 @@ export const queryKeys = {
   // Its own root: refetching or invalidating runs must not read the version again.
   runVersion: (runId: string) => ['run-version', runId] as const,
   rerunPreview: (runId: string) => ['runs', 'rerun-preview', runId] as const,
+  // Under 'runs', so a decision's invalidation reads the chain again.
+  approvalReceipts: (runId: string, decided: number) =>
+    ['runs', 'approval-receipts', runId, decided] as const,
   overviewStats: (range: string) => ['runs', 'overview-stats', range] as const,
   overviewRuns: (filter: string) => ['runs', 'overview', filter] as const,
   approvals: () => ['approvals'] as const,
