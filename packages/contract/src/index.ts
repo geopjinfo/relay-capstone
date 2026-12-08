@@ -363,7 +363,7 @@ export {
   AiBudgetScope,
   AiBudgetUpdate,
 } from './ai-budgets.js';
-export { AiRunKey, RUN_KEY_SEAL_NAME } from './ai-run-keys.js';
+export { AiDefaultRoute, AiDefaultRouteWrite, AiRunKey, RUN_KEY_SEAL_NAME } from './ai-run-keys.js';
 export {
   AiSpend,
   AiSpendBreakdown,

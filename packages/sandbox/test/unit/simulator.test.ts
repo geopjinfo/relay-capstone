@@ -525,4 +525,13 @@ describe('simulate (REQ-333)', () => {
     expect(end).toMatchObject({ status: 'failed', error: { code: 'internal_error' } });
     expect(end.error?.message).toContain('TypeError');
   });
+
+  it('REQ-416: a routed AI step names its route on the event and is answered by the simulation, never the gateway', async () => {
+    const definition = { ...seed('wf_support_triage'), ai_routes: { classify: 'smart' } };
+    const events = await run(definition, { stopAfter: 'classify' });
+    const [classify] = steps(events);
+    expect(classify).toMatchObject({ node_id: 'classify', route: 'smart', status: 'succeeded' });
+    const plain = await run(seed('wf_support_triage'), { stopAfter: 'classify' });
+    expect(steps(plain)[0]).not.toHaveProperty('route');
+  });
 });

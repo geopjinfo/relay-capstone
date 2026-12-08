@@ -303,6 +303,9 @@ import { auditRoutes } from './routes/audit-routes.js';
 import { providerKeyRoutes } from './routes/provider-key-routes.js';
 import { aiRouteRoutes } from './routes/ai-route-routes.js';
 import { aiRunKeyRoutes } from './routes/ai-run-key-routes.js';
+import { aiDefaultRouteRoutes } from './routes/ai-default-route-routes.js';
+import { createAiDefaultRouteController } from './controllers/ai-default-route-controller.js';
+import { createAiDefaultRouteService } from './services/ai-default-route-service.js';
 import { createAiRunKeyController } from './controllers/ai-run-key-controller.js';
 import {
   createAiRunKeyService,
@@ -310,7 +313,7 @@ import {
   type AiRunKeyService,
 } from './services/ai-run-key-service.js';
 import { createAiRouteController } from './controllers/ai-route-controller.js';
-import { createAiRouteService } from './services/ai-route-service.js';
+import { createAiRouteService, type AiRouteService } from './services/ai-route-service.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
 import { decisionLogRoutes } from './routes/decision-log-routes.js';
 import { createDecisionLogController } from './controllers/decision-log-controller.js';
@@ -788,6 +791,22 @@ export function createConnectionTokenProbe(
   };
 }
 
+function routeService(
+  w: Wiring,
+  gateway: GatewayAdmin,
+  hooks: ReturnType<typeof apiHooks>,
+): AiRouteService {
+  return createAiRouteService({
+    gateway,
+    uow: (workspaceId) =>
+      createUnitOfWork(w.db, (ex) => ({ audit: createAuditRepository(ex, { workspaceId }) }), {
+        ...hooks,
+        workspaceId,
+      }),
+    logger: w.logger,
+  });
+}
+
 function runKeyService(
   w: Wiring,
   gateway: GatewayAdmin,
@@ -1168,17 +1187,20 @@ export function wireApi(w: Wiring): WiredApi {
                         ),
                       ),
                     ]),
-                aiRouteRoutes(
-                  createAiRouteController(
-                    createAiRouteService({
-                      gateway: w.aiGateway,
+                aiRouteRoutes(createAiRouteController(routeService(w, w.aiGateway, hooks))),
+                aiDefaultRouteRoutes(
+                  createAiDefaultRouteController(
+                    createAiDefaultRouteService({
+                      routes: routeService(w, w.aiGateway, hooks),
                       uow: (workspaceId) =>
                         createUnitOfWork(
                           w.db,
-                          (ex) => ({ audit: createAuditRepository(ex, { workspaceId }) }),
+                          (ex) => ({
+                            settings: createSettingsRepository(ex, { workspaceId }),
+                            audit: createAuditRepository(ex, { workspaceId }),
+                          }),
                           { ...hooks, workspaceId },
                         ),
-                      logger: w.logger,
                     }),
                   ),
                 ),
