@@ -1,14 +1,56 @@
 import { CSPProvider } from '@base-ui/react/csp-provider';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
-import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type JSX,
+} from 'react';
 import { ApiProvider, type ApiServices } from '../api/api-context.js';
+import { PageErrorBoundary } from '../components/error-boundary.js';
+import { Loading } from '../components/loading.js';
 import { CloseToastsOnEnd, ToastProvider } from '../components/toaster.js';
 import { endUndoOffers } from '../components/undo-toast.js';
 import { createSessionStore } from '../api/session-store.js';
 import { createConsoleRouter } from './route-tree.js';
 import { applyStoredPreferences } from './settings.js';
 import { SessionsContext } from './shell.js';
+
+// Loaded only on `#/try`, so the console's first load is unchanged (REQ-244).
+const TryPage = lazy(() => import('../routes/try/try-page.js'));
+
+/** `#/try` is the hosted trial (REQ-486): outside the router and the sign-in gate. */
+const TRY_HASH = /^#\/try\/?$/;
+
+function subscribeHash(listener: () => void): () => void {
+  window.addEventListener('hashchange', listener);
+  return () => {
+    window.removeEventListener('hashchange', listener);
+  };
+}
+
+function TrialPage(props: { demo: ApiServices['demo'] }): JSX.Element {
+  if (props.demo === undefined) {
+    return (
+      <main className="p-6">
+        <h1>Try Relay</h1>
+        <p>The trial isn&apos;t available here.</p>
+      </main>
+    );
+  }
+  return (
+    <PageErrorBoundary>
+      <Suspense fallback={<Loading />}>
+        <TryPage client={props.demo.client} visitors={props.demo.visitors} />
+      </Suspense>
+    </PageErrorBoundary>
+  );
+}
 
 export function App(props: { services: ApiServices; queryClient: QueryClient }): JSX.Element {
   const { services, queryClient } = props;
@@ -67,6 +109,7 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
     },
     [services.tokens, sessions],
   );
+  const trial = useSyncExternalStore(subscribeHash, () => TRY_HASH.test(window.location.hash));
   return (
     // Base UI may not add style elements: the console's CSP has no 'unsafe-inline' (REQ-083).
     <CSPProvider disableStyleElements>
@@ -75,7 +118,7 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
           <SessionsContext value={sessions}>
             <ToastProvider>
               <CloseToastsOnEnd subscribe={onCredentialEnd} />
-              <RouterProvider router={router} />
+              {trial ? <TrialPage demo={services.demo} /> : <RouterProvider router={router} />}
             </ToastProvider>
           </SessionsContext>
         </QueryClientProvider>

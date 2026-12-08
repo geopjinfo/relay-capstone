@@ -13,6 +13,7 @@ const t = (over: Partial<TemplateSummary>): TemplateSummary => ({
   id: 'wf_x',
   name: 'X',
   description: null,
+  why: null,
   trigger_type: 'manual',
   step_count: 1,
   step_types: ['notify'],

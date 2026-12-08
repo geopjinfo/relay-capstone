@@ -1,0 +1,26 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "types": ["node"],
+    "rootDir": "../../.."
+  },
+  "include": [
+    "**/*.ts",
+    "../../../test/harness/database-url.ts",
+    "../../../test/harness/mock-world.ts",
+    "../../../test/harness/postgres-global-setup.ts",
+    "../../../test/harness/test-db.ts",
+    "../../../test/e2e/support/in-process-stack.ts"
+  ],
+  "references": [
+    { "path": ".." },
+    { "path": "../../../packages/contract" },
+    { "path": "../../../packages/engine" },
+    { "path": "../../../packages/db" },
+    { "path": "../../../packages/clients" },
+    { "path": "../../../apps/api" },
+    { "path": "../../../apps/worker" }
+  ]
+}

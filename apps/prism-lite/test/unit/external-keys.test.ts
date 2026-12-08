@@ -157,6 +157,43 @@ describe('external gateway keys (REQ-423)', () => {
     expect(lines.join('\n')).not.toMatch(new RegExp(`${hash}|Failing row|prism_`));
   });
 
+  it('REQ-423: a failed mint outside Postgres logs its error class, never its message', async () => {
+    const lines: string[] = [];
+    const logger = pino({ level: 'trace' }, { write: (line: string) => void lines.push(line) });
+    const service = createExternalKeys({
+      repo: {
+        insert: () =>
+          Promise.reject(
+            Object.assign(new TypeError('connect ECONNREFUSED secret-host:5432'), {
+              code: 'ECONNREFUSED',
+            }),
+          ),
+        list: () => Promise.resolve([]),
+        revoke: () => Promise.resolve(undefined),
+      },
+      routeExists: () => Promise.resolve(true),
+      newId: randomUUID,
+    });
+    const chat = createChatController({ chat: () => Promise.reject(new Error('unused')) });
+    const app = buildApp({
+      logger,
+      chat,
+      externalKeys: { adminToken: TOKEN, controller: createExternalKeyController(service) },
+    });
+    apps.push(app);
+    const res = await app.inject({
+      method: 'POST',
+      url: `/admin/workspaces/${WS}/gateway-keys`,
+      headers: AUTH,
+      payload: body(),
+    });
+    expect(res.statusCode).toBe(500);
+    const failed = lines.filter((l) => l.includes('gateway key request failed'));
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toContain('"error":"TypeError"');
+    expect(lines.join('\n')).not.toMatch(/secret-host|ECONNREFUSED/);
+  });
+
   it('REQ-423: no gateway-key route exists unless the flag wired the service', async () => {
     const chat = createChatController({ chat: () => Promise.reject(new Error('unused')) });
     const app = buildApp({ logger: silent, chat });

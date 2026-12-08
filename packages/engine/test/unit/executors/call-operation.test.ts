@@ -19,7 +19,11 @@ import { UpstreamError } from '../../../src/ports/side-effect-client.js';
 import { FakeSideEffectClient } from '../../support/fake-side-effect-client.js';
 import { readPackJson } from '../../support/pack-data.js';
 import { definitionConnectionNames } from '../../../src/secrets/connection-ref.js';
-import { validateDefinition } from '../../../src/validate/validate-definition.js';
+import {
+  operationKey,
+  validateDefinition,
+  type PublishOperation,
+} from '../../../src/validate/validate-definition.js';
 
 const { pack, extension } = loadCatalogs(readPackJson('node_catalog.json'), { extension: true });
 const ctx = { attempt: 1, signal: new AbortController().signal, workspaceId: 'ws_1' };
@@ -646,5 +650,89 @@ describe('call_operation auth from connections (REQ-494 part three B)', () => {
   it('REQ-494: the operation origin is the first usable server', () => {
     expect(operationOrigin(charge)).toBe('https://api.example.test');
     expect(operationOrigin({ ...charge, servers: ['/v1'] })).toBeNull();
+  });
+});
+
+describe('call_operation publish check (REQ-494 part three C)', () => {
+  const definition = (params: Record<string, unknown>) => {
+    const parsed = parseDefinition({
+      id: 'wf_call_pin',
+      name: 'Call pin',
+      trigger: { type: 'manual' },
+      entry: 'call',
+      limits: { max_steps: 5 },
+      nodes: [{ id: 'call', type: 'call_operation', params, next: null }],
+    });
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+    return parsed.definition;
+  };
+  const key = operationKey('payments', 2, 'create_charge');
+  const stored: PublishOperation = {
+    method: 'post',
+    paramsCheck: charge.paramsCheck,
+    outputCheck: charge.outputCheck,
+  };
+  const errors = (
+    params: Record<string, unknown>,
+    operations?: ReadonlyMap<string, PublishOperation | null>,
+  ) => {
+    const res = validateDefinition(definition(params), pack, {
+      extension,
+      ...(operations === undefined ? {} : { operations }),
+    });
+    return res.ok ? [] : res.errors.map((e) => [e.code, e.path, e.message]);
+  };
+  const literal = {
+    ...chargeParams,
+    path: { customer: 'cus_1' },
+    body: { amount: 5 },
+  };
+
+  it('REQ-494: an operation the workspace does not have is refused at publish', () => {
+    expect(errors(literal, new Map([[key, null]]))).toEqual([
+      [
+        'invalid_operation',
+        'nodes.0.params.operation',
+        'payments v2 create_charge is not imported in this workspace; pick an operation again',
+      ],
+    ]);
+  });
+
+  it("REQ-494: a method other than the operation's is refused at publish", () => {
+    expect(errors({ ...literal, method: 'PUT' }, new Map([[key, stored]]))).toEqual([
+      ['invalid_operation', 'nodes.0.params.method', 'payments v2 create_charge is POST, not PUT'],
+    ]);
+  });
+
+  it('REQ-494: literal values must pass the params check; templated ones wait for the run', () => {
+    expect(errors(literal, new Map([[key, stored]]))).toEqual([]);
+    const bad = errors({ ...literal, body: { amount: 0 } }, new Map([[key, stored]]));
+    expect(bad).toHaveLength(1);
+    expect(bad[0]?.slice(0, 2)).toEqual(['invalid_operation', 'nodes.0.params']);
+    expect(bad[0]?.[2]).toContain('/body/amount');
+    // A header named twice in another case can only fail at run time, so publish says so now.
+    expect(
+      errors(
+        { ...literal, header: { 'X-Request-Tag': 'a', 'x-request-tag': 'b' } },
+        new Map([[key, stored]]),
+      ).map((e) => e[0]),
+    ).toEqual(['invalid_operation']);
+    expect(errors(chargeParams, new Map([[key, stored]]))).toEqual([]);
+  });
+
+  it("REQ-494: a stored check that won't compile is refused at publish", () => {
+    for (const broken of [
+      { ...stored, paramsCheck: 'not a schema' },
+      { ...stored, outputCheck: 'not a schema' },
+    ]) {
+      expect(errors(chargeParams, new Map([[key, broken]])).map((e) => e[1])).toEqual([
+        'nodes.0.params.operation',
+      ]);
+    }
+  });
+
+  it('REQ-494: with no operations read, or none for this pin, publish checks nothing more', () => {
+    expect(errors({ ...literal, body: { amount: 0 } })).toEqual([]);
+    expect(errors({ ...literal, body: { amount: 0 } }, new Map())).toEqual([]);
   });
 });

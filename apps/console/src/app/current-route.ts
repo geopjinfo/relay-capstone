@@ -6,6 +6,13 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+/** A version from the address: a whole number from 1, else none, so the api picks (REQ-495). */
+export function version(value: unknown): number | null {
+  const raw = typeof value === 'number' ? String(value) : text(value);
+  if (raw === undefined || !/^[1-9][0-9]{0,8}$/.test(raw)) return null;
+  return Number(raw);
+}
+
 /**
  * The matched TanStack route as the console's `Route` view model, which titles the tab, marks
  * the nav and keys the page's error boundary (REQ-241, REQ-243). A unit test holds this to
@@ -64,11 +71,23 @@ export function routeOf(
     case '/integrations':
       if (signedIn) return { name: 'integrations' };
       break;
+    case '/integrations/$integration/changes':
+      if (signedIn)
+        return {
+          name: 'integration_changes',
+          integration: params['integration'] ?? '',
+          from: version(search['from']),
+          to: version(search['to']),
+        };
+      break;
     case '/templates':
       if (signedIn) return { name: 'templates' };
       break;
     case '/templates/$templateId/use':
       if (signedIn) return { name: 'template_use', templateId: params['templateId'] ?? '' };
+      break;
+    case '/describe':
+      if (signedIn) return { name: 'describe' };
       break;
     case '/sign-in':
       return { name: 'sign_in', error: text(search['error']) ?? null };

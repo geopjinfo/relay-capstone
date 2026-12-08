@@ -71,6 +71,8 @@ const TENANT_TABLES = [
   'approval_policies',
   'approval_votes',
   'approval_answers',
+  // Reminder and escalation notices (REQ-488 part two).
+  'approval_notices',
   // Slack interactive approvals (REQ-461).
   'slack_user_links',
   'slack_link_codes',
@@ -91,6 +93,8 @@ const TENANT_TABLES = [
   // Hosted-trial visitors and the runs they started (REQ-486).
   'demo_visitors',
   'demo_runs',
+  // A workspace's run key (REQ-416 part two): the api mints it, workers read it.
+  'ai_run_keys',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -225,6 +229,10 @@ beforeAll(async () => {
     `INSERT INTO approval_answers (approval_id, workspace_id, author, decision, policy_version, answers)
      VALUES ('apr_home', 'ws_default', 'usr_x', 'approved', 1, '{}'),
             ('apr_other', 'ws_other', 'usr_x', 'approved', 1, '{}')`,
+  );
+  await db.pool.query(
+    `INSERT INTO approval_notices (approval_id, workspace_id, kind, number)
+     VALUES ('apr_home', 'ws_default', 'reminder', 1), ('apr_other', 'ws_other', 'reminder', 1)`,
   );
   // A schedule in each workspace (REQ-233), so the scheduler's claim sees only its own.
   await db.pool.query(
@@ -421,6 +429,12 @@ beforeAll(async () => {
      VALUES ($1, 'ws_default', 'dv_00000000-0000-4000-8000-000000000001'),
             ($2, 'ws_other', 'dv_00000000-0000-4000-8000-000000000002')`,
     [homeRun, otherRun],
+  );
+  // A minted run key in each workspace (REQ-416 part two).
+  await db.pool.query(
+    `INSERT INTO ai_run_keys (workspace_id, key_id, ciphertext, generation, minted_at)
+     VALUES ('ws_default', 'run:ws_default', '\\x00', 1, now()),
+            ('ws_other', 'run:ws_other', '\\x00', 1, now())`,
   );
   // A booked model call in each workspace (REQ-281); the ledger has no key to runs.
   await db.pool.query(

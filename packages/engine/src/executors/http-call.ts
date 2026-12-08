@@ -36,3 +36,19 @@ export function sendFailure(err: unknown): Extract<StepResult, { kind: 'failed' 
   };
   return { ...failed, attempts: [record] };
 }
+
+// Answers that say the vendor did nothing: throttled or unavailable before acting.
+const REFUSED_UNDONE = new Set([429, 503]);
+
+/**
+ * sendFailure for a vendor that keeps no idempotency key (REQ-487, D-1536): only a 429 or 503 is
+ * retried. A timeout, a dropped connection or another 5xx may come after the vendor acted, and a
+ * retry would post or append a second time, so those fail the step for a person to look at.
+ */
+export function sendFailureOnce(err: unknown): Extract<StepResult, { kind: 'failed' }> {
+  const failed = sendFailure(err);
+  if (failed.class !== 'transient') return failed;
+  const status = failed.error.status;
+  if (typeof status === 'number' && REFUSED_UNDONE.has(status)) return failed;
+  return { ...failed, class: 'permanent' };
+}

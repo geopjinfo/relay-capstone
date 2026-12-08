@@ -41,8 +41,11 @@ export function externalKeyRoutes(
           .send(error('invalid_request', 'invalid gateway key request'));
       }
       const state = SqlState.safeParse(err);
+      // The class tells a pool timeout from a parse failure; a message could hold a row or host.
       req.log.error(
-        state.success ? { sqlstate: state.data.code } : {},
+        state.success
+          ? { sqlstate: state.data.code }
+          : { error: err instanceof Error ? err.name : typeof err },
         'gateway key request failed',
       );
       return reply.code(500).send(error('internal', 'internal error'));

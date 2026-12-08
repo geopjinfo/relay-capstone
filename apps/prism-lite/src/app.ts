@@ -8,6 +8,8 @@ import { adminRoutes } from './routes/admin-routes.js';
 import { externalKeyRoutes } from './routes/external-key-routes.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
 import { workspaceRouteRoutes } from './routes/workspace-route-routes.js';
+import { runKeyRoutes } from './routes/run-key-routes.js';
+import type { RunKeys } from './services/run-keys.js';
 import type { ExternalKeyController } from './controllers/external-key-controller.js';
 import type { ProviderConnections } from './services/provider-connections.js';
 import type { WorkspaceRoutes } from './services/workspace-routes.js';
@@ -25,6 +27,8 @@ export interface AppDeps {
   readonly connections?: { readonly adminToken: string; readonly service: ProviderConnections };
   /** Workspace routes over those connections (REQ-415); present only beside them. */
   readonly routes?: { readonly adminToken: string; readonly service: WorkspaceRoutes };
+  /** Each workspace's run key for Relay's worker (REQ-416); present only beside connections. */
+  readonly runKeys?: { readonly adminToken: string; readonly service: RunKeys };
   /** Absent unless PRISM_EXTERNAL_KEYS is on (REQ-423). */
   readonly externalKeys?: {
     readonly adminToken: string;
@@ -59,6 +63,7 @@ export function buildApp(deps: AppDeps): PrismFastify {
     providerConnectionRoutes(app, deps.connections.adminToken, deps.connections.service);
   if (deps.routes !== undefined)
     workspaceRouteRoutes(app, deps.routes.adminToken, deps.routes.service);
+  if (deps.runKeys !== undefined) runKeyRoutes(app, deps.runKeys.adminToken, deps.runKeys.service);
   if (deps.externalKeys !== undefined)
     externalKeyRoutes(app, deps.externalKeys.adminToken, deps.externalKeys.controller);
   return app;

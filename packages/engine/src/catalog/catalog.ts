@@ -83,6 +83,8 @@ export const EXTENSION_NODE_TYPES = Object.freeze([
   'send_email',
   'agent',
   'call_operation',
+  'slack_message',
+  'sheets_append_row',
 ] as const);
 export type ExtensionNodeType = (typeof EXTENSION_NODE_TYPES)[number];
 

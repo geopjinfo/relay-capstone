@@ -1,11 +1,13 @@
 import { defineConfig, type UserConfig } from 'vite';
 import { seo, siteUrl } from './plugins/seo.js';
+import { tryLink, tryUrl } from './plugins/try-link.js';
 
 // A static page: HTML and one stylesheet, no framework (REQ-390, D-580). Caddy serves dist/ at /.
 export const siteConfig: UserConfig = {
   base: '/',
   // Absolute URLs for previews and search come from RELAY_SITE_URL at build time (REQ-400).
-  plugins: [seo(siteUrl())],
+  // "Try it" links to a hosted trial only when RELAY_SITE_TRY_URL names one (REQ-486).
+  plugins: [tryLink(tryUrl()), seo(siteUrl())],
   // Fonts and tokens come from the console's stylesheets, so the two never drift (D-580).
   server: { fs: { allow: ['..', '../../node_modules'] } },
   // No data: URIs: default-src 'self' blocks them, so every asset ships as its own file.

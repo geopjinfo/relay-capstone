@@ -56,6 +56,8 @@ import {
   agentToolExecutor,
   aiExecutor,
   callOperationExecutor,
+  slackMessageExecutor,
+  sheetsAppendRowExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -340,6 +342,7 @@ export function workerExecutors(
     model: config.ai.model,
     maxTokens: config.ai.maxTokens,
     timeoutMs: config.ai.timeoutMs,
+    ...(config.ai.nodeModels === null ? {} : { allowedModels: config.ai.nodeModels.allowed }),
   };
   return {
     http_request: httpRequestExecutor({ client }),
@@ -388,6 +391,14 @@ export function workerExecutors(
     ...(deps.extensionNodeTypes?.includes('call_operation') === true &&
     deps.operations !== undefined
       ? { call_operation: callOperationExecutor({ client, operations: deps.operations }) }
+      : {}),
+    // REQ-487: the same guarded client as http_request; the resolver opens the bot token. A run
+    // with a connection pin needs connection_refs, so a worker without connections never claims one.
+    ...(deps.extensionNodeTypes?.includes('slack_message') === true
+      ? { slack_message: slackMessageExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('sheets_append_row') === true
+      ? { sheets_append_row: sheetsAppendRowExecutor({ client }) }
       : {}),
   };
 }
@@ -544,6 +555,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           },
         }
       : {}),
+    ...(config.ai.nodeModels === null ? {} : { nodeModels: config.ai.nodeModels }),
   });
   const features = declaredFeatures({
     ...(config.profile === 'production'

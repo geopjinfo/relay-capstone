@@ -18,6 +18,7 @@ describe('prism-lite config', () => {
       defaultMaxTokens: 1_024,
       holdGraceMs: 30_000,
       cacheTtlMs: 0,
+      answerReplay: false,
       streamIdleMs: 15_000,
       streamMaxMs: 300_000,
       retryBaseMs: 200,
@@ -96,6 +97,14 @@ describe('prism-lite config', () => {
     }
   });
 
+  it('REQ-570: answer replay is off by default and takes only true or false', () => {
+    expect(loadPrismConfig(BASE).gateway.answerReplay).toBe(false);
+    expect(loadPrismConfig({ ...BASE, PRISM_ANSWER_REPLAY: 'true' }).gateway.answerReplay).toBe(
+      true,
+    );
+    expect(() => loadPrismConfig({ ...BASE, PRISM_ANSWER_REPLAY: 'yes' })).toThrow(ConfigError);
+  });
+
   it('REQ-523: stream limits take env values within their bounds', () => {
     const c = loadPrismConfig({
       ...BASE,
@@ -140,5 +149,18 @@ describe('prism-lite config', () => {
     const production = loadPrismConfig({ ...BASE, ...token, RELAY_PROFILE: 'production' });
     expect(production.adminToken).toBe('a'.repeat(32));
     expect(production.opsConsole).toBe(false);
+  });
+  it('REQ-416: run key limits default and refuse values out of range', () => {
+    const conn = BASE;
+    expect(PRISM_ENV_SCHEMA.parse({ ...conn }).PRISM_RUN_KEY_RPM).toBe(600);
+    expect(PRISM_ENV_SCHEMA.parse({ ...conn }).PRISM_RUN_KEY_BUDGET_MICROS).toBe(100_000_000);
+    for (const bad of [
+      { PRISM_RUN_KEY_RPM: '0' },
+      { PRISM_RUN_KEY_RPM: '100001' },
+      { PRISM_RUN_KEY_BUDGET_MICROS: '-1' },
+      { PRISM_RUN_KEY_BUDGET_MICROS: '1000000000001' },
+    ]) {
+      expect(PRISM_ENV_SCHEMA.safeParse({ ...conn, ...bad }).success).toBe(false);
+    }
   });
 });

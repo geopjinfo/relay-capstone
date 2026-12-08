@@ -32,6 +32,11 @@ const Job = z.object({
     workflowUsage: z.boolean().default(false),
     schedules: z.boolean().default(false),
     priority: z.boolean().default(false),
+    // Publish's other flags, so a definition publish accepts also simulates (REQ-344). The AI
+    // input guard stays off: the simulator doesn't play a guard's approval, so it refuses guards.
+    connections: z.boolean().default(false),
+    failureRouting: z.boolean().default(false),
+    agentNode: z.boolean().default(false),
     enforcedLimits: z.array(z.enum(['max_ai_tokens', 'timeout_seconds'])).default([]),
   }),
   budget: z.object({ maxEvents: z.int(), maxMs: z.int(), maxBytes: z.int() }),
@@ -76,7 +81,8 @@ const post = (message: SimulationMessage) => {
   port.postMessage(message);
 };
 const result = await simulateRequest(catalog, input, {
-  validation,
+  // Publish allows http_request's extra params exactly when connections are on.
+  validation: { ...validation, httpRequestParams: validation.connections },
   stepCeiling,
   budget,
   now: () => performance.now(),

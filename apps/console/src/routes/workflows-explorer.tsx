@@ -13,6 +13,7 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { StatusChip } from '../components/status-chip.js';
+import { nlCompilerEnabled, useBootFlags } from '../hooks/use-profile.js';
 import { useProjects } from '../hooks/use-projects.js';
 import { useWorkflowPages, useWorkflowStats } from '../hooks/use-workflow-console.js';
 
@@ -146,6 +147,7 @@ export function WorkflowsExplorer(props: {
   nested: boolean;
 }): JSX.Element {
   const { known: flagsRead, enabled, projects } = useProjects();
+  const describing = nlCompilerEnabled(useBootFlags());
   // Without projects the address's project is ignored, so the list stays the whole workspace.
   const folder = enabled && props.project !== undefined ? props.project : undefined;
   const current = projects.data?.find((p) => p.id === folder);
@@ -166,6 +168,11 @@ export function WorkflowsExplorer(props: {
       <div className="flex items-center gap-2">
         <h1 id="workflows-title">Workflows</h1>
         <ConceptHelp term="Workflow" />
+        {describing && (
+          <a className="ml-auto text-sm" href={hrefFor({ name: 'describe' })}>
+            Start from plain English
+          </a>
+        )}
       </div>
       {projects.isError && (
         <ErrorBanner error={projects.error} onRetry={() => void projects.refetch()} />

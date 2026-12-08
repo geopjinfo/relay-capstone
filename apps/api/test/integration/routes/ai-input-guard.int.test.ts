@@ -296,4 +296,12 @@ describe('REQ-499: injection guard on AI steps', () => {
       approval_id: 'apr_guard_1',
     });
   });
+  it("REQ-344: the simulator refuses a guarded definition, since it doesn't play the guard", async () => {
+    const res = await post(guarded, '/sandbox/simulate', {
+      definition: def('wf_guard_sim', 'block'),
+      trigger: { body: { message: 'hi' } },
+    });
+    expect(res.statusCode, res.body).toBe(422);
+    expect(errorOf(res.body).code).toBe('invalid_guards');
+  });
 });

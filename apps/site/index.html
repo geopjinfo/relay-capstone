@@ -50,16 +50,98 @@
           For operations teams who want AI to do real work without losing control of it.
         </p>
         <p class="cta">
-          <a class="btn-link primary" href="#proof-title">See it run</a>
+          <a class="btn-link primary" href="#demo-title">See it run</a>
+          <!-- try-link -->
           <a class="btn-link" href="https://github.com/geopjinfo/relay-capstone#readme"
             >Read the docs</a
           >
         </p>
       </section>
 
+      <section class="demo" id="demo" aria-labelledby="demo-title">
+        <h2 id="demo-title">Watch a run pick up after a restart</h2>
+        <p>
+          A recorded run of the Expense approval template: a $125 expense needs a finance approval,
+          then the employee gets an email. The page plays a recording and calls no server.
+        </p>
+        <figure class="demo-dag">
+          <svg viewBox="0 0 640 200" aria-hidden="true" focusable="false">
+            <path class="dag-edge" d="M112 50 H150" />
+            <path class="dag-edge" data-edge="is_large>finance_gate" d="M270 50 H310" />
+            <path class="dag-edge" data-edge="finance_gate>approved_notice" d="M430 50 H470" />
+            <path class="dag-edge" data-edge="is_large>auto_ok" d="M210 74 V150 H310" />
+            <g class="dag-node" data-state="done">
+              <rect x="2" y="26" width="110" height="48" />
+              <text x="12" y="46">Webhook</text>
+              <text class="kind" x="12" y="64">Trigger</text>
+            </g>
+            <g class="dag-node" data-node="is_large" data-state="done">
+              <rect x="150" y="26" width="120" height="48" />
+              <text x="160" y="46">is_large</text>
+              <text class="kind" x="160" y="64">Condition</text>
+            </g>
+            <g class="dag-node" data-node="finance_gate" data-state="done">
+              <rect x="310" y="26" width="120" height="48" />
+              <text x="320" y="46">finance_gate</text>
+              <text class="kind" x="320" y="64">Approval</text>
+            </g>
+            <g class="dag-node" data-node="approved_notice" data-state="done">
+              <rect x="470" y="26" width="160" height="48" />
+              <text x="480" y="46">approved_notice</text>
+              <text class="kind" x="480" y="64">Notify: email</text>
+            </g>
+            <g class="dag-node" data-node="auto_ok" data-state="skipped">
+              <rect x="310" y="126" width="120" height="48" />
+              <text x="320" y="146">auto_ok</text>
+              <text class="kind" x="320" y="164">Not taken</text>
+            </g>
+          </svg>
+          <figcaption>
+            The run&apos;s steps on the workflow graph. The transcript below says what each one did.
+          </figcaption>
+        </figure>
+        <noscript>
+          <p class="demo-hint">
+            The demo plays with JavaScript on. Without it, the transcript below is the whole run.
+          </p>
+        </noscript>
+        <div class="demo-controls" data-demo="controls" hidden>
+          <p class="demo-hint">
+            Press Play, then Restart worker while a step is in flight to stop the worker mid-run.
+          </p>
+          <button type="button" class="btn-link primary" data-demo="toggle">Play</button>
+          <button type="button" class="btn-link" data-demo="restart" aria-disabled="true">
+            Restart worker
+          </button>
+          <p class="demo-status">Playback: <span data-demo="status">Paused</span></p>
+        </div>
+        <h3 id="demo-transcript-title">Transcript</h3>
+        <!-- The log wraps the list: a role on the ol itself would orphan its items. -->
+        <div role="log" aria-labelledby="demo-transcript-title">
+          <ol class="demo-transcript" data-demo="transcript">
+            <li>A $125 expense for Train fare arrives on the webhook.</li>
+            <li>Step 1, is_large starts.</li>
+            <li>Step 1, is_large: $125 is over the limit, so it goes to finance_gate.</li>
+            <li>
+              Step 2, finance_gate, waits for an approval. Nothing runs until someone decides.
+            </li>
+            <li>Step 2, finance_gate starts.</li>
+            <li>Step 2, finance_gate: approved, so the run moves on.</li>
+            <li>Step 3, approved_notice starts.</li>
+            <li>
+              Step 3, approved_notice: the email goes to the mail service with key {run_id}:3.
+            </li>
+            <li>The run succeeded after 3 steps.</li>
+          </ol>
+        </div>
+      </section>
+
       <section class="proof" aria-labelledby="proof-title">
         <h2 id="proof-title">What each part of that promise means</h2>
-        <p class="note-muted">The screens below are drawings of the console, not screenshots.</p>
+        <p class="note-muted">
+          The screens below are taken from the console, running the seeded support ticket triage
+          workflow.
+        </p>
         <ol class="proof-list">
           <li class="proof-item" id="proof-finishes">
             <h3>Every run finishes</h3>
@@ -68,22 +150,28 @@
               run up at the step it reached and retries what failed.
             </p>
             <figure>
-              <div
-                class="specimen"
-                role="img"
-                aria-label="Run timeline: steps 1 and 2 succeeded, step 3 resumed after a restart and succeeded"
-              >
-                <span class="row"
-                  ><span class="mono">1</span> classify <span class="chip ok">Succeeded</span></span
-                >
-                <span class="row"
-                  ><span class="mono">2</span> lookup <span class="chip ok">Succeeded</span></span
-                >
-                <span class="row"
-                  ><span class="mono">3</span> fulfil <span class="chip ok">Succeeded</span></span
-                >
-                <span class="note">Resumed after restart at step 3</span>
-              </div>
+              <picture>
+                <source
+                  type="image/avif"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/timeline-dark.avif"
+                />
+                <source type="image/avif" srcset="/shots/timeline-light.avif" />
+                <source
+                  type="image/webp"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/timeline-dark.webp"
+                />
+                <img
+                  data-shot="timeline"
+                  src="/shots/timeline-light.webp"
+                  width="566"
+                  height="314"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Step trace of a support ticket run: classify, route, refund_gate, issue_refund and notify_customer all succeeded. The AI step needed one repair call, and issue_refund got HTTP 503 on attempt 1 and HTTP 200 on attempt 2."
+                />
+              </picture>
               <figcaption>The run timeline</figcaption>
             </figure>
           </li>
@@ -95,20 +183,28 @@
               on it at most once, so a restart doesn't place the same order twice.
             </p>
             <figure>
-              <div
-                class="specimen"
-                role="img"
-                aria-label="Step inspector: step key run_8f2c:3, sent on both attempts"
-              >
-                <span class="row"
-                  ><span class="label">Step key</span> <span class="mono">run_8f2c:3</span></span
-                >
-                <span class="row"><span class="label">Attempt 1</span> no answer, timed out</span>
-                <span class="row"><span class="label">Attempt 2</span> 200, same step key</span>
-                <span class="note"
-                  >The service honours the key, so it acted on it at most once</span
-                >
-              </div>
+              <picture>
+                <source
+                  type="image/avif"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/inspector-dark.avif"
+                />
+                <source type="image/avif" srcset="/shots/inspector-light.avif" />
+                <source
+                  type="image/webp"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/inspector-dark.webp"
+                />
+                <img
+                  data-shot="inspector"
+                  src="/shots/inspector-light.webp"
+                  width="448"
+                  height="264"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Step inspector for step 4, issue_refund: succeeded on attempt 2, with the idempotency key of the run id and step 4."
+                />
+              </picture>
               <figcaption>The step inspector</figcaption>
             </figure>
           </li>
@@ -119,18 +215,28 @@
               recorded with who made it, when, and what they saw.
             </p>
             <figure>
-              <div
-                class="specimen"
-                role="img"
-                aria-label="Approval card: expense of 1,240 waiting for a decision, with Approve and continue and Reject and stop run"
-              >
-                <span class="row"><span class="chip wait">Waiting for a decision</span></span>
-                <span class="row">Expense 1,240.00 for travel</span>
-                <span class="row"
-                  ><span class="btn primary">Approve and continue</span>
-                  <span class="btn">Reject and stop run</span></span
-                >
-              </div>
+              <picture>
+                <source
+                  type="image/avif"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/approval-dark.avif"
+                />
+                <source type="image/avif" srcset="/shots/approval-light.avif" />
+                <source
+                  type="image/webp"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/approval-dark.webp"
+                />
+                <img
+                  data-shot="approval"
+                  src="/shots/approval-light.webp"
+                  width="430"
+                  height="974"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Approval card on a phone: a refund for order ord_2002 waiting for approval at refund_gate, step 3, with Reject and Approve buttons."
+                />
+              </picture>
               <figcaption>The approval card</figcaption>
             </figure>
           </li>
@@ -142,19 +248,28 @@
               instead of acting on it.
             </p>
             <figure>
-              <div
-                class="specimen"
-                role="img"
-                aria-label="AI step: chose escalate from 3 allowed options"
-              >
-                <span class="row"
-                  ><span class="label">Allowed</span>
-                  <span class="mono">approve · escalate · reject</span></span
-                >
-                <span class="note"
-                  >Chose <span class="mono">escalate</span> from 3 allowed options</span
-                >
-              </div>
+              <picture>
+                <source
+                  type="image/avif"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/ai-dark.avif"
+                />
+                <source type="image/avif" srcset="/shots/ai-light.avif" />
+                <source
+                  type="image/webp"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/ai-dark.webp"
+                />
+                <img
+                  data-shot="ai"
+                  src="/shots/ai-light.webp"
+                  width="448"
+                  height="1034"
+                  loading="lazy"
+                  decoding="async"
+                  alt="AI tab of the classify step: the first answer chose category refund, which is not one of the allowed values refund_request, complaint and question. The repair call chose refund_request and matched the schema."
+                />
+              </picture>
               <figcaption>The AI step</figcaption>
             </figure>
           </li>
@@ -165,24 +280,258 @@
               the run is kept. Share the run link with anyone who can open the console.
             </p>
             <figure>
-              <div
-                class="specimen"
-                role="img"
-                aria-label="Run page: run run_8f2c with its steps, attempts and timing, and a Copy button for the run id"
-              >
-                <span class="row"
-                  ><span class="label">Run</span> <span class="mono">run_8f2c</span>
-                  <span class="btn">Copy</span></span
-                >
-                <span class="row"
-                  ><span class="mono">3</span> fulfil · attempt 2 ·
-                  <span class="mono">1.2 s</span></span
-                >
-              </div>
+              <picture>
+                <source
+                  type="image/avif"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/run-dark.avif"
+                />
+                <source type="image/avif" srcset="/shots/run-light.avif" />
+                <source
+                  type="image/webp"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/run-dark.webp"
+                />
+                <img
+                  data-shot="run"
+                  src="/shots/run-light.webp"
+                  width="1280"
+                  height="800"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Run page of a succeeded support ticket triage run: its status, trigger, duration and steps, the step trace, the graph, and step 4 open in the inspector."
+                />
+              </picture>
               <figcaption>The run page</figcaption>
             </figure>
           </li>
         </ol>
+      </section>
+
+      <section class="measured" aria-labelledby="measured-title">
+        <h2 id="measured-title">Measured, with the command to repeat it</h2>
+        <p class="note-muted">
+          Each result names the date, the commit and the command it came from, and what it doesn't
+          show. They come from small test hosts, so read them as a floor for that setup.
+        </p>
+        <ul class="measured-list">
+          <li class="measured-item" id="measured-throughput-slow-upstream">
+            <h3>Runs finished a second when every run makes one 200 ms outside call</h3>
+            <p class="measured-figure">50 runs/s sustained, 53.1 runs/s peak</p>
+            <p>
+              2 apis started with RELAY_DEMO_TOKEN_DISABLED=false and RELAY_ENFORCE_LIMITS=false, 3
+              workers with 4 slots each, Postgres and the mock world on one shared 4 vCPU host; the
+              commit plus the scenario 5 script, which merged after it
+            </p>
+            <p class="note-muted">
+              One shared 4 vCPU host that also ran the load generator, one outside call per run, and
+              "sustained" judged by hand from an early cut of the script. A later run of the same
+              shape under a stricter rule (E-024) gave 45 runs/s sustained and 47.1 peak. A floor
+              for that shape of work, not a figure for yours.
+            </p>
+            <dl class="measured-meta">
+              <dt>Date</dt>
+              <dd>2026-12-01</dd>
+              <dt>Commit</dt>
+              <dd>
+                <a
+                  href="https://github.com/geopjinfo/relay-capstone/commit/3d0098ef"
+                  aria-label="Commit 3d0098ef on GitHub"
+                  ><code>3d0098ef</code></a
+                >
+              </dd>
+              <dt>Command</dt>
+              <dd>
+                <code
+                  >RELAY_DEMO_TOKEN=... pnpm load --scenario 5 --url
+                  http://127.0.0.1:8080,http://127.0.0.1:8081 --stages 20,35,50,65 --stage-seconds
+                  30 --latency-ms 200</code
+                >
+              </dd>
+              <dt>Record</dt>
+              <dd>
+                <a
+                  href="https://github.com/geopjinfo/relay-capstone/blob/main/EXPERIMENTS.md#e-013-saturation-with-injected-upstream-latency-where-throughput-stops-growing"
+                  >E-013</a
+                >
+              </dd>
+            </dl>
+          </li>
+          <li class="measured-item" id="measured-throughput-ten-workers">
+            <h3>Runs finished a second at 10 workers, same 200 ms outside call</h3>
+            <p class="measured-figure">81 to 85 runs/s peak, 0 duplicates in 19,726 runs</p>
+            <p>
+              2 apis, 10 workers with 4 slots each, production profile, one 4 vCPU host; one arm on
+              Postgres alone (81) and one with the Redis adapters (85)
+            </p>
+            <p class="note-muted">
+              Sustained was 50 runs/s: from 100 runs/s offered, part of every stage was refused with
+              503. The host ran out of CPU at 95 to 97% busy. With 5,000 live event streams open,
+              peak at 3 workers fell from 47 to 23 runs/s, and at 10 workers the apis stopped
+              answering.
+            </p>
+            <dl class="measured-meta">
+              <dt>Date</dt>
+              <dd>2026-12-07</dd>
+              <dt>Commit</dt>
+              <dd>
+                <a
+                  href="https://github.com/geopjinfo/relay-capstone/commit/77d63678"
+                  aria-label="Commit 77d63678 on GitHub"
+                  ><code>77d63678</code></a
+                >
+              </dd>
+              <dt>Command</dt>
+              <dd><code>pnpm bench:scale --streams 0</code></dd>
+              <dt>Record</dt>
+              <dd>
+                <a
+                  href="https://github.com/geopjinfo/relay-capstone/blob/main/EXPERIMENTS.md#e-024-scale-benchmark-postgres-against-redis-adapters-at-1-3-and-10-workers-req-588"
+                  >E-024</a
+                >
+              </dd>
+            </dl>
+          </li>
+          <li class="measured-item" id="measured-gate-duplicates">
+            <h3>
+              Duplicate side effects in the graded gate: smoke test, a live kill -9 and two workers
+            </h3>
+            <p class="measured-figure">0 duplicates in 32 sends</p>
+            <p>
+              Core docker compose on a fresh volume, graded profile, the pack's mock world: the
+              smoke test, a kill -9 while a run waits on a delay, and 20 runs across two workers
+            </p>
+            <p class="note-muted">
+              The kill comes while a run waits on a delay, with no call in flight; the drill below
+              and the verification report cover that window. The mock world honours the step key, so
+              this shows what Relay sends, not what a service that ignores the key does with it.
+            </p>
+            <dl class="measured-meta">
+              <dt>Date</dt>
+              <dd>2026-12-08</dd>
+              <dt>Commit</dt>
+              <dd>
+                <a
+                  href="https://github.com/geopjinfo/relay-capstone/commit/bac8fe3b"
+                  aria-label="Commit bac8fe3b on GitHub"
+                  ><code>bac8fe3b</code></a
+                >
+              </dd>
+              <dt>Command</dt>
+              <dd><code>pnpm gate:graded --skip-suite</code></dd>
+              <dt>Record</dt>
+              <dd>
+                <a
+                  href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/verification-report.md#11-published-proof-gate-run-req-484"
+                  >Verification report, section 11</a
+                >
+              </dd>
+            </dl>
+          </li>
+          <li class="measured-item" id="measured-drill-ignores-key">
+            <h3>Repeats after kill -9 against a receiver that ignores Idempotency-Key</h3>
+            <p class="measured-figure">10 repeats from 10 kills</p>
+            <p>
+              Production profile, worker killed right after its call returned and before the
+              checkpoint, another worker resumes with the same key
+            </p>
+            <p class="note-muted">
+              This is the cost of a service that ignores the key: one repeat for each crash in that
+              window. The idempotency badge marks such a step as one that may repeat.
+            </p>
+            <dl class="measured-meta">
+              <dt>Date</dt>
+              <dd>2026-12-08</dd>
+              <dt>Commit</dt>
+              <dd>
+                <a
+                  href="https://github.com/geopjinfo/relay-capstone/commit/bac8fe3b"
+                  aria-label="Commit bac8fe3b on GitHub"
+                  ><code>bac8fe3b</code></a
+                >
+              </dd>
+              <dt>Command</dt>
+              <dd>
+                <code>STRIPE_DRILL_TARGET=stand-in RELAY_DRILL_ROUNDS=10 pnpm drill:real-api</code>
+              </dd>
+              <dt>Record</dt>
+              <dd>
+                <a
+                  href="https://github.com/geopjinfo/relay-capstone/blob/main/EXPERIMENTS.md#e-025-duplicates-after-kill--9-against-real-targets-req-483"
+                  >E-025</a
+                >
+              </dd>
+            </dl>
+          </li>
+          <li class="measured-item" id="measured-drill-stripe">
+            <h3>Repeats after kill -9 against Stripe test mode, which honours Idempotency-Key</h3>
+            <p class="measured-figure">Waiting on a Stripe sandbox key</p>
+            <p>The same drill against a Stripe sandbox, one customer per round</p>
+            <p class="note-muted">
+              Not run yet. A loopback stand-in that keeps answers per key the way Stripe documents
+              gave 0 repeats, which checks the drill, not Stripe.
+            </p>
+            <dl class="measured-meta">
+              <dt>Date</dt>
+              <dd><span class="chip wait">Not run yet</span></dd>
+              <dt>Command</dt>
+              <dd>
+                <code
+                  >STRIPE_TEST_SECRET_KEY=sk_test_... RELAY_DRILL_ROUNDS=10 pnpm
+                  drill:real-api</code
+                >
+              </dd>
+              <dt>Record</dt>
+              <dd>
+                <a
+                  href="https://github.com/geopjinfo/relay-capstone/blob/main/EXPERIMENTS.md#e-025-duplicates-after-kill--9-against-real-targets-req-483"
+                  >E-025</a
+                >
+              </dd>
+            </dl>
+          </li>
+        </ul>
+        <h3 id="limits-title">Documented limits</h3>
+        <table class="limits" aria-labelledby="limits-title">
+          <thead>
+            <tr>
+              <th scope="col">Limit</th>
+              <th scope="col">Default</th>
+              <th scope="col">Set by</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr id="limit-step-cap">
+              <th scope="row">Steps a run may take</th>
+              <td>limits.max_steps, at most 1,000</td>
+              <td><code>ENGINE_MAX_STEPS_CEILING</code></td>
+            </tr>
+            <tr id="limit-request-body">
+              <th scope="row">Request body for webhooks and triggers</th>
+              <td>1 MiB</td>
+              <td>
+                fixed in the api; other routes set their own, from 1 KiB to 32 MiB for OpenAPI
+                imports
+              </td>
+            </tr>
+            <tr id="limit-rate-limits">
+              <th scope="row">Requests per 60 s window under the production profile</th>
+              <td>300 per address on /hooks, 600 per workflow, 600 per API key</td>
+              <td>
+                <code>RELAY_RATE_HOOK_IP</code>, <code>RELAY_RATE_HOOK_WORKFLOW</code>,
+                <code>RELAY_RATE_API_KEY</code> and <code>RELAY_RATE_WINDOW_SECONDS</code>, or the
+                runtime settings an admin changes
+              </td>
+            </tr>
+            <tr id="limit-queue-admission">
+              <th scope="row">
+                Ready jobs before triggers get 503 with Retry-After, production profile
+              </th>
+              <td>10,000</td>
+              <td><code>RELAY_MAX_READY_JOBS</code></td>
+            </tr>
+          </tbody>
+        </table>
       </section>
 
       <section class="how" aria-labelledby="how-title">
@@ -422,5 +771,6 @@
       </nav>
       <p>Relay is open source under the Apache-2.0 licence.</p>
     </footer>
+    <script type="module" src="./src/demo/demo.ts"></script>
   </body>
 </html>

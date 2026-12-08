@@ -21,6 +21,8 @@ import { createRequestRepository } from './repositories/request-repository.js';
 import { createGatewayService } from './services/gateway-service.js';
 import { createProviderConnections } from './services/provider-connections.js';
 import { createWorkspaceRoutes } from './services/workspace-routes.js';
+import { createRunKeys } from './services/run-keys.js';
+import { createRunKeyRepository } from './repositories/run-key-repository.js';
 import { createRouteRepository } from './repositories/route-repository.js';
 import { createRequestLogService } from './services/request-log-service.js';
 import { startSweeper } from './services/sweep-service.js';
@@ -109,6 +111,16 @@ const routes =
           models: (workspaceId, id) => connections.service.models(workspaceId, id),
         }),
       };
+const runKeys =
+  connections === undefined || connectionSettings === undefined
+    ? undefined
+    : {
+        adminToken: connections.adminToken,
+        service: createRunKeys({
+          repo: createRunKeyRepository(pool),
+          limits: connectionSettings.runKey,
+        }),
+      };
 const gateway = createGatewayService(config.gateway, {
   keys,
   externalKeys: config.externalKeys,
@@ -130,6 +142,7 @@ const app = buildApp({
   chat: createChatController(gateway),
   ...(connections === undefined ? {} : { connections }),
   ...(routes === undefined ? {} : { routes }),
+  ...(runKeys === undefined ? {} : { runKeys }),
   // Config refuses external keys without provider connections, so connections is set here.
   ...(config.externalKeys && connections !== undefined
     ? {
@@ -164,7 +177,8 @@ const sweeper = startSweeper({
   log: logger,
 });
 
-// Expired cache entries go on the same cadence; with the cache off there are none to find.
+// Expired cache and answer-replay entries (REQ-570) go on the same cadence; with both off there
+// are none to find.
 const cachePurge = startSweeper({
   sweep: (limit) => cache.purge(limit),
   everyMs: config.sweepMs,

@@ -1,5 +1,6 @@
 import { createContext, useContext, type JSX, type ReactNode } from 'react';
 import type { ApiClient } from './api-fetch.js';
+import type { VisitorStore } from './demo-visitor-store.js';
 import type { SessionStore } from './session-store.js';
 import type { TokenStore } from './token-store.js';
 
@@ -8,6 +9,11 @@ export interface ApiServices {
   tokens: TokenStore;
   /** Cookie sign-in (REQ-211); App makes its own when absent, as most tests leave it. */
   sessions?: SessionStore;
+  /**
+   * The hosted trial's client and visitor token (REQ-486), apart from the platform's, for
+   * `#/try`; without it that page says the trial isn't available.
+   */
+  demo?: { client: ApiClient; visitors: VisitorStore };
 }
 
 const ApiContext = createContext<ApiServices | null>(null);

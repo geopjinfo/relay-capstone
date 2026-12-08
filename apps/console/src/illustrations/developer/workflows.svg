@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 96" width="160" height="96">
+  <title>A workflow drawn as steps joined by lines</title>
+  <g id="ink" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter">
+    <rect x="8" y="38" width="28" height="20"/>
+    <path d="M36 48 H60 M88 48 H100 V24 H112 M100 48 V72 H112"/>
+    <rect x="112" y="14" width="40" height="20"/>
+    <rect x="112" y="62" width="40" height="20"/>
+    <path d="M14 48 H30 M118 24 H140 M118 72 H134"/>
+  </g>
+  <g id="accent" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter">
+    <rect x="60" y="38" width="28" height="20"/>
+    <path d="M74 42 V54 M68 48 H80"/>
+  </g>
+</svg>

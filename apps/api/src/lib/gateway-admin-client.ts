@@ -83,10 +83,23 @@ export type RouteAnswer =
   /** The reason is for the log only. */
   | { readonly kind: 'unavailable'; readonly reason: string };
 
+export type RunKeyAnswer =
+  /** The key itself: the caller seals it and never logs or returns it. */
+  | { readonly kind: 'ok'; readonly keyId: string; readonly key: string }
+  /** Another key holds the run key's id at the gateway, so nothing was minted. */
+  | { readonly kind: 'taken' }
+  /**
+   * The gateway may or may not have minted: a timeout or a lost answer can hide a new key. The
+   * reason is for the log only.
+   */
+  | { readonly kind: 'unavailable'; readonly reason: string };
+
 export interface GatewayAdmin {
   connection(workspaceId: string, request: ConnectionRequest): Promise<ConnectionAnswer>;
   /** A workspace's named routes (REQ-415). */
   route(workspaceId: string, request: RouteRequest): Promise<RouteAnswer>;
+  /** Mints the workspace's run key; the gateway keeps only its hash (REQ-416). */
+  mintRunKey(workspaceId: string): Promise<RunKeyAnswer>;
   /** `GET /admin/requests` with these query parameters (REQ-419). */
   listRequests(params: Readonly<Record<string, string>>): Promise<GatewayAnswer>;
   /** `GET /admin/capture` (REQ-424). */
@@ -119,6 +132,11 @@ const RouteRefusal = z.object({
     z.object({ code: z.literal('route_limit') }),
     z.object({ code: z.literal('route_version_limit') }),
   ]),
+});
+
+const RunKeyMint = z.strictObject({
+  keyId: z.string(),
+  key: z.string().regex(/^prk_[A-Za-z0-9_-]{43}$/),
 });
 
 function codeOf(body: unknown): string | undefined {
@@ -269,6 +287,47 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
       } catch {
         return { kind: 'unavailable' };
       }
+    },
+    async mintRunKey(workspaceId) {
+      const url = new URL(`admin/workspaces/${encodeURIComponent(workspaceId)}/run-key`, base);
+      if (!secureGatewayAdminUrl(url, s.trustedLocalOrigin)) {
+        return { kind: 'unavailable', reason: 'insecure_admin_transport' };
+      }
+      let response;
+      try {
+        response = await exchange(
+          {
+            method: 'POST',
+            url: url.toString(),
+            headers: { authorization: `Bearer ${s.adminToken}` },
+          },
+          {
+            timeoutMs: s.timeoutMs,
+            maxResponseBytes: MAX_RESPONSE_BYTES,
+            signal: new AbortController().signal,
+          },
+        );
+      } catch (err) {
+        return {
+          kind: 'unavailable',
+          reason: err instanceof UpstreamError ? err.code : 'unreachable',
+        };
+      }
+      if (response.tooLarge) return { kind: 'unavailable', reason: 'response_too_large' };
+      if (response.unparsedJson) return { kind: 'unavailable', reason: 'unparsed_json' };
+      if (response.status === 409 && codeOf(response.body) === 'run_key_taken') {
+        return { kind: 'taken' };
+      }
+      if (response.status !== 200) {
+        return { kind: 'unavailable', reason: `status_${String(response.status)}` };
+      }
+      const minted = RunKeyMint.safeParse(response.body);
+      if (!minted.success) return { kind: 'unavailable', reason: 'unexpected_shape' };
+      // A key for any other workspace must never be stored as this one's.
+      if (minted.data.keyId !== `run:${workspaceId}`) {
+        return { kind: 'unavailable', reason: 'unexpected_key_id' };
+      }
+      return { kind: 'ok', keyId: minted.data.keyId, key: minted.data.key };
     },
     async route(workspaceId, request) {
       const url = new URL(`admin/workspaces/${encodeURIComponent(workspaceId)}/routes`, base);

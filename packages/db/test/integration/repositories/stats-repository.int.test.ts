@@ -285,3 +285,86 @@ async function insertWorkflowVia(r: Repositories): Promise<void> {
     nodes: [{ id: 'n', type: 'notify', params: {}, next: null }],
   });
 }
+
+describe('AI spend days for the forecast', () => {
+  // Its own workspace, so the other suites' rows and this one's never meet.
+  const WS = 'ws_spend_days';
+  const on = (): UnitOfWork<Repositories> => uowOn(pool, WS);
+  const days = (from: string, to: string) =>
+    on().transaction(async (r) => ({ ok: true, d: await r.stats.aiSpendDays({ from, to }) }));
+  const read = ['2026-11-01T00:00:00Z', '2026-11-03T00:00:00Z'] as const;
+
+  beforeAll(async () => {
+    await db.pool.query(
+      `INSERT INTO workspaces (id, org_id, name) VALUES ($1, 'org_default', 'Spend days')`,
+      [WS],
+    );
+    // 105 workflows, wf_d000 the cheapest at 1 a day up to wf_d104 at 105, each on its own model
+    // m_d000..m_d104 on 1 and 2 November. One workflow and one model share the name "same", so the
+    // two splits must not mix. wf_d000 has a budget, so it stays past the cut of 100.
+    await db.pool.query(
+      `INSERT INTO ai_cost_ledger (workspace_id, workflow_id, run_id, step_seq, attempt, call_no,
+         node_id, model_requested, model_returned, prompt_tokens, completion_tokens, cost_micros,
+         cost_source, created_at)
+       SELECT $1, 'wf_d' || lpad(n::text, 3, '0'), 'run_d' || n || '_' || d, 1, 1, 1, 'n',
+              'm_d' || lpad(n::text, 3, '0'), 'm_d' || lpad(n::text, 3, '0'), 1, 1, n + 1,
+              'provider', timestamptz '2026-11-01T12:00:00Z' + d * interval '1 day'
+       FROM generate_series(0, 104) n, generate_series(0, 1) d
+       UNION ALL
+       SELECT $1, 'same', 'run_same', 1, 1, 1, 'n', 'm_x', 'm_x', 1, 1, 1000000,
+              'provider', timestamptz '2026-11-02T00:00:00Z'
+       UNION ALL
+       SELECT $1, 'wf_y', 'run_same_m', 1, 1, 1, 'n', 'same', 'same', 1, 1, 2000000,
+              'provider', timestamptz '2026-11-02T00:00:00Z'`,
+      [WS],
+    );
+    await db.pool.query(
+      `INSERT INTO ai_budgets (workspace_id, scope, workflow_id, limit_micros)
+       VALUES ($1, 'workflow', 'wf_d000', 1), ($1, 'workflow', 'wf_d001', 1)`,
+      [WS],
+    );
+    // wf_d001's budget belongs to another workspace's row too; only this workspace's counts.
+    await db.pool.query(
+      `INSERT INTO ai_budgets (workspace_id, scope, workflow_id, limit_micros)
+       VALUES ('ws_other', 'workflow', 'wf_d002', 1)`,
+    );
+  });
+
+  it('REQ-429: keeps the dearest 100 workflows and models, then every budgeted workflow with its days', async () => {
+    const { d } = await days(...read);
+    const wf = d.workflows.map((w) => w.workflowId).sort();
+    // 107 workflows spent: same, wf_y and wf_d000..104. The dearest 100 are same, wf_y and
+    // wf_d007..wf_d104; wf_d000 and wf_d001 come back on their budgets, wf_d002..006 don't.
+    expect(wf).toHaveLength(102);
+    expect(wf).toContain('wf_d000');
+    expect(wf).toContain('wf_d001');
+    for (const cut of ['wf_d002', 'wf_d003', 'wf_d006']) expect(wf).not.toContain(cut);
+    expect(wf).toContain('wf_d007');
+    expect(d.workflows.find((w) => w.workflowId === 'wf_d000')?.days).toEqual([
+      { day: '2026-11-01', costMicros: '1' },
+      { day: '2026-11-02', costMicros: '1' },
+    ]);
+    // Models have no budgets, so only the dearest 100 of the 107.
+    const models = d.models.map((m) => m.model);
+    expect(models).toHaveLength(100);
+    expect(models).not.toContain('m_d006');
+    expect(models).toContain('m_d007');
+  });
+
+  it('REQ-429: the total, workflow and model splits never mix, even when a name is in two', async () => {
+    const { d } = await days(...read);
+    // Every call on the 1st costs 1..105, and the 2nd adds 3,000,000 from the two "same" calls.
+    const perDay = (105 * 106) / 2;
+    expect(d.total).toEqual([
+      { day: '2026-11-01', costMicros: String(perDay) },
+      { day: '2026-11-02', costMicros: String(perDay + 3_000_000) },
+    ]);
+    expect(d.workflows.find((w) => w.workflowId === 'same')?.days).toEqual([
+      { day: '2026-11-02', costMicros: '1000000' },
+    ]);
+    expect(d.models.find((m) => m.model === 'same')?.days).toEqual([
+      { day: '2026-11-02', costMicros: '2000000' },
+    ]);
+    expect(d.firstDay).toBe('2026-11-01');
+  });
+});
