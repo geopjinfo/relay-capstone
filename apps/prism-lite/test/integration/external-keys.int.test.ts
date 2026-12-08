@@ -318,20 +318,24 @@ describe('REQ-423: migration 0022 refuses to add the key functions over an unsaf
       'DROP TRIGGER keys_touch ON prism.keys; DROP FUNCTION prism.keys_touch()',
       /must have no triggers/,
     ],
-  ])('when %s', async (_name, unsafe, undo, refusal) => {
-    const own = await createPrismDb();
-    try {
-      await own.pool.query(UNDO_0022);
-      await own.pool.query(unsafe);
-      await expect(migratePrism({ databaseUrl: own.url })).rejects.toThrow(refusal);
-      const fn = await own.pool.query<{ f: string | null }>(
-        "SELECT to_regprocedure('prism.mint_external_key(text, text, text, text, text[], integer, bigint)')::text AS f",
-      );
-      expect(fn.rows[0]?.f).toBeNull();
-      await own.pool.query(undo);
-      expect(await migratePrism({ databaseUrl: own.url })).toEqual(['0022_external_keys']);
-    } finally {
-      await own.drop();
-    }
-  }, 60_000);
+  ])(
+    'when %s',
+    async (_name, unsafe, undo, refusal) => {
+      const own = await createPrismDb();
+      try {
+        await own.pool.query(UNDO_0022);
+        await own.pool.query(unsafe);
+        await expect(migratePrism({ databaseUrl: own.url })).rejects.toThrow(refusal);
+        const fn = await own.pool.query<{ f: string | null }>(
+          "SELECT to_regprocedure('prism.mint_external_key(text, text, text, text, text[], integer, bigint)')::text AS f",
+        );
+        expect(fn.rows[0]?.f).toBeNull();
+        await own.pool.query(undo);
+        expect(await migratePrism({ databaseUrl: own.url })).toEqual(['0022_external_keys']);
+      } finally {
+        await own.drop();
+      }
+    },
+    60_000,
+  );
 });
