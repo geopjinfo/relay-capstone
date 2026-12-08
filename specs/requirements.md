@@ -3915,6 +3915,16 @@ Part three, the console page (D-1674):
 - `?suite=&run=` opens a run: its state and how many cases are done, the pass rate, pass/fail/error counts, cost, tokens and p50/p95 latency, a confusion matrix per enum field, and each case's outcome, wrong fields, error code, model, tokens, cost (or "unpriced") and latency. A queued or running run is read again every 2 s until it ends (not after a failed read), and can be cancelled from the page. A run opened under another suite links to its own suite instead of showing it. Pass rates round down to one decimal, so a near-pass never reads as 100%.
 - Saving and editing suites stays in the api for now.
 
+### REQ-500 Evals page (v2 Should, G12, size M)
+
+Promotes REQ-283 to Should. Depends on REQ-283, REQ-415 for routes, REQ-282 for prompt references and REQ-233 for schedules. Decisions D-1675 onward. The triage corpus ships as an example suite, runs can be pinned to a route version, and a suite can run on a schedule as well as on demand. Built in parts: the example suites first, then the schedule, then the route pin once REQ-416's route pins land.
+
+Part one, example suites (D-1675):
+
+- `pnpm eval:suites -- --api <url>`, with an api key that has `workflows:read` and `workflows:write` in `RELAY_API_KEY`, saves Relay's example eval suites into that key's workspace. It reads each suite's newest version and saves with it as `expectedVersion`, so an unchanged example is answered 200 and stays the same version. `--print` writes the suites as JSON instead and calls nothing. The key is read from the environment only, never an argument. Exit codes: 0 when every suite saved or was unchanged, 1 when the api refused one (its status and error code are printed), 2 for bad usage (including an `--api` that isn't an http(s) URL, or a key that is missing or holds whitespace or control characters, which is never printed), 3 when the api couldn't be reached or answered with something that isn't its JSON. A failure on one suite doesn't stop the next.
+- The examples are built from their source files each time, never kept as a copy. `support-triage` takes the seed `wf_support_triage` workflow's `classify` prompt and `output_schema` unchanged, and scores `category`. Its cases are the pack's labelled `wf_support_triage` sample payloads, then the REQ-111 adversarial corpus. A corpus case that accepts more than one category can't be exact-matched, so it is left out and the import names it. A corpus case whose body is already a pack payload is not added twice.
+- Nothing is seeded: graded and an untouched production workspace have no eval suites until someone imports them.
+
 ### REQ-284 `wait_event` step (v2 Should, G6, GR, size M)
 
 Extends REQ-207 with another extension node, beside `code` and `match_input`. Decisions D-1190 onward. Built in two parts: the engine, database and worker first, then the api's delivery routes. The REQ is done when both have landed.
