@@ -120,6 +120,18 @@ function masked(workflow: Workflow): Workflow {
   };
 }
 
+/** Reads the boot flags only here, inside the signed-in part, so a token tab makes v1's calls. */
+function TenantSecretsSection(props: { workflow: Workflow }): JSX.Element | null {
+  if (!secretBindingsEnabled(useBootFlags())) return null;
+  return (
+    <SectionBoundary fallback="Tenant secrets couldn't be shown. Reload the page to try again.">
+      <Suspense fallback={<Loading />}>
+        <TenantSecrets workflow={props.workflow} />
+      </Suspense>
+    </SectionBoundary>
+  );
+}
+
 /**
  * A token tab gets v1's read-only page (REQ-029): workflows are created and published through the
  * API. A signed-in session adds the last 24 hours, versions with publish and rollback, the diff
@@ -132,7 +144,6 @@ export function WorkflowDetailPage(props: {
 }): JSX.Element {
   const workflow = useWorkflow(props.workflowId);
   const signedIn = useSignedIn();
-  const boot = useBootFlags();
   return (
     <section aria-labelledby="workflow-title">
       {workflow.data === undefined && <h1 id="workflow-title">Workflow {props.workflowId}</h1>}
@@ -162,13 +173,7 @@ export function WorkflowDetailPage(props: {
             <WorkflowOperations workflow={masked(workflow.data)} compare={props.compare ?? null} />
             <AuditHistory targetType="workflow" targetId={workflow.data.id} />
           </Suspense>
-          {secretBindingsEnabled(boot) && (
-            <SectionBoundary fallback="Tenant secrets couldn't be shown. Reload the page to try again.">
-              <Suspense fallback={<Loading />}>
-                <TenantSecrets workflow={workflow.data} />
-              </Suspense>
-            </SectionBoundary>
-          )}
+          <TenantSecretsSection workflow={workflow.data} />
         </>
       )}
     </section>
