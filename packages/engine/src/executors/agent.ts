@@ -131,10 +131,12 @@ function canonical(value: unknown): unknown {
 export function sentArguments(tool: AgentTool, call: ToolCall): Readonly<Record<string, unknown>> {
   const declared = tool.inputSchema['properties'];
   const names = isObject(declared) ? Object.keys(declared) : [];
-  const sent = canonical(
-    Object.fromEntries(Object.entries(call.arguments).filter(([k]) => names.includes(k))),
+  return Object.fromEntries(
+    Object.keys(call.arguments)
+      .filter((k) => names.includes(k))
+      .sort()
+      .map((k) => [k, canonical(call.arguments[k])]),
   );
-  return isObject(sent) ? sent : {};
 }
 
 /**

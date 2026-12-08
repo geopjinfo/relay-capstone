@@ -83,7 +83,10 @@ const tracker: McpConnectionView = { type: 'mcp', tools: ['search_issues', 'crea
 
 function errorsOf(
   def: WorkflowDefinition,
-  opts: { mcpTools?: boolean; mcpConnections?: Record<string, McpConnectionView | null> },
+  opts: {
+    mcpTools?: boolean;
+    mcpConnections?: Record<string, McpConnectionView | null> | 'unread';
+  },
 ): string[][] {
   const result = validateDefinition(def, on.pack, {
     extension: on.extension,
@@ -413,5 +416,35 @@ describe('agent MCP tools', () => {
     );
     expect(parked.result.message).not.toContain('extra');
     expect(parked.input).toMatchObject({ body: { query: 'bug' } });
+  });
+
+  it('REQ-470: structured content reaches the row, and a malformed materialized target sends nothing', async () => {
+    const { calls, caller } = recordingCaller({
+      isError: false,
+      content: [],
+      structuredContent: { found: 2 },
+    });
+    const planned = materialized({
+      ...step({ history: call('search'), readOnly: { TRACKER: ['search_issues'] } }),
+    });
+    const ok = await agentToolExecutor(unusedHttp, caller).execute(planned, ctx);
+    expect(ok).toMatchObject({
+      kind: 'succeeded',
+      output: { body: { is_error: false, content: [], structured_content: { found: 2 } } },
+    });
+    expect(calls).toHaveLength(1);
+    for (const mcp of ['TRACKER', { url: 'https://x.test/mcp', tool: 't', authorization: 7 }]) {
+      const bad = { ...planned, input: { ...planned.input, mcp } };
+      expect(await agentToolExecutor(unusedHttp, caller).execute(bad, ctx)).toMatchObject({
+        kind: 'failed',
+        error: { code: 'connection_unusable' },
+      });
+    }
+    const noArgs = { ...planned, input: { ...planned.input, arguments: 'x' } };
+    expect(await agentToolExecutor(unusedHttp, caller).execute(noArgs, ctx)).toMatchObject({
+      kind: 'failed',
+      error: { code: 'connection_unusable' },
+    });
+    expect(calls).toHaveLength(1);
   });
 });
