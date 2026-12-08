@@ -119,7 +119,7 @@ describe('initial migration', () => {
       '0078_validate_teams_account_links',
       '0079_mcp_connections',
       '0080_worker_operation_reads',
-      '0081_run_ai_node_models',
+      '0082_run_ai_node_models',
     ]);
   });
 
