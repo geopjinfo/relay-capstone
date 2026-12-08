@@ -75,7 +75,7 @@ describe('landing motion (REQ-399)', () => {
     await page.close();
   }, 60_000);
 
-  it('REQ-399: no animation on the page repeats, and the page loads no script', async () => {
+  it('REQ-399: no animation on the page repeats, and the page loads only the demo script', async () => {
     const page = await open('no-preference');
     const timings = await page.evaluate(() =>
       document
@@ -84,7 +84,9 @@ describe('landing motion (REQ-399)', () => {
     );
     expect(timings.length).toBeGreaterThan(0);
     for (const iterations of timings) expect(iterations).toBe(1);
-    expect(await page.locator('script').count()).toBe(0);
+    // The live demo's module (REQ-392) is the page's one script.
+    expect(await page.locator('script').count()).toBe(1);
+    expect(await page.locator('script[type="module"][src^="/assets/"]').count()).toBe(1);
     await page.close();
   }, 60_000);
 });

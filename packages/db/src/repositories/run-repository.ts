@@ -56,7 +56,23 @@ type FailureSource =
       readonly errorCode: string | undefined;
       readonly nodeId: string | undefined;
       readonly finishedAt: Date | null;
+      /** The failed run's trigger input, for its handler's undo steps (REQ-583); null if not an object. */
+      readonly input: Readonly<Record<string, unknown>> | null;
+      /** Each node's latest succeeded step the run ran itself (not carried), in node id order. */
+      readonly succeeded: readonly FailureStep[];
     };
+
+/** A node of a failed run that succeeded, as its handler sees it (REQ-583). */
+export interface FailureStep {
+  readonly nodeId: string;
+  readonly stepSeq: number;
+  readonly output: unknown;
+  /** The output was over FAILURE_OUTPUT_MAX_BYTES of JSON text, so it wasn't read. */
+  readonly outputOmitted?: true;
+}
+
+/** The largest step output a failure handler is handed (REQ-583). */
+export const FAILURE_OUTPUT_MAX_BYTES = 32 * 1024;
 
 /** Everything the worker reloads after a claim (crash-only design, SAD 13.1.1). */
 export interface RunState {
@@ -494,6 +510,8 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
     ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
   const jobInWorkspace = (eb: ExpressionBuilder<Database, 'jobs'>) =>
     ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
+  const stepInWorkspace = (eb: ExpressionBuilder<Database, 'steps'>) =>
+    ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
 
   async function findFailureHandlerRunId(failureOf: string): Promise<string | null> {
     const row = await db
@@ -634,7 +652,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
     async loadFailureSource(runId) {
       const row = await db
         .selectFrom('runs')
-        .select(['trigger_type', 'definition_snapshot', 'error', 'finished_at'])
+        .select(['trigger_type', 'definition_snapshot', 'error', 'finished_at', 'input'])
         .where('id', '=', runId)
         .where(runInWorkspace)
         .forKeyShare()
@@ -648,12 +666,46 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       if (!error.success) return { kind: 'malformed', column: 'error' };
       const finishedAt = failureFinishedAt.safeParse(row.finished_at);
       if (!finishedAt.success) return { kind: 'malformed', column: 'finished_at' };
+      const input = jsonObject.safeParse(row.input);
+      // The run row is held by the key share above, so its steps can't be purged under this read.
+      // Carried rows are left out: the source run they came from had its own handler undo them.
+      // An output is only read back when it is small, so a run of big outputs never loads here.
+      const steps = await db
+        .selectFrom('steps')
+        .select([
+          'node_id',
+          'step_seq',
+          sql`CASE WHEN octet_length(output::text) <= ${FAILURE_OUTPUT_MAX_BYTES} THEN output END`.as(
+            'output',
+          ),
+          sql<boolean>`coalesce(octet_length(output::text) > ${FAILURE_OUTPUT_MAX_BYTES}, false)`.as(
+            'too_big',
+          ),
+        ])
+        .distinctOn('node_id')
+        .where('run_id', '=', runId)
+        .where('status', '=', 'succeeded')
+        .where('carried_from_run_id', 'is', null)
+        .where(stepInWorkspace)
+        .orderBy('node_id')
+        .orderBy('step_seq', 'desc')
+        .execute();
+      // Ids sorted the same way wherever this runs, not by the database's collation.
+      const succeeded = steps
+        .map((r): FailureStep =>
+          r.too_big
+            ? { nodeId: r.node_id, stepSeq: r.step_seq, output: null, outputOmitted: true }
+            : { nodeId: r.node_id, stepSeq: r.step_seq, output: r.output },
+        )
+        .sort((a, b) => (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0));
       return {
         kind: 'routable',
         handlerId: handler.workflow_id,
         errorCode: error.data?.code,
         nodeId: error.data?.node_id,
         finishedAt: finishedAt.data,
+        input: input.success ? input.data : null,
+        succeeded,
       };
     },
 

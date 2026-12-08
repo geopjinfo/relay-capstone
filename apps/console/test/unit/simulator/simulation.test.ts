@@ -290,4 +290,13 @@ describe('pinnable outputs', () => {
       pinnableOutput({ type: 'end', status: 'succeeded', steps_executed: 1, at_ms: 1 }),
     ).toBeNull();
   });
+
+  it("REQ-344: only an agent's final turn can be pinned, never a turn in between or a tool call", () => {
+    const final = { status: 'final', turn: 2, result: { decision: 'deny' } };
+    expect(pinnableOutput(step(3, 'agent', 'agent', 'succeeded', final))).toEqual(final);
+    const call = { status: 'tool_call', turn: 1, tool: 'lookup_order', arguments: {} };
+    expect(pinnableOutput(step(1, 'agent', 'agent', 'succeeded', call))).toBeNull();
+    const tool = { status: 'tool_result', http_status: 200, body: {} };
+    expect(pinnableOutput(step(2, 'agent', 'agent_tool', 'succeeded', tool))).toBeNull();
+  });
 });

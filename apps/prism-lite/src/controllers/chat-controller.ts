@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { errorBody, PrismError } from '../domain/errors.js';
-import type { ChatReply, GatewayService } from '../services/gateway-service.js';
+import type { CallPhase, ChatReply, GatewayService } from '../services/gateway-service.js';
 
 // OpenAI-compatible, and only fields whose cost the hold covers (D-237, D-1524). A field that could
 // multiply the cost (`n`, tools, `max_completion_tokens`) or isn't listed is a 400, never
@@ -80,6 +80,12 @@ function positiveInt(v: string | undefined): number | undefined {
 const otelTraceId = (v: string | undefined): string | undefined =>
   /^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/.exec(v ?? '')?.[1];
 
+// Anything but the two phases Relay sends means no phase, so the call never takes part in replay.
+function callPhase(header: string | undefined): { callPhase?: CallPhase } {
+  const phase = header?.trim().toLowerCase();
+  return phase === 'first' || phase === 'repair' ? { callPhase: phase } : {};
+}
+
 export function createChatController(gateway: GatewayService) {
   return {
     async completions(input: ChatInput): Promise<ChatReply> {
@@ -130,6 +136,7 @@ export function createChatController(gateway: GatewayService) {
         body: { ...forward, messages },
         deadlineMs: positiveInt(input.header('x-prism-timeout-ms')),
         idempotencyKey: input.header('idempotency-key')?.slice(0, 200),
+        ...callPhase(input.header('x-relay-call-phase')),
         traceId: input.header('x-relay-trace-id')?.slice(0, 64),
         otelTraceId: otelTraceId(input.header('traceparent')),
         cacheAllowed: input.header('x-prism-cache')?.trim().toLowerCase() === 'allow',

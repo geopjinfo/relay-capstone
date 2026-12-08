@@ -35,6 +35,8 @@ export const PRISM_ENV_SCHEMA = z.object({
   PRISM_RETRY_CAP_MS: int(1, 60_000).default(2_000),
   // REQ-280: how long an exact-match cache entry lives; 0 turns the cache off.
   PRISM_CACHE_TTL_SECONDS: int(0, 2_592_000).default(0),
+  // REQ-570: a step's retry gets its finished answer back for 24 h instead of a second paid call.
+  PRISM_ANSWER_REPLAY: z.enum(['true', 'false']).default('false'),
   PRISM_MAX_RESPONSE_BYTES: int().default(1_048_576),
   // REQ-523: a stream's longest gap between events, and its longest total time.
   PRISM_STREAM_IDLE_MS: int(100, 300_000).default(15_000),
@@ -109,6 +111,7 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
       defaultMaxTokens: e.PRISM_DEFAULT_MAX_TOKENS,
       holdGraceMs: e.PRISM_HOLD_GRACE_MS,
       cacheTtlMs: e.PRISM_CACHE_TTL_SECONDS * 1_000,
+      answerReplay: e.PRISM_ANSWER_REPLAY === 'true',
       streamIdleMs: e.PRISM_STREAM_IDLE_MS,
       streamMaxMs: e.PRISM_STREAM_MAX_MS,
       retryBaseMs: e.PRISM_RETRY_BASE_MS,

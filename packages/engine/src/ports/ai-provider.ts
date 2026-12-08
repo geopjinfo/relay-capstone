@@ -21,6 +21,11 @@ export interface AiRequest {
    * only when its config asks, so the gateway can link its log row to the step (REQ-419).
    */
   readonly stepKey?: string;
+  /**
+   * `first` for the step's first call, `repair` for its one repair. Sent beside `stepKey`, so a
+   * gateway that replays a finished answer never gives the repair the first answer (REQ-570).
+   */
+  readonly callPhase?: 'first' | 'repair';
   /** The run's `trace_id`, sent beside `stepKey` under the same config (REQ-419). */
   readonly traceId?: string;
   /**

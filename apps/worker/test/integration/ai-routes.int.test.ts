@@ -405,13 +405,13 @@ describe('routed ai steps (REQ-416 part three)', () => {
       const def: WorkflowDefinition = { ...routed(), id: `wf_routed_models_${String(seq)}` };
       const both: WorkflowDefinition = { ...def, ai_routes: { first: 'smart' } };
       const nodeModels: NodeModels = {
-        // The routed node's own model is too pricey for the budget and off the allowlist: both
-        // would refuse it, so the run getting through shows the route wins (D-1643).
+        // The routed node's own model is allowed but too pricey for the budget, so the run
+        // getting through shows its hold isn't priced at that model (D-1643).
         byNode: new Map([
           [nodeModelKey(both.id, 'first'), 'route-pricey'],
           [nodeModelKey(both.id, 'second'), 'node-model-b'],
         ]),
-        allowed: new Set(['alpha-small', 'node-model-b']),
+        allowed: new Set(['alpha-small', 'node-model-b', 'route-pricey']),
       };
       const gateway = new Gateway('2');
       const runId = await trigger(both);
@@ -440,6 +440,46 @@ describe('routed ai steps (REQ-416 part three)', () => {
         [runId],
       );
       expect(booked.rows.map((r) => r.model_requested)).toEqual(['smart', 'node-model-b']);
+    } finally {
+      await db.pool.query('DELETE FROM ai_budgets');
+      await db.pool.query('DELETE FROM ai_budget_holds');
+    }
+  });
+
+  it('REQ-416: a routed node is still held at AI_MODEL, so a budget below that hold stops it before any call', async () => {
+    await storeRunKey(1);
+    await db.pool.query(
+      `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
+       VALUES ('alpha-small', now() - interval '1 day', 1000000, 1000000, 'test')
+       ON CONFLICT DO NOTHING`,
+    );
+    seq += 1;
+    const def: WorkflowDefinition = { ...routed(), id: `wf_routed_hold_${String(seq)}` };
+    const both: WorkflowDefinition = { ...def, ai_routes: { first: 'smart' } };
+    // Scoped to this fresh workflow so earlier tests' spend doesn't count. An alpha-small attempt
+    // holds a few hundred micros; the route name has no price row and holds the 1-micro minimum,
+    // so a hold priced at the route (or no hold at all) would let this run through.
+    await db.pool.query(
+      `INSERT INTO ai_budgets (workspace_id, scope, workflow_id, limit_micros)
+       VALUES ('ws_default', 'workflow', $1, 1)`,
+      [both.id],
+    );
+    try {
+      const gateway = new Gateway('2');
+      const runId = await trigger(both);
+      await service(gateway, createLocalSecretCipher(KEK), true, {
+        nodeModels: { byNode: new Map(), allowed: new Set(['alpha-small']) },
+        aiBudgets: { model: 'alpha-small', maxTokens: 256, timeoutMs: 15_000 },
+      }).runHandler(await claim(runId), ctx());
+      expect(gateway.requests).toEqual([]);
+      const run = await db.pool.query<{ status: string; error: unknown }>(
+        'SELECT status, error FROM runs WHERE id = $1',
+        [runId],
+      );
+      expect(run.rows[0]).toMatchObject({
+        status: 'failed',
+        error: { code: 'ai_budget_exceeded', node_id: 'first' },
+      });
     } finally {
       await db.pool.query('DELETE FROM ai_budgets');
       await db.pool.query('DELETE FROM ai_budget_holds');

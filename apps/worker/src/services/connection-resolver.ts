@@ -13,6 +13,8 @@ import {
   parseCredentials,
   renderHeader,
   requestOrigin,
+  SLACK_API_ORIGIN,
+  SHEETS_API_ORIGIN,
   type OpenedConnection,
   SecretIntegrityError,
   SecretsUnavailableError,
@@ -410,6 +412,11 @@ async function originOf(
   operations: OperationSource | undefined,
   signal: AbortSignal,
 ): Promise<Origin> {
+  // slack_message always goes to Slack's api (REQ-487); the executor builds the url itself.
+  if (planned.node.type === 'slack_message')
+    return { ok: true, origin: requestOrigin(SLACK_API_ORIGIN), host: 'slack.com' };
+  if (planned.node.type === 'sheets_append_row')
+    return { ok: true, origin: requestOrigin(SHEETS_API_ORIGIN), host: 'sheets.googleapis.com' };
   if (planned.node.type === 'call_operation') {
     const { integration, version, operation } = planned.input;
     if (operations === undefined)

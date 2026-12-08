@@ -12,8 +12,8 @@ import { createUserAdminService } from '../../../apps/api/src/services/user-admi
 import type { ApiHarness } from '../../../apps/api/test/support/api-harness.js';
 
 /** A signed-in workspace admin's session token, minted straight into the sessions table. */
-export function adminSession(h: ApiHarness, email: string): Promise<string> {
-  return memberSession(h, email, 'admin');
+export function adminSession(h: ApiHarness, email: string, displayName?: string): Promise<string> {
+  return memberSession(h, email, 'admin', displayName);
 }
 
 /** A signed-in member's session token with the given workspace role. */
@@ -21,6 +21,7 @@ export async function memberSession(
   h: ApiHarness,
   email: string,
   workspaceRole: 'owner' | 'admin' | 'editor',
+  displayName = `Browser test ${workspaceRole}`,
 ): Promise<string> {
   const admin = await createUserAdminService({
     uow: createUnitOfWork(h.db, (ex) => ({
@@ -33,7 +34,7 @@ export async function memberSession(
     },
   }).createSsoOnly({
     email,
-    displayName: `Browser test ${workspaceRole}`,
+    displayName,
     orgId: DEFAULT_ORG_ID,
     orgRole: 'member',
     workspaceId: DEFAULT_WORKSPACE_ID,

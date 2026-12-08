@@ -128,7 +128,8 @@ export function RunWaterfall(props: {
       <table className="w-full text-sm">
         <caption className="text-left font-medium">Step timeline</caption>
         <thead>
-          <tr>
+          {/* Cells stay on one line; beside the inspector the bars would squeeze them. */}
+          <tr className="whitespace-nowrap">
             <th scope="col">Step</th>
             <th scope="col">Node</th>
             <th scope="col">Status</th>
@@ -154,19 +155,19 @@ export function RunWaterfall(props: {
                     {step.step_seq}
                   </a>
                 </th>
-                <td>
+                <td className="whitespace-nowrap">
                   <span className="font-mono text-xs">{step.node_id}</span>{' '}
                   <span className="text-fg-muted">
                     <NodeTypeIcon type={step.type} />
                   </span>
                 </td>
-                <td>
+                <td className="whitespace-nowrap">
                   <StatusChip status={step.status} labelled />
                   {step.attempt > 1 && (
                     <span className="ml-1 text-xs text-fg-muted">attempt {step.attempt}</span>
                   )}
                 </td>
-                <td>
+                <td className="whitespace-nowrap">
                   <Duration ms={step.duration_ms} />
                 </td>
                 <td aria-hidden="true" className="max-md:hidden">

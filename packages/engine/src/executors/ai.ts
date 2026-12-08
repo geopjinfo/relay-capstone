@@ -216,6 +216,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
             deadlineMs: deps.timeoutMs,
             outputSchema,
             stepKey,
+            callPhase: n === 1 ? 'first' : 'repair',
             ...(ctx.traceId === undefined ? {} : { traceId: ctx.traceId }),
           },
           ctx.signal,
