@@ -380,6 +380,20 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Re-run for the published proof (REQ-484):** main at `bac8fe3b` on 2026-12-08, clean tree, `STRIPE_DRILL_TARGET=stand-in RELAY_DRILL_ROUNDS=10 pnpm drill:real-api`: report `complete: true`, `dirty: false`; the receiver that ignores the key gave 10 duplicates from 10 kills, and the stand-in 0 from 10. Stripe itself is still waiting on a sandbox key.
 - **Decision:** the badge copy stands: "not honoured" means one repeat per crash in that window, "honoured" means none (D-1590). The Stripe row gets filled from the first run with a sandbox key, and REQ-484 publishes it with its date and commit.
 
+## E-027 Keyed claim walking past full keys (REQ-264)
+- **Question:** what does the keyed claim's probe cost when every older due job belongs to a key already at its limit, and does it stay inside the 10 ms claim budget (SAD section 2)?
+- **Setup:** branch `feature/concurrency-keys`, `packages/db/test/integration/claim-keyed-depth.int.test.ts`: five keys, each with `limit` leased jobs and 2,000 due ready jobs, older than one unkeyed due job; `VACUUM ANALYZE` after seeding. Postgres 16.16 in Docker on a 4 vCPU, 15 GB cloud container. Five `EXPLAIN (ANALYZE, BUFFERS)` runs of the probe statement `claimKeyed` sends, at limit 1 and at limit 1,000.
+- **Result:**
+
+  | Prefilter | Limit 1 | Limit 1,000 |
+  |---|---|---|
+  | A count of the key's leases per walked job (signed-off design) | 21 to 27 ms | 2,295 to 2,854 ms |
+  | Each key's leases counted once into a materialized CTE, tested with a hashed `NOT IN` | 3.5 to 6.8 ms | 5.3 to 7.2 ms |
+
+  Neither plan has a sequential scan. With the CTE, the key filter runs before the per-row run check, so the walk past 10,000 full-key jobs costs one hash probe each and one `runs` lookup in total; the count's cost follows the number of leased keyed jobs (5,000 at limit 1,000), not the walk.
+- **What the numbers say:** a count per walked job costs about `limit` index entries per job, so a big limit behind a deep backlog stalls every claim for seconds. Counting once per claim removes the product. The CTE compares against the highest limit among a key's leases; the recount under the key lock still uses the candidate's own limit.
+- **Decision:** ship the CTE prefilter (D-1695); the test keeps the median of five runs under 10 ms at both limits and asserts the CTE is scanned once. Raw times are kept outside the repository with the other run output.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.

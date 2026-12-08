@@ -138,7 +138,7 @@ describe('initial migration', () => {
       '0097_subworkflows',
       '0098_eval_schedules',
       '0099_concurrency_keys',
-      '0100_validate_concurrency_keys',
+      '0100_concurrency_keys_index',
     ]);
   });
 

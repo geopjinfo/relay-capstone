@@ -248,6 +248,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_run_at_idx ON jobs (run_at) WHERE state = 'leased';
 ```
 - Migration 0074 (REQ-371) adds `CREATE INDEX CONCURRENTLY IF NOT EXISTS approvals_decided_idx ON approvals (workspace_id, decided_at, id) WHERE status IN ('approved', 'rejected');`. Without the prebuild, new gates and decisions wait for the build.
+- Migration 0100 (REQ-264) builds `jobs_concurrency_leased_idx`; prebuild it after 0099, which adds its columns (see Concurrency keys).
 - The migration uses `CREATE INDEX IF NOT EXISTS`, so it then finds them and finishes at once.
 - A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.
 - Apply 0037 in a quiet window even after the prebuild. It takes an exclusive lock on `jobs` for the whole migration, so claims and heartbeats wait until it commits (seconds after a prebuild, the full build time without one).
@@ -1298,6 +1299,16 @@ Then run `pnpm obs:check` (amtool checks the config and the routes) and `docker 
 Off by default (REQ-265, D-404). Upgrade every worker before turning it on: the api refuses to start with `RELAY_PRIORITY=true` while a live worker lacks the `priority_credit` feature. A high run requires that feature, so an older worker (whose claim ignores the credit) never takes one; if you roll workers back while high runs are queued, those runs wait until an upgraded worker is back. To let some workflows jump a backlog, set `RELAY_PRIORITY=true` (refused under `graded`) and, if you want a head start other than 60 s, `RELAY_PRIORITY_OFFSET_SECONDS` (1 to 86,400). Then add `"priority": "high"` to those workflows' `trigger` and publish them; only runs started after that get the credit. A high run is claimed before normal runs that fell due up to the offset earlier, never before its own delay or retry wait ends.
 
 Priority is a head start, not more capacity. If high runs still wait, the backlog is longer than the offset: add workers (see Queue backlog sizing) rather than raising the offset, because a larger offset lets more high work pass each normal run. To turn it off, unset the flag. Published versions that say `priority` keep running, without credit, but saving or publishing a definition that still has it fails validation until you remove the field. Jobs already queued keep their credit until their run ends.
+
+## Concurrency keys
+
+Off by default (REQ-264, D-1694). Turn it on for the workers first: set `RELAY_CONCURRENCY_KEYS=true` (refused under `graded`) on every worker and restart them, then on the api. The api refuses to start with the flag while a live worker lacks the `concurrency_keys` feature, and a keyed run requires that feature, so a worker without the keyed claim never takes one. Then add `"concurrency": {"key": "{{trigger.body.tenant_id}}", "limit": 3}` to a workflow's `trigger` and publish it; runs started after that carry the key. The key is any text plus `{{trigger.body...}}` paths; runs whose input lacks the path share the empty key.
+
+A limit caps leases, not runs: a run in a delay or waiting for an approval holds no slot. To see a key's load: `SELECT concurrency_key, count(*) FILTER (WHERE state = 'leased') AS leased, count(*) FILTER (WHERE state = 'ready' AND run_at <= now()) AS waiting FROM jobs WHERE concurrency_key IS NOT NULL GROUP BY 1 ORDER BY 3 DESC;`. A key whose runs wait while workers idle is at its limit; raise the limit in the definition (new runs only) rather than adding workers. To check the limits held after an incident, run `pnpm drill:keys` against a scratch stack built from the release.
+
+To turn it off, unset the flag on the api first, so new runs carry no key, and wait until that query returns no `ready` or `leased` rows; then unset it on the workers. A worker without the flag can't take a keyed run, so turning the workers off first leaves keyed runs waiting. Published versions that set `concurrency` keep running, unkeyed, but saving or publishing a definition that still has it fails validation until you remove the field.
+
+Migration 0099 only adds two nullable columns and a `NOT VALID` check. On a large `jobs` table, apply it, then prebuild the index before 0100, as in Indexes on a large table: `CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_concurrency_leased_idx ON jobs (workspace_id, concurrency_key) INCLUDE (run_id, concurrency_limit) WHERE state = 'leased' AND concurrency_key IS NOT NULL;`. Without the prebuild, 0100's build blocks claims until it finishes.
 
 ## Tracing
 

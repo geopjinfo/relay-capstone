@@ -161,9 +161,9 @@ const claimableRun = (features: readonly string[]) => sql<boolean>`(
  * the partial index, so walking past thousands of a full key's due jobs costs one hashed lookup
  * each instead of a count each (E-027). A slot is any leased job of the key, expired or not:
  * renew fences on version and owner, not on expiry, so an expired lease can still come back
- * until someone reclaims it. Compared with the highest limit among the key's leased jobs, so the
- * filter never skips a job the recount would let through; the recount under the key lock, with
- * the candidate's own limit, decides.
+ * until someone reclaims it. Compared with the highest limit among the key's leased jobs: after a
+ * definition raises the limit, a new job waits until the old leases end, never the other way
+ * round. The recount under the key lock, with the candidate's own limit, decides.
  */
 const keyLoad = sql`key_load AS MATERIALIZED (
   SELECT workspace_id, concurrency_key, count(*) AS leased, max(concurrency_limit) AS top_limit
