@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { filesOf, parseClaimsData, testFilesByReq, type TestsProof } from './claims.js';
 import { renderProofMarkdown, renderProofPage } from './render.js';
 
@@ -18,21 +18,29 @@ const OWN = new Set([CLAIMS, PROOF_PAGE, PROOF_MD]);
 
 const read = (path: string): string => readFileSync(join(repo, path), 'utf8');
 const git = (...args: string[]): string =>
-  execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+  execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
 
 const field = (o: unknown, key: string): unknown =>
   typeof o === 'object' && o !== null ? Object.entries(o).find(([k]) => k === key)?.[1] : undefined;
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
-/** Passed and total per file from a Vitest JSON report. */
-function tally(report: unknown): Map<string, { passed: number; total: number }> {
-  const out = new Map<string, { passed: number; total: number }>();
+interface FileResult {
+  readonly passed: number;
+  readonly total: number;
+  /** The file itself failed: a hook threw, or an error escaped its tests. */
+  readonly failed: boolean;
+}
+
+/** Per file from a Vitest JSON report. */
+function tally(report: unknown): Map<string, FileResult> {
+  const out = new Map<string, FileResult>();
   for (const file of list(field(report, 'testResults'))) {
     const name = String(field(file, 'name')).replace(repo, '').replace(/^\//, '');
     const tests = list(field(file, 'assertionResults'));
     out.set(name, {
       passed: tests.filter((t) => field(t, 'status') === 'passed').length,
       total: tests.length,
+      failed: field(file, 'status') !== 'passed',
     });
   }
   return out;
@@ -51,10 +59,11 @@ function main(): void {
     render();
     return;
   }
+  // Porcelain v1: two status columns and a space, then the path ("a -> b" for a rename).
   const dirty = git('status', '--porcelain')
     .split('\n')
     .filter((l) => l !== '')
-    .map((l) => l.slice(3))
+    .map((l) => (l.slice(3).split(' -> ').at(-1) ?? '').replace(/^"|"$/g, ''))
     .filter((path) => !OWN.has(path));
   if (dirty.length > 0) {
     throw new Error(`commit first, so the recorded commit is what passed: ${dirty.join(', ')}`);
@@ -66,7 +75,8 @@ function main(): void {
   const files = [...new Set(proofs.flatMap((p) => filesOf(p, byReq)))].sort();
 
   const out = mkdtempSync(join(tmpdir(), 'relay-proof-'));
-  let counts: Map<string, { passed: number; total: number }>;
+  let counts: Map<string, FileResult>;
+  let exited = 0;
   try {
     const reportPath = join(out, 'report.json');
     const run = spawnSync(
@@ -75,21 +85,24 @@ function main(): void {
       { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'] },
     );
     counts = tally(JSON.parse(readFileSync(reportPath, 'utf8')));
-    if (run.status !== 0) process.stderr.write('some proof tests failed; recording what passed\n');
+    exited = run.status ?? 1;
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
 
-  const commit = git('rev-parse', '--short=8', 'HEAD');
+  const commit = git('rev-parse', '--short=8', 'HEAD').trim();
   const date = new Date().toISOString().slice(0, 10);
   const updated = list(field(claimsRaw, 'proofs')).map((raw) => {
     const proof = proofs.find((p) => p.id === field(raw, 'id'));
     if (proof === undefined || typeof raw !== 'object' || raw === null) return raw;
-    const mine = filesOf(proof, byReq).map((f) => counts.get(f) ?? { passed: 0, total: 0 });
+    const mine = filesOf(proof, byReq).map(
+      (f) => counts.get(f) ?? { passed: 0, total: 0, failed: true },
+    );
     const passed = mine.reduce((sum, c) => sum + c.passed, 0);
     const total = mine.reduce((sum, c) => sum + c.total, 0);
     // A file the run never reported counts as a failure, not as zero tests.
-    const allRan = mine.every((c) => c.total > 0);
+    // A run that exited non-zero (an unhandled error, say) passes nothing, whatever the counts.
+    const allRan = exited === 0 && mine.every((c) => c.total > 0 && !c.failed);
     const result =
       allRan && total > 0 && passed === total
         ? `${String(passed)} of ${String(total)} tests passed in ${String(mine.length)} files`
@@ -104,4 +117,6 @@ function main(): void {
   process.stdout.write(`recorded ${String(proofs.length)} test proofs at ${commit}, ${date}\n`);
 }
 
-main();
+// Run only as a script, so a test can import the names above without starting a run.
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href)
+  main();

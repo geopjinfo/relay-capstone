@@ -47,7 +47,13 @@
         </svg>
         <h1 id="promise">Every run finishes, and you can show how.</h1>
         <p class="claim-proof-line">
-          <a class="claim-proof" data-claim="promise" href="/proof.html#claim-promise">Proof</a>
+          <a
+            class="claim-proof"
+            data-claim="promise"
+            aria-label="Proof: Every run finishes, and you can show how"
+            href="/proof.html#claim-promise"
+            >Proof</a
+          >
         </p>
         <p class="lead">
           For operations teams who want AI to do real work without losing control of it.
@@ -261,7 +267,13 @@
               </picture>
               <figcaption>The run timeline</figcaption>
             </figure>
-            <a class="claim-proof" data-claim="finishes" href="/proof.html#claim-finishes">Proof</a>
+            <a
+              class="claim-proof"
+              data-claim="finishes"
+              aria-label="Proof: If a worker stops, another one picks the run up at the step it reached and retries what failed"
+              href="/proof.html#claim-finishes"
+              >Proof</a
+            >
           </li>
           <li class="proof-item" id="proof-once">
             <h3>Without repeating a step</h3>
@@ -295,7 +307,13 @@
               </picture>
               <figcaption>The step inspector</figcaption>
             </figure>
-            <a class="claim-proof" data-claim="once" href="/proof.html#claim-once">Proof</a>
+            <a
+              class="claim-proof"
+              data-claim="once"
+              aria-label="Proof: A step that changes something carries its step key on every try, so a service that honours the key acts on it at most once"
+              href="/proof.html#claim-once"
+              >Proof</a
+            >
           </li>
           <li class="proof-item" id="proof-decide">
             <h3>You decide</h3>
@@ -328,7 +346,13 @@
               </picture>
               <figcaption>The approval card</figcaption>
             </figure>
-            <a class="claim-proof" data-claim="decide" href="/proof.html#claim-decide">Proof</a>
+            <a
+              class="claim-proof"
+              data-claim="decide"
+              aria-label="Proof: An approval step stops the run until someone decides, and the decision is recorded with who, when and what they saw"
+              href="/proof.html#claim-decide"
+              >Proof</a
+            >
           </li>
           <li class="proof-item" id="proof-ai">
             <h3>The AI stays in bounds</h3>
@@ -362,7 +386,11 @@
               </picture>
               <figcaption>The AI step</figcaption>
             </figure>
-            <a class="claim-proof" data-claim="ai-bounds" href="/proof.html#claim-ai-bounds"
+            <a
+              class="claim-proof"
+              data-claim="ai-bounds"
+              aria-label="Proof: The AI can only choose from the options you set, and a bad answer fails the step"
+              href="/proof.html#claim-ai-bounds"
               >Proof</a
             >
           </li>
@@ -397,7 +425,13 @@
               </picture>
               <figcaption>The run page</figcaption>
             </figure>
-            <a class="claim-proof" data-claim="show-how" href="/proof.html#claim-show-how">Proof</a>
+            <a
+              class="claim-proof"
+              data-claim="show-how"
+              aria-label="Proof: Each run keeps a step trace you can read back"
+              href="/proof.html#claim-show-how"
+              >Proof</a
+            >
           </li>
         </ol>
       </section>
@@ -660,7 +694,11 @@
               </div>
               <figcaption>The builder canvas</figcaption>
             </figure>
-            <a class="claim-proof" data-claim="how-build" href="/proof.html#claim-how-build"
+            <a
+              class="claim-proof"
+              data-claim="how-build"
+              aria-label="Proof: The builder checks the workflow as you edit and lists what to fix before you publish"
+              href="/proof.html#claim-how-build"
               >Proof</a
             >
           </li>
@@ -687,7 +725,13 @@
               </div>
               <figcaption>The simulator</figcaption>
             </figure>
-            <a class="claim-proof" data-claim="how-test" href="/proof.html#claim-how-test">Proof</a>
+            <a
+              class="claim-proof"
+              data-claim="how-test"
+              aria-label="Proof: The simulator walks the path with simulated AI and approval answers, and sends nothing"
+              href="/proof.html#claim-how-test"
+              >Proof</a
+            >
           </li>
           <li class="how-step" id="how-run">
             <h3><span class="mono">3</span> Run with approvals</h3>
@@ -713,7 +757,11 @@
               </div>
               <figcaption>The approval card on a phone</figcaption>
             </figure>
-            <a class="claim-proof" data-claim="how-approve" href="/proof.html#claim-how-approve"
+            <a
+              class="claim-proof"
+              data-claim="how-approve"
+              aria-label="Proof: Each run waits at its approval step, and an approver can answer from a phone with a second tap to approve"
+              href="/proof.html#claim-how-approve"
               >Proof</a
             >
           </li>
@@ -739,7 +787,11 @@
                 When a run fails, the page says what happened, what is safe and what to do next.
               </li>
             </ul>
-            <a class="claim-proof" data-claim="audience-ops" href="/proof.html#claim-audience-ops"
+            <a
+              class="claim-proof"
+              data-claim="audience-ops"
+              aria-label="Proof: The Simple view shows plain words, and every decision is recorded with who made it"
+              href="/proof.html#claim-audience-ops"
               >Proof</a
             >
           </div>
@@ -760,7 +812,11 @@
                 Postgres is the only thing it needs: the queue, the locks and every run live there.
               </li>
             </ul>
-            <a class="claim-proof" data-claim="audience-dev" href="/proof.html#claim-audience-dev"
+            <a
+              class="claim-proof"
+              data-claim="audience-dev"
+              aria-label="Proof: A REST API with an OpenAPI document, a typed client and a CLI, signed webhooks, and OpenTelemetry traces and Prometheus metrics for every run and step"
+              href="/proof.html#claim-audience-dev"
               >Proof</a
             >
           </div>
@@ -777,7 +833,11 @@
               href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
               >How the audit log works</a
             >
-            <a class="claim-proof" data-claim="trust-audit" href="/proof.html#claim-trust-audit"
+            <a
+              class="claim-proof"
+              data-claim="trust-audit"
+              aria-label="Proof: Security events are written to an audit log no role can edit, sealed per workspace in a hash chain you can verify"
+              href="/proof.html#claim-trust-audit"
               >Proof</a
             >
           </li>
@@ -788,7 +848,11 @@
               href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
               >How roles are checked</a
             >
-            <a class="claim-proof" data-claim="trust-roles" href="/proof.html#claim-trust-roles"
+            <a
+              class="claim-proof"
+              data-claim="trust-roles"
+              aria-label="Proof: Each role gets only its rights, checked on every request; a worker can open an approval but never pass one"
+              href="/proof.html#claim-trust-roles"
               >Proof</a
             >
           </li>
@@ -799,7 +863,11 @@
               href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
               >How secrets are stored</a
             >
-            <a class="claim-proof" data-claim="trust-secrets" href="/proof.html#claim-trust-secrets"
+            <a
+              class="claim-proof"
+              data-claim="trust-secrets"
+              aria-label="Proof: Secrets are sealed with AES-256-GCM under a wrapped workspace key, and logs redact credentials"
+              href="/proof.html#claim-trust-secrets"
               >Proof</a
             >
           </li>
@@ -810,7 +878,11 @@
               href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
               >How the SSRF guard works</a
             >
-            <a class="claim-proof" data-claim="trust-ssrf" href="/proof.html#claim-trust-ssrf"
+            <a
+              class="claim-proof"
+              data-claim="trust-ssrf"
+              aria-label="Proof: Outbound calls refuse private, loopback and cloud metadata addresses before a byte is sent"
+              href="/proof.html#claim-trust-ssrf"
               >Proof</a
             >
           </li>
@@ -820,6 +892,7 @@
             <a
               class="claim-proof"
               data-claim="trust-self-hosted"
+              aria-label="Proof: Relay runs with Docker Compose on your own servers"
               href="/proof.html#claim-trust-self-hosted"
               >Proof</a
             >
@@ -831,6 +904,7 @@
             <a
               class="claim-proof"
               data-claim="trust-postgres"
+              aria-label="Proof: Runs, approvals, traces and the audit log stay in your Postgres, with no other store"
               href="/proof.html#claim-trust-postgres"
               >Proof</a
             >
@@ -856,7 +930,13 @@
             mid-send goes again with the same step key, so a service that honours the key acted on
             it at most once.
           </p>
-          <a class="claim-proof" data-claim="faq-crash" href="/proof.html#claim-faq-crash">Proof</a>
+          <a
+            class="claim-proof"
+            data-claim="faq-crash"
+            aria-label="Proof: After a crash the run picks up where it stopped, and a mid-send step goes again with the same key"
+            href="/proof.html#claim-faq-crash"
+            >Proof</a
+          >
         </div>
         <div class="faq-item" id="faq-ai">
           <h3>Can the AI go off script?</h3>
@@ -866,7 +946,13 @@
             rather than acting on it. Text that arrives in a webhook can't add an option or skip an
             approval step.
           </p>
-          <a class="claim-proof" data-claim="faq-ai" href="/proof.html#claim-faq-ai">Proof</a>
+          <a
+            class="claim-proof"
+            data-claim="faq-ai"
+            aria-label="Proof: Relay checks each AI answer against the schema, and webhook text can't add an option or skip an approval"
+            href="/proof.html#claim-faq-ai"
+            >Proof</a
+          >
         </div>
         <div class="faq-item" id="faq-data">
           <h3>Who sees my data?</h3>
@@ -875,7 +961,13 @@
             Postgres. It sends data only to the services your steps call and to the AI provider you
             configure.
           </p>
-          <a class="claim-proof" data-claim="faq-data" href="/proof.html#claim-faq-data">Proof</a>
+          <a
+            class="claim-proof"
+            data-claim="faq-data"
+            aria-label="Proof: Relay sends data only to the services your steps call and the AI provider you configure"
+            href="/proof.html#claim-faq-data"
+            >Proof</a
+          >
         </div>
         <div class="faq-item" id="faq-self-host">
           <h3>How do you host it yourself?</h3>
@@ -885,7 +977,11 @@
             the worker and the console with a mock AI provider, so nothing leaves your machine. The
             README's Setup section has each command.
           </p>
-          <a class="claim-proof" data-claim="faq-self-host" href="/proof.html#claim-faq-self-host"
+          <a
+            class="claim-proof"
+            data-claim="faq-self-host"
+            aria-label="Proof: Clone, set a strong token and run docker compose up, with a mock AI provider so nothing leaves your machine"
+            href="/proof.html#claim-faq-self-host"
             >Proof</a
           >
         </div>

@@ -132,9 +132,7 @@ describe('claims and their proof (REQ-594)', () => {
         ),
       },
     };
-    expect(lintClaims(old)).toContain(
-      'claim fast: every result is older than the last release (2026-12-01)',
-    );
+    expect(lintClaims(old)).toContain('claim fast: t is older than the last release (2026-12-01)');
     expect(lastReleaseDate(read('CHANGELOG.md'))).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
@@ -188,6 +186,10 @@ describe('claims and their proof (REQ-594)', () => {
       expect(
         gitOk(['cat-file', '-e', `${p.commit}^{commit}`]),
         `${p.id}: ${p.commit} missing; run \`git fetch --unshallow origin\` in a shallow clone`,
+      ).toBe(true);
+      expect(
+        gitOk(['merge-base', '--is-ancestor', p.commit, 'HEAD']),
+        `${p.id}: ${p.commit} is not in this branch's history`,
       ).toBe(true);
       const committed = execFileSync('git', ['log', '-1', '--format=%cs', p.commit], {
         cwd: repoDir,

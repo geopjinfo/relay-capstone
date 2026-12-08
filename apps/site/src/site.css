@@ -842,13 +842,13 @@ code {
   margin-top: 0.75rem;
 }
 
-.claim h3 {
+.claim h2 {
   margin: 0;
   font-size: 1.125rem;
   font-weight: 600;
 }
 
-.proof-entry h4 {
+.proof-entry h3 {
   margin: 0 0 0.25rem;
   font-size: 1rem;
   font-weight: 600;

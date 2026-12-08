@@ -167,10 +167,12 @@ export function testFilesByReq(traceability: string): Map<string, string[]> {
     const tests = cells[9] ?? '';
     const status = cells[11] ?? '';
     if (status !== 'done') continue;
+    // Browser tests only run under `--mode browser` (ci:local's browser step), so a plain run
+    // would skip them; a tests proof names only what one `vitest run` executes.
     const files = tests
       .split(',')
       .map((f) => f.trim())
-      .filter((f) => /^[\w./-]+\.test\.tsx?$/.test(f));
+      .filter((f) => /^[\w./-]+\.test\.tsx?$/.test(f) && !f.includes('.browser.'));
     out.set(id, files);
   }
   return out;
@@ -262,8 +264,12 @@ export function lintClaims(input: LintInput): string[] {
       if (!ids.includes(p)) problems.push(`claim ${c.id} cites ${p}, which is not a proof`);
     const dated = c.proofs.map((p) => datedOf(p, data)).filter((d): d is Dated => d !== null);
     if (dated.length === 0) problems.push(`claim ${c.id} has no proof with a recorded result`);
-    else if (release !== null && dated.every((d) => d.date < release)) {
-      problems.push(`claim ${c.id}: every result is older than the last release (${release})`);
+    // Every dated proof must be fresh: one fresh proof can't carry a stale figure beside it.
+    for (const id of c.proofs) {
+      const d = datedOf(id, data);
+      if (release !== null && d !== null && d.date < release) {
+        problems.push(`claim ${c.id}: ${id} is older than the last release (${release})`);
+      }
     }
     const citesModel = c.proofs.some((id) => {
       const p = data.proofs.find((x) => x.id === id);
@@ -277,9 +283,14 @@ export function lintClaims(input: LintInput): string[] {
   const byReq = testFilesByReq(input.traceability);
   for (const p of data.proofs) {
     if (p.kind === 'tests') {
-      const m = /^(\d+) of (\d+) tests passed in \d+ files$/.exec(p.result);
+      const m = /^(\d+) of (\d+) tests passed in (\d+) files$/.exec(p.result);
       if (m === null || m[1] !== m[2] || m[1] === '0') {
         problems.push(`proof ${p.id}: last result is not a full pass (${p.result})`);
+      } else if (Number(m[3]) !== filesOf(p, byReq).length) {
+        // The files behind it changed since the run: the result no longer covers them.
+        problems.push(
+          `proof ${p.id}: last run covered ${m[3] ?? '?'} files, it names ${String(filesOf(p, byReq).length)}`,
+        );
       }
       for (const r of p.reqs) {
         const files = byReq.get(r);

@@ -2105,12 +2105,12 @@ Extends REQ-484. Decisions D-1732 and D-1733. Builds on REQ-592's drills and REQ
 - `apps/site/src/claims.json` lists every claim on the landing page and in the README, and the proofs it rests on. A proof is one of three things: a set of tests named by the REQ ids whose traceability rows list them, a result in `measured.json` (REQ-484), or a record or document such as the verification report or the threat model.
 - The landing page marks each claim with `data-claim` and links it to `/proof.html#claim-<id>`. The README marks each one with `<!-- claim: <id> -->` and links it to `docs/proof.md#claim-<id>`.
 - The proof page (`apps/site/proof.html`, built beside the landing page) and `docs/proof.md` are generated from the same list. Each proof shows the test or drill, the command to repeat it, the last result, the commit and the date. Security claims cite `docs/architecture/threat-model.md` (D-730).
-- `pnpm proof:update` runs the test files behind every tests proof and records each one's pass count, today's date and HEAD. It refuses a dirty tree, so the recorded commit is the code that passed. `pnpm proof:render` rewrites the two pages after a wording change.
+- `pnpm proof:update` runs the test files behind every tests proof (browser tests aside, which need `--mode browser` and run in ci:local) and records each one's pass count, today's date and HEAD. A file that fails, is never reported, or a run that exits non-zero records `FAILED`. It refuses a dirty tree, so the recorded commit is the code that passed. `pnpm proof:render` rewrites the two pages after a wording change.
 - The claims lint (`test/unit/tooling/claims.test.ts`, every PR) fails any of these:
   - a claim marked on the page or in the README with no entry, or an entry not marked or not linked;
   - a claim with no proof, or with no proof that has a recorded result;
-  - a claim whose every result is older than the last release in CHANGELOG.md;
-  - a tests proof whose last run wasn't a full pass, or whose REQ has no done traceability row;
+  - a claim with any dated result older than the last release in CHANGELOG.md;
+  - a tests proof whose last run wasn't a full pass, covered a different number of files than it names now, or whose REQ has no done traceability row;
   - a security claim without the threat model;
   - a recorded commit missing from history or dated after its result;
   - a proof page or `docs/proof.md` that drifted from the list.

@@ -102,21 +102,21 @@ function htmlRow(row: Row): string {
         ]),
     ...(row.caveat === null ? [] : [`<dt>What it doesn’t show</dt><dd>${esc(row.caveat)}</dd>`]),
   ];
-  return `<li class="proof-entry"><h4>${esc(row.what)}</h4><dl class="measured-meta">${meta.join('')}</dl></li>`;
+  return `<li class="proof-entry"><h3>${esc(row.what)}</h3><dl class="measured-meta">${meta.join('')}</dl></li>`;
 }
 
 function htmlClaim(claim: Claim, rows: readonly Row[]): string {
   const where = claim.where === 'site' ? 'Landing page' : 'README';
   return [
     `<li class="claim" id="${proofAnchor(claim.id)}">`,
-    `<h3>${esc(claim.claim)}</h3>`,
+    `<h2>${esc(claim.claim)}</h2>`,
     `<p class="note-muted">${where}${claim.security ? ', security claim' : ''}</p>`,
     `<ul class="proof-entries">${rows.map(htmlRow).join('')}</ul>`,
     '</li>',
   ].join('');
 }
 
-/** The site's proof page, apps/site/proof.html. Prettier formats it after writing. */
+/** The site's proof page, apps/site/proof.html, written as is (it's in .prettierignore). */
 export function renderProofPage(
   data: ClaimsData,
   byReq: ReadonlyMap<string, readonly string[]>,
@@ -149,7 +149,7 @@ export function renderProofPage(
 <section class="proof-page" aria-labelledby="proof-page-title">
 <h1 id="proof-page-title">The proof behind each claim</h1>
 <p class="lead">Each claim on the landing page and in the README, with what backs it: the tests or drill, the command to repeat it, the last result, and the commit and date it came from.</p>
-<p class="note-muted">Generated from <code>apps/site/src/claims.json</code> and <code>apps/site/src/measured.json</code>. A check fails the build when a claim has no proof, or when every result behind it is older than the last release. The security claims also link the <a href="${repoLink('docs/architecture/threat-model.md')}">threat model</a>, which says what each control stops and what it doesn’t.</p>
+<p class="note-muted">Generated from <code>apps/site/src/claims.json</code> and <code>apps/site/src/measured.json</code>. A test on every change fails when a claim has no proof, or when a result behind it is older than the last release. The security claims also link the <a href="${repoLink('docs/architecture/threat-model.md')}">threat model</a>, which says what each control stops and what it doesn’t.</p>
 <ol class="claims">${claims}</ol>
 <h2 id="measured">Measured results</h2>
 <ul class="proof-entries">${measured}</ul>
@@ -206,7 +206,7 @@ export function renderProofMarkdown(
     '',
     '# The proof behind each claim',
     '',
-    'Each claim on the landing page and in the README, with what backs it: the tests or drill, the command to repeat it, the last result, and the commit and date it came from. `test/unit/tooling/claims.test.ts` fails when a claim has no proof, when every result behind it is older than the last release, or when this file drifts from the list. Security claims also cite the [threat model](architecture/threat-model.md).',
+    'Each claim on the landing page and in the README, with what backs it: the tests or drill, the command to repeat it, the last result, and the commit and date it came from. `test/unit/tooling/claims.test.ts` fails when a claim has no proof, when a result behind it is older than the last release, or when this file drifts from the list. Security claims also cite the [threat model](architecture/threat-model.md).',
     '',
     ...sections.flatMap((s) => [s, '']),
     '## Measured results',
@@ -216,6 +216,8 @@ export function renderProofMarkdown(
     '| Proof | Last result | Date | Commit | Command | Record |',
     '|---|---|---|---|---|---|',
     ...data.measured.map((m) => mdRow(rowOf(m.id, data, byReq))),
+    '',
+    ...data.measured.map((m) => `- **${md(m.figure)}.** ${m.caveat}`),
     '',
   ].join('\n');
 }
