@@ -132,6 +132,7 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
     approvers: readonly string[] = [],
     formSchema: Record<string, unknown> | null = null,
     expiresAfter: number | null = null,
+    extra: Record<string, unknown> = {},
   ) => {
     const res = await h.app.inject({
       method: 'PUT',
@@ -143,6 +144,7 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
         approver_user_ids: approvers,
         form_schema: formSchema,
         expires_after_seconds: expiresAfter,
+        ...extra,
       }),
     });
     expect(res.statusCode, res.body).toBe(200);
@@ -655,6 +657,157 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
     expect(await statusOf(approvalId)).toBe('approved');
     // The loser's vote rolled back with its refusal.
     expect((await votesOf(approvalId)).votes).toHaveLength(2);
+  });
+
+  const escalation = (users: readonly string[], after = 600) => ({
+    escalate_after_seconds: after,
+    escalation_user_ids: users,
+  });
+  const auditOf = (approvalId: string) =>
+    h.db
+      .selectFrom('audit_events')
+      .select(['action', 'summary'])
+      .where('target_id', '=', approvalId)
+      .orderBy('id')
+      .execute();
+
+  it('REQ-488: a backup approver may decide only once the gate has escalated, and the audit says so', async () => {
+    const [named, backup, other] = [
+      await member(h, 'approver'),
+      await member(h, 'approver'),
+      await member(h, 'approver'),
+    ];
+    const policy = await putPolicy(1, [named.id], null, 3600, escalation([backup.id]));
+    expect(policy).toMatchObject({
+      escalate_after_seconds: 600,
+      escalation_user_ids: [backup.id],
+    });
+    const { approvalId, runId } = await pendingApproval(h);
+    const early = await decide(backup.headers, approvalId, 'approve');
+    expect(early.statusCode).toBe(403);
+    expect(errorOf(early.body).message).toBe(
+      "Only this gate's named approvers can decide it until it escalates",
+    );
+    await openedAgo(approvalId, 700);
+    const outsider = await decide(other.headers, approvalId, 'approve');
+    expect(outsider.statusCode).toBe(403);
+    expect(errorOf(outsider.body).message).toBe("Only this gate's named approvers can decide it");
+    const late = await decide(backup.headers, approvalId, 'approve', { comment: 'covering' });
+    expect(late.statusCode, late.body).toBe(200);
+    expect(DecisionResponse.parse(JSON.parse(late.body)).status).toBe('approved');
+    expect(await statusOf(approvalId)).toBe('approved');
+    expect((await auditOf(approvalId)).at(-1)).toMatchObject({
+      action: 'approved',
+      summary: { run_id: runId, escalated: true, comment: 'covering' },
+    });
+  });
+
+  it('REQ-488: a named approver needs no escalation, and a backup vote counts toward N-of-M', async () => {
+    const [a, b, backup] = [
+      await member(h, 'approver'),
+      await member(h, 'approver'),
+      await member(h, 'approver'),
+    ];
+    await putPolicy(2, [a.id, b.id], null, null, escalation([backup.id], 60));
+    const { approvalId } = await pendingApproval(h);
+    expect((await decide(a.headers, approvalId, 'approve')).statusCode).toBe(200);
+    await openedAgo(approvalId, 120);
+    const second = await decide(backup.headers, approvalId, 'approve');
+    expect(second.statusCode, second.body).toBe(200);
+    expect(await statusOf(approvalId)).toBe('approved');
+    const rows = await auditOf(approvalId);
+    expect(rows.find((r) => r.action === 'vote_recorded')?.summary).not.toHaveProperty('escalated');
+    expect(rows.at(-1)).toMatchObject({ action: 'approved', summary: { escalated: true } });
+  });
+
+  it('REQ-488: a backup vote that leaves the gate pending is audited as escalated, and a person on both lists is not', async () => {
+    const [a, both, backup] = [
+      await member(h, 'approver'),
+      await member(h, 'approver'),
+      await member(h, 'approver'),
+    ];
+    await putPolicy(3, [a.id, both.id, 'usr_absent'], null, null, {
+      ...escalation([backup.id, both.id], 60),
+    });
+    const { approvalId } = await pendingApproval(h);
+    await openedAgo(approvalId, 60);
+    expect((await decide(backup.headers, approvalId, 'approve')).statusCode).toBe(200);
+    expect((await decide(both.headers, approvalId, 'approve')).statusCode).toBe(200);
+    expect(await statusOf(approvalId)).toBe('pending');
+    const votes = (await auditOf(approvalId)).filter((r) => r.action === 'vote_recorded');
+    expect(votes.map((r) => JSON.stringify(r.summary).includes('"escalated":true'))).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  it('REQ-488: an escalated gate still expires through the sweep and the run ends approval_expired', async () => {
+    const [named, backup] = [await member(h, 'approver'), await member(h, 'approver')];
+    await putPolicy(1, [named.id], null, 120, escalation([backup.id], 60));
+    const { approvalId, runId } = await pendingApproval(h);
+    await openedAgo(approvalId, 200);
+    expect(await sweeper().sweep()).toBeGreaterThanOrEqual(1);
+    expect(await statusOf(approvalId)).toBe('rejected');
+    expect(await runRow(runId)).toMatchObject({
+      status: 'cancelled',
+      error: { code: 'approval_expired' },
+    });
+    expect((await decide(backup.headers, approvalId, 'approve')).statusCode).toBe(409);
+  });
+
+  it('REQ-488: escalation is refused unless paired, after named approvers, and before expiry', async () => {
+    const [named, backup] = [await member(h, 'approver'), await member(h, 'approver')];
+    const put = async (body: Record<string, unknown>) =>
+      h.app.inject({
+        method: 'PUT',
+        url: `/workflows/${EXPENSE}/approval-policies/${GATE}`,
+        headers: { ...AUTH, ...JSON_TYPE },
+        payload: JSON.stringify({ version: await current(), required_approvals: 1, ...body }),
+      });
+    for (const body of [
+      { approver_user_ids: [named.id], escalate_after_seconds: 600 },
+      { approver_user_ids: [named.id], escalation_user_ids: [backup.id] },
+      escalation([backup.id]),
+      { approver_user_ids: [named.id], expires_after_seconds: 600, ...escalation([backup.id]) },
+      { approver_user_ids: [named.id], ...escalation([backup.id, backup.id]) },
+      { approver_user_ids: [named.id], ...escalation([backup.id], 30) },
+    ]) {
+      const before = await current();
+      const res = await put(body);
+      expect(res.statusCode, JSON.stringify(body)).toBe(400);
+      expect(await current()).toBe(before);
+    }
+    const before = await current();
+    await putPolicy(1, [named.id], null, null, escalation([backup.id], 90));
+    const listed = await h.app.inject({
+      method: 'GET',
+      url: `/workflows/${EXPENSE}/approval-policies`,
+      headers: AUTH,
+    });
+    expect(
+      ApprovalPolicyList.parse(JSON.parse(listed.body)).policies.find((p) => p.node_id === GATE),
+    ).toMatchObject({
+      version: before + 1,
+      escalate_after_seconds: 90,
+      escalation_user_ids: [backup.id],
+    });
+    const changed = await h.db
+      .selectFrom('audit_events')
+      .select('summary')
+      .where('action', '=', 'policy_changed')
+      .where('target_id', '=', EXPENSE)
+      .orderBy('id', 'desc')
+      .executeTakeFirstOrThrow();
+    expect(changed.summary).toMatchObject({
+      version: before + 1,
+      escalate_after_seconds: 90,
+      escalation_user_ids: [backup.id],
+    });
+    // A version without escalation reads back as never escalating.
+    expect(await putPolicy(1, [named.id])).toMatchObject({
+      escalate_after_seconds: null,
+      escalation_user_ids: [],
+    });
   });
 });
 

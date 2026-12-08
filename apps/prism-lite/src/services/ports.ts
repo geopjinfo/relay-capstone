@@ -5,6 +5,7 @@ import type { UpstreamCall, UpstreamResult } from '../domain/upstream.js';
 
 export type {
   ChatBody,
+  ProviderApi,
   UpstreamCall,
   UpstreamFailure,
   UpstreamResult,

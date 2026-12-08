@@ -2,7 +2,7 @@
 // numbers, in one file that the page under docs/evals/ is generated from. Plain checks rather
 // than a schema library: this folder has no dependencies of its own.
 
-export const SUITES = ['trustdesk'] as const;
+export const SUITES = ['trustdesk', 'nl'] as const;
 export type Suite = (typeof SUITES)[number];
 
 export const REPEATS = 3;
