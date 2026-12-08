@@ -111,8 +111,10 @@ import { createRunController } from './controllers/run-controller.js';
 import { createStatsController } from './controllers/stats-controller.js';
 import { createAiBudgetController } from './controllers/ai-budget-controller.js';
 import { aiBudgetRoutes } from './routes/ai-budget-routes.js';
+import { createEvalRunController } from './controllers/eval-run-controller.js';
 import { createEvalSuiteController } from './controllers/eval-suite-controller.js';
 import { evalSuiteRoutes } from './routes/eval-suite-routes.js';
+import { createEvalRunService } from './services/eval-run-service.js';
 import { createEvalSuiteService } from './services/eval-suite-service.js';
 import { createAiSpendForecastController } from './controllers/ai-spend-forecast-controller.js';
 import { createAiBudgetService } from './services/ai-budget-service.js';
@@ -1539,7 +1541,12 @@ export function wireApi(w: Wiring): WiredApi {
             ? [aiBudgetRoutes(createAiBudgetController(createAiBudgetService({ uow })))]
             : []),
           ...(flagOn(flags.flags, 'RELAY_EVAL_SUITES')
-            ? [evalSuiteRoutes(createEvalSuiteController(createEvalSuiteService({ uow })))]
+            ? [
+                evalSuiteRoutes(
+                  createEvalSuiteController(createEvalSuiteService({ uow })),
+                  createEvalRunController(createEvalRunService({ uow })),
+                ),
+              ]
             : []),
           rerunRoutes(
             createRerunController(

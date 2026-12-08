@@ -89,6 +89,8 @@ export const API_ERROR_CODES = [
   'eval_suite_limit_reached',
   'eval_suite_version_limit_reached',
   'invalid_eval_case',
+  'eval_run_limit_reached',
+  'eval_run_finished',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -138,6 +140,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'eval_suite_limit_reached',
   'eval_suite_version_limit_reached',
   'invalid_eval_case',
+  'eval_run_limit_reached',
+  'eval_run_finished',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

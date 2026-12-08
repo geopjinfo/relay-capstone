@@ -76,6 +76,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     approval_notices: ['INSERT', 'SELECT'],
     // Append-only suite versions (REQ-283): nothing changes or deletes a version.
     eval_suites: ['INSERT', 'SELECT'],
+    // Runs are queued and cancelled (a column grant, checked below); results are the worker's (REQ-283).
+    eval_runs: ['INSERT', 'SELECT'],
+    eval_results: ['SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],
@@ -177,6 +180,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     ai_budgets: ['SELECT'],
     // Holds an AI attempt's most it can cost and drops the hold when it commits (REQ-417).
     ai_budget_holds: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Reads the suite version it runs, leases runs (a column grant) and stores each result once (REQ-283).
+    eval_suites: ['SELECT'],
+    eval_runs: ['SELECT'],
+    eval_results: ['INSERT', 'SELECT'],
     // Read only, to call the workspace's routes with its run key (REQ-416).
     ai_run_keys: ['SELECT'],
     approvals: ['INSERT', 'SELECT'],
@@ -268,7 +275,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('ai_budgets', 'ai_run_keys', 'connections', 'integrations', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'ai_run_keys', 'connections', 'eval_runs', 'integrations', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -287,6 +294,10 @@ describe('database roles', () => {
       { table_name: 'connections', column_name: 'status', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'type', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'updated_at', privilege_type: 'UPDATE' },
+      { table_name: 'eval_runs', column_name: 'finished_at', privilege_type: 'UPDATE' },
+      { table_name: 'eval_runs', column_name: 'lease_expires_at', privilege_type: 'UPDATE' },
+      { table_name: 'eval_runs', column_name: 'lease_owner', privilege_type: 'UPDATE' },
+      { table_name: 'eval_runs', column_name: 'state', privilege_type: 'UPDATE' },
       { table_name: 'integrations', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'integrations', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'project_grants', column_name: 'created_by', privilege_type: 'UPDATE' },
