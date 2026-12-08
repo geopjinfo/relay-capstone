@@ -8,7 +8,9 @@ import type {
 import {
   aiExecutor,
   renderTemplate,
+  routeVersionOf,
   type AiProvider,
+  type AiRoute,
   type AttemptRecord,
   type NodeSpec,
   type StepResult,
@@ -16,6 +18,7 @@ import {
 } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import { providerCostMicros } from './cost-calls.js';
+import type { RunKeyResolver } from './run-key-resolver.js';
 
 export interface EvalRunnerDeps {
   readonly repo: EvalWorkRepository;
@@ -40,6 +43,11 @@ export interface EvalRunnerDeps {
   readonly clock?: () => number;
   /** Eval schedules (REQ-500 part two), fired by fireSchedules on their own timer. */
   readonly schedules?: FireOptions;
+  /**
+   * Opens a workspace's run key for runs that call a route (REQ-500 part three). Absent on a
+   * worker that can't call the gateway with one, which then never claims a routed run.
+   */
+  readonly runKeys?: RunKeyResolver;
 }
 
 export interface EvalRunner {
@@ -137,6 +145,15 @@ function costOf(
   return total;
 }
 
+/** The route version a case's calls were answered from, when the gateway named one. */
+function answeredVersion(outcome: StepResult | null): number | undefined {
+  for (const a of callsOf(outcome)) {
+    const version = routeVersionOf(a.meta);
+    if (version !== undefined) return version;
+  }
+  return undefined;
+}
+
 /** One case's stored result from the executor's outcome; null outcome means the executor threw. */
 function resultOf(
   evalCase: ClaimedEvalRun['cases'][number],
@@ -201,16 +218,68 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
     }
   }
 
-  async function work(run: ClaimedEvalRun): Promise<void> {
+  /**
+   * The route a routed run's cases call, with the workspace's run key (REQ-500 part three). A
+   * key that is missing or won't open fails the run; with the key service out of reach the run
+   * is handed back for a later pass.
+   */
+  async function routeFor(
+    run: ClaimedEvalRun,
+    route: string,
+  ): Promise<AiRoute | 'ended' | 'handed_back'> {
+    const opened = deps.runKeys === undefined ? null : await deps.runKeys.open(run.workspaceId);
+    if (opened?.ok === true) {
+      return {
+        name: route,
+        apiKey: opened.apiKey,
+        ...(run.routeVersion === null ? {} : { version: run.routeVersion }),
+      };
+    }
+    // The claim leaves routed runs to workers with run keys; this is the belt to that brace.
+    const failed = opened?.result ?? {
+      kind: 'failed',
+      class: 'transient',
+      error: {
+        code: 'secret_unavailable',
+        message: 'this worker cannot open run keys',
+      },
+    };
+    if (failed.class === 'transient') {
+      deps.log.warn(
+        { eval_run_id: run.id, code: failed.error.code },
+        'eval run handed back: run key unavailable',
+      );
+      await deps.repo.release(run.id, deps.owner);
+      return 'handed_back';
+    }
+    await deps.repo.finish(run.id, deps.owner, {
+      state: 'failed',
+      code: failed.error.code,
+      message: failed.error.message,
+    });
+    return 'ended';
+  }
+
+  /** Works a claimed run; false when it was handed back untouched, so the loop waits. */
+  async function work(run: ClaimedEvalRun): Promise<boolean> {
     const model = run.model ?? deps.ai.model;
-    const refusal = modelRefusal(model, deps.ai);
-    if (refusal !== null) {
-      await deps.repo.finish(run.id, deps.owner, {
-        state: 'failed',
-        code: 'eval_model_not_allowed',
-        message: refusal,
-      });
-      return;
+    let route: AiRoute | undefined;
+    if (run.route === null) {
+      const refusal = modelRefusal(model, deps.ai);
+      if (refusal !== null) {
+        await deps.repo.finish(run.id, deps.owner, {
+          state: 'failed',
+          code: 'eval_model_not_allowed',
+          message: refusal,
+        });
+        return true;
+      }
+    } else {
+      // A routed run's model is the route's to choose, so the allowlist isn't read (D-1643).
+      const opened = await routeFor(run, run.route);
+      if (opened === 'handed_back') return false;
+      if (opened === 'ended') return true;
+      route = opened;
     }
     const executor = aiExecutor({
       provider: deps.provider,
@@ -279,7 +348,7 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
                 isSideEffect: false,
                 idempotencyKey: null,
               },
-              { attempt: 1, signal },
+              { attempt: 1, signal, ...(route === undefined ? {} : { aiRoute: route }) },
             );
           } catch (err) {
             // Aborted mid-call; any other throw is a bug, stored as an error so the run can't
@@ -290,6 +359,16 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
           }
           // An abort ends the call, not the case: the next holder runs it again.
           if (stopped()) break;
+          // The first version the gateway answers from is pinned before the case is stored,
+          // so every later case, and a reclaim, calls the same one (REQ-500 part three).
+          const answered = answeredVersion(outcome);
+          if (route !== undefined && route.version === undefined && answered !== undefined) {
+            if (!(await deps.repo.pinRoute(run.id, deps.owner, answered))) {
+              lost.abort();
+              break;
+            }
+            route = { ...route, version: answered };
+          }
           const latencyMs = Math.max(0, Math.round(clock() - started));
           for (const a of callsOf(outcome)) {
             for (const name of [a.modelReturned, a.modelRequested]) {
@@ -317,13 +396,14 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
       // Handed back so another worker picks it up now, not after the lease runs out.
       await beat;
       await deps.repo.release(run.id, deps.owner);
-      return;
+      return true;
     }
     if (lost.signal.aborted) {
       deps.log.info({ eval_run_id: run.id }, 'eval run lease lost or run cancelled');
-      return;
+      return true;
     }
     await deps.repo.finish(run.id, deps.owner, { state: 'succeeded' });
+    return true;
   }
 
   async function fire(options: FireOptions): Promise<number> {
@@ -363,14 +443,21 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
   return {
     async pass() {
       if (deps.shutdown.aborted) return 0;
-      const run = await deps.repo.claim(deps.owner, deps.leaseSeconds);
+      const run = await deps.repo.claim(deps.owner, deps.leaseSeconds, {
+        routes: deps.runKeys !== undefined,
+      });
       if (run === null) return 0;
       deps.log.info(
-        { eval_run_id: run.id, workspace_id: run.workspaceId, resumed_cases: run.done.size },
+        {
+          eval_run_id: run.id,
+          workspace_id: run.workspaceId,
+          resumed_cases: run.done.size,
+          ...(run.route === null ? {} : { route: run.route, route_version: run.routeVersion }),
+        },
         'eval run claimed',
       );
-      await work(run);
-      return 1;
+      // A run handed back on an unreachable key service waits for the next poll, not a hot loop.
+      return (await work(run)) ? 1 : 0;
     },
 
     async fireSchedules() {

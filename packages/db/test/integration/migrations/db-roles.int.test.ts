@@ -372,6 +372,9 @@ describe('database roles', () => {
       'relay_api INSERT created_by',
       'relay_api INSERT id',
       'relay_api INSERT model',
+      // REQ-500 part three: the route a run calls, and the version when the caller picks one.
+      'relay_api INSERT route',
+      'relay_api INSERT route_version',
       'relay_api INSERT suite_name',
       'relay_api INSERT suite_version',
       'relay_api INSERT workspace_id',
@@ -392,6 +395,8 @@ describe('database roles', () => {
       'relay_worker UPDATE finished_at',
       'relay_worker UPDATE lease_expires_at',
       'relay_worker UPDATE lease_owner',
+      // REQ-500 part three: the version pinned on the first answer, never the route itself.
+      'relay_worker UPDATE route_version',
       'relay_worker UPDATE started_at',
       'relay_worker UPDATE state',
     ]);

@@ -31,6 +31,8 @@ function run(over: Partial<ClaimedEvalRun> = {}): ClaimedEvalRun {
     id: 'evr_00000000-0000-0000-0000-000000000001',
     workspaceId: 'ws_default',
     model: null,
+    route: null,
+    routeVersion: null,
     prompt: 'Classify: {{trigger.body.subject}}',
     outputSchema: SCHEMA,
     cases: [
@@ -60,6 +62,7 @@ function fakeRepo(claims: ClaimedEvalRun[], prices: Record<string, ModelPrice> =
     calls: [],
     held: true,
     fireError: null,
+    pinRoute: () => Promise.resolve(repo.held),
     claim: () => {
       repo.calls.push('claim');
       return Promise.resolve(claims.shift() ?? null);

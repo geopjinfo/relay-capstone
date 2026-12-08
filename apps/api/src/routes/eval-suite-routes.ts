@@ -22,6 +22,7 @@ import type { RouteRegistrar } from '../app.js';
 import type { EvalRunController } from '../controllers/eval-run-controller.js';
 import type { EvalSuiteController } from '../controllers/eval-suite-controller.js';
 import { auditSourceFor } from './audit-source.js';
+import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
 
 const ERRORS = {
@@ -40,6 +41,8 @@ const ERRORS = {
 export function evalSuiteRoutes(
   controller: EvalSuiteController,
   runs: EvalRunController,
+  /** The demo token's workspace, the one a request with no workspace of its own acts in. */
+  defaultWorkspaceId: string,
 ): RouteRegistrar {
   return (app) => {
     app.get(
@@ -120,7 +123,7 @@ export function evalSuiteRoutes(
         schema: {
           tags: ['ai'],
           description:
-            'Queues an eval run of the newest version, or of `version`, and answers 202. A workspace has at most 3 runs queued or running; a fourth is 409 eval_run_limit_reached. Each start is an audit event.',
+            "Queues an eval run of the newest version, or of `version`, and answers 202. With `route` the run calls that live route of the workspace's gateway instead of the suite's model, at `route_version` or at the version its first answer comes from; a route that isn't live, or a version it doesn't have, is 400 on body.route or body.route_version. A workspace has at most 3 runs queued or running; a fourth is 409 eval_run_limit_reached. Each start is an audit event.",
           params: EvalSuiteParams,
           body: EvalRunStart,
           response: {
@@ -133,8 +136,17 @@ export function evalSuiteRoutes(
           },
         },
       },
-      async (req, reply) =>
-        sendResult(reply, await runs.start(req.params.name, req.body.version, auditSourceFor(req))),
+      async (req, reply) => {
+        const actor = actorOf(req);
+        const workspaceId =
+          actor === undefined || actor.kind === 'demo_token'
+            ? defaultWorkspaceId
+            : actor.workspaceId;
+        return sendResult(
+          reply,
+          await runs.start(req.params.name, req.body, workspaceId, auditSourceFor(req)),
+        );
+      },
     );
     app.get(
       '/ai/eval-suites/:name/schedule',

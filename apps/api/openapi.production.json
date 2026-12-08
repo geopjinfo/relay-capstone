@@ -84299,14 +84299,27 @@
     "/ai/eval-suites/{name}/runs": {
       "post": {
         "tags": ["ai"],
-        "description": "Queues an eval run of the newest version, or of `version`, and answers 202. A workspace has at most 3 runs queued or running; a fourth is 409 eval_run_limit_reached. Each start is an audit event.",
+        "description": "Queues an eval run of the newest version, or of `version`, and answers 202. With `route` the run calls that live route of the workspace's gateway instead of the suite's model, at `route_version` or at the version its first answer comes from; a route that isn't live, or a version it doesn't have, is 400 on body.route or body.route_version. A workspace has at most 3 runs queued or running; a fourth is 409 eval_run_limit_reached. Each start is an audit event.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": { "version": { "type": "integer", "minimum": 1, "maximum": 1000 } },
+                "properties": {
+                  "version": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                  "route": {
+                    "description": "A live route of the workspace's gateway to call instead of the suite's model",
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,39}$"
+                  },
+                  "route_version": {
+                    "description": "The route's version to call; left out, the first answer pins one",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9999
+                  }
+                },
                 "additionalProperties": false
               }
             }
@@ -84397,6 +84410,20 @@
                         { "type": "null" }
                       ],
                       "description": "The schedule occurrence the run fired for; null when started by hand"
+                    },
+                    "route": {
+                      "anyOf": [
+                        { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$" },
+                        { "type": "null" }
+                      ],
+                      "description": "The route the run calls instead of a model; null for none"
+                    },
+                    "route_version": {
+                      "anyOf": [
+                        { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                        { "type": "null" }
+                      ],
+                      "description": "The route version every case calls; null until the first answer pins one"
                     }
                   },
                   "required": [
@@ -84411,7 +84438,9 @@
                     "created_at",
                     "started_at",
                     "finished_at",
-                    "scheduled_for"
+                    "scheduled_for",
+                    "route",
+                    "route_version"
                   ],
                   "additionalProperties": false
                 }
@@ -89348,6 +89377,20 @@
                               { "type": "null" }
                             ],
                             "description": "The schedule occurrence the run fired for; null when started by hand"
+                          },
+                          "route": {
+                            "anyOf": [
+                              { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$" },
+                              { "type": "null" }
+                            ],
+                            "description": "The route the run calls instead of a model; null for none"
+                          },
+                          "route_version": {
+                            "anyOf": [
+                              { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                              { "type": "null" }
+                            ],
+                            "description": "The route version every case calls; null until the first answer pins one"
                           }
                         },
                         "required": [
@@ -89362,7 +89405,9 @@
                           "created_at",
                           "started_at",
                           "finished_at",
-                          "scheduled_for"
+                          "scheduled_for",
+                          "route",
+                          "route_version"
                         ],
                         "additionalProperties": false
                       }
@@ -90270,6 +90315,20 @@
                       ],
                       "description": "The schedule occurrence the run fired for; null when started by hand"
                     },
+                    "route": {
+                      "anyOf": [
+                        { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$" },
+                        { "type": "null" }
+                      ],
+                      "description": "The route the run calls instead of a model; null for none"
+                    },
+                    "route_version": {
+                      "anyOf": [
+                        { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                        { "type": "null" }
+                      ],
+                      "description": "The route version every case calls; null until the first answer pins one"
+                    },
                     "summary": {
                       "type": "object",
                       "properties": {
@@ -90448,6 +90507,8 @@
                     "started_at",
                     "finished_at",
                     "scheduled_for",
+                    "route",
+                    "route_version",
                     "summary",
                     "results"
                   ],
@@ -91499,6 +91560,20 @@
                             { "type": "null" }
                           ],
                           "description": "The schedule occurrence the run fired for; null when started by hand"
+                        },
+                        "route": {
+                          "anyOf": [
+                            { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$" },
+                            { "type": "null" }
+                          ],
+                          "description": "The route the run calls instead of a model; null for none"
+                        },
+                        "route_version": {
+                          "anyOf": [
+                            { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                            { "type": "null" }
+                          ],
+                          "description": "The route version every case calls; null until the first answer pins one"
                         }
                       },
                       "required": [
@@ -91513,7 +91588,9 @@
                         "created_at",
                         "started_at",
                         "finished_at",
-                        "scheduled_for"
+                        "scheduled_for",
+                        "route",
+                        "route_version"
                       ],
                       "additionalProperties": false,
                       "description": "The run named by `against`"
@@ -91592,6 +91669,20 @@
                             { "type": "null" }
                           ],
                           "description": "The schedule occurrence the run fired for; null when started by hand"
+                        },
+                        "route": {
+                          "anyOf": [
+                            { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$" },
+                            { "type": "null" }
+                          ],
+                          "description": "The route the run calls instead of a model; null for none"
+                        },
+                        "route_version": {
+                          "anyOf": [
+                            { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                            { "type": "null" }
+                          ],
+                          "description": "The route version every case calls; null until the first answer pins one"
                         }
                       },
                       "required": [
@@ -91606,7 +91697,9 @@
                         "created_at",
                         "started_at",
                         "finished_at",
-                        "scheduled_for"
+                        "scheduled_for",
+                        "route",
+                        "route_version"
                       ],
                       "additionalProperties": false,
                       "description": "The run in the path"
@@ -92889,6 +92982,20 @@
                         { "type": "null" }
                       ],
                       "description": "The schedule occurrence the run fired for; null when started by hand"
+                    },
+                    "route": {
+                      "anyOf": [
+                        { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$" },
+                        { "type": "null" }
+                      ],
+                      "description": "The route the run calls instead of a model; null for none"
+                    },
+                    "route_version": {
+                      "anyOf": [
+                        { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                        { "type": "null" }
+                      ],
+                      "description": "The route version every case calls; null until the first answer pins one"
                     }
                   },
                   "required": [
@@ -92903,7 +93010,9 @@
                     "created_at",
                     "started_at",
                     "finished_at",
-                    "scheduled_for"
+                    "scheduled_for",
+                    "route",
+                    "route_version"
                   ],
                   "additionalProperties": false
                 }

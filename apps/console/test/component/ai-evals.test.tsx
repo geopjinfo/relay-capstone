@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
-import { delta, percent } from '../../src/routes/ai-evals-page.js';
+import { delta, percent, runTarget } from '../../src/routes/ai-evals-page.js';
 
 // REQ-283 part three: #/ai/evals lists a workspace's eval suites, a suite's runs, and one run's
 // scores, starts and cancels runs, and reads an unfinished run again until it ends.
@@ -48,6 +48,8 @@ const run = (over: Partial<EvalRun> = {}): EvalRun => ({
   started_at: AT,
   finished_at: AT,
   scheduled_for: null,
+  route: null,
+  route_version: null,
   ...over,
 });
 const detail = (over: Partial<EvalRunDetail> = {}): EvalRunDetail => ({
@@ -198,6 +200,36 @@ describe('REQ-283: AI evals page', () => {
     expect(line).toHaveTextContent('Scheduled 30 6 * * 1 (Asia/Dubai), next');
     const runs = await screen.findByRole('table', { name: 'Runs, newest first' });
     expect(within(runs).getByText('by schedule')).toBeInTheDocument();
+  });
+
+  it('REQ-500: a run on a route shows the route and its pinned version instead of a model', async () => {
+    renderSignedIn({
+      hash: '#/ai/evals?suite=triage',
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () =>
+          json(200, {
+            runs: [
+              run({ id: 'evr_00000000-0000-0000-0000-00000000000b', route: 'triage' }),
+              run({ route: 'triage', route_version: 4 }),
+            ],
+          }),
+      },
+    });
+    const runs = await screen.findByRole('table', { name: 'Runs, newest first' });
+    const rows = within(runs).getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('route triage');
+    expect(rows[0]).not.toHaveTextContent('default');
+    expect(rows[1]).toHaveTextContent('route triage v4');
+  });
+
+  it('REQ-500: runTarget names the route and version, else the model, else the fallback', () => {
+    expect(runTarget({ model: null, route: null, route_version: null }, 'default')).toBe('default');
+    expect(runTarget({ model: 'm', route: null, route_version: null }, 'default')).toBe('m');
+    expect(runTarget({ model: null, route: 'r', route_version: null }, 'default')).toBe('route r');
+    expect(runTarget({ model: null, route: 'r', route_version: 12 }, 'default')).toBe(
+      'route r v12',
+    );
   });
 
   it('REQ-500: a suite with no schedule says so', async () => {

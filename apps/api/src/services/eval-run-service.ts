@@ -12,6 +12,7 @@ import type {
 } from '@relay/db';
 import { canonicalTimeZone, checkCron, nextFireAfter } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
+import type { AiRouteService } from './ai-route-service.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
@@ -84,9 +85,22 @@ export interface EvalRunView {
   readonly results: readonly EvalResult[];
 }
 
+/** What a start asks for: a suite version, and a route to call instead of the suite's model. */
+export interface EvalRunStartSpec {
+  readonly version?: number | undefined;
+  readonly route?: string | undefined;
+  readonly routeVersion?: number | undefined;
+}
+
 /** Eval runs of a workspace's suites (REQ-283 part two, D-1672). */
 export interface EvalRunService {
-  start(name: string, version: number | undefined, source: AuditSource): Promise<Result<EvalRun>>;
+  /** `workspaceId` is the caller's, for asking the gateway about its routes (REQ-500 part three). */
+  start(
+    name: string,
+    spec: EvalRunStartSpec,
+    workspaceId: string,
+    source: AuditSource,
+  ): Promise<Result<EvalRun>>;
   list(suite: string | undefined): Promise<Result<readonly EvalRun[]>>;
   get(id: string): Promise<Result<EvalRunView>>;
   cancel(id: string, source: AuditSource): Promise<Result<EvalRun>>;
@@ -258,11 +272,58 @@ export function summarize(suite: EvalSuite, results: readonly EvalResult[]): Eva
   };
 }
 
+const badRoute = (path: 'body.route' | 'body.route_version', message: string): Result<never> =>
+  fail('invalid_request', 'The eval run names a route it cannot call', [
+    { code: 'invalid_request', path, message },
+  ]);
+
+/**
+ * Checks a start's route at the gateway, before any transaction opens (REQ-500 part three,
+ * D-1678): the route must be live, and a version picked must be one of its versions that isn't
+ * the retirement itself. Null when the start names no route or the route checks out.
+ */
+async function routeRefusal(
+  routes: Pick<AiRouteService, 'list' | 'history'> | undefined,
+  workspaceId: string,
+  spec: EvalRunStartSpec,
+): Promise<Result<never> | null> {
+  const { route, routeVersion } = spec;
+  if (route === undefined) {
+    return routeVersion === undefined
+      ? null
+      : badRoute('body.route_version', 'route_version needs a route');
+  }
+  if (routes === undefined) {
+    return badRoute('body.route', 'routes need RELAY_AI_GATEWAY and RELAY_PROVIDER_CONNECTIONS on');
+  }
+  const listed = await routes.list(workspaceId);
+  if (!listed.ok) return { ok: false, error: listed.error };
+  if (!listed.value.some((r) => r.alias === route && !r.retired)) {
+    return badRoute('body.route', `no live route named ${route} in this workspace`);
+  }
+  if (routeVersion === undefined) return null;
+  const history = await routes.history(workspaceId, route);
+  if (!history.ok) return { ok: false, error: history.error };
+  if (!history.value.versions.some((v) => v.version === routeVersion && !v.retired)) {
+    return badRoute(
+      'body.route_version',
+      `route ${route} has no version ${String(routeVersion)} to call`,
+    );
+  }
+  return null;
+}
+
 export function createEvalRunService(deps: {
   readonly uow: UnitOfWork<EvalRunRepos>;
+  /** The gateway's routes; absent without RELAY_AI_GATEWAY and RELAY_PROVIDER_CONNECTIONS. */
+  readonly routes?: Pick<AiRouteService, 'list' | 'history'>;
 }): EvalRunService {
   return {
-    async start(name, version, source) {
+    async start(name, spec, workspaceId, source) {
+      const { version, route, routeVersion } = spec;
+      // A gateway call, so before the transaction: none is held open across the network.
+      const refused = await routeRefusal(deps.routes, workspaceId, spec);
+      if (refused !== null) return refused;
       return deps.uow.transaction(
         async ({ evalSuites, evalRuns, audit }): Promise<Result<EvalRun>> => {
           const suite =
@@ -289,8 +350,11 @@ export function createEvalRunService(deps: {
               id: `evr_${randomUUID()}`,
               suiteName: suite.name,
               suiteVersion: suite.version,
-              model: suite.model,
+              // A routed run's model is the route's to pick.
+              model: route === undefined ? suite.model : null,
               casesTotal: suite.caseCount,
+              ...(route === undefined ? {} : { route }),
+              ...(routeVersion === undefined ? {} : { routeVersion }),
             },
             source.actorId,
           );
@@ -299,7 +363,12 @@ export function createEvalRunService(deps: {
             action: 'eval_run_started',
             targetType: 'eval_run',
             targetId: run.id,
-            summary: { suite: suite.name, version: suite.version, run_id: run.id },
+            summary: {
+              suite: suite.name,
+              version: suite.version,
+              run_id: run.id,
+              ...(route === undefined ? {} : { route, route_version: routeVersion ?? null }),
+            },
           });
           return ok(run);
         },

@@ -6,6 +6,7 @@ import type {
   EvalRunComparison as EvalRunComparisonBody,
   EvalRunDetail,
   EvalRunList,
+  EvalRunStart,
   EvalSchedule,
   EvalScheduleSave,
 } from '@relay/contract';
@@ -23,7 +24,8 @@ import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js
 export interface EvalRunController {
   start(
     name: string,
-    version: number | undefined,
+    body: EvalRunStart,
+    workspaceId: string,
     source: AuditSource,
   ): Promise<HttpResult<EvalRunBody | ErrorBody>>;
   list(suite: string | undefined): Promise<HttpResult<EvalRunList | ErrorBody>>;
@@ -57,6 +59,8 @@ const runOf = (r: EvalRun): EvalRunBody => ({
   started_at: iso(r.startedAt),
   finished_at: iso(r.finishedAt),
   scheduled_for: iso(r.scheduledFor),
+  route: r.route,
+  route_version: r.routeVersion,
 });
 
 const sideOf = (r: EvalResult): EvalCaseChangeBody['base'] => ({
@@ -100,8 +104,13 @@ const resultOf = (r: EvalResult): EvalCaseResult => ({
 
 export function createEvalRunController(service: EvalRunService): EvalRunController {
   return {
-    async start(name, version, source) {
-      const res = await service.start(name, version, source);
+    async start(name, body, workspaceId, source) {
+      const res = await service.start(
+        name,
+        { version: body.version, route: body.route, routeVersion: body.route_version },
+        workspaceId,
+        source,
+      );
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.startEvalRun, body: runOf(res.value) };
     },

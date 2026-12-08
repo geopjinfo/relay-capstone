@@ -674,7 +674,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ),
   });
   // REQ-283: eval runs share the provider, so a suite scores what a workflow's ai step would get.
-  const evals = startEvalRuns(config, db, provider, catalog.node('ai'), logger);
+  // Routed eval runs take the same run key a routed ai step does (REQ-500 part three).
+  const evals = startEvalRuns(config, db, provider, catalog.node('ai'), logger, runKeys);
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),
     ensurePartitions: () => ensureAuditPartitions(db),
@@ -835,6 +836,7 @@ function startEvalRuns(
   provider: AiProvider,
   spec: NodeSpec<StepType>,
   logger: Logger,
+  runKeys: RunKeyResolver | null,
 ): WebhookLoop | null {
   if (!flagOn(config.flags, 'RELAY_EVAL_SUITES')) return null;
   const abort = new AbortController();
@@ -859,6 +861,7 @@ function startEvalRuns(
       activeLimit: EVAL_SUITE_LIMITS.activeRuns,
       nextAfter: nextFireAfter,
     },
+    ...(runKeys === null ? {} : { runKeys }),
   });
   const loop = startWebhookLoop({
     pass: () => runner.pass(),
