@@ -1,6 +1,12 @@
 import { EvalSuiteSave } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
-import { importAll, importSuite, type ImportDeps } from '../../../examples/eval-suites/import.js';
+import { readdirSync, readFileSync } from 'node:fs';
+import {
+  importAll,
+  importSuite,
+  main,
+  type ImportDeps,
+} from '../../../examples/eval-suites/import.js';
 import {
   exampleSuites,
   seedAiNode,
@@ -147,5 +153,103 @@ describe('eval:suites import', () => {
       code: 'forbidden',
     });
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('eval:suites command', () => {
+  const io = (answers: Response[] = []) => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const api = fakeApi(answers);
+    return {
+      out,
+      err,
+      calls: api.calls,
+      io: {
+        fetch: api.deps.fetch,
+        out: (l: string) => out.push(l),
+        err: (l: string) => err.push(l),
+      },
+    };
+  };
+
+  it('REQ-500: --print writes the suites and calls nothing', async () => {
+    const t = io();
+    expect(await main(['--print'], {}, t.io, () => [SUITE])).toBe(0);
+    expect(JSON.parse(t.out.join('\n'))).toEqual([SUITE]);
+    expect(t.calls).toHaveLength(0);
+  });
+
+  it.each([
+    ['no arguments', [], { RELAY_API_KEY: 'rk_1' }],
+    ['a key as an argument', ['--api', 'http://r.test', '--key', 'rk_1'], {}],
+    ['an api with no scheme', ['--api', 'relay.example.com'], { RELAY_API_KEY: 'rk_1' }],
+    ['an api that is not http', ['--api', 'file:///etc/passwd'], { RELAY_API_KEY: 'rk_1' }],
+    ['no key', ['--api', 'http://r.test'], {}],
+    ['an empty key', ['--api', 'http://r.test'], { RELAY_API_KEY: '' }],
+  ])('REQ-500: %s is bad usage, exit 2, with no call', async (_name, args, env) => {
+    const t = io();
+    expect(await main(args, env, t.io, () => [SUITE])).toBe(2);
+    expect(t.calls).toHaveLength(0);
+  });
+
+  it('REQ-500: a key with a newline is refused without ever printing it', async () => {
+    const t = io();
+    const key = 'rk_secret_value\r';
+    expect(
+      await main(['--api', 'http://r.test'], { RELAY_API_KEY: key }, t.io, () => [SUITE]),
+    ).toBe(2);
+    expect([...t.out, ...t.err].join(' ')).not.toContain('rk_secret_value');
+  });
+
+  it('REQ-500: every suite saved or unchanged is exit 0', async () => {
+    const t = io([json(404, {}), json(201, { version: 1 })]);
+    expect(
+      await main(['--api', 'http://r.test'], { RELAY_API_KEY: 'rk_1' }, t.io, () => [SUITE]),
+    ).toBe(0);
+    expect(t.out.at(-1)).toBe('demo: saved, version 1, 1 cases');
+  });
+
+  it("REQ-500: an api that can't be reached, or answers with something else, is exit 3 and the next suite still runs", async () => {
+    const other: ExampleSuite = { ...SUITE, name: 'other', skipped: [] };
+    const answers = [
+      new Response('<html>proxy</html>', { status: 200 }),
+      json(404, {}),
+      json(201, { version: 1 }),
+    ];
+    const t = io(answers);
+    expect(
+      await main(['--api', 'http://r.test'], { RELAY_API_KEY: 'rk_1' }, t.io, () => [SUITE, other]),
+    ).toBe(3);
+    expect(t.out).toContain('demo: failed, Error: the api could not be reached or answered oddly');
+    expect(t.out).toContain('other: saved, version 1, 1 cases');
+  });
+
+  it('REQ-500: a 404 on save hints that the flag may be off, and an odd error code is not echoed', async () => {
+    const t = io([json(404, {}), json(404, { error: { code: '\u001b[31mred' } })]);
+    expect(
+      await main(['--api', 'http://r.test'], { RELAY_API_KEY: 'rk_1' }, t.io, () => [SUITE]),
+    ).toBe(1);
+    expect(t.out.at(-1)).toBe('demo: refused, 404 unknown (is RELAY_EVAL_SUITES on for this api?)');
+  });
+
+  it('REQ-500: every call carries a timeout signal', async () => {
+    const t = io([json(404, {}), json(201, { version: 1 })]);
+    await main(['--api', 'http://r.test'], { RELAY_API_KEY: 'rk_1' }, t.io, () => [SUITE]);
+    expect(t.calls.every((c) => c.init?.signal instanceof AbortSignal)).toBe(true);
+  });
+
+  it('REQ-500: nothing is seeded, so no seed or migration holds an eval suite', () => {
+    const seeds = readFileSync(
+      new URL('../../../pack/data/seed_workflows.json', import.meta.url),
+      'utf8',
+    );
+    expect(seeds).not.toMatch(/eval_suites|support-triage/);
+    const dir = new URL('../../../packages/db/migrations/', import.meta.url);
+    for (const file of readdirSync(dir)) {
+      expect(readFileSync(new URL(file, dir), 'utf8'), file).not.toMatch(
+        /INSERT INTO eval_suites/i,
+      );
+    }
   });
 });

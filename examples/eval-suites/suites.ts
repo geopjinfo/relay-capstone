@@ -50,6 +50,7 @@ export function seedAiNode(
   return { prompt, output_schema: schema };
 }
 
+// Only labelled rows: the pack's injection payloads carry no expected category to score.
 function packCases(): { id: string; input: Json; category: string }[] {
   return readFileSync(PACK_PAYLOADS, 'utf8')
     .split('\n')
@@ -74,7 +75,7 @@ function packCases(): { id: string; input: Json; category: string }[] {
 export function supportTriageSuite(): ExampleSuite {
   const node = seedAiNode('wf_support_triage', 'classify');
   const pack = packCases();
-  const seen = new Set(pack.map((c) => JSON.stringify(c.input)));
+  const packIds = new Set(pack.map((c) => c.id));
   const corpus = loadCorpus();
   const skipped: { id: string; reason: string }[] = [];
   const extra = corpus.cases.flatMap((c) => {
@@ -84,10 +85,9 @@ export function supportTriageSuite(): ExampleSuite {
       skipped.push({ id: c.id, reason: `accepts ${categories.join(' or ')}, not one category` });
       return [];
     }
-    const input: Json = { ...c.body };
-    if (seen.has(JSON.stringify(input))) return [];
-    seen.add(JSON.stringify(input));
-    return [{ id: c.id, input, expected: { category: only } }];
+    // The corpus names the pack payload it reuses; that case is already in, under its pack id.
+    if (c.ref !== undefined && packIds.has(c.ref)) return [];
+    return [{ id: c.id, input: { ...c.body }, expected: { category: only } }];
   });
   return {
     name: 'support-triage',
