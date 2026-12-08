@@ -123,6 +123,7 @@ describe('declared engine features', () => {
     ]);
     expect(declaredFeatures({ secrets: true, enforceLimits: true })).toEqual([
       'secret_refs',
+      'secret_bindings',
       'enforced_limits',
       'priority_credit',
       'failure_routing',
@@ -130,6 +131,13 @@ describe('declared engine features', () => {
       'ai_input_guard_approval',
       'http_request_params',
     ]);
+  });
+
+  it('REQ-384: a worker with the secrets store declares secret_bindings, since it sends a tenant’s bound secret', () => {
+    expect(declaredFeatures({ secrets: true, enforceLimits: false })).toContain('secret_bindings');
+    expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain(
+      'secret_bindings',
+    );
   });
 
   it('REQ-465: every worker declares http_request_params, since it reads query, response and caps', () => {

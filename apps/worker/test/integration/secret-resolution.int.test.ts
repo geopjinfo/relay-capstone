@@ -134,7 +134,11 @@ function callWith(
   return def;
 }
 
-async function trigger(def: WorkflowDefinition, pins: Record<string, number>): Promise<string> {
+async function trigger(
+  def: WorkflowDefinition,
+  pins: Record<string, number>,
+  binding?: { tenant: string; aliases: Record<string, string> },
+): Promise<string> {
   const runId = newRunId();
   await uow.transaction(async (r) => {
     await r.workflows.create(def);
@@ -149,6 +153,7 @@ async function trigger(def: WorkflowDefinition, pins: Record<string, number>): P
       traceId: 'a'.repeat(32),
       traceParent: null,
       secretPins: pins,
+      ...(binding === undefined ? {} : { secretBinding: binding }),
     });
     if (created.kind !== 'created') throw new Error(created.kind);
     await r.jobs.enqueue(runId);
@@ -157,8 +162,8 @@ async function trigger(def: WorkflowDefinition, pins: Record<string, number>): P
   return runId;
 }
 
-async function claim(runId: string): Promise<Lease> {
-  const lease = await leases.claim();
+async function claim(runId: string, by: LeaseService = leases): Promise<Lease> {
+  const lease = await by.claim();
   if (lease?.runId !== runId) throw new Error('claimed the wrong run');
   return lease;
 }
@@ -215,6 +220,63 @@ afterAll(async () => {
 });
 
 describe('secret resolution at step time', () => {
+  it('REQ-384: a tenant’s run sends its bound secret at the pinned version, and only a worker declaring secret_bindings claims it', async () => {
+    await put('STRIPE_KEY', 'sk_shared');
+    const acme = await put('STRIPE_KEY_ACME', 'sk_acme_one');
+    const runId = await trigger(
+      callWith({ Authorization: { $secret: 'STRIPE_KEY' } }),
+      { STRIPE_KEY: acme },
+      { tenant: 'acme', aliases: { STRIPE_KEY: 'STRIPE_KEY_ACME' } },
+    );
+    // A worker from before REQ-384 would send the shared secret, so it never claims the run.
+    expect(await leases.claim()).toBeNull();
+    const bindingAware = createLeaseService(
+      uow,
+      {
+        owner: 'w-bindings',
+        leaseMs: 30_000,
+        heartbeatMs: 5_000,
+        maxReclaims: 10,
+        features: ['secret_refs', 'secret_bindings'],
+      },
+      { log },
+    );
+    await put('STRIPE_KEY_ACME', 'sk_acme_two');
+    await service(createLocalSecretCipher(KEK)).runHandler(await claim(runId, bindingAware), ctx());
+    expect(sent.map((r) => r.headers['Authorization'])).toEqual(['sk_acme_one']);
+    const { step, run } = await stepOf(runId);
+    expect(run?.status).toBe('succeeded');
+    expect(step?.resolved_input.headers['Authorization']).toBe('[Redacted]');
+  });
+
+  it('REQ-384: a revoked bound version fails the tenant’s step as secret_revoked, naming the bound secret', async () => {
+    const version = await put('GONE_TENANT_KEY', 'gone');
+    const runId = await trigger(
+      callWith({ Authorization: { $secret: 'SHARED_GONE' } }),
+      { SHARED_GONE: version },
+      { tenant: 'acme', aliases: { SHARED_GONE: 'GONE_TENANT_KEY' } },
+    );
+    await db.pool.query(
+      `UPDATE secrets SET status = 'revoked', revoked_at = now() WHERE name = 'GONE_TENANT_KEY'`,
+    );
+    const bindingAware = createLeaseService(
+      uow,
+      {
+        owner: 'w-bindings-2',
+        leaseMs: 30_000,
+        heartbeatMs: 5_000,
+        maxReclaims: 10,
+        features: ['secret_refs', 'secret_bindings'],
+      },
+      { log },
+    );
+    await service(createLocalSecretCipher(KEK)).runHandler(await claim(runId, bindingAware), ctx());
+    expect(sent).toEqual([]);
+    const { step } = await stepOf(runId);
+    expect(step?.error).toMatchObject({ code: 'secret_revoked' });
+    expect(step?.error?.message).toContain('GONE_TENANT_KEY');
+  });
+
   it('REQ-223: the step sends the pinned version, and every stored copy keeps the reference', async () => {
     const v1 = await put('API_TOKEN', 'Bearer first');
     const body = await put('BODY_TOKEN', 'body-secret');

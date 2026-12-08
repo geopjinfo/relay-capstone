@@ -719,6 +719,38 @@ describe('failed-run recovery', () => {
     }
   });
 
+  it('REQ-384: a tenant’s secret binding comes from the source, and the child needs secret_bindings', async () => {
+    const h = await startRecoveryApi({ env: environment });
+    try {
+      await h.tdb.pool.query(
+        "UPDATE worker_presence SET features = features || ARRAY['secret_refs', 'secret_bindings']",
+      );
+      const { source } = await failedRecoverySource(h.tdb.pool);
+      await h.tdb.pool.query(
+        `UPDATE runs SET secret_pins = '{"TOKEN":7}',
+           secret_binding = '{"tenant":"acme","aliases":{"TOKEN":"TOKEN_ACME"}}',
+           required_features = ARRAY['secret_bindings', 'secret_refs'],
+           definition_snapshot = jsonb_set(definition_snapshot, '{nodes,1,params,headers}',
+             '{"Authorization":{"$secret":"TOKEN"}}')
+         WHERE id = $1`,
+        [source],
+      );
+      const result = await recover(source, h);
+      expect(result.statusCode, result.body).toBe(202);
+      const child = RecoveryChild.parse(result.json()).run_id;
+      const { rows } = await h.tdb.pool.query<{
+        secret_binding: unknown;
+        required_features: string[];
+      }>('SELECT secret_binding, required_features FROM runs WHERE id = $1', [child]);
+      expect(rows[0]?.secret_binding).toEqual({ tenant: 'acme', aliases: { TOKEN: 'TOKEN_ACME' } });
+      expect(rows[0]?.required_features).toEqual(
+        expect.arrayContaining(['secret_bindings', 'secret_refs']),
+      );
+    } finally {
+      await h.close();
+    }
+  });
+
   it('REQ-460: connection pins come from the source, and the child needs connection_refs', async () => {
     const h = await startRecoveryApi({ env: environment });
     try {

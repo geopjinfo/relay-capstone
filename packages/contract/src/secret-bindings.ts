@@ -30,7 +30,7 @@ export const PutSecretBindingsRequest = z.strictObject({
   bindings: z
     .record(SecretName, SecretName)
     .refine((m) => Object.keys(m).length <= SECRET_BINDINGS_MAX, {
-      message: `at most ${String(SECRET_BINDINGS_MAX)} bindings per tenant`,
+      error: `at most ${String(SECRET_BINDINGS_MAX)} bindings per tenant`,
     }),
 });
 export type PutSecretBindingsRequest = z.infer<typeof PutSecretBindingsRequest>;

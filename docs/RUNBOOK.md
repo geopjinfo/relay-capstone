@@ -621,6 +621,19 @@ With `RELAY_SECRETS=true` (production profile only, on the api and the worker) t
 - **A leaked value.** `PUT` a new value, then revoke the old version with `POST /secrets/{name}/versions/{n}/revoke`. Versions are kept, so the leaked one stays listed as `revoked`.
 - **Without a signed-in admin.** `RELAY_SECRET_VALUE=... node dist/secret-put.js --name NAME [--if-absent]` in the api image (or `pnpm --filter api secret:put`), with the api's `DATABASE_URL` and KEK (REQ-509). The value comes from `RELAY_SECRET_VALUE` or the file `RELAY_SECRET_VALUE_FILE` names, never an argument. `--if-absent` leaves a secret that has an active version alone, so a deploy can run it on every start. It prints the name and version only, and the audit row names the system on the cli channel.
 
+## Per-tenant secret bindings
+
+With `RELAY_SECRET_BINDINGS=true` (production profile only, needs `RELAY_SECRETS`) one workflow serves several tenants, and each tenant's runs send that tenant's own credential (REQ-384, D-1689). The tenant comes from the API key that started the run, never from the request body.
+
+- **Give a tenant a key.** `POST /api-keys` with `"tenant": "acme"` (lower case letters, digits, `_` and `-`). The tenant is fixed for the key's life; make a new key to move a caller to another tenant.
+- **Store the tenant's secret.** `PUT /secrets/STRIPE_KEY_ACME` as for any secret.
+- **Bind it.** `PUT /workflows/{id}/secret-bindings/acme` with `{"bindings": {"STRIPE_KEY": "STRIPE_KEY_ACME"}}`: the whole map for that tenant. The definition keeps `{"$secret": "STRIPE_KEY"}`; a run that acme's key starts sends `STRIPE_KEY_ACME` at the version the trigger pinned. `{"bindings": {}}` removes the tenant's bindings. Admins only (`secrets:manage`); no API key can change bindings.
+- **Read them.** `GET /workflows/{id}/secret-bindings` lists each tenant's map, names only.
+- **Trigger 422 `secret_missing` naming a tenant.** Some tenant binds that name on this workflow and the calling key's tenant doesn't. Bind it for this tenant too. A tenant never falls back to the shared secret once anyone binds the name.
+- **Who sends the shared secret.** Untenanted keys, signed-in people, webhooks, schedules, failure handlers and sub-workflow children: none of them has a tenant, so they pin the definition's own secret as before.
+- **Re-runs and recovery.** A re-run keeps the original run's tenant and pins today's version of its bound secret; a key for another tenant gets 403. A recovered run copies the binding with the pins.
+- **Rolling out.** Every worker with `RELAY_SECRETS` declares `secret_bindings` from this release on, and the api refuses to start with the flag on while a live worker lacks it. A run that bound a secret is never claimed by an older worker.
+
 ## Connections
 
 With `RELAY_CONNECTIONS=true` (production profile only, needs `RELAY_SECRETS`) admins keep typed credentials at `/connections` (REQ-460, D-1270). They are sealed under the same workspace key as secrets, so the KEK escrow and rotation steps above cover them too: a rewrap moves the workspace key and every connection version still opens.
