@@ -103,6 +103,20 @@ async function waitForEnd(runId: string): Promise<Run> {
   }
 }
 
+/** The route's upstream attempt outcomes in a slice of the gateway log, in order. */
+function routeOutcomes(log: string): string[] {
+  const line = z.object({
+    msg: z.literal('upstream attempt'),
+    route: z.string(),
+    outcome: z.string(),
+  });
+  return log.split('\n').flatMap((raw) => {
+    if (!raw.startsWith('{') || !raw.endsWith('}')) return [];
+    const parsed = line.safeParse(JSON.parse(raw));
+    return parsed.success && parsed.data.route === ROUTE ? [parsed.data.outcome] : [];
+  });
+}
+
 /** Resolves once `provider` has received its `n`th call since `from`. */
 async function arrived(provider: TlsProvider, from: number, n = 1): Promise<void> {
   const deadline = Date.now() + 30_000;
@@ -114,8 +128,9 @@ async function arrived(provider: TlsProvider, from: number, n = 1): Promise<void
 
 /** The run's step rows with their answers, and the gateway's log rows for the step. */
 async function evidence(runId: string) {
-  const steps = await tdb.pool.query<{ status: string; category: string | null }>(
-    `SELECT status, output->>'category' AS category FROM steps WHERE run_id = $1 ORDER BY step_seq`,
+  const steps = await tdb.pool.query<{ status: string; attempt: number; category: string | null }>(
+    `SELECT status, attempt, output->>'category' AS category FROM steps
+     WHERE run_id = $1 ORDER BY step_seq`,
     [runId],
   );
   const rows = await tdb.pool.query<{ fallback: boolean; attempts: number; cost: string }>(
@@ -218,7 +233,8 @@ beforeAll(async () => {
     DATABASE_URL: tdb.url,
     WORKER_ID: 'routed-drill',
     WORKER_POLL_MS: '100',
-    // Long enough that the gateway restart fits inside the step's retries.
+    // At least ~13 s of retries, so a slow gateway restart still fits inside the step's.
+    HTTP_MAX_RETRIES: '10',
     RETRY_BASE_MS: '1000',
     RETRY_CAP_MS: '3000',
     RELAY_PROFILE: 'production',
@@ -261,11 +277,12 @@ it('REQ-427: a gateway killed mid-call on a routed step is retried by Relay, the
   gateway = await spawnGateway(gatewayEnv);
   const run = await waitForEnd(runId);
   expect(run.status, JSON.stringify(run)).toBe('succeeded');
-  // Counted, not claimed as free: the first provider answered twice for one step.
+  // Counted, not claimed as free: the first provider was called twice for one step.
   expect(first.prompts.length - fromA).toBe(2);
   expect(second.prompts.length - fromB).toBe(0);
   const { steps, rows } = await evidence(runId);
-  expect(steps).toEqual([{ status: 'succeeded', category: 'refund' }]);
+  // One step row, and its second attempt is the one that answered.
+  expect(steps).toEqual([{ status: 'succeeded', attempt: 2, category: 'refund' }]);
   // The killed gateway never wrote its row; the retry did, and paid.
   expect(rows.map((r) => [r.fallback, r.cost === '0'])).toEqual([[false, false]]);
 }, 120_000);
@@ -273,17 +290,30 @@ it('REQ-427: a gateway killed mid-call on a routed step is retried by Relay, the
 it("REQ-427: a provider killed mid-call fails over to the route's second step, and the step runs once", async () => {
   const fromA = first.prompts.length;
   const fromB = second.prompts.length;
-  first.holdAnswers();
-  const runId = await trigger();
-  await arrived(first, fromA);
-  // The first provider dies with the call open; its socket closes under the gateway.
-  await first.stop();
+  const logFrom = gateway.output().length;
+  // Runs last: the first provider stays down after this drill.
+  const release = first.holdAnswers();
+  let runId: string;
+  try {
+    runId = await trigger();
+    await arrived(first, fromA);
+    // The first provider dies with the call open; its socket closes under the gateway.
+    await first.stop();
+  } finally {
+    release();
+  }
   const run = await waitForEnd(runId);
   expect(run.status, JSON.stringify(run)).toBe('succeeded');
   expect(first.prompts.length - fromA).toBe(1);
   expect(second.prompts.length - fromB).toBe(1);
   const { steps, rows } = await evidence(runId);
   // The second step's provider answered, so the step holds its answer.
-  expect(steps).toEqual([{ status: 'succeeded', category: 'question' }]);
+  // Failover inside one Relay attempt.
+  expect(steps).toEqual([{ status: 'succeeded', attempt: 1, category: 'question' }]);
+  // A closed socket, not a leg timeout: the first leg failed as unavailable.
+  expect(routeOutcomes(gateway.output().slice(logFrom)), gateway.output()).toEqual([
+    'unavailable',
+    'ok',
+  ]);
   expect(rows.map((r) => [r.fallback, r.attempts, r.cost === '0'])).toEqual([[true, 2, false]]);
 }, 120_000);
