@@ -3,6 +3,9 @@ import {
   BuilderDraftRequest,
   BuilderDraftResponse,
   BuilderView,
+  CompileRefusalResponse,
+  CompileRequest,
+  DescribedDraftResponse,
   ErrorBody,
   NoBody,
   WorkflowParams,
@@ -157,6 +160,36 @@ export function builderRoutes(controller: BuilderController): RouteRegistrar {
           reply,
           await controller.commitDraft(
             req.params.workflowId,
+            revisionOf(req.headers['if-match']),
+            req.log,
+            auditSourceFor(req),
+          ),
+        ),
+    );
+    app.post(
+      '/workflows/:workflowId/builder/draft/compile',
+      {
+        schema: {
+          tags: ['builder'],
+          description:
+            "Compiles a plain-English description into this workflow's builder draft (REQ-562), replacing the draft at the given revision. The workflow, its versions and its runs don't change; the draft still has to be committed and published. A refusal writes nothing. Off unless NL_COMPILER_ENABLED=true (404 feature_disabled).",
+          params: WorkflowParams,
+          headers: DraftHeaders,
+          body: CompileRequest,
+          response: {
+            200: z.union([DescribedDraftResponse, CompileRefusalResponse]),
+            ...writes,
+            422: ErrorBody,
+            502: ErrorBody,
+          },
+        },
+      },
+      async (req, reply) =>
+        sendResult(
+          reply,
+          await controller.describeDraft(
+            req.params.workflowId,
+            req.body.description,
             revisionOf(req.headers['if-match']),
             req.log,
             auditSourceFor(req),

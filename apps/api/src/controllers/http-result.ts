@@ -33,6 +33,7 @@ export const SUCCESS_STATUS = {
   saveBuilderDraft: 200,
   commitBuilderDraft: 200,
   discardBuilderDraft: 204,
+  describeBuilderDraft: 200,
   listSamples: 200,
   getSample: 200,
   createSample: 201,

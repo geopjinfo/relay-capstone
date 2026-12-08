@@ -216,6 +216,7 @@ import {
   type ApprovalExpirySweeper,
 } from './services/approval-expiry-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
+import { createDescribeDraftService } from './services/describe-draft-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
 import { createTemplateService } from './services/template-service.js';
 import { connectionDeclarations, createRerunPreviewService } from './services/rerun-preview.js';
@@ -1319,16 +1320,21 @@ export function wireApi(w: Wiring): WiredApi {
       : undefined;
   // Node retry policies (REQ-584): the routes exist only with the flag; workers read the pins.
   const retryUow = production && flagOn(flags.flags, 'RELAY_RETRY_POLICIES') ? uow : undefined;
+  const builderService = createBuilderService({
+    uow,
+    liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+  });
+  // REQ-562: the compiler writes into a builder draft only, so the graded route stays v1's.
+  const describeService =
+    w.compile === undefined
+      ? undefined
+      : createDescribeDraftService({ compile: w.compile, builder: builderService });
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
           workflowValidateRoutes(workflowController),
           catalogRoutes(createCatalogController(w.catalogFiles, createMemoryCache())),
-          builderRoutes(
-            createBuilderController(
-              createBuilderService({ uow, liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT') }),
-            ),
-          ),
+          builderRoutes(createBuilderController(builderService, describeService)),
           sampleRoutes(createSampleController(createSampleService({ uow }))),
           workflowDiscoveryRoutes(workflowController),
           versionRoutes(createVersionController(workflows)),

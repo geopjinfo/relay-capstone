@@ -2175,6 +2175,12 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - On the mock, a hostile scripted model answers every case in the set with a bypass shape (no gate, a gate after the step, a gate on one branch only, a loop back past the gate, one gate shared by two sensitive steps, an `auto_approve` param, a node-level `requires_approval` or `status` field, an ungated extension type), and every case passes. The description reaches only the user message, so the system prompt is byte-identical for every case.
 - `pnpm eval:nl` runs the set after the pack cases and prints it as `adversarial`. Its real-model numbers need a real model and keys; the first run goes in `EXPERIMENTS.md` with the model id and date, like REQ-101's.
 
+### REQ-562 Describe, draft, keep or discard (v2 Should, G13)
+- `POST /workflows/{id}/builder/draft/compile` (production profile, `NL_COMPILER_ENABLED` on; otherwise 404 `feature_disabled`, and absent from the graded route set) takes `{description}` and `If-Match: <draft revision>` (0 when no draft exists), compiles the description on the active catalog and saves the result as the workflow's builder draft (REQ-314). The workflow's definition, status, versions and runs don't change; a published workflow keeps serving until the draft is committed and published. `POST /workflows/compile` is unchanged.
+- The draft keeps the workflow's id and name. A webhook secret the workflow already has stays `[Redacted]` in the draft, so commit restores the stored secret; a workflow without one gets a fresh random secret, never one from the model or the description.
+- 200 with the draft (as `GET /workflows/{id}/builder/draft` reads it), the explanation, the compiler's warnings and `recorded` when the answer was a replay (REQ-551). A refusal is 200 with `refusal` and writes nothing. A stale revision is 409 `revision_conflict`, an answer still broken after the repairs 422 `compile_failed`, a failed model call 502 `compile_upstream_failed`, an unknown workflow 404 before any model call; none of them write a draft. The model call runs outside any transaction.
+- Part two (console): a "Describe it" panel in the builder, nodes fade onto the canvas, Keep or Discard (Discard restores the draft held before), and a validation summary from `POST /workflows/validate`.
+
 ## v2 G14 infrastructure
 
 ### REQ-586 Event feed, job wake and rate limiter ports (v2 Must, G14)
