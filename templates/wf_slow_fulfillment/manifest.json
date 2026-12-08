@@ -1,0 +1,63 @@
+{
+  "id": "wf_slow_fulfillment",
+  "definition": {
+    "id": "wf_slow_fulfillment",
+    "name": "Slow order fulfillment",
+    "description": "Multi-step flow with a 20-second delay in the middle — built for the kill-and-resume demo. Kill the worker during pack_delay, restart, and the ledger must show exactly one confirmation email, one shipment, and one shipped email.",
+    "trigger": { "type": "manual" },
+    "entry": "confirm",
+    "limits": { "max_steps": 20, "timeout_seconds": 600, "max_ai_tokens": 0 },
+    "nodes": [
+      {
+        "id": "confirm",
+        "type": "notify",
+        "params": {
+          "channel": "email",
+          "to": "{{trigger.body.customer_email}}",
+          "subject": "Order received",
+          "message": "We received your order {{trigger.body.order_id}} and are getting it ready."
+        },
+        "next": "pack_delay"
+      },
+      {
+        "id": "pack_delay",
+        "type": "delay",
+        "params": { "seconds": 20 },
+        "next": "create_shipment"
+      },
+      {
+        "id": "create_shipment",
+        "type": "http_request",
+        "params": {
+          "method": "POST",
+          "url": "http://localhost:9210/shipments",
+          "body": { "order_id": "{{trigger.body.order_id}}" }
+        },
+        "next": "shipped_notice"
+      },
+      {
+        "id": "shipped_notice",
+        "type": "notify",
+        "params": {
+          "channel": "email",
+          "to": "{{trigger.body.customer_email}}",
+          "subject": "Order shipped",
+          "message": "Order {{trigger.body.order_id}} has shipped. Tracking: {{nodes.create_shipment.output.body.shipment_id}}"
+        },
+        "next": null
+      }
+    ]
+  },
+  "why": "Stop the worker during the wait and the run picks up where it left off. Each send carries its step's idempotency key, so a resume doesn't email or ship twice when the receiving service honours the key.",
+  "fields": [{ "label": "Packing delay", "pointer": "/nodes/1/params/seconds" }],
+  "samples": [
+    {
+      "name": "Ship an order",
+      "fixtures": {
+        "trigger": { "body": { "order_id": "ord_2001", "customer_email": "buyer@example.test" } }
+      },
+      "expected_status": "succeeded",
+      "sends": ["confirm", "create_shipment", "shipped_notice"]
+    }
+  ]
+}

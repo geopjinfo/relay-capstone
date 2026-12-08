@@ -3,7 +3,10 @@ import {
   withHttpRequestParams,
 } from '../executors/http-request-params.js';
 import { MAX_DELAY_SECONDS } from '../executors/delay.js';
+import { agentTurnSchema } from '../executors/agent.js';
+import { readAgentParams, type AgentTool } from '../executors/agent-params.js';
 import { sendEmailParamProblems } from '../executors/send-email-params.js';
+import { CheckCache, paramsProblem } from '../executors/call-operation.js';
 import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
 import type {
   Catalog,
@@ -66,6 +69,7 @@ export type PublishErrorCode =
   | 'invalid_on_failure'
   | 'invalid_redaction'
   | 'invalid_connection_ref'
+  | 'invalid_operation'
   | 'invalid_guards'
   | 'invalid_ai_routes';
 
@@ -126,6 +130,19 @@ class IssueList {
   }
 }
 
+/**
+ * Who signs a webhook (REQ-469, D-1540): Standard Webhooks, the default, or a vendor's own
+ * scheme. A vendor can't add X-Relay-Secret, so with a vendor scheme the signature alone is the
+ * credential.
+ */
+export const WEBHOOK_SIGNATURE_SCHEMES = [
+  'standard_webhooks',
+  'github',
+  'stripe',
+  'zendesk',
+  'intercom',
+] as const;
+
 // REQ-224, D-312: Standard Webhooks signing names a secret, so it needs the store; dedupe keys on
 // the signed `webhook-id`, so it needs signing and the trigger key table. Under graded both flags
 // are off, so a v1 definition can't carry either.
@@ -149,6 +166,22 @@ function checkSigning(def: WorkflowDefinition, options: ValidateOptions, issues:
         'invalid_secret_ref',
         'trigger.signing_secret',
         'signing_secret is a secret name: a letter, then letters, digits or _ (at most 64)',
+      );
+    }
+  }
+  const scheme = def.trigger.signature_scheme;
+  if (scheme !== undefined) {
+    if (name === undefined) {
+      issues.error(
+        'unknown_trigger_config',
+        'trigger.signature_scheme',
+        'signature_scheme says who signs with signing_secret, so it needs signing_secret',
+      );
+    } else if (!WEBHOOK_SIGNATURE_SCHEMES.some((s) => s === scheme)) {
+      issues.error(
+        'unknown_trigger_config',
+        'trigger.signature_scheme',
+        `signature_scheme is one of ${WEBHOOK_SIGNATURE_SCHEMES.join(', ')}`,
       );
     }
   }
@@ -300,6 +333,96 @@ function checkAiRoutes(def: WorkflowDefinition, options: ValidateOptions, issues
         'invalid_ai_routes',
         path,
         'a route name is a lowercase letter, then lowercase letters, digits or -, at most 40',
+      );
+    }
+  }
+}
+
+/**
+ * An agent node needs its own flag, and its tools and turn schema must be usable as written
+ * (REQ-286). The input guard doesn't check agent turns yet, so a guarded workflow can't have one.
+ */
+function checkAgent(
+  def: WorkflowDefinition,
+  node: NodeDef,
+  base: string,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  if (options.agentNode !== true) {
+    issues.error('invalid_node_type', `${base}.type`, 'the agent node needs RELAY_AGENT_NODE');
+    return;
+  }
+  if (def.guards !== undefined) {
+    issues.error(
+      'invalid_guards',
+      'guards',
+      'guards do not cover agent steps yet; remove one or the other',
+    );
+  }
+  const params = node.params ?? {};
+  const { problems, agent } = readAgentParams(params);
+  for (const problem of problems)
+    issues.error('invalid_param_type', `${base}.params.${problem.path}`, problem.message);
+  if (agent !== null) checkAgentMcp(agent.tools, base, options, issues);
+  const schema = params['output_schema'];
+  if (agent === null || !isJsonObject(schema)) return;
+  // Every tool's schema and the result's sit in one schema per turn; it must compile as one.
+  const turn = compileOutputSchema(agentTurnSchema(agent.tools, schema, false));
+  if (!turn.ok) {
+    issues.error(
+      'invalid_output_schema',
+      `${base}.params.tools`,
+      `the tools and output_schema don't compile together: ${turn.reason}`,
+    );
+  }
+}
+
+/**
+ * An MCP tool needs its flag, and publish refuses one whose connection is missing, disabled, of
+ * another type, or doesn't allow the tool (REQ-470): that run could only fail at the call.
+ */
+function checkAgentMcp(
+  tools: readonly AgentTool[],
+  base: string,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  for (const tool of tools) {
+    if (tool.kind !== 'mcp') continue;
+    const at = `${base}.params.tools.${tool.name}.mcp`;
+    if (options.mcpTools !== true) {
+      issues.error('invalid_param_type', at, 'MCP tools need RELAY_MCP_CLIENT');
+      continue;
+    }
+    const known = options.mcpConnections;
+    if (known === undefined) continue;
+    if (known === 'unread') {
+      issues.error(
+        'invalid_connection_ref',
+        `${at}.connection`,
+        'publish could not read the workflow to check its MCP connections; try again',
+      );
+      continue;
+    }
+    const view = known[tool.connection] ?? null;
+    if (view === null) {
+      issues.error(
+        'invalid_connection_ref',
+        `${at}.connection`,
+        `connection ${tool.connection} is missing or disabled`,
+      );
+    } else if (view.type !== 'mcp') {
+      issues.error(
+        'invalid_connection_ref',
+        `${at}.connection`,
+        `connection ${tool.connection} is not an mcp connection`,
+      );
+    } else if (!view.tools.includes(tool.tool)) {
+      issues.error(
+        'invalid_connection_ref',
+        `${at}.tool`,
+        `connection ${tool.connection} doesn't allow the tool ${tool.tool}; add it to its tools`,
       );
     }
   }
@@ -466,7 +589,10 @@ function checkParams(
       );
     }
   }
-  if ((spec.type === 'ai' || spec.type === 'code') && isJsonObject(params['output_schema'])) {
+  if (
+    (spec.type === 'ai' || spec.type === 'code' || spec.type === 'agent') &&
+    isJsonObject(params['output_schema'])
+  ) {
     checkOutputSchema(params['output_schema'], `${base}.params.output_schema`, issues);
   }
   if (spec.type === 'code') checkCodeSource(params, `${base}.params.source`, issues, options);
@@ -593,10 +719,16 @@ function checkSecretRefs(node: NodeDef, base: string, issues: IssueList): void {
 }
 
 // With connections on (REQ-460, D-1272), `{"$connection": "NAME"}` is a reference: only an
-// http_request header value, and only on a node whose URL keeps a literal origin, so the worker's
-// check against the connection's allowed origins sees the host the author wrote.
+// http_request header value on a node whose URL keeps a literal origin, so the worker's check
+// against the connection's allowed origins sees the host the author wrote, or a call_operation
+// auth value, whose origin is the pinned operation's server (D-1516).
 function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): void {
-  if (nodeConnectionRefs(node).length > 0 && literalOrigin(node.params?.['url']) === null) {
+  // call_operation's origin is the pinned operation's server, which no template can reach.
+  if (
+    node.type === 'http_request' &&
+    nodeConnectionRefs(node).length > 0 &&
+    literalOrigin(node.params?.['url']) === null
+  ) {
     issues.error(
       'invalid_connection_ref',
       `${base}.params.url`,
@@ -606,7 +738,9 @@ function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): vo
   // The client sends header names lower-cased, last one winning, so a second spelling of a
   // connection's header could replace the credential with a value the author chose (REQ-465).
   const sites = nodeConnectionRefs(node);
-  const headers = node.params?.['headers'];
+  // One group per node type (connectionRefGroup), so the first site names it.
+  const group = sites[0]?.group ?? 'headers';
+  const headers = node.params?.[group];
   if (sites.length > 0 && typeof headers === 'object' && headers !== null) {
     const owned = new Set(sites.map((s) => s.header.toLowerCase()));
     const names = Object.keys(headers);
@@ -624,7 +758,7 @@ function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): vo
         continue;
       issues.error(
         'invalid_connection_ref',
-        `${base}.params.headers.${name}`,
+        `${base}.params.${group}.${name}`,
         `${name} repeats a header a connection fills, in another case; keep only the reference`,
       );
     }
@@ -641,10 +775,108 @@ function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): vo
       issues.error(
         'invalid_connection_ref',
         at,
-        'a connection reference can only be an http_request header value; it would be sent as written here',
+        'a connection reference can only be an http_request header value or a call_operation auth value; it would be sent as written here',
       );
     }
   }
+}
+
+const hasTemplate = (value: unknown): boolean =>
+  typeof value === 'string'
+    ? value.includes('{{')
+    : Array.isArray(value)
+      ? value.some(hasTemplate)
+      : typeof value === 'object' && value !== null && Object.values(value).some(hasTemplate);
+
+// REQ-494 (D-1517): the pinned operation must be in the workspace with the method the node
+// names, and values with no template must already pass its params check, so a step that can
+// only fail is caught at publish. A templated value is checked when the step runs.
+function checkPinnedOperation(
+  node: NodeDef,
+  base: string,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  const pin = pinnedOperationOf(node);
+  if (pin === null || options.operations === undefined) return;
+  const op = options.operations.get(operationKey(pin.integration, pin.version, pin.operation));
+  if (op === undefined) return;
+  const label = `${pin.integration} v${String(pin.version)} ${pin.operation}`;
+  if (op === null) {
+    issues.error(
+      'invalid_operation',
+      `${base}.params.operation`,
+      `${label} is not imported in this workspace; pick an operation again`,
+    );
+    return;
+  }
+  const method = node.params?.['method'];
+  if (typeof method === 'string' && op.method.toUpperCase() !== method) {
+    issues.error(
+      'invalid_operation',
+      `${base}.params.method`,
+      `${label} is ${op.method.toUpperCase()}, not ${method}`,
+    );
+    return;
+  }
+  const checks = options.operationChecks ?? new CheckCache(2);
+  if (!checks.get(op.paramsCheck).ok || !checks.get(op.outputCheck).ok) {
+    issues.error(
+      'invalid_operation',
+      `${base}.params.operation`,
+      `${label} has a stored check that can't be compiled; import the spec again`,
+    );
+    return;
+  }
+  const params = node.params ?? {};
+  if (['path', 'query', 'header', 'body'].some((g) => hasTemplate(params[g]))) return;
+  const verdict = paramsProblem(checks, op.paramsCheck, params);
+  if (verdict.kind === 'fails')
+    issues.error(
+      'invalid_operation',
+      `${base}.params`,
+      `${label}: the values fail the operation's params check: ${verdict.message}`,
+    );
+}
+
+// call_operation's `auth` holds credentials, so only connection references belong there: a
+// literal or templated value would put a credential in the definition or the run's data (D-1516).
+// A `header` that names an auth header in another case would be replaced by it, so it's refused.
+function checkOperationAuth(
+  node: NodeDef,
+  base: string,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  const auth = node.params?.['auth'];
+  if (auth === undefined) return;
+  if (options.connections !== true) {
+    issues.error(
+      'invalid_connection_ref',
+      `${base}.params.auth`,
+      'auth fills headers from connections, which needs RELAY_CONNECTIONS',
+    );
+    return;
+  }
+  if (typeof auth !== 'object' || auth === null || Array.isArray(auth)) return;
+  for (const [name, value] of Object.entries(auth)) {
+    if (!isConnectionRef(value))
+      issues.error(
+        'invalid_connection_ref',
+        `${base}.params.auth.${name}`,
+        `auth values are connection references, {"${CONNECTION_REF_KEY}": "NAME"}; put other headers in header`,
+      );
+  }
+  const header = node.params?.['header'];
+  if (typeof header !== 'object' || header === null || Array.isArray(header)) return;
+  const owned = new Set(Object.keys(auth).map((k) => k.toLowerCase()));
+  for (const name of Object.keys(header))
+    if (owned.has(name.toLowerCase()))
+      issues.error(
+        'invalid_connection_ref',
+        `${base}.params.header.${name}`,
+        `${name} is a header auth fills from a connection; keep it in auth only`,
+      );
 }
 
 function checkEdgeShape(
@@ -822,11 +1054,53 @@ function checkUsage(def: WorkflowDefinition, options: ValidateOptions, issues: I
   });
 }
 
+/** What publish needs of a pinned operation (REQ-494, D-1517). */
+export interface PublishOperation {
+  readonly method: string;
+  readonly paramsCheck: unknown;
+  readonly outputCheck: unknown;
+}
+
+/** The key `ValidateOptions.operations` is read by. */
+export const operationKey = (integration: string, version: number, operation: string): string =>
+  JSON.stringify([integration, version, operation]);
+
+export interface PinnedOperationRef {
+  readonly integration: string;
+  readonly version: number;
+  readonly operation: string;
+}
+
+/** The operation a call_operation node pins, when its three names are literal. */
+export function pinnedOperationOf(node: NodeDef): PinnedOperationRef | null {
+  if (node.type !== 'call_operation') return null;
+  const integration = node.params?.['integration'];
+  const version = node.params?.['version'];
+  const operation = node.params?.['operation'];
+  if (
+    typeof integration !== 'string' ||
+    typeof operation !== 'string' ||
+    typeof version !== 'number' ||
+    !Number.isSafeInteger(version) ||
+    version < 1
+  )
+    return null;
+  return { integration, version, operation };
+}
+
 /**
  * Structural publish validation (D-005): every problem with its own code, in definition order.
  * Cycles are allowed. A sensitive node with no approval on some path is a warning, not an error.
  */
 export interface ValidateOptions {
+  /**
+   * REQ-494 (D-1517): the operations call_operation nodes pin, read before validation, by
+   * `operationKey`; null when the workspace doesn't have one. A node whose key is missing is not
+   * checked, so a caller that read nothing (graded, the flag off) changes nothing.
+   */
+  readonly operations?: ReadonlyMap<string, PublishOperation | null>;
+  /** Compiled params checks, shared across publishes; a new cache per call without it. */
+  readonly operationChecks?: CheckCache;
   /** RELAY_SECRETS: `{"$secret": "NAME"}` is a reference to check (REQ-223), and a webhook may be signed (REQ-224). */
   readonly secrets?: boolean;
   /** RELAY_CONNECTIONS: `{"$connection": "NAME"}` is a reference to check (REQ-460). */
@@ -846,6 +1120,17 @@ export interface ValidateOptions {
   readonly failureRouting?: boolean;
   /** RELAY_AI_INPUT_GUARD: a definition may carry a `guards` block (REQ-499). */
   readonly aiInputGuard?: boolean;
+  /** RELAY_AGENT_NODE: the extension's `agent` node may be published (REQ-286). */
+  readonly agentNode?: boolean;
+  /** RELAY_MCP_CLIENT: an agent's tool may call a tool on an mcp connection (REQ-470). */
+  readonly mcpTools?: boolean;
+  /**
+   * Each connection an agent's MCP tools name, as the caller read it before publish: null when
+   * the workspace has none by that name or it's disabled. Absent skips the check, as the
+   * simulator and the builder's offline lint do; the worker still refuses at dispatch. `unread`
+   * means the caller couldn't read the draft, so every MCP tool is refused rather than passed.
+   */
+  readonly mcpConnections?: Readonly<Record<string, McpConnectionView | null>> | 'unread';
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
   /** RELAY_PROVIDER_CONNECTIONS: a definition may carry an `ai_routes` block (REQ-416). */
@@ -862,6 +1147,13 @@ export interface ValidateOptions {
     source: string,
     language: 'javascript' | 'typescript',
   ) => CodeSourceProblem | null;
+}
+
+/** An mcp connection's current version as publish checks it (REQ-470). */
+export interface McpConnectionView {
+  readonly type: string;
+  /** The connection's `tools` allowlist. */
+  readonly tools: readonly string[];
 }
 
 /**
@@ -964,6 +1256,7 @@ export function validateDefinition(
             : 'credential is a secret reference, which needs RELAY_SECRETS',
         );
       }
+      if (spec.type === 'agent') checkAgent(def, node, base, options, issues);
       if (spec.type === 'send_email')
         for (const problem of sendEmailParamProblems(node.params ?? {}))
           issues.error('invalid_param_type', `${base}.params.${problem.path}`, problem.message);
@@ -971,6 +1264,10 @@ export function validateDefinition(
       checkEdgeShape(node, spec, base, issues);
       if (options.secrets === true) checkSecretRefs(node, base, issues);
       if (options.connections === true) checkConnectionRefs(node, base, issues);
+      if (spec.type === 'call_operation') {
+        checkOperationAuth(node, base, options, issues);
+        checkPinnedOperation(node, base, options, issues);
+      }
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);
     }

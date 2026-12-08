@@ -1,3 +1,4 @@
+import { isCheckedFirst } from '@relay/contract';
 import type { RunState, StepRecord } from '@relay/db';
 import {
   definitionConnectionNames,
@@ -53,6 +54,26 @@ const occurrence = (step: RecoveryStep): Occurrence => ({
 
 export const recoveryRefusal = (reason: string): Refusal => ({ outcome: 'ineligible', reason });
 
+/**
+ * REQ-481: the lookup to restart at when the failed send is checked first and the run reached it
+ * straight from that lookup and its condition. The lookup asks the target again, so a send that
+ * landed is skipped instead of repeated under the new run's key.
+ */
+function checkedRestart(
+  snapshot: Source['snapshot'],
+  steps: readonly RecoveryStep[],
+  failed: RecoveryStep,
+): RecoveryStep | null {
+  const lookup = steps.at(-3);
+  const check = steps.at(-2);
+  if (lookup?.nodeType !== 'http_request' || check?.nodeType !== 'condition') return null;
+  const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
+  const condition = nodes.get(check.nodeId);
+  if (nodes.get(lookup.nodeId)?.next !== check.nodeId) return null;
+  if (condition?.on_true !== failed.nodeId && condition?.on_false !== failed.nodeId) return null;
+  return isCheckedFirst(snapshot, failed.nodeId) ? lookup : null;
+}
+
 export function planRecovery(
   run: Source,
   steps: readonly RecoveryStep[],
@@ -93,11 +114,14 @@ export function planRecovery(
   if (definitionConnectionNames(run.snapshot).some((n) => !Object.hasOwn(connectionPins, n))) {
     return recoveryRefusal('missing_connection_pin');
   }
+  let restart = failed;
   if (failed.idempotencyKey !== null && failed.dispatchState !== 'no_effect') {
-    return recoveryRefusal('unknown_dispatch_outcome');
+    const lookup = checkedRestart(run.snapshot, steps, failed);
+    if (lookup === null) return recoveryRefusal('unknown_dispatch_outcome');
+    restart = lookup;
   }
 
-  const prefix = steps.slice(0, -1);
+  const prefix = steps.slice(0, restart.stepSeq - 1);
   const sensitive = (step: RecoveryStep): boolean =>
     specOf(step.nodeType)?.requiresApproval === true;
   const skipped = prefix.filter(sensitive);
@@ -120,23 +144,25 @@ export function planRecovery(
     if (reask.approvalMessage === undefined) return recoveryRefusal('missing_approval_message');
     gate = { ...occurrence(reask), action: 'reask' };
     continuation = {
-      gateStepSeq: failed.stepSeq,
+      gateStepSeq: restart.stepSeq,
       gateNodeId: reask.nodeId,
       message: reask.approvalMessage,
-      targetNodeId: failed.nodeId,
+      targetNodeId: restart.nodeId,
     };
   } else if (sensitive(failed)) {
     return recoveryRefusal('fresh_approval_required');
   }
 
+  // A checked restart also runs the lookup and the check before the send.
   const remaining =
     Math.min(run.snapshot.limits.max_steps, ceiling) -
     prefix.length -
-    (continuation === null ? 1 : 2);
+    (continuation === null ? 1 : 2) -
+    (failed.stepSeq - restart.stepSeq);
   if (remaining < 0) return recoveryRefusal('step_cap');
   return {
     outcome: 'eligible',
-    restart: occurrence(failed),
+    restart: occurrence(restart),
     carried_step_count: prefix.length,
     gate,
     skipped_effects: skipped.map(occurrence),

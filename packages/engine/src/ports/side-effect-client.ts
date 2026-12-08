@@ -1,10 +1,11 @@
 import type { ErrorClass } from '../types.js';
 
 export interface OutboundRequest {
-  readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  /** http_request sends the first four; an imported operation can use any of them (REQ-494). */
+  readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'HEAD' | 'OPTIONS';
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
-  /** Sent as JSON; omitted on GET. */
+  /** Sent as JSON; never sent on GET or HEAD. */
   readonly body?: unknown;
   /**
    * The JSON body exactly as signed (REQ-465): sent byte for byte in place of `body`, so the
@@ -15,6 +16,11 @@ export interface OutboundRequest {
   readonly timeoutMs?: number;
   /** This call's own response cap, which can only lower the client's (REQ-465). */
   readonly maxResponseBytes?: number;
+  /**
+   * The statuses that count as an answer (REQ-572), in place of 2xx. Any other status still
+   * throws upstream_http with its class, as without the list.
+   */
+  readonly successStatuses?: readonly number[];
   /** Answer a 2xx's body as its raw bytes (a Uint8Array), whatever its content type (REQ-463). */
   readonly binary?: boolean;
   /**
@@ -34,7 +40,8 @@ export interface OutboundResponse {
 
 /**
  * The engine's port for every outbound HTTP call (packages/clients implements it with undici).
- * Resolves only for a 2xx. Everything else throws UpstreamError with its class.
+ * Resolves only for a 2xx, or a status the request's successStatuses lists. Everything else
+ * throws UpstreamError with its class.
  */
 export interface SideEffectClient {
   send(request: OutboundRequest, signal: AbortSignal): Promise<OutboundResponse>;

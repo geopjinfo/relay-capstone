@@ -3,6 +3,8 @@ import {
   SLACK_REASON_ACTION,
   SLACK_REJECT_ACTION,
   SlackButtonValue,
+  teamsLineCard,
+  teamsPendingCard,
 } from '@relay/contract';
 import type { ClaimedDelivery } from '@relay/db';
 
@@ -19,6 +21,18 @@ const record = (v: unknown): Record<string, unknown> => (isRecord(v) ? v : {});
  */
 const plain = (v: unknown): string | null =>
   typeof v === 'string' && v !== '' ? v.replace(/[^\w:-]/g, '_').slice(0, 100) : null;
+
+/** A repeat of a waiting gate's notification says why it came again (REQ-488 part two). */
+function noticePrefix(notice: unknown): string {
+  const n = record(notice);
+  if (n.kind === 'reminder' && typeof n.number === 'number' && Number.isSafeInteger(n.number))
+    return `Reminder ${String(n.number)}: `;
+  if (n.kind === 'escalated') return 'Escalated: ';
+  return '';
+}
+
+const escalationLine = (notice: unknown): string =>
+  record(notice).kind === 'escalated' ? ' Backup approvers can now decide it.' : '';
 
 /** One line for a person, from a delivery's stored payload (REQ-440). */
 export function notificationText(payload: unknown): string {
@@ -37,10 +51,16 @@ export function notificationText(payload: unknown): string {
       return `${subject} failed${at}${code === null ? '' : ` (${code})`}.`;
     }
     case 'waiting_approval':
-      return `${subject} is waiting for approval${at}.`;
+      return `${noticePrefix(data.notice)}${subject} is waiting for approval${at}.${escalationLine(data.notice)}`;
     default:
       return `${subject} is now ${plain(data.to_status) ?? 'unknown'}.`;
   }
+}
+
+/** The run and gate node a waiting-for-approval event names, for an email's links (REQ-464). */
+export function approvalGateOf(payload: unknown): { runId: string; nodeId: string } | null {
+  const gate = gateOf(payload);
+  return gate === null ? null : { runId: gate.r, nodeId: gate.n };
 }
 
 /** The run and gate a waiting-for-approval event names, when both are usable as a button value. */
@@ -100,6 +120,25 @@ function slackApproval(text: string, gate: SlackButtonValue): Record<string, unk
   };
 }
 
+/** One Adaptive Card as a Bot Framework message activity, the shape both Teams paths take. */
+function teamsMessage(card: Record<string, unknown>): Record<string, unknown> {
+  return {
+    type: 'message',
+    attachments: [
+      {
+        contentType: 'application/vnd.microsoft.card.adaptive',
+        contentUrl: null,
+        content: {
+          $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+          type: 'AdaptiveCard',
+          version: '1.4',
+          ...card,
+        },
+      },
+    ],
+  };
+}
+
 export interface RenderOptions {
   /** RELAY_SLACK_APPROVALS: a Slack channel's pending approval comes with buttons (REQ-461). */
   readonly slackApprovals?: boolean;
@@ -108,7 +147,8 @@ export interface RenderOptions {
 /**
  * The bytes an endpoint gets: the stored Standard Webhooks body as is, or a chat message. Slack
  * incoming webhooks take `{text}`, or Block Kit with buttons for a pending approval when Slack
- * approvals are on; Teams workflow webhooks take a message with one Adaptive Card.
+ * approvals are on; Teams workflow webhooks take a message with one Adaptive Card, and Relay's
+ * Teams bot the same message, with buttons on a pending approval.
  */
 export function renderBody(kind: Kind, payload: unknown, opts: RenderOptions = {}): string {
   switch (kind) {
@@ -123,20 +163,18 @@ export function renderBody(kind: Kind, payload: unknown, opts: RenderOptions = {
     case 'email':
       return notificationText(payload);
     case 'teams':
-      return JSON.stringify({
-        type: 'message',
-        attachments: [
-          {
-            contentType: 'application/vnd.microsoft.card.adaptive',
-            contentUrl: null,
-            content: {
-              $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
-              type: 'AdaptiveCard',
-              version: '1.4',
-              body: [{ type: 'TextBlock', text: notificationText(payload), wrap: true }],
-            },
-          },
-        ],
-      });
+      return JSON.stringify(
+        teamsMessage({
+          body: [{ type: 'TextBlock', text: notificationText(payload), wrap: true }],
+        }),
+      );
+    // Only the bot's own card can carry buttons; every other event is the same one-line card.
+    case 'teams_bot': {
+      const text = notificationText(payload);
+      const gate = gateOf(payload);
+      return JSON.stringify(
+        teamsMessage(gate === null ? teamsLineCard(text) : teamsPendingCard(text, gate)),
+      );
+    }
   }
 }

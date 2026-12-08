@@ -131,4 +131,111 @@ describe('notification text', () => {
     // Teams and standard bodies never change with the Slack flag.
     expect(renderBody('standard', waiting, { slackApprovals: true })).toBe(JSON.stringify(waiting));
   });
+
+  it("REQ-462: the Teams bot's pending approval is a card with a reason box, Approve and Reject executes and a refresh", () => {
+    const payload = event(
+      { to_status: 'waiting_approval', current_node_id: 'gate' },
+      'run.waiting_approval',
+    );
+    const text = 'Run run_9 of workflow wf_pay is waiting for approval at step gate.';
+    const data = { r: 'run_9', n: 'gate', t: text };
+    const body: unknown = JSON.parse(renderBody('teams_bot', payload));
+    expect(body).toEqual({
+      type: 'message',
+      attachments: [
+        {
+          contentType: 'application/vnd.microsoft.card.adaptive',
+          contentUrl: null,
+          content: {
+            $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+            type: 'AdaptiveCard',
+            version: '1.4',
+            body: [
+              { type: 'TextBlock', text, wrap: true },
+              {
+                type: 'Input.Text',
+                id: 'reason',
+                label: 'Reason (needed to reject)',
+                isMultiline: true,
+                maxLength: 1000,
+              },
+            ],
+            refresh: { action: { type: 'Action.Execute', verb: 'relay.refresh', data } },
+            actions: [
+              {
+                type: 'Action.Execute',
+                title: 'Approve',
+                verb: 'relay.approve',
+                style: 'positive',
+                data,
+              },
+              {
+                type: 'Action.Execute',
+                title: 'Reject',
+                verb: 'relay.reject',
+                style: 'destructive',
+                data,
+              },
+            ],
+          },
+        },
+      ],
+    });
+  });
+
+  it('REQ-462: every other event goes to the Teams bot as a one-line card without buttons', () => {
+    const card = (payload: unknown): unknown => JSON.parse(renderBody('teams_bot', payload));
+    const line = (text: string) => ({
+      type: 'message',
+      attachments: [
+        {
+          contentType: 'application/vnd.microsoft.card.adaptive',
+          contentUrl: null,
+          content: {
+            $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+            type: 'AdaptiveCard',
+            version: '1.4',
+            body: [{ type: 'TextBlock', text, wrap: true }],
+          },
+        },
+      ],
+    });
+    expect(card(event({ to_status: 'failed', error_code: 'boom' }))).toEqual(
+      line('Run run_9 of workflow wf_pay failed (boom).'),
+    );
+    // The waiting status on another event type, or no usable gate, gets no buttons either.
+    expect(card(event({ to_status: 'waiting_approval', current_node_id: 'gate' }))).toEqual(
+      line('Run run_9 of workflow wf_pay is waiting for approval at step gate.'),
+    );
+    expect(
+      card(event({ to_status: 'waiting_approval', current_node_id: null }, 'run.waiting_approval')),
+    ).toEqual(line('Run run_9 of workflow wf_pay is waiting for approval.'));
+  });
+
+  it('REQ-488: a reminder or escalation repeat says why it came, and keeps the Slack buttons', () => {
+    const waiting = (notice: unknown) =>
+      event(
+        { to_status: 'waiting_approval', current_node_id: 'gate', notice },
+        'run.waiting_approval',
+      );
+    expect(notificationText(waiting({ kind: 'reminder', number: 3 }))).toBe(
+      'Reminder 3: Run run_9 of workflow wf_pay is waiting for approval at step gate.',
+    );
+    expect(notificationText(waiting({ kind: 'escalated' }))).toBe(
+      'Escalated: Run run_9 of workflow wf_pay is waiting for approval at step gate. ' +
+        'Backup approvers can now decide it.',
+    );
+    // Anything else in the field is ignored rather than echoed.
+    for (const odd of [{ kind: 'reminder', number: '<!here>' }, { kind: 'nag' }, 'x'])
+      expect(notificationText(waiting(odd))).toBe(
+        'Run run_9 of workflow wf_pay is waiting for approval at step gate.',
+      );
+    const slack: unknown = JSON.parse(
+      renderBody('slack', waiting({ kind: 'reminder', number: 1 }), { slackApprovals: true }),
+    );
+    expect(JSON.stringify(slack)).toContain('relay_approve');
+    expect(slack).toMatchObject({
+      text: 'Reminder 1: Run run_9 of workflow wf_pay is waiting for approval at step gate.',
+    });
+  });
 });

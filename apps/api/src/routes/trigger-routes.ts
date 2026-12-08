@@ -1,18 +1,26 @@
 import {
   ErrorBody,
+  INBOUND_EMAIL_BODY_BYTES,
+  PostmarkInbound,
   TriggerRequest,
   TriggerResponse,
   WebhookBody,
   WorkflowParams,
 } from '@relay/contract';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteRegistrar } from '../app.js';
-import type { HttpResult } from '../controllers/http-result.js';
+import { errorBody, type HttpResult } from '../controllers/http-result.js';
 import type { TriggerController } from '../controllers/trigger-controller.js';
 import type { RateLimiter } from '../lib/rate-limiter.js';
 import { hookRateLimit } from './rate-limit-hooks.js';
 import { rawBodyOf } from '../lib/raw-body.js';
+import { inboundSecret } from '../lib/inbound-email.js';
+import {
+  VENDOR_HEADERS,
+  ZENDESK_TIMESTAMP_HEADER,
+  type VendorHeaders,
+} from '../lib/vendor-signatures.js';
 import { sendResult } from './send-result.js';
 import { auditSourceFor } from './audit-source.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
@@ -39,6 +47,16 @@ const errors = {
 function joinedHeader(value: string | string[] | undefined): string | undefined {
   if (Array.isArray(value)) return value.length === 0 ? undefined : value.join(', ');
   return value;
+}
+
+/** The vendor signature headers present on the request, by lower-case name (REQ-469). */
+function vendorHeadersOf(req: FastifyRequest): VendorHeaders {
+  const found: Partial<Record<(typeof VENDOR_HEADERS)[number], string>> = {};
+  for (const name of VENDOR_HEADERS) {
+    const value = joinedHeader(req.headers[name]);
+    if (value !== undefined) found[name] = value;
+  }
+  return found;
 }
 
 /**
@@ -133,6 +151,26 @@ const SignedHeaders = z.looseObject({
     .describe(
       '`v1,<base64 HMAC-SHA256 of id.timestamp.body>`, several space-separated while rotating.',
     ),
+  'x-hub-signature-256': z
+    .string()
+    .optional()
+    .describe('With signature_scheme github: `sha256=<hex HMAC-SHA256 of the body>`.'),
+  'stripe-signature': z
+    .string()
+    .optional()
+    .describe('With signature_scheme stripe: `t=<unix>,v1=<hex HMAC-SHA256 of t.body>`.'),
+  'x-zendesk-webhook-signature': z
+    .string()
+    .optional()
+    .describe('With signature_scheme zendesk: base64 HMAC-SHA256 of the timestamp and the body.'),
+  [ZENDESK_TIMESTAMP_HEADER]: z
+    .string()
+    .optional()
+    .describe('With signature_scheme zendesk: the ISO 8601 time Zendesk signed.'),
+  'x-hub-signature': z
+    .string()
+    .optional()
+    .describe('With signature_scheme intercom: `sha1=<hex HMAC-SHA1 of the body>`.'),
 });
 
 /**
@@ -152,6 +190,13 @@ export function webhookRoutes(
     readonly admission?: boolean;
     /** Production only (REQ-216): a refused secret or signature, or a 429, is an event. */
     readonly events?: SecurityEventSink;
+    /** RELAY_INBOUND_EMAIL (REQ-468): also take Postmark's inbound posts. */
+    readonly inboundEmail?: boolean;
+    /**
+     * A hosted trial (REQ-486, D-1457): every call is 404 before any lookup, since the seeded
+     * secrets are public. The route stays registered so the documented api doesn't change.
+     */
+    readonly closed?: boolean;
   } = { signing: false },
 ): RouteRegistrar {
   const check = opts.inputCheck === true ? INPUT_CHECK_NOTE : '';
@@ -163,7 +208,7 @@ export function webhookRoutes(
     ? {
         tags: ['triggers'],
         description:
-          'A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`.' +
+          "A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`. A trigger whose `signature_scheme` names a vendor (github, stripe, zendesk, intercom) checks that vendor's signature header instead, and needs no X-Relay-Secret." +
           check,
         params: WorkflowParams,
         headers: SignedHeaders,
@@ -198,7 +243,15 @@ export function webhookRoutes(
           body: WebhookBody,
           response: { 202: TriggerResponse, 403: ErrorBody, ...errors, ...limited, ...full },
         };
-  const onRequest = limiter === null ? [] : [hookRateLimit(limiter, opts.events)];
+  const closed = async (_req: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    await reply
+      .code(404)
+      .send(errorBody({ code: 'not_found', message: 'This server takes no webhooks' }));
+  };
+  const onRequest = [
+    ...(opts.closed === true ? [closed] : []),
+    ...(limiter === null ? [] : [hookRateLimit(limiter, opts.events)]),
+  ];
   const noteRefusal = (req: FastifyRequest, workflowId: string, res: HttpResult<unknown>): void => {
     if (opts.events === undefined || res.status < 400) return;
     const code = errorCodeOf(res.body);
@@ -221,11 +274,53 @@ export function webhookRoutes(
               timestamp: joinedHeader(req.headers['webhook-timestamp']),
               signature: joinedHeader(req.headers['webhook-signature']),
               rawBody: rawBodyOf(req),
+              vendor: vendorHeadersOf(req),
             }
           : undefined,
       );
       noteRefusal(req, req.params.workflowId, res);
       return sendResult(reply, res);
     });
+    if (opts.inboundEmail !== true) return;
+    app.post(
+      '/hooks/:workflowId/email/postmark',
+      {
+        schema: {
+          tags: ['triggers'],
+          description:
+            "Postmark's inbound webhook (REQ-468). Point the inbound server's webhook URL here as " +
+            '`https://relay:<webhook secret>@<host>/hooks/{id}/email/postmark`: the Basic auth ' +
+            'password, or X-Relay-Secret, must be the trigger secret. The email becomes ' +
+            '`trigger.body` (from, to, cc, subject, text, html, attachments by name, type and ' +
+            'size, never their content). A retried post with the same MessageID replays the first run. `from` is what the sender wrote and proves nothing about who sent it.' +
+            check,
+          params: WorkflowParams,
+          body: PostmarkInbound,
+          response: {
+            200: TriggerResponse,
+            403: ErrorBody,
+            ...errors,
+            422: ErrorBody,
+            ...limited,
+            ...full,
+          },
+        },
+        onRequest,
+        bodyLimit: INBOUND_EMAIL_BODY_BYTES,
+      },
+      async (req, reply) => {
+        const res = await controller.inboundEmail(
+          req.params.workflowId,
+          inboundSecret(
+            joinedHeader(req.headers['x-relay-secret']),
+            joinedHeader(req.headers.authorization),
+          ),
+          req.body,
+          req.log,
+        );
+        noteRefusal(req, req.params.workflowId, res);
+        return sendResult(reply, res);
+      },
+    );
   };
 }

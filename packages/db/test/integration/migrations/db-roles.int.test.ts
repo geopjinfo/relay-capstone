@@ -73,6 +73,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     approval_policies: ['INSERT', 'SELECT'],
     approval_votes: ['INSERT', 'SELECT'],
     approval_answers: ['INSERT', 'SELECT'],
+    approval_notices: ['INSERT', 'SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],
@@ -102,6 +103,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     projects: ['DELETE', 'SELECT'],
     // Request limits (REQ-260); the sweep deletes buckets whose window is long over.
     rate_limit_buckets: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Append-only node retry policy versions (REQ-584), like approval policies.
+    retry_policies: ['INSERT', 'SELECT'],
     // The change feed's stored positions (REQ-235); run_events itself only through functions.
     run_event_cursors: ['INSERT', 'SELECT', 'UPDATE'],
     run_recoveries: ['INSERT', 'SELECT'],
@@ -116,6 +119,12 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Where the Teams bot is installed (REQ-462): recorded and updated from install activities,
     // never deleted; UPDATE is a column grant that leaves the key and tenant alone.
     teams_conversations: ['INSERT', 'SELECT'],
+    // Teams links and one-time codes (REQ-462), as Slack's.
+    teams_link_codes: ['DELETE', 'INSERT', 'SELECT'],
+    teams_user_links: ['DELETE', 'INSERT', 'SELECT'],
+    // Hosted-trial visitors are minted and swept; their run links are only added (REQ-486).
+    demo_visitors: ['DELETE', 'INSERT', 'SELECT'],
+    demo_runs: ['INSERT', 'SELECT'],
     // Secrets are written and revoked, never deleted or rewritten (REQ-223): UPDATE only on
     // status and revoked_at, a column grant (checked below).
     secrets: ['INSERT', 'SELECT'],
@@ -145,6 +154,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_builder_drafts: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Builder samples and pins (REQ-334): test data the editor adds, edits and deletes.
     workflow_samples: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Git links (REQ-504): a CLI deploy sets one, detaching removes it.
+    workflow_git_sources: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_keys: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_invites: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -178,6 +189,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // OAuth2 consents (REQ-466 part two): refreshing and revoking are column grants.
     connection_grants: ['SELECT'],
     jobs: ['SELECT', 'UPDATE'],
+    // Read in the result checkpoint of a failed attempt (REQ-584).
+    retry_policies: ['SELECT'],
     runs: ['SELECT', 'UPDATE'],
     // Read only, to resolve a pinned secret version at step time (REQ-223).
     secrets: ['SELECT'],
@@ -226,6 +239,10 @@ describe('database roles', () => {
       `UPDATE teams_conversations SET conversation_id = 'x'`,
       `UPDATE teams_conversations SET tenant_id = '00000000-0000-0000-0000-000000000000'`,
       `UPDATE teams_conversations SET workspace_id = 'ws_other'`,
+      `UPDATE teams_user_links SET aad_object_id = '00000000-0000-4000-8000-000000000009'`,
+      `UPDATE teams_user_links SET workspace_id = 'ws_other'`,
+      `UPDATE teams_link_codes SET aad_object_id = '00000000-0000-4000-8000-000000000009'`,
+      `UPDATE teams_link_codes SET workspace_id = 'ws_other'`,
     ]) {
       await denied('relay_api', sql);
     }

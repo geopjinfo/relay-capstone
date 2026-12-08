@@ -608,7 +608,37 @@ describe('worker connections config (REQ-460)', () => {
   });
 });
 
+describe('worker MCP config (REQ-470)', () => {
+  it('REQ-470: the worker refuses RELAY_MCP_CLIENT without connections, and under graded', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    const KEYS = {
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 8).toString('base64'),
+    };
+    expect(errorFor({ ...PROD, ...KEYS, RELAY_MCP_CLIENT: 'true' }).message).toContain(
+      'needs RELAY_CONNECTIONS=true',
+    );
+    expect(errorFor({ ...BASE, RELAY_MCP_CLIENT: 'true' }).variables).toContain('RELAY_MCP_CLIENT');
+    const c = loadWorkerConfig({
+      ...PROD,
+      ...KEYS,
+      RELAY_CONNECTIONS: 'true',
+      RELAY_MCP_CLIENT: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_MCP_CLIENT')).toMatchObject({ value: true });
+  });
+});
+
 describe('worker AI budgets config (REQ-417)', () => {
+  it('REQ-584: the worker reads retry policies only with the flag on, and never under graded', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(loadWorkerConfig(PROD).retryPolicies).toBe(false);
+    expect(loadWorkerConfig({ ...PROD, RELAY_RETRY_POLICIES: 'true' }).retryPolicies).toBe(true);
+    expect(errorFor({ ...BASE, RELAY_RETRY_POLICIES: 'true' }).variables).toContain(
+      'RELAY_RETRY_POLICIES',
+    );
+  });
+
   it('REQ-417: the worker holds against budgets only with the cost ledger on, and never under graded', () => {
     const PROD = { ...BASE, RELAY_PROFILE: 'production' };
     expect(errorFor({ ...PROD, RELAY_AI_BUDGETS: 'true' }).message).toContain(
@@ -619,6 +649,74 @@ describe('worker AI budgets config (REQ-417)', () => {
     expect(
       loadWorkerConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_BUDGETS: 'true' }).aiBudgets,
     ).toBe(true);
+  });
+});
+
+describe('worker Teams bot config (REQ-462)', () => {
+  const WEBHOOKS = {
+    ...BASE,
+    RELAY_PROFILE: 'production',
+    RELAY_SECRETS: 'true',
+    RELAY_SECRETS_KEK: Buffer.alloc(32, 8).toString('base64'),
+    RELAY_WEBHOOKS: 'true',
+  };
+  const BOT = {
+    RELAY_TEAMS_APP_ID: '0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0',
+    RELAY_TEAMS_TENANT_ID: '11111111-2222-3333-4444-555555555555',
+  };
+
+  it('REQ-462: with the flag on, the worker needs the bot registration and webhooks, never under graded', () => {
+    expect(loadWorkerConfig(WEBHOOKS).teams).toBeNull();
+    expect(errorFor({ ...WEBHOOKS, RELAY_TEAMS_APPROVALS: 'true' }).variables).toEqual([
+      'RELAY_TEAMS_APP_ID',
+      'RELAY_TEAMS_APP_PASSWORD',
+      'RELAY_TEAMS_TENANT_ID',
+    ]);
+    const noHooks = errorFor({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      RELAY_TEAMS_APPROVALS: 'true',
+      RELAY_TEAMS_APP_PASSWORD: 'x'.repeat(20),
+      ...BOT,
+    });
+    expect(noHooks.message).toContain('needs RELAY_WEBHOOKS=true');
+    expect(errorFor({ ...BASE, RELAY_TEAMS_APPROVALS: 'true', ...BOT }).variables).toContain(
+      'RELAY_TEAMS_APPROVALS',
+    );
+    expect(
+      loadWorkerConfig({
+        ...WEBHOOKS,
+        RELAY_TEAMS_APPROVALS: 'true',
+        RELAY_TEAMS_APP_PASSWORD: 'x'.repeat(20),
+        ...BOT,
+      }).teams,
+    ).toEqual({
+      appId: '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0',
+      appPassword: 'x'.repeat(20),
+      tenantId: '11111111-2222-3333-4444-555555555555',
+    });
+  });
+
+  it('REQ-462: the bot password can come from a file and never shows in an error', () => {
+    const read = (p: string): string => (p === '/run/secrets/teams' ? 'p'.repeat(24) : '');
+    const c = loadWorkerConfig(
+      {
+        ...WEBHOOKS,
+        RELAY_TEAMS_APPROVALS: 'true',
+        RELAY_TEAMS_APP_PASSWORD_FILE: '/run/secrets/teams',
+        ...BOT,
+      },
+      read,
+    );
+    expect(c.teams?.appPassword).toBe('p'.repeat(24));
+    const short = errorFor({
+      ...WEBHOOKS,
+      RELAY_TEAMS_APPROVALS: 'true',
+      RELAY_TEAMS_APP_PASSWORD: 'short-secret',
+      ...BOT,
+    });
+    expect(short.variables).toEqual(['RELAY_TEAMS_APP_PASSWORD']);
+    expect(short.message).not.toContain('short-secret');
   });
 });
 
@@ -682,5 +780,33 @@ describe('worker OTLP export config (REQ-274)', () => {
       loadWorkerConfig({ ...BASE, ORDER_ACTION_TOKEN_FILE: '/run/secrets/order-action' }, read)
         .mockWorld.orderActionToken,
     ).toBe(token);
+  });
+});
+
+describe('email approval links (REQ-464)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_PROFILE: 'production',
+    RELAY_EMAIL_APPROVALS: 'true',
+    RELAY_APPROVAL_LINK_SECRET: 'k'.repeat(32),
+    RELAY_PUBLIC_URL: 'https://relay.example.com/',
+  };
+
+  it('REQ-464: workers sign links with the shared secret and need the public https URL', () => {
+    expect(loadWorkerConfig(READY).approvalLinks).toEqual({
+      secret: 'k'.repeat(32),
+      publicUrl: 'https://relay.example.com',
+    });
+    expect(loadWorkerConfig({ ...READY, RELAY_EMAIL_APPROVALS: 'false' }).approvalLinks).toBeNull();
+    const without = (name: keyof typeof READY) =>
+      errorFor(Object.fromEntries(Object.entries(READY).filter(([k]) => k !== name))).variables;
+    expect(without('RELAY_APPROVAL_LINK_SECRET')).toEqual(['RELAY_APPROVAL_LINK_SECRET']);
+    expect(without('RELAY_PUBLIC_URL')).toEqual(['RELAY_PUBLIC_URL']);
+    for (const url of [
+      'http://relay.example.com',
+      'https://relay.example.com/#x',
+      'https://relay.example.com/?a=1',
+    ])
+      expect(errorFor({ ...READY, RELAY_PUBLIC_URL: url }).variables).toEqual(['RELAY_PUBLIC_URL']);
   });
 });

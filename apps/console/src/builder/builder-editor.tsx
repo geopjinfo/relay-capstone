@@ -12,11 +12,15 @@ import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
+import { useBootFlags } from '../hooks/use-profile.js';
 import { Narration } from '../narrator/narration.js';
 import { overlayOf } from '../simulator/simulation.js';
 import { testRunOf } from '../simulator/test-run.js';
 import { TestRunCard, TestRunContext } from './test-run-overlay.js';
 import { TestPanel, type SimulationResult } from '../simulator/test-panel.js';
+import type { CodeStepEvent } from './code-editor.js';
+import { useView } from '../app/view.js';
+import { DefinitionJsonPanel, useJsonViewPreference } from './definition-json-panel.js';
 import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas } from './canvas.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
@@ -32,6 +36,7 @@ import {
   insertStep,
   isCondition,
   portsOf,
+  done,
   setEntry,
   setParam,
   type BranchChoice,
@@ -49,8 +54,14 @@ import { countLabel, countsByNode, decorate, stepIssues } from './issues.js';
 import { IssuesPanel } from './issues-panel.js';
 import { StepIssues } from './step-issues.js';
 import { PublishDialog } from './publish-dialog.js';
+import { BuilderPalette, builderCommands, type BuilderDialog } from './builder-palette.js';
+import { isPaletteKey } from '../app/shortcuts.js';
+import { takesText } from '../app/view.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
+import { rememberStep } from './recent-steps.js';
 import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
+import { TriggerPanel } from './trigger-panel.js';
+import { sampleFor } from './trigger-setup.js';
 import { said as selectionSaid, StepsList } from './steps-list.js';
 import { keepUnchanged } from './stable-graph.js';
 import { useStepIdempotency } from './use-idempotency.js';
@@ -69,10 +80,25 @@ const CHOICES: readonly { value: BranchChoice; label: string }[] = [
 ];
 const SMALL = 'px-2! py-0.5! text-xs';
 
+/** The step's last simulated attempt in a result, for the code editor (REQ-498). */
+function lastStepEvent(result: SimulationResult | null, node: string): CodeStepEvent | null {
+  const steps = (result?.events ?? []).filter(
+    (e): e is CodeStepEvent => e.type === 'step' && e.node_id === node,
+  );
+  return steps.at(-1) ?? null;
+}
+
 function whereOf(edge: EdgeRef): string {
   return 'port' in edge
     ? `The new step goes after ${edge.from}${edge.port === 'next' ? '' : `, on its ${PORT_NAMES[edge.port]} branch`}.`
     : 'The new step goes first, right after the trigger.';
+}
+
+/** Where a palette-added step lands, short enough for the palette's hint column. */
+function shortWhere(edge: EdgeRef): string {
+  return 'port' in edge
+    ? `after ${edge.from}${edge.port === 'next' ? '' : ` (${PORT_NAMES[edge.port]})`}`
+    : 'at the start';
 }
 
 /** One way out of the selected step: where it goes, Connect to…, and a step added on it. */
@@ -158,6 +184,7 @@ export function BuilderEditor(props: {
   // Cancel returns focus to what opened a dialog; a submit sends it to the heading instead.
   const [dialogReturn, setDialogReturn] = useState(true);
   const [palette, setPalette] = useState<EdgeRef | null>(null);
+  const [builderDialog, setBuilderDialog] = useState<BuilderDialog>(null);
   const [deleting, setDeleting] = useState<Readonly<Record<string, BranchChoice>> | null>(null);
   const catalog = useCatalog();
   const badges = useStepIdempotency(definition);
@@ -192,6 +219,12 @@ export function BuilderEditor(props: {
   }, []);
   // A simulation's path shows on the cards until the draft changes under it (REQ-335).
   const [simulation, setSimulation] = useState<SimulationResult | null>(null);
+  // The code editor's "Run with sample" asks the Simulation panel to run up to its step (REQ-498).
+  const [simAsk, setSimAsk] = useState<{ node: string; n: number } | null>(null);
+  const [simBusy, setSimBusy] = useState(false);
+  const [simAskFailed, setSimAskFailed] = useState(false);
+  const view = useView();
+  const [jsonOpen, setJsonOpen] = useJsonViewPreference();
   const overlay = useMemo(
     () =>
       simulation !== null && simulation.definition === definition
@@ -280,14 +313,20 @@ export function BuilderEditor(props: {
   // Example values: the samples store's, else the trigger example the definition carries.
   // Read once a picker first opens, so a builder session that never inserts data costs nothing.
   const [wantSamples, setWantSamples] = useState(false);
+  const example = definition.usage?.examples?.[0];
   const stored = useSampleData(props.workflowId, ids, wantSamples);
-  const example = definition.usage?.examples?.[0]?.input;
+  const exampleInput = example?.input;
+  const boot = useBootFlags();
+  const schedulesOn =
+    boot === undefined
+      ? undefined
+      : boot.flags.some(({ name, value }) => name === 'RELAY_SCHEDULES' && value);
   const samples = useMemo(
     (): SampleData =>
-      stored.data.trigger === undefined && example !== undefined
-        ? { ...stored.data, trigger: example }
+      stored.data.trigger === undefined && exampleInput !== undefined
+        ? { ...stored.data, trigger: exampleInput }
         : stored.data,
-    [stored.data, example],
+    [stored.data, exampleInput],
   );
   // What the selected step can read, for its fields' "Insert data…" and chips (REQ-319).
   const fieldData = useMemo((): FieldData | undefined => {
@@ -395,13 +434,16 @@ export function BuilderEditor(props: {
       setDeleting(Object.fromEntries(conditions.map((id) => [id, 'keep_yes' as const])));
     }
   };
-  const pasteTarget = (): EdgeRef | null => {
-    if (picked.length === 0) return { trigger: true };
-    const port = only === undefined ? undefined : portsOf(only)[0];
-    return only === undefined || port === undefined ? null : { from: only.id, port };
-  };
+  // Where a paste or a palette-added step lands: after the one selected step, or first.
+  const onlyPort = only === undefined ? undefined : portsOf(only)[0];
+  const addTarget: EdgeRef | null =
+    picked.length === 0
+      ? { trigger: true }
+      : only === undefined || onlyPort === undefined
+        ? null
+        : { from: only.id, port: onlyPort };
   const paste = (text: string): void => {
-    const target = pasteTarget();
+    const target = addTarget;
     if (target === null) {
       setStatus('Select one step to paste after, or none to paste at the start.');
       return;
@@ -430,8 +472,54 @@ export function BuilderEditor(props: {
     e.preventDefault();
   };
 
+  // The builder's own palette and key list (REQ-514). Ctrl/Cmd+K works anywhere in the editor,
+  // as the console's does elsewhere; `?` only on the canvas or a Steps row, so it never takes a
+  // character typed into a field (WCAG 2.1.4). Taking the key here stops the console's own.
+  const onBuilderKey = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+    // Keys from a portalled dialog (the step picker, Publish) bubble here through React; that
+    // dialog has the keys while it is open, as the console's own listener does.
+    if (!(e.target instanceof Element) || !e.currentTarget.contains(e.target)) return;
+    if (isPaletteKey(e.nativeEvent)) {
+      e.preventDefault();
+      if (catalog.isError) void catalog.refetch();
+      setBuilderDialog('palette');
+    } else if (
+      e.key === '?' &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !takesText(e.target) &&
+      e.target.closest('.graph-canvas, [data-step-row]') !== null
+    ) {
+      e.preventDefault();
+      setBuilderDialog('help');
+    }
+  };
+  // True when the command places focus itself (a new step's heading, the step it deleted from),
+  // so the palette leaves focus alone; otherwise it goes back to where the palette was opened.
+  const runCommand = (id: string): boolean => {
+    if (id === 'undo') step(undo, 'Undo');
+    else if (id === 'redo') step(redo, 'Redo');
+    else if (id === 'publish') setPublishing(true);
+    else if (id === 'delete') {
+      const direct = !picked.some((p) =>
+        definition.nodes.some((n) => n.id === p && isCondition(n)),
+      );
+      startDelete();
+      return direct;
+    } else if (id.startsWith('add:') && addTarget !== null) {
+      const type = id.slice('add:'.length);
+      rememberStep(type);
+      insert(addTarget, type);
+      toHeading();
+      return true;
+    }
+    return false;
+  };
+
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-3" onKeyDown={onBuilderKey}>
       <div role="toolbar" aria-label="Edit" className="flex flex-wrap gap-1">
         {/* Never disabled: a button disabled under focus drops focus to the page. */}
         <Button
@@ -462,7 +550,31 @@ export function BuilderEditor(props: {
         >
           Publish…
         </Button>
+        {/* The JSON view is a Developer view tool (REQ-324); Simple view never offers it. */}
+        {view === 'developer' && (
+          <Button
+            variant="secondary"
+            className={SMALL}
+            aria-pressed={jsonOpen}
+            onClick={() => {
+              setJsonOpen(!jsonOpen);
+            }}
+          >
+            JSON
+          </Button>
+        )}
       </div>
+      {view === 'developer' && jsonOpen && (
+        <DefinitionJsonPanel
+          definition={definition}
+          ui={{ names, branch_labels: branchNames }}
+          onApply={(next) => {
+            // Like a typed field: one undo step per visit to the box, not per keystroke.
+            setHistory((h) => record(h, next, `json\u0000${String(typingRound)}`));
+          }}
+          onLeave={endTyping}
+        />
+      )}
       {overlay !== undefined && (
         <p className="m-0 rounded-control border border-primary px-2 py-1 text-sm">
           Simulation: the cards show the path this draft would take. Nothing ran for real.
@@ -579,6 +691,21 @@ export function BuilderEditor(props: {
               }}
               {...(conditionData === undefined ? {} : { condition: conditionData })}
               {...(approvalData === undefined ? {} : { approval: approvalData })}
+              {...(only.type === 'code'
+                ? {
+                    codeRun: {
+                      last: lastStepEvent(simulation, only.id),
+                      stale: simulation !== null && simulation.definition !== definition,
+                      ran: simulation !== null,
+                      failed: simAskFailed,
+                      busy: simBusy,
+                      onRun: () => {
+                        setSimAskFailed(false);
+                        setSimAsk((a) => ({ node: only.id, n: (a?.n ?? 0) + 1 }));
+                      },
+                    },
+                  }
+                : {})}
               onRename={(rename, schema) => {
                 renameAnswer(only.id, rename, schema);
               }}
@@ -649,6 +776,19 @@ export function BuilderEditor(props: {
           </div>
         )}
       </section>
+      <TriggerPanel
+        workflowId={props.workflowId}
+        trigger={definition.trigger}
+        sample={sampleFor(example, stored.data.trigger)}
+        onWantSample={() => {
+          setWantSamples(true);
+        }}
+        schedulesOn={schedulesOn}
+        onChange={(trigger, said) => {
+          apply(done({ ...definition, trigger }), said);
+        }}
+        onLeave={endTyping}
+      />
       <IssuesPanel
         checks={checks}
         definition={definition}
@@ -681,7 +821,16 @@ export function BuilderEditor(props: {
         workflowId={props.workflowId}
         selected={only?.id ?? null}
         result={simulation}
-        onResult={setSimulation}
+        onResult={(next) => {
+          setSimulation(next);
+          // A newer result from any button replaces the code editor's failed run.
+          if (next !== null) setSimAskFailed(false);
+        }}
+        ask={simAsk}
+        onBusyChange={setSimBusy}
+        onAskSettled={(ok) => {
+          setSimAskFailed(!ok);
+        }}
       />
       <Narration definition={definition} names={typeNames} />
       <PublishDialog
@@ -701,6 +850,23 @@ export function BuilderEditor(props: {
           setPublishing(false);
           setStatus('Published. Triggers and hooks now run this definition.');
         }}
+      />
+      <BuilderPalette
+        open={builderDialog}
+        commands={
+          builderDialog === 'palette'
+            ? builderCommands({
+                steps,
+                where: addTarget === null ? null : shortWhere(addTarget),
+                canUndo: canUndo(history),
+                canRedo: canRedo(history),
+                selected: picked.length,
+              })
+            : []
+        }
+        notice={paletteNotice}
+        onOpenChange={setBuilderDialog}
+        onRun={runCommand}
       />
       <StepPalette
         open={palette !== null}

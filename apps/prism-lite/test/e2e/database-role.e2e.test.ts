@@ -216,6 +216,8 @@ it('REQ-416: the gateway login adds run keys only through set_run_key, and needs
   const start = (enabled: boolean) =>
     createPrismPool(urlAs('prism_gateway'), enabled).then((pool) => pool.end());
   const gateway = new pg.Pool({ connectionString: urlAs('prism_gateway'), max: 1 });
+  // A pool error outside a query would otherwise be an uncaught error that fails the whole run.
+  gateway.on('error', () => undefined);
   try {
     await expect(
       gateway.query(

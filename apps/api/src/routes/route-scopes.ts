@@ -36,6 +36,12 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /slack/links': on('slack:link'),
   'GET /slack/links': on('slack:link'),
   'DELETE /slack/links/:teamId/:slackUserId': on('slack:link'),
+  'POST /teams/links/preview': on('teams:link'),
+  'POST /teams/links': on('teams:link'),
+  'GET /teams/links': on('teams:link'),
+  'DELETE /teams/links/:tenantId/:aadObjectId': on('teams:link'),
+  // Where the bot is installed, for an admin making a teams_bot endpoint (REQ-462).
+  'GET /teams/conversations': on('webhooks:manage'),
   'GET /admin/features': on('features:read'),
   'GET /organization': on('hierarchy:read'),
   'PATCH /organization': on('hierarchy:manage'),
@@ -55,6 +61,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /catalog': on('workflows:read'),
   'GET /catalog/workflows': on('workflows:read'),
   'GET /catalog/connections': on('workflows:read'),
+  'GET /templates': on('workflows:read'),
+  'GET /templates/:templateId': on('workflows:read'),
+  'GET /templates/:templateId/thumbnail': on('workflows:read'),
+  'POST /templates/:templateId/simulate': on('workflows:read'),
+  'POST /templates/:templateId/instantiate': on('workflows:write'),
   'GET /workflows': on('workflows:read'),
   'GET /workflows/:workflowId': on('workflows:read', 'workflow'),
   'POST /workflows': on('workflows:write'),
@@ -74,6 +85,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'PUT /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
   // Commit replaces the definition, so it takes the same action as PUT /workflows/{id}.
   'POST /workflows/:workflowId/builder/draft/commit': on('workflows:write', 'workflow'),
+  'POST /workflows/:workflowId/builder/draft/compile': on('workflows:write', 'workflow'),
   'DELETE /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
   'GET /workflows/:workflowId/versions': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/versions/:version': on('workflows:read', 'workflow'),
@@ -91,6 +103,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // AI spend (REQ-281): viewers see usage, as they see runs.
   'GET /stats/ai-spend': on('runs:read'),
   'GET /stats/ai-spend/breakdown': on('runs:read'),
+  'GET /stats/ai-spend/forecast': on('runs:read'),
   // AI budgets (REQ-417): viewers see them beside the spend; owners and admins change them.
   'GET /ai/budgets': on('runs:read'),
   'PUT /ai/budgets': on('ai:manage'),
@@ -122,6 +135,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'DELETE /workspace/members/:userId': on('members:manage'),
   'POST /workspace/invites': on('members:manage'),
   'GET /settings/runtime': on('settings:manage'),
+  'GET /settings/limits': on('settings:manage'),
+  'GET /settings/export': on('settings:manage'),
+  'POST /settings/import': on('settings:manage'),
   'GET /settings/runtime/:key': on('settings:manage'),
   'PUT /settings/runtime/:key': on('settings:manage'),
   'GET /settings/runtime/:key/history': on('settings:manage'),
@@ -135,13 +151,26 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /runs/:runId/erase': on('data:manage'),
   'POST /data/erasure': on('data:manage'),
   'GET /approvals': on('approvals:read'),
+  // The decisions log reads what the list already shows, so it takes the same scope (REQ-371).
+  'GET /approvals/decisions': on('approvals:read'),
+  'GET /approvals/decisions/export': on('approvals:read'),
   'GET /approvals/:approvalId': on('approvals:read', 'approval'),
+  // Session only; the service checks approvals:decide on the link's own workflow (REQ-464).
+  'POST /approvals/email-links/preview': on('approvals:read'),
+  'POST /approvals/email-links/confirm': on('approvals:read'),
   'POST /approvals/:approvalId/approve': on('approvals:decide', 'approval'),
   'POST /approvals/:approvalId/reject': on('approvals:decide', 'approval'),
   'GET /approvals/:approvalId/votes': on('approvals:read', 'approval'),
   // Who approves a gate is as strong as the gate itself, so it takes what publishing takes.
   'GET /workflows/:workflowId/approval-policies': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/approval-policies/:nodeId': on('workflows:publish', 'workflow'),
+  // A retry policy changes what a published step does to the outside world, like publishing.
+  'GET /workflows/:workflowId/retry-policies': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/retry-policies/:nodeId': on('workflows:publish', 'workflow'),
+  // Linking or detaching decides who may change what serves, like publishing (REQ-504).
+  'GET /workflows/:workflowId/git-source': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/git-source': on('workflows:publish', 'workflow'),
+  'DELETE /workflows/:workflowId/git-source': on('workflows:publish', 'workflow'),
   'POST /api-keys': on('keys:manage'),
   'GET /api-keys': on('keys:manage'),
   'GET /api-keys/:keyId': on('keys:manage'),
@@ -165,6 +194,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /integrations': on('workflows:read'),
   'GET /integrations/:name': on('workflows:read'),
   'GET /integrations/:name/operations/:operation_id': on('workflows:read'),
+  'GET /integrations/:name/diff': on('workflows:read'),
   // Outbound webhooks (REQ-237): endpoints hold a signing secret, so admins only, no key.
   'POST /webhooks': on('webhooks:manage'),
   'GET /webhooks': on('webhooks:manage'),

@@ -29,7 +29,12 @@ export {
   type TriggerType,
 } from './catalog/catalog.js';
 export { EXTENSION_CATALOG_FILE } from './catalog/extension-catalog.js';
-export { loadCatalog, loadCatalogs, loadExtensionCatalog } from './catalog/load-catalog.js';
+export {
+  extensionFileWithout,
+  loadCatalog,
+  loadCatalogs,
+  loadExtensionCatalog,
+} from './catalog/load-catalog.js';
 export { stepSpec } from './catalog/step-spec.js';
 export {
   onFailureSchema,
@@ -56,7 +61,12 @@ export {
 } from './schema/json-schema.js';
 export {
   MAX_CODE_SOURCE_BYTES,
+  operationKey,
+  pinnedOperationOf,
   validateDefinition,
+  type PinnedOperationRef,
+  type PublishOperation,
+  WEBHOOK_SIGNATURE_SCHEMES,
   type PublishError,
   type PublishErrorCode,
   type PublishIssue,
@@ -64,6 +74,7 @@ export {
   type PublishWarningCode,
   type EnforcedLimit,
   type CodeSourceProblem,
+  type McpConnectionView,
   type ValidateOptions,
   type ValidationResult,
 } from './validate/validate-definition.js';
@@ -93,11 +104,13 @@ export {
   connectionGrantRef,
   connectionKeySites,
   connectionRefAllowedAt,
+  connectionRefGroup,
   definitionConnectionNames,
   hasConnectionKey,
   isConnectionRef,
   materializeConnections,
   nodeConnectionRefs,
+  type ConnectionRefGroup,
   type ConnectionRefSite,
   type ConnectionRefValue,
 } from './secrets/connection-ref.js';
@@ -184,6 +197,30 @@ export {
   routeVersionOf,
   type AiExecutorDeps,
 } from './executors/ai.js';
+export {
+  AGENT_PROMPT_VERSION,
+  AGENT_TOOL_STEP,
+  agentExecutor,
+  agentLoopState,
+  agentMessages,
+  agentToolExecutor,
+  agentTurnSchema,
+  type AgentExchange,
+  type AgentTurn,
+  type StepHistoryEntry,
+} from './executors/agent.js';
+export type { McpCaller, McpCallRequest, McpCallResult } from './ports/mcp-caller.js';
+export {
+  AGENT_DEFAULT_TURNS,
+  AGENT_MAX_TOOLS,
+  AGENT_MAX_TURNS,
+  agentMcpConnections,
+  readAgentParams,
+  type AgentParams,
+  type AgentTool,
+  type HttpAgentTool,
+  type McpAgentTool,
+} from './executors/agent-params.js';
 export { codeExecutor, randomSeedFor, type CodeExecutorDeps } from './executors/code.js';
 export {
   checkMatchInputParams,
@@ -205,6 +242,19 @@ export {
   type RequestSigning,
 } from './executors/executor.js';
 export { httpRequestExecutor } from './executors/http-request.js';
+export {
+  CALL_OPERATION_METHODS,
+  callOperationExecutor,
+  CheckCache,
+  operationOrigin,
+  READ_METHODS,
+} from './executors/call-operation.js';
+export type {
+  OperationMethod,
+  OperationRef,
+  OperationSource,
+  PinnedOperation,
+} from './ports/operation-source.js';
 export { notifyExecutor } from './executors/notify.js';
 export {
   plainEmailAddress,
@@ -257,7 +307,12 @@ export {
   classifyHttpStatus,
   decideRetry,
   equalJitterMs,
+  NODE_RETRY_BOUNDS,
+  nodeRetryPolicy,
+  nodeRetryPolicyProblems,
+  RETRYABLE_STEP_CODES,
   retryPolicy,
+  type NodeRetryPolicyInput,
   type RetryDecision,
   type RetryPolicy,
 } from './retry/retry-policy.js';

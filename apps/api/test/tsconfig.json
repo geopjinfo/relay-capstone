@@ -14,10 +14,12 @@
     "../../../test/harness/postgres-global-setup.ts",
     "../../../test/harness/platform-contract.ts",
     "../../../test/harness/test-db.ts",
+    "../../../test/harness/valkey.ts",
     "../../../test/harness/worker-process.ts"
   ],
   "references": [
     { "path": ".." },
+    { "path": "../../../packages/adapters-redis" },
     { "path": "../../../packages/contract" },
     { "path": "../../../packages/db" },
     { "path": "../../../packages/engine" },

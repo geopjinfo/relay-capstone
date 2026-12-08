@@ -12,6 +12,7 @@ import { ApprovalsPage } from '../routes/approvals-page.js';
 import { RunDetailPage } from '../routes/run-detail-page.js';
 import { RunsPage } from '../routes/runs-page.js';
 import { WorkflowsPage } from '../routes/workflows-page.js';
+import { version } from './current-route.js';
 import { hrefFor } from './router.js';
 import {
   approvalFilterSearch,
@@ -356,6 +357,30 @@ const slackLinkRoute = createRoute({
   },
 });
 
+const TeamsLinkPage = lazy(async () => {
+  const module = await import('../routes/teams-link-page.js');
+  return { default: module.TeamsLinkPage };
+});
+
+/**
+ * `#/link/teams/{code}`: where Relay's Teams link lands (REQ-462 part three), a signed-in session
+ * only, since a link joins a Teams account to a person.
+ */
+const teamsLinkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'link/teams/$code',
+  component: function TeamsLinkRoute(): JSX.Element {
+    const { code } = teamsLinkRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <TeamsLinkPage key={code} code={code} />
+      </Suspense>
+    );
+  },
+});
+
 const IntegrationsPage = lazy(async () => {
   const module = await import('../routes/integrations-page.js');
   return { default: module.IntegrationsPage };
@@ -376,6 +401,88 @@ const integrationsRoute = createRoute({
     return (
       <Suspense fallback={<Loading />}>
         <IntegrationsPage back={back} />
+      </Suspense>
+    );
+  },
+});
+
+const IntegrationChangesPage = lazy(async () => {
+  const module = await import('../routes/integration-changes-page.js');
+  return { default: module.IntegrationChangesPage };
+});
+
+/** Kept as text, as every search param is here; the page reads whole numbers from it. */
+export interface IntegrationChangesSearch {
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
+/** `#/integrations/{name}/changes?from=&to=`: a re-import diff (REQ-495), a signed-in session only. */
+const integrationChangesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'integrations/$integration/changes',
+  validateSearch: (search: Record<string, unknown>): IntegrationChangesSearch => ({
+    from: text(search['from']),
+    to: text(search['to']),
+  }),
+  component: function IntegrationChangesRoute(): JSX.Element {
+    const { integration } = integrationChangesRoute.useParams();
+    const { from, to } = integrationChangesRoute.useSearch();
+    const navigate = integrationChangesRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <IntegrationChangesPage
+          key={integration}
+          integration={integration}
+          from={version(from)}
+          to={version(to)}
+          onVersions={(older, newer) => {
+            void navigate({ search: { from: String(older), to: String(newer) } });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
+const TemplatesPage = lazy(async () => {
+  const module = await import('../routes/templates-page.js');
+  return { default: module.TemplatesPage };
+});
+
+/** `#/templates`: the template gallery (REQ-342), a signed-in session only. */
+const templatesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'templates',
+  component: function TemplatesRoute(): JSX.Element {
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <TemplatesPage />
+      </Suspense>
+    );
+  },
+});
+
+const UseTemplatePage = lazy(async () => {
+  const module = await import('../routes/use-template-page.js');
+  return { default: module.UseTemplatePage };
+});
+
+/** `#/templates/{id}/use`: the use-template wizard (REQ-343), a signed-in session only. */
+const templateUseRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'templates/$templateId/use',
+  component: function TemplateUseRoute(): JSX.Element {
+    const { templateId } = templateUseRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <UseTemplatePage key={templateId} templateId={templateId} />
       </Suspense>
     );
   },
@@ -612,10 +719,14 @@ export const routeTree = rootRoute.addChildren([
   approvalsRoute,
   approvalCardRoute,
   slackLinkRoute,
+  teamsLinkRoute,
   auditRoute,
   aiRequestsRoute,
   aiUsageRoute,
   integrationsRoute,
+  integrationChangesRoute,
+  templatesRoute,
+  templateUseRoute,
   settingsRoute,
   adminRoute,
   adminSectionRoute,

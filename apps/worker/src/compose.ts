@@ -4,14 +4,20 @@ import { readFileSync } from 'node:fs';
 import {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
+  callListedMcpTool,
   exchange,
   fetchClientCredentialsToken,
   oauthErrorOf,
   refreshAccessToken,
   HttpSideEffectClient,
   OpenAiCompatibleProvider,
+  loadRecordedProvider,
+  openRecordingFile,
+  recordingAiProvider,
+  RecordingsError,
   signedHeaders,
   signingKey,
+  signApprovalLink,
   ResendTransport,
   SmtpTransport,
 } from '@relay/clients';
@@ -21,11 +27,13 @@ import {
   createPool,
   createRepositories,
   createConnectionReader,
+  createOperationReader,
   createConnectionGrantRepository,
   createConnectionTokenRepository,
   createAiRunKeyRepository,
   createSecretReader,
   createUnitOfWork,
+  createApprovalRepository,
   createWebhookSendRepository,
   ensureAuditPartitions,
   sealAuditEvents,
@@ -38,13 +46,17 @@ import { startJobWake } from './runner/job-wake.js';
 import { startWebhookLoop, type WebhookLoop } from './runner/webhook-loop.js';
 import {
   createWebhookSender,
+  type ApprovalLinks,
   type WebhookEmail,
   WEBHOOK_BATCH,
   WEBHOOK_LEASE_SECONDS,
   WEBHOOK_TIMEOUT_MS,
 } from './services/webhook-sender.js';
 import {
+  agentExecutor,
+  agentToolExecutor,
   aiExecutor,
+  callOperationExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -63,13 +75,20 @@ import {
   waitEventExecutor,
   type AiProvider,
   type EmailTransport,
+  type OperationSource,
+  type McpCaller,
   type SideEffectClient,
 } from '@relay/engine';
-import type { WorkerConfig } from './config.js';
+import { ConfigError, type WorkerConfig } from './config.js';
 import { createLogger, type Logger } from './observability/logger.js';
 import { createWorkerMetrics, type WorkerMetrics } from './observability/metrics.js';
 import { traceDbQuery, tracedAiProvider } from './observability/tracing.js';
 import type { ShutdownTarget } from './runner/shutdown.js';
+import {
+  BOT_CONNECTOR_SCOPE,
+  createTeamsBotTokens,
+  teamsTokenUrl,
+} from './services/teams-bot-token.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
 import { withOrderActionCredential } from './services/order-action-credential.js';
@@ -90,6 +109,51 @@ import { startWorker, workerRetryPolicy } from './worker.js';
 
 // Same depth from src/ and dist/, so both resolve to the repo's pack (SAD 6, catalog row).
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
+
+/**
+ * mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
+ * `recorded` replays a recordings file read once at start, and a direct worker with
+ * AI_RECORD_TO appends each answer to that file (REQ-551). A file that can't be read or written
+ * stops the worker here, naming its variable.
+ */
+export function aiProviderFor(config: WorkerConfig, logger: Logger): AiProvider {
+  const ai = config.ai;
+  if (ai.provider === 'recorded') {
+    const file = ai.recordingsFile;
+    if (file === null)
+      throw new ConfigError(['AI_RECORDINGS_FILE'], 'AI_RECORDINGS_FILE: is required');
+    try {
+      return loadRecordedProvider(file);
+    } catch (err) {
+      const why = err instanceof RecordingsError ? err.message : 'cannot be read';
+      throw new ConfigError(['AI_RECORDINGS_FILE'], `AI_RECORDINGS_FILE: ${why}`, { cause: err });
+    }
+  }
+  const live = new OpenAiCompatibleProvider({
+    baseUrl: ai.baseUrl,
+    apiKey: ai.apiKey,
+    maxResponseBytes: ai.maxResponseBytes,
+    structuredOutput: ai.structuredOutput,
+    stepHeaders: ai.stepHeaders,
+    ...(ai.routing === null ? {} : { routing: ai.routing }),
+    ...(ai.reasoningEffort === null ? {} : { reasoningEffort: ai.reasoningEffort }),
+    ...(ai.seed === null ? {} : { seed: ai.seed }),
+  });
+  const recordTo = ai.recordTo;
+  if (recordTo === null) return live;
+  let append: (line: string) => Promise<void>;
+  try {
+    append = openRecordingFile(recordTo);
+  } catch (err) {
+    throw new ConfigError(['AI_RECORD_TO'], 'AI_RECORD_TO: cannot be written', { cause: err });
+  }
+  return recordingAiProvider(live, append, (err, key) => {
+    logger.error(
+      { err, recording_key: key },
+      'recording an AI answer failed; the answer was still used, record this prompt again',
+    );
+  });
+}
 
 export interface ComposeOptions {
   /** Test drills wrap the side-effect client; the product passes nothing (SAD 13). */
@@ -174,6 +238,30 @@ export function oauth2TokenFetcher(
 }
 
 /**
+ * The agent's MCP tool calls (REQ-470): through the SSRF guard like every workflow call, with
+ * HTTP_TIMEOUT_MS for the whole exchange and UPSTREAM_MAX_RESPONSE_BYTES per answer. The step's
+ * key rides in `_meta` so a server that dedupes can.
+ */
+export function mcpCallerFor(
+  config: Pick<WorkerConfig, 'mockWorld'>,
+  guard: ReturnType<typeof guardedDispatcher>,
+): McpCaller {
+  return (req, signal) =>
+    callListedMcpTool(
+      { url: req.url, authorization: req.authorization },
+      req.tool,
+      req.arguments,
+      {
+        timeoutMs: config.mockWorld.timeoutMs,
+        maxResponseBytes: config.mockWorld.maxResponseBytes,
+        signal,
+        dispatcher: guard ?? undefined,
+      },
+      req.idempotencyKey === null ? {} : { 'relay/idempotency_key': req.idempotencyKey },
+    );
+}
+
+/**
  * What a worker declares (REQ-223b, D-313): a feature only when its code is configured, so a
  * worker with the store off never claims a run that pinned secrets, and the api's start guard
  * sees which workers enforce limits (REQ-234). Every worker's claim honours the priority credit,
@@ -186,7 +274,11 @@ export function declaredFeatures(on: {
   readonly connections?: boolean;
   /** A worker that calls the gateway can send an ai step to its route (REQ-416). */
   readonly aiRoutes?: boolean;
+  /** RELAY_MCP_CLIENT: this worker sends agent MCP tool calls (REQ-470). */
+  readonly mcp?: boolean;
   readonly enforceLimits: boolean;
+  /** RELAY_RETRY_POLICIES: the worker reads each run's pinned node retry policy (REQ-584). */
+  readonly retryPolicies?: boolean;
   readonly recoveryStepCeiling?: number;
   /** The node types this worker's extension catalog lists; each adds its step feature (D-1222, D-1193). */
   readonly extensionNodeTypes?: readonly string[];
@@ -197,8 +289,10 @@ export function declaredFeatures(on: {
     ...(on.connections === true
       ? (['connection_refs', 'oauth2_connections', 'oauth2_consent'] as const)
       : []),
+    ...(on.connections === true && on.mcp === true ? (['mcp_tools'] as const) : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
     ...(on.aiRoutes === true ? (['ai_routes'] as const) : []),
+    ...(on.retryPolicies === true ? (['retry_policies'] as const) : []),
     'priority_credit',
     'failure_routing',
     'ai_input_guard',
@@ -212,6 +306,17 @@ export function declaredFeatures(on: {
     // Every worker that runs send_email from REQ-463 on sends its html and attachments.
     ...(on.extensionNodeTypes?.includes('send_email') === true ? ['send_email_rich'] : []),
   ];
+}
+
+/**
+ * The extension types this worker can run, so it registers and declares only those: call_operation
+ * needs the operation reader, which RELAY_OPENAPI_IMPORT builds (REQ-494).
+ */
+export function runnableExtensionTypes(
+  types: readonly string[],
+  can: { readonly operations: boolean },
+): string[] {
+  return types.filter((type) => type !== 'call_operation' || can.operations);
 }
 
 // Shared with the test stacks so they run this wiring; only order_action gets the token (REQ-545).
@@ -228,9 +333,19 @@ export function workerExecutors(
     readonly provider: AiProvider;
     /** The extension catalog's node types; empty under graded. */
     readonly extensionNodeTypes?: readonly string[];
+    /** Reads pinned imported operations (REQ-494); call_operation is registered only with it. */
+    readonly operations?: OperationSource;
+    /** Sends agent MCP tool calls; present only with RELAY_MCP_CLIENT on (REQ-470). */
+    readonly mcp?: McpCaller;
   },
 ): ExecutorRegistry {
   const { client } = deps;
+  const ai = {
+    provider: deps.provider,
+    model: config.ai.model,
+    maxTokens: config.ai.maxTokens,
+    timeoutMs: config.ai.timeoutMs,
+  };
   return {
     http_request: httpRequestExecutor({ client }),
     notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
@@ -244,12 +359,7 @@ export function workerExecutors(
     condition: conditionExecutor,
     delay: delayExecutor,
     approval: approvalExecutor,
-    ai: aiExecutor({
-      provider: deps.provider,
-      model: config.ai.model,
-      maxTokens: config.ai.maxTokens,
-      timeoutMs: config.ai.timeoutMs,
-    }),
+    ai: aiExecutor(ai),
     // Registered only when the extension catalog lists it, so graded never has a code executor.
     ...(deps.extensionNodeTypes?.includes('code') === true
       ? { code: codeExecutor({ runner: sandboxCodeRunner }) }
@@ -259,6 +369,13 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('wait_event') === true
       ? { wait_event: waitEventExecutor }
+      : {}),
+    // REQ-286: tool calls go out through the same client as http_request, guard and timeout included.
+    ...(deps.extensionNodeTypes?.includes('agent') === true
+      ? {
+          agent: agentExecutor(ai),
+          agent_tool: agentToolExecutor(httpRequestExecutor({ client }), deps.mcp),
+        }
       : {}),
     // REQ-626: the transport is operator config; the client keeps its timeout and SSRF guard.
     ...(deps.extensionNodeTypes?.includes('send_email') === true
@@ -272,6 +389,10 @@ export function workerExecutors(
               : { attachmentClient: deps.attachmentClient }),
           }),
         }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('call_operation') === true &&
+    deps.operations !== undefined
+      ? { call_operation: callOperationExecutor({ client, operations: deps.operations }) }
       : {}),
   };
 }
@@ -344,6 +465,14 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   });
   const catalog = catalogs.pack;
   logger.info({ extension_catalog: catalogs.extension?.nodeTypes ?? null }, 'node catalogs loaded');
+  // REQ-494: call_operation runs only where imported operations can be read; elsewhere the worker
+  // neither registers it nor declares its feature, so it never claims such a run.
+  const operations = flagOn(config.flags, 'RELAY_OPENAPI_IMPORT')
+    ? createOperationReader(db)
+    : null;
+  const extensionNodeTypes = runnableExtensionTypes(catalogs.extension?.nodeTypes ?? [], {
+    operations: operations !== null,
+  });
   const retry = workerRetryPolicy(config);
   // REQ-268: with the guard on, every workflow-driven call goes through one checking dispatcher.
   // The AI provider keeps its own: its base URL is operator config, not something a workflow sets.
@@ -360,25 +489,21 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const client = opts.wrapClient ? opts.wrapClient(http) : http;
   const attachmentHttp = attachmentHttpClient(config, guard);
   const attachmentClient = opts.wrapClient ? opts.wrapClient(attachmentHttp) : attachmentHttp;
-  // mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
   // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
-  const provider = tracedAiProvider(
-    new OpenAiCompatibleProvider({
-      baseUrl: config.ai.baseUrl,
-      apiKey: config.ai.apiKey,
-      maxResponseBytes: config.ai.maxResponseBytes,
-      structuredOutput: config.ai.structuredOutput,
-      stepHeaders: config.ai.stepHeaders,
-      ...(config.ai.routing === null ? {} : { routing: config.ai.routing }),
-      ...(config.ai.reasoningEffort === null ? {} : { reasoningEffort: config.ai.reasoningEffort }),
-      ...(config.ai.seed === null ? {} : { seed: config.ai.seed }),
-    }),
-  );
+  const provider = tracedAiProvider(aiProviderFor(config, logger));
+  // REQ-470: the config refuses RELAY_MCP_CLIENT without RELAY_CONNECTIONS, and the resolver
+  // below is what fills each call's url and token, so both gate the caller.
+  const mcpOn =
+    flagOn(config.flags, 'RELAY_MCP_CLIENT') &&
+    config.secrets !== null &&
+    flagOn(config.flags, 'RELAY_CONNECTIONS');
   const executors = workerExecutors(config, {
+    ...(mcpOn ? { mcp: mcpCallerFor(config, guard) } : {}),
     client,
     attachmentClient,
     provider,
-    extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
+    extensionNodeTypes,
+    ...(operations === null ? {} : { operations }),
   });
 
   // REQ-460: with connections on (which the config ties to the store), `{"$connection": ...}`
@@ -415,6 +540,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
             },
             owner: config.lease.owner,
           }),
+          ...(operations === null ? {} : { operations }),
         });
 
   const steps = createStepService({
@@ -430,6 +556,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ...(runKeys === null ? {} : { runKeys }),
     enforceLimits: config.enforceLimits,
     costLedger: config.costLedger,
+    retryPolicies: config.retryPolicies,
     ...(config.aiBudgets
       ? {
           aiBudgets: {
@@ -448,8 +575,10 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     connections: connections !== null,
     // Only a worker holding the run key resolver (gateway provider, secrets on) claims routed runs.
     aiRoutes: runKeys !== null,
+    mcp: mcpOn,
     enforceLimits: config.enforceLimits,
-    extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
+    retryPolicies: config.retryPolicies,
+    extensionNodeTypes,
   });
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its
@@ -522,6 +651,33 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
 /** Finished deliveries are kept this long for the delivery log, then deleted (REQ-237). */
 export const WEBHOOK_RETENTION_SECONDS = 30 * 24 * 3_600;
 
+/** How long an emailed approval link stays usable (REQ-464); the verifier caps it at 7 days. */
+const APPROVAL_LINK_TTL_SECONDS = 72 * 3_600;
+
+function approvalLinksFor(
+  links: { readonly secret: string; readonly publicUrl: string },
+  db: ReturnType<typeof createDb>,
+  hooks: Parameters<typeof createUnitOfWork>[2],
+): ApprovalLinks {
+  return {
+    publicUrl: links.publicUrl,
+    ttlSeconds: APPROVAL_LINK_TTL_SECONDS,
+    sign: (claims) => signApprovalLink(links.secret, claims),
+    async pendingGate(workspaceId, runId, nodeId) {
+      const uow = createUnitOfWork(
+        db,
+        (ex) => ({ approvals: createApprovalRepository(ex, { workspaceId }) }),
+        hooks,
+      );
+      const { value } = await uow.transaction(async ({ approvals }) => ({
+        ok: true,
+        value: await approvals.pendingGateAt(runId, nodeId),
+      }));
+      return value;
+    },
+  };
+}
+
 /** The outbound webhook sender, with RELAY_WEBHOOKS on (which the config ties to RELAY_SECRETS). */
 function startWebhooks(
   config: WorkerConfig,
@@ -536,8 +692,33 @@ function startWebhooks(
   // Shutdown aborts sends in flight, so the drain fits the container's grace period; an aborted
   // delivery is given back with no attempt counted and goes out after the restart.
   const abort = new AbortController();
+  const teams = config.teams;
   const sender = createWebhookSender({
     slackApprovals: flagOn(config.flags, 'RELAY_SLACK_APPROVALS'),
+    ...(config.approvalLinks === null
+      ? {}
+      : { approvalLinks: approvalLinksFor(config.approvalLinks, db, hooks) }),
+    ...(teams === null
+      ? {}
+      : {
+          teams: {
+            tokens: createTeamsBotTokens({
+              timeoutMs: WEBHOOK_TIMEOUT_MS,
+              fetchToken: (signal) =>
+                fetchClientCredentialsToken(
+                  {
+                    token_url: teamsTokenUrl(teams.tenantId),
+                    client_id: teams.appId,
+                    scope: BOT_CONNECTOR_SCOPE,
+                    client_auth: 'body',
+                  },
+                  teams.appPassword,
+                  { timeoutMs: WEBHOOK_TIMEOUT_MS, signal, dispatcher: guard ?? undefined },
+                ),
+            }),
+            shutdown: abort.signal,
+          },
+        }),
     uow: createUnitOfWork(
       db,
       (ex) => ({

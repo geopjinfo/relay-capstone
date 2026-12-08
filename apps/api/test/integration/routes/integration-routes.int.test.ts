@@ -94,10 +94,10 @@ describe('/integrations (production profile, RELAY_OPENAPI_IMPORT on)', () => {
       operation_count: 4,
     });
     expect(made.operations).toEqual([
-      { id: 'listPets', name: 'List pets', method: 'get', path: '/pets' },
-      { id: 'createPet', name: 'Add a pet', method: 'post', path: '/pets' },
-      { id: 'showPet', name: 'Show one pet', method: 'get', path: '/pets/{petId}' },
-      { id: 'deletePet', name: 'deletePet', method: 'delete', path: '/pets/{petId}' },
+      { id: 'listPets', name: 'List pets', method: 'get', path: '/pets', tags: [] },
+      { id: 'createPet', name: 'Add a pet', method: 'post', path: '/pets', tags: [] },
+      { id: 'showPet', name: 'Show one pet', method: 'get', path: '/pets/{petId}', tags: [] },
+      { id: 'deletePet', name: 'deletePet', method: 'delete', path: '/pets/{petId}', tags: [] },
     ]);
     expect(made.versions).toEqual([expect.objectContaining({ version: 1, operation_count: 4 })]);
     const audit = await auditRows(h);
@@ -206,6 +206,42 @@ describe('/integrations (production profile, RELAY_OPENAPI_IMPORT on)', () => {
     expect(errorOf(huge.body).code).toBe('invalid_request');
   });
 
+  it("REQ-496: a JSON spec the size of GitHub's fits the route body limit and imports on the thread", async () => {
+    const properties = Object.fromEntries(
+      Array.from({ length: 13 }, (_, p) => [
+        `field_${String(p)}`,
+        { type: 'string', maxLength: 80, description: 'd'.repeat(120) },
+      ]),
+    );
+    const schema = { type: 'object', properties };
+    const paths = Object.fromEntries(
+      Array.from({ length: 2000 }, (_, i) => [
+        `/things/${String(i)}`,
+        {
+          post: {
+            operationId: `make_${String(i)}`,
+            description: 'x'.repeat(900),
+            requestBody: { content: { 'application/json': { schema } } },
+            responses: {
+              '200': { description: 'ok', content: { 'application/json': { schema } } },
+            },
+          },
+        },
+      ]),
+    );
+    const spec = JSON.stringify(
+      { openapi: '3.1.0', info: { title: 'Big', version: '1' }, paths },
+      null,
+      1,
+    );
+    // GitHub's REST spec is 14.5 MB, and 15.7 MB once escaped into the request body.
+    expect(spec.length).toBeGreaterThan(14_548_958);
+    expect(JSON.stringify({ spec }).length).toBeGreaterThan(15_739_902);
+    const res = await put(h, 'Big', spec);
+    expect(res.statusCode, res.body.slice(0, 300)).toBe(201);
+    expect(await count(h, 'integration_operations', 'Big')).toBe(2000);
+  }, 60_000);
+
   it('REQ-493: a spec holding a NUL character is refused as spec_refused, not a 500', async () => {
     const spec = PETS_JSON.replace('"title": "Pets"', '"title": "Pets\\u0000"');
     expect(spec).not.toBe(PETS_JSON);
@@ -267,10 +303,177 @@ describe('/integrations (production profile, RELAY_OPENAPI_IMPORT on)', () => {
   });
 });
 
+describe('/integrations operation auth and tags (REQ-494 part two)', () => {
+  let h: ApiHarness;
+  beforeAll(async () => {
+    h = await startApi({ env: ENV });
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  const shop = (summary: string) =>
+    JSON.stringify({
+      openapi: '3.0.3',
+      info: { title: 'Shop', version: '1' },
+      servers: [{ url: 'https://api.shop.example.com/v1' }],
+      security: [{ token: [] }],
+      paths: {
+        '/refunds': {
+          post: {
+            operationId: 'createRefund',
+            summary,
+            tags: ['Refunds', 'Money'],
+            security: [{ token: [] }, { key: [] }],
+            responses: { '200': { description: 'ok' } },
+          },
+        },
+        '/health': {
+          get: { operationId: 'health', security: [], responses: { '200': { description: 'ok' } } },
+        },
+        '/legacy': {
+          get: {
+            operationId: 'legacy',
+            security: [{ cookie: [] }],
+            responses: { '200': { description: 'ok' } },
+          },
+        },
+      },
+      components: {
+        securitySchemes: {
+          token: { type: 'http', scheme: 'bearer' },
+          key: { type: 'apiKey', in: 'header', name: 'X-Shop-Key' },
+          cookie: { type: 'apiKey', in: 'cookie', name: 'sid' },
+          unused: { type: 'http', scheme: 'basic' },
+        },
+      },
+    });
+
+  const op = async (id: string, query = '') => {
+    const res = await h.app.inject({
+      method: 'GET',
+      url: `/integrations/Shop/operations/${id}${query}`,
+      headers: AUTH,
+    });
+    return { status: res.statusCode, body: res.body };
+  };
+
+  it('REQ-494: the detail lists each operation tags and the version security schemes', async () => {
+    const res = await put(h, 'Shop', shop('Refund a charge'));
+    expect(res.statusCode, res.body).toBe(201);
+    const shopDetail = Integration.parse(JSON.parse(res.body));
+    expect(shopDetail.operations.map((o) => [o.id, o.tags])).toEqual([
+      ['createRefund', ['Refunds', 'Money']],
+      ['health', []],
+      ['legacy', []],
+    ]);
+    expect(shopDetail.auth_schemes).toEqual([
+      { name: 'token', scheme: { kind: 'bearer', connection_types: ['bearer'] } },
+      {
+        name: 'key',
+        scheme: { kind: 'api_key', connection_types: ['api_key'], header: 'x-shop-key' },
+      },
+      {
+        name: 'cookie',
+        scheme: { kind: 'unsupported', connection_types: [], reason: 'an API key in the cookie' },
+      },
+      { name: 'unused', scheme: { kind: 'basic', connection_types: ['basic'] } },
+    ]);
+  });
+
+  it('REQ-494: an operation read carries its servers, security and only the schemes it names', async () => {
+    const refund = await op('createRefund');
+    expect(refund.status, refund.body).toBe(200);
+    expect(IntegrationOperation.parse(JSON.parse(refund.body))).toMatchObject({
+      servers: ['https://api.shop.example.com/v1'],
+      tags: ['Refunds', 'Money'],
+      security: [['token'], ['key']],
+      auth_schemes: [
+        { name: 'token', scheme: { kind: 'bearer', connection_types: ['bearer'] } },
+        {
+          name: 'key',
+          scheme: { kind: 'api_key', connection_types: ['api_key'], header: 'x-shop-key' },
+        },
+      ],
+    });
+    const health = IntegrationOperation.parse(JSON.parse((await op('health')).body));
+    expect([health.security, health.auth_schemes]).toEqual([[], []]);
+  });
+
+  it('REQ-494: version reads a pinned version; a missing version or a bad one is 404 or 400', async () => {
+    const second = await put(h, 'Shop', shop('Refund a charge, fully or in part'));
+    expect(second.statusCode, second.body).toBe(201);
+    const pinned = IntegrationOperation.parse(
+      JSON.parse((await op('createRefund', '?version=1')).body),
+    );
+    expect([pinned.version, pinned.name]).toEqual([1, 'Refund a charge']);
+    const current = IntegrationOperation.parse(JSON.parse((await op('createRefund')).body));
+    expect([current.version, current.name]).toEqual([2, 'Refund a charge, fully or in part']);
+    expect((await op('createRefund', '?version=9')).status).toBe(404);
+    for (const bad of ['?version=0', '?version=1e2', '?version=x'])
+      expect((await op('createRefund', bad)).status).toBe(400);
+  });
+
+  it('REQ-494: a version from before auth was kept reads as unknown, and the same text again records it', async () => {
+    await h.tdb.pool.query(
+      `UPDATE integration_versions SET auth_schemes = NULL WHERE name = 'Shop' AND version = 2`,
+    );
+    const before = Integration.parse(
+      JSON.parse(
+        (await h.app.inject({ method: 'GET', url: '/integrations/Shop', headers: AUTH })).body,
+      ),
+    );
+    expect(before.auth_schemes).toBeNull();
+    const unknown = IntegrationOperation.parse(JSON.parse((await op('createRefund')).body));
+    expect(unknown.auth_schemes).toBeNull();
+    expect(unknown).not.toHaveProperty('security');
+
+    const audited = (await auditRows(h)).length;
+    const again = await put(h, 'Shop', shop('Refund a charge, fully or in part'));
+    expect(again.statusCode, again.body).toBe(201);
+    const recorded = Integration.parse(JSON.parse(again.body));
+    expect(recorded.current_version).toBe(3);
+    expect(recorded.auth_schemes).not.toBeNull();
+    const rows = await auditRows(h);
+    expect(rows).toHaveLength(audited + 1);
+    expect(rows.at(-1)).toMatchObject({ target_id: 'Shop', summary: { version: 3 } });
+    const same = await put(h, 'Shop', shop('Refund a charge, fully or in part'));
+    expect(same.statusCode).toBe(200);
+    expect(await auditRows(h)).toHaveLength(audited + 1);
+  });
+
+  it('REQ-494: a scheme named __proto__ is served as a plain entry the operation security can name', async () => {
+    const text = JSON.stringify({
+      openapi: '3.0.3',
+      info: { title: 'Proto', version: '1' },
+      security: [{ PROTO: [] }],
+      paths: { '/x': { get: { operationId: 'x', responses: { '200': { description: 'ok' } } } } },
+      components: { securitySchemes: { PROTO: { type: 'http', scheme: 'bearer' } } },
+    }).replaceAll('"PROTO"', '"__proto__"');
+    const res = await put(h, 'Proto', text);
+    expect(res.statusCode, res.body).toBe(201);
+    expect(Integration.parse(JSON.parse(res.body)).auth_schemes).toEqual([
+      { name: '__proto__', scheme: { kind: 'bearer', connection_types: ['bearer'] } },
+    ]);
+    const read = await h.app.inject({
+      method: 'GET',
+      url: '/integrations/Proto/operations/x',
+      headers: AUTH,
+    });
+    const op = IntegrationOperation.parse(JSON.parse(read.body));
+    expect(op.security).toEqual([['__proto__']]);
+    expect(op.auth_schemes?.map((a) => a.name)).toEqual(['__proto__']);
+  });
+});
+
 describe('/integrations import limits', () => {
   it('REQ-493: when every import slot is taken the put answers 429 with Retry-After', async () => {
     const busy: SpecImporter = () =>
-      Promise.resolve({ ok: false, code: 'import_busy', message: '2 imports are already running' });
+      Promise.resolve({
+        ok: false,
+        code: 'import_busy',
+        message: 'the api is already running 1 import',
+      });
     const h = await startApi({ env: ENV, specImporter: busy });
     try {
       const res = await put(h, 'Pets', PETS_JSON);
@@ -456,8 +659,10 @@ describe('/integrations by URL (REQ-493 part three)', () => {
       const third = await send('C');
       expect(third.statusCode).toBe(429);
       expect(third.headers['retry-after']).toBe('5');
-      for (const release of releases) release();
+      // One at a time: the import thread after the fetch takes a single slot (D-1297).
+      releases[0]?.();
       expect((await first).statusCode).toBe(201);
+      releases[1]?.();
       expect((await second).statusCode).toBe(201);
       // Both slots are free again, so a fourth fetch starts.
       const fourth = send('D');

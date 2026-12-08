@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  readTeamsActivity,
-  TeamsActivityBody,
-  teamsServiceUrl,
-} from '../../../src/lib/teams-activity.js';
+import { readTeamsActivity, TeamsActivityBody } from '../../../src/lib/teams-activity.js';
 
 const TENANT = '11111111-2222-3333-4444-555555555555';
 const BOT = '28:bot-app-id';
@@ -119,25 +115,6 @@ describe('Teams activities (REQ-462)', () => {
     ).toEqual({ ok: false, reason: 'malformed' });
   });
 
-  it('REQ-462: only https on the Bot Connector hosts makes a service URL, normalised to end in a slash', () => {
-    expect(teamsServiceUrl('https://smba.trafficmanager.net/amer')).toBe(
-      'https://smba.trafficmanager.net/amer/',
-    );
-    expect(teamsServiceUrl('https://SMBA.trafficmanager.net:443/amer/')).toBe(
-      'https://smba.trafficmanager.net/amer/',
-    );
-    for (const bad of [
-      'http://smba.trafficmanager.net/amer/',
-      'https://smba.trafficmanager.net.evil.com/',
-      'https://user:pw@smba.trafficmanager.net/',
-      'https://smba.trafficmanager.net:8443/',
-      'https://smba.trafficmanager.net/amer/?x=1',
-      'not a url',
-    ]) {
-      expect(teamsServiceUrl(bad), bad).toBeNull();
-    }
-  });
-
   it('REQ-462: names lose control and bidi characters and are capped', () => {
     const named = activity({
       channelData: {
@@ -150,5 +127,67 @@ describe('Teams activities (REQ-462)', () => {
     if (!read.ok || read.event.kind !== 'installed') throw new Error('expected an install');
     expect(read.event.name.startsWith('Fin ance / xxx')).toBe(true);
     expect(read.event.name).toHaveLength(200);
+  });
+
+  it('REQ-462: an Adaptive Card action from the approval card is a press by the Entra user', () => {
+    const invoke = (action: unknown, from: Record<string, unknown> = {}) =>
+      readTeamsActivity(
+        activity({
+          type: 'invoke',
+          name: 'adaptiveCard/action',
+          membersAdded: undefined,
+          from: {
+            id: '29:ana',
+            name: 'Ana',
+            aadObjectId: 'AAAAAAAA-0000-4000-8000-00000000000A',
+            ...from,
+          },
+          value: { action, trigger: 'manual' },
+        }),
+        TENANT,
+      );
+    const data = { r: 'run_1', n: 'gate', t: 'Waiting\u202e here', reason: '  why  ' };
+    expect(invoke({ type: 'Action.Execute', verb: 'relay.reject', data })).toEqual({
+      ok: true,
+      event: {
+        kind: 'press',
+        tenantId: TENANT,
+        aadObjectId: 'aaaaaaaa-0000-4000-8000-00000000000a',
+        userName: 'Ana',
+        verb: 'reject',
+        runId: 'run_1',
+        nodeId: 'gate',
+        text: 'Waiting here',
+        reason: 'why',
+      },
+    });
+    const refresh = invoke({
+      type: 'Action.Execute',
+      verb: 'relay.refresh',
+      data: { r: 'run_1', n: 'gate' },
+    });
+    expect(refresh.ok && refresh.event.kind === 'press' ? refresh.event : null).toMatchObject({
+      verb: 'refresh',
+      text: null,
+    });
+    expect(invoke({ type: 'Action.Execute', verb: 'toString', data })).toEqual({
+      ok: true,
+      event: { kind: 'ignored', type: 'invoke' },
+    });
+    for (const bad of [
+      invoke({ type: 'Action.Submit', verb: 'relay.approve', data }),
+      invoke({ type: 'Action.Execute', verb: 'relay.approve', data: { r: 'x', n: 'gate' } }),
+      invoke({ type: 'Action.Execute', verb: 'relay.approve', data }, { aadObjectId: undefined }),
+      invoke({ type: 'Action.Execute', verb: 'relay.approve', data }, { aadObjectId: 'nope' }),
+    ]) {
+      expect(bad).toEqual({ ok: false, reason: 'malformed' });
+    }
+    // Other invokes, such as a message extension's, are not Relay's to answer.
+    expect(
+      readTeamsActivity(
+        activity({ type: 'invoke', name: 'composeExtension/query', membersAdded: undefined }),
+        TENANT,
+      ),
+    ).toEqual({ ok: true, event: { kind: 'ignored', type: 'invoke' } });
   });
 });

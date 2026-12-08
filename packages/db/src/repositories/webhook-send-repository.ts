@@ -7,7 +7,7 @@ export interface ClaimedDelivery {
   readonly workspaceId: string;
   readonly endpointId: string;
   /** What the endpoint receives (REQ-440); the sender renders the body for it. */
-  readonly kind: 'standard' | 'slack' | 'teams' | 'email';
+  readonly kind: 'standard' | 'slack' | 'teams' | 'email' | 'teams_bot';
   readonly url: string;
   readonly payload: unknown;
   /** Attempts before this one. */
@@ -92,7 +92,10 @@ export function createWebhookSendRepository(db: Kysely<Database>): WebhookSendRe
         id: r.id,
         workspaceId: r.workspace_id,
         endpointId: r.endpoint_id,
-        kind: r.kind === 'slack' || r.kind === 'teams' || r.kind === 'email' ? r.kind : 'standard',
+        kind:
+          r.kind === 'slack' || r.kind === 'teams' || r.kind === 'email' || r.kind === 'teams_bot'
+            ? r.kind
+            : 'standard',
         url: r.url,
         payload: r.payload,
         attempts: r.attempts,

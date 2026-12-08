@@ -7,6 +7,8 @@ import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { useAdminFeaturesAccess, useAdminSettings } from '../hooks/use-admin-settings.js';
+import { aiGatewayEnabled } from '../hooks/use-profile.js';
+import { AiSettingsPage } from './ai-settings-page.js';
 import { ApiKeysPage } from './api-keys-page.js';
 import { DataRetentionPage } from './data-retention-page.js';
 import { FeaturesPage } from './features-page.js';
@@ -17,6 +19,7 @@ import { SchedulesPage } from './schedules-page.js';
 import { SecretsPage } from './secrets-page.js';
 import { WorkspaceSetupLink } from './setup-context.js';
 import { MembersPage } from './members-page.js';
+import { OrganizationPage } from './organization-page.js';
 import { ProjectsPage } from './projects-page.js';
 import { SystemHealthPanel } from './system-health.js';
 import { MemberRoleGuidance } from './settings-page.js';
@@ -24,12 +27,13 @@ import { MemberRoleGuidance } from './settings-page.js';
 type AdminPageId = 'admin' | AdminSectionId;
 
 const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = [
-  { label: 'Workspace', pages: ['admin', 'projects'] },
+  { label: 'Workspace', pages: ['admin', 'organization', 'projects'] },
   { label: 'Access', pages: ['members', 'api-keys', 'security'] },
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
   { label: 'Data', pages: ['data'] },
   { label: 'Limits', pages: ['limits'] },
   { label: 'System', pages: ['system', 'features'] },
+  { label: 'AI', pages: ['ai'] },
 ];
 
 const MANAGEMENT_PAGES = {
@@ -69,17 +73,19 @@ function AdminNav({
   writable,
   production,
   projects,
+  ai,
 }: {
   writable: boolean;
   production: boolean;
   projects: boolean;
+  ai: boolean;
 }): JSX.Element {
   return (
     <nav
       aria-label="Admin"
       className="grid content-start grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3 rounded-control border border-border bg-surface p-3 lg:grid-cols-1"
     >
-      {GROUPS.map(({ label, pages }) => (
+      {GROUPS.filter(({ pages }) => ai || !pages.includes('ai')).map(({ label, pages }) => (
         <div key={label} className="min-w-0">
           <h2 className="m-0 px-2 label-caps">{label}</h2>
           <ul className="m-0 list-none p-0" role="list">
@@ -87,7 +93,8 @@ function AdminNav({
               .filter((page) =>
                 page === 'security' ? production && writable : writable || !isManagementPage(page),
               )
-              .filter((page) => projects || page !== 'projects')
+              // The organization and its projects come with the same flag (REQ-448).
+              .filter((page) => projects || (page !== 'projects' && page !== 'organization'))
               .map((page) => (
                 <li key={page}>
                   {page === 'admin' ? (
@@ -186,12 +193,14 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
     if (
       page === 'admin' ||
       page === 'projects' ||
+      page === 'organization' ||
       page === 'system' ||
       page === 'features' ||
       page === 'data' ||
       page === 'limits' ||
       page === 'security' ||
       page === 'members' ||
+      page === 'ai' ||
       isManagementPage(page)
     ) {
       if (settings.isError) return null;
@@ -246,6 +255,16 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
             </p>
           );
         return <ProjectsPage writable={writable} />;
+      case 'organization':
+        if (graded) return <p>Organization settings are available in production.</p>;
+        if (verified === undefined || !bootFlagEnabled(verified.boot, 'RELAY_WORKSPACE_PROJECTS'))
+          return (
+            <p>
+              Organization settings are disabled for this deployment. Enable{' '}
+              <code>RELAY_WORKSPACE_PROJECTS</code> on the api, then restart it.
+            </p>
+          );
+        return <OrganizationPage writable={writable} />;
       case 'members':
         if (graded) return <MemberRoleGuidance />;
         return writable ? <MembersPage /> : <p>Only admins and owners can manage members.</p>;
@@ -296,6 +315,16 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
             <SystemSettings boot={verified.boot} />
           </>
         );
+      case 'ai':
+        // The gateway's screens only where it runs (REQ-438): nothing under /ai/ is called here.
+        if (verified === undefined || !aiGatewayEnabled(verified.boot))
+          return (
+            <p>
+              AI providers and budgets are off for this deployment. They need the production profile
+              with <code>RELAY_AI_GATEWAY</code> on.
+            </p>
+          );
+        return <AiSettingsPage boot={verified.boot} writable={writable} />;
       case 'features':
         if (graded) return <p>Features are available in production.</p>;
         return verified?.registry === undefined ? null : (
@@ -312,6 +341,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
         projects={
           verified !== undefined && bootFlagEnabled(verified.boot, 'RELAY_WORKSPACE_PROJECTS')
         }
+        ai={verified !== undefined && aiGatewayEnabled(verified.boot)}
       />
       <section aria-labelledby="admin-title" className="grid min-w-0 max-w-3xl gap-3">
         <h1 id="admin-title" ref={heading} tabIndex={-1} className="m-0">

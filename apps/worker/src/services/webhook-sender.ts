@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { parseTeamsBotUrl } from '@relay/contract';
 import type { ClaimedDelivery, SecretReader, UnitOfWork, WebhookSendRepository } from '@relay/db';
 import {
   plainEmailAddress,
@@ -9,8 +10,9 @@ import {
   type SecretCipher,
 } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
-import { notificationText, renderBody } from './notification-format.js';
+import { approvalGateOf, notificationText, renderBody } from './notification-format.js';
 import type { WebhookAttemptOutcome } from '../observability/metrics.js';
+import type { TeamsBotTokens } from './teams-bot-token.js';
 
 /**
  * Seconds to wait after each failed attempt: 10 attempts over about 3.1 days (REQ-237, D-340).
@@ -56,6 +58,26 @@ export interface WebhookSenderRepos {
   readonly secretReads: SecretReader;
 }
 
+export interface ApprovalLinks {
+  /** The console's origin, without /console. */
+  readonly publicUrl: string;
+  readonly ttlSeconds: number;
+  sign(claims: {
+    readonly runId: string;
+    readonly nodeId: string;
+    readonly stepSeq: number;
+    readonly decision: 'approve' | 'reject';
+    readonly email: string;
+    readonly expiresAt: number;
+  }): string;
+  /** The pending gate's step_seq and when it opened, or null once decided, closed or never reached. */
+  pendingGate(
+    workspaceId: string,
+    runId: string,
+    nodeId: string,
+  ): Promise<{ readonly stepSeq: number; readonly openedAt: Date } | null>;
+}
+
 export interface WebhookSenderDeps {
   readonly uow: UnitOfWork<WebhookSenderRepos>;
   readonly cipher: SecretCipher;
@@ -73,8 +95,12 @@ export interface WebhookSenderDeps {
   };
   /** RELAY_SLACK_APPROVALS: Slack channels get Approve and Reject buttons on a pending approval. */
   readonly slackApprovals?: boolean;
+  /** Relay's Teams bot (REQ-462); without it a teams_bot delivery fails as unavailable. */
+  readonly teams?: { readonly tokens: TeamsBotTokens; readonly shutdown?: AbortSignal };
   /** Email channels (REQ-463); without it an email delivery fails as having no transport. */
   readonly email?: WebhookEmail;
+  /** RELAY_EMAIL_APPROVALS (REQ-464): an approval email gets signed Approve and Reject links. */
+  readonly approvalLinks?: ApprovalLinks;
   /** This worker's lease owner id. */
   readonly owner: string;
   readonly log: Logger;
@@ -178,6 +204,11 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
       if (Buffer.isBuffer(key)) key.fill(0);
       return sendEmail(d);
     }
+    // The bot authenticates with its own app token, not the endpoint's signature (REQ-462).
+    if (d.kind === 'teams_bot') {
+      if (Buffer.isBuffer(key)) key.fill(0);
+      return sendTeams(d);
+    }
     if (key === 'unavailable' || key === undefined) return { kind: 'release' };
     if (key === 'corrupt')
       return { kind: 'failed', status: null, error: 'the signing secret does not open; rotate it' };
@@ -239,9 +270,26 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
         error: 'recipient_not_allowed: the domain is not in RELAY_EMAIL_ALLOWED_DOMAINS',
       };
     const text = notificationText(d.payload);
+    let links: string;
+    try {
+      links = await approvalLinkLines(d, to);
+    } catch (err) {
+      // A failed gate read is retried on the delivery's backoff like any failed send, so a lasting
+      // database fault dead-letters the delivery instead of failing the pass forever.
+      deps.log.warn(
+        { webhook_id: d.endpointId, delivery_id: d.id, err },
+        'approval link gate read failed',
+      );
+      return {
+        kind: 'failed',
+        status: null,
+        error: 'approval_links_unavailable: gate read failed',
+      };
+    }
+    const body = text + links;
     try {
       const receipt = await email.transport.send(
-        { from: email.from, to, subject: `Relay: ${text}`.slice(0, 200), text },
+        { from: email.from, to, subject: `Relay: ${text}`.slice(0, 200), text: body },
         {
           idempotencyKey: emailKey(d, to),
           credential: email.credential,
@@ -256,6 +304,86 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
       if (!(err instanceof UpstreamError)) throw err;
       if (deps.stopping?.() === true) return { kind: 'release' };
       return { kind: 'failed', status: err.status ?? null, error: `${err.code}: ${err.message}` };
+    }
+  }
+
+  /**
+   * Approve and Reject links for a pending approval's email (REQ-464, D-1497), signed for this
+   * channel's address and the gate's exact step. A gate decided before the send gets none: the
+   * links would only answer "already decided". The expiry counts from when the gate opened, so
+   * every retry of the delivery signs the same tokens and sends the same body under its
+   * idempotency key. A first attempt for a gate older than the link lifetime gets none; a retry
+   * keeps its expired links, which the verifier refuses, so its body still matches the first.
+   */
+  async function approvalLinkLines(d: ClaimedDelivery, to: string): Promise<string> {
+    const links = deps.approvalLinks;
+    const gate = links === undefined ? null : approvalGateOf(d.payload);
+    if (links === undefined || gate === null) return '';
+    const open = await links.pendingGate(d.workspaceId, gate.runId, gate.nodeId);
+    if (open === null) return '';
+    const { stepSeq } = open;
+    const expiresAt = Math.floor(open.openedAt.getTime() / 1_000) + links.ttlSeconds;
+    if (d.attempts === 0 && expiresAt <= Math.floor(now() / 1_000)) return '';
+    const url = (decision: 'approve' | 'reject') =>
+      `${links.publicUrl}/console/#/approvals/confirm?t=${links.sign({
+        ...gate,
+        stepSeq,
+        decision,
+        email: to,
+        expiresAt,
+      })}`;
+    return (
+      '\n\nOpen a link, sign in and confirm; opening it alone decides nothing.' +
+      `\nApprove: ${url('approve')}\nReject: ${url('reject')}` +
+      `\nThe links work only for ${to} and expire ${new Date(expiresAt * 1_000).toISOString()}.`
+    );
+  }
+
+  /**
+   * A teams_bot delivery (REQ-462 part two): the bot's card, posted to the conversation's Bot
+   * Connector URL with the bot's app token. The URL is checked against Microsoft's hosts again
+   * here, so the token is never sent anywhere else, whatever the row says. A 401 drops the token,
+   * so the retry fetches a fresh one.
+   */
+  async function sendTeams(d: ClaimedDelivery): Promise<Attempt> {
+    const teams = deps.teams;
+    if (teams === undefined)
+      return {
+        kind: 'failed',
+        status: null,
+        error: 'teams_unavailable: set RELAY_TEAMS_APPROVALS and the bot settings on the worker',
+      };
+    if (parseTeamsBotUrl(d.url) === null)
+      return {
+        kind: 'failed',
+        status: null,
+        error: "invalid_request: not a Bot Connector URL on Microsoft's hosts",
+      };
+    let token: string;
+    try {
+      token = await teams.tokens.get(deps.teams?.shutdown);
+    } catch (err) {
+      if (!(err instanceof UpstreamError)) throw err;
+      if (deps.stopping?.() === true) return { kind: 'release' };
+      return { kind: 'failed', status: null, error: `teams_token: ${err.code}: ${err.message}` };
+    }
+    try {
+      const res = await deps.post({
+        url: d.url,
+        headers: { authorization: `Bearer ${token}`, 'user-agent': 'Relay-Webhooks/1' },
+        body: renderBody('teams_bot', d.payload),
+      });
+      if (res.status >= 200 && res.status < 300) return { kind: 'sent', status: res.status };
+      if (res.status === 401) teams.tokens.drop(token);
+      return {
+        kind: 'failed',
+        status: res.status,
+        error: `Bot Connector answered HTTP ${String(res.status)}`,
+      };
+    } catch (err) {
+      if (!(err instanceof UpstreamError)) throw err;
+      if (deps.stopping?.() === true) return { kind: 'release' };
+      return { kind: 'failed', status: null, error: `${err.code}: ${err.message}` };
     }
   }
 

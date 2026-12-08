@@ -25,6 +25,8 @@ const triggerSchema = z.strictObject({
   // (Standard Webhooks), and whether a repeated `webhook-id` replays the first run.
   signing_secret: z.string().optional(),
   dedupe: z.boolean().optional(),
+  // v2 (REQ-469, D-1540): who signs: Standard Webhooks (the default) or a vendor's own scheme.
+  signature_scheme: z.string().optional(),
   // v2 (REQ-233, D-325): a schedule's zone, overlap policy and catch-up policy.
   timezone: z.string().optional(),
   overlap: z.string().optional(),

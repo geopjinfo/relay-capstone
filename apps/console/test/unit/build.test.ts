@@ -93,6 +93,24 @@ describe('console build', () => {
     expect(checkBundle(outDir).failures).toEqual([]);
   });
 
+  it('REQ-342: the template gallery loads without the builder chunk', () => {
+    const manifest = z
+      .record(z.string(), z.object({ file: z.string(), imports: z.optional(z.array(z.string())) }))
+      .parse(JSON.parse(readFileSync(join(outDir, '.vite', 'manifest.json'), 'utf8')));
+    const page = 'src/routes/templates-page.tsx';
+    expect(manifest[page]).toBeDefined();
+    const loaded = new Set<string>();
+    const pending = [page];
+    while (pending.length > 0) {
+      const name = pending.pop();
+      if (name === undefined || loaded.has(name)) continue;
+      loaded.add(name);
+      pending.push(...(manifest[name]?.imports ?? []));
+    }
+    const files = [...loaded].map((name) => manifest[name]?.file ?? '');
+    expect(files.filter((f) => /(^|\/)builder-[A-Za-z0-9_-]{8}\.js$/.test(f))).toEqual([]);
+  });
+
   it('REQ-038: the bundle carries no VITE_ variable and no demo token', () => {
     const files = readdirSync(join(outDir, 'assets')).filter((f) => f.endsWith('.js'));
     expect(files.length).toBeGreaterThan(0);
@@ -166,6 +184,7 @@ describe('console build', () => {
       '/secrets',
       '/settings/retention',
       '/settings/runtime',
+      '/templates',
       '/webhooks',
       '/workflows',
       '/workspace',
@@ -240,6 +259,16 @@ describe('console build', () => {
     const assets = readdirSync(join(outDir, 'assets'));
     expect(assets.some((f) => /^user-menu-.+\.js$/.test(f))).toBe(true);
     expect(loaded.filter((f) => /^(user-menu|usePositioner)-/.test(f))).toEqual([]);
+  });
+
+  it('REQ-364: the Help menu is a lazy chunk the first load never fetches', () => {
+    const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+    const loaded = [...html.matchAll(/(?:src|href)="\/console\/assets\/([^"]+)"/g)].map(
+      ([, file]) => file ?? '',
+    );
+    const assets = readdirSync(join(outDir, 'assets'));
+    expect(assets.some((f) => /^help-menu-.+\.js$/.test(f))).toBe(true);
+    expect(loaded.filter((f) => f.startsWith('help-menu-'))).toEqual([]);
   });
 
   it('REQ-083: the bundle needs no eval and injects no style tag', () => {
@@ -365,6 +394,17 @@ describe('console build', () => {
       .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
       .join('\n');
     expect(js).not.toMatch(/tailwindcss|@tailwind/);
+  });
+
+  it('REQ-329: the cron library sits in the builder chunk, never in the first load', () => {
+    const assets = join(outDir, 'assets');
+    const builder = readdirSync(assets).filter((f) => /^builder-[A-Za-z0-9_-]{8}\.js$/.test(f));
+    expect(builder).toHaveLength(1);
+    // croner's own error text, which the trigger setup shows for a bad cron.
+    const marker = 'CronPattern';
+    expect(readFileSync(join(assets, builder[0] ?? ''), 'utf8')).toContain(marker);
+    const others = readdirSync(assets).filter((f) => f.endsWith('.js') && f !== builder[0]);
+    for (const f of others) expect(readFileSync(join(assets, f), 'utf8'), f).not.toContain(marker);
   });
 
   it('REQ-088, REQ-244: the console build keeps its bundle budget', () => {

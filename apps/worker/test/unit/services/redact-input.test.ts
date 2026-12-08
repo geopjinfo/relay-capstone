@@ -3,6 +3,31 @@ import { describe, expect, it } from 'vitest';
 import { REDACTED, redactInput } from '../../../src/services/redact-input.js';
 
 describe('redactInput', () => {
+  it("REQ-494: a call_operation's credential header params and every auth value but a connection reference are stored redacted", () => {
+    const out = redactInput({
+      integration: 'Pay',
+      header: { 'X-Api-Key': 'sk_live', 'x-request-tag': 'relay' },
+      auth: {
+        Authorization: 'Bearer sk_live',
+        'x-vendor-token': 'tok',
+        'x-pay-key': { $connection: 'pay_key' },
+        'x-odd': { $connection: 'pay_key', extra: 'sk_live' },
+      },
+      body: { amount: 5 },
+    });
+    expect(out).toEqual({
+      integration: 'Pay',
+      header: { 'X-Api-Key': REDACTED, 'x-request-tag': 'relay' },
+      auth: {
+        Authorization: REDACTED,
+        'x-vendor-token': REDACTED,
+        'x-pay-key': { $connection: 'pay_key' },
+        'x-odd': REDACTED,
+      },
+      body: { amount: 5 },
+    });
+  });
+
   it.each([
     'Authorization',
     'proxy-authorization',
@@ -57,5 +82,33 @@ describe('redactInput', () => {
     const input = { headers: { authorization: 'Bearer t' } };
     redactInput(input);
     expect(input.headers.authorization).toBe('Bearer t');
+  });
+
+  it("REQ-286: masks credential headers inside an agent turn's tools, leaving the rest", () => {
+    const tools = {
+      lookup: {
+        description: 'd',
+        request: {
+          method: 'GET',
+          url: 'http://h/x',
+          headers: { authorization: 'Bearer t', accept: 'json' },
+        },
+      },
+      plain: { description: 'p' },
+    };
+    expect(redactInput({ prompt: 'p', tools })).toEqual({
+      prompt: 'p',
+      tools: {
+        lookup: {
+          description: 'd',
+          request: {
+            method: 'GET',
+            url: 'http://h/x',
+            headers: { authorization: '[Redacted]', accept: 'json' },
+          },
+        },
+        plain: { description: 'p' },
+      },
+    });
   });
 });

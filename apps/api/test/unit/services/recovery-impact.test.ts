@@ -119,3 +119,40 @@ describe('recovery impact', () => {
     ]);
   });
 });
+
+describe('REQ-481: impact of a checked-first restart', () => {
+  it('REQ-481: the lookup, the check and the send run again, and the send is marked checked first', () => {
+    const checkedNodes = [
+      ...nodes,
+      { id: 'refund_lookup', type: 'http_request', params: { method: 'GET', url: 'https://x' } },
+      { id: 'refund_check', type: 'condition' },
+    ];
+    const steps = [
+      keyed('email', 1),
+      step('refund_lookup', 2),
+      step('refund_check', 3),
+      keyed('refund', 4, { status: 'failed' }),
+    ];
+    expect(
+      deriveRecoveryImpact(checkedNodes, steps, {
+        gate: null,
+        restart: { node_id: 'refund_lookup', step_seq: 2 },
+      }),
+    ).toEqual({
+      carried: [
+        {
+          node_id: 'email',
+          step_seq: 1,
+          badge: { support: 'honoured', source: 'node_type', by: 'notify' },
+        },
+      ],
+      runs_again: [
+        { node_id: 'refund_lookup', step_seq: 2, badge: null },
+        { node_id: 'refund_check', step_seq: 3, badge: null },
+        { node_id: 'refund', step_seq: 4, badge: stripe, checked_first: true },
+      ],
+      gates_asked_again: [],
+      blocked: [],
+    });
+  });
+});

@@ -17,7 +17,7 @@ import { fail, ok, type Result } from './result.js';
 export interface ApprovalPolicyRepositories {
   readonly policies: Pick<
     ApprovalPolicyRepository,
-    'listCurrent' | 'put' | 'pinnedFor' | 'listVotes' | 'listAnswers'
+    'listCurrent' | 'put' | 'pinnedFor' | 'listVotes' | 'listAnswers' | 'assigneeOf'
   >;
   readonly workflows: Pick<WorkflowRepository, 'get'>;
   readonly approvals: Pick<ApprovalRepository, 'getListed'>;
@@ -29,6 +29,8 @@ export type ApprovalPolicyView = StoredApprovalPolicy;
 
 export interface GateVotes {
   readonly policy: StoredApprovalPolicy | null;
+  /** The member the run's input names, when the policy has an assignee path (REQ-488). */
+  readonly assignee: string | null;
   readonly votes: readonly StoredApprovalVote[];
   readonly answers: readonly StoredApprovalAnswer[];
 }
@@ -100,6 +102,10 @@ export function createApprovalPolicyService(deps: {
             approver_user_ids: [...saved.approverUserIds],
             has_form: saved.formSchema !== null,
             expires_after_seconds: saved.expiresAfterSeconds,
+            escalate_after_seconds: saved.escalateAfterSeconds,
+            escalation_user_ids: [...saved.escalationUserIds],
+            remind_every_seconds: saved.remindEverySeconds,
+            assignee_input_path: saved.assigneeInputPath,
           },
         });
         return ok(saved);
@@ -112,6 +118,10 @@ export function createApprovalPolicyService(deps: {
         const policy = await repos.policies.pinnedFor(gate.runId, gate.workflowId, gate.nodeId);
         return ok({
           policy,
+          assignee:
+            policy === null || policy.assigneeInputPath === null
+              ? null
+              : await repos.policies.assigneeOf(approvalId, policy.assigneeInputPath),
           votes: await repos.policies.listVotes(approvalId),
           answers: await repos.policies.listAnswers(approvalId),
         });

@@ -15,6 +15,16 @@ export const TriggerDefinition = z.strictObject({
   signing_secret: z.string().optional(),
   /** v2 (REQ-224): with signing on, a repeated `webhook-id` replays the first run. */
   dedupe: z.boolean().optional(),
+  /**
+   * v2 (REQ-469): who signs with `signing_secret`: `standard_webhooks` (the default), `github`,
+   * `stripe`, `zendesk` or `intercom`. With a vendor scheme X-Relay-Secret is not required.
+   */
+  signature_scheme: z
+    .string()
+    .optional()
+    .describe(
+      "Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret.",
+    ),
   /** v2 (REQ-233): the IANA zone a schedule's cron is read in; UTC when absent. */
   timezone: z.string().optional(),
   /** v2 (REQ-233): `skip` (default) or `allow` a fire while the previous scheduled run is live. */
@@ -251,7 +261,7 @@ export const LintFinding = z.strictObject({
   code: z
     .string()
     .describe(
-      'templated_url_origin, template_unresolvable, template_some_paths, template_unknown_field, approval_context_missing, condition_not_numeric, unreachable_node or step_cap_too_low',
+      'templated_url_origin, template_unresolvable, template_some_paths, template_unknown_field, approval_context_missing, condition_not_numeric, unreachable_node, step_cap_too_low, unprotected_send or mcp_approval_ignored',
     ),
   path: z.string(),
   ...Location,

@@ -15,8 +15,22 @@
   --xy-background-pattern-dots-color: var(--border-strong);
 }
 
+.graph-canvas {
+  container-type: inline-size;
+}
+
 .graph-canvas .react-flow__minimap {
   border: 1px solid var(--border);
+}
+
+/*
+ * The map is 200 px wide plus its margin, and the attribution link and a wrapping toolbar take
+ * the rest of a narrow canvas; below this width it would sit over them (REQ-515).
+ */
+@container (max-width: 30rem) {
+  .graph-canvas .react-flow__minimap {
+    display: none;
+  }
 }
 
 .graph-chip {

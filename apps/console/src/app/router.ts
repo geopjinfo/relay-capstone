@@ -19,12 +19,19 @@ export type Route =
   | { name: 'approval_card'; approvalId: string }
   /** Where Relay's Slack link lands (REQ-461); a signed-in session only, so not v1's. */
   | { name: 'slack_link'; code: string }
+  | { name: 'teams_link'; code: string }
   | { name: 'audit' }
   /** The AI gateway's request log (REQ-419); a signed-in session's page, not v1's. */
   | { name: 'ai_requests' }
   | { name: 'ai_usage' }
   /** The integrations catalog (REQ-476); a signed-in session only, so not v1's. */
   | { name: 'integrations' }
+  /** Changes between two versions of an imported integration (REQ-495); a signed-in session only. */
+  | { name: 'integration_changes'; integration: string; from: number | null; to: number | null }
+  /** The template gallery (REQ-342); a signed-in session only, so not v1's. */
+  | { name: 'templates' }
+  /** The use-template wizard (REQ-343); a signed-in session only. */
+  | { name: 'template_use'; templateId: string }
   | { name: 'support_desk' }
   | { name: 'settings'; page: SettingsPageId }
   | { name: 'not_found'; hash: string };
@@ -114,6 +121,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return `#/approve/${encodeURIComponent(route.approvalId)}`;
     case 'slack_link':
       return `#/link/slack/${encodeURIComponent(route.code)}`;
+    case 'teams_link':
+      return `#/link/teams/${encodeURIComponent(route.code)}`;
     case 'settings':
       return route.page === 'appearance' || route.page === 'admin'
         ? `#/settings/${route.page}`
@@ -126,6 +135,17 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return '#/ai/usage';
     case 'integrations':
       return '#/integrations';
+    case 'integration_changes': {
+      const query = new URLSearchParams();
+      if (route.from !== null) query.set('from', String(route.from));
+      if (route.to !== null) query.set('to', String(route.to));
+      const tail = query.size === 0 ? '' : `?${query.toString()}`;
+      return `#/integrations/${encodeURIComponent(route.integration)}/changes${tail}`;
+    }
+    case 'templates':
+      return '#/templates';
+    case 'template_use':
+      return `#/templates/${encodeURIComponent(route.templateId)}/use`;
     case 'support_desk':
       return '#/showcases/support';
     case 'sign_in':

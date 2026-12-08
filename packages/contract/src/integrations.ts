@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { JsonObject, Timestamp } from './common.js';
+import { JsonObject, QueryInt, Timestamp } from './common.js';
 import { SECRET_NAME_PATTERN } from './secrets.js';
 
 // Integrations imported from OpenAPI specs (REQ-493 part two). Production profile only, behind
@@ -9,13 +9,17 @@ export const IntegrationName = z
   .string()
   .regex(SECRET_NAME_PATTERN, 'must be a letter, then letters, digits or _ (at most 64)');
 
-/** The importer's own cap is 5 MB of UTF-8; this bounds the JSON string before it runs. */
-export const INTEGRATION_SPEC_MAX_CHARS = 5 * 1024 * 1024;
+/** The importer's own cap is 16 MB of UTF-8; this bounds the JSON string before it runs. */
+export const INTEGRATION_SPEC_MAX_CHARS = 16 * 1024 * 1024;
 
 export const IntegrationParams = z.strictObject({ name: IntegrationName });
 export const IntegrationOperationParams = z.strictObject({
   name: IntegrationName,
   operation_id: z.string().regex(/^[A-Za-z0-9_]{1,120}$/, 'must be an imported operation id'),
+});
+/** `?version=` reads a pinned version, as a step that names one does (REQ-494). */
+export const IntegrationOperationQuery = z.strictObject({
+  version: QueryInt.pipe(z.int().min(1)).optional(),
 });
 
 /** The longest spec URL a put takes, both as sent and as stored once normalised. */
@@ -54,7 +58,7 @@ export const PutIntegrationRequest = z.union(
     }),
     z.strictObject({
       url: IntegrationSpecUrl.describe(
-        'Where to fetch the spec: https, no redirects followed, at most 5 MB, public addresses only',
+        'Where to fetch the spec: https, no redirects followed, at most 16 MB, public addresses only',
       ),
     }),
   ],
@@ -79,7 +83,56 @@ export const IntegrationOperationSummary = z.strictObject({
   description: z.string().optional(),
   method: z.enum(INTEGRATION_METHODS),
   path: z.string(),
+  /** The spec's tags for the operation, for search (REQ-494). */
+  tags: z.array(z.string()),
 });
+
+/** The connection types an imported security scheme can be carried by (REQ-494, D-1511). */
+export const INTEGRATION_AUTH_CONNECTION_TYPES = [
+  'bearer',
+  'basic',
+  'api_key',
+  'oauth2_client_credentials',
+  'oauth2_authorization_code',
+] as const;
+const AuthConnectionType = z.enum(INTEGRATION_AUTH_CONNECTION_TYPES);
+
+/**
+ * A spec's security scheme as a connection could carry it. Spec text: a URL here is only ever a
+ * suggestion shown to an admin, and a connection's own allowed origins decide where it is sent.
+ */
+export const IntegrationAuthScheme = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('bearer'), connection_types: z.tuple([z.literal('bearer')]) }),
+  z.strictObject({ kind: z.literal('basic'), connection_types: z.tuple([z.literal('basic')]) }),
+  z.strictObject({
+    kind: z.literal('api_key'),
+    connection_types: z.tuple([z.literal('api_key')]),
+    header: z.string(),
+  }),
+  z.strictObject({
+    kind: z.literal('oauth2'),
+    connection_types: z.array(AuthConnectionType),
+    client_credentials: z.strictObject({ token_url: z.string().optional() }).optional(),
+    authorization_code: z
+      .strictObject({ token_url: z.string().optional(), authorization_url: z.string().optional() })
+      .optional(),
+    scopes: z.array(z.string()),
+  }),
+  z.strictObject({
+    kind: z.literal('unsupported'),
+    connection_types: z.tuple([]),
+    reason: z.string(),
+  }),
+]);
+export type IntegrationAuthScheme = z.infer<typeof IntegrationAuthScheme>;
+
+/**
+ * Security schemes in spec order; null for a version imported before they were kept (auth
+ * unknown). A list rather than a map, so a scheme named like `__proto__` survives every parser.
+ */
+const AuthSchemes = z
+  .array(z.strictObject({ name: z.string(), scheme: IntegrationAuthScheme }))
+  .nullable();
 
 export const SkippedOperation = z.strictObject({
   operation: z.string(),
@@ -110,6 +163,7 @@ export const Integration = IntegrationSummary.extend({
   openapi: z.string(),
   source_url: z.string().nullable(),
   servers: z.array(z.string()),
+  auth_schemes: AuthSchemes,
   operations: z.array(IntegrationOperationSummary),
   skipped: z.array(SkippedOperation),
   warnings: z.array(z.string()),
@@ -130,6 +184,14 @@ const Schema = z.union([JsonObject, z.boolean()]);
 export const IntegrationOperation = IntegrationOperationSummary.extend({
   integration: IntegrationName,
   version: z.number().int().min(1),
+  servers: z.array(z.string()),
+  /**
+   * Alternatives by scheme name (`[]` needs no auth), or null when the operation needs auth no
+   * supported scheme can carry. Left out for a version imported before auth was kept.
+   */
+  security: z.array(z.array(z.string())).nullable().optional(),
+  /** The schemes `security` names, the same entries as the integration's `auth_schemes`. */
+  auth_schemes: AuthSchemes,
   params_schema: JsonObject,
   output_schema: Schema,
   params_check: JsonObject,
@@ -137,3 +199,103 @@ export const IntegrationOperation = IntegrationOperationSummary.extend({
   defs: z.record(z.string(), Schema),
 });
 export type IntegrationOperation = z.infer<typeof IntegrationOperation>;
+
+/** `GET /integrations/{name}/diff` query (REQ-495): the two versions to compare. */
+export const IntegrationDiffQuery = z.strictObject({
+  from: QueryInt.pipe(z.int().min(1))
+    .optional()
+    .describe('The older version; default the version before `to`'),
+  to: QueryInt.pipe(z.int().min(1))
+    .optional()
+    .describe('The newer version; default the current one'),
+});
+export type IntegrationDiffQuery = z.infer<typeof IntegrationDiffQuery>;
+
+export const INTEGRATION_CHANGE_KINDS = [
+  'endpoint_changed',
+  'auth_changed',
+  'type_changed',
+  'values_changed',
+  'property_added',
+  'property_removed',
+  'required_changed',
+  'closed_changed',
+  'bound_changed',
+  'format_changed',
+  'deprecated',
+  'composition_changed',
+  'not_compared',
+] as const;
+
+export const IntegrationSchemaChange = z.strictObject({
+  where: z
+    .enum(['endpoint', 'params', 'output'])
+    .describe('params is what a step sends, output what it reads back'),
+  def: z
+    .string()
+    .nullable()
+    .describe(
+      "The shared def the change is in, by its new name; null for the operation's own schema",
+    ),
+  pointer: z
+    .string()
+    .describe(
+      'A JSON pointer into that def or schema; a property name over 120 characters is cut and ends in …',
+    ),
+  kind: z.enum(INTEGRATION_CHANGE_KINDS),
+  breaking: z
+    .boolean()
+    .describe('True when a step that worked against the older version can fail or misread now'),
+  message: z.string(),
+});
+
+export const IntegrationOperationChange = IntegrationOperationSummary.extend({
+  breaking: z.boolean(),
+  changes: z.array(IntegrationSchemaChange),
+  /** True when more changes were found than `changes` lists. */
+  truncated: z.boolean(),
+});
+
+/** How many workflow steps one diff lists (REQ-495); `workflows_truncated` marks more. */
+export const INTEGRATION_DIFF_STEPS_LISTED = 1000;
+
+/**
+ * A published workflow with `call_operation` steps pinned to the diff's older version on an
+ * operation the newer one removes or changes (REQ-495): what would change if it moved over.
+ */
+export const IntegrationDiffWorkflow = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  version: z.number().int().min(1).describe('The workflow version that is serving'),
+  breaking: z
+    .boolean()
+    .describe('True when any of its pinned steps, listed or not, uses a breaking operation'),
+  steps: z.array(
+    z.strictObject({
+      node_id: z.string(),
+      operation: z.string().describe('The operation id the step pins'),
+      breaking: z
+        .boolean()
+        .describe('True when the operation is removed or changed in a breaking way'),
+    }),
+  ),
+});
+
+export const IntegrationDiff = z.strictObject({
+  integration: IntegrationName,
+  from_version: z.number().int().min(1),
+  to_version: z.number().int().min(1),
+  /** True when an operation was removed or changed in a breaking way. */
+  breaking: z.boolean(),
+  added: z.array(IntegrationOperationSummary),
+  removed: z.array(IntegrationOperationSummary),
+  changed: z.array(IntegrationOperationChange),
+  workflows: z
+    .array(IntegrationDiffWorkflow)
+    .describe(
+      'Published workflows whose steps pin from_version on a removed or changed operation, by id',
+    ),
+  workflows_truncated: z.boolean().describe('True when more steps use them than the 1,000 listed'),
+});
+export type IntegrationDiffWorkflow = z.infer<typeof IntegrationDiffWorkflow>;
+export type IntegrationDiff = z.infer<typeof IntegrationDiff>;

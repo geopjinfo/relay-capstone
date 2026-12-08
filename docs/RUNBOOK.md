@@ -142,6 +142,9 @@ First raise `keda.maxReplicas` within the REQ-642 Postgres connection budget. If
 **Act.**
 - If they're real decisions, then decide them in the console or with `POST /approvals/<id>/approve` or `/reject`. A double click is safe: the second gets 409.
 - If one run loops through its gate, then cancel it with `POST /runs/<run_id>/cancel`. Its pending approval goes `closed`, not `rejected`.
+- If the named approvers are away, then give the gate backup approvers: `PUT /workflows/<id>/approval-policies/<node>` with `escalate_after_seconds` and `escalation_user_ids` (REQ-488). Only runs started after that version follow it; a backup approver who tries early gets 403 "until it escalates", and their decisions are audited with `escalated: true`.
+- If each run needs a different approver (an employee's manager, say), then set `assignee_input_path` to where the run's input holds that person's email, such as `manager.email` (REQ-488 part three). Keep `approver_user_ids` or `escalation_user_ids` as the fallback, since an input naming nobody in the workspace leaves only them. The input comes from whoever triggers the run, so they can name any member as an extra approver: for gates where only specific people may decide, use `approver_user_ids` alone and no path. A `required_approvals` that needs the assignee's vote also needs backup approvers or an expiry. `GET /approvals/<id>/votes` shows who `assignee_user_id` resolved to. If it is null, check that the email is a member's and that the account is not disabled.
+- If approvers miss the first message, then set `remind_every_seconds` (300 or more) on the policy (REQ-488 part two). With `RELAY_WEBHOOKS` on, the api repeats the gate's `run.waiting_approval` notice to the subscribed channels every interval, at most 20 times, prefixed "Reminder N:", and sends one "Escalated:" notice when the gate escalates. Nothing arrives: check that an endpoint is enabled and subscribed to `run.waiting_approval`, then look for `approval notice failed` in the api logs. `SELECT kind, number, sent_at FROM approval_notices WHERE approval_id = '<apr_…>'` shows what went out; a row with no delivery means no endpoint was subscribed at the time.
 - Never `UPDATE approvals` by hand. Only the decision API sets `approved` or `rejected` (D-006); a hand-edited row is a gate bypass.
 
 ## Prism budget exhausted (add-on)
@@ -242,6 +245,7 @@ FROM pg_stat_user_tables WHERE relname IN ('jobs', 'steps', 'runs');
 CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (status, created_at DESC, id DESC);
 CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_run_at_idx ON jobs (run_at) WHERE state = 'leased';
 ```
+- Migration 0074 (REQ-371) adds `CREATE INDEX CONCURRENTLY IF NOT EXISTS approvals_decided_idx ON approvals (workspace_id, decided_at, id) WHERE status IN ('approved', 'rejected');`. Without the prebuild, new gates and decisions wait for the build.
 - The migration uses `CREATE INDEX IF NOT EXISTS`, so it then finds them and finishes at once.
 - A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.
 - Apply 0037 in a quiet window even after the prebuild. It takes an exclusive lock on `jobs` for the whole migration, so claims and heartbeats wait until it commits (seconds after a prebuild, the full build time without one).
@@ -496,7 +500,7 @@ With `RELAY_COST_LEDGER=true` on the workers (production profile only), every mo
 
 - **Where a cost comes from.** `cost_source` says: `provider` (the gateway's `x-prism-cost-usd`, zero on a cache hit, else OpenRouter's `usage.cost`), `price_table` (`price_id` names the `ai_prices` row) or `unpriced` (no price for that model, so no cost). Many `unpriced` rows mean the model has no price yet: add one.
 - **Add or change a price.** Prices are versioned: never update or delete a row (a booked call points at it, and a missing one fails the step's checkpoint), insert a new one, as the database owner, with the date it starts: `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source) VALUES ('gpt-6-luna', '2027-02-01T00:00:00Z', 100000, 500000, 'model page, checked 2027-01-20');`. Prices are micro-dollars per million tokens ($0.10 is 100000). Calls from that time on use it; earlier rows keep the price they were booked at. Use the model id the provider answers with; a call whose answering model has no price falls back to the model asked for.
-- **Spend for a run, a workflow or a workspace.** With the flag also on the api, `GET /stats/ai-spend?from=…&to=…` (up to 31 days; `workflowId` or `runId` to narrow) answers the total, per workflow and per run, and `GET /stats/ai-spend/breakdown` with the same query answers it by answering model, by step and by UTC day. A `cost_micros` that looks low beside `unpriced_calls` means calls with no price. In SQL: `SELECT sum(cost_micros), count(*) FILTER (WHERE cost_source = 'unpriced') FROM ai_cost_ledger WHERE workspace_id = $1 AND created_at >= date_trunc('month', now());` and narrow by `workflow_id` or `run_id`. Rows stay after retention deletes their run. A recovered run's `ai_tokens_used` carries its source run's tokens, so to compare a run with its rows, sum the ledger over its `recovery_of` chain.
+- **Spend for a run, a workflow or a workspace.** With the flag also on the api, `GET /stats/ai-spend?from=…&to=…` (up to 31 days; `workflowId` or `runId` to narrow) answers the total, per workflow and per run, and `GET /stats/ai-spend/breakdown` with the same query answers it by answering model, by step and by UTC day. `GET /stats/ai-spend/forecast` projects this month to its end and dates each monthly budget (D-1500); `history_days` under 7 means no projection yet. A `cost_micros` that looks low beside `unpriced_calls` means calls with no price. In SQL: `SELECT sum(cost_micros), count(*) FILTER (WHERE cost_source = 'unpriced') FROM ai_cost_ledger WHERE workspace_id = $1 AND created_at >= date_trunc('month', now());` and narrow by `workflow_id` or `run_id`. Rows stay after retention deletes their run. A recovered run's `ai_tokens_used` carries its source run's tokens, so to compare a run with its rows, sum the ledger over its `recovery_of` chain.
 - **A step can't commit and the worker log names `ai_cost_ledger`.** The insert fails with the checkpoint, so the step retries from its last commit. Check that migration 0068 ran and that `relay_worker` holds INSERT on the table (`\dp ai_cost_ledger`). To stop booking while you fix it, set `RELAY_COST_LEDGER=false` and restart the workers.
 
 ## AI budgets
@@ -536,6 +540,7 @@ With `RELAY_CONNECTIONS=true` (production profile only, needs `RELAY_SECRETS`) a
 - **Before disabling or rotating.** `GET /connections/{name}/usage` lists the published workflows that send it.
 - **503 `secrets_unavailable`.** As for secrets: the workspace key can't be unwrapped. See the secrets store section.
 - **Use one in a workflow.** Set an `http_request` header to `{"$connection": "NAME"}`: `Authorization` for `bearer` and `basic`, the connection's own header for `api_key` and `hmac`. An `hmac` connection signs the JSON body sent (the bare digest, in its encoding; a GET signs the empty string), so the receiver verifies over the raw bytes it got. Don't add a second spelling of that header: publish refuses it (REQ-465). The same step can set `query` (names to values or templates, appended encoded), `response` (field names to JSON Pointers such as `/data/id`, read back as `{{nodes.<id>.output.fields.<name>}}`, null when absent), and `timeout_ms` and `max_response_bytes`, which only tighten `HTTP_TIMEOUT_MS` and `UPSTREAM_MAX_RESPONSE_BYTES`. Upgrade every worker before the api: with `RELAY_CONNECTIONS` on, the api refuses to start while a live worker lacks the feature `http_request_params`, and names it. The root pointer `""` copies the whole body into `fields`, so the step's output holds it twice. The node's `url` needs a literal scheme and host. Turn connections on for every worker before the api (see the next section; the feature is `connection_refs`).
+- **Branch on a status (REQ-572, D-1490).** Set `"success_statuses": "2xx,404"` on the `http_request` step, then a condition on `nodes.<id>.output.status`. The list replaces 2xx: a listed status answers the step, anything else still fails it (a 2xx too, if the list leaves 2xx out). A step still failing `upstream_http` on a status you expected means the list doesn't name it.
 - **422 `connection_missing` on a trigger.** The workflow names a connection that doesn't exist or is disabled. Add or enable it, then trigger again.
 - **Say whether a target dedupes (REQ-480, D-1264).** `PUT /connections/{name}` with `"idempotency": "honoured"` only after the vendor's docs say it acts once per `Idempotency-Key`; `not_honoured` when they say it doesn't; leave it out to keep what the current version says (a new connection starts `unknown`). The builder's step cards, step inspector and publish dialog read it from `GET /catalog/connections`, which any member who can read workflows may call and which shows names and declarations only. Only `honoured` shows "Sent once". A literal `https://api.stripe.com`, `api.resend.com`, `slack.com` or `hooks.slack.com` URL uses Relay's own preset instead.
 - **Steps failing `connection_disabled`, `destination_blocked` or `connection_unusable`.** Disabled after the trigger; the request's host isn't in the pinned version's origins; or the header doesn't suit the type (or the run has no pin, or names two `hmac` connections). All are permanent: fix the connection or the definition, then re-run, which pins the current version. Find them with `SELECT run_id, node_id, error->>'message' FROM steps WHERE error->>'code' IN ('connection_disabled', 'destination_blocked', 'connection_unusable') ORDER BY started_at DESC LIMIT 20`.
@@ -543,6 +548,8 @@ With `RELAY_CONNECTIONS=true` (production profile only, needs `RELAY_SECRETS`) a
 - **OAuth2 consent (REQ-466 part two, D-1345).** For a provider where a person signs in, `PUT /connections/{name}` with type `oauth2_authorization_code` and part one's config plus `authorize_url`. Register `{RELAY_PUBLIC_URL}/connections/oauth/callback` as the redirect URI at the provider; without `RELAY_PUBLIC_URL` consent answers 503 `consent_unavailable`. A signed-in admin presses Connect under Sign-in connections on `#/integrations` (or calls `POST /connections/{name}/consent` and opens the `authorize_url` it answers in the same browser); the callback lands back there and the page says how it went. Ask for the provider's offline or refresh scope (`offline_access` and the like), or the grant ends when its first access token does (`expired`). A new version with the same `client_id` and `token_url` keeps the consent; changing either needs a new one. `connection_consent_required` on a step means the grant is missing or revoked (`GET /connections/{name}` says why): consent again. `POST /connections/{name}/disconnect` forgets the tokens here only; revoke the app at the provider too if it should go there. Changing the connection's type drops its tokens the same way. A bad `RELAY_PUBLIC_URL` (not https, or with a query) stops the api at start while `RELAY_CONNECTIONS` is on. Roll out in order: migration 0067, every worker (they declare `oauth2_consent`), then the api pods, then the first consent connection; with `RELAY_CONNECTIONS` on the api won't start while a live worker lacks the feature. A refresh in flight: `SELECT name, lease_owner, lease_expires_at, refresh_at, expires_at FROM connection_grants WHERE lease_owner IS NOT NULL;`; a stuck lease clears itself after 30 seconds.
 - **A step target answering 401 to an OAuth2 token (REQ-466 part three).** The worker makes that token due, gets a new one and sends once more, logging `step target refused its OAuth2 token; refreshing it and sending once more`. A step still failing `upstream_http` with status 401 after that means the new token is refused too: check the connection's scope and the app's permissions at the provider, not Relay's cache.
 - **Steps failing `connection_token_failed`.** The token endpoint refused (`token endpoint answered 401 (invalid_client)`: check the client id and secret, then `PUT` a new version) or answered without a usable bearer token; those are permanent. A 5xx, 429, timeout or a worker still waiting on another's refresh retries on its own. A check shows the same as `last_error` `token: HTTP <status>`. To see who holds a refresh now: `SELECT name, version, lease_owner, lease_expires_at, expires_at FROM connection_tokens WHERE lease_owner IS NOT NULL;`. A stuck lease clears itself after 30 seconds.
+- **MCP servers (REQ-470, D-1462).** With `RELAY_MCP_CLIENT=true` on the api (production only, needs `RELAY_CONNECTIONS`), `PUT /connections/{name}` with `{"type":"mcp","config":{"url":"https://mcp.vendor.com/mcp","tools":"search_issues,create_issue","read_only_tools":"search_issues"},"secrets":{"token":"Bearer ..."},"allowed_origins":["https://mcp.vendor.com"]}`. The url is the server's Streamable HTTP endpoint; stdio servers aren't supported. `tools` is the allowlist workflows may call; list a tool in `read_only_tools` only after reading what it does, because every other tool will need an approval for each call and the server's own read-only hint is ignored. `token` is the full `Authorization` value; for a server that takes none, send `"secrets": {}` on the first put. The url takes no query string: put a key in `token`, never in the url. The allowed origins must include the url's own origin (400 otherwise). Check one with `POST /connections/{name}/check` and `{"url": "<its url>"}`: it lists the server's tools with the token and fails with `tools not listed: ...` when an allowlisted tool is gone (renamed or removed on the server: update `tools`), or `HTTP 401` for a bad token. An HTTP step can't send its token. Roll out in order: migration 0079, then every api pod, then the first mcp connection; an older api pod doesn't know the type.
+- **MCP tools in agents (REQ-470 part two, D-1464).** Turn `RELAY_MCP_CLIENT=true` on every worker before the api (workers declare `mcp_tools`, and the api refuses to start while a live worker lacks it). An agent tool `{"mcp": {"connection": "tracker", "tool": "search_issues"}}` calls through the pinned version. A run parked in `waiting_approval` on an agent tool is a call to a tool not in that version's `read_only_tools`: approve or reject it, or add the tool to `read_only_tools` in a new version for runs triggered later (a run keeps its pin). Steps failing `connection_unusable` name the cause: the tool is off the pinned allowlist, or the connection is another type. `destination_blocked` means the version's allowed origins don't hold its url. `upstream_invalid_response` with `no longer lists the tool` means the server dropped or renamed it: run `POST /connections/{name}/check` and update `tools`.
 
 ## Slack approvals
 
@@ -556,12 +563,24 @@ With `RELAY_SLACK_APPROVALS=true` (production profile only) people link their Sl
 - **The approval message (D-1354).** Add a Slack notification channel (REQ-440, `kind: slack`) with an incoming webhook URL from the same Slack app whose signing secret Relay holds, subscribed to `run.waiting_approval`. With the flag on, workers post each pending approval there with a reason box and Approve and Reject buttons; the flag is read by workers too, so set it on both. A webhook from another Slack app shows the buttons, but its presses are refused as unsigned.
 - **The link page.** The private note's link opens `#/link/slack/<code>` in the console. The person signs in if they aren't, checks the Slack user and workspace it shows, and confirms; the console sends that account with the code, so a code for any other account is refused and stays unspent.
 
+## Email approval links
+
+`RELAY_EMAIL_APPROVALS=true` (production, off by default) turns on `POST /approvals/email-links/preview` and `/confirm`. With the flag on, workers add the links to an email channel's pending-approval message; they also need an https `RELAY_PUBLIC_URL` with no query or fragment so the links point at the console. Set `RELAY_APPROVAL_LINK_SECRET` to 32 or more random characters (`openssl rand -base64 48`, or `RELAY_APPROVAL_LINK_SECRET_FILE`) and give every api and worker the same one. Links are valid for 72 hours from when the gate opened; a first send for an older gate carries none (a retry keeps the links it first sent), and a failed gate read retries the delivery on its usual backoff. A link decides nothing until the signed-in person it was emailed to confirms it, and only if they may decide that workflow's approvals; a forwarded email is refused. Rotating the secret voids every link already sent: people then decide in the console. To find decisions made from a link:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT target_id, actor_id, occurred_at FROM audit_events WHERE summary->>'link' = 'email' ORDER BY id DESC LIMIT 20"
+```
+
 ## Teams approvals
 
-With `RELAY_TEAMS_APPROVALS=true` (production profile only) a Teams bot will post pending approvals and take Approve and Reject from linked people (REQ-462, D-1355). Part one records where the bot is installed; the card and presses come in parts two and three.
+With `RELAY_TEAMS_APPROVALS=true` (production profile only) a Teams bot will post pending approvals and take Approve and Reject from linked people (REQ-462, D-1355). Part one records where the bot is installed, part two posts the cards, and part three links Teams users (D-1357) and takes their presses (D-1358).
 
 - **Register the bot.** In Azure, create an Azure Bot (single tenant) and note its Microsoft App ID and a client secret; set `RELAY_TEAMS_APP_ID`, `RELAY_TEAMS_APP_PASSWORD` (or `RELAY_TEAMS_APP_PASSWORD_FILE`) and your Entra tenant in `RELAY_TEAMS_TENANT_ID`. Turn on the Microsoft Teams channel and set the messaging endpoint to `https://<api host>/integrations/teams/messages`. It also needs a way to sign in, `RELAY_WEBHOOKS` and `RELAY_PUBLIC_URL`; the api refuses to start without them.
 - **Install it.** Add the bot's Teams app to a team, a group chat or a personal chat. Each install is an audit row (`teams_bot_installed`) and a row in `teams_conversations`: `SELECT conversation_type, name, removed_at FROM teams_conversations;`. Removing the bot marks the row removed.
+- **Send it cards (part two).** Set the same flag and the same three `RELAY_TEAMS_*` settings on every worker before the api (a worker without them fails a `teams_bot` delivery as `teams_unavailable`), and have every api instance on this build before anyone creates or edits a `teams_bot` endpoint (an older api doesn't check the install). In the console, add an outbound webhook with "Send as: Teams (Relay bot)" and pick the conversation (or create one over the api with `kind: teams_bot` and the `bot_url` from `GET /teams/conversations`); the api refuses one for a conversation the bot isn't installed in. A pending approval arrives as a card with a reason box and Approve and Reject; every other event is a one-line card. Workers must reach `https://login.microsoftonline.com` for the bot's token and Microsoft's Bot Connector hosts. A delivery failing `teams_token:` means the token request was refused (check the app id, secret and tenant); 401 or 403 from the Connector means the bot isn't allowed in that conversation any more, and after 5 days of failures the endpoint is disabled as failing.
+- **Linked accounts.** A person links their Teams account once per workspace from the link Teams sends them: `SELECT user_id, tenant_id, aad_object_id, linked_at FROM teams_user_links;`. A link that should go: `DELETE /teams/links/{tenantId}/{aadObjectId}` as that person, or delete the row. 422 `teams_link_invalid` means the code was unknown, used, more than 10 minutes old, or for another Teams account than the one confirmed; a press in Teams gives a fresh one.
+- **A press.** An unlinked person's card comes back with a "Link your account" button to `<RELAY_PUBLIC_URL>/console/#/link/teams/<code>`. The page shows the Teams name, object id and tenant the code is for; the person signs in if they aren't, checks it is their account, and confirms. A linked approver's press decides and their card shows who decided; Reject needs a reason in the box. A viewer, an ex-member or someone who still has to enrol TOTP gets a note on their card instead. Everyone else's card catches up when they view it (or choose "Refresh card" in conversations of more than 60 people). A press that shows "Something went wrong" in Teams with `teams activity refused` in the api log was missing the person's Entra object id or carried another card's data. The settings still go on the workers first, but roll this build's code out to every api instance before the workers: a new worker's card sends presses an older api ignores, and Teams shows "Something went wrong" until the api is updated. Cards posted before this build still have `Action.Submit` buttons, which do nothing now: redeliver the delivery or decide in the console.
 - **The api must reach** `https://login.botframework.com` for Microsoft's signing keys. While it can't (and has none cached) every activity gets 503 `teams_unavailable` and the log says `bot framework keys reload failed`; the Bot Connector retries. A key set already loaded keeps working through an outage for up to 3 days from its load, retried every 5 minutes; after that it is 503 too.
 - **Activities refused.** 403 `webhook_signature_invalid` means the token isn't for this bot (wrong app id), expired, unsigned by an msteams key, or its `serviceUrl` differs from the activity's. 403 `forbidden` with `teams activity refused` in the log means another tenant, a channel other than Teams, or a service host outside Microsoft's Bot Connector hosts.
 
@@ -570,10 +589,24 @@ With `RELAY_TEAMS_APPROVALS=true` (production profile only) a Teams bot will pos
 With `RELAY_OPENAPI_IMPORT=true` (production profile only) admins import a vendor's OpenAPI 3.0 or 3.1 spec as an integration (REQ-493, D-1293).
 
 - **Import one.** `PUT /integrations/{name}` with `{"spec": "<the JSON or YAML text>"}`, for example `jq -Rs '{spec: .}' openapi.yaml | curl -X PUT -H 'content-type: application/json' --data-binary @- .../integrations/Vendor`. 201 stores a new version; 200 means the text matched the current version and nothing changed.
-- **422 `spec_refused`.** The detail's code says why: `too_large` (over 5 MB, or YAML that expands past it), `remote_ref` (a `$ref` to another file or URL; bundle the spec first, for example with `redocly bundle`), `unsupported_version` (Swagger 2.0; convert it to 3.x), `too_many_operations` (over 2,000), `import_timeout` (over 15 s) or `import_crashed` (the import thread ran out of memory; check the api log for `openapi import worker failed` if it wasn't memory).
-- **Import from a URL.** `PUT /integrations/{name}` with `{"url": "https://vendor.example.com/openapi.yaml"}`. The api fetches it once through the SSRF guard: public https addresses only, no redirects (a `fetch_redirected` refusal means use the final URL), 5 MB, 15 s. The version shows `source_url` without the query, so a signed link's token isn't kept; send the same URL again to refresh, and nothing is stored if the text hasn't changed. `destination_blocked` means the host resolves to a private or loopback address: download the spec and send it inline instead.
-- **429 `rate_limited`.** Two imports, or two spec fetches, are already running on that api process. Retry after the `Retry-After` seconds.
+- **422 `spec_refused`.** The detail's code says why: `too_large` (JSON over 16 MB, YAML over 5 MB, or YAML that expands past 16 MB; convert a large YAML spec to JSON), `remote_ref` (a `$ref` to another file or URL; bundle the spec first, for example with `redocly bundle`), `unsupported_version` (Swagger 2.0; convert it to 3.x), `too_many_operations` (over 2,000), `import_timeout` (over 15 s) or `import_crashed` (the import thread ran out of memory; check the api log for `openapi import worker failed` if it wasn't memory).
+- **Import from a URL.** `PUT /integrations/{name}` with `{"url": "https://vendor.example.com/openapi.yaml"}`. The api fetches it once through the SSRF guard: public https addresses only, no redirects (a `fetch_redirected` refusal means use the final URL), 16 MB, 15 s. The version shows `source_url` without the query, so a signed link's token isn't kept; send the same URL again to refresh, and nothing is stored if the text hasn't changed. `destination_blocked` means the host resolves to a private or loopback address: download the spec and send it inline instead.
+- **429 `rate_limited`.** An import (one at a time, D-1297) or two spec fetches are already running on that api process. Retry after the `Retry-After` seconds.
 - **What imported.** `GET /integrations/{name}` lists the operations, the operations it skipped with a reason, and warnings for spec rules it dropped (regex patterns and the like never run). Steps check values with the linear subset in each operation's `params_check` and `output_check` (D-1292).
+- **Running operations (REQ-494, D-1514).** A `call_operation` step runs on workers with `RELAY_EXT_CATALOG=true` and `RELAY_OPENAPI_IMPORT=true`; a worker without the second never claims one. Roll out in this order: run migration 0080 (the worker's read grant), set both flags on every worker, then start the api with `RELAY_OPENAPI_IMPORT=true`, which refuses to start while a live worker lacks `call_operation_step`. Step failures: `operation_unavailable` (the pinned version or operation isn't in the workspace, or the step's `method` isn't the operation's: re-pick it in the builder), `invalid_params` (the values fail the operation's check; nothing was sent), `output_mismatch` (the vendor answered 2xx with a body the spec doesn't describe; the call happened, so check the vendor side before re-running) and `invalid_url` (the spec lists no absolute server). Credentials go in the step's `auth` as connection references (D-1516, needs `RELAY_CONNECTIONS` on the api and workers): a connection must list the operation server's origin in its allowed origins, or the step fails `destination_blocked` before anything opens. Publish answers `invalid_operation` when a pinned operation isn't imported in the workspace, its method differs, or literal values fail its params check (D-1517): re-pick the operation in the builder or fix the values.
+
+## Workflows kept in Git
+
+With `RELAY_GIT_WORKFLOWS=true` (production profile only) a workflow can be linked to the file that defines it in a Git repository (REQ-504, D-1499).
+
+- **Set it up.** Commit `relay/relay.config.json` at the repository root, for example `{"repository": "https://github.com/acme/flows"}` (add `"workflows": "<folder>"` if the files don't live in `relay/workflows`). `relay pull --all` writes every workflow there to start from. Then `relay deploy relay/workflows/<id>.json` from a checkout: the file must be committed as it is, the deploy sends its commit, and it ends with `linked <id> to <path> at <commit> on <branch>`. In CI, where the checkout is detached, pass `--ref main`.
+- **`not linked: ... doesn't keep Git links`.** The deploy worked, but the api runs without `RELAY_GIT_WORKFLOWS`. Turn it on and deploy again (an unchanged file only moves the link).
+- **Deploy refused before it starts.** "has changes Git hasn't committed", "isn't tracked by Git" or "is a symlink": commit the file itself, or deploy with `--no-git`, which sends no commit, so a linked workflow then answers 409.
+- **See the link.** `GET /workflows/{id}/git-source` answers `{"git": null}` or the repository, path, branch, commit and a `file_url` for GitHub and GitLab.
+- **409 `workflow_managed_in_git`.** Someone edited, published, rolled back or committed a builder draft of a linked workflow without `Relay-Git-Commit`. Change the file in the repository and deploy it from a checkout of that commit. To edit it in the console after all, detach it first.
+- **Detach.** `DELETE /workflows/{id}/git-source` (needs `workflows:publish`). The next deploy that sets the link again takes it back; the console's edits in between are overwritten by that deploy.
+- **Who changed what.** The `updated`, `published` and `rolled_back` audit rows of a Git deploy carry `git_commit`; `git_linked` and `git_unlinked` rows show when the link moved.
+- The header is a drift guard, not a secret: any caller with `workflows:publish` can send it. Use scoped keys (REQ-446) to keep the console's users from publishing if that matters.
 
 ## Rolling out a feature the worker must support
 
@@ -648,6 +681,15 @@ Recover disabled: the child's keys are new, so even a target that dedupes would 
 not, start a deliberate re-run. A missing boundary, exhausted step budget, missing pin, draft
 workflow or purged recovery child also blocks admission. [ADR-0009](adr/0009-failed-run-recovery.md)
 
+The exception is a send checked first (REQ-481): a GET lookup and a condition that reads it sit
+in front of the send, and the run reached the send straight through them. Then recovery restarts
+at the lookup instead of refusing. The preview lists the lookup, the check and the send under
+`runs_again` and marks the send `checked_first`, so the new run sends only if the lookup says the
+first send didn't land. If the target is slow to show a send it received, the lookup can miss it,
+so check the target first when its state lags. A checked-first restart needs room under the cap
+for the lookup and the check (`step_cap`), and a sensitive send still needs a gate to re-ask
+(`fresh_approval_required`). [ADR-0011](adr/0011-check-first-recovery.md)
+
 ## Run retention
 
 With `RELAY_RETENTION` on (production profile, on by default) a workspace keeps finished runs for the days its admins set, and every api replica purges older ones (REQ-267, D-328). Nothing is deleted until someone sets a retention.
@@ -663,7 +705,7 @@ With `RELAY_RETENTION` on (production profile, on by default) a workspace keeps 
 - **Audit events stay.** Run retention never deletes audit rows. Retire them as whole sealed months (Roles and grants, the audit trail paragraphs).
 - **Erase on request.** For one run: `POST /runs/{runId}/erase` with `{"confirm": true}`. For a person: `POST /data/erasure` with `{"subject": "<email or customer id>", "confirm": true}`, repeated until it answers `more: false`, `held: 0` and `live: 0`. A `live` run is still going: cancel it (`POST /runs/{id}/cancel`) or wait, then call again. Use the most specific subject you have; a short one such as a first name matches every run that mentions it. A call scans the workspace's runs, steps and approvals, so on a large workspace it can hit the statement timeout (503 `database_unavailable`); lower `RELAY_PURGE_BATCH` does not help there, so run it in a quiet period. Record the request: the audit row has the counts and who asked, never the subject. The subject is a bound query parameter, so a Postgres server with `log_min_duration_statement` or `log_statement = 'all'` can still write it to the server log: turn those off, or treat that log as personal data. Not erased: approval comments copied into `approvals` audit rows, which retire with their month (Roles and grants, the audit trail paragraphs), and anything already sent out (emails, webhooks, logs shipped elsewhere).
 
-## Console administration (REQ-432, REQ-434, REQ-435, REQ-436, REQ-437, REQ-443)
+## Console administration (REQ-432, REQ-434, REQ-435, REQ-436, REQ-437, REQ-438, REQ-443, REQ-449)
 
 Open **Settings → Admin** in a signed-in console. Production owners and admins can manage API keys, secrets, outbound webhooks and schedule pause or resume. **Data and retention** manages finished-run retention and erasure when the feature is enabled (REQ-441). Under graded it shows read-only guidance. Inbound URLs come from published workflows. Use **Members and roles** to manage the roster and issue invitations in production.
 
@@ -678,6 +720,10 @@ Before enabling admin TOTP, provision an owner with `user-create` and verify tha
 For an environment override, change the variable shown in **Runtime limits** and restart the API. The rate limit window and profile are read-only boot settings. Use **System** to see the API's boot profile and which feature flag values come from environment variables or profile defaults. To change boot configuration, update the deployment and restart the affected processes.
 
 In production, open **Features** under **System** for every registered flag, including its default for the active profile and which profiles allow it. Each flag's heading names the environment variable to change. The page shows the API's current values and sources. For a worker-only flag, check the worker's environment and startup log.
+
+**Organization** (REQ-449) sits in the **Workspace** group in production with `RELAY_WORKSPACE_PROJECTS` on. It shows the organization's name and id. Workspace owners and admins can rename it and set the runtime defaults every workspace inherits, including the admin TOTP policy, with **Save for the organization** or **Clear**; the api accepts either only from an organization owner or admin and shows its refusal otherwise. Each default says whether workspaces can override it and which value is in effect here. An environment variable still wins over both levels.
+
+**AI providers and budgets** (REQ-438) shows under an **AI** group only in production with `RELAY_AI_GATEWAY` on. With `RELAY_PROVIDER_CONNECTIONS` on, owners and admins add a provider connection (provider, https base URL, one model per line, API key), test it, and turn it on: a new one starts off, and the key is never shown again beyond its last four characters. With `RELAY_AI_BUDGETS` on, anyone who reads runs sees the workspace budget, workflow budgets and run caps with this month's spend; owners and admins set one in dollars (up to six decimal places) and remove one after a confirm. A budget that would break the nesting comes back with the api's `budget_not_nested` message in the form. A half whose flag is off names that flag and makes no calls.
 
 ### First-run setup (REQ-431)
 
@@ -843,6 +889,18 @@ With `RELAY_SCHEDULES` on (production profile, on by default) every api replica 
 - **Limit who a workflow can mail.** Set `RELAY_EMAIL_ALLOWED_DOMAINS` on the workers when every recipient should be in known domains. A workflow that emails an address from a public form needs rate limits and a bot check in front of it.
 - **Email notification channels.** In **Settings → Outbound webhooks**, choose **Send as: Email** and enter one address (REQ-463, D-1340). Failed runs and approvals waiting then arrive as a one-line email from `RELAY_EMAIL_FROM`, through the workers' `RELAY_EMAIL_TRANSPORT`, sent with `RELAY_EMAIL_CHANNEL_CREDENTIAL` (the Resend api key, or the SMTP password). `RELAY_EMAIL_ALLOWED_DOMAINS` applies too. Delivery uses the webhook queue: a refusal shows on the delivery as `email_unavailable`, `recipient_not_allowed` or the transport's error, retries on the webhook schedule, and an endpoint failing for five days is disabled. Resend dedupes a retry on the delivery's key; a redelivery or a changed address gets a new key and sends again. Over SMTP a lost answer can send the email twice. Roll out in this order: run migration 0065, upgrade the workers, then the api and console. A worker from before it reads an email channel as a signed webhook, can't post to a `mailto:` URL, and fails the attempt with `invalid_request`; an api from before it lists the channel as a signed webhook.
 
+## Inbound email
+
+With `RELAY_INBOUND_EMAIL=true` on the api (production only), a workflow with a webhook trigger can be started by email through Postmark (REQ-468, D-1498).
+
+- **Set up.** In Postmark, open the inbound server's settings and set its webhook URL to `https://relay:<trigger secret>@<api host>/hooks/<workflow id>/email/postmark`. Postmark sends the user and password as Basic auth; the password must be the trigger's `secret`, so use a secret of letters and digits only (no `@`, `:`, `/` or `%`). Send a test email to the server's inbound address and check the run's input.
+- **The run's input.** `trigger.body` holds `from`, `to`, `cc`, `subject`, `text`, `html`, `stripped_reply`, `message_id` and the attachments by name, type and size. Attachment files are not stored. Use `{{trigger.body.subject}}` and the like in steps.
+- **Treat `from` as untrusted.** Anyone can write any `From`. A workflow that acts on who sent the email has to check that some other way, for example with an approval.
+- **Retries.** Postmark retries anything but a 200 for about 10 hours. A retried message with the same `MessageID` replays the first run, so it starts one run. Only a 403 stops Postmark's retries: a 401, 404, 413, 422, 429 or 503 is retried until Postmark gives up, so fix the setup and the next retry goes through.
+- **Long emails.** The body parts keep 64 Ki characters each and other fields 1 Ki; `truncated: true` on the run's input says something was cut.
+- **413.** The message with its attachments is over 10 MiB. Postmark shows it as an inbound error; there is no way to take it.
+- **A trigger with `signing_secret`** refuses inbound posts (401 `webhook_signature_missing`): Postmark can't sign them. Use a workflow without it.
+
 ## Signed webhooks
 
 A webhook trigger with `signing_secret` needs a Standard Webhooks signature as well as `X-Relay-Secret` (REQ-224, D-312).
@@ -850,6 +908,16 @@ A webhook trigger with `signing_secret` needs a Standard Webhooks signature as w
 - **Set up.** Make a key with `echo "whsec_$(openssl rand -base64 32)"`, store it with `PUT /secrets/{name}`, give the same value to the sender, and set `"signing_secret": "{name}"` on the trigger. Add `"dedupe": true` if the sender retries with the same `webhook-id`.
 - **Rotate.** `PUT` the new key as the next version; the old and new both verify. Move the sender to the new key, then revoke the old version. A third put retires the oldest key at once.
 - **401 `webhook_signature_missing` / 403 `webhook_signature_invalid`.** The sender isn't signing, is using a key that isn't one of the two newest active versions, or its clock is more than 5 minutes off. The api logs `webhook signing secret has no active version` or `is not a whsec_ key` when the stored secret itself is wrong.
+
+## Vendor-signed webhooks
+
+GitHub, Stripe, Zendesk and Intercom sign their webhooks their own way and can't send `X-Relay-Secret`. Set `"signature_scheme"` beside `"signing_secret"` on the trigger and Relay checks that vendor's signature instead (REQ-469, D-1540).
+
+- **Set up.** Copy the webhook secret the vendor shows (GitHub: the secret you typed; Stripe: the endpoint's `whsec_…` signing secret; Zendesk: the webhook's signing secret; Intercom: the app's client secret) and store it as is with `PUT /secrets/{name}`. Point the vendor at `https://<api host>/hooks/{workflowId}` and set `"signing_secret": "{name}", "signature_scheme": "github"` (or `stripe`, `zendesk`, `intercom`). `trigger.secret` is still required but the vendor never sends it. In GitHub's webhook settings pick content type `application/json`; Relay refuses form-encoded bodies with 415.
+- **Retries.** Add `"dedupe": true` (needs `RELAY_TRIGGER_IDEMPOTENCY`). Stripe and Intercom retries replay by event id, even if the vendor changed an attempt count in the body. GitHub redeliveries replay when the bytes match. A Zendesk retry that carries a new signed timestamp has different signed bytes, so it starts a new run.
+- **401 `webhook_signature_missing`** names the header the scheme needs; the vendor isn't signing or a proxy strips it. **403 `webhook_signature_invalid`** means the stored secret isn't the vendor's, a proxy changed the body, or (Stripe, Zendesk) the timestamp is more than 5 minutes off.
+- **Rotate** as for Standard Webhooks: put the new secret as the next version, move the vendor, then revoke the old version.
+- **Templates.** `templates/github_issue_triage`, `stripe_dispute_review` and `zendesk_ticket_triage` are ready-made workflows for these schemes (REQ-469 part two). For GitHub, subscribe the webhook to Issues events only. For Stripe, send `charge.dispute.created`. For Zendesk, make a ticket trigger with the condition "Ticket is Created" that notifies the webhook with the JSON body `{"ticket": {"id": "{{ticket.id}}", "subject": "{{ticket.title}}", "description": "{{ticket.description}}"}}`; without the condition every ticket update is triaged again.
 
 ## OIDC sign-in
 
@@ -886,6 +954,18 @@ The browser lands on the console (`/console/`) signed in, or on its sign-in page
 | `sso_failed` | `failed` | No or a stale flow cookie (more than ten minutes at the provider, or cookies blocked), a state, nonce or signature check failed, the code was used twice, the ID token has no `auth_time` or one older than `RELAY_OIDC_MAX_AGE_SECONDS`, the person cancelled at the provider, or they started a second sign-in in another tab, which replaces the first tab's flow. `detail` names the check |
 | `mfa_required` | `mfa_required` | The ID token's `amr` shows one factor or none. Turn on MFA at the provider for that person, or, if the provider enforces it without sending `amr`, set `RELAY_OIDC_MFA=idp` |
 | `no_account` | `no_account` | The account proved itself but no enabled user matches: no user with that email, the email isn't verified, the user is disabled, the user has local login (link by hand, above), or the user is already linked to another account at this provider |
+
+### OIDC provider presets and group roles
+
+`RELAY_OIDC_PRESET` fills in the issuer for the three providers most teams use (REQ-472, D-1492). Register Relay as a web app with the redirect URI above, then:
+
+| Provider | Set | Notes |
+|---|---|---|
+| Google Workspace | `RELAY_OIDC_PRESET=google`, `RELAY_OIDC_HOSTED_DOMAIN=acme.example` | Google signs in any Google account, so set the Workspace domain: an account whose `hd` isn't it is `no_account`. Google ID tokens carry no groups and usually no `amr`, so enforce 2-Step Verification for the Workspace and set `RELAY_OIDC_MFA=idp` |
+| Microsoft Entra ID | `RELAY_OIDC_PRESET=entra`, `RELAY_OIDC_TENANT=<directory (tenant) id>` | The issuer is `https://login.microsoftonline.com/<tenant id>/v2.0`; a domain name, multi-tenant issuers and the consumers tenant are refused. Add the `email` optional claim. For group roles, add the groups claim under Token configuration (it carries group object ids) or use app roles with `RELAY_OIDC_GROUPS_CLAIM=roles`. A person in more than 200 groups gets no `groups` claim from Entra (group overage), so their role stays as it is: use app roles or the groups-assigned-to-the-app option |
+| Okta | `RELAY_OIDC_PRESET=okta`, `RELAY_OIDC_DOMAIN=acme.okta.com` | The org authorization server by default; set `RELAY_OIDC_ISSUER=https://acme.okta.com/oauth2/<id>` for a custom one. With group roles Relay asks for the `groups` scope; add a groups claim filter to the app |
+
+**Group roles.** `RELAY_OIDC_GROUP_ROLES='{"relay-admins":"admin","relay-approvers":"approver"}'` makes the provider the source of each member's workspace role: at every sign-in it becomes the highest role their groups map to, and the change is an `members` audit row `role_set` with `via: oidc_groups`. No mapped group leaves the role as it is, so remove someone in Relay (or disable them) to take access away. Owners are never changed and groups never add a member: people are still created first, as above. A role changed in Settings lasts only until that person's next sign-in. A sign-in that is refused (for example `totp_enrolment_required` when the groups would make someone an admin who has no Relay TOTP) changes no role.
 
 ### Workspace invitations
 
@@ -931,6 +1011,8 @@ Set `RELAY_NO_SELF_APPROVAL=true` on the api to stop the person who started a ru
 
 **Require several approvers (REQ-287).** With `RELAY_APPROVAL_POLICIES=true` on the api (production only), set a gate's policy with `PUT /workflows/<id>/approval-policies/<node_id>` and `{"version": <current or 0>, "required_approvals": 2, "approver_user_ids": ["usr_…", "usr_…"]}`. Runs already started keep the version they started with. Until enough people approve, each approve answers with the approval still `pending`; `GET /approvals/<id>/votes` lists who has voted. A 409 on the policy write means someone else changed it: read `GET /workflows/<id>/approval-policies` and retry. Approvers must sign in: a key or the demo token can't vote. To ask each decider for answers, add `"form_schema"` to the policy (same grammar as `usage.input_schema`, root `{"type": "object"}`); approve and reject then need `{"form": {…}}`, a 422 names the field that fails, and the votes listing shows each decider's answers. Send `"form_schema": null` in a new version to drop the form. To stop gates waiting for good, set `"expires_after_seconds"` (60 to 2,592,000): within about 15 s of the wait running out the api rejects the gate as `approval-expiry` and the run ends `cancelled` with `approval_expired`. Runs already started keep the version they started with, so a new wait reaches new runs only.
 
+**Tune retries per step (REQ-584).** With `RELAY_RETRY_POLICIES=true` on the api and every worker (production only), set a step's policy with `PUT /workflows/<id>/retry-policies/<node_id>` and `{"version": <current or 0>, "max_attempts": 3, "base_ms": 1000, "cap_ms": 10000, "retry_on": ["upstream_timeout", "upstream_network"]}`. Turn the flag on for the workers first: the api won't start with it while a live worker lacks it, naming the workers. Runs already started keep the version they started with. A code left out of `retry_on` ends the run on its first failure, and `"retry_on": []` or `"max_attempts": 1` stops retries for that step; a 4xx or any other permanent failure is never retried, whatever the policy lists. A 409 means someone else changed the policy: read `GET /workflows/<id>/retry-policies` and retry. There is no delete. To go back to the worker-wide rule, turn the flag off on the api first, then on every worker, so the api's start guard never sees a worker without it (every step then retries by `HTTP_MAX_RETRIES`, `RETRY_BASE_MS` and `RETRY_CAP_MS` again at its next failure). A version copying those env values freezes them, so a later env change won't reach that step, and it only fits when they sit inside the policy bounds (at most 10 attempts, a base up to 60,000 ms, a cap up to 900,000 ms).
+
 **Audit trail (REQ-215).** Every workflow create, edit and publish, manual trigger, cancel, approval decision, API key create and revoke, secret version add and revoke, each workspace key `secrets-rewrap` moves, and every `user-create` and `user-access` change writes one row to `audit_events` in the same transaction as the action. Under `production`, sign-ins and logouts write `area = 'auth'` rows too, and so do refused sign-ins, as the system with the account's user id as target when known and `account_ref` (the same 16-hex ref the `login_failed` log line has) in the summary. Refusals that name no account are sampled at 10 a minute per kind and api process; a row's `unsampled_before` counts the ones skipped before it, so `SELECT occurred_at, outcome, summary FROM audit_events WHERE area = 'auth' AND outcome <> 'success' ORDER BY occurred_at DESC` shows an attack's start and size, and the logs show every attempt. Refusal rows are written just after their answer, so two close attempts' rows can land in either order. A request's row carries its `x-request-id` and, with tracing on, its trace id, so a row leads to the log lines and the trace. To read the latest:
 
 ```sh
@@ -947,6 +1029,9 @@ docker compose exec -T postgres psql -U relay -c "SET ROLE relay_purge; SELECT r
 ```
 
 It prints each partition it dropped. The seals stay, so the retired range is still on record. Nobody can edit or delete a single row through the api, worker or purge roles; the owner still can, and a sealed row changed by hand breaks its workspace's chain.
+
+**Who decided what (REQ-371).** `GET /approvals/decisions?decider=...&outcome=rejected&from=...` lists decided approvals newest first; `GET /approvals/decisions/export` with the same filters downloads them as CSV. Over 10,000 matching rows is 422 `range_too_large`: narrow `from` and `to`. Each export leaves a `decisions_exported` audit row.
+
 **Reading and checking the trail (REQ-215b).** Owners and admins can page it with `GET /audit-events` (filters: `from`, `to`, `actorType`, `actorId`, `area`, `action`, `targetType`, `targetId`, `channel`, `outcome`), export it with `GET /audit-events/export?format=csv` or `jsonl`, and check it with `GET /audit-events/verify?from=...&to=...`. If verify says `broken`, its `broken.seq` names the first seal whose rows no longer hash to it:
 - `hash_mismatch` or `count_mismatch` means a row was changed or added after sealing, which only the owner role can do. Treat it as an incident and compare with a backup.
 - `rows_missing` means rows were deleted after sealing. Seals at the start of the kept range that lost their oldest rows to retention are not an error: verify links them, skips rehashing them and counts them in `seals_retired`. That needs a seal written before the oldest kept month, so a fresh install never retires one.
@@ -971,6 +1056,32 @@ DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
 
 Scopes are `workflows:read`, `workflows:write`, `runs:read`, `runs:write`, `approvals:read`, `approvals:decide` and `settings:manage`. No key can manage keys. From a checkout, `NODE_ENV=production pnpm --filter @relay/api key:create` takes the same flags; without `NODE_ENV=production` it makes an `rly_test_` key, which a production api refuses. The tool says on stderr which kind it made. To keep the demo token on for a trusted lab setup, set `RELAY_DEMO_TOKEN_DISABLED=false` and a `RELAY_DEMO_TOKEN` of at least 43 characters; graded always uses it.
 
+## Hosted trial
+
+The public demo (REQ-486, D-1454) is its own deployment: production profile, Mock AI, the seeded workflows, no provider keys and no real connections. Never turn it on in a deployment that holds real data: every visitor shares the default workspace, and only the `/demo` routes keep them to their own runs.
+
+1. Know that webhooks are off. The pack's seeds publish their webhook secrets (`whsec_expense_774` and `whsec_triage_501` in `pack/data/seed_workflows.json`), so with the trial on the api answers every `POST /hooks/{id}` 404 before looking anything up (D-1457); a trial deployment can't take webhooks. Blocking `/hooks/` at a proxy too does no harm.
+2. Set `RELAY_HOSTED_DEMO=true` on the api, with `RELAY_DEMO_TOKEN_DISABLED=true` and no API keys handed out, so the platform answers no one but the operator. Set `DATABASE_PURGE_URL` to a `relay_purge` login (see "Run retention"): the sweep erases through it, and without it the api logs `the hosted trial is on but DATABASE_PURGE_URL is not set` and keeps everything. Behind a proxy, set `RELAY_TRUSTED_PROXIES`, or every visitor counts against the proxy's address.
+3. List what visitors may start in `RELAY_DEMO_WORKFLOWS` (default `wf_support_triage,wf_expense_approval,wf_slow_fulfillment`). An id that isn't published is left out of `GET /demo/workflows`.
+4. Size the limits: `RELAY_DEMO_STARTS_PER_HOUR` (20 per visitor), `RELAY_DEMO_ACTIVE_RUNS` (50 queued or running demo runs in all; a run parked on an approval doesn't count), `RELAY_DEMO_VISITORS_PER_HOUR` (10 new visitors per address) and `RELAY_DEMO_VISITOR_HOURS` (24). The pool cap is the one that protects the workers; keep it under what they finish in a minute or two.
+5. Check it: `curl -s -X POST https://demo.example.com/demo/visitors` answers a token; `curl -s -H "Authorization: Bearer <token>" https://demo.example.com/demo/workflows` lists the workflows; the same token on `/runs` is a 401.
+6. Point people at `https://demo.example.com/console/#/try`, which needs no sign-in. To show "Try it" on the landing page, build the site image with `--build-arg RELAY_SITE_TRY_URL=https://demo.example.com/console/#/try`; without it the hero has no trial link.
+
+A visitor's starts and decisions are audited as the system with the request id, and each run is linked to its visitor in `demo_runs`. To see who is using it:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT v.id, v.created_at, count(d.run_id) AS runs FROM demo_visitors v LEFT JOIN demo_runs d ON d.visitor_id = v.id GROUP BY v.id ORDER BY v.created_at DESC LIMIT 20"
+```
+
+The trial resets per visitor rather than at a fixed hour. Every `RELAY_DEMO_SWEEP_SECONDS` (300) each api takes up to 100 runs of visitors whose token has expired: it cancels the live ones (a run a worker holds ends at its next checkpoint), erases the finished ones through the purge login, and deletes a visitor once none of its runs are left. Each pass that did something leaves a `demo_sweep` audit row with the counts. To wipe everything at once instead, expire every visitor and let the next passes clear them:
+
+```sh
+docker compose exec -T postgres psql -U relay -c "UPDATE demo_visitors SET expires_at = now()"
+```
+
+The seeded workflows aren't reset: visitors can't change them. The Render and Railway templates come with part four.
+
 ## Limits
 
 `RELAY_ENFORCE_LIMITS` (production only, on by default since REQ-276, REQ-234) enforces a workflow's `limits.max_ai_tokens`: once a run's AI tokens reach it, its next `ai` step fails `ai_token_cap` before calling the model, and the run ends `failed`. A run can pass the cap by at most one model call. The cap counts tokens of committed steps; a call cut off by a crash or a lost lease was still paid for at the provider. **Upgrading a production deploy from before REQ-276**, where the flag was off: the new default turns it on in both, so stop every worker, wait until `SELECT count(*) FROM worker_presence WHERE seen_at > now() - interval '60 seconds'` is 0 and no lease is held, start the new workers, then the new api; or set `RELAY_ENFORCE_LIMITS=false` on both for the rollout and turn it on later. Turn it on in the worker first and restart every worker, then the api (publish's warnings follow the api's setting): the api refuses to start with the flag on while a live worker doesn't enforce it, and names the workers. To see runs it stopped:
@@ -989,6 +1100,10 @@ docker compose exec -T postgres psql -U relay -c \
 
 ## Rate limits
 
+To copy settings between workspaces or keep them in review, export them with `GET /settings/export` (the workspace's own values; null means it inherits) and send the document back to `POST /settings/import` with `apply: false` to see what would change. Then send it again with `apply: true` and the `versions` the dry run answered: every change lands in one transaction or none does, each audited as `setting_changed` with `imported: true`. A 409 means someone changed a key since the dry run: diff again. An API key can import the limits only; a document that changes a session setting needs an admin session. Leave a key out of the document to leave it alone. From a shell, `relay settings export --out settings.yaml` and `relay settings import settings.yaml` (add `--apply` to write) do the same in YAML.
+
+To see every limit in one place, `GET /settings/limits` (admin session or a `settings:manage` key) lists `hook_ip`, `hook_workflow`, `api_key`, `rate_window_seconds`, `max_ready_jobs` and `max_body_bytes` with the effective value, its source, the env variable that sets it, the flag that turns it on and `enforced`. A limit whose flag is off still shows the value it would use. `editable: false` on a rate limit means a write would change nothing: env sets it, the organization binds it, or the profile is graded.
+
 Under `RELAY_PROFILE=production`, `RELAY_RATE_LIMITS` is on by default (REQ-260). Each fixed window of `RELAY_RATE_WINDOW_SECONDS` (60) allows `RELAY_RATE_HOOK_IP` (300) hooks per client address (an IPv6 address counts as its /64), `RELAY_RATE_HOOK_WORKFLOW` (600) accepted hooks per workflow (only requests with the right secret count), and `RELAY_RATE_API_KEY` (600) platform requests per API key. Over a limit is 429 `rate_limited` with `Retry-After`. The demo token and console sessions aren't limited.
 
 For a running production API, use an owner or admin session or a key with `settings:manage` to read and write runtime limits (see [Admin API](#admin-api)). The quota keys are `hook_ip`, `hook_workflow`, and `api_key`. If you get 409, read the current version before retrying. Each successful write records the editor, timestamp, and stored before/after values. Quota changes apply on the writing replica immediately and on other replicas within five seconds while rate limiting is enabled.
@@ -1005,6 +1120,18 @@ docker compose exec -T postgres psql -U relay -c \
 ```
 
 The ids are hashed, so a row doesn't name the address, workflow or key. To check one, hash `scope:id` the way the api does: `printf '%s' 'api_key:key_abc123' | sha256sum` (an IPv6 client's id is its /64, such as `hook_ip:2001:db8:1:2::/64`), then match `encode(bucket_sha256, 'hex')`. To lift a limit early, delete that row; truncating the table forgives everyone. The table is UNLOGGED, so a Postgres crash empties it.
+
+### Rate limits on Redis
+
+With `RELAY_ADAPTERS=redis` and `RELAY_REDIS_URL` (REQ-587), the buckets live on a Redis-compatible server instead of `rate_limit_buckets`. Locally, `RELAY_PROFILE=production RELAY_ADAPTERS=redis docker compose --profile scale up -d` starts Valkey beside the api. A bucket's key is `relay:rl:` plus the same SHA-256 of `scope:id`, in hex, so `docker compose exec valkey valkey-cli --scan --pattern 'relay:rl:*'` lists them, `TTL` shows the window left, and `DEL` lifts one limit early.
+
+When Redis is down or slow, each check counts in Postgres instead, so limits stay on. Watch `relay_adapter_fallbacks_total{port="rate_limit"}` and the warning `rate limit check fell back to Postgres`. A steady count means the api can't reach Redis: check the URL, the password and the network. Nothing needs doing when Redis comes back, because the api retries it every second. Valkey keeps nothing on disk, so a restart forgives everyone.
+
+With `RELAY_EVENT_STREAM` on too (REQ-587a), one api replica holds `relay:events:leader` and publishes the run feed on `relay:events:feed`; `GET relay:events:leader` names it. The others answer `GET /events` from what they heard. A rising `relay_adapter_fallbacks_total{port="event_bus"}` means replicas read Postgres instead: expected for a moment after a restart or a lease handover, worth checking if it climbs steadily, since then no replica is publishing (look for `event feed tail failed` warnings) or messages are being lost. Give Redis a password or ACL user and keep it on a private network: whoever can publish on `relay:events:feed` can show streams a fake run event, or stall them until they reconnect.
+
+### Scale benchmark
+
+`pnpm bench:scale` (REQ-588) measures a whole stack per arm: it brings up the `relay-bench` project on the core ports (5432, 8080, 8081, 9210), so stop the dev stack first, and it takes 25 to 40 minutes for the default 1, 3 and 10 workers on both adapter sets. Build the images first (`docker compose build`). `--streams 0` measures throughput alone; the default also holds 5,000 event streams. Add `--out file.json` and record the run in EXPERIMENTS.md next to E-024. Every arm, including one that fails, removes its stack unless `--keep` is given, and a failed arm is listed with its reason.
 
 ## Queue admission
 
@@ -1243,6 +1370,44 @@ If a scenario fails, keep the stack with `--keep` and read the worker and Postgr
 
 PgBouncer isn't part of the core compose stack. The settings above come from its documentation; the REQ-593 fault drills run the worker through it (E-019).
 
+## Real-API duplicate drill
+
+Run REQ-483 by hand before a release, never in CI. It needs Docker for the test Postgres and a Stripe sandbox's test-mode secret key; use a sandbox nothing else writes to, because the drill counts every customer created during a round.
+
+```sh
+export STRIPE_TEST_SECRET_KEY=sk_test_...
+RELAY_DRILL_ROUNDS=10 RELAY_DRILL_OUT=/tmp/drill.json pnpm drill:real-api
+```
+
+Each round starts a run, kills the worker with SIGKILL right after its call landed, and lets another worker finish the run with the same step key. Stripe must make one customer per round, and the run must record that customer; a local receiver that ignores the key must act exactly twice per round. The drill deletes the customers it made, also when a round fails, with a last sweep after the workers stop. Write the report outside the repository, so it doesn't mark the next run dirty. It holds the date, commit, `dirty` and `complete` flags and both duplicate counts; copy them into EXPERIMENTS.md (E-025) only when `complete` is true and `dirty` is false.
+
+The worker calls Stripe directly, so run it on a machine with direct HTTPS access; Node's fetch doesn't use `HTTPS_PROXY`. A key that isn't `sk_test_` or `rk_test_` is refused before anything starts. To check the drill itself without a sandbox, set `STRIPE_DRILL_TARGET=stand-in` and any `sk_test_` key: the drill then starts a loopback stand-in that keeps answers per key as Stripe documents. That proves the drill, not Stripe, and the report says `stripe_target: stand-in`.
+
+## MCP server
+
+`apps/mcp-server` (REQ-471) lets an MCP client, such as a desktop chat app or an IDE, list published workflows and start, read and cancel runs. It runs on stdio, started by the client, and is never in compose. It can't approve or reject: a run that reaches a gate waits for a person in the console.
+
+1. **Mint a key** with only the scopes it needs, as an admin or with the demo token. Keys need `RELAY_API_KEYS`, on by default under `production` and refused under `graded` (see [API keys without the demo token](#api-keys-without-the-demo-token)). Send `POST /api-keys` with `{"name":"mcp server","scopes":["workflows:read","runs:read","runs:write"]}`. Never give it `approvals:decide`; the server can't see a key's scopes, so this is the step that keeps approvals human.
+2. **Build** once: `pnpm build`.
+3. **Point the client at it.** Most clients take a command and an env block:
+
+```json
+{
+  "command": "node",
+  "args": ["/path/to/relay-capstone/apps/mcp-server/dist/main.js"],
+  "env": {
+    "RELAY_API_URL": "https://relay.example.com",
+    "RELAY_API_KEY": "rly_live_...",
+    "RELAY_CONSOLE_URL": "https://relay.example.com/console/",
+    "MCP_WORKFLOW_ALLOWLIST": "wf_refund_approval"
+  }
+}
+```
+
+`RELAY_API_URL` must be an origin with no path, and `https:` unless it is loopback. `MCP_WORKFLOW_ALLOWLIST` narrows every tool to those workflows; empty means every published one. `MCP_HTTP_TIMEOUT_MS` (100 to 60000, 5000 by default) caps each api call. A bad value stops the server with the variable's name on stderr; logs never go to stdout, which carries the protocol.
+
+`start_run` is not idempotent: a client that re-sends it after a lost answer starts a second run (REQ-135). To cut access, revoke the key with `POST /api-keys/{keyId}/revoke`; the server's next call gets 401.
+
 ## Kubernetes (Helm)
 
 `deploy/helm/relay` deploys the api and workers to Kubernetes 1.30 or later (REQ-270, D-415). Postgres isn't in the chart: bring a primary that fails over synchronously ("Postgres failover and PgBouncer").
@@ -1328,3 +1493,13 @@ A dump restores to the moment it was taken. With WAL archiving you can restore t
 Runs started on the new release are lost.
 
 Drill on 2026-12-01 (E-014): a 5 MB base (51 MB before compression) restored to a chosen second with exactly the 10 runs that existed then (15 at the end), 33 s from the command to a healthy stack, the replaced data kept with its 15 runs, and the smoke test passed. A later drill followed the restored timeline to the live 14 runs. Rollback: a base taken on `v1.0-graded` (9 runs, 2 migrations), an upgrade to main (28 migrations, 3 more runs), then a restore on the v1 images gave back 9 runs and 2 migrations and a green smoke test 36 s after the restore started.
+
+## Chaos controls (demo deployment only)
+
+The demo's Kill worker button (REQ-490, REQ-491) runs from `compose.demo.yaml` only. Never load that file on a production or graded host.
+
+1. Set `RELAY_CHAOS_TOKEN` and `CHAOS_GATE_TOKEN` to two different random values of 32 characters or more (`openssl rand -base64 32`), then `docker compose -f compose.yaml -f compose.demo.yaml --profile demo up -d`.
+2. Check what the gate may kill: `docker compose -f compose.yaml -f compose.demo.yaml exec chaos node -e "fetch('http://chaos-gate:8097/targets',{headers:{authorization:'Bearer '+process.env.CHAOS_GATE_TOKEN}}).then(r=>r.text()).then(console.log)"`. Only `worker` containers should be listed.
+3. Kill the worker holding a run: `POST http://chaos:8096/runs/{runId}/kill-worker` with `Authorization: Bearer $RELAY_CHAOS_TOKEN`, from a container on the compose network. 202 means the gate sent SIGKILL; 409 means the run holds no lease or its worker isn't a labelled container; 429 means another kill happened in the last 30 s.
+
+If the gate answers 502, Docker refused or timed out: `docker compose logs chaos-gate`. If it can't open the socket, the host's socket isn't at `/var/run/docker.sock`; change the mount in the overlay, not `DOCKER_SOCKET` alone.

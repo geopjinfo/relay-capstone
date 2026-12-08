@@ -2,7 +2,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { API_ENV_SCHEMA, ConfigError, loadApiConfig, MIN_TOKEN_LENGTH } from '../../src/config.js';
+import {
+  API_ENV_SCHEMA,
+  ConfigError,
+  demoSweepProblem,
+  loadApiConfig,
+  MIN_TOKEN_LENGTH,
+  purgeDatabaseOf,
+} from '../../src/config.js';
 
 const STRONG = 'k'.repeat(MIN_TOKEN_LENGTH);
 const BASE = { DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay' };
@@ -476,6 +483,130 @@ describe('api config', () => {
     ).not.toContain('sekret-value');
   });
 
+  it('REQ-472: a provider preset supplies the issuer and checks what it needs', () => {
+    const SSO = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      NODE_ENV: 'production',
+      RELAY_PROFILE: 'production',
+      RELAY_OIDC_LOGIN: 'true',
+      RELAY_OIDC_CLIENT_ID: 'relay',
+      RELAY_OIDC_CLIENT_SECRET: 'not-a-real-secret',
+      RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+    };
+    const issuerOf = (env: Record<string, string>) =>
+      loadApiConfig({ ...SSO, ...env }).oidc?.issuer.href;
+    expect(issuerOf({ RELAY_OIDC_PRESET: 'google' })).toBe('https://accounts.google.com/');
+    const TENANT = '72F988BF-86F1-41AF-91AB-2D7CD011DB47';
+    expect(issuerOf({ RELAY_OIDC_PRESET: 'entra', RELAY_OIDC_TENANT: TENANT })).toBe(
+      'https://login.microsoftonline.com/72f988bf-86f1-41af-91ab-2d7cd011db47/v2.0',
+    );
+    expect(
+      issuerOf({
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_ISSUER: 'https://ACCOUNTS.google.com/',
+      }),
+    ).toBe('https://accounts.google.com/');
+    expect(issuerOf({ RELAY_OIDC_PRESET: 'okta', RELAY_OIDC_DOMAIN: 'acme.okta.com' })).toBe(
+      'https://acme.okta.com/',
+    );
+    expect(
+      issuerOf({
+        RELAY_OIDC_PRESET: 'okta',
+        RELAY_OIDC_DOMAIN: 'acme.okta.com',
+        RELAY_OIDC_ISSUER: 'https://acme.okta.com/oauth2/default',
+      }),
+    ).toBe('https://acme.okta.com/oauth2/default');
+    const refused = (env: Record<string, string>) => errorFor({ ...SSO, ...env }).variables;
+    for (const tenant of [
+      'common',
+      'organizations',
+      'consumers',
+      'contoso.onmicrosoft.com',
+      '9188040d-6c67-4c5b-b112-36a304b66dad',
+      'not a tenant',
+    ])
+      expect(refused({ RELAY_OIDC_PRESET: 'entra', RELAY_OIDC_TENANT: tenant }), tenant).toEqual([
+        'RELAY_OIDC_TENANT',
+      ]);
+    expect(refused({ RELAY_OIDC_PRESET: 'okta' })).toEqual(['RELAY_OIDC_DOMAIN']);
+    for (const issuer of [
+      'https://evil.example/oauth2/default',
+      'https://acme.okta.com.evil.example/oauth2/default',
+      'https://acme.okta.com@evil.example/oauth2/default',
+      'https://acme.okta.com/oauth2/../../evil',
+      'https://acme.okta.com/oauth2/a/b',
+      'https://acme.okta.com/other',
+    ])
+      expect(
+        refused({
+          RELAY_OIDC_PRESET: 'okta',
+          RELAY_OIDC_DOMAIN: 'acme.okta.com',
+          RELAY_OIDC_ISSUER: issuer,
+        }),
+        issuer,
+      ).toEqual(['RELAY_OIDC_ISSUER']);
+    expect(
+      refused({ RELAY_OIDC_PRESET: 'google', RELAY_OIDC_ISSUER: 'https://idp.example.com' }),
+    ).toEqual(['RELAY_OIDC_ISSUER']);
+    // No preset still needs the issuer, as before.
+    expect(refused({})).toEqual(['RELAY_OIDC_ISSUER']);
+  });
+
+  it('REQ-472: the Workspace domain needs Google, and group roles parse, never to owner', () => {
+    const SSO = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      NODE_ENV: 'production',
+      RELAY_PROFILE: 'production',
+      RELAY_OIDC_LOGIN: 'true',
+      RELAY_OIDC_ISSUER: 'https://idp.example.com',
+      RELAY_OIDC_CLIENT_ID: 'relay',
+      RELAY_OIDC_CLIENT_SECRET: 'not-a-real-secret',
+      RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+    };
+    expect(
+      loadApiConfig({
+        ...SSO,
+        RELAY_OIDC_ISSUER: 'https://accounts.google.com',
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_HOSTED_DOMAIN: 'Acme.example',
+      }).oidc?.hostedDomain,
+    ).toBe('acme.example');
+    expect(errorFor({ ...SSO, RELAY_OIDC_HOSTED_DOMAIN: 'acme.example' }).variables).toEqual([
+      'RELAY_OIDC_HOSTED_DOMAIN',
+    ]);
+    expect(
+      errorFor({
+        ...SSO,
+        RELAY_OIDC_ISSUER: 'https://accounts.google.com',
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_HOSTED_DOMAIN: 'not a domain',
+      }).variables,
+    ).toEqual(['RELAY_OIDC_HOSTED_DOMAIN']);
+    const mapped = loadApiConfig({
+      ...SSO,
+      RELAY_OIDC_GROUP_ROLES: '{"ops":"admin","finance":"approver"}',
+    }).oidc;
+    expect([...(mapped?.groupRoles ?? [])]).toEqual([
+      ['ops', 'admin'],
+      ['finance', 'approver'],
+    ]);
+    expect(mapped?.groupsClaim).toBe('groups');
+    for (const bad of ['{"ops":"owner"}', '{}', '[]', 'nope', '{"":"viewer"}'])
+      expect(errorFor({ ...SSO, RELAY_OIDC_GROUP_ROLES: bad }).variables, bad).toEqual([
+        'RELAY_OIDC_GROUP_ROLES',
+      ]);
+    expect(
+      errorFor({
+        ...SSO,
+        RELAY_OIDC_ISSUER: 'https://accounts.google.com',
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_GROUP_ROLES: '{"ops":"admin"}',
+      }).variables,
+    ).toEqual(['RELAY_OIDC_GROUP_ROLES']);
+  });
+
   it('REQ-276: SSO requires MFA in the ID token unless the operator vouches for the provider, and max_age defaults to the session lifetime', () => {
     const OIDC = {
       ...BASE,
@@ -538,6 +669,49 @@ describe('api config', () => {
       errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_TRUSTED_PROXIES: '127.0.0.1' }).variables,
     ).toEqual(['RELAY_TRUSTED_PROXIES']);
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).http.trustedProxies).toEqual([]);
+  });
+
+  it('REQ-587: redis adapters need a redis URL, read it from a file, and are refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(PROD).redis).toBeNull();
+    expect(
+      loadApiConfig({ ...PROD, RELAY_REDIS_URL: 'redis://valkey:6379' }).redis,
+      'a URL alone keeps Postgres',
+    ).toBeNull();
+    expect(
+      loadApiConfig({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'rediss://cache:6380' })
+        .redis,
+    ).toEqual({ url: 'rediss://cache:6380' });
+    expect(
+      loadApiConfig(
+        { ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL_FILE: '/run/secrets/redis' },
+        (p) => (p === '/run/secrets/redis' ? 'redis://:pw@valkey:6379\n' : ''),
+      ).redis,
+    ).toEqual({ url: 'redis://:pw@valkey:6379' });
+    expect(errorFor({ ...PROD, RELAY_ADAPTERS: 'redis' }).variables).toEqual(['RELAY_REDIS_URL']);
+    expect(
+      errorFor({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'http://valkey:6379' })
+        .variables,
+    ).toEqual(['RELAY_REDIS_URL']);
+    expect(
+      loadApiConfig({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'redis://valkey:6379/2' })
+        .redis,
+    ).toEqual({ url: 'redis://valkey:6379/2' });
+    expect(
+      errorFor({ ...PROD, RELAY_ADAPTERS: 'redis', RELAY_REDIS_URL: 'redis://valkey:6379/cache' })
+        .variables,
+    ).toEqual(['RELAY_REDIS_URL']);
+    expect(errorFor({ ...PROD, RELAY_ADAPTERS: 'memcached' }).variables).toEqual([
+      'RELAY_ADAPTERS',
+    ]);
+    expect(
+      errorFor({
+        ...BASE,
+        RELAY_DEMO_TOKEN: 'dev',
+        RELAY_ADAPTERS: 'redis',
+        RELAY_REDIS_URL: 'redis://valkey:6379',
+      }).variables,
+    ).toEqual(['RELAY_ADAPTERS']);
   });
 
   it('REQ-070: every schema key has a line in .env.example', () => {
@@ -744,6 +918,32 @@ describe('slack approvals config (REQ-461)', () => {
   });
 });
 
+describe('email approval links config (REQ-464)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_LOCAL_LOGIN: 'true',
+    RELAY_EMAIL_APPROVALS: 'true',
+    RELAY_APPROVAL_LINK_SECRET: 'x'.repeat(32),
+  };
+
+  it('REQ-464: the flag reads its link secret, needs one of 32 characters or more, and needs sign-in', () => {
+    expect(loadApiConfig(READY).emailApprovals).toEqual({ linkSecret: 'x'.repeat(32) });
+    expect(loadApiConfig({ ...READY, RELAY_EMAIL_APPROVALS: 'false' }).emailApprovals).toBeNull();
+    const without = (name: keyof typeof READY) =>
+      errorFor(Object.fromEntries(Object.entries(READY).filter(([k]) => k !== name))).variables;
+    expect(without('RELAY_APPROVAL_LINK_SECRET')).toEqual(['RELAY_APPROVAL_LINK_SECRET']);
+    expect(without('RELAY_LOCAL_LOGIN')).toEqual(['RELAY_EMAIL_APPROVALS']);
+    expect(errorFor({ ...READY, RELAY_APPROVAL_LINK_SECRET: 'short' }).variables).toEqual([
+      'RELAY_APPROVAL_LINK_SECRET',
+    ]);
+    expect(
+      errorFor({ ...READY, RELAY_PROFILE: 'graded', RELAY_LOCAL_LOGIN: 'false' }).variables,
+    ).toContain('RELAY_EMAIL_APPROVALS');
+  });
+});
+
 describe('teams approvals config (REQ-462)', () => {
   const kek = Buffer.alloc(32, 8).toString('base64');
   const APP = '0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0';
@@ -873,7 +1073,7 @@ describe('api secrets from files (REQ-276)', () => {
     );
     expect(c.auth.relayDemoToken).toBe(STRONG);
     expect(c.oidc?.clientSecret).toBe('oidc-secret');
-    expect(c.compilerAi?.apiKey).toBe('ai-key');
+    expect(c.compilerAi?.mode === 'direct' && c.compilerAi.apiKey).toBe('ai-key');
     let err: unknown;
     try {
       loadApiConfig(
@@ -996,5 +1196,91 @@ describe('REQ-433: what System health says about the instance', () => {
     ).toContain('RELAY_AI_BUDGETS');
     const c = loadApiConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_BUDGETS: 'true' });
     expect(c.flags.find((f) => f.name === 'RELAY_AI_BUDGETS')).toMatchObject({ value: true });
+  });
+  it('REQ-470: the MCP client needs connections for its servers and is refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_MCP_CLIENT: 'true' }).variables).toEqual(['RELAY_MCP_CLIENT']);
+    expect(
+      // Connections on too, so only graded's own refusal can name the MCP flag.
+      errorFor({
+        ...BASE,
+        RELAY_DEMO_TOKEN: STRONG,
+        RELAY_CONNECTIONS: 'true',
+        RELAY_MCP_CLIENT: 'true',
+      }).variables,
+    ).toContain('RELAY_MCP_CLIENT');
+    const c = loadApiConfig({
+      ...PROD,
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 1).toString('base64'),
+      RELAY_CONNECTIONS: 'true',
+      RELAY_MCP_CLIENT: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_MCP_CLIENT')).toMatchObject({ value: true });
+  });
+  it('REQ-486: the trial sweep gets the purge login with retention on or off, and says when it has none', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    const PURGE = 'postgres://relay_purge_login:pw@db:5432/relay';
+    const on = { ...PROD, RELAY_HOSTED_DEMO: 'true' };
+    for (const retention of ['true', 'false']) {
+      const c = loadApiConfig({ ...on, RELAY_RETENTION: retention, DATABASE_PURGE_URL: PURGE });
+      expect(purgeDatabaseOf(c)?.connectionString, retention).toBe(PURGE);
+      expect(demoSweepProblem(c), retention).toBeNull();
+      const none = loadApiConfig({ ...on, RELAY_RETENTION: retention });
+      expect(purgeDatabaseOf(none), retention).toBeNull();
+      expect(demoSweepProblem(none), retention).toMatch(/DATABASE_PURGE_URL is not set/);
+    }
+    // With the trial off there is nothing to say, and no pool without retention.
+    const off = loadApiConfig({ ...PROD, RELAY_RETENTION: 'false', DATABASE_PURGE_URL: PURGE });
+    expect(demoSweepProblem(off)).toBeNull();
+    expect(purgeDatabaseOf(off)).toBeNull();
+  });
+  it('REQ-486: the hosted trial is off by default, refused under graded, and reads its limits only when on', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(PROD).demo).toBeNull();
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: STRONG }).demo).toBeNull();
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_HOSTED_DEMO: 'true' }).variables,
+    ).toContain('RELAY_HOSTED_DEMO');
+    expect(loadApiConfig({ ...PROD, RELAY_HOSTED_DEMO: 'true' }).demo).toEqual({
+      workflowIds: ['wf_support_triage', 'wf_expense_approval', 'wf_slow_fulfillment'],
+      startsPerHour: 20,
+      activeRuns: 50,
+      visitorsPerAddressHour: 10,
+      visitorSeconds: 86_400,
+      sweepMs: 300_000,
+      purgeDatabase: null,
+    });
+    expect(
+      loadApiConfig({
+        ...PROD,
+        RELAY_HOSTED_DEMO: 'true',
+        RELAY_DEMO_WORKFLOWS: ' wf_a, wf_b,,wf_a ',
+        RELAY_DEMO_STARTS_PER_HOUR: '3',
+        RELAY_DEMO_ACTIVE_RUNS: '7',
+        RELAY_DEMO_VISITORS_PER_HOUR: '2',
+        RELAY_DEMO_VISITOR_HOURS: '1',
+        RELAY_DEMO_SWEEP_SECONDS: '60',
+      }).demo,
+    ).toEqual({
+      workflowIds: ['wf_a', 'wf_b'],
+      startsPerHour: 3,
+      activeRuns: 7,
+      visitorsPerAddressHour: 2,
+      visitorSeconds: 3_600,
+      sweepMs: 60_000,
+      purgeDatabase: null,
+    });
+    for (const [name, value] of [
+      ['RELAY_DEMO_WORKFLOWS', ' , '],
+      ['RELAY_DEMO_STARTS_PER_HOUR', '0'],
+      ['RELAY_DEMO_ACTIVE_RUNS', '10001'],
+      ['RELAY_DEMO_VISITOR_HOURS', '169'],
+      ['RELAY_DEMO_SWEEP_SECONDS', '9'],
+    ] as const) {
+      expect(errorFor({ ...PROD, RELAY_HOSTED_DEMO: 'true', [name]: value }).variables).toEqual([
+        name,
+      ]);
+    }
   });
 });

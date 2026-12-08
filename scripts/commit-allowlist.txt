@@ -35,6 +35,8 @@ ops/observability/*
 compose.pitr.yaml
 compose.prism.yaml
 compose.faults.yaml
+compose.demo.yaml
+compose.bench.yaml
 Dockerfile
 *.Dockerfile
 .dockerignore
@@ -45,6 +47,7 @@ Dockerfile
 apps/*
 packages/*
 examples/*
+templates/*
 test/*
 scripts/*
 deploy/*
@@ -70,6 +73,7 @@ docs/PLAYBOOK.md
 docs/RUNBOOK.md
 docs/CAPACITY.md
 docs/integrations.md
+docs/showcases/*.md
 docs/DEMO.md
 docs/traceability.md
 docs/verification-report.md
@@ -78,3 +82,5 @@ docs/inventory.md
 docs/images/console-*.png
 docs/images/observability-*.png
 docs/assets/*.svg
+docs/evals/*.md
+docs/evals/runs/*.json

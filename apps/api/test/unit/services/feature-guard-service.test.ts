@@ -73,6 +73,24 @@ describe('feature guard for limits (REQ-234)', () => {
     expect(describeRefusals(refusals)).toContain('RELAY_ENFORCE_LIMITS');
   });
 
+  it('REQ-494: RELAY_OPENAPI_IMPORT on while a live worker lacks call_operation_step is refused', async () => {
+    const p = presence([{ owner: 'worker-a', workerVersion: 'claim-features/2' }]);
+    const importOn: ResolvedFlag[] = [
+      {
+        name: 'RELAY_OPENAPI_IMPORT',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'openapi import',
+      },
+    ];
+    const refusals = await featureRefusals(importOn, p);
+    expect(p.asked).toEqual([['call_operation_step', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([
+      { feature: 'call_operation_step', flag: 'RELAY_OPENAPI_IMPORT' },
+    ]);
+  });
+
   it('REQ-234: the secrets flag alone never asks about enforced_limits', async () => {
     const p = presence([]);
     await featureRefusals(secretsOn, p);
@@ -189,6 +207,38 @@ describe('feature guard for limits (REQ-234)', () => {
       { feature: 'ai_input_guard', flag: 'RELAY_AI_INPUT_GUARD' },
       { feature: 'ai_input_guard_approval', flag: 'RELAY_AI_INPUT_GUARD' },
     ]);
+  });
+
+  it('REQ-584: RELAY_RETRY_POLICIES on while a live worker lacks retry_policies is refused', async () => {
+    const p = presence([{ owner: 'worker-old', workerVersion: 'claim-features/2' }]);
+    const on: ResolvedFlag[] = [
+      {
+        name: 'RELAY_RETRY_POLICIES',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'retry policies',
+      },
+    ];
+    const refusals = await featureRefusals(on, p);
+    expect(p.asked).toEqual([['retry_policies', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'retry_policies', flag: 'RELAY_RETRY_POLICIES' }]);
+  });
+
+  it('REQ-470: RELAY_MCP_CLIENT on while a live worker lacks mcp_tools is refused', async () => {
+    const p = presence([{ owner: 'worker-old', workerVersion: 'claim-features/2' }]);
+    const on: ResolvedFlag[] = [
+      {
+        name: 'RELAY_MCP_CLIENT',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'mcp client',
+      },
+    ];
+    const refusals = await featureRefusals(on, p);
+    expect(p.asked).toEqual([['mcp_tools', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'mcp_tools', flag: 'RELAY_MCP_CLIENT' }]);
   });
 });
 

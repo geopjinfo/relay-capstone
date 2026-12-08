@@ -59,6 +59,10 @@ export {
 } from './repositories/api-key-repository.js';
 export {
   createApprovalPolicyRepository,
+  MAX_GATE_REMINDERS,
+  type ApprovalNoticeKind,
+  type DueNotice,
+  type NoticeRun,
   type ApprovalAnswer as StoredApprovalAnswer,
   type ApprovalPolicy as StoredApprovalPolicy,
   type ApprovalPolicyRepository,
@@ -66,6 +70,18 @@ export {
   type DueExpiry,
   type NewApprovalPolicy,
 } from './repositories/approval-policy-repository.js';
+export {
+  createRetryPolicyRepository,
+  type NewRetryPolicy,
+  type RetryPolicyRepository,
+  type RetryPolicyVersion,
+} from './repositories/retry-policy-repository.js';
+export {
+  createWorkflowGitSourceRepository,
+  type GitSource,
+  type NewGitSource,
+  type WorkflowGitSourceRepository,
+} from './repositories/workflow-git-source-repository.js';
 export {
   createApprovalRepository,
   type Approval,
@@ -81,8 +97,11 @@ export {
   type DecidedVia,
   type Decider,
   type Decision,
+  type DecisionLogFilter,
+  type DecisionLogPage,
   type GateApproval,
   type NewApproval,
+  type PendingGate,
   pendingApprovalCount,
 } from './repositories/approval-repository.js';
 export {
@@ -341,6 +360,22 @@ export {
   type SlackRedeemed,
 } from './repositories/slack-link-repository.js';
 export {
+  createTeamsLinkRepository,
+  type TeamsAccount,
+  type TeamsLink,
+  type TeamsLinkPreview,
+  type TeamsLinkRepository,
+  type TeamsRedeemed,
+} from './repositories/teams-link-repository.js';
+export {
+  createDemoRepository,
+  type DemoRepository,
+  type DemoRunRecord,
+  type ExpiredDemoRun,
+  type DemoVisitorRecord,
+  type NewDemoVisitor,
+} from './repositories/demo-repository.js';
+export {
   createTeamsConversationRepository,
   type TeamsConversation,
   type TeamsConversationRepository,
@@ -363,6 +398,7 @@ export {
   type NewGrant,
   type WorkerGrant,
 } from './repositories/connection-grant-repository.js';
+export { createOperationReader } from './repositories/operation-reader.js';
 export {
   createConnectionReader,
   createConnectionRepository,
@@ -377,8 +413,12 @@ export {
 } from './repositories/connection-repository.js';
 export {
   createIntegrationRepository,
+  PINNED_NAME_MAX,
   INTEGRATION_VERSIONS_LISTED,
   type IntegrationDetailRecord,
+  type IntegrationDiffOperationRecord,
+  type IntegrationDiffSideRecord,
+  type IntegrationPinnedStepRecord,
   type IntegrationOperationRecord,
   type IntegrationOperationSummaryRecord,
   type IntegrationRepository,
@@ -429,6 +469,9 @@ export {
   RUN_STATUS_COLUMNS,
   type AiSpend,
   type AiSpendBreakdown,
+  type AiSpendDays,
+  type AiSpendDaysQuery,
+  type SpendDay,
   type AiSpendQuery,
   type FailureGroup,
   type SpendTotals,

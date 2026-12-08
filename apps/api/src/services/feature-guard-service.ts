@@ -25,6 +25,10 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   oauth2_connections: 'RELAY_CONNECTIONS',
   oauth2_consent: 'RELAY_CONNECTIONS',
   ai_routes: 'RELAY_PROVIDER_CONNECTIONS',
+  agent_step: 'RELAY_AGENT_NODE',
+  retry_policies: 'RELAY_RETRY_POLICIES',
+  call_operation_step: 'RELAY_OPENAPI_IMPORT',
+  mcp_tools: 'RELAY_MCP_CLIENT',
 };
 
 export interface FeatureRefusal {

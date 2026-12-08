@@ -83,10 +83,15 @@ export interface DecisionInput {
   /** Answers to the gate's form (REQ-287 part two); only with approval policies on. */
   readonly form?: Readonly<Record<string, unknown>>;
   /**
-   * A Slack click (REQ-461): `actor` is then the linked Relay user, built as a session is, and
-   * the decision is recorded as made from Slack.
+   * A Slack or Teams press (REQ-461, REQ-462): `actor` is then the linked Relay user, built as a
+   * session is, and the decision is recorded as made from that chat.
    */
-  readonly via?: 'slack';
+  readonly via?: 'slack' | 'teams';
+  /**
+   * The person confirmed a link from an approval email (REQ-464). They decided in a signed-in
+   * session, so the row says `session`; the audit row says where they came from.
+   */
+  readonly link?: 'email';
 }
 
 /**
@@ -124,19 +129,54 @@ export interface ApprovalRepositories {
   /** Present only with RELAY_APPROVAL_POLICIES (REQ-287); absent, every gate is v1's. */
   readonly policies?: Pick<
     ApprovalPolicyRepository,
-    'pinnedFor' | 'castVote' | 'listVotes' | 'saveAnswer' | 'isExpired'
+    | 'pinnedFor'
+    | 'castVote'
+    | 'listVotes'
+    | 'saveAnswer'
+    | 'isExpired'
+    | 'isEscalated'
+    | 'assigneeOf'
   >;
 }
 
 type Policy = NonNullable<Awaited<ReturnType<ApprovalPolicyRepository['pinnedFor']>>>;
 
-/** Why a policy refuses this decider before anything is written, or null (REQ-287). */
-function policyRefusal(policy: Policy, decider: Decider, decision: Decision): string | null {
+/**
+ * Whether only the escalation lets this decider in (REQ-488): a backup approver who is not also
+ * a named one, on a gate past its escalation wait.
+ */
+const byEscalation = (
+  policy: Policy,
+  named: readonly string[],
+  decider: Decider,
+  escalated: boolean,
+): boolean =>
+  escalated &&
+  decider.userId !== undefined &&
+  !named.includes(decider.userId) &&
+  policy.escalationUserIds.includes(decider.userId);
+
+/**
+ * Why a policy refuses this decider before anything is written, or null (REQ-287, REQ-488).
+ * `named` is the policy's approvers plus the assignee the run's input names, if any.
+ */
+function policyRefusal(
+  policy: Policy,
+  named: readonly string[],
+  decider: Decider,
+  decision: Decision,
+  escalated: boolean,
+): string | null {
+  // An assignee path restricts the gate even when its member can't be found, so an input that
+  // names nobody never opens the gate to everyone.
   if (
-    policy.approverUserIds.length > 0 &&
-    (decider.userId === undefined || !policy.approverUserIds.includes(decider.userId))
+    (named.length > 0 || policy.assigneeInputPath !== null) &&
+    (decider.userId === undefined || !named.includes(decider.userId)) &&
+    !byEscalation(policy, named, decider, escalated)
   )
-    return "Only this gate's named approvers can decide it";
+    return decider.userId !== undefined && policy.escalationUserIds.includes(decider.userId)
+      ? "Only this gate's named approvers can decide it until it escalates"
+      : "Only this gate's named approvers can decide it";
   // A vote needs a person to count; a key or the demo token has none.
   if (decision === 'approved' && policy.requiredApprovals > 1 && decider.userId === undefined)
     return `This gate needs ${String(policy.requiredApprovals)} approvals from signed-in people`;
@@ -275,6 +315,10 @@ export function createApprovalService(deps: {
       const before = await repos.runs.load(runId);
       if (before === null) throw new ApprovalInvariantError(`run ${runId} vanished`);
       const decider = expiry ? EXPIRY_DECIDER : deciderFor(request, before.workflowId);
+      // Set when a backup approver decides through the escalation; the audit says so (REQ-488).
+      let escalatedDecider = false;
+      // Set when the run's input named this decider as the gate's assignee (REQ-488 part three).
+      let assignedDecider = false;
       // Only the policy sweep expires a gate, and only with policies on.
       if (expiry && repos.policies === undefined)
         throw new ApprovalInvariantError('an expiry ran without approval policies');
@@ -293,7 +337,27 @@ export function createApprovalService(deps: {
         const unasked = () => fail('invalid_request', `Approval ${id} has no form to fill in`);
         if (policy === null && request.form !== undefined) return unasked();
         if (policy !== null && !expiry) {
-          const refused = policyRefusal(policy, decider, decision);
+          // The assignee is read from the run's input each time; the input never changes.
+          const assignee =
+            policy.assigneeInputPath === null
+              ? null
+              : await repos.policies.assigneeOf(id, policy.assigneeInputPath);
+          const named =
+            assignee === null || policy.approverUserIds.includes(assignee)
+              ? policy.approverUserIds
+              : [...policy.approverUserIds, assignee];
+          assignedDecider =
+            assignee !== null &&
+            decider.userId === assignee &&
+            !policy.approverUserIds.includes(assignee);
+          // Read only when it could matter: a policy with backup approvers, a decider not named.
+          escalatedDecider =
+            policy.escalationUserIds.length > 0 &&
+            decider.userId !== undefined &&
+            !named.includes(decider.userId) &&
+            policy.escalationUserIds.includes(decider.userId) &&
+            (await repos.policies.isEscalated(id));
+          const refused = policyRefusal(policy, named, decider, decision, escalatedDecider);
           if (refused !== null) return fail('forbidden', refused);
           if (selfApproval(decider, before.triggeredByUserId)) return selfRefused();
           // Votes rely on the job lock to count, so the same invariant as a decision holds first.
@@ -343,7 +407,12 @@ export function createApprovalService(deps: {
                   votes,
                   required: policy.requiredApprovals,
                   ...(request.comment === undefined ? {} : { comment: request.comment }),
-                  ...(decider.via === 'slack' ? { decided_via: decider.via } : {}),
+                  ...(decider.via === 'slack' || decider.via === 'teams'
+                    ? { decided_via: decider.via }
+                    : {}),
+                  ...(request.link === undefined ? {} : { link: request.link }),
+                  ...(escalatedDecider ? { escalated: true } : {}),
+                  ...(assignedDecider ? { assigned: true } : {}),
                 },
               });
               log.info(
@@ -404,8 +473,13 @@ export function createApprovalService(deps: {
           workflow_id: run.workflowId,
           node_id: decided.approval.nodeId,
           ...(request.comment === undefined ? {} : { comment: request.comment }),
-          // The source's channel is the api; this says the person pressed a Slack button.
-          ...(decider.via === 'slack' ? { decided_via: decider.via } : {}),
+          // The source's channel is the api; this says the person pressed a Slack or Teams button.
+          ...(decider.via === 'slack' || decider.via === 'teams'
+            ? { decided_via: decider.via }
+            : {}),
+          ...(request.link === undefined ? {} : { link: request.link }),
+          ...(escalatedDecider ? { escalated: true } : {}),
+          ...(assignedDecider ? { assigned: true } : {}),
           after: { run_status: run.status },
         },
       });

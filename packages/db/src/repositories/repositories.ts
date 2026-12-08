@@ -14,6 +14,10 @@ import { createJobRepository, type JobRepository } from './job-repository.js';
 import { createRetentionRepository, type RetentionRepository } from './retention-repository.js';
 import { createRunEventRepository, type RunEventRepository } from './run-event-repository.js';
 import { createRunRepository, type RunRepository } from './run-repository.js';
+import {
+  createRetryPolicyRepository,
+  type RetryPolicyRepository,
+} from './retry-policy-repository.js';
 import { createScheduleRepository, type ScheduleRepository } from './schedule-repository.js';
 import { createStatsRepository, type StatsRepository } from './stats-repository.js';
 import { createStepRepository, type StepRepository } from './step-repository.js';
@@ -21,6 +25,10 @@ import { createTriggerKeyRepository, type TriggerKeyRepository } from './trigger
 import type { WorkspaceScope } from './tenancy.js';
 import { createWorkflowRepository, type WorkflowRepository } from './workflow-repository.js';
 import { createWorkflowUiRepository, type WorkflowUiRepository } from './workflow-ui-repository.js';
+import {
+  createWorkflowGitSourceRepository,
+  type WorkflowGitSourceRepository,
+} from './workflow-git-source-repository.js';
 import {
   createBuilderDraftRepository,
   type BuilderDraftRepository,
@@ -45,6 +53,8 @@ export interface Repositories {
   /** The api's run retention setting (REQ-267); the worker never calls it. */
   readonly retention: RetentionRepository;
   readonly runs: RunRepository;
+  /** Node retry policies (REQ-584): the api appends versions, the worker reads a run's pin. */
+  readonly retryPolicies: RetryPolicyRepository;
   /** The api's schedules (REQ-233); the worker never calls it. */
   readonly schedules: ScheduleRepository;
   /** The change feed outbox (REQ-235): the api's relay reads it; nothing writes it directly. */
@@ -56,6 +66,8 @@ export interface Repositories {
   readonly workflows: WorkflowRepository;
   /** The api's builder metadata (REQ-313); the worker never calls it. */
   readonly workflowUi: WorkflowUiRepository;
+  /** The api's Git links (REQ-504); the worker never calls it. */
+  readonly workflowGitSources: WorkflowGitSourceRepository;
   readonly builderDrafts: BuilderDraftRepository;
   readonly samples: SampleRepository;
   /** wait_event waitpoints (REQ-284): the worker opens and settles them, delivery receives them. */
@@ -81,6 +93,7 @@ export function createRepositories(
     jobs: createJobRepository(executor, scope),
     retention: createRetentionRepository(executor, scope),
     runs: createRunRepository(executor, scope),
+    retryPolicies: createRetryPolicyRepository(executor, scope),
     schedules: createScheduleRepository(executor, scope),
     runEvents: createRunEventRepository(executor),
     stats: createStatsRepository(executor, scope),
@@ -88,6 +101,7 @@ export function createRepositories(
     triggerKeys: createTriggerKeyRepository(executor, scope),
     workflows: createWorkflowRepository(executor, scope),
     workflowUi: createWorkflowUiRepository(executor, scope),
+    workflowGitSources: createWorkflowGitSourceRepository(executor, scope),
     builderDrafts: createBuilderDraftRepository(executor, scope),
     samples: createSampleRepository(executor, scope),
     waitpoints: createWaitpointRepository(executor, scope),
