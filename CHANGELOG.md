@@ -659,6 +659,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- In the builder, a step whose last param was set and then cleared no longer reads as an unsaved change against a stored step with no params. That kept Save as a test case closed and made publish save a draft that changed nothing (#744, D-1874).
 - Publishing a workflow with pinned `call_operation` steps no longer recompiles their checks inside its transaction when concurrent publishes evict them from the shared cache: validation gets this publish's own compiled set (#538, D-1795).
 - The site analytics test that checks Caddy's log holds no host, userinfo or port from an absolute-form target now reads each line's keys, strings and whole numbers, so a timing such as 0.000049999 no longer fails it; the raw lines are still checked for the host and userinfo words (REQ-403).
 - Traceability: REQ-416, REQ-524, REQ-526, REQ-532 and REQ-533 now read `done`. Their code and the tests that name them are on main, and the rows still said `not built`. Runs that wait on the MiniLM model stay noted in each row's verification cell.
