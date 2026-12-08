@@ -14,8 +14,6 @@ import {
 import { format, resolveConfig } from 'prettier';
 import { renderThumbnail } from '../apps/api/src/lib/template-thumbnail.js';
 
-export { renderThumbnail };
-
 const templatesRoot = new URL('../templates/', import.meta.url);
 const seedFile = new URL('../pack/data/seed_workflows.json', import.meta.url);
 

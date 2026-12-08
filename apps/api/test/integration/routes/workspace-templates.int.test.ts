@@ -363,17 +363,17 @@ describe('workspace templates in the gallery (REQ-345 part two)', () => {
        ON CONFLICT DO NOTHING`,
       [DEFAULT_ORG_ID],
     );
-    const mine = await prod.tdb.pool.query<{
-      manifest: Record<string, unknown>;
-      manifest_sha256: string;
-    }>(`SELECT manifest, manifest_sha256 FROM workspace_templates WHERE id = 'gold_gallery'`);
-    const row = mine.rows[0];
-    expect(row).toBeDefined();
+    const mine = await prod.tdb.pool.query(
+      `SELECT manifest, manifest_sha256 FROM workspace_templates WHERE id = 'gold_gallery'`,
+    );
+    const row = z
+      .object({ manifest: z.record(z.string(), z.unknown()), manifest_sha256: z.string() })
+      .parse(mine.rows[0]);
     await prod.tdb.pool.query(
       `INSERT INTO workspace_templates
          (workspace_id, id, name, manifest, manifest_sha256, source_workflow_id)
        VALUES ('ws_tpl_other', 'theirs_only', 'Theirs', $1, $2, 'wf_x')`,
-      [JSON.stringify({ ...row?.manifest, id: 'theirs_only' }), row?.manifest_sha256],
+      [JSON.stringify({ ...row.manifest, id: 'theirs_only' }), row.manifest_sha256],
     );
 
     const all = await gallery(prod);
@@ -387,11 +387,19 @@ describe('workspace templates in the gallery (REQ-345 part two)', () => {
     expect(all.slice(firstSaved).every((t) => t.source === 'workspace')).toBe(true);
     const savedIds = ids.slice(firstSaved);
     expect(savedIds).toEqual([...savedIds].sort());
+    const shippedIds = ids.slice(0, firstSaved);
+    expect(shippedIds).toEqual([...shippedIds].sort());
     expect(all[at]).toMatchObject({ source: 'workspace', name: 'Gold customers wf_tpl_gallery' });
     expect(ids).not.toContain('theirs_only');
     expect((await gallery(prod, '?q=gold%20customers%20wf_tpl_gallery')).map((t) => t.id)).toEqual([
       'gold_gallery',
     ]);
+    // trigger and uses filter the saved set as they filter the checked-in one.
+    const idsFor = async (query: string) => (await gallery(prod, query)).map((t) => t.id);
+    expect(await idsFor('?trigger=webhook')).toContain('gold_gallery');
+    expect(await idsFor('?trigger=manual')).not.toContain('gold_gallery');
+    expect(await idsFor('?uses=http_request')).toContain('gold_gallery');
+    expect(await idsFor('?uses=ai')).not.toContain('gold_gallery');
 
     const detail = TemplateDetail.parse(
       JSON.parse((await call(prod, 'GET', '/templates/gold_gallery')).body),
@@ -403,6 +411,25 @@ describe('workspace templates in the gallery (REQ-345 part two)', () => {
     expect(svg.headers['content-type']).toContain('image/svg+xml');
     expect(svg.body).toContain('<title>Gold customers wf_tpl_gallery</title>');
     expect((await call(prod, 'GET', '/templates/theirs_only')).statusCode).toBe(404);
+
+    // None of the workflow's secrets or the sample's real values leave through the gallery.
+    const exits = [
+      (await call(prod, 'GET', '/templates')).body,
+      (await call(prod, 'GET', '/templates/gold_gallery')).body,
+      svg.body,
+    ];
+    for (const leaked of [
+      'k_live_77',
+      'pw9x',
+      'shp_abc123',
+      'tok_live_9f8e7d6c5b4a',
+      HOOK_SECRET,
+      'jane.doe@acme.io',
+      'Jane Doe',
+      'ord_9931',
+    ]) {
+      for (const body of exits) expect(body, leaked).not.toContain(leaked);
+    }
   }, 20_000);
 
   it('REQ-345: a saved sample simulates through the template route', async () => {

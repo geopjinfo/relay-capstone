@@ -199,25 +199,24 @@ export function createTemplateService(deps: {
   readonly newSecret?: () => string;
 }): TemplateService {
   const newSecret = deps.newSecret ?? (() => randomBytes(32).toString('base64url'));
-  const usable = (t: StoredTemplate): boolean => (t.manifest.requires ?? []).every(deps.flagOn);
+  const usable = (m: TemplateManifest): boolean => (m.requires ?? []).every(deps.flagOn);
+  // Drawn only when read: the list never sends thumbnails, so it shouldn't build up to 100 SVGs.
   const saved = (manifest: TemplateManifest): ServedTemplate => ({
     manifest,
-    thumbnail: renderThumbnail(manifest),
+    get thumbnail() {
+      return renderThumbnail(manifest);
+    },
     source: 'workspace',
   });
   // A checked-in id always wins: save refuses one, and a later deploy that adds the same id
   // hides the saved copy rather than serving two templates under one id.
   const find = async (id: string): Promise<Result<ServedTemplate | undefined>> => {
     const t = deps.store.get(id);
-    if (t !== undefined) return ok(usable(t) ? { ...t, source: 'relay' } : undefined);
+    if (t !== undefined) return ok(usable(t.manifest) ? { ...t, source: 'relay' } : undefined);
     if (deps.workspace === undefined) return ok(undefined);
     const read = await deps.workspace.manifest(id);
     if (!read.ok) return read;
-    return ok(
-      read.value !== null && usable({ manifest: read.value, thumbnail: '' })
-        ? saved(read.value)
-        : undefined,
-    );
+    return ok(read.value !== null && usable(read.value) ? saved(read.value) : undefined);
   };
   const get = async (id: string): Promise<Result<ServedTemplate>> => {
     const t = await find(id);
@@ -228,15 +227,14 @@ export function createTemplateService(deps: {
     async list(query) {
       const shipped = deps.store
         .list()
-        .filter(usable)
+        .filter((t) => usable(t.manifest))
         .map((t): ServedTemplate => ({ ...t, source: 'relay' }));
       if (deps.workspace === undefined) return ok(shipped.filter((t) => matches(t, query)));
       const read = await deps.workspace.manifests();
       if (!read.ok) return read;
       const mine = read.value
-        .filter((m) => deps.store.get(m.id) === undefined)
+        .filter((m) => deps.store.get(m.id) === undefined && usable(m))
         .map(saved)
-        .filter(usable)
         .sort((a, b) =>
           a.manifest.id < b.manifest.id ? -1 : a.manifest.id > b.manifest.id ? 1 : 0,
         );
