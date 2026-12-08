@@ -91,11 +91,13 @@ export function createBuilderPresenceService(deps: {
         const me = await presenceOf(repos, source);
         const view = await viewOf(repos, id, me.principal);
         // Lock row before presence row, as a claim takes them, so the two never deadlock.
-        if (view.takenFromYou) await repos.builderPresence.acknowledge(id, me.principal);
+        // Only the heartbeat that clears the notice reports it, so it shows once even across tabs.
+        const told =
+          view.takenFromYou && (await repos.builderPresence.acknowledge(id, me.principal));
         await repos.builderPresence.touch(id, me, view.lock?.yours === true);
         // Read again so a first heartbeat lists the caller too.
         const seen = await viewOf(repos, id, me.principal);
-        return ok({ ...seen, takenFromYou: view.takenFromYou });
+        return ok({ ...seen, takenFromYou: told });
       }),
     edit: (id, source, takeOver) =>
       uow.transaction(async (repos) => {

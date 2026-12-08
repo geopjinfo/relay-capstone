@@ -40,9 +40,9 @@ export interface BuilderPresenceRepository {
   leave(workflowId: string, principal: string): Promise<void>;
   /**
    * Clears the take-over notice for `principal` once its tab has been told, so it shows once,
-   * not on every heartbeat while the new holder keeps the lock.
+   * not on every heartbeat while the new holder keeps the lock. True when there was one to clear.
    */
-  acknowledge(workflowId: string, principal: string): Promise<void>;
+  acknowledge(workflowId: string, principal: string): Promise<boolean>;
   /** Lets go of the lock if `principal` holds it. */
   release(workflowId: string, principal: string): Promise<void>;
 }
@@ -164,13 +164,14 @@ export function createBuilderPresenceRepository(
         .execute();
     },
     async acknowledge(workflowId, principal) {
-      await db
+      const res = await db
         .updateTable('builder_locks')
         .set({ taken_from: null })
         .where('workspace_id', '=', ws)
         .where('workflow_id', '=', workflowId)
         .where('taken_from', '=', principal)
-        .execute();
+        .executeTakeFirst();
+      return res.numUpdatedRows > 0n;
     },
     release,
   };
