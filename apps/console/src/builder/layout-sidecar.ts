@@ -1,5 +1,5 @@
 import type { WorkflowDefinition, WorkflowUi, WorkflowUiNode } from '@relay/contract';
-import type { CardPosition } from './canvas.js';
+import type { CardPosition } from './card-position.js';
 import type { BranchNames } from './condition-model.js';
 import { buildGraph, TRIGGER_ID, type Graph } from './graph-model.js';
 import { layoutGraph } from './layout.js';

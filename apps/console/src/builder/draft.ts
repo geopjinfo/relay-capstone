@@ -1,5 +1,5 @@
 import type { WorkflowDefinition } from '@relay/contract';
-import type { CardPosition } from './canvas.js';
+import type { CardPosition } from './card-position.js';
 import { record, type History } from './history.js';
 import type { Note } from './notes.js';
 

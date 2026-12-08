@@ -1832,6 +1832,7 @@ Depends on REQ-364. Decision D-1755.
 - The Workflows, Runs and Approvals pages and the builder each have one tip, shown under the page heading in a signed-in session until it is dismissed: a "Tip" note with one sentence from the copy catalogue and a "Got it" button. A screen never shows more than one, nothing opens over the page, and there is no tour.
 - "Got it" hides that screen's tip for good in this browser (`relay.hints.<screen>`) and puts focus on the page heading. Another tab follows. A blocked or full storage hides it for this page only.
 - Help has "Show tips again", which brings every tip back and says so through the polite announcer.
+- If another tab dismisses a tip while focus is inside it, focus goes to the page heading, not the page body. A viewer gets no builder tip, since it is about moving steps (D-1814).
 - The tips pass the REQ-307 voice check, say only what the screen does, and a token tab never shows one.
 
 ### REQ-366 Teaching empty states (v2 Must, G7f, size S)
@@ -1897,6 +1898,7 @@ Decision D-1810.
 - Production profile: `GET /runs?retrying=true` lists only `running` runs whose open step is in `retry_wait`, combined with the other filters as usual. A `retry_wait` row left behind by a run that ended doesn't count. The graded profile refuses the parameter (400) as before.
 - Production profile: every `GET /runs` row carries `retry`: `{node_id, step_seq, failed_attempts, next_attempt_at}` for the step waiting to retry, or null. The graded row is unchanged.
 - Console, production only: the runs list has a "Retries" facet with "Has a step retrying", kept in the URL as `retrying=1` and cleared by Clear filters. A row waiting to retry says "Retrying <step>: attempt N at <local time>", with the UTC time in its `datetime`. Outside production there is no facet and a link's `retrying=1` is not sent.
+- A row's badge says when against the list's read time: "at 14:02" today, with the date when the retry falls on another day, and "due now" once that time has passed (D-1814).
 - Not in part one: the attempt cap ("of 5"). It needs the step's retry policy, which REQ-386's retry explanation reads; part two adds it once that lands.
 
 ### REQ-372 Acknowledge runs on the attention list (v2 Should, G7, size S)
@@ -2002,6 +2004,7 @@ Depends on REQ-340 and REQ-327. Decision D-1758.
 - Each card has the template's thumbnail, its team (Finance, Support, Ops or IT), its name, one paragraph (the showcase story, else the manifest's `why`, else the definition's description), and "How it runs": the narrator's plain-English reading of the definition (REQ-327) in a disclosure. Manifest text is escaped.
 - The cards are recorded into `index.html` from the manifests by `pnpm --filter @relay/site templates:record`. A test fails while the page differs from what the manifests make, so a template change can't leave the page stale. The page reads fully with JavaScript off: every card shows.
 - A template with no team, or a team entry naming a template that is gone, stops the build. Thumbnails ship as same-origin files at `/templates/<id>.svg`.
+- A team entry for one of the two demo flows, or a template id outside `[a-z0-9_-]` (which the thumbnail address can't carry), stops the build too. The dev server sends thumbnails with `nosniff`, as Caddy does (D-1814).
 - With the page's one script, a "Show templates for" group of toggle buttons (All, Finance, Support, Ops, IT, each with its count) shows one team's cards. A polite live line says how many show.
 
 ### REQ-397 Trust and security (v2 Should, G7h)
