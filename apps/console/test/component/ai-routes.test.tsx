@@ -963,9 +963,7 @@ describe('REQ-422: the exact-match cache on routes', () => {
       );
     });
     expect(toggle).toHaveAttribute('aria-invalid', 'true');
-    expect(toggle).toHaveAccessibleDescription(
-      expect.stringContaining('cannot keep answers in the cache'),
-    );
+    expect(toggle).toHaveAccessibleDescription(/cannot keep answers in the cache/);
     await waitFor(() => {
       expect(toggle).toHaveFocus();
     });
