@@ -193,3 +193,20 @@ describe('idempotency support badge (REQ-480)', () => {
     });
   });
 });
+
+describe('first-party step badges (REQ-487)', () => {
+  it('REQ-487: Slack messages and Sheets rows may repeat, whatever their connection declares', () => {
+    const declared: ReadonlyMap<string, IdempotencySupport> = new Map([['bot', 'honoured']]);
+    const auth = { authorization: { $connection: 'bot' } };
+    expect(stepIdempotency({ type: 'slack_message', params: { auth } }, declared)).toEqual({
+      support: 'not_honoured',
+      source: 'vendor',
+      by: 'Slack',
+    });
+    expect(stepIdempotency({ type: 'sheets_append_row', params: { auth } }, declared)).toEqual({
+      support: 'not_honoured',
+      source: 'vendor',
+      by: 'Google Sheets',
+    });
+  });
+});

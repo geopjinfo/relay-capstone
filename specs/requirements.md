@@ -2846,6 +2846,20 @@ Depends on REQ-460 (connections) and REQ-207 (extension catalog). REQ-487 ships 
 - An empty channel or text, or text over 40,000 characters, fails `invalid_params` before anything is sent. Slack's answer decides the rest: `ok: true` gives the output `{channel, ts, thread_ts?}`; a token Slack refuses fails `connection_unusable`; Slack's `service_unavailable` and `ratelimited` are transient and retried (`internal_error` and `fatal_error` are not, since Slack says part of the call may have gone through); any other refusal fails the step permanently with Slack's error code in the message; an answer without `ok`, or an `ok` answer without the message `ts`, fails `upstream_invalid_response`; a value that renders to an object or a list fails `invalid_params` by name.
 - Workers with the extension catalog declare the engine feature `slack_message_step`, so an older worker never claims a run that uses the step.
 
+### REQ-487 First-party steps, part two: Google Sheets row (v2 Must, G10, size S, GR)
+
+Depends on part one and REQ-466 (OAuth2 connections). It is also the append-row piece of REQ-473 (Could), whose find and update rows and Airtable and Notion steps stay open. Decision D-1536.
+
+- With the extension catalog and `RELAY_CONNECTIONS` on, a `sheets_append_row` step appends one row to the tab `sheet` of the spreadsheet `spreadsheet_id` with Sheets' `values.append`. The api leaves the step out of its catalog while `RELAY_CONNECTIONS` is off.
+- The row comes from `columns`, keyed by column letter (A to ZZ, 1 to 200 keys); columns left out are empty cells. A whole-value template keeps its type, so a number lands as a number. Publish refuses other keys, an object or list as a literal cell, and an empty `columns`.
+- Values are always sent with `valueInputOption=RAW`, so a value that starts with `=` stays text and never becomes a formula.
+- Its only credential is `auth.authorization`, a `$connection` reference to an OAuth2 or bearer connection, checked at publish as for `slack_message`. The worker opens it only when the connection allows `https://sheets.googleapis.com`; otherwise the step fails `destination_blocked`, nothing is sent and no token is fetched. The stored step input keeps the reference, never the token.
+- A 401 refreshes an OAuth2 token once and sends again with the same step key, as for `http_request` (REQ-466 part three).
+- The step is a side effect: the dispatching checkpoint stores `{run_id}:{step_seq}` before the call. Sheets keeps no idempotency key, so a step reclaimed after dispatch can append the row twice.
+- A spreadsheet id outside Google's id alphabet, a tab name Sheets refuses, a cell that renders to an object or list, or a cell over 50,000 characters fails `invalid_params` before anything is sent. An answer without the updated range fails `upstream_invalid_response`. The output is `{spreadsheet_id, updated_range, updated_rows}`.
+- The idempotency badge shows "May repeat" (vendor Slack or Google Sheets) for both first-party steps, whatever their connection declares.
+- Workers with the extension catalog declare the engine feature `sheets_append_row_step`.
+
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
 Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decisions D-1460 (part one: recorded vendor answers and the forgery corpus) and D-1461 (part two: the drills on the production profile). Teams (REQ-462) joins the suite when it lands.
