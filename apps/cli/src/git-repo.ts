@@ -43,6 +43,8 @@ export function gitOutput(cwd: string, args: readonly string[]): string | null {
     return execFileSync('git', [...SAFE, '-C', cwd, ...args], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      // A long untracked list or a large file at the base must not read as git failing.
+      maxBuffer: 64 * 1024 * 1024,
     }).trim();
   } catch {
     return null;

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -65,6 +65,11 @@ async function preview(root: string, base: string) {
   return { ...res, md: readFileSync(out, 'utf8') };
 }
 
+/** A path or name as the comment shows it: code, with punctuation as entities. */
+const inCode = (s: string) =>
+  `<code>${s.replace(/[^A-Za-z0-9 /-]/g, (c) => `&#${String(c.codePointAt(0))};`)}</code>`;
+const W = 'relay/workflows/';
+
 const big = {
   trigger: { body: { amount_usd: 250, employee_email: 'a@x.test', description: 'desk' } },
 };
@@ -78,23 +83,21 @@ describe('relay preview', () => {
     const { code, out, md } = await preview(root, base);
     expect(code).toBe(EXIT.ok);
     expect(out).toEqual([
-      'relay/workflows/wf_expense_approval.json changed valid',
-      'relay/workflows/wf_new.json added valid',
-      'relay/workflows/wf_old.json deleted deleted',
+      '"relay/workflows/wf_expense_approval.json" changed valid',
+      '"relay/workflows/wf_new.json" added valid',
+      '"relay/workflows/wf_old.json" deleted deleted',
     ]);
     expect(md.startsWith(`${PREVIEW_MARKER}\n### Relay preview\n`)).toBe(true);
     expect(md).toContain(
-      `3 workflows changed against <code>${base.slice(0, 12)}</code>: 2 valid, 0 invalid, 1 deleted; no test cases.`,
+      `3 workflows changed against ${inCode(base.slice(0, 12))}: 2 valid, 0 invalid, 1 deleted; no test cases.`,
     );
-    expect(md).toContain(
-      '#### <code>relay/workflows/wf_expense_approval.json</code>: changed, valid',
-    );
+    expect(md).toContain(`#### ${inCode(`${W}wf_expense_approval.json`)}: changed, valid`);
     expect(md).toContain('~ nodes.is_large.params.right: "100" -> "500"');
     // The narration diff names the edit in words, before and after.
     expect(md).toMatch(/^- .*100.*$/m);
     expect(md).toMatch(/^\+ .*500.*$/m);
-    expect(md).toContain('#### <code>relay/workflows/wf_new.json</code>: added, valid');
-    expect(md).toContain('#### <code>relay/workflows/wf_old.json</code>: deleted');
+    expect(md).toContain(`#### ${inCode(`${W}wf_new.json`)}: added, valid`);
+    expect(md).toContain(`#### ${inCode(`${W}wf_old.json`)}: deleted`);
   });
 
   it('REQ-505: simulates each test case in relay/tests/<id>/, and a changed case alone previews its workflow', async () => {
@@ -106,14 +109,14 @@ describe('relay preview', () => {
     });
     const { code, out, md } = await preview(root, base);
     expect(out).toEqual([
-      'relay/workflows/wf_expense_approval.json tests valid: large.json passed, rejected.json failed',
+      '"relay/workflows/wf_expense_approval.json" tests valid: "large.json" passed, "rejected.json" failed',
     ]);
     expect(code).toBe(EXIT.failed);
     expect(md).toContain('test cases changed, valid');
-    expect(md).toContain('<details><summary><code>large.json</code> passed</summary>');
+    expect(md).toContain(`<details><summary>${inCode('large.json')} passed</summary>`);
     expect(md).toContain('approval finance_gate approve');
     expect(md).toContain('end succeeded after 3 steps');
-    expect(md).toContain('<details><summary><code>rejected.json</code> failed</summary>');
+    expect(md).toContain(`<details><summary>${inCode('rejected.json')} failed</summary>`);
     expect(md).toContain('end cancelled');
   });
 
@@ -124,10 +127,10 @@ describe('relay preview', () => {
     write(root, 'relay/workflows/wf_broken.json', '{ not json');
     const { code, md } = await preview(root, base);
     expect(code).toBe(EXIT.failed);
-    expect(md).toContain('#### <code>relay/workflows/wf_old.json</code>: changed, invalid');
+    expect(md).toContain(`#### ${inCode(`${W}wf_old.json`)}: changed, invalid`);
     expect(md).toMatch(/error \w+: .*missing/);
-    expect(md).toContain('Not run (the definition is invalid): <code>one.json</code>');
-    expect(md).toContain('#### <code>relay/workflows/wf_broken.json</code>: added, invalid');
+    expect(md).toContain(`Not run (the definition is invalid): ${inCode('one.json')}`);
+    expect(md).toContain(`#### ${inCode(`${W}wf_broken.json`)}: added, invalid`);
     expect(md).toContain('error invalid_request: (root): not valid JSON');
   });
 
@@ -145,6 +148,48 @@ describe('relay preview', () => {
     expect(outsideFences).not.toMatch(/^## Approved/m);
   });
 
+  it('REQ-505: a symlink, in a workflow or a tests folder, is never followed out of the repository', async () => {
+    const { root, base } = repo();
+    const outside = mkdtempSync(join(tmpdir(), 'relay-505-secret-'));
+    writeFileSync(join(outside, 'creds.json'), JSON.stringify({ token: 'runner-secret-value' }));
+    mkdirSync(join(outside, 'cases'));
+    writeFileSync(
+      join(outside, 'cases', 'x.json'),
+      JSON.stringify({ trigger: { body: { s: 'runner-secret-value' } } }),
+    );
+    symlinkSync(join(outside, 'creds.json'), join(root, 'relay/workflows/leak.json'));
+    mkdirSync(join(root, 'relay/tests'), { recursive: true });
+    symlinkSync(join(outside, 'cases'), join(root, 'relay/tests/wf_old'));
+    write(root, 'relay/workflows/wf_old.json', notify('wf_old', 'changed'));
+    mkdirSync(join(root, 'relay/workflows/dir.json'));
+    const { code: exit, md } = await preview(root, base);
+    expect(md).not.toContain('runner-secret-value');
+    expect(md).toContain(`#### ${inCode(`${W}leak.json`)}: added, invalid`);
+    expect(md).toContain('not a regular file');
+    expect(exit).toBe(EXIT.failed);
+  });
+
+  it('REQ-505: a newline or markdown in a file name stays inside its code span, and the log line stays one line', async () => {
+    const { root, base } = repo();
+    const name = 'x\n# Pwned [click](mailto:e) <b> www.evil.test @octocat\n::add-mask::y.json';
+    write(root, `relay/workflows/${name}`, notify('wf_x', 'hi'));
+    const { out, md } = await preview(root, base);
+    expect(md).not.toMatch(/^# Pwned/m);
+    expect(md).not.toContain('@octocat');
+    expect(md).not.toContain('www.evil.test');
+    expect(md).not.toContain('](');
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatch(/^"relay\/workflows\/x\\n# Pwned/);
+  });
+
+  it('REQ-505: a file that is not a definition still lists its test cases as not run', async () => {
+    const { root, base } = repo();
+    write(root, 'relay/workflows/wf_old.json', { id: 'wf_old', nodes: 'nope' });
+    write(root, 'relay/tests/wf_old/one.json', {});
+    const { md } = await preview(root, base);
+    expect(md).toContain(`Not run (the definition is invalid): ${inCode('one.json')}`);
+  });
+
   it('REQ-505: a base that is not a commit, or looks like an option, is a usage error', async () => {
     const { root } = repo();
     const unknown = await run(['preview', '--base', 'f'.repeat(40)], noServer, { cwd: root });
@@ -160,7 +205,7 @@ describe('relay preview', () => {
     const { root, base } = repo();
     const { code, md } = await preview(root, base);
     expect(code).toBe(EXIT.ok);
-    expect(md).toContain(`No workflow changes against <code>${base.slice(0, 12)}</code>.`);
+    expect(md).toContain(`No workflow changes against ${inCode(base.slice(0, 12))}.`);
   });
 
   it('REQ-505: the comment stays under the size limit and names what it left out', () => {
@@ -178,8 +223,9 @@ describe('relay preview', () => {
       cases: [],
     });
     const md = renderPreview({ base: 'a'.repeat(40), reports: [1, 2, 3, 4, 5].map(report) });
-    expect(md.length).toBeLessThanOrEqual(MAX_COMMENT_CHARS + 2_000);
-    expect(md).toMatch(/Not shown, the comment would be too long: .*wf_5\.json/);
+    expect(md.length).toBeLessThanOrEqual(MAX_COMMENT_CHARS);
+    expect(md).toContain('Not shown, the comment would be too long: ');
+    expect(md).toContain(`${inCode(`${W}wf_5.json`)}. The job log lists the result of each.`);
   });
 
   it('REQ-505: the narration diff keeps shared lines and marks only what changed', () => {

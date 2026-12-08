@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { narrate, narrationText, SimulateRequest, WorkflowDefinition } from '@relay/contract';
 import { validateDefinition, type Catalog } from '@relay/engine';
@@ -13,6 +13,30 @@ import { renderPreview, type CaseResult, type FileReport } from './preview-markd
 export const TESTS_DIR = join('relay', 'tests');
 /** A preview is a review aid: past this many cases a workflow's rest are listed as not run. */
 export const MAX_CASES = 20;
+/** A definition or case file larger than this is refused rather than read. */
+export const MAX_FILE_BYTES = 1024 * 1024;
+
+/**
+ * The checkout comes from the pull request, fork included, so a file is read only when it is a
+ * regular file whose real path is inside the repository: a symlink could otherwise pull any file
+ * on the runner into a public comment.
+ */
+function readInside(root: string, path: string): { text: string } | { problem: string } {
+  const full = join(root, path);
+  let stat;
+  try {
+    stat = lstatSync(full);
+  } catch {
+    return { problem: 'not found in the checkout' };
+  }
+  if (!stat.isFile()) return { problem: 'not a regular file (a symlink or folder is not read)' };
+  if (stat.size > MAX_FILE_BYTES) return { problem: 'larger than 1 MiB' };
+  const real = realpathSync(full);
+  if (!real.startsWith(`${realpathSync(root)}${sep}`)) {
+    return { problem: 'its folder leads outside the repository' };
+  }
+  return { text: readFileSync(real, 'utf8') };
+}
 
 type Change = FileReport['change'];
 
@@ -36,7 +60,8 @@ function changedPaths(root: string, base: string, dir: string): Map<string, Chan
     '--',
     dir,
   ]);
-  for (const path of (untracked ?? '').split('\0')) if (path !== '') out.set(path, 'added');
+  if (untracked === null) throw new UsageError(`git ls-files failed in ${root}`);
+  for (const path of untracked.split('\0')) if (path !== '') out.set(path, 'added');
   return out;
 }
 
@@ -117,8 +142,10 @@ async function runCase(
 
 /** Case files for a workflow id, sorted, from the working tree. */
 function caseFiles(root: string, id: string): string[] {
+  const dir = join(root, TESTS_DIR, id);
   try {
-    return readdirSync(join(root, TESTS_DIR, id), { withFileTypes: true })
+    if (!realpathSync(dir).startsWith(`${realpathSync(root)}${sep}`)) return [];
+    return readdirSync(dir, { withFileTypes: true })
       .filter((e) => e.isFile() && e.name.endsWith('.json'))
       .map((e) => e.name)
       .sort();
@@ -137,10 +164,24 @@ function fileOfId(root: string, workflowsDir: string, id: string): string | null
     return null;
   }
   for (const name of names.sort()) {
-    const { definition } = parseDefinition(readFileSync(join(workflowsDir, name), 'utf8'));
-    if (definition?.id === id) return relative(root, join(workflowsDir, name)).split(sep).join('/');
+    const path = relative(root, join(workflowsDir, name)).split(sep).join('/');
+    const read = readInside(root, path);
+    if ('text' in read && parseDefinition(read.text).definition?.id === id) return path;
   }
   return null;
+}
+
+const ID = /^[A-Za-z0-9_-]{1,100}$/;
+
+/** The id of a file that isn't a valid definition, when it names one a tests folder could use. */
+function rawId(text: string | null): string | null {
+  if (text === null) return null;
+  try {
+    const id: unknown = asRecord(JSON.parse(text))['id'];
+    return typeof id === 'string' && ID.test(id) ? id : null;
+  } catch {
+    return null;
+  }
 }
 
 async function reportFile(
@@ -151,13 +192,35 @@ async function reportFile(
   change: Change,
 ): Promise<FileReport> {
   const before = change === 'added' ? null : gitOutput(root, ['show', `${base}:${path}`]);
-  const after = change === 'deleted' ? null : readFileSync(join(root, path), 'utf8');
-  const old = parseDefinition(before).definition;
+  if (change !== 'added' && before === null) {
+    throw new UsageError(`git show ${base.slice(0, 12)}:${path} failed in ${root}`);
+  }
+  const read = change === 'deleted' ? { text: null } : readInside(root, path);
+  if ('problem' in read) {
+    return {
+      path,
+      change,
+      id: null,
+      verdict: 'invalid',
+      problems: [`error invalid_request: (root): ${read.problem}`],
+      diff: [],
+      narration: { before: null, after: null },
+      cases: [],
+    };
+  }
+  const after = read.text;
+  // Too large to be a definition someone reviews; compared as if it had no earlier version.
+  const old = parseDefinition(
+    before !== null && before.length > MAX_FILE_BYTES ? null : before,
+  ).definition;
   const now = parseDefinition(after);
   const report = {
     path,
     change,
-    diff: diffLines(redacted(before), redacted(after)),
+    diff: diffLines(
+      redacted(before !== null && before.length > MAX_FILE_BYTES ? null : before),
+      redacted(after),
+    ),
     narration: {
       before: old === null ? null : narrationText(narrate(old)),
       after: now.definition === null ? null : narrationText(narrate(now.definition)),
@@ -167,7 +230,9 @@ async function reportFile(
     return { ...report, id: old?.id ?? null, verdict: 'deleted', problems: [], cases: [] };
   }
   if (now.definition === null) {
-    return { ...report, id: null, verdict: 'invalid', problems: now.problems, cases: [] };
+    const id = rawId(after);
+    const notRun = id === null ? [] : caseFiles(root, id);
+    return { ...report, id, verdict: 'invalid', problems: now.problems, cases: [], notRun };
   }
   const checked = validateDefinition(now.definition, catalog, ALL_FEATURES);
   const problems = [
@@ -179,8 +244,12 @@ async function reportFile(
   const cases: CaseResult[] = [];
   if (checked.ok) {
     for (const name of names.slice(0, MAX_CASES)) {
-      const text = readFileSync(join(root, TESTS_DIR, id, name), 'utf8');
-      cases.push(await runCase(catalog, now.definition, name, text));
+      const file = readInside(root, join(TESTS_DIR, id, name));
+      cases.push(
+        'text' in file
+          ? await runCase(catalog, now.definition, name, file.text)
+          : { name, status: 'invalid', lines: [`error invalid_request: ${file.problem}`] },
+      );
     }
   }
   return {
@@ -192,6 +261,11 @@ async function reportFile(
     notRun: checked.ok ? names.slice(MAX_CASES) : names,
   };
 }
+
+const errorName = (err: unknown): string => (err instanceof Error ? err.name : 'error');
+
+/** A job log line: JSON-quoted, so a path can't add a line or start a workflow command. */
+const logged = (s: string): string => JSON.stringify(s);
 
 /**
  * `relay preview --base <ref>` (REQ-505): what a pull request does to the workflows kept in Git,
@@ -217,8 +291,11 @@ export async function previewCommand(
     throw new UsageError(`${opts.base} is not a commit in ${roots.root}; fetch it first`);
   }
   const workflowsRel = relative(roots.root, roots.workflowsDir).split(sep).join('/');
+  // Top level only, where `relay pull --all` writes and test cases find their workflow.
   const files = new Map(
-    [...changedPaths(roots.root, commit, workflowsRel)].filter(([p]) => p.endsWith('.json')),
+    [...changedPaths(roots.root, commit, workflowsRel)].filter(
+      ([p]) => p.endsWith('.json') && !p.slice(workflowsRel.length + 1).includes('/'),
+    ),
   );
   // A changed test case previews its workflow even when the definition didn't change.
   const testIds = new Set(
@@ -234,15 +311,30 @@ export async function previewCommand(
 
   const reports: FileReport[] = [];
   for (const [path, change] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
-    reports.push(await reportFile(catalog, roots.root, commit, path, change));
+    try {
+      reports.push(await reportFile(catalog, roots.root, commit, path, change));
+    } catch (err) {
+      if (err instanceof UsageError) throw err;
+      // A definition nested deep enough to exhaust the stack, say: one file fails, not the run.
+      reports.push({
+        path,
+        change,
+        id: null,
+        verdict: 'invalid',
+        problems: [`error invalid_request: (root): could not be previewed (${errorName(err)})`],
+        diff: [],
+        narration: { before: null, after: null },
+        cases: [],
+      });
+    }
   }
   const markdown = renderPreview({ base: commit, reports });
   if (opts.out === undefined) io.out(markdown);
   else {
     writeFileSync(opts.out, `${markdown}\n`);
     for (const r of reports) {
-      const cases = r.cases.map((c) => `${c.name} ${c.status}`).join(', ');
-      io.out(`${r.path} ${r.change} ${r.verdict}${cases === '' ? '' : `: ${cases}`}`);
+      const cases = r.cases.map((c) => `${logged(c.name)} ${c.status}`).join(', ');
+      io.out(`${logged(r.path)} ${r.change} ${r.verdict}${cases === '' ? '' : `: ${cases}`}`);
     }
   }
   const bad = reports.some(

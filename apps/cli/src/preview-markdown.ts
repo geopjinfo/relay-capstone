@@ -2,6 +2,8 @@
 export const PREVIEW_MARKER = '<!-- relay-preview -->';
 /** GitHub refuses a comment over 65,536 characters; the rest leaves room for the closing note. */
 export const MAX_COMMENT_CHARS = 60_000;
+/** Room kept for the closing note: ten names of at most 60 characters, each escaped. */
+const NOTE_RESERVE = 10 * 60 * 10 + 400;
 
 export interface CaseResult {
   readonly name: string;
@@ -29,14 +31,17 @@ const UNSAFE =
   /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
 const clean = (s: string): string => s.replace(UNSAFE, ' ');
 
-/** Inline text from the pull request, as code: no markdown, links or mentions inside. */
-function code(s: string): string {
-  const escaped = clean(s)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/`/g, '&#96;');
+/**
+ * Inline text from the pull request, on one line and as code. Markdown is still parsed between
+ * inline HTML tags, so every character but letters, digits, space, `/` and `-` becomes an
+ * entity: no emphasis, link, autolink (`www.` needs its dots), mention or line break survives.
+ */
+function code(s: string, max = 200): string {
+  const chars = Array.from(clean(s).replace(/\s/g, ' '));
+  const shown = chars.length > max ? [...chars.slice(0, max - 3), '.', '.', '.'] : chars;
+  const escaped = shown
+    .map((c) => (/^[A-Za-z0-9 /-]$/.test(c) ? c : `&#${String(c.codePointAt(0) ?? 32)};`))
+    .join('');
   return `<code>${escaped}</code>`;
 }
 
@@ -117,7 +122,7 @@ function caseSection(r: FileReport): string[] {
   const notRun = r.notRun ?? [];
   if (notRun.length > 0) {
     const why = r.verdict === 'invalid' ? 'the definition is invalid' : 'over the cap per workflow';
-    out.push(`Not run (${why}): ${notRun.map(code).join(', ')}`, '');
+    out.push(`Not run (${why}): ${notRun.map((n) => code(n)).join(', ')}`, '');
   }
   return out;
 }
@@ -168,15 +173,16 @@ export function renderPreview(input: {
   const left: string[] = [];
   for (const r of input.reports) {
     const section = `\n${fileSection(r)}`;
-    if (left.length === 0 && text.length + section.length <= MAX_COMMENT_CHARS) text += section;
-    else left.push(r.path);
+    if (left.length === 0 && text.length + section.length <= MAX_COMMENT_CHARS - NOTE_RESERVE) {
+      text += section;
+    } else left.push(r.path);
   }
   if (left.length > 0) {
     const names = left
-      .slice(0, 20)
-      .map((p) => code(p.length > 120 ? `${p.slice(0, 117)}...` : p))
+      .slice(0, 10)
+      .map((p) => code(p, 60))
       .join(', ');
-    const more = left.length > 20 ? ` and ${String(left.length - 20)} more` : '';
+    const more = left.length > 10 ? ` and ${String(left.length - 10)} more` : '';
     text += `\n\nNot shown, the comment would be too long: ${names}${more}. The job log lists the result of each.`;
   }
   return text;
