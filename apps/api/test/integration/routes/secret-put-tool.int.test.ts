@@ -41,6 +41,7 @@ async function secretPut(
   }
 }
 
+// Each case spawns the tool through tsx, a few seconds a run on a loaded machine.
 describe('secret-put tool (REQ-509 part three)', () => {
   let h: ApiHarness;
   beforeAll(async () => {
@@ -83,7 +84,7 @@ describe('secret-put tool (REQ-509 part three)', () => {
       ['system', 'cli'],
     ]);
     expect(JSON.stringify(audit.rows)).not.toContain(VALUE);
-  });
+  }, 60_000);
 
   it('REQ-509: refuses a bad name, an empty value or a missing KEK before touching the database', async () => {
     const bad = await secretPut('postgres://nobody@127.0.0.1:1/none', ['--name', '1BAD'], {
@@ -100,7 +101,7 @@ describe('secret-put tool (REQ-509 part three)', () => {
     });
     expect(noKek.code).toBe(2);
     expect(noKek.stderr).toContain('RELAY_SECRETS_KEK');
-  });
+  }, 60_000);
   it('REQ-509: reads the value from RELAY_SECRET_VALUE_FILE first, and stores again once every version is revoked', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'secret-put-'));
     try {
@@ -138,5 +139,5 @@ describe('secret-put tool (REQ-509 part three)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 });
