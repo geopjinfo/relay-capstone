@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Runs waiting to retry (REQ-369 part one, D-1810): in production `GET /runs?retrying=true` lists running runs whose step waits in `retry_wait`, and every run list row carries `retry` (step, failed attempts, next attempt time); the console's runs list adds a "Has a step retrying" facet and shows "Retrying <step>: attempt N at <time>" on those rows.
 - Key-leak check for the gateway (REQ-427 part one, D-1646): an e2e test drives connection register, rotate, revoke and test, a provider that repeats a key in its errors and answers, the run key and routed runs with capture on, through the gateway process, the api and a worker at `trace`, then searches their logs, the worker's exported spans, every api answer and every database row for each secret. The gateway's wiring moves into `composeGateway` (`apps/prism-lite/src/compose.ts`) so the test runs the same composition as `main.ts`.
 - Step estimate at publish (REQ-373 part one, D-1751): the publish dialog shows the most one run can take, worked out from the definition alone: steps (the longest path, or the step cap when a loop is reachable), AI calls with their repair, approvals, fixed delays, and the caps.
 - Eval suite prompt references (REQ-500 part four, D-1727): with the prompt registry on, a suite save's `prompt` may be `{"$prompt": "<sha256>"}`; the save freezes that registry version's text into the suite version, and every suite read carries `prompt_sha256`.

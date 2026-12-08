@@ -1852,6 +1852,13 @@ Decisions D-1680 (api), D-1681 (console).
 - Production profile: `GET /runs/{id}/version` (`runs:read`) answers `{run_id, workflow_id, workflow_version, current_version}`: the version the run executes as recorded when it was triggered (re-runs keep theirs, and a later publish doesn't change it), and the version its workflow serves now. A run from before versions answers `workflow_version: null`, a workflow saved back to a draft `current_version: null`. The run shape itself (`GET /runs/{id}`) is unchanged, since strict clients parse it; the graded profile has no such route and `apps/api/openapi.json` is unchanged.
 - Console: the run page header says "Ran on v7" and, when the workflow serves another version now, "(current v9)" with a link to the workflow page's comparison of the two. A run with no version, or on a deployment without versions, shows neither.
 
+### REQ-369 Retrying facet and badge, part one (v2 Should, G7, size S)
+Decision D-1810.
+- Production profile: `GET /runs?retrying=true` lists only `running` runs whose open step is in `retry_wait`, combined with the other filters as usual. A `retry_wait` row left behind by a run that ended doesn't count. The graded profile refuses the parameter (400) as before.
+- Production profile: every `GET /runs` row carries `retry`: `{node_id, step_seq, failed_attempts, next_attempt_at}` for the step waiting to retry, or null. The graded row is unchanged.
+- Console, production only: the runs list has a "Retries" facet with "Has a step retrying", kept in the URL as `retrying=1` and cleared by Clear filters. A row waiting to retry says "Retrying <step>: attempt N at <local time>", with the UTC time in its `datetime`. Outside production there is no facet and a link's `retrying=1` is not sent.
+- Not in part one: the attempt cap ("of 5"). It needs the step's retry policy, which REQ-386's retry explanation reads; part two adds it once that lands.
+
 ### REQ-372 Acknowledge runs on the attention list (v2 Should, G7, size S)
 Decisions D-1683 (api), D-1684 (console).
 - Production profile: `POST /runs/{id}/acknowledge` (`runs:cancel`, the grant cancel takes) acknowledges a finished run. The first call writes one audit row (area `runs`, action `acknowledged`, target the run, with its status and workflow in the summary) and answers `{run_id, acknowledged_at}`; a later call answers the first time and writes nothing. The run itself never changes: no status, column or event moves. A run still queued, running or waiting answers 409 `run_not_finished`; an unknown run, or another workspace's, 404.
