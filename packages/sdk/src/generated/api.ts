@@ -65946,6 +65946,10 @@ export interface paths {
                     };
                     trigger: {
                       catch_up?: string;
+                      concurrency?: {
+                        key: string;
+                        limit: number;
+                      };
                       cron?: string;
                       dedupe?: boolean;
                       overlap?: string;
@@ -66140,6 +66144,10 @@ export interface paths {
                     };
                     trigger: {
                       catch_up?: string;
+                      concurrency?: {
+                        key: string;
+                        limit: number;
+                      };
                       cron?: string;
                       dedupe?: boolean;
                       overlap?: string;
@@ -89959,6 +89967,10 @@ export interface paths {
                     };
                     trigger: {
                       catch_up?: string;
+                      concurrency?: {
+                        key: string;
+                        limit: number;
+                      };
                       cron?: string;
                       dedupe?: boolean;
                       overlap?: string;
@@ -90153,6 +90165,10 @@ export interface paths {
                     };
                     trigger: {
                       catch_up?: string;
+                      concurrency?: {
+                        key: string;
+                        limit: number;
+                      };
                       cron?: string;
                       dedupe?: boolean;
                       overlap?: string;
@@ -97726,6 +97742,10 @@ export interface paths {
               };
               trigger: {
                 catch_up?: string;
+                concurrency?: {
+                  key: string;
+                  limit: number;
+                };
                 cron?: string;
                 dedupe?: boolean;
                 overlap?: string;
@@ -124381,6 +124401,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -125222,6 +125246,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -138777,6 +138805,10 @@ export interface paths {
             };
             trigger: {
               catch_up?: string;
+              concurrency?: {
+                key: string;
+                limit: number;
+              };
               cron?: string;
               dedupe?: boolean;
               overlap?: string;
@@ -138863,6 +138895,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -140007,6 +140043,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -140677,6 +140717,10 @@ export interface paths {
             };
             trigger: {
               catch_up?: string;
+              concurrency?: {
+                key: string;
+                limit: number;
+              };
               cron?: string;
               dedupe?: boolean;
               overlap?: string;
@@ -140763,6 +140807,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -144926,6 +144974,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -148545,6 +148597,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -163754,6 +163810,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -177685,6 +177745,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -178490,6 +178554,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -179770,6 +179838,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -181024,6 +181096,10 @@ export interface paths {
             };
             trigger: {
               catch_up?: string;
+              concurrency?: {
+                key: string;
+                limit: number;
+              };
               cron?: string;
               dedupe?: boolean;
               overlap?: string;
