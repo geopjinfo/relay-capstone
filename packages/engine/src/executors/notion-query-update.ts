@@ -1,5 +1,5 @@
 import type { PlannedStep } from '../planner/plan-next-step.js';
-import type { SideEffectClient } from '../ports/side-effect-client.js';
+import { UpstreamError, type SideEffectClient } from '../ports/side-effect-client.js';
 import type { StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
 import {
@@ -89,6 +89,10 @@ export function notionMatch(
         if (typeof raw !== 'boolean') return { ok: false, message: `${at} is not true or false` };
         conditions.push({ name, type, value: raw });
       } else {
+        // Only a literal "" asks for an empty property: a template that rendered nothing must
+        // not widen the match to every page where the property is blank.
+        if (raw === null || raw === undefined)
+          return { ok: false, message: `${at} is empty; use "" to match an empty property` };
         const text = scalarText(raw);
         if (text === null) return { ok: false, message: `${at} is not text` };
         if (text.length > MATCH_TEXT_MAX)
@@ -290,7 +294,12 @@ export function notionUpdatePageExecutor(deps: { client: SideEffectClient }): No
           attempts: [sentRecord(response)],
         };
       } catch (err) {
-        return sendFailure(err);
+        const failed = sendFailure(err);
+        // Notion's 409 is a write that collided with another edit; it asks for a retry, and
+        // setting the same values again is harmless.
+        return err instanceof UpstreamError && err.status === 409
+          ? { ...failed, class: 'transient' }
+          : failed;
       }
     },
   };

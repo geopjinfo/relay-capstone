@@ -69,6 +69,7 @@ class Client implements SideEffectClient {
   };
   // The step row as the send saw it: the dispatching checkpoint must already hold the key.
   readonly atSend: unknown[] = [];
+  readonly dispatchingAtSend: number[] = [];
   async send(req: OutboundRequest): Promise<OutboundResponse> {
     this.sent.push(req);
     const row = await db.pool.query<{ status: string; idempotency_key: string | null }>(
@@ -76,6 +77,10 @@ class Client implements SideEffectClient {
       [req.idempotencyKey ?? null],
     );
     this.atSend.push(row.rows[0]);
+    const open = await db.pool.query<{ status: string }>(
+      "SELECT status FROM steps WHERE status = 'dispatching'",
+    );
+    this.dispatchingAtSend.push(open.rows.length);
     const fail = this.fail;
     this.fail = null;
     if (fail !== null) throw fail;
@@ -296,8 +301,8 @@ describe('notion query and update through the worker', () => {
       'notion-version': '2026-03-11',
     });
     expect(client.sent[0]?.idempotencyKey).toBeUndefined();
-    // A read writes no dispatching checkpoint, so no keyed step row exists at the send.
-    expect(client.atSend).toEqual([undefined]);
+    // A read writes no dispatching checkpoint: no step row is dispatching at the send.
+    expect(client.dispatchingAtSend).toEqual([0]);
     expect(JSON.stringify(step?.resolved_input)).not.toContain('ntnSecret');
     const row = await db.pool.query<{ idempotency_key: string | null; output: unknown }>(
       'SELECT idempotency_key, output FROM steps WHERE run_id = $1',
@@ -321,8 +326,8 @@ describe('notion query and update through the worker', () => {
   });
 
   it('REQ-473: an update sends the step key after its dispatching checkpoint', async () => {
-    const v = await put('notion_oauth', { type: 'bearer', secrets: { token: 'ntnSecret.2' } });
-    const runId = await trigger(post('notion_oauth'), { notion_oauth: v });
+    const v = await put('notion_token_2', { type: 'bearer', secrets: { token: 'ntnSecret.2' } });
+    const runId = await trigger(post('notion_token_2'), { notion_token_2: v });
     const { step, run } = await runOnce(runId);
     expect(step?.error).toBeNull();
     expect(run?.status).toBe('succeeded');

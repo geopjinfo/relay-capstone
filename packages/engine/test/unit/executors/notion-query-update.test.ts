@@ -222,10 +222,11 @@ describe('notion_query_pages step', () => {
         'not a Notion id',
       ],
       [query({}), 'match is empty'],
+      [query({ A: { email: '{{trigger.body.none}}' } }), 'use "" to match an empty property'],
     ] as const) {
       const client = new FakeSideEffectClient();
       const result = await notionQueryPagesExecutor({ client }).execute(
-        opened(planned(p, { word: 'x/../y', obj: { a: 1 } })),
+        opened(planned(p, { word: 'x/../y', obj: { a: 1 }, none: null })),
         ctx,
       );
       expect(result, message).toMatchObject({ kind: 'failed', error: { code: 'invalid_params' } });
@@ -238,6 +239,53 @@ describe('notion_query_pages step', () => {
       ),
     }).execute(opened(planned(query({ A: { title: 'a' } }))), ctx);
     expect(timeout).toMatchObject({ class: 'transient' });
+  });
+
+  it('REQ-473: numbers and checkboxes match exactly, and the limit cuts exact matches', async () => {
+    const client = new FakeSideEffectClient().answer(
+      listed([
+        pageOf(ID('a'), {
+          Score: { type: 'number', number: 3.5 },
+          Done: { type: 'checkbox', checkbox: true },
+        }),
+        pageOf(ID('b'), {
+          Score: { type: 'number', number: 3 },
+          Done: { type: 'checkbox', checkbox: false },
+        }),
+        pageOf(ID('c'), {
+          Score: { type: 'number', number: 3 },
+          Done: { type: 'checkbox', checkbox: true },
+        }),
+        pageOf(ID('e'), {
+          Score: { type: 'number', number: 3 },
+          Done: { type: 'checkbox', checkbox: true },
+        }),
+      ]),
+    );
+    const result = await notionQueryPagesExecutor({ client }).execute(
+      opened(planned(query({ Score: { number: 3 }, Done: { checkbox: true } }, { limit: 1 }))),
+      ctx,
+    );
+    expect(result).toMatchObject({
+      kind: 'succeeded',
+      output: { count: 1, truncated: false, pages: [{ id: ID('c') }] },
+    });
+  });
+
+  it('REQ-473: an answer without results fails the query loudly', async () => {
+    const client = new FakeSideEffectClient().answer({
+      status: 200,
+      body: { object: 'list' },
+      replayed: false,
+    });
+    const result = await notionQueryPagesExecutor({ client }).execute(
+      opened(planned(query({ A: { title: 'a' } }))),
+      ctx,
+    );
+    expect(result).toMatchObject({
+      kind: 'failed',
+      error: { code: 'upstream_invalid_response' },
+    });
   });
 
   it('REQ-473: a property named __proto__ stays a plain property in the output', async () => {
@@ -302,6 +350,17 @@ describe('notion_update_page step', () => {
     expect(
       await run(new UpstreamError('upstream_http', 'transient', 'HTTP 502', { status: 502 })),
     ).toMatchObject({ class: 'transient' });
+    // Notion's 409 is an edit collision it asks to retry.
+    expect(
+      await run(new UpstreamError('upstream_http', 'permanent', 'HTTP 409', { status: 409 })),
+    ).toMatchObject({ class: 'transient' });
+    expect(
+      await run(new UpstreamError('upstream_http', 'permanent', 'HTTP 400', { status: 400 })),
+    ).toMatchObject({ class: 'permanent' });
+    const bare = await notionUpdatePageExecutor({
+      client: new FakeSideEffectClient().answer({ status: 200, body: {}, replayed: false }),
+    }).execute(opened(planned(update({ A: { number: 1 } }), {}, 'notion_update_page')), ctx);
+    expect(bare).toMatchObject({ kind: 'failed', error: { code: 'upstream_invalid_response' } });
   });
 
   it('REQ-473: a bad page id or property sends nothing', async () => {

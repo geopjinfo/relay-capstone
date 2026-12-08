@@ -274,11 +274,6 @@ function refused(
   };
 }
 
-/**
- * Plans the run's next step without any I/O (SAD section 6, planner). An open row is resumed with
- * its step_seq and key. Otherwise the cap is checked before a step_seq is allocated, so a refusal
- * writes no row and isn't counted (D-057).
- */
 // The params whose values keep their types when they render: a code step's input (D-955), an
 // operation call's values, which its typed params check reads (D-1514), and the first-party
 // steps' cells, fields, matches and properties, so a number lands as a number (D-1536 to D-1660).
@@ -295,6 +290,11 @@ const TYPED_PARAMS: Readonly<Partial<Record<string, readonly string[]>>> = {
   notion_update_page: ['properties'],
 };
 
+/**
+ * Plans the run's next step without any I/O (SAD section 6, planner). An open row is resumed with
+ * its step_seq and key. Otherwise the cap is checked before a step_seq is allocated, so a refusal
+ * writes no row and isn't counted (D-057).
+ */
 export function planNextStep(input: PlanInput): PlanOutcome {
   if (input.openStep !== null) return resume(input, input.openStep);
   if (input.currentNodeId === null) return { kind: 'finished' };
