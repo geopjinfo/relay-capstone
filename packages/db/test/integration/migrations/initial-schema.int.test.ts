@@ -119,6 +119,11 @@ describe('initial migration', () => {
       '0078_validate_teams_account_links',
       '0079_mcp_connections',
       '0080_worker_operation_reads',
+      '0081_workflow_git_sources',
+      '0082_demo_visitors',
+      '0083_approval_escalation',
+      '0084_check_first_recovery',
+      '0085_approval_reminders',
       '0098_sample_captures',
     ]);
   });

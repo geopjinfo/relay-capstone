@@ -211,4 +211,31 @@ describe('notification text', () => {
       card(event({ to_status: 'waiting_approval', current_node_id: null }, 'run.waiting_approval')),
     ).toEqual(line('Run run_9 of workflow wf_pay is waiting for approval.'));
   });
+
+  it('REQ-488: a reminder or escalation repeat says why it came, and keeps the Slack buttons', () => {
+    const waiting = (notice: unknown) =>
+      event(
+        { to_status: 'waiting_approval', current_node_id: 'gate', notice },
+        'run.waiting_approval',
+      );
+    expect(notificationText(waiting({ kind: 'reminder', number: 3 }))).toBe(
+      'Reminder 3: Run run_9 of workflow wf_pay is waiting for approval at step gate.',
+    );
+    expect(notificationText(waiting({ kind: 'escalated' }))).toBe(
+      'Escalated: Run run_9 of workflow wf_pay is waiting for approval at step gate. ' +
+        'Backup approvers can now decide it.',
+    );
+    // Anything else in the field is ignored rather than echoed.
+    for (const odd of [{ kind: 'reminder', number: '<!here>' }, { kind: 'nag' }, 'x'])
+      expect(notificationText(waiting(odd))).toBe(
+        'Run run_9 of workflow wf_pay is waiting for approval at step gate.',
+      );
+    const slack: unknown = JSON.parse(
+      renderBody('slack', waiting({ kind: 'reminder', number: 1 }), { slackApprovals: true }),
+    );
+    expect(JSON.stringify(slack)).toContain('relay_approve');
+    expect(slack).toMatchObject({
+      text: 'Reminder 1: Run run_9 of workflow wf_pay is waiting for approval at step gate.',
+    });
+  });
 });

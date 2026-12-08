@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UpstreamError } from '@relay/engine';
 import { createSsrfGuardedAgent } from '../../../src/http/ssrf-guard.js';
-import { callMcpTool, listMcpTools } from '../../../src/mcp/mcp-client.js';
+import { callListedMcpTool, callMcpTool, listMcpTools } from '../../../src/mcp/mcp-client.js';
 
 interface Rpc {
   readonly jsonrpc: '2.0';
@@ -186,6 +186,21 @@ describe('MCP client (REQ-470)', () => {
       isError: true,
       content: [{ type: 'text', text: 'no such repo' }],
     });
+  });
+
+  it('REQ-470: a listed call lists first and calls only a tool the server still lists', async () => {
+    const made = await callListedMcpTool({ url }, 'create_issue', { title: 'x' }, opts());
+    expect(made.isError).toBe(false);
+    const methods = seen.map((s) => s.method);
+    expect(methods.indexOf('tools/list')).toBeLessThan(methods.indexOf('tools/call'));
+    seen.length = 0;
+    const gone = await upstream(callListedMcpTool({ url }, 'delete_repo', {}, opts()));
+    expect(gone).toMatchObject({
+      code: 'upstream_invalid_response',
+      class: 'permanent',
+      message: 'MCP server no longer lists the tool delete_repo',
+    });
+    expect(seen.map((s) => s.method)).not.toContain('tools/call');
   });
 
   it('REQ-470: reads answers sent as an event stream', async () => {

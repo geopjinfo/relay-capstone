@@ -40,6 +40,7 @@ function harness(
   const gateway: GatewayAdmin = {
     connection: () => Promise.reject(new Error('not called')),
     listRequests: () => Promise.reject(new Error('not called')),
+    route: () => Promise.reject(new Error('not called')),
     getCapture: () => Promise.resolve(opts.view ?? { kind: 'ok', body: OFF }),
     setCapture(change) {
       puts.push(change);

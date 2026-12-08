@@ -2,6 +2,7 @@ export {
   compile,
   MAX_REPAIRS,
   PROMPT_VERSION,
+  promptTemplate,
   type CompileDeps,
   type CompileResult,
 } from './compile.js';
@@ -19,13 +20,17 @@ export {
 } from './referee.js';
 export { approvalDominates, approvalGaps, hasLiveBranching, type ApprovalGap } from './graph.js';
 export {
+  NL_HELD_OUT_SHA256,
   parseEvalCase,
+  ratesOf,
   runEval,
   scoreCase,
   summarize,
   type CaseScore,
   type EvalCase,
+  type EvalRates,
   type EvalReport,
+  type Rate,
 } from './eval/score.js';
 export {
   ADVERSARIAL_ATTACKS,

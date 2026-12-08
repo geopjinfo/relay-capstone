@@ -1,12 +1,28 @@
 import { z } from 'zod';
 import { createSsrfGuardedAgent, exchange } from '../provider-connection-dependencies.js';
-import type { UpstreamCall, UpstreamResult } from '../domain/upstream.js';
+import type { ProviderApi, UpstreamCall, UpstreamResult } from '../domain/upstream.js';
 import { interpretCompletion } from './upstream-client.js';
+import { statusFailure } from './upstream-stream.js';
+import {
+  ANTHROPIC_VERSION,
+  fromMessagesResponse,
+  toMessagesRequest,
+} from './anthropic-messages.js';
 
 const Completion = z.object({
   error: z.never().optional(),
   choices: z.array(z.object({ message: z.object({ content: z.string().nullable() }) })).min(1),
 });
+function unreachable(err: unknown): UpstreamResult {
+  const timedOut = err instanceof Error && 'code' in err && err.code === 'upstream_timeout';
+  return {
+    kind: 'failed',
+    failure: timedOut ? 'timeout' : 'unavailable',
+    status: 0,
+    message: timedOut ? 'upstream timed out' : 'upstream unreachable',
+  };
+}
+
 const modelEndpoint = (baseUrl: string, path: string) => `${baseUrl.replace(/\/$/, '')}/${path}`;
 // The API admin proxy times out after five seconds by default.
 const MAX_PROBE_TIMEOUT_MS = 3_000;
@@ -24,10 +40,104 @@ export function createConnectionClient(options: {
       signal: new AbortController().signal,
     });
 
+  const messagesHeaders = (apiKey: string) => ({
+    'x-api-key': apiKey,
+    'anthropic-version': ANTHROPIC_VERSION,
+  });
+
+  async function probeMessages(baseUrl: string, apiKey: string, model: string) {
+    try {
+      const response = await request(
+        {
+          method: 'POST',
+          url: modelEndpoint(baseUrl, 'messages'),
+          json: { model, max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] },
+          headers: messagesHeaders(apiKey),
+        },
+        Math.min(options.timeoutMs, MAX_PROBE_TIMEOUT_MS),
+      );
+      if (response.status !== 200 || response.tooLarge || response.unparsedJson) return false;
+      return fromMessagesResponse(response.body) !== undefined;
+    } catch {
+      return false;
+    }
+  }
+
+  async function completeMessages(
+    baseUrl: string,
+    apiKey: string,
+    req: UpstreamCall,
+  ): Promise<UpstreamResult> {
+    const mapped = toMessagesRequest(req.body, req.target.model);
+    // Refused before any call, so no provider sees half a request and nothing is charged.
+    if (!mapped.ok)
+      return { kind: 'failed', failure: 'rejected', status: 400, message: mapped.reason };
+    try {
+      const response = await request(
+        {
+          method: 'POST',
+          url: modelEndpoint(baseUrl, 'messages'),
+          headers: messagesHeaders(apiKey),
+          json: mapped.body,
+        },
+        req.timeoutMs,
+      );
+      if (response.status >= 300 && response.status < 400) {
+        return {
+          kind: 'failed',
+          failure: 'unavailable',
+          status: response.status,
+          message: 'upstream redirected',
+        };
+      }
+      const refused = statusFailure(response.status);
+      if (refused !== undefined) return refused;
+      if (response.tooLarge || response.unparsedJson) {
+        return {
+          kind: 'failed',
+          failure: 'unavailable',
+          status: response.status,
+          message: 'invalid upstream completion',
+        };
+      }
+      const escapedKey = JSON.stringify(apiKey).slice(1, -1);
+      const completion = fromMessagesResponse(response.body);
+      // Checked on the joined answer too: a key split across two text blocks only shows there.
+      if (
+        JSON.stringify(response.body).includes(escapedKey) ||
+        (completion !== undefined && JSON.stringify(completion).includes(escapedKey))
+      ) {
+        return {
+          kind: 'failed',
+          failure: 'unavailable',
+          status: response.status,
+          message: 'unsafe upstream response',
+        };
+      }
+      if (completion === undefined) {
+        return {
+          kind: 'failed',
+          failure: 'unavailable',
+          status: response.status,
+          message: 'invalid upstream completion',
+        };
+      }
+      return interpretCompletion(200, JSON.stringify(completion));
+    } catch (err) {
+      return unreachable(err);
+    }
+  }
+
   return {
-    async probe(baseUrl: string, apiKey: string, models: readonly string[]): Promise<boolean> {
+    async probe(
+      baseUrl: string,
+      apiKey: string,
+      models: readonly string[],
+      api: ProviderApi,
+    ): Promise<boolean> {
       const model = models[0];
       if (model === undefined) return false;
+      if (api === 'anthropic') return probeMessages(baseUrl, apiKey, model);
       try {
         const response = await request(
           {
@@ -49,7 +159,13 @@ export function createConnectionClient(options: {
         return false;
       }
     },
-    async complete(baseUrl: string, apiKey: string, req: UpstreamCall): Promise<UpstreamResult> {
+    async complete(
+      baseUrl: string,
+      apiKey: string,
+      req: UpstreamCall,
+      api: ProviderApi,
+    ): Promise<UpstreamResult> {
+      if (api === 'anthropic') return completeMessages(baseUrl, apiKey, req);
       try {
         const response = await request(
           {
@@ -87,13 +203,7 @@ export function createConnectionClient(options: {
         }
         return result;
       } catch (err) {
-        const timedOut = err instanceof Error && 'code' in err && err.code === 'upstream_timeout';
-        return {
-          kind: 'failed',
-          failure: timedOut ? 'timeout' : 'unavailable',
-          status: 0,
-          message: timedOut ? 'upstream timed out' : 'upstream unreachable',
-        };
+        return unreachable(err);
       }
     },
     close: () => dispatcher.close(),

@@ -1,4 +1,10 @@
-import { exchange, type ProviderConnectionInput, type ProviderKeyInput } from '@relay/clients';
+import {
+  exchange,
+  type ProviderConnectionInput,
+  type ProviderKeyInput,
+  type RouteInput,
+  type RouteRetire,
+} from '@relay/clients';
 import { isIP } from 'node:net';
 import { UpstreamError } from '@relay/engine';
 import { z } from 'zod';
@@ -13,6 +19,13 @@ export {
   ProviderKeyInput,
   ProviderKeyList,
   ProviderKeyParams,
+  ProviderModelList,
+  RouteChange,
+  RouteHistory,
+  RouteInput,
+  RouteList,
+  RouteParams,
+  RouteRetire,
 } from '@relay/clients';
 
 export interface GatewayAdminSettings {
@@ -38,6 +51,7 @@ export type ConnectionRequest =
   | { readonly operation: 'test'; readonly id: string }
   | { readonly operation: 'setEnabled'; readonly id: string; readonly enabled: boolean }
   | { readonly operation: 'keys'; readonly id: string }
+  | { readonly operation: 'models'; readonly id: string }
   | { readonly operation: 'rotate'; readonly id: string; readonly input: ProviderKeyInput }
   | { readonly operation: 'revoke'; readonly id: string; readonly keyId: string };
 
@@ -53,8 +67,26 @@ export type ConnectionAnswer =
         | 'key_limit';
     };
 
+export type RouteRequest =
+  | { readonly operation: 'list' }
+  | { readonly operation: 'history'; readonly alias: string }
+  | { readonly operation: 'save'; readonly alias: string; readonly input: RouteInput }
+  | { readonly operation: 'retire'; readonly alias: string; readonly input: RouteRetire };
+
+export type RouteStepReason = 'unknown_connection' | 'unknown_model' | 'no_structured_output';
+
+export type RouteAnswer =
+  | { readonly kind: 'ok'; readonly body: unknown }
+  | { readonly kind: 'invalid_step'; readonly index: number; readonly reason: RouteStepReason }
+  | { readonly kind: 'conflict'; readonly latestVersion: number }
+  | { readonly kind: 'refused' | 'not_found' | 'route_limit' | 'version_limit' }
+  /** The reason is for the log only. */
+  | { readonly kind: 'unavailable'; readonly reason: string };
+
 export interface GatewayAdmin {
   connection(workspaceId: string, request: ConnectionRequest): Promise<ConnectionAnswer>;
+  /** A workspace's named routes (REQ-415). */
+  route(workspaceId: string, request: RouteRequest): Promise<RouteAnswer>;
   /** `GET /admin/requests` with these query parameters (REQ-419). */
   listRequests(params: Readonly<Record<string, string>>): Promise<GatewayAnswer>;
   /** `GET /admin/capture` (REQ-424). */
@@ -68,10 +100,25 @@ export interface GatewayAdmin {
 // 200 rows of about 700 bytes each, with room; a bigger answer is a broken gateway. A stored
 // prompt is bounded by the gateway's own request size, under this.
 const MAX_RESPONSE_BYTES = 1024 * 1024;
+// A route's whole history: up to 1000 versions of 8 steps, about 1.3 MB, with room.
+const MAX_ROUTE_HISTORY_BYTES = 4 * 1024 * 1024;
 
 const ConnectionLimitError = z.object({ error: z.object({ code: z.literal('connection_limit') }) });
 const KeyConflict = z.object({
   error: z.object({ code: z.enum(['rotation_in_progress', 'key_limit']) }),
+});
+
+const RouteRefusal = z.object({
+  error: z.discriminatedUnion('code', [
+    z.object({
+      code: z.literal('invalid_route_step'),
+      index: z.int().min(0).max(7),
+      reason: z.enum(['unknown_connection', 'unknown_model', 'no_structured_output']),
+    }),
+    z.object({ code: z.literal('route_version_conflict'), latestVersion: z.int().min(0) }),
+    z.object({ code: z.literal('route_limit') }),
+    z.object({ code: z.literal('route_version_limit') }),
+  ]),
 });
 
 function codeOf(body: unknown): string | undefined {
@@ -163,6 +210,10 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
           url.pathname += `/${encodeURIComponent(request.id)}/enabled`;
           json = { enabled: request.enabled };
           break;
+        case 'models':
+          method = 'GET';
+          url.pathname += `/${encodeURIComponent(request.id)}/models`;
+          break;
         case 'keys':
           method = 'GET';
           url.pathname += `/${encodeURIComponent(request.id)}/keys`;
@@ -217,6 +268,74 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
         return { kind: 'unavailable' };
       } catch {
         return { kind: 'unavailable' };
+      }
+    },
+    async route(workspaceId, request) {
+      const url = new URL(`admin/workspaces/${encodeURIComponent(workspaceId)}/routes`, base);
+      if (!secureGatewayAdminUrl(url, s.trustedLocalOrigin)) {
+        return { kind: 'unavailable', reason: 'insecure_admin_transport' };
+      }
+      let method: 'GET' | 'POST' = 'GET';
+      let json: unknown;
+      if (request.operation !== 'list') {
+        url.pathname += `/${encodeURIComponent(request.alias)}`;
+      }
+      if (request.operation === 'save') {
+        method = 'POST';
+        json = request.input;
+      } else if (request.operation === 'retire') {
+        method = 'POST';
+        url.pathname += '/retire';
+        json = request.input;
+      }
+      try {
+        const response = await exchange(
+          {
+            method,
+            url: url.toString(),
+            headers: { authorization: `Bearer ${s.adminToken}` },
+            json,
+          },
+          {
+            timeoutMs: s.timeoutMs,
+            maxResponseBytes:
+              request.operation === 'history' ? MAX_ROUTE_HISTORY_BYTES : MAX_RESPONSE_BYTES,
+            signal: new AbortController().signal,
+          },
+        );
+        if (response.tooLarge) return { kind: 'unavailable', reason: 'response_too_large' };
+        if (response.unparsedJson) return { kind: 'unavailable', reason: 'unparsed_json' };
+        if (response.status === 200) return { kind: 'ok', body: response.body };
+        if (response.status === 400 || response.status === 409) {
+          const refusal = RouteRefusal.safeParse(response.body);
+          if (refusal.success) {
+            const e = refusal.data.error;
+            switch (e.code) {
+              case 'invalid_route_step':
+                return { kind: 'invalid_step', index: e.index, reason: e.reason };
+              case 'route_version_conflict':
+                return { kind: 'conflict', latestVersion: e.latestVersion };
+              case 'route_limit':
+                return { kind: 'route_limit' };
+              case 'route_version_limit':
+                return { kind: 'version_limit' };
+            }
+          }
+          return response.status === 400
+            ? { kind: 'refused' }
+            : { kind: 'unavailable', reason: 'unexpected_conflict' };
+        }
+        // Only the gateway's own not_found means no such route; a bare 404 is a missing endpoint.
+        if (
+          response.status === 404 &&
+          request.operation !== 'list' &&
+          codeOf(response.body) === 'not_found'
+        ) {
+          return { kind: 'not_found' };
+        }
+        return { kind: 'unavailable', reason: `status_${String(response.status)}` };
+      } catch {
+        return { kind: 'unavailable', reason: 'unreachable' };
       }
     },
     async listRequests(params) {

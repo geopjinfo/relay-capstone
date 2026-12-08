@@ -59,6 +59,10 @@ export {
 } from './repositories/api-key-repository.js';
 export {
   createApprovalPolicyRepository,
+  MAX_GATE_REMINDERS,
+  type ApprovalNoticeKind,
+  type DueNotice,
+  type NoticeRun,
   type ApprovalAnswer as StoredApprovalAnswer,
   type ApprovalPolicy as StoredApprovalPolicy,
   type ApprovalPolicyRepository,
@@ -72,6 +76,12 @@ export {
   type RetryPolicyRepository,
   type RetryPolicyVersion,
 } from './repositories/retry-policy-repository.js';
+export {
+  createWorkflowGitSourceRepository,
+  type GitSource,
+  type NewGitSource,
+  type WorkflowGitSourceRepository,
+} from './repositories/workflow-git-source-repository.js';
 export {
   createApprovalRepository,
   type Approval,
@@ -359,6 +369,13 @@ export {
   type TeamsRedeemed,
 } from './repositories/teams-link-repository.js';
 export {
+  createDemoRepository,
+  type DemoRepository,
+  type DemoRunRecord,
+  type DemoVisitorRecord,
+  type NewDemoVisitor,
+} from './repositories/demo-repository.js';
+export {
   createTeamsConversationRepository,
   type TeamsConversation,
   type TeamsConversationRepository,
@@ -396,10 +413,12 @@ export {
 } from './repositories/connection-repository.js';
 export {
   createIntegrationRepository,
+  PINNED_NAME_MAX,
   INTEGRATION_VERSIONS_LISTED,
   type IntegrationDetailRecord,
   type IntegrationDiffOperationRecord,
   type IntegrationDiffSideRecord,
+  type IntegrationPinnedStepRecord,
   type IntegrationOperationRecord,
   type IntegrationOperationSummaryRecord,
   type IntegrationRepository,
