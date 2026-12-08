@@ -71,7 +71,15 @@ const isScalar = (v: unknown): v is string | number | boolean | null =>
 
 // The api checked each case on save; anything else is a broken row, not a case to guess at.
 function readCase(v: unknown): EvalCase {
-  if (!isObject(v) || typeof v['id'] !== 'string' || !isObject(v['input'])) {
+  const id = v !== null && typeof v === 'object' && 'id' in v ? v.id : undefined;
+  // case_id's CHECK, so a broken row fails the claim rather than every result insert.
+  if (
+    !isObject(v) ||
+    typeof id !== 'string' ||
+    id.length < 1 ||
+    id.length > 64 ||
+    !isObject(v['input'])
+  ) {
     throw new Error('eval case is not {id, input, expected}');
   }
   const expected = v['expected'];
@@ -81,7 +89,7 @@ function readCase(v: unknown): EvalCase {
     if (!isScalar(value)) throw new Error('eval case expected holds a non-scalar');
     fields[k] = value;
   }
-  return { id: v['id'], input: v['input'], expected: fields };
+  return { id, input: v['input'], expected: fields };
 }
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 3)}...` : s);

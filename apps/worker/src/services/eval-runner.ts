@@ -43,14 +43,14 @@ const MILLION = 1_000_000n;
 /** eval_results.output's cap, as JSON text (migration 0112). */
 export const EVAL_OUTPUT_MAX_BYTES = 65_536;
 
-/** A Postgres error with one of these SQLSTATEs: a CHECK, or text jsonb can't hold. */
-function isPgError(err: unknown, codes: readonly string[]): boolean {
+/** A Postgres CHECK violation or data exception: the row as given can never be stored. */
+function isPgError(err: unknown): boolean {
   return (
     typeof err === 'object' &&
     err !== null &&
     'code' in err &&
     typeof err.code === 'string' &&
-    codes.includes(err.code)
+    (err.code === '23514' || err.code.startsWith('22'))
   );
 }
 
@@ -164,13 +164,12 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
   const clock = deps.clock ?? Date.now;
 
   /**
-   * Stores a result; an answer the table can't hold (over 64 KiB, or a NUL that jsonb refuses) is
+   * Stores a result; an answer the table can't hold (over 64 KiB, or text jsonb refuses) is
    * stored as an error case instead, so one reply can't fail every reclaim of the run.
    */
   async function recordStorable(id: string, result: NewEvalResult): Promise<boolean> {
     const text = result.output === null ? '' : JSON.stringify(result.output);
-    const storable =
-      Buffer.byteLength(text, 'utf8') <= EVAL_OUTPUT_MAX_BYTES && !text.includes('\\u0000');
+    const storable = Buffer.byteLength(text, 'utf8') <= EVAL_OUTPUT_MAX_BYTES;
     const unstorable: NewEvalResult = {
       ...result,
       outcome: 'error',
@@ -182,8 +181,9 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
     try {
       return await deps.repo.record(id, deps.owner, result);
     } catch (err) {
-      // jsonb's own text form can outgrow the JSON we measured; the CHECK is the last word.
-      if (!isPgError(err, ['23514', '22P05'])) throw err;
+      // jsonb's spaced text can outgrow the JSON we measured (a CHECK), and jsonb refuses a NUL
+      // or a lone surrogate (a class 22 data exception); either way the answer can't be kept.
+      if (!isPgError(err)) throw err;
       return deps.repo.record(id, deps.owner, unstorable);
     }
   }

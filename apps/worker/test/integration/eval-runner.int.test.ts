@@ -288,6 +288,30 @@ describe('eval runs on the worker', () => {
     expect(rows.rows.every((r) => r.error_code === 'eval_output_unstorable')).toBe(true);
   });
 
+  it('REQ-283: an answer jsonb refuses (a NUL or a lone surrogate) is kept as an error case', async () => {
+    const id = await queueRun();
+    let n = 0;
+    const odd: AiProvider = {
+      complete: () => {
+        n += 1;
+        const text =
+          n % 2 === 0
+            ? '{"category":"billing","x":"a\\u0000"}'
+            : '{"category":"billing","x":"b\\ud800"}';
+        return Promise.resolve({ ...answer('billing'), text });
+      },
+    };
+    await createEvalRunner(deps('worker-a', odd)).pass();
+    expect(await runRow(id)).toMatchObject({ state: 'succeeded' });
+    const rows = await db.pool.query<{ error_code: string }>(
+      'SELECT error_code FROM eval_results WHERE run_id = $1',
+      [id],
+    );
+    expect(rows.rows.map((r) => r.error_code)).toEqual(
+      Array(CASES.length).fill('eval_output_unstorable'),
+    );
+  });
+
   it('REQ-283: a suite version that cannot be read fails its run instead of looping', async () => {
     await db.pool.query(
       `INSERT INTO eval_suites (workspace_id, name, version, prompt, output_schema, model, cases)
