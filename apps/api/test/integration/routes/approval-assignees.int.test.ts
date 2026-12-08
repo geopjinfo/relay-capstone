@@ -5,6 +5,7 @@ import {
   ApprovalPolicy,
   ApprovalPolicyList,
   ApprovalVotes,
+  CreatedApiKey,
   DecisionResponse,
   ErrorBody,
   TriggerResponse,
@@ -56,7 +57,10 @@ afterAll(async () => {
 });
 
 /** A signed-in approver, given a session row directly (login is REQ-211's test). */
-async function member(role: WorkspaceRole = 'approver'): Promise<Member> {
+async function member(
+  role: WorkspaceRole = 'approver',
+  workspaceId: string = DEFAULT_WORKSPACE_ID,
+): Promise<Member> {
   seq += 1;
   const email = `assignee${String(seq)}@example.com`;
   const made = await createUserAdminService({
@@ -73,7 +77,7 @@ async function member(role: WorkspaceRole = 'approver'): Promise<Member> {
     displayName: null,
     orgId: DEFAULT_ORG_ID,
     orgRole: 'member',
-    workspaceId: DEFAULT_WORKSPACE_ID,
+    workspaceId,
     workspaceRole: role,
   });
   if (!made.ok) throw new Error(made.error.message);
@@ -194,6 +198,7 @@ describe('approval assignees from run data (production, RELAY_APPROVAL_POLICIES)
       required_approvals: 2,
       approver_user_ids: [named.id],
       assignee_input_path: 'approver',
+      expires_after_seconds: 3_600,
     });
     const { approvalId } = await pendingGate({ approver: manager.email });
     expect((await decide(manager.headers, approvalId)).statusCode).toBe(200);
@@ -230,6 +235,54 @@ describe('approval assignees from run data (production, RELAY_APPROVAL_POLICIES)
     expect((await lastAudit(approvalId)).summary).toMatchObject({ escalated: true });
   });
 
+  it('REQ-488: only a member of this workspace, found through a string at the path, is the assignee', async () => {
+    await sql`INSERT INTO workspaces (id, org_id, name) VALUES ('ws_asg_other', ${DEFAULT_ORG_ID}, 'Other')
+              ON CONFLICT DO NOTHING`.execute(h.db);
+    const [named, owner, outsider] = [
+      await member(),
+      await member(),
+      await member('approver', 'ws_asg_other'),
+    ];
+    await policy({ approver_user_ids: [named.id], assignee_input_path: 'items.1.owner_email' });
+    // An array index resolves at decision time.
+    const indexed = await pendingGate({
+      items: [{ owner_email: 'nobody@example.com' }, { owner_email: owner.email }],
+    });
+    expect((await votesOf(indexed.approvalId)).assignee_user_id).toBe(owner.id);
+    expect((await decide(owner.headers, indexed.approvalId)).statusCode).toBe(200);
+
+    for (const items of [
+      [{}, { owner_email: outsider.email }],
+      [{}, { owner_email: null }],
+      [{}, {}],
+      [],
+    ]) {
+      const { approvalId } = await pendingGate({ items });
+      expect((await votesOf(approvalId)).assignee_user_id, JSON.stringify(items)).toBeNull();
+    }
+    const omitted = await pendingGate({});
+    expect((await votesOf(omitted.approvalId)).assignee_user_id).toBeNull();
+
+    // An API key has no person to match, so a gate with a path refuses it.
+    const made = await h.app.inject({
+      method: 'POST',
+      url: '/api-keys',
+      headers: JSON_AUTH,
+      payload: JSON.stringify({ name: 'assignee-decider', scopes: ['approvals:decide'] }),
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const key = CreatedApiKey.parse(JSON.parse(made.body));
+    expect(
+      (await decide({ authorization: `Bearer ${key.key}` }, omitted.approvalId)).statusCode,
+    ).toBe(403);
+
+    // An assignee who is already named decides as named, not as assigned.
+    const both = await pendingGate({ items: [{}, { owner_email: named.email }] });
+    expect((await votesOf(both.approvalId)).assignee_user_id).toBe(named.id);
+    expect((await decide(named.headers, both.approvalId)).statusCode).toBe(200);
+    expect((await lastAudit(both.approvalId)).summary).not.toHaveProperty('assigned');
+  });
+
   it('REQ-488: the assignee is refused when they started the run, under no-self-approval', async () => {
     const [self, named] = [await member('editor'), await member()];
     await policy({ approver_user_ids: [named.id], assignee_input_path: 'boss' });
@@ -262,6 +315,8 @@ describe('approval assignees from run data (production, RELAY_APPROVAL_POLICIES)
       { approver_user_ids: [named.id], assignee_input_path: '' },
       { assignee_input_path: 'manager' },
       { required_approvals: 3, approver_user_ids: [named.id], assignee_input_path: 'manager' },
+      // Needs the assignee's vote with no backup or expiry: an input naming nobody would stall it.
+      { required_approvals: 2, approver_user_ids: [named.id], assignee_input_path: 'manager' },
     ]) {
       const res = await putPolicy(body);
       expect(res.statusCode, JSON.stringify(body)).toBe(400);
@@ -272,6 +327,7 @@ describe('approval assignees from run data (production, RELAY_APPROVAL_POLICIES)
           required_approvals: 2,
           approver_user_ids: [named.id],
           assignee_input_path: 'items.0.owner_email',
+          expires_after_seconds: 3_600,
         })
       ).assignee_input_path,
     ).toBe('items.0.owner_email');
@@ -284,5 +340,29 @@ describe('approval assignees from run data (production, RELAY_APPROVAL_POLICIES)
       .executeTakeFirstOrThrow();
     expect(audit.summary).toMatchObject({ assignee_input_path: 'items.0.owner_email' });
     expect((await policy({})).assignee_input_path).toBeNull();
+  });
+});
+
+describe('approval assignees under graded', () => {
+  it('REQ-488: under graded the policy and votes routes, and with them assignees, do not exist', async () => {
+    const g = await startApi({ env: { RELAY_PROFILE: 'graded' } });
+    try {
+      await g.seed();
+      const put = await g.app.inject({
+        method: 'PUT',
+        url: `/workflows/${EXPENSE}/approval-policies/${GATE}`,
+        headers: JSON_AUTH,
+        payload: JSON.stringify({ version: 0, required_approvals: 1, assignee_input_path: 'm' }),
+      });
+      expect(put.statusCode).toBe(404);
+      const votes = await g.app.inject({
+        method: 'GET',
+        url: '/approvals/apr_any/votes',
+        headers: AUTH,
+      });
+      expect(votes.statusCode).toBe(404);
+    } finally {
+      await g.close();
+    }
   });
 });

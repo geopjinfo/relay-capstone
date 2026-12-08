@@ -494,6 +494,10 @@ export function createApprovalPolicyRepository(
         .where('a.workspace_id', '=', ws)
         .where('a.id', '=', approvalId)
         .where('u.disabled_at', 'is', null)
+        // Only a JSON string names someone; a number or object never matches by its text.
+        .where(
+          sql<boolean>`jsonb_typeof(r.input #> string_to_array(${path}::text, '.')) = 'string'`,
+        )
         .executeTakeFirst();
       return row?.id ?? null;
     },

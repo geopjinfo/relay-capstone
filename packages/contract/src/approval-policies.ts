@@ -124,6 +124,18 @@ export const PutApprovalPolicyRequest = z
   )
   .refine(
     (v) =>
+      v.assignee_input_path === null ||
+      v.required_approvals <= v.approver_user_ids.length ||
+      v.escalation_user_ids.length > 0 ||
+      v.expires_after_seconds !== null,
+    {
+      error:
+        'a count that needs the assignee also needs escalation_user_ids or expires_after_seconds, in case the input names nobody',
+      path: ['required_approvals'],
+    },
+  )
+  .refine(
+    (v) =>
       v.escalate_after_seconds === null ||
       v.expires_after_seconds === null ||
       v.escalate_after_seconds < v.expires_after_seconds,
