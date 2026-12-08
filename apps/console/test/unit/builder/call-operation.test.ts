@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { IntegrationOperation } from '@relay/contract';
 import {
+  authOptions,
+  connectionFor,
+  groupValue,
+  scalarFrom,
+  withConnection,
+  withGroupValue,
   firstServer,
   operationForm,
   pickOperation,
@@ -173,5 +180,97 @@ describe('REQ-494: operation form', () => {
   it('REQ-494: an unexpected schema gives an empty form rather than a crash', () => {
     expect(operationForm(null)).toEqual({ fields: [], body: null });
     expect(operationForm({ properties: { path: 'nope' } })).toEqual({ fields: [], body: null });
+  });
+});
+
+type Auth = Pick<IntegrationOperation, 'security' | 'auth_schemes'>;
+
+describe('REQ-494: auth choices', () => {
+  const schemes: Auth['auth_schemes'] = [
+    { name: 'bearerAuth', scheme: { kind: 'bearer', connection_types: ['bearer'] } },
+    {
+      name: 'apiKey',
+      scheme: { kind: 'api_key', connection_types: ['api_key'], header: 'X-Api-Key' },
+    },
+    {
+      name: 'cookie',
+      scheme: { kind: 'unsupported', connection_types: [], reason: 'an API key in the cookie' },
+    },
+  ];
+
+  it('REQ-494: lists each alternative with the header its connection fills', () => {
+    expect(
+      authOptions({
+        security: [['bearerAuth'], ['apiKey', 'cookie'], ['apiKey']],
+        auth_schemes: schemes,
+      }),
+    ).toEqual({
+      kind: 'choices',
+      optional: false,
+      alternatives: [
+        [{ scheme: 'bearerAuth', header: 'Authorization', connectionTypes: ['bearer'] }],
+        [{ scheme: 'apiKey', header: 'X-Api-Key', connectionTypes: ['api_key'] }],
+      ],
+    });
+  });
+
+  it('REQ-494: tells no auth, unsupported and unknown apart', () => {
+    expect(authOptions({ security: [], auth_schemes: schemes })).toEqual({ kind: 'none' });
+    expect(authOptions({ security: [['bearerAuth'], []], auth_schemes: schemes })).toEqual({
+      kind: 'choices',
+      optional: true,
+      alternatives: [
+        [{ scheme: 'bearerAuth', header: 'Authorization', connectionTypes: ['bearer'] }],
+      ],
+    });
+    expect(authOptions({ security: [['cookie'], []], auth_schemes: schemes })).toEqual({
+      kind: 'none',
+    });
+    expect(authOptions({ security: null, auth_schemes: schemes })).toEqual({ kind: 'unsupported' });
+    expect(authOptions({ security: [['cookie']], auth_schemes: schemes })).toEqual({
+      kind: 'unsupported',
+    });
+    expect(authOptions({ auth_schemes: schemes })).toEqual({ kind: 'unknown' });
+    expect(authOptions({ security: [], auth_schemes: null })).toEqual({ kind: 'unknown' });
+  });
+
+  it('REQ-494: sets, reads and clears a header connection whatever its spelling', () => {
+    const auth = withConnection(
+      { authorization: { $connection: 'old' }, 'X-Other': { $connection: 'k' } },
+      'Authorization',
+      'stripe',
+    );
+    expect(auth).toEqual({
+      'X-Other': { $connection: 'k' },
+      Authorization: { $connection: 'stripe' },
+    });
+    expect(connectionFor(auth, 'AUTHORIZATION')).toBe('stripe');
+    expect(connectionFor(auth, 'X-Missing')).toBeNull();
+    expect(
+      withConnection({ Authorization: { $connection: 'stripe' } }, 'authorization', null),
+    ).toBeUndefined();
+  });
+});
+
+describe('REQ-494: parameter values', () => {
+  it('REQ-494: sets and clears one value of a group', () => {
+    expect(groupValue({ path: { id: 'a' } }, 'path', 'id')).toBe('a');
+    expect(groupValue({ path: { id: 'a' } }, 'query', 'id')).toBeUndefined();
+    expect(withGroupValue({ id: 'a', b: 1 }, 'id', 'c')).toEqual({ b: 1, id: 'c' });
+    expect(withGroupValue({ id: 'a' }, 'id', undefined)).toBeUndefined();
+    expect(withGroupValue(undefined, 'id', 2)).toEqual({ id: 2 });
+    // Header names match whatever their spelling, and a new value replaces the other spelling.
+    expect(groupValue({ header: { 'X-Trace': 't' } }, 'header', 'x-trace')).toBe('t');
+    expect(withGroupValue({ 'X-Trace': 't' }, 'x-trace', 'u', true)).toEqual({ 'x-trace': 'u' });
+  });
+
+  it('REQ-494: typed text becomes the type the check expects, and a template stays text', () => {
+    expect(scalarFrom({ type: 'integer' }, ' 42 ')).toBe(42);
+    expect(scalarFrom({ type: 'integer' }, '4.5')).toBe('4.5');
+    expect(scalarFrom({ type: 'number' }, '4.5')).toBe(4.5);
+    expect(scalarFrom({ type: 'number' }, '{{trigger.body.n}}')).toBe('{{trigger.body.n}}');
+    expect(scalarFrom({ type: 'boolean' }, 'true')).toBe(true);
+    expect(scalarFrom({ type: 'string' }, '42')).toBe('42');
+    expect(scalarFrom({ type: 'integer' }, undefined)).toBeUndefined();
   });
 });
