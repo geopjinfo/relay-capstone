@@ -7,13 +7,15 @@ import { loadConsoleAssets } from './console-assets.js';
 import { createAdminController } from './controllers/admin-controller.js';
 import { createChatController } from './controllers/chat-controller.js';
 import { createPrismPool } from './database.js';
+import { createExternalKeyController } from './controllers/external-key-controller.js';
+import { createExternalKeys } from './services/external-keys.js';
 import { createLogger } from './logger.js';
 import { createLocalSecretCipher } from './provider-connection-dependencies.js';
 import { createCacheRepository } from './repositories/cache-repository.js';
 import { createCaptureAdmin, createCaptureRepository } from './repositories/capture-repository.js';
 import { loadCatalog } from './repositories/catalog-repository.js';
 import { createConnectionRepository } from './repositories/connection-repository.js';
-import { createKeyRepository } from './repositories/key-repository.js';
+import { createExternalKeyRepository, createKeyRepository } from './repositories/key-repository.js';
 import { createMeterRepository } from './repositories/meter-repository.js';
 import { createRequestRepository } from './repositories/request-repository.js';
 import { createGatewayService } from './services/gateway-service.js';
@@ -41,7 +43,11 @@ function configOrExit(): PrismConfig {
 
 const config = configOrExit();
 const logger = createLogger(config.logLevel);
-const pool = await createPrismPool(config.databaseUrl, config.providerConnections !== undefined);
+const pool = await createPrismPool(
+  config.databaseUrl,
+  config.providerConnections !== undefined,
+  config.externalKeys,
+);
 pool.on('error', (err) => {
   logger.warn({ err }, 'idle database client lost');
 });
@@ -117,6 +123,7 @@ const runKeys =
       };
 const gateway = createGatewayService(config.gateway, {
   keys,
+  externalKeys: config.externalKeys,
   ...(connections === undefined ? {} : { connections: connections.service }),
   ...(routeRepo === undefined ? {} : { routes: routeRepo }),
   meter,
@@ -136,6 +143,22 @@ const app = buildApp({
   ...(connections === undefined ? {} : { connections }),
   ...(routes === undefined ? {} : { routes }),
   ...(runKeys === undefined ? {} : { runKeys }),
+  // Config refuses external keys without provider connections, so connections is set here.
+  ...(config.externalKeys && connections !== undefined
+    ? {
+        externalKeys: {
+          adminToken: connections.adminToken,
+          controller: createExternalKeyController(
+            createExternalKeys({
+              repo: createExternalKeyRepository(pool),
+              routeExists: async (workspaceId, route) =>
+                (await connections.service.resolve(workspaceId, route)) !== undefined,
+              newId: randomUUID,
+            }),
+          ),
+        },
+      }
+    : {}),
   ...(config.adminToken === undefined
     ? {}
     : {

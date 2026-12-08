@@ -52,6 +52,42 @@ export interface StreamingUpstream {
   stream(req: UpstreamStreamCall): Promise<UpstreamStreamResult>;
 }
 
+/** An external key as the admin list shows it: never its hash (REQ-423). */
+export interface ExternalKeyView {
+  readonly id: string;
+  readonly label: string;
+  readonly routes: readonly string[];
+  readonly rpmLimit: number;
+  readonly monthlyBudgetMicros: bigint;
+  readonly spentMicros: bigint;
+  readonly createdAt: string;
+  readonly revokedAt: string | null;
+}
+
+export interface NewExternalKey {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly keyHash: string;
+  readonly label: string;
+  readonly routes: readonly string[];
+  readonly rpmLimit: number;
+  readonly monthlyBudgetMicros: bigint;
+}
+
+/** Minting, listing and revoking keys for apps outside Relay (REQ-423). */
+export interface ExternalKeyRepository {
+  /**
+   * Inserts the key unless the workspace already holds MAX_ACTIVE_EXTERNAL_KEYS unrevoked ones.
+   * The database function counts and inserts under a per-workspace advisory lock, so two mints
+   * can't both pass the limit.
+   */
+  insert(key: NewExternalKey): Promise<ExternalKeyView | 'key_limit'>;
+  /** At most EXTERNAL_LIST_LIMIT keys: active ones first, then newest first. */
+  list(workspaceId: string): Promise<readonly ExternalKeyView[]>;
+  /** Undefined when the workspace has no such key; revoking twice keeps the first time. */
+  revoke(workspaceId: string, id: string): Promise<ExternalKeyView | undefined>;
+}
+
 export interface KeyStore {
   findByHash(hash: string): Promise<VirtualKey | undefined>;
 }
