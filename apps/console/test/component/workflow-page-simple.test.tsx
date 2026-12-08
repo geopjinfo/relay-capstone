@@ -13,11 +13,12 @@ import { renderConsole, renderSignedIn, TEST_SESSION } from '../support/render.j
 
 const WF = 'wf_support_triage';
 
-function open(role: WorkspaceRole): ReturnType<typeof renderSignedIn> {
+function open(role: WorkspaceRole | undefined): ReturnType<typeof renderSignedIn> {
   return renderSignedIn({
     hash: `#/workflows/${WF}`,
     routes: {
-      'GET /auth/session': () => json(200, { ...TEST_SESSION, workspace_role: role }),
+      'GET /auth/session': () =>
+        json(200, role === undefined ? TEST_SESSION : { ...TEST_SESSION, workspace_role: role }),
       [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)),
     },
   });
@@ -81,6 +82,20 @@ describe('workflow page in the Simple view (REQ-359)', () => {
     const definition = await screen.findByLabelText('Workflow definition');
     expect(definition.closest('details')).toBeNull();
     expect(screen.queryByText(/^Technical details/)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Edit in builder' })).toBeNull();
+  });
+
+  it('REQ-359: a session with no workspace role gets the button; the api decides on save', async () => {
+    open(undefined);
+    expect(await screen.findByRole('link', { name: 'Edit in builder' })).toHaveAttribute(
+      'href',
+      `#/workflows/${WF}/builder`,
+    );
+  });
+
+  it('REQ-359: an approver gets no Edit in builder button', async () => {
+    open('approver');
+    await screen.findByLabelText('Workflow definition');
     expect(screen.queryByRole('link', { name: 'Edit in builder' })).toBeNull();
   });
 });

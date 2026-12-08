@@ -538,6 +538,49 @@ describe('approval confirm in the Simple view (REQ-359)', () => {
     );
   });
 
+  it('REQ-359: a rejection says the run status, without the approval id', async () => {
+    const user = userEvent.setup();
+    savePreference('view', 'simple');
+    renderSignedIn({ hash: '#/approvals?approval=apr_1', routes: inbox([a1, a2]) });
+    const pane = await screen.findByRole('complementary', { name: 'Approval' });
+    await user.click(within(pane).getByRole('button', { name: 'Reject' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Reject this request?' });
+    expect(dialog).toHaveAccessibleDescription(/stops here and ends as cancelled/);
+    expect(dialog).not.toHaveTextContent(/run_apr_1|finance_gate/);
+    await user.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    expect(await screen.findByText('Rejected. Run status: Cancelled.')).toHaveAttribute(
+      'role',
+      'status',
+    );
+  });
+
+  it('REQ-359: an approval the worker already took says the run’s plain status', async () => {
+    const user = userEvent.setup();
+    savePreference('view', 'simple');
+    renderSignedIn({
+      hash: '#/approvals?approval=apr_1',
+      routes: {
+        ...inbox([a1, a2]),
+        'POST /approvals/apr_1/approve': () =>
+          json(200, {
+            ...a1,
+            status: 'approved',
+            decided_by: 'usr_1',
+            decided_at: '2026-11-30T12:00:00.000Z',
+            run_status: 'succeeded',
+          }),
+      },
+    });
+    const pane = await screen.findByRole('complementary', { name: 'Approval' });
+    await user.click(within(pane).getByRole('button', { name: 'Approve' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Approve this request?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText('Approved. Run status: Succeeded.')).toHaveAttribute(
+      'role',
+      'status',
+    );
+  });
+
   it('REQ-359: the Developer view keeps the ids in the confirm', async () => {
     const user = userEvent.setup();
     savePreference('view', 'developer');

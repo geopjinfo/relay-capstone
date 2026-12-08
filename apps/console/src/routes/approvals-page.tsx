@@ -95,11 +95,11 @@ export function outcomeText(outcome: DecisionOutcome, view: View = 'developer'):
 function plainOutcome(outcome: DecisionOutcome): string | null {
   switch (outcome.kind) {
     case 'decided': {
-      const status = RUN_LABELS[outcome.response.run_status].toLowerCase();
-      if (outcome.decision === 'reject') return `Rejected. The run is now ${status}.`;
+      const status = `Run status: ${RUN_LABELS[outcome.response.run_status]}.`;
+      if (outcome.decision === 'reject') return `Rejected. ${status}`;
       return outcome.response.run_status === 'waiting_approval'
         ? 'Approved. The run carries on in a moment.'
-        : `Approved. The run is now ${status}.`;
+        : `Approved. ${status}`;
     }
     case 'already_decided':
       return 'Someone already decided this request.';

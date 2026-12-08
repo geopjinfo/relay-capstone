@@ -389,6 +389,7 @@ export function ApprovalCardPage(props: { approvalId: string }): JSX.Element {
       setFailures((m) => new Map(m).set(o.approvalId, o.error));
       return;
     }
+    // Read at answer time, not render time: the callback outlives the render that made it.
     const text = outcomeText(o, currentView());
     if (text !== null) say(text);
     // The first page is oldest first, like the inbox. It was read before this answer, so the

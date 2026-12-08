@@ -1,5 +1,5 @@
 import { lazy, Suspense, type JSX } from 'react';
-import type { NodeDefinition, Workflow } from '@relay/contract';
+import type { NodeDefinition, Workflow, WorkspaceRole } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
 import { useSignedIn, useWorkspaceRole } from '../app/use-signed-in.js';
 import { buttonClass } from '../components/button.js';
@@ -39,8 +39,10 @@ function edges(node: NodeDefinition): string {
   return parts.length === 0 ? 'end' : parts.join(', ');
 }
 
-// Approvers and viewers can't save a draft, so the builder would only be read-only for them.
-const READ_ONLY_ROLES: ReadonlySet<string> = new Set(['approver', 'viewer']);
+// Approvers and viewers can't save a draft. This is the workspace role: the console doesn't know
+// the per-workflow role (project caps, workflow grants), so the api still decides on save, and
+// "Open in builder" below stays for everyone (D-1818).
+const READ_ONLY_ROLES: ReadonlySet<WorkspaceRole> = new Set<WorkspaceRole>(['approver', 'viewer']);
 
 function Detail(props: { workflow: Workflow; signedIn: boolean; canEdit: boolean }): JSX.Element {
   const { workflow, signedIn } = props;

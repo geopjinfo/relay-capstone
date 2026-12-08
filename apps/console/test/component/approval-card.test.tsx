@@ -370,4 +370,15 @@ describe('approval card in the Simple view (REQ-359)', () => {
     await screen.findByRole('heading', { level: 1, name: 'Approval apr_2' });
     expect(live()).toHaveTextContent('Approved. The run carries on in a moment.');
   });
+
+  it('REQ-359: the reject step asks for a reason without the approval id', async () => {
+    const user = userEvent.setup();
+    savePreference('view', 'simple');
+    await openCard('apr_1', world([a1, a2]));
+    await user.click(within(bar()).getByRole('button', { name: 'Reject' }));
+    expect(live()).toHaveTextContent(
+      'Give a reason, then confirm rejecting. The run stops here and ends as cancelled.',
+    );
+    expect(live()).not.toHaveTextContent('apr_1');
+  });
 });
