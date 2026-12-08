@@ -13,6 +13,9 @@ export const queryKeys = {
   testData: (workflowId: string) => ['test-data', workflowId] as const,
   /** Under testData, so saving a sample or pin in the Test panel refreshes the picker's too. */
   pickerSamples: (workflowId: string) => ['test-data', workflowId, 'picker'] as const,
+  /** One capture session's status (REQ-336), polled while it waits. */
+  sampleCapture: (workflowId: string, captureId: string) =>
+    ['sample-capture', workflowId, captureId] as const,
   /** Keyed by the definition itself, so undo back to a checked one reads the cache. */
   validate: (definition: WorkflowDefinition) => ['workflow-validate', definition] as const,
   workflows: () => ['workflows'] as const,
