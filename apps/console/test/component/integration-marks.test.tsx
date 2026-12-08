@@ -2,7 +2,7 @@
 import '../support/dom.js';
 import '../support/react-flow.js';
 import '../support/builder-chunk.js';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { IntegrationList } from '@relay/contract';
@@ -333,5 +333,54 @@ describe('integration marks (REQ-511)', () => {
     renderImported({ lists: [{ integrations: [shopApi()] }], role: 'viewer' });
     await screen.findByText('shopApi');
     expect(screen.queryByText('Change mark')).toBeNull();
+  });
+
+  it('REQ-511: in the builder a call_operation card and its Steps row show the uploaded mark; a Slack step keeps its monogram', async () => {
+    const view = renderSignedIn({
+      hash: `#/workflows/${WF}/builder`,
+      routes: {
+        'GET /ops/flags': IMPORT_ON,
+        [`GET /workflows/${WF}`]: () => json(200, withVendorSteps()),
+        'GET /catalog': () => json(200, { nodes: [], triggers: [] }),
+        'GET /integrations': () =>
+          json(200, { integrations: [shopApi({ sha256: SHA, has_dark: false })] }),
+      },
+    });
+    const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+    await within(canvas).findByText('refund_gate');
+    const src = `/integrations/shopApi/mark/light.svg?v=${SHA}`;
+    await waitFor(() => {
+      expect(card(canvas, 'issue_refund').querySelector('[data-mark="file"] img')).toHaveAttribute(
+        'src',
+        src,
+      );
+    });
+    expect(
+      card(canvas, 'notify_support').querySelector('[data-mark="monogram"]'),
+    ).toHaveTextContent('Sl');
+    const pane = screen.getByRole('region', { name: 'Steps' });
+    const refundRow = Array.from(pane.querySelectorAll('button[data-step-row]')).find(
+      (b) => b.querySelector('code')?.textContent === 'issue_refund',
+    );
+    expect(refundRow?.querySelector('[data-mark="file"] img')).toHaveAttribute('src', src);
+    // One list read serves every card and row.
+    expect(view.calls.filter((c) => c.path === '/integrations')).toHaveLength(1);
+  });
+
+  it('REQ-511: where imports are off the builder reads no integrations and shows monograms', async () => {
+    const view = renderSignedIn({
+      hash: `#/workflows/${WF}/builder`,
+      routes: {
+        [`GET /workflows/${WF}`]: () => json(200, withVendorSteps()),
+        'GET /catalog': () => json(200, { nodes: [], triggers: [] }),
+      },
+    });
+    const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+    await within(canvas).findByText('refund_gate');
+    expect(card(canvas, 'issue_refund').querySelector('[data-mark="monogram"]')).toHaveTextContent(
+      'SA',
+    );
+    // The list is the marks' read; the operation form's own detail read is another feature's.
+    expect(view.calls.some((c) => c.path === '/integrations')).toBe(false);
   });
 });

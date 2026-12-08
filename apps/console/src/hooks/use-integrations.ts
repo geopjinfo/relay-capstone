@@ -1,13 +1,22 @@
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import {
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import type {
+  FlagsResponse,
   Integration,
   IntegrationDiff,
   IntegrationList,
   IntegrationSummary,
   PutIntegrationMarkRequest,
 } from '@relay/contract';
+import { useCallback } from 'react';
 import type { MarkFiles } from '../components/integration-mark.js';
 import { useApi } from '../api/api-context.js';
+import { integrationStatus } from '../app/integrations.js';
 import {
   deleteIntegrationMark,
   getIntegration,
@@ -98,4 +107,29 @@ export function markFilesOf(i: Pick<IntegrationSummary, 'name' | 'mark'>): MarkF
     light: `${base}/light.svg${v}`,
     dark: i.mark.has_dark ? `${base}/dark.svg${v}` : null,
   };
+}
+
+const OPENAPI_IMPORT = { flags: ['RELAY_OPENAPI_IMPORT'] } as const;
+
+/** How long the builder keeps the list it reads marks from; uploads are rare. */
+const MARK_READ_STALE_MS = 60_000;
+
+/**
+ * Looks up the uploaded mark of an imported integration by name (REQ-511), for the builder's
+ * `call_operation` cards and rows; null where there is none or imports are off. It reads the
+ * boot flags only from the cache the shell filled, so it never adds a flags call.
+ */
+export function useImportedMarks(): (integration: string) => MarkFiles | null {
+  const flags = useQuery<FlagsResponse>({ queryKey: queryKeys.flags(), queryFn: skipToken });
+  const importsOn =
+    flags.data !== undefined && integrationStatus(OPENAPI_IMPORT, flags.data).state === 'ready';
+  const list = useIntegrations({ enabled: importsOn, staleTime: MARK_READ_STALE_MS });
+  const integrations = importsOn ? list.data?.integrations : undefined;
+  return useCallback(
+    (integration: string) => {
+      const found = integrations?.find((i) => i.name === integration);
+      return found === undefined ? null : markFilesOf(found);
+    },
+    [integrations],
+  );
 }
