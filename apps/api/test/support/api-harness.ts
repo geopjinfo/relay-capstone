@@ -1,6 +1,7 @@
 import type { EventBus, RateLimitBuckets } from '@relay/platform';
 import { readFileSync } from 'node:fs';
 import type { ApprovalExpirySweeper } from '../../src/services/approval-expiry-service.js';
+import type { ApprovalReminderSweeper } from '../../src/services/approval-reminder-service.js';
 import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
 import type { Kysely } from 'kysely';
 import { pino } from 'pino';
@@ -73,6 +74,8 @@ export interface ApiHarness {
   readonly bulkProcessor?: BulkProcessor;
   /** Production with RELAY_APPROVAL_POLICIES: tests call sweep() themselves; nothing starts it. */
   readonly approvalExpiry?: ApprovalExpirySweeper;
+  /** Production with RELAY_APPROVAL_POLICIES and RELAY_WEBHOOKS: tests call sweep() themselves. */
+  readonly approvalReminders?: ApprovalReminderSweeper;
   /** The retention job main.ts would start with RELAY_RETENTION on (REQ-267); tests pass it by hand. */
   readonly retentionJob?: RetentionJob;
   close(): Promise<void>;
@@ -264,6 +267,9 @@ export async function startApi(
     ...(wired.scheduler === undefined ? {} : { scheduler: wired.scheduler }),
     ...(wired.bulkProcessor === undefined ? {} : { bulkProcessor: wired.bulkProcessor }),
     ...(wired.approvalExpiry === undefined ? {} : { approvalExpiry: wired.approvalExpiry }),
+    ...(wired.approvalReminders === undefined
+      ? {}
+      : { approvalReminders: wired.approvalReminders }),
     ...(wired.failureRouter === undefined ? {} : { failureRouter: wired.failureRouter }),
     ...(retentionJob === undefined ? {} : { retentionJob }),
     seed: async () => {

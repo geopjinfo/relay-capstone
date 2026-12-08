@@ -91624,6 +91624,8 @@ export interface paths {
                   [key: string]: unknown;
                 } | null;
                 node_id: string;
+                /** @description Seconds between reminders while the gate waits (REQ-488): each one goes to the notification channels subscribed to run.waiting_approval, at most 20 per gate. Null sends none. */
+                remind_every_seconds: number | null;
                 required_approvals: number;
                 version: number;
                 workflow_id: string;
@@ -92257,6 +92259,11 @@ export interface paths {
             form_schema?: {
               [key: string]: unknown;
             } | null;
+            /**
+             * @description Seconds between reminders while the gate waits (REQ-488): each one goes to the notification channels subscribed to run.waiting_approval, at most 20 per gate. Null sends none.
+             * @default null
+             */
+            remind_every_seconds?: number | null;
             required_approvals: number;
             version: number;
           };
@@ -92286,6 +92293,8 @@ export interface paths {
                 [key: string]: unknown;
               } | null;
               node_id: string;
+              /** @description Seconds between reminders while the gate waits (REQ-488): each one goes to the notification channels subscribed to run.waiting_approval, at most 20 per gate. Null sends none. */
+              remind_every_seconds: number | null;
               required_approvals: number;
               version: number;
               workflow_id: string;

@@ -22,6 +22,18 @@ const record = (v: unknown): Record<string, unknown> => (isRecord(v) ? v : {});
 const plain = (v: unknown): string | null =>
   typeof v === 'string' && v !== '' ? v.replace(/[^\w:-]/g, '_').slice(0, 100) : null;
 
+/** A repeat of a waiting gate's notification says why it came again (REQ-488 part two). */
+function noticePrefix(notice: unknown): string {
+  const n = record(notice);
+  if (n.kind === 'reminder' && typeof n.number === 'number' && Number.isSafeInteger(n.number))
+    return `Reminder ${String(n.number)}: `;
+  if (n.kind === 'escalated') return 'Escalated: ';
+  return '';
+}
+
+const escalationLine = (notice: unknown): string =>
+  record(notice).kind === 'escalated' ? ' Backup approvers can now decide it.' : '';
+
 /** One line for a person, from a delivery's stored payload (REQ-440). */
 export function notificationText(payload: unknown): string {
   const body = record(payload);
@@ -39,7 +51,7 @@ export function notificationText(payload: unknown): string {
       return `${subject} failed${at}${code === null ? '' : ` (${code})`}.`;
     }
     case 'waiting_approval':
-      return `${subject} is waiting for approval${at}.`;
+      return `${noticePrefix(data.notice)}${subject} is waiting for approval${at}.${escalationLine(data.notice)}`;
     default:
       return `${subject} is now ${plain(data.to_status) ?? 'unknown'}.`;
   }
