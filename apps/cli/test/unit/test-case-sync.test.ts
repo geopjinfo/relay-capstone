@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -9,7 +10,6 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EXIT } from '../../src/cli.js';
 import { fakeApi, run, type Call } from '../support/fake-api.js';
@@ -260,5 +260,25 @@ describe('relay pull and deploy carry test cases (REQ-337)', () => {
     const graded = await run(['pull', 'wf_cli'], server(null).fetch, { cwd: tmp() });
     expect([graded.code, graded.err]).toEqual([EXIT.ok, []]);
     expect(graded.out).toHaveLength(1);
+  });
+
+  it('REQ-337: pull names the cases of a workflow whose id is too long for a tests folder', async () => {
+    const long = `wf_${'x'.repeat(110)}`;
+    const api = fakeApi({
+      [`GET /workflows/${long}`]: json({ ...workflow, id: long }),
+      [`GET /workflows/${long}/versions`]: json({
+        workflow_id: long,
+        published_version: null,
+        draft_changed: true,
+        versions: [],
+        next_before: null,
+      }),
+      [`GET /workflows/${long}/test-cases`]: json({ test_cases: [saved('ships', ships)] }),
+    });
+    const res = await run(['pull', long, '--draft'], api.fetch, { cwd: tmp() });
+    expect(res.code).toBe(EXIT.failed);
+    expect(res.err).toEqual([
+      `test cases of ${long} not pulled: a tests folder takes an id of 100 characters at most`,
+    ]);
   });
 });

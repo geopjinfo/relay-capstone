@@ -79,10 +79,16 @@ export async function pullCases(
   workflowId: string,
   cwd: string,
 ): Promise<ExitCode> {
-  if (!CASE_FOLDER_ID.test(workflowId)) return EXIT.ok;
   const cases = await readCases(client, io.err, workflowId);
   if (cases === 'failed') return EXIT.failed;
   if (cases === null) return EXIT.ok;
+  if (!CASE_FOLDER_ID.test(workflowId)) {
+    if (cases.length === 0) return EXIT.ok;
+    io.err(
+      `test cases of ${workflowId} not pulled: a tests folder takes an id of 100 characters at most`,
+    );
+    return EXIT.failed;
+  }
   const root = testsRoot(cwd);
   const dir = join(root, TESTS_DIR, workflowId);
   let failed = false;
