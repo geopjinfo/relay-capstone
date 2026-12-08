@@ -81,9 +81,10 @@ const connections =
             connectionSettings.keks.previous,
           ),
           allowlist: connectionSettings.allowlist,
-          probe: (baseUrl, apiKey, models) => connectionClient.probe(baseUrl, apiKey, models),
-          complete: (baseUrl, apiKey, request) =>
-            connectionClient.complete(baseUrl, apiKey, request),
+          probe: (baseUrl, apiKey, models, api) =>
+            connectionClient.probe(baseUrl, apiKey, models, api),
+          complete: (baseUrl, apiKey, request, api) =>
+            connectionClient.complete(baseUrl, apiKey, request, api),
           newId: randomUUID,
           log: logger,
         }),
