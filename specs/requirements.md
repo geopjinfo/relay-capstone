@@ -3373,6 +3373,7 @@ Depends on REQ-345 part one. Decision D-1803. The console's gallery card and Sav
 - A checked-in id wins: if a deploy ships an id a workspace already saved, the gallery lists and serves the checked-in template only.
 - Instantiate treats any string that holds `[Redacted]` as a value to fill, not only one that is exactly the marker. A partly masked URL is filled by sending the whole new string for its pointer; a value that still holds the marker is refused as missing.
 - With the flag off, the gallery is the checked-in set, even if rows exist.
+- Console (D-1856): the gallery shows saved templates in their own "Saved in this workspace" group after the showcases, and their cards say they were saved with secrets stripped and samples anonymised instead of claiming the repo's sample tests. The use form prefills a partly masked string and refuses it while it still holds `[Redacted]`; a whole stripped value that isn't a header is a hidden value with no stored-secret choice.
 
 ## v2 G14 failed-run recovery
 

@@ -281,7 +281,13 @@ function Card(props: {
           t.description !== null && <p className="m-0 text-sm">{t.description}</p>
         )}
         <p className="m-0 text-xs text-fg-muted">{`${steps} · starts ${t.trigger_type}`}</p>
-        {t.samples.length > 0 && <TestsPass count={t.samples.length} />}
+        {t.source === 'workspace' ? (
+          <p className="m-0 text-xs text-fg-muted">
+            Saved in this workspace, with its secrets stripped and its samples anonymised.
+          </p>
+        ) : (
+          t.samples.length > 0 && <TestsPass count={t.samples.length} />
+        )}
         {props.needsAi && (
           <p id={`${id}-ai`} className="m-0 text-sm text-warning-text">
             Needs an AI provider. An admin adds a provider key and picks a default route in{' '}
