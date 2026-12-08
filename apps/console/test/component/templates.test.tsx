@@ -8,6 +8,8 @@ import { TemplateManifest, type TemplateDetail, type TemplateSummary } from '@re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { claimProblems } from '../../src/copy/copy.js';
+import type { QueryClient } from '@tanstack/react-query';
+import { queryKeys } from '../../src/hooks/query-keys.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
 
@@ -450,11 +452,18 @@ const liveRoute = (alias: string, retired = false) => ({
   createdAt: '2026-12-01T00:00:00.000Z',
 });
 const NEEDS_AI = /^Needs an AI provider\./;
+// The notice can only appear once both reads have answered, so absence is checked after that.
+async function routeReadsSettled(queryClient: QueryClient): Promise<void> {
+  await waitFor(() => {
+    for (const key of [queryKeys.aiRoutes(), queryKeys.aiDefaultRoute()])
+      expect(queryClient.getQueryState(key)?.status).not.toBe('pending');
+  });
+}
 const ROUTES_ON = ['RELAY_AI_GATEWAY', 'RELAY_PROVIDER_CONNECTIONS'];
 
 describe('REQ-426: AI templates say when the workspace has no AI provider', () => {
   it('REQ-426: with no default route, AI templates link to Admin > AI and others say nothing', async () => {
-    await openGallery({
+    const { container } = await openGallery({
       'GET /ops/flags': () => aiFlags(ROUTES_ON),
       'GET /ai/routes': () => json(200, []),
       'GET /ai/default-route': () => json(200, { route: null, version: 0 }),
@@ -465,8 +474,12 @@ describe('REQ-426: AI templates say when the workspace has no AI provider', () =
       'href',
       '#/settings/admin/ai',
     );
+    expect(
+      within(triage).getByRole('link', { name: `Use this template ${TRIAGE.definition.name}` }),
+    ).toHaveAccessibleDescription(NEEDS_AI);
     const runaway = screen.getByRole('article', { name: RUNAWAY.definition.name });
     expect(within(runaway).queryByText(NEEDS_AI)).not.toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
   });
 
   it('REQ-426: a retired default route still counts as missing', async () => {
@@ -480,16 +493,13 @@ describe('REQ-426: AI templates say when the workspace has no AI provider', () =
   });
 
   it('REQ-426: a live default route shows no notice', async () => {
-    const { calls } = await openGallery({
+    const { queryClient } = await openGallery({
       'GET /ops/flags': () => aiFlags(ROUTES_ON),
       'GET /ai/routes': () => json(200, [liveRoute('fast')]),
       'GET /ai/default-route': () => json(200, { route: 'fast', version: 1 }),
     });
-    await waitFor(() => {
-      expect(calls.map((c) => c.path)).toEqual(
-        expect.arrayContaining(['/ai/routes', '/ai/default-route']),
-      );
-    });
+    await routeReadsSettled(queryClient);
+    expect(queryClient.getQueryState(queryKeys.aiDefaultRoute())?.status).toBe('success');
     expect(screen.queryByText(NEEDS_AI)).not.toBeInTheDocument();
   });
 
@@ -502,15 +512,43 @@ describe('REQ-426: AI templates say when the workspace has no AI provider', () =
     expect(calls.map((c) => c.path).filter((p) => p.startsWith('/ai/'))).toEqual([]);
   });
 
-  it('REQ-426: a failed route read shows no notice rather than a guess', async () => {
-    const { calls } = await openGallery({
+  it.each([
+    [
+      'the routes',
+      {
+        'GET /ai/routes': () => apiError(500, 'internal_error', 'Internal error'),
+        'GET /ai/default-route': () => json(200, { route: null, version: 0 }),
+      },
+    ],
+    [
+      'the default route',
+      {
+        'GET /ai/routes': () => json(200, []),
+        'GET /ai/default-route': () => apiError(500, 'internal_error', 'Internal error'),
+      },
+    ],
+  ])(
+    'REQ-426: a failed read of %s shows no notice rather than a guess',
+    async (_n, reads: Record<string, Responder>) => {
+      const { queryClient } = await openGallery({
+        'GET /ops/flags': () => aiFlags(ROUTES_ON),
+        ...reads,
+      });
+      await routeReadsSettled(queryClient);
+      expect(screen.queryByText(NEEDS_AI)).not.toBeInTheDocument();
+    },
+  );
+
+  it('REQ-426: while the route reads are loading there is no notice', async () => {
+    const { queryClient } = await openGallery({
       'GET /ops/flags': () => aiFlags(ROUTES_ON),
-      'GET /ai/routes': () => apiError(403, 'forbidden', 'Forbidden'),
+      'GET /ai/routes': () => new Promise<Response>(() => undefined),
       'GET /ai/default-route': () => json(200, { route: null, version: 0 }),
     });
     await waitFor(() => {
-      expect(calls.map((c) => c.path)).toContain('/ai/routes');
+      expect(queryClient.getQueryState(queryKeys.aiDefaultRoute())?.status).toBe('success');
     });
+    expect(queryClient.getQueryState(queryKeys.aiRoutes())?.status).toBe('pending');
     expect(screen.queryByText(NEEDS_AI)).not.toBeInTheDocument();
   });
 });

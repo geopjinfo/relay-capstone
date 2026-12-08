@@ -4018,7 +4018,7 @@ Part two (D-1788), Admin > AI:
 
 Part three (D-1789), templates and runs:
 - With the gateway and provider connections on, each template card in the gallery whose steps include `ai` says "Needs an AI provider" and links to Admin > AI while the workspace has no live default route (none set, or the stored one retired or gone). Templates with no `ai` step never say it.
-- The notice shows only on a read: with either flag off the gallery reads no routes and says nothing, and while the routes or the default route are loading or failed to load (a member's 403 included) it says nothing.
+- The notice shows only on a read: with either flag off the gallery reads no routes and says nothing, and while the routes or the default route are loading or failed to load it says nothing.
 - A run step's AI tab names the route the step called, from the run's own `ai_routes` snapshot. In Simple view the line adds that the models it tried are under Technical details, where the model calls already sit; a step with no route in the snapshot shows no route line.
 
 ### REQ-419 Request log (v2 Must, G8, size S)

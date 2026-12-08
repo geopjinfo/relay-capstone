@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Step } from '@relay/contract';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -54,7 +54,9 @@ describe('REQ-426: an AI step names its route', () => {
             'Route: support-fast. The models it tried are under Technical details.',
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText('Technical details')).toBeInTheDocument();
+    const panel = screen.getByRole('tabpanel', { name: 'AI' });
+    expect(within(panel).getByText('Technical details')).toBeInTheDocument();
+    expect(within(panel).getAllByText(/mock-small/).length).toBeGreaterThan(0);
   });
 
   it('REQ-426: Developer view names the route beside the model calls it shows', async () => {

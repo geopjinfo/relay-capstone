@@ -283,7 +283,7 @@ function Card(props: {
         <p className="m-0 text-xs text-fg-muted">{`${steps} · starts ${t.trigger_type}`}</p>
         {t.samples.length > 0 && <TestsPass count={t.samples.length} />}
         {props.needsAi && (
-          <p className="m-0 text-sm text-warning-text">
+          <p id={`${id}-ai`} className="m-0 text-sm text-warning-text">
             Needs an AI provider. An admin adds a provider key and picks a default route in{' '}
             <a href={hrefFor({ name: 'settings', page: 'ai' })}>Admin &gt; AI</a>.
           </p>
@@ -307,6 +307,7 @@ function Card(props: {
         {reason === null && (
           <a
             href={hrefFor({ name: 'template_use', templateId: t.id })}
+            aria-describedby={props.needsAi ? `${id}-ai` : undefined}
             className={buttonClass('primary', `${SMALL} justify-self-start no-underline`)}
           >
             Use this template <span className="sr-only">{t.name}</span>
