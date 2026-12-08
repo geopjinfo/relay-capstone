@@ -152900,7 +152900,7 @@
       },
       "delete": {
         "tags": ["workflows"],
-        "description": "Removes every example that is still the untouched draft it was loaded as. One that was published, ran or was edited is kept, with the reason.",
+        "description": "Removes every example that is still the untouched draft it was loaded as. One that was published, ran, was edited or carries settings is kept, with the reason. Each removal commits on its own, so a failed call can be repeated.",
         "security": [{ "bearer": [] }],
         "responses": {
           "200": {
@@ -152919,7 +152919,7 @@
                           "workflow_id": { "type": "string" },
                           "reason": {
                             "type": "string",
-                            "enum": ["published", "has_runs", "edited"]
+                            "enum": ["published", "has_runs", "edited", "configured"]
                           }
                         },
                         "required": ["workflow_id", "reason"],

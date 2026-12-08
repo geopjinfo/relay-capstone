@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { sql } from 'kysely';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -28,11 +29,15 @@ function asApi<T>(
 }
 
 let n = 0;
-/** A draft tagged as an example of its own template id. */
-async function example(): Promise<string> {
+/** A draft tagged as an example of its own template id, named the way the loader names one. */
+async function example(workspaceId = DEFAULT_WORKSPACE_ID): Promise<string> {
   n += 1;
-  const id = await insertWorkflow(db.pool, { status: 'draft' });
-  expect(await asApi((e) => e.tag(id, `tpl_${String(n)}`))).toBe(true);
+  const id = await insertWorkflow(db.pool, {
+    id: `example_${String(n)}_${randomBytes(4).toString('hex')}`,
+    status: 'draft',
+    workspaceId,
+  });
+  expect(await asApi((e) => e.tag(id, `tpl_${String(n)}`), workspaceId)).toBe(true);
   return id;
 }
 
@@ -41,6 +46,9 @@ const exists = async (id: string): Promise<boolean> =>
 
 beforeAll(async () => {
   db = await createTestDatabase();
+  await db.pool.query(
+    `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_other', 'org_default', 'Other')`,
+  );
   await db.pool.query(
     `CREATE ROLE ${API_LOGIN} LOGIN PASSWORD '${API_PASSWORD}' IN ROLE relay_api`,
   );
@@ -66,7 +74,7 @@ afterAll(async () => {
 
 describe('example repository', () => {
   it('REQ-346: tags a draft once per template and lists it with the workflow name', async () => {
-    const id = await insertWorkflow(db.pool, { status: 'draft' });
+    const id = await insertWorkflow(db.pool, { id: 'example_wf_refund_once', status: 'draft' });
     expect(await asApi((e) => e.tag(id, 'wf_refund_once'))).toBe(true);
     const again = await insertWorkflow(db.pool, { status: 'draft' });
     // A second copy of the same template is refused, so a double load adds nothing.
@@ -132,13 +140,49 @@ describe('example repository', () => {
     for (const id of [published, ran, edited, building]) expect(await exists(id)).toBe(true);
   });
 
+  it('REQ-346: keeps an example someone attached settings to', async () => {
+    const policy = await example();
+    await db.pool.query(
+      `INSERT INTO retry_policies (workspace_id, workflow_id, node_id, version, max_attempts,
+                                   base_ms, cap_ms, retry_on, created_by)
+       VALUES ($1, $2, 'n1', 1, 2, 100, 1000, '{upstream_http}', 'u1')`,
+      [DEFAULT_WORKSPACE_ID, policy],
+    );
+    expect(await asApi((e) => e.remove(policy))).toBe('configured');
+    const commented = await example();
+    await db.pool.query(
+      `INSERT INTO workflow_comments (workspace_id, workflow_id, id, node_id, body, author,
+                                      author_label)
+       VALUES ($1, $2, $3, 'n1', 'Keep this one', 'user:u1', 'Dana')`,
+      [DEFAULT_WORKSPACE_ID, commented, `cmt_${randomBytes(12).toString('hex')}`],
+    );
+    expect(await asApi((e) => e.remove(commented))).toBe('configured');
+    for (const id of [policy, commented]) expect(await exists(id)).toBe(true);
+  });
+
   it("REQ-346: never deletes a workflow that isn't a tagged example, nor one in another workspace", async () => {
     const plain = await insertWorkflow(db.pool, { status: 'draft' });
     expect(await asApi((e) => e.remove(plain))).toBe('not_example');
-    const tagged = await example();
-    expect(await asApi((e) => e.remove(tagged), 'ws_elsewhere')).toBe('not_found');
-    expect(await asApi((e) => e.remove('wf_missing'))).toBe('not_found');
-    for (const id of [plain, tagged]) expect(await exists(id)).toBe(true);
+    // A tagged draft whose id the loader didn't make is still not removable.
+    expect(await asApi((e) => e.tag(plain, 'tpl_stray'))).toBe(true);
+    expect(await asApi((e) => e.remove(plain))).toBe('not_example');
+    const elsewhere = await example('ws_other');
+    // The function reads the workspace from the transaction, so the default workspace's api
+    // session can't reach it, even calling the function by hand.
+    expect(await asApi((e) => e.remove(elsewhere))).toBe('not_found');
+    const direct = await withWorkspace(createDb(apiPool), DEFAULT_WORKSPACE_ID, async (ex) => {
+      const { rows } = await sql<{
+        out: string;
+      }>`SELECT relay_remove_example(${elsewhere}) AS out`.execute(ex);
+      return rows[0]?.out;
+    });
+    expect(direct).toBe('not_found');
+    await expect(apiPool.query('SELECT relay_remove_example($1)', [elsewhere])).rejects.toThrow(
+      /needs relay.workspace_id/,
+    );
+    expect(await asApi((e) => e.remove('example_missing'))).toBe('not_found');
+    for (const id of [plain, elsewhere]) expect(await exists(id)).toBe(true);
+    expect(await asApi((e) => e.remove(elsewhere), 'ws_other')).toBe('removed');
   });
 
   it('REQ-346: the api role still has no DELETE on workflows; only the function removes', async () => {

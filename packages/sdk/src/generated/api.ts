@@ -89775,7 +89775,7 @@ export interface paths {
         };
       };
     };
-    /** @description Removes every example that is still the untouched draft it was loaded as. One that was published, ran or was edited is kept, with the reason. */
+    /** @description Removes every example that is still the untouched draft it was loaded as. One that was published, ran, was edited or carries settings is kept, with the reason. Each removal commits on its own, so a failed call can be repeated. */
     delete: {
       parameters: {
         query?: never;
@@ -89794,7 +89794,7 @@ export interface paths {
             'application/json': {
               kept: {
                 /** @enum {string} */
-                reason: 'published' | 'has_runs' | 'edited';
+                reason: 'published' | 'has_runs' | 'edited' | 'configured';
                 workflow_id: string;
               }[];
               removed: string[];

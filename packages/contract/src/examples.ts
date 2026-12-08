@@ -37,8 +37,8 @@ export const ExampleLoadResponse = z.object({
 });
 export type ExampleLoadResponse = z.infer<typeof ExampleLoadResponse>;
 
-/** Why removal kept an example: someone published it, ran it or changed it. */
-export const ExampleKeptReason = z.enum(['published', 'has_runs', 'edited']);
+/** Why removal kept an example: someone published, ran or changed it, or attached settings to it. */
+export const ExampleKeptReason = z.enum(['published', 'has_runs', 'edited', 'configured']);
 export type ExampleKeptReason = z.infer<typeof ExampleKeptReason>;
 
 export const ExampleRemoveResponse = z.object({

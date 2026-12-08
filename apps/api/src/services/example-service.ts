@@ -42,7 +42,7 @@ export interface ExampleService {
 }
 
 const kept = (r: ExampleRemoval): r is ExampleKeptReason =>
-  r === 'published' || r === 'has_runs' || r === 'edited';
+  r === 'published' || r === 'has_runs' || r === 'edited' || r === 'configured';
 
 export function createExampleService(deps: {
   readonly uow: UnitOfWork<ExampleRepositories>;

@@ -45,7 +45,8 @@ export function exampleRoutes(controller: ExampleController): RouteRegistrar {
           tags: ['workflows'],
           description:
             'Removes every example that is still the untouched draft it was loaded as. One that ' +
-            'was published, ran or was edited is kept, with the reason.',
+            'was published, ran, was edited or carries settings is kept, with the reason. Each ' +
+            'removal commits on its own, so a failed call can be repeated.',
           response: { 200: ExampleRemoveResponse, ...reads },
         },
       },

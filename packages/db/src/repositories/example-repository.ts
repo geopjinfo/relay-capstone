@@ -13,7 +13,7 @@ export interface ExampleWorkflow {
 
 /** What `relay_remove_example` did with one workflow. */
 export type ExampleRemoval =
-  'removed' | 'not_found' | 'not_example' | 'published' | 'has_runs' | 'edited';
+  'removed' | 'not_found' | 'not_example' | 'published' | 'has_runs' | 'edited' | 'configured';
 
 const REMOVALS: ReadonlySet<string> = new Set<ExampleRemoval>([
   'removed',
@@ -22,6 +22,7 @@ const REMOVALS: ReadonlySet<string> = new Set<ExampleRemoval>([
   'published',
   'has_runs',
   'edited',
+  'configured',
 ]);
 
 const isRemoval = (v: string): v is ExampleRemoval => REMOVALS.has(v);
@@ -36,7 +37,10 @@ export interface ExampleRepository {
    * when the template is already loaded here (the caller's draft then rolls back with it).
    */
   tag(workflowId: string, templateId: string): Promise<boolean>;
-  /** Deletes the workflow if it is still the untouched example draft; otherwise says why not. */
+  /**
+   * Deletes the workflow if it is still the untouched example draft in the transaction's
+   * workspace (relay.workspace_id, which the function reads itself); otherwise says why not.
+   */
   remove(workflowId: string): Promise<ExampleRemoval>;
 }
 
@@ -101,7 +105,7 @@ export function createExampleRepository(
     async remove(workflowId) {
       const { rows } = await sql<{
         outcome: string;
-      }>`SELECT relay_remove_example(${ws}, ${workflowId}) AS outcome`.execute(db);
+      }>`SELECT relay_remove_example(${workflowId}) AS outcome`.execute(db);
       const outcome = rows[0]?.outcome;
       if (outcome === undefined || !isRemoval(outcome)) {
         throw new Error(`relay_remove_example returned ${String(outcome)}`);
