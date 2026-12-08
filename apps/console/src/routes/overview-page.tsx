@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, type JSX, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, type JSX, type ReactNode } from 'react';
 import type { Approval, RunSummary, Stats } from '@relay/contract';
 import {
   fillColumns,
@@ -7,10 +7,12 @@ import {
   overviewSearch,
   type OverviewRange,
 } from '../app/overview-range.js';
+import { useAnnounce } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { useSignedIn } from '../app/use-signed-in.js';
 import { stringifySearch } from '../app/search.js';
 import { formatRate } from '../app/workflow-stats.js';
+import { Button } from '../components/button.js';
 import { Duration } from '../components/duration.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
@@ -18,12 +20,13 @@ import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { StatusChip } from '../components/status-chip.js';
 import {
+  useAcknowledgeRun,
   useAttentionRuns,
   useOverviewStats,
   useRecentRuns,
   useWaitingApprovals,
 } from '../hooks/use-overview.js';
-import { useAiUsageNav } from '../hooks/use-profile.js';
+import { useAiUsageNav, useBootFlagsQuery } from '../hooks/use-profile.js';
 import { ForecastSummary } from './ai-forecast-panel.js';
 import { GettingStartedPanel } from './getting-started-panel.js';
 
@@ -163,7 +166,7 @@ function ApprovalItem(props: { approval: Approval; now: number }): JSX.Element {
   );
 }
 
-function RunItem(props: { run: RunSummary; now: number }): JSX.Element {
+function RunItem(props: { run: RunSummary; now: number; children?: ReactNode }): JSX.Element {
   const { run, now } = props;
   return (
     <li className="flex flex-wrap items-baseline gap-x-2">
@@ -175,34 +178,73 @@ function RunItem(props: { run: RunSummary; now: number }): JSX.Element {
         {run.error !== null && ', '}
         <RelativeTime value={run.created_at} now={now} />
       </span>
+      {props.children}
     </li>
   );
 }
 
 /**
- * What needs a person: the oldest approvals waiting, then runs in the range that failed or were
- * cancelled, newest first. Acknowledging a run to clear it is REQ-372; until then a run leaves
- * the list when it leaves the range.
+ * What needs a person: the oldest approvals waiting, then runs that failed or were cancelled,
+ * newest first. In production a run stays until someone acknowledges it (REQ-372); elsewhere it
+ * leaves the list when it leaves the range.
  */
 function Attention(props: { range: OverviewRange }): JSX.Element {
   const approvals = useWaitingApprovals();
-  const runs = useAttentionRuns(props.range);
+  const boot = useBootFlagsQuery();
+  // Unknown until the flags answer; a failed read keeps the range list, which every api serves.
+  const acknowledgeable = boot.isPending ? undefined : boot.data?.profile === 'production';
+  const runs = useAttentionRuns(props.range, acknowledgeable);
+  const acknowledge = useAcknowledgeRun();
+  const announce = useAnnounce();
+  const title = useRef<HTMLHeadingElement>(null);
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  // Where focus goes once the acknowledged run's row is gone: the next row's button, or the title.
+  const focusAfter = useRef<{ gone: string; next: string | null } | null>(null);
   const waiting = approvals.data?.approvals.slice(0, ATTENTION_ROWS) ?? [];
   const ended = runs.data?.runs.slice(0, ATTENTION_ROWS) ?? [];
-  const loading = approvals.isPending || runs.isPending;
+  const loading = approvals.isPending || boot.isPending || runs.isPending;
+
+  useEffect(() => {
+    const pending = focusAfter.current;
+    if (pending === null || runs.data?.runs.some((r) => r.run_id === pending.gone) !== false)
+      return;
+    focusAfter.current = null;
+    const target = pending.next === null ? undefined : buttons.current.get(pending.next);
+    (target ?? title.current)?.focus();
+  }, [runs.data]);
+
+  function onAcknowledge(run: RunSummary): void {
+    const at = ended.findIndex((r) => r.run_id === run.run_id);
+    // Set before sending: the cache drops the row before this call's own callbacks run.
+    focusAfter.current = {
+      gone: run.run_id,
+      next: (ended[at + 1] ?? ended[at - 1])?.run_id ?? null,
+    };
+    acknowledge.mutate(run.run_id, {
+      onSuccess: () => {
+        announce('acknowledge', `Acknowledged ${run.workflow_name}, run ${run.run_id}`);
+      },
+      onError: () => {
+        focusAfter.current = null;
+      },
+    });
+  }
+
   return (
     <section aria-labelledby="attention-title" className="grid gap-2">
-      <h2 id="attention-title" className="m-0 text-base">
+      <h2 id="attention-title" ref={title} tabIndex={-1} className="m-0 text-base">
         Needs attention
       </h2>
       {approvals.error !== null && <ErrorBanner error={approvals.error} />}
       {runs.error !== null && <ErrorBanner error={runs.error} />}
+      {acknowledge.error !== null && <ErrorBanner error={acknowledge.error} />}
       {loading && <Loading />}
       {/* Only when both lists answered: a failed one is not an all-clear. */}
       {approvals.isSuccess && runs.isSuccess && waiting.length === 0 && ended.length === 0 && (
         <p className="m-0 text-sm text-fg-muted">
-          Nothing needs attention: no approval is waiting and no run failed or was cancelled in the
-          last {OVERVIEW_RANGES[props.range].label}.
+          {acknowledgeable === true
+            ? 'Nothing needs attention: no approval is waiting and every failed or cancelled run has been acknowledged.'
+            : `Nothing needs attention: no approval is waiting and no run failed or was cancelled in the last ${OVERVIEW_RANGES[props.range].label}.`}
         </p>
       )}
       {waiting.length > 0 && (
@@ -220,10 +262,32 @@ function Attention(props: { range: OverviewRange }): JSX.Element {
       )}
       {ended.length > 0 && (
         <>
-          <h3 className="m-0 text-sm font-medium">Failed or cancelled, newest first</h3>
+          <h3 className="m-0 text-sm font-medium">
+            {acknowledgeable === true
+              ? 'Failed or cancelled, not yet acknowledged, newest first'
+              : 'Failed or cancelled, newest first'}
+          </h3>
           <ul className="m-0 grid list-none gap-1 p-0">
             {ended.map((r) => (
-              <RunItem key={r.run_id} run={r} now={runs.dataUpdatedAt} />
+              <RunItem key={r.run_id} run={r} now={runs.dataUpdatedAt}>
+                {acknowledgeable === true && (
+                  <Button
+                    variant="ghost"
+                    className="text-sm"
+                    ref={(el) => {
+                      if (el === null) buttons.current.delete(r.run_id);
+                      else buttons.current.set(r.run_id, el);
+                    }}
+                    disabled={acknowledge.isPending && acknowledge.variables === r.run_id}
+                    onClick={() => {
+                      onAcknowledge(r);
+                    }}
+                  >
+                    Acknowledge
+                    <span className="visually-hidden">{` ${r.workflow_name}, run ${r.run_id}`}</span>
+                  </Button>
+                )}
+              </RunItem>
             ))}
           </ul>
           <a href={runsHref(props.range, 'failed,cancelled')} className="text-sm">
