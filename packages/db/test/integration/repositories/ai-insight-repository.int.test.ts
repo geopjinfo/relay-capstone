@@ -74,6 +74,7 @@ beforeAll(async () => {
     `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
      VALUES ('big', '2026-01-01T00:00:00Z', 5000000, 15000000, 'old'),
             ('big', '2026-11-01T00:00:00Z', 3000000, 15000000, 'in force'),
+            ('big', '2026-11-30T00:00:00Z', 7, 7, 'from the end of the week'),
             ('big', '2026-12-05T00:00:00Z', 1, 1, 'after the week'),
             ('small', '2026-01-01T00:00:00Z', 150000, 600000, 'small'),
             ('unused', '2026-01-01T00:00:00Z', 1, 1, 'never answers')`,
@@ -118,9 +119,10 @@ describe('AI insight repository (REQ-599)', () => {
         priorMicros: '2000000',
         calls: 3,
         repairMicros: '3000000',
-        promptTokens: 3000,
-        completionTokens: 500,
         topModel: 'big',
+        topModelPromptTokens: 2200,
+        topModelCompletionTokens: 400,
+        topModelMicros: '7000000',
       },
       {
         workflowId: 'wf_b',
@@ -128,12 +130,13 @@ describe('AI insight repository (REQ-599)', () => {
         priorMicros: '0',
         calls: 2,
         repairMicros: '0',
-        promptTokens: 1000,
-        completionTokens: 100,
         topModel: 'small',
+        topModelPromptTokens: 1000,
+        topModelCompletionTokens: 100,
+        topModelMicros: '1000000',
       },
     ]);
-    // The price in force at the end of the week, for models that answered in it.
+    // The price in force on the week's last day, for models that answered in it.
     expect(week.prices).toEqual([
       { model: 'big', inputPerMillionMicros: '3000000', outputPerMillionMicros: '15000000' },
       { model: 'small', inputPerMillionMicros: '150000', outputPerMillionMicros: '600000' },

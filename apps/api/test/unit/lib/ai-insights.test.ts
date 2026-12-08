@@ -16,9 +16,10 @@ const wf = (id: string, over: Partial<AiInsightWorkflow> = {}): AiInsightWorkflo
   priorMicros: '0',
   calls: 1,
   repairMicros: '0',
-  promptTokens: 0,
-  completionTokens: 0,
   topModel: null,
+  topModelPromptTokens: 0,
+  topModelCompletionTokens: 0,
+  topModelMicros: '0',
   ...over,
 });
 const week = (over: Partial<AiInsightWeek> = {}): AiInsightWeek => ({
@@ -68,14 +69,25 @@ describe('AI insights (REQ-599)', () => {
   });
 
   it("REQ-599: a cheaper model the workspace already runs is suggested at this week's tokens, never a dearer one", () => {
-    const tokens = { promptTokens: 2_000_000, completionTokens: 100_000 };
+    const tokens = { topModelPromptTokens: 2_000_000, topModelCompletionTokens: 100_000 };
     const out = computeInsights({
       asOf: AS_OF,
       week: week({
         weekMicros: '9000000',
         workflows: [
-          wf('wf_big', { weekMicros: '7500000', topModel: 'big', ...tokens }),
-          wf('wf_small', { weekMicros: '1500000', topModel: 'small', ...tokens }),
+          wf('wf_big', {
+            weekMicros: '7500000',
+            topModel: 'big',
+            topModelMicros: '7500000',
+            ...tokens,
+          }),
+          wf('wf_small', {
+            weekMicros: '360000',
+            topModel: 'small',
+            topModelMicros: '360000',
+            ...tokens,
+          }),
+          // Unpriced calls cost nothing, so there is nothing to save on them.
           wf('wf_unpriced', { weekMicros: '0', topModel: 'mystery', ...tokens }),
         ],
         prices: [BIG, SMALL],
@@ -83,7 +95,7 @@ describe('AI insights (REQ-599)', () => {
       budgets: [],
       openAnomalies: null,
     });
-    // big: 6.00 + 1.50 = 7.50; small: 0.30 + 0.06 = 0.36.
+    // Paid 7.50 on big; the same tokens on small: 0.30 + 0.06 = 0.36.
     expect(out.suggestions).toEqual([
       {
         kind: 'cheaper_model',
@@ -95,26 +107,58 @@ describe('AI insights (REQ-599)', () => {
     ]);
   });
 
-  it('REQ-599: a saving rounds the dearer cost down and the cheaper one up, so it is never overstated', () => {
-    // 1,000,001 prompt tokens: 3,000,004.000001 micros on big (down to 3,000,004), 150,000.15 on small (up to 150,001).
+  it("REQ-599: a model saving is what the top model's calls were paid minus their tokens on the cheaper one, rounded up", () => {
+    // 1,000,001 prompt tokens on small: 150,000.15 micros, rounded up to 150,001.
     const out = computeInsights({
       asOf: AS_OF,
       week: week({
-        weekMicros: '3000003',
+        weekMicros: '3000000',
         workflows: [
-          wf('wf_odd', { weekMicros: '3000003', topModel: 'big', promptTokens: 1_000_001 }),
+          wf('wf_odd', {
+            weekMicros: '3000000',
+            topModel: 'big',
+            topModelPromptTokens: 1_000_001,
+            topModelMicros: '3000000',
+          }),
         ],
-        prices: [
-          { ...BIG, inputPerMillionMicros: '3000001' },
-          { ...SMALL, inputPerMillionMicros: '150000' },
-        ],
+        prices: [BIG, SMALL],
       }),
       budgets: [],
       openAnomalies: null,
     });
     expect(out.suggestions).toEqual([
-      expect.objectContaining({ kind: 'cheaper_model', savingMicros: 2_850_003n }),
+      expect.objectContaining({ kind: 'cheaper_model', savingMicros: 2_849_999n }),
     ]);
+  });
+
+  it('REQ-599: a saving never exceeds what was paid, and a free model is never suggested', () => {
+    const run = (paid: string, prices: AiInsightWeek['prices']) =>
+      computeInsights({
+        asOf: AS_OF,
+        week: week({
+          weekMicros: paid,
+          workflows: [
+            wf('wf_x', {
+              weekMicros: paid,
+              topModel: 'big',
+              topModelPromptTokens: 5_000_000,
+              topModelMicros: paid,
+            }),
+          ],
+          prices,
+        }),
+        budgets: [],
+        openAnomalies: null,
+      }).suggestions;
+    const MOCK = { model: 'mock', inputPerMillionMicros: '0', outputPerMillionMicros: '0' };
+    // 5M tokens on small cost 0.75; billed at 0.50 on big, there is nothing to save.
+    expect(run('500000', [BIG, SMALL])).toEqual([]);
+    // Paid 5.00: small saves 4.25, but the free mock model is never offered.
+    expect(run('5000000', [BIG, MOCK])).toEqual([]);
+    expect(run('5000000', [BIG, SMALL, MOCK])).toEqual([
+      expect.objectContaining({ cheaperModel: 'small', savingMicros: 4_250_000n }),
+    ]);
+    expect(changePct(201n, 200n)).toBe(1);
   });
 
   it('REQ-599: budgets and open flags lead, savings follow dearest first, and the list is capped', () => {

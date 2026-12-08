@@ -111168,7 +111168,7 @@
                               "workflow_id": { "type": "string" },
                               "model": {
                                 "type": "string",
-                                "description": "The model that answered most of its calls"
+                                "description": "The model that answered most of its calls this week"
                               },
                               "cheaper_model": {
                                 "type": "string",
@@ -111177,7 +111177,7 @@
                               "saving_micros": {
                                 "type": "string",
                                 "pattern": "^\\d{1,19}$",
-                                "description": "This week's tokens priced at both models' current prices"
+                                "description": "What the top model's calls were paid this week minus their tokens at the cheaper model's price"
                               },
                               "link": { "type": "string" }
                             },

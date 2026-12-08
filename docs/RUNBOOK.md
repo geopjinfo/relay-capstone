@@ -602,7 +602,7 @@ With `RELAY_SPEND_ANOMALIES=true` on the api (production profile only, and only 
 With `RELAY_AI_INSIGHTS=true` on the api (production profile only, and only with `RELAY_COST_LEDGER=true`), `GET /ai/insights` answers last week's AI spend (the 7 whole UTC days before today, or before `?as_of=YYYY-MM-DD`) against the week before, the dearest workflows, up to five suggestions and a plain summary (REQ-599, D-1741). It reads only: nothing is changed, and each suggestion links to the page whose setting it names.
 
 - **No open-flags suggestion.** `open_anomalies` is null unless `RELAY_SPEND_ANOMALIES=true` is on too.
-- **No cheaper-model suggestion.** It needs a price in `ai_prices` for both the workflow's top model and a model the workspace ran that week, and a saving of at least $1 at the week's tokens. Calls priced by the provider only (no `ai_prices` row for the model) are never re-priced.
+- **No cheaper-model suggestion.** It needs another model the workspace ran that week with an `ai_prices` row that isn't free, and a saving of at least $1: what the workflow's top-model calls were paid minus their tokens at that price. Unpriced calls were paid nothing, so they save nothing.
 - **No budget suggestion.** Budgets come from the spend forecast, which needs 7 days of ledger history before it says a budget will be reached.
 - **Turning it off.** Set `RELAY_AI_INSIGHTS=false` on the api and restart it; the route goes 404.
 ## Per-node models

@@ -4174,10 +4174,10 @@ Part one, the computed insights (D-1741):
 - With `RELAY_AI_INSIGHTS` on (production only, off by default, refused without `RELAY_COST_LEDGER`), `GET /ai/insights` (`runs:read`) answers for the 7 whole UTC days before `as_of` (a day, default today; a later day or anything but `YYYY-MM-DD` is 400 `invalid_request`). It is read-only.
 - Facts: the week's spend and the week before's, the change in whole percent (half away from zero, null when the week before spent nothing), and the dearest 5 workflows with their spend both weeks, calls, repair spend (calls after a step attempt's first) and the model that answered most calls. Unpriced calls count as nothing. Other workspaces' calls are never read.
 - Suggestions, at most 5, budgets and open flags first, then savings dearest first:
-  - `budget_change` for each monthly budget the REQ-429 forecast says is reached or will be, with its day, linking to `#/ai/usage`;
+  - `budget_change` for each monthly budget the REQ-429 forecast says is reached or will be, with its day, linking to `#/ai/usage`; the forecast is read now, or at the week's last instant when `as_of` is given;
   - `review_anomalies` with the count of unacknowledged REQ-598 flags (only with `RELAY_SPEND_ANOMALIES` on; `open_anomalies` is null otherwise), linking to `#/ai/usage`;
   - `cap_repair_calls` when a workflow's repair spend is at least $1 and a fifth of its week, with that spend as the saving;
-  - `cheaper_model` when the week's tokens of a workflow, priced at the current `ai_prices` row of a model the workspace already ran that week, cost at least $1 less than at its top model's, the largest such saving, with the dearer cost rounded down and the cheaper one up so a saving is never overstated.
+  - `cheaper_model` when a workflow's calls on its top model (the one that answered most of its calls) were paid at least $1 more than their tokens cost at the `ai_prices` row, in force on the week's last day, of another model the workspace ran that week; the largest such saving, the cheaper cost rounded up, so a saving is never more than was paid. A model priced at nothing is never offered.
   Each workflow suggestion links to `#/workflows/{id}`.
 - `summary.text` is written from those facts by a fixed template, and `summary.source` is `template`. Amounts read as dollars to the cent.
 - With the flag off, and always under graded, the route is 404 and the graded OpenAPI document is unchanged.

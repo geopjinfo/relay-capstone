@@ -67,14 +67,21 @@ export function insightWeek(asOf: Date): { from: string; end: string; to: string
   };
 }
 
-/** Micro-dollars at a price per million tokens, before rounding: tokens times the price. */
-const scaledCost = (w: AiInsightWorkflow, p: AiInsightPrice): bigint =>
-  BigInt(w.promptTokens) * BigInt(p.inputPerMillionMicros) +
-  BigInt(w.completionTokens) * BigInt(p.outputPerMillionMicros);
+/**
+ * What the top model's calls cost minus their tokens at `to`'s price, rounded up: the real spend,
+ * not a list price, so a saving is never more than was paid.
+ */
+const savingOf = (w: AiInsightWorkflow, to: AiInsightPrice): bigint =>
+  BigInt(w.topModelMicros) -
+  (BigInt(w.topModelPromptTokens) * BigInt(to.inputPerMillionMicros) +
+    BigInt(w.topModelCompletionTokens) * BigInt(to.outputPerMillionMicros) +
+    MILLION -
+    1n) /
+    MILLION;
 
-/** The dearer cost rounded down, the cheaper rounded up, so a saving is never overstated. */
-const savingOf = (w: AiInsightWorkflow, from: AiInsightPrice, to: AiInsightPrice): bigint =>
-  scaledCost(w, from) / MILLION - (scaledCost(w, to) + MILLION - 1n) / MILLION;
+// A model priced at nothing is a local or mock one, not a model to move a workflow to.
+const isFree = (p: AiInsightPrice): boolean =>
+  p.inputPerMillionMicros === '0' && p.outputPerMillionMicros === '0';
 
 /** Integer percent, rounded half away from zero, so the template and the check agree. */
 export function changePct(week: bigint, prior: bigint): number | null {
@@ -95,21 +102,21 @@ function suggest(
   budgets: readonly InsightBudget[],
   openAnomalies: number | null,
 ): InsightSuggestion[] {
-  const prices = new Map(week.prices.map((p) => [p.model, p]));
   const saving: InsightSuggestion[] = [];
   for (const w of week.workflows) {
     const repair = BigInt(w.repairMicros);
     if (repair >= SAVING_FLOOR_MICROS && repair * REPAIR_SHARE >= BigInt(w.weekMicros)) {
       saving.push({ kind: 'cap_repair_calls', workflowId: w.workflowId, savingMicros: repair });
     }
-    const top = w.topModel === null ? undefined : prices.get(w.topModel);
-    if (top === undefined) continue;
+    const top = w.topModel;
+    if (top === null) continue;
     // Only a model the workspace already runs: it is priced, and someone chose it before.
     let best: { model: string; saving: bigint } | undefined;
     for (const p of week.prices) {
-      const s = savingOf(w, top, p);
+      const s = savingOf(w, p);
       if (
-        p.model !== top.model &&
+        p.model !== top &&
+        !isFree(p) &&
         s >= SAVING_FLOOR_MICROS &&
         (best === undefined || s > best.saving)
       ) {
@@ -120,7 +127,7 @@ function suggest(
       saving.push({
         kind: 'cheaper_model',
         workflowId: w.workflowId,
-        model: top.model,
+        model: top,
         cheaperModel: best.model,
         savingMicros: best.saving,
       });

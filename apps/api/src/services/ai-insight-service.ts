@@ -40,8 +40,9 @@ export function createAiInsightService(deps: {
       );
       if (!read.ok) return read;
       const week = read.value;
-      // Budgets as they stand now, or as the forecast saw them when the week ended.
-      const forecast = await deps.forecast.forecast(asOf === undefined ? undefined : end);
+      // Budgets as they stand now, or in the week's last instant, so its month is the week's.
+      const lastInstant = new Date(Date.parse(end) - 1).toISOString();
+      const forecast = await deps.forecast.forecast(asOf === undefined ? undefined : lastInstant);
       if (!forecast.ok) return forecast;
       const budgets = forecast.value.budgets.flatMap((b): InsightBudget[] =>
         b.status === 'hit' || b.status === 'will_hit'

@@ -120,6 +120,9 @@ describe('AI spend insights (REQ-599 part one)', () => {
       hit_on: '2026-11-18',
       link: '#/ai/usage',
     });
+    // The week of 24 to 30 November: its budgets are November's, not those of 1 December.
+    const boundary = AiInsights.parse((await get(prod, '?as_of=2026-12-01')).json());
+    expect(boundary.suggestions[0]).toMatchObject({ kind: 'budget_change', hit_on: '2026-11-18' });
     const without = AiInsights.parse((await get(noFlags, '?as_of=2026-11-30')).json());
     expect(without.open_anomalies).toBeNull();
     expect(without.suggestions.map((s) => s.kind)).toEqual(['cheaper_model', 'cap_repair_calls']);

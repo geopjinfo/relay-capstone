@@ -27186,9 +27186,9 @@ export interface paths {
                     /** @enum {string} */
                     kind: 'cheaper_model';
                     link: string;
-                    /** @description The model that answered most of its calls */
+                    /** @description The model that answered most of its calls this week */
                     model: string;
-                    /** @description This week's tokens priced at both models' current prices */
+                    /** @description What the top model's calls were paid this week minus their tokens at the cheaper model's price */
                     saving_micros: string;
                     workflow_id: string;
                   }

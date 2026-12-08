@@ -24,9 +24,11 @@ const Suggestion = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('cheaper_model'),
     workflow_id: z.string(),
-    model: z.string().describe('The model that answered most of its calls'),
+    model: z.string().describe('The model that answered most of its calls this week'),
     cheaper_model: z.string().describe('A model the workspace already ran this week'),
-    saving_micros: Micros.describe("This week's tokens priced at both models' current prices"),
+    saving_micros: Micros.describe(
+      "What the top model's calls were paid this week minus their tokens at the cheaper model's price",
+    ),
     link: z.string(),
   }),
   z.strictObject({
