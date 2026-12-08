@@ -2179,7 +2179,7 @@ Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
 - The README shows the licence, `relay --version` prints the version, licence and where the licence files are without calling the api, and the api, worker and TrustDesk images carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. The landing-page footer comes with `apps/site`.
 
 ### REQ-486 Hosted trial (v2 Should, G11)
-A public demo instance on the production profile with Mock AI, seeded data and a reset that clears each visitor's runs once it expires (D-1457, in place of the planned nightly reset), where a passwordless visitor starts the seeded workflows and acts only on the runs it started; one-click deploy templates; "Try it" on the landing page. Part one is the api (D-1454); part two the console "Try it" page and landing link; part three the reset and closed webhooks (D-1457); part four the Render and Railway templates; part five the hosted showcase trial on Render.
+A public demo instance on the production profile with Mock AI, seeded data and a reset that clears each visitor's runs once it expires (D-1457, in place of the planned nightly reset), where a passwordless visitor starts the seeded workflows and acts only on the runs it started; one-click deploy templates; "Try it" on the landing page. Part one is the api (D-1454); part two the console "Try it" page and landing link; part three the reset and closed webhooks (D-1457); part four the Render and Railway templates; part five the hosted showcase trial on Render; part six the same trial on a shared VPS.
 
 Part one, the open `/demo` api:
 - Behind `RELAY_HOSTED_DEMO`, off by default, production only and refused under graded. With it off, no `/demo` route exists.
@@ -2218,6 +2218,12 @@ Part five, the hosted showcase trial (D-1714, D-1715, D-1716):
 - The worker uses the scripted demo model, the controller's email relay and the mock GitHub (the only host past its SSRF guard); the api lists the three showcases first, with the input guard, recovery and the secrets store on.
 - The file holds no secret: the KEK, the chaos token, the GitHub token and `RELAY_DEMO_TOKEN` are generated, and shared values come from the service that owns them. Every variable it sets is one its service reads.
 - The site's `RELAY_SITE_URL` and `RELAY_SITE_TRY_URL` are asked for at creation, so the Try link needs only the edge's URL; an empty `RELAY_SITE_URL` builds as unset. `render.yaml` is unchanged.
+
+Part six, the hosted trial on a shared VPS (D-1718):
+- `deploy/hosted-trial/vps/compose.vps.yaml`, loaded after the core and demo files, runs the demo as project `relay-trial` with its own network, volume and Postgres, and publishes only the edge on `127.0.0.1:18088` (and, with `--profile site`, the landing page on `127.0.0.1:18085`).
+- Every service has a CPU and memory limit, and the long-running ones restart unless stopped. No service mounts the Docker socket: the gate doesn't run, the controller has no gate token, and the Try page has no Kill worker.
+- The edge is the hosted edge, reading the visitor right to left past private hops. Proxy snippets for nginx, Caddy and Traefik forward to the loopback edge and append the visitor to `X-Forwarded-For`. With `RELAY_VPS_PROXY_NETWORK` and `RELAY_VPS_DOMAIN`, the edge also joins a containerised proxy's network as `relay-trial-edge`, with Traefik routing labels.
+- `deploy/hosted-trial/vps/deploy.sh up|status|logs|down` refuses Compose older than 2.24 and makes the trial's secrets once, in a mode-600 file outside the repository (`RELAY_VPS_ENV`), keeping them on later runs. `down` keeps the database volume.
 
 ### REQ-480 Idempotency support badge (v2 Must, G11)
 Decisions D-1264 onward. REQ-482, REQ-494, REQ-507, REQ-517, REQ-582 and REQ-601 read this badge.
