@@ -1350,6 +1350,7 @@ Depends on REQ-214 and REQ-227. Decisions D-1761 (design) and D-1762 (SQL and lo
 - Without the flag, or under graded, the header is never read, no hash is served, no receipt is written and the route doesn't exist.
 - Console (D-1813): every way to decide (inbox, approval card, run page callout, the token tab's list and the support desk) sends back the `context_sha256` of the approval it showed as `Relay-Context-SHA256`, and sends no header when the api served none. A 409 `approval_context_mismatch` is shown as the api's error with its code, never as "already decided": the inbox puts the row back and reopens it, the card stays on the approval. The inbox detail and the card list the context hash (shortened, whole for screen readers, with copy).
 - Console: with the production profile and the flag on, run detail lists the run's receipt chain under "Approval receipts" (link, gate, decision, decider, channel or System, time, whether the context was matched or not sent, and the receipt hash) with "Chain consistent" or "Chain broken at link N". A run with no gate, a token tab or a flag that's off asks for nothing.
+- Console (D-1819): "Chain broken" alone when the api names no link. For an admin or owner the decider shows as the member's email from the roster, with the user id as its hover; anyone else sees the user id and the roster isn't asked for. Hash copy buttons are named "Copy context hash" and "Copy receipt hash, link N", not the hash.
 
 ## v2 G5 scale and operations
 

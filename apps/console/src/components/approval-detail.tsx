@@ -155,7 +155,7 @@ export function ApprovalDetail(props: {
               <>
                 <dt className={TERM}>Context hash</dt>
                 <dd className={`${VALUE} text-xs`}>
-                  <IdCell id={approval.context_sha256} />
+                  <IdCell id={approval.context_sha256} copyLabel="Copy context hash" />
                 </dd>
               </>
             )}
@@ -206,7 +206,7 @@ export function ApprovalDetail(props: {
               <>
                 <dt className={TERM}>Context hash</dt>
                 <dd className={`${VALUE} text-xs`}>
-                  <IdCell id={approval.context_sha256} />
+                  <IdCell id={approval.context_sha256} copyLabel="Copy context hash" />
                 </dd>
               </>
             )}
