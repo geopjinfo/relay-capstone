@@ -199,7 +199,8 @@ function useCachedBootFlagsStatus(): string | undefined {
   );
 }
 
-function useCachedBootFlags(): FlagsResponse | undefined {
+/** The boot flags the shell already read, without asking for them again. */
+export function useCachedBootFlags(): FlagsResponse | undefined {
   const queryClient = useQueryClient();
   const subscribe = useCallback(
     (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
