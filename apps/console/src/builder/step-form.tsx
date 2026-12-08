@@ -121,7 +121,7 @@ function initial(field: FormField, value: unknown): { text: string; unit: Durati
  * One generated field. What's typed stays here, so a half-typed number isn't lost; each valid
  * value goes straight into the definition, and an undo that changes the value resets the text.
  */
-function Field(props: {
+export function Field(props: {
   field: FormField;
   value: unknown;
   onChange: (value: unknown) => void;

@@ -628,11 +628,15 @@ export {
 } from './check-before-send.js';
 export {
   compileUndoHandler,
+  fromHandlerTemplate,
+  readUndoHandler,
   toHandlerTemplate,
   undoNodeIds,
   type UndoAction,
   type UndoHandlerDefinition,
+  type UndoHandlerInput,
   type UndoHandlerOptions,
+  type UndoHandlerRead,
   type UndoHandlerResult,
   type UndoSource,
 } from './undo-handler.js';

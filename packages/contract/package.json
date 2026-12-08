@@ -23,6 +23,11 @@
       "types": "./dist/check-before-send.d.ts",
       "default": "./dist/check-before-send.js"
     },
+    "./undo-handler": {
+      "@relay/source": "./src/undo-handler.ts",
+      "types": "./dist/undo-handler.d.ts",
+      "default": "./dist/undo-handler.js"
+    },
     "./event-stream": {
       "@relay/source": "./src/event-stream.ts",
       "types": "./dist/event-stream.d.ts",
