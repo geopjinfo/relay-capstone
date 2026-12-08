@@ -72,19 +72,23 @@ export interface AiDriftSweeper {
  * and the flags' unique key mean several apis sweeping at once record and send each flag once.
  */
 export function createAiDriftSweeper(opts: AiDriftSweeperOptions): AiDriftSweeper {
-  const now = opts.now ?? (() => new Date());
-
   async function sweep(): Promise<readonly AiDrift[]> {
-    const at = now();
-    const day = judgedDay(new Date(at.getTime() - SETTLE_MS));
-    const pending = await opts.uow.transaction(async ({ aiDrift }) => ({
-      ok: true,
-      value: (await aiDrift.judged(day)) ? null : await aiDrift.unrolledDays(day, BASELINE_DAYS),
-    }));
+    // Runs' created_at comes from the database clock, so the day ends by that clock too.
+    const pending = await opts.uow.transaction(async ({ aiDrift }) => {
+      const at = opts.now === undefined ? await aiDrift.clock() : opts.now();
+      const day = judgedDay(new Date(at.getTime() - SETTLE_MS));
+      return {
+        ok: true,
+        value: (await aiDrift.judged(day))
+          ? null
+          : { at, day, unrolled: await aiDrift.unrolledDays(day, BASELINE_DAYS) },
+      };
+    });
     if (pending.value === null) return [];
+    const { at, day } = pending.value;
     // One transaction per day, so a first sweep over a long history stays within the timeout;
     // after that, each pass rolls only the day it judges (D-1886).
-    for (const d of pending.value) {
+    for (const d of pending.value.unrolled) {
       await opts.uow.transaction(async ({ aiDrift }) => {
         await aiDrift.rollUp(d);
         return { ok: true, value: null };

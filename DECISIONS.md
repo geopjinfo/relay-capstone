@@ -5972,9 +5972,22 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** a host that reaches the internet only through a local proxy needs the proxy address and its CA inside the worker container, and that belongs to the host, not to `compose.yaml`. Without it every model call from the stack failed `upstream_network` while the host itself could reach OpenRouter. The Stripe row of E-025 stays open: the drill's worker always runs the SSRF guard, whose own connector can't use a proxy, so it has to run on a machine with direct egress.
 
 
-## D-1886 AI step drift judges from a daily rollup per workflow and node
+## D-1886 AI step drift judges closed days from a daily rollup per workflow and node
 
 - **Date:** 2026-12-08
-- **Decision:** the drift sweep (REQ-376, D-1812) no longer joins 8 days of runs to their `ai` steps on every judgement. Migration 0125 adds `ai_health_daily` (workspace, UTC day of the run's `created_at`, workflow, node: ended steps and troubled steps) and `ai_health_daily_days` (the days rolled up). Before judging, a pass rolls up each day of the 8 it reads that isn't rolled yet, one day per transaction, with `ON CONFLICT DO NOTHING` on both tables. It then sums the rollups in one read-only statement. The rule, its thresholds, the judged-day mark, the flags and their deliveries are unchanged. Rollups older than 14 days are deleted, and a restrictive policy stops the api role deleting a newer one, as 0124 does for `ai_spend_daily`. This follows the `ai_spend_daily` pattern (D-1611) and closes the trade-off D-1812 named.
-- **Why:** each pass now reads one day of runs and steps after the first, so the sweep stays inside the api's query timeouts on a large `steps` table, where the 8-day join could time out every pass and leave the day unjudged.
-- **Trade-off:** a day's counts are fixed when it is rolled up, about a minute after it ends. A step that ends later, on a run created just before midnight or held for a while, is not counted on any day. Before this change such a step was counted in later baselines. That is a small undercount at the edge, and the same on both sides of the rule. Re-judging a day reads the same rollup. The RUNBOOK gives the owner-role deletes that recount it. Two apis rolling the same day at once write one set of rows: the second insert waits on the first's keys, then adds nothing.
+- **Decision:** the drift sweep (REQ-376, D-1812) no longer joins 8 days of runs to their `ai` steps on every judgement.
+  - **Tables:** migration 0125 adds `ai_health_daily` and `ai_health_daily_days`. `ai_health_daily` holds one row per workspace, UTC day of the run's `created_at`, workflow and node, with ended steps and troubled steps. `ai_health_daily_days` lists the days rolled up.
+  - **When a day is closed:** it ended at least a minute ago by the database clock, and every run created on it has finished (succeeded, failed or cancelled). A finished run's steps never change, so a closed day's counts are final.
+  - **Rolling up:** before judging, a pass tries each day of the 8 that isn't rolled yet, one statement and transaction per day. The statement inserts the day's mark first and the rows only when the mark went in.
+  - **Reading:** one read-only statement sums the rollups of rolled days and counts the steps of any day not rolled yet, the same way as before.
+  - **Clock:** the sweep now takes its day from the database clock, as the spend sweep does.
+  - **Unchanged:** the rule, its thresholds, the judged-day mark, the flags and their deliveries.
+  - **Retention:** rollups older than 14 days are deleted. A restrictive policy stops the api role deleting a newer one, as 0124 does for `ai_spend_daily`.
+  - This follows `ai_spend_daily` (D-1611) and closes the trade-off D-1812 named.
+- **Why:** once its days are closed, a pass reads one day of runs and steps instead of eight. The sweep then stays inside the api's query timeouts on a large `steps` table, where the 8-day join could time out every pass and leave the day unjudged. A day is rolled only once it is closed, so no step is dropped:
+  - An `ai` step that runs after a long approval wait is still counted.
+  - A step in a retry wait is still counted.
+  - Freezing at midnight would have lost both.
+- **Trade-off:**
+  - A day holding a run that never finishes (one parked on an approval nobody decides) stays unrolled. It is read from its steps until it leaves the 8-day window, which costs what the whole read cost before this change, for that day only.
+  - Two apis rolling the same day write one set of rows: the second insert of the mark waits on the first, then adds nothing.
