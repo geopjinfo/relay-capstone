@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AiHealth } from '@relay/contract';
+import { createWorkflowRepository, DEFAULT_ORG_ID, DEFAULT_SCOPE } from '@relay/db';
+import { parseDefinition } from '@relay/engine';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 // REQ-376, D-1811: per ai node pass, repair and failure counts, enum spread and token percentiles
@@ -199,6 +201,74 @@ describe('ai step health (production)', () => {
     const r = await health();
     expect(r).toMatchObject({ runs_read: 1000, capped: true });
     expect(r.nodes[0]).toMatchObject({ steps: 1, passed: 1, other_failed: 0 });
+  });
+
+  it("REQ-376: a never-published workflow reads its draft, and another workspace's workflow is 404", async () => {
+    const draft = (id: string) => {
+      const parsed = parseDefinition({
+        id,
+        name: 'Draft',
+        trigger: { type: 'manual' },
+        limits: { max_steps: 5 },
+        entry: 'pick',
+        nodes: [
+          {
+            id: 'pick',
+            type: 'ai',
+            params: {
+              prompt: 'p',
+              output_schema: {
+                type: 'object',
+                properties: { level: { type: 'string', enum: ['a', 'b'] } },
+              },
+            },
+          },
+        ],
+      });
+      if (!parsed.ok) throw new Error('bad seed');
+      return parsed.definition;
+    };
+    await createWorkflowRepository(h.db, DEFAULT_SCOPE).create(draft('wf_aih_draft'));
+    // A step whose attempts aren't a list still counts, as a first-call pass.
+    await h.tdb.pool.query(
+      `INSERT INTO runs (id, workflow_id, definition_snapshot, trigger_type, status, created_at, finished_at)
+       VALUES ('run_aih_d1', 'wf_aih_draft', '{}'::jsonb, 'manual', 'succeeded', now(), now())`,
+    );
+    await h.tdb.pool.query(
+      `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, output, attempts)
+       VALUES ('run_aih_d1', 1, 'pick', 'ai', 'succeeded', '{"level":"b"}', '{"kind":"ai_call"}')`,
+    );
+    const r = await health('/workflows/wf_aih_draft/ai-health');
+    expect(r).toMatchObject({ version: null, runs_read: 1 });
+    expect(r.nodes[0]).toMatchObject({
+      node_id: 'pick',
+      passed: 1,
+      repaired: 0,
+      enums: [
+        {
+          field: 'level',
+          values: [
+            { value: '"a"', count: 0 },
+            { value: '"b"', count: 1 },
+          ],
+          other: 0,
+        },
+      ],
+    });
+
+    await h.tdb.pool.query(
+      `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_aih_other', $1, 'Other')`,
+      [DEFAULT_ORG_ID],
+    );
+    await createWorkflowRepository(h.db, { workspaceId: 'ws_aih_other' }).create(
+      draft('wf_aih_elsewhere'),
+    );
+    const res = await h.app.inject({
+      method: 'GET',
+      url: '/workflows/wf_aih_elsewhere/ai-health',
+      headers: AUTH,
+    });
+    expect(res.statusCode, res.body).toBe(404);
   });
 
   it('REQ-376: refuses an unknown workflow and a window outside 1 to 31 days', async () => {

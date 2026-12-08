@@ -20,6 +20,8 @@ export interface AiHealthStep {
 }
 
 export interface AiHealthRead {
+  /** The window's start by the database clock, which also stamps `created_at`. */
+  readonly since: Date;
   readonly runsRead: number;
   /** More runs than the cap were created in the window. */
   readonly capped: boolean;
@@ -28,12 +30,12 @@ export interface AiHealthRead {
 
 export interface AiHealthRepository {
   /**
-   * The newest `runCap` runs of a workflow created at or after `since`, and their ended `ai`
+   * The newest `runCap` runs of a workflow created in the last `days` days, and their ended `ai`
    * steps, in one statement so the counts share a snapshot.
    */
   read(
     workflowId: string,
-    since: Date,
+    days: number,
     fields: readonly string[],
     runCap: number,
   ): Promise<AiHealthRead>;
@@ -49,16 +51,23 @@ export function createAiHealthRepository(
 ): AiHealthRepository {
   const ws = scope?.workspaceId;
   return {
-    async read(workflowId, since, fields, runCap) {
+    async read(workflowId, days, fields, runCap) {
       if (!Number.isSafeInteger(runCap) || runCap < 1)
         throw new DomainError('invalid_argument', 'runCap must be a positive integer');
+      if (!Number.isSafeInteger(days) || days < 1)
+        throw new DomainError('invalid_argument', 'days must be a positive integer');
+      // Turning read-only is allowed mid-transaction; after this nothing in it can write (D-309).
+      await sql`SET LOCAL transaction_read_only = on`.execute(db);
       const runsInWs = ws === undefined ? sql<boolean>`true` : sql<boolean>`r.workspace_id = ${ws}`;
       const stepsInWs =
         ws === undefined ? sql<boolean>`true` : sql<boolean>`s.workspace_id = ${ws}`;
-      // One run past the cap tells whether the window held more; runs_workflow_created_idx
-      // serves the scan. The LEFT JOIN keeps runs with no ai step, so runs_read counts them.
+      // One run past the cap tells whether the window held more, and the scan stops there: the
+      // planner walks runs (workflow_id, created_at) for a quiet workflow, or (created_at, id)
+      // filtered by workflow for a busy one. The window starts by the database clock, the one
+      // that stamps created_at. The LEFT JOINs keep runs with no ai step, so runs_read counts them.
       const rows = await sql<{
-        rn: string;
+        since: Date;
+        rn: string | null;
         node_id: string | null;
         status: string | null;
         error_code: string | null;
@@ -67,13 +76,14 @@ export function createAiHealthRepository(
         tokens_completion: number | null;
         fields: unknown;
       }>`
-        WITH w AS (
+        WITH b AS (SELECT now() - make_interval(days => ${days}) AS since),
+        w AS (
           SELECT r.id, row_number() OVER (ORDER BY r.created_at DESC, r.id DESC) AS rn
           FROM runs r
-          WHERE r.workflow_id = ${workflowId} AND r.created_at >= ${since} AND ${runsInWs}
+          WHERE r.workflow_id = ${workflowId} AND r.created_at >= (SELECT since FROM b) AND ${runsInWs}
           ORDER BY r.created_at DESC, r.id DESC
           LIMIT ${runCap + 1})
-        SELECT w.rn, s.node_id, s.status, s.error ->> 'code' AS error_code,
+        SELECT b.since, w.rn, s.node_id, s.status, s.error ->> 'code' AS error_code,
                EXISTS (
                  SELECT 1 FROM jsonb_array_elements(
                    CASE WHEN jsonb_typeof(s.attempts) = 'array' THEN s.attempts ELSE '[]'::jsonb END
@@ -83,15 +93,20 @@ export function createAiHealthRepository(
                CASE WHEN s.status = 'succeeded' AND jsonb_typeof(s.output) = 'object' THEN (
                  SELECT coalesce(jsonb_object_agg(k, s.output -> k), '{}'::jsonb)
                  FROM unnest(${[...fields]}::text[]) k WHERE s.output ? k) END AS fields
-        FROM w
+        FROM b
+        LEFT JOIN w ON true
         LEFT JOIN steps s ON s.run_id = w.id AND ${stepsInWs}
           AND s.node_type = 'ai' AND s.status IN ('succeeded', 'failed')
         ORDER BY w.rn, s.step_seq`.execute(db);
 
+      const since = rows.rows[0]?.since;
+      if (since === undefined)
+        throw new RepositoryError('unexpected_row', 'ai health read no window');
       const runs = new Set<number>();
       let capped = false;
       const steps: AiHealthStep[] = [];
       for (const r of rows.rows) {
+        if (r.rn === null) continue;
         const rn = toSafeInt(r.rn, 'rn');
         if (rn > runCap) {
           capped = true;
@@ -114,7 +129,7 @@ export function createAiHealthRepository(
           fields: isRecord(r.fields) ? r.fields : null,
         });
       }
-      return { runsRead: runs.size, capped, steps };
+      return { since, runsRead: runs.size, capped, steps };
     },
   };
 }
