@@ -257,7 +257,7 @@ export const LintFinding = z.strictObject({
   code: z
     .string()
     .describe(
-      'templated_url_origin, template_unresolvable, template_some_paths, template_unknown_field, approval_context_missing, condition_not_numeric, unreachable_node or step_cap_too_low',
+      'templated_url_origin, template_unresolvable, template_some_paths, template_unknown_field, approval_context_missing, condition_not_numeric, unreachable_node, step_cap_too_low or unprotected_send',
     ),
   path: z.string(),
   ...Location,

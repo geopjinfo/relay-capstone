@@ -8,8 +8,10 @@ import {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
   exchange,
+  signApprovalLink,
   signedHeaders,
   signingKey,
+  verifyApprovalLink,
 } from '@relay/clients';
 import {
   createDb,
@@ -31,6 +33,7 @@ import {
   DISABLE_AFTER_SECONDS,
   RETRY_DELAYS_SECONDS,
   emailKey,
+  type ApprovalLinks,
   type WebhookEmail,
   type WebhookPost,
   type WebhookSender,
@@ -187,6 +190,7 @@ function sender(
     abort?: AbortController;
     email?: WebhookEmail;
     slackApprovals?: boolean;
+    approvalLinks?: ApprovalLinks;
     teams?: { tokens: TeamsBotTokens };
     post?: (req: WebhookPost) => Promise<{ status: number }>;
   } = {},
@@ -215,6 +219,7 @@ function sender(
     signing: { signingKey, signedHeaders },
     ...(opts.email === undefined ? {} : { email: opts.email }),
     ...(opts.slackApprovals === undefined ? {} : { slackApprovals: opts.slackApprovals }),
+    ...(opts.approvalLinks === undefined ? {} : { approvalLinks: opts.approvalLinks }),
     ...(opts.teams === undefined ? {} : { teams: opts.teams }),
     owner: opts.owner ?? 'worker-a',
     log,
@@ -424,6 +429,181 @@ describe('webhook sender', () => {
     ]);
     expect(received).toHaveLength(0);
     expect(await row(id)).toMatchObject({ state: 'succeeded', attempts: 1, last_status: 200 });
+  });
+
+  it('REQ-464: a pending approval email carries signed Approve and Reject links for its address and step; a decided gate gets none', async () => {
+    const LINK_SECRET = 'approval-link-secret-for-worker-tests-0123';
+    const sent: EmailMessage[] = [];
+    const email: WebhookEmail = {
+      transport: {
+        name: 'fake',
+        send: (message) => {
+          sent.push(message);
+          return Promise.resolve({ messageId: 'em_1', status: 200, replayed: false });
+        },
+      },
+      from: 'relay@example.com',
+      credential: 're_test_only',
+      allowedDomains: [],
+      timeoutMs: 2_000,
+    };
+    let pendingStep: number | null = 4;
+    const asked: string[] = [];
+    const approvalLinks: ApprovalLinks = {
+      publicUrl: 'https://relay.example.com',
+      ttlSeconds: 3_600,
+      sign: (claims) => signApprovalLink(LINK_SECRET, claims),
+      pendingGate: (workspaceId, runId, nodeId) => {
+        asked.push(`${workspaceId}/${runId}/${nodeId}`);
+        return Promise.resolve(
+          pendingStep === null ? null : { stepSeq: pendingStep, openedAt: new Date() },
+        );
+      },
+    };
+    const waiting = async () => {
+      const id = await delivery({}, 'run.waiting_approval');
+      await db.pool.query(`UPDATE webhook_deliveries SET payload = $2 WHERE id = $1`, [
+        id,
+        {
+          type: 'run.waiting_approval',
+          data: {
+            run_id: 'run_7',
+            workflow_id: 'wf_pay',
+            to_status: 'waiting_approval',
+            current_node_id: 'gate',
+          },
+        },
+      ]);
+      return id;
+    };
+    await db.pool.query(
+      `UPDATE webhook_endpoints SET kind = 'email', url = 'mailto:Ops@Example.com' WHERE id = $1`,
+      [ENDPOINT],
+    );
+    try {
+      await waiting();
+      expect(await sender({ email, approvalLinks }).pass()).toBe(1);
+      pendingStep = null;
+      await waiting();
+      expect(await sender({ email, approvalLinks }).pass()).toBe(1);
+    } finally {
+      await db.pool.query(
+        `UPDATE webhook_endpoints SET kind = 'standard', url = $2 WHERE id = $1`,
+        [ENDPOINT, `${base}/hook?token=t`],
+      );
+    }
+    expect(asked).toEqual([`${WS}/run_7/gate`, `${WS}/run_7/gate`]);
+    const [withLinks, without] = sent;
+    const line = 'Run run_7 of workflow wf_pay is waiting for approval at step gate.';
+    expect(without?.text).toBe(line);
+    const text = withLinks?.text ?? '';
+    expect(text.startsWith(line)).toBe(true);
+    expect(text).toContain('opening it alone decides nothing');
+    const tokens = [...text.matchAll(/\/console\/#\/approvals\/confirm\?t=([\w.-]+)/g)].map(
+      (m) => m[1] ?? '',
+    );
+    expect(tokens).toHaveLength(2);
+    const now = Math.floor(Date.now() / 1_000);
+    const claims = tokens.map((t) => verifyApprovalLink(LINK_SECRET, t, now));
+    expect(claims.map((c) => c.ok)).toEqual([true, true]);
+    const [approve, reject] = claims.map((c) => (c.ok ? c.claims : null));
+    expect(approve).toMatchObject({
+      runId: 'run_7',
+      nodeId: 'gate',
+      stepSeq: 4,
+      decision: 'approve',
+      email: 'ops@example.com',
+    });
+    expect(reject).toMatchObject({ decision: 'reject', stepSeq: 4 });
+  });
+
+  it('REQ-464: every retry of an approval email sends the same links; a failed gate read is a failed attempt and an expired gate gets no links', async () => {
+    const LINK_SECRET = 'approval-link-secret-for-worker-tests-0123';
+    const bodies: string[] = [];
+    let fail = true;
+    const email: WebhookEmail = {
+      transport: {
+        name: 'fake',
+        send: (message) => {
+          bodies.push(message.text);
+          return fail
+            ? Promise.reject(new UpstreamError('upstream_timeout', 'transient', 'lost answer'))
+            : Promise.resolve({ messageId: 'em_3', status: 200, replayed: false });
+        },
+      },
+      from: 'relay@example.com',
+      credential: 're_test_only',
+      allowedDomains: [],
+      timeoutMs: 2_000,
+    };
+    const openedAt = new Date(Date.now() - 60_000);
+    let gate: () => Promise<{ stepSeq: number; openedAt: Date } | null> = () =>
+      Promise.resolve({ stepSeq: 2, openedAt });
+    const approvalLinks: ApprovalLinks = {
+      publicUrl: 'https://relay.example.com',
+      ttlSeconds: 3_600,
+      sign: (claims) => signApprovalLink(LINK_SECRET, claims),
+      pendingGate: () => gate(),
+    };
+    await db.pool.query(
+      `UPDATE webhook_endpoints SET kind = 'email', url = 'mailto:ops@example.com' WHERE id = $1`,
+      [ENDPOINT],
+    );
+    try {
+      const id = await delivery({}, 'run.waiting_approval');
+      await db.pool.query(`UPDATE webhook_deliveries SET payload = $2 WHERE id = $1`, [
+        id,
+        {
+          type: 'run.waiting_approval',
+          data: { run_id: 'run_8', to_status: 'waiting_approval', current_node_id: 'gate' },
+        },
+      ]);
+      const due = () =>
+        db.pool.query(`UPDATE webhook_deliveries SET next_attempt_at = now() WHERE id = $1`, [id]);
+      expect(await sender({ email, approvalLinks }).pass()).toBe(1);
+      await due();
+      // The retry runs later, so a clock-based expiry would sign different tokens here.
+      await new Promise((resolve) => setTimeout(resolve, 1_100));
+      expect(await sender({ email, approvalLinks }).pass()).toBe(1);
+      expect(bodies).toHaveLength(2);
+      expect(bodies[1]).toBe(bodies[0]);
+      expect(bodies[0]).toContain(
+        'Approve: https://relay.example.com/console/#/approvals/confirm?t=',
+      );
+
+      await due();
+      gate = () => Promise.reject(new Error('statement timeout'));
+      expect(await sender({ email, approvalLinks }).pass()).toBe(1);
+      expect(bodies).toHaveLength(2);
+      expect(await row(id)).toMatchObject({
+        state: 'pending',
+        attempts: 3,
+        last_error: 'approval_links_unavailable: gate read failed',
+      });
+
+      // A retry keeps sending links once they have expired, so its body matches the attempt the
+      // provider may already hold; a fresh redelivery of a gate that old sends none.
+      await due();
+      gate = () => Promise.resolve({ stepSeq: 2, openedAt: new Date(Date.now() - 7_200_000) });
+      expect(await sender({ email, approvalLinks }).pass()).toBe(1);
+      expect(bodies[2]).toContain(
+        'Approve: https://relay.example.com/console/#/approvals/confirm?t=',
+      );
+
+      fail = false;
+      await db.pool.query(
+        `UPDATE webhook_deliveries SET state = 'pending', attempts = 0, next_attempt_at = now(),
+           redeliveries = redeliveries + 1 WHERE id = $1`,
+        [id],
+      );
+      expect(await sender({ email, approvalLinks }).pass()).toBe(1);
+      expect(bodies[3]).toBe('Run run_8 of workflow unknown is waiting for approval at step gate.');
+    } finally {
+      await db.pool.query(
+        `UPDATE webhook_endpoints SET kind = 'standard', url = $2 WHERE id = $1`,
+        [ENDPOINT, `${base}/hook?token=t`],
+      );
+    }
   });
 
   it('REQ-463: a redelivered or readdressed email gets a new key, and a retry keeps it', async () => {
@@ -647,8 +827,16 @@ describe('webhook sender', () => {
         {
           content: {
             actions: [
-              { type: 'Action.Submit', data: { relay: 'approve', r: 'run_1', n: 'gate' } },
-              { type: 'Action.Submit', data: { relay: 'reject', r: 'run_1', n: 'gate' } },
+              {
+                type: 'Action.Execute',
+                verb: 'relay.approve',
+                data: { r: 'run_1', n: 'gate' },
+              },
+              {
+                type: 'Action.Execute',
+                verb: 'relay.reject',
+                data: { r: 'run_1', n: 'gate' },
+              },
             ],
           },
         },

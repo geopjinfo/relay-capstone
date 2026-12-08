@@ -34,6 +34,7 @@ import type { RetentionJob } from '../../src/services/retention-service.js';
 import type {
   ConnectionProbe,
   ConnectionTokenProbe,
+  McpToolsProbe,
 } from '../../src/services/connection-service.js';
 import type { CodeExchange } from '../../src/services/connection-consent-service.js';
 import type { SpecImporter } from '../../src/openapi-import-worker.js';
@@ -95,6 +96,7 @@ export async function startApi(
     readonly compile?: CompileFn;
     readonly connectionProbe?: ConnectionProbe;
     readonly connectionTokenProbe?: ConnectionTokenProbe;
+    readonly mcpToolsProbe?: McpToolsProbe;
     readonly connectionCodeExchange?: CodeExchange;
     /** How PUT /integrations imports a spec; the worker thread main.ts uses by default (REQ-493). */
     readonly specImporter?: SpecImporter;
@@ -187,6 +189,7 @@ export async function startApi(
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...(opts.connectionProbe === undefined ? {} : { connectionProbe: opts.connectionProbe }),
+    ...(opts.mcpToolsProbe === undefined ? {} : { mcpToolsProbe: opts.mcpToolsProbe }),
     ...(opts.connectionTokenProbe === undefined
       ? {}
       : { connectionTokenProbe: opts.connectionTokenProbe }),
@@ -215,12 +218,14 @@ export async function startApi(
             respond: opts.slackRespond ?? (() => Promise.resolve()),
           },
         }),
+    ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
     ...(config.teams === null
       ? {}
       : {
           teams: {
             appId: config.teams.appId,
             tenantId: config.teams.tenantId,
+            publicUrl: config.teams.publicUrl,
             verifier: createBotFrameworkVerifier({
               appId: config.teams.appId,
               fetchJson:

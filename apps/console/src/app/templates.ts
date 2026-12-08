@@ -1,0 +1,83 @@
+import type { TemplateSummary } from '@relay/contract';
+
+/** The parts of `GET /catalog` the gallery reads. */
+export interface CatalogTypes {
+  readonly triggers: readonly { readonly type: string }[];
+  readonly nodes: readonly { readonly type: string }[];
+}
+
+/** The gallery's categories (REQ-342), by how a template's workflow starts, in this order. */
+export const TEMPLATE_CATEGORIES: readonly { trigger: string; title: string }[] = [
+  { trigger: 'webhook', title: 'Start from a webhook' },
+  { trigger: 'manual', title: 'Start by hand' },
+  { trigger: 'schedule', title: 'Run on a schedule' },
+];
+const OTHER = 'Other ways to start';
+
+export interface TemplateFilter {
+  /** Text in the name or description, case ignored; blank matches all. */
+  readonly q: string;
+  /** A trigger type, or '' for all. */
+  readonly trigger: string;
+  /** A step type the template must use, or '' for all. */
+  readonly uses: string;
+}
+
+export const NO_FILTER: TemplateFilter = { q: '', trigger: '', uses: '' };
+
+export function matchesFilter(t: TemplateSummary, f: TemplateFilter): boolean {
+  if (f.trigger !== '' && t.trigger_type !== f.trigger) return false;
+  if (f.uses !== '' && !t.step_types.includes(f.uses)) return false;
+  const needle = f.q.trim().toLowerCase();
+  if (needle === '') return true;
+  return [t.name, t.description ?? ''].some((s) => s.toLowerCase().includes(needle));
+}
+
+/** The "Starts" filter's options: each trigger some template uses, known categories first. */
+export function triggerOptions(
+  list: readonly TemplateSummary[],
+): { trigger: string; title: string }[] {
+  const used = new Set(list.map((t) => t.trigger_type));
+  const known = TEMPLATE_CATEGORIES.filter((c) => used.has(c.trigger));
+  const other = [...used]
+    .filter((type) => !TEMPLATE_CATEGORIES.some((c) => c.trigger === type))
+    .sort()
+    .map((type) => ({ trigger: type, title: `Starts on ${type}` }));
+  return [...known, ...other];
+}
+
+/** Every step type any template uses, sorted, for the "Uses step" filter. */
+export function stepTypesOf(list: readonly TemplateSummary[]): string[] {
+  return [...new Set(list.flatMap((t) => t.step_types))].sort();
+}
+
+export interface TemplateGroup {
+  readonly title: string;
+  readonly templates: readonly TemplateSummary[];
+}
+
+/** The list in category order, empty categories left out; unknown triggers go last. */
+export function groupTemplates(list: readonly TemplateSummary[]): TemplateGroup[] {
+  const known = new Set(TEMPLATE_CATEGORIES.map((c) => c.trigger));
+  const groups = TEMPLATE_CATEGORIES.map((c) => ({
+    title: c.title,
+    templates: list.filter((t) => t.trigger_type === c.trigger),
+  }));
+  groups.push({ title: OTHER, templates: list.filter((t) => !known.has(t.trigger_type)) });
+  return groups.filter((g) => g.templates.length > 0);
+}
+
+/**
+ * Why this deployment can't run a template, or null when it can: a trigger or step type its
+ * catalog lacks (an extension step with RELAY_EXT_CATALOG off, say).
+ */
+export function unavailableReason(t: TemplateSummary, catalog: CatalogTypes): string | null {
+  const triggers = new Set(catalog.triggers.map((x) => x.type));
+  const nodes = new Set(catalog.nodes.map((x) => x.type));
+  const missing = [
+    ...(triggers.has(t.trigger_type) ? [] : [`the ${t.trigger_type} trigger`]),
+    ...t.step_types.filter((type) => !nodes.has(type)).map((type) => `${type} steps`),
+  ];
+  if (missing.length === 0) return null;
+  return `Needs ${missing.join(', ')}, which this deployment doesn't have.`;
+}

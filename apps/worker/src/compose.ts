@@ -16,6 +16,7 @@ import {
   RecordingsError,
   signedHeaders,
   signingKey,
+  signApprovalLink,
   ResendTransport,
   SmtpTransport,
 } from '@relay/clients';
@@ -25,10 +26,12 @@ import {
   createPool,
   createRepositories,
   createConnectionReader,
+  createOperationReader,
   createConnectionGrantRepository,
   createConnectionTokenRepository,
   createSecretReader,
   createUnitOfWork,
+  createApprovalRepository,
   createWebhookSendRepository,
   ensureAuditPartitions,
   sealAuditEvents,
@@ -41,6 +44,7 @@ import { startJobWake } from './runner/job-wake.js';
 import { startWebhookLoop, type WebhookLoop } from './runner/webhook-loop.js';
 import {
   createWebhookSender,
+  type ApprovalLinks,
   type WebhookEmail,
   WEBHOOK_BATCH,
   WEBHOOK_LEASE_SECONDS,
@@ -50,6 +54,7 @@ import {
   agentExecutor,
   agentToolExecutor,
   aiExecutor,
+  callOperationExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -68,6 +73,7 @@ import {
   waitEventExecutor,
   type AiProvider,
   type EmailTransport,
+  type OperationSource,
   type SideEffectClient,
 } from '@relay/engine';
 import { ConfigError, type WorkerConfig } from './config.js';
@@ -268,6 +274,17 @@ export function declaredFeatures(on: {
   ];
 }
 
+/**
+ * The extension types this worker can run, so it registers and declares only those: call_operation
+ * needs the operation reader, which RELAY_OPENAPI_IMPORT builds (REQ-494).
+ */
+export function runnableExtensionTypes(
+  types: readonly string[],
+  can: { readonly operations: boolean },
+): string[] {
+  return types.filter((type) => type !== 'call_operation' || can.operations);
+}
+
 // Shared with the test stacks so they run this wiring; only order_action gets the token (REQ-545).
 export function workerExecutors(
   config: Pick<WorkerConfig, 'mockWorld' | 'ai' | 'email'>,
@@ -282,6 +299,8 @@ export function workerExecutors(
     readonly provider: AiProvider;
     /** The extension catalog's node types; empty under graded. */
     readonly extensionNodeTypes?: readonly string[];
+    /** Reads pinned imported operations (REQ-494); call_operation is registered only with it. */
+    readonly operations?: OperationSource;
   },
 ): ExecutorRegistry {
   const { client } = deps;
@@ -334,6 +353,10 @@ export function workerExecutors(
               : { attachmentClient: deps.attachmentClient }),
           }),
         }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('call_operation') === true &&
+    deps.operations !== undefined
+      ? { call_operation: callOperationExecutor({ client, operations: deps.operations }) }
       : {}),
   };
 }
@@ -390,6 +413,14 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   });
   const catalog = catalogs.pack;
   logger.info({ extension_catalog: catalogs.extension?.nodeTypes ?? null }, 'node catalogs loaded');
+  // REQ-494: call_operation runs only where imported operations can be read; elsewhere the worker
+  // neither registers it nor declares its feature, so it never claims such a run.
+  const operations = flagOn(config.flags, 'RELAY_OPENAPI_IMPORT')
+    ? createOperationReader(db)
+    : null;
+  const extensionNodeTypes = runnableExtensionTypes(catalogs.extension?.nodeTypes ?? [], {
+    operations: operations !== null,
+  });
   const retry = workerRetryPolicy(config);
   // REQ-268: with the guard on, every workflow-driven call goes through one checking dispatcher.
   // The AI provider keeps its own: its base URL is operator config, not something a workflow sets.
@@ -412,7 +443,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     client,
     attachmentClient,
     provider,
-    extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
+    extensionNodeTypes,
+    ...(operations === null ? {} : { operations }),
   });
 
   // REQ-460: with connections on (which the config ties to the store), `{"$connection": ...}`
@@ -482,7 +514,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     connections: connections !== null,
     enforceLimits: config.enforceLimits,
     retryPolicies: config.retryPolicies,
-    extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
+    extensionNodeTypes,
   });
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its
@@ -555,6 +587,33 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
 /** Finished deliveries are kept this long for the delivery log, then deleted (REQ-237). */
 export const WEBHOOK_RETENTION_SECONDS = 30 * 24 * 3_600;
 
+/** How long an emailed approval link stays usable (REQ-464); the verifier caps it at 7 days. */
+const APPROVAL_LINK_TTL_SECONDS = 72 * 3_600;
+
+function approvalLinksFor(
+  links: { readonly secret: string; readonly publicUrl: string },
+  db: ReturnType<typeof createDb>,
+  hooks: Parameters<typeof createUnitOfWork>[2],
+): ApprovalLinks {
+  return {
+    publicUrl: links.publicUrl,
+    ttlSeconds: APPROVAL_LINK_TTL_SECONDS,
+    sign: (claims) => signApprovalLink(links.secret, claims),
+    async pendingGate(workspaceId, runId, nodeId) {
+      const uow = createUnitOfWork(
+        db,
+        (ex) => ({ approvals: createApprovalRepository(ex, { workspaceId }) }),
+        hooks,
+      );
+      const { value } = await uow.transaction(async ({ approvals }) => ({
+        ok: true,
+        value: await approvals.pendingGateAt(runId, nodeId),
+      }));
+      return value;
+    },
+  };
+}
+
 /** The outbound webhook sender, with RELAY_WEBHOOKS on (which the config ties to RELAY_SECRETS). */
 function startWebhooks(
   config: WorkerConfig,
@@ -572,6 +631,9 @@ function startWebhooks(
   const teams = config.teams;
   const sender = createWebhookSender({
     slackApprovals: flagOn(config.flags, 'RELAY_SLACK_APPROVALS'),
+    ...(config.approvalLinks === null
+      ? {}
+      : { approvalLinks: approvalLinksFor(config.approvalLinks, db, hooks) }),
     ...(teams === null
       ? {}
       : {
