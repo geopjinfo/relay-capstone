@@ -46,7 +46,7 @@ export interface EvalRunner {
   /** Claims one due run and works it to the end, or until the lease is lost; 1 if one was claimed. */
   pass(): Promise<number>;
   /**
-   * Fires due eval schedules; how many were taken. Its own loop, so a long run in flight never
+   * Fires due eval schedules; how many went through (failed fires don't count). Its own loop, so a long run in flight never
    * holds up an occurrence.
    */
   fireSchedules(): Promise<number>;
@@ -350,7 +350,9 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
           deps.log.error({ ...fields, err: f.cronError }, 'eval schedule stopped: bad cron');
         else deps.log.warn(fields, 'eval schedule occurrence skipped');
       }
-      return fired.length + failed.length;
+      // Only fires that went through: a pass full of failing schedules waits for the next poll
+      // instead of starting again at once.
+      return fired.length;
     } catch (err) {
       // A failed fire rolls back and is retried next pass.
       deps.log.error({ err }, 'eval schedules fire failed');

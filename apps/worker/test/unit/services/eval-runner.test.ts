@@ -333,6 +333,24 @@ describe('eval runner', () => {
     expect(await createEvalRunner(deps(repo, p, { schedules })).fireSchedules()).toBe(0);
   });
 
+  it('REQ-500: failed fires do not count, so a pass of failing schedules waits for the next poll', async () => {
+    const repo = fakeRepo([]);
+    repo.fireDue = () => {
+      repo.calls.push('fire');
+      return Promise.resolve({
+        fired: [],
+        failed: Array.from({ length: 10 }, (_, i) => ({
+          workspaceId: 'ws_default',
+          suiteName: `s${String(i)}`,
+          error: new Error('broken row'),
+        })),
+      });
+    };
+    const { p } = provider(() => reply('{}'));
+    const schedules = { max: 10, activeLimit: 3, nextAfter: () => null };
+    expect(await createEvalRunner(deps(repo, p, { schedules })).fireSchedules()).toBe(0);
+  });
+
   it('REQ-500: without schedules, or after shutdown, nothing fires', async () => {
     const repo = fakeRepo([]);
     const { p } = provider(() => reply('{}'));
