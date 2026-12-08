@@ -9,6 +9,7 @@ import {
 } from '../../../src/executors/agent.js';
 import type { NodeExecutor } from '../../../src/executors/executor.js';
 import { requiredFeatures } from '../../../src/features/engine-features.js';
+import { lintDefinition } from '../../../src/validate/lint-definition.js';
 import type { GateRow } from '../../../src/gate/gate.js';
 import {
   planNextStep,
@@ -446,5 +447,27 @@ describe('agent MCP tools', () => {
       error: { code: 'connection_unusable' },
     });
     expect(calls).toHaveLength(1);
+  });
+
+  it('REQ-470: lint warns that approval none does nothing on an MCP tool, and publish still accepts it', () => {
+    const def = definition();
+    expect(lintDefinition(def).filter((f) => f.code === 'mcp_approval_ignored')).toEqual([
+      {
+        code: 'mcp_approval_ignored',
+        path: 'nodes.0.params.tools.create.approval',
+        nodeId: 'agent',
+        message:
+          'approval none has no effect on create: every call to an MCP tool waits for an approval unless its connection lists the tool in read_only_tools',
+      },
+    ]);
+    expect(errorsOf(def, { mcpTools: true })).toEqual([]);
+    // A draft lint reads before publish may hold anything; it's skipped, never a crash.
+    for (const tools of ['x', [1], { a: 1, b: [2], c: { approval: 'none' } }]) {
+      const draft = {
+        ...def,
+        nodes: def.nodes.map((n) => ({ ...n, params: { ...n.params, tools } })),
+      };
+      expect(lintDefinition(draft).filter((f) => f.code === 'mcp_approval_ignored')).toEqual([]);
+    }
   });
 });

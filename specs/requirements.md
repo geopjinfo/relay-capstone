@@ -2697,6 +2697,15 @@ Depends on REQ-470 part two (a) and REQ-286. Decision D-1464.
 - The call lists the server's tools first and calls the tool only if it is still listed, so a tool the server removed or renamed fails closed as a permanent `upstream_invalid_response`. It goes through the SSRF guard with `HTTP_TIMEOUT_MS` and `UPSTREAM_MAX_RESPONSE_BYTES`, and sends the row's key `{run_id}:{step_seq}` in `_meta` as `relay/idempotency_key` when it has one.
 - The row's output is `{status: "tool_result", tool, http_status: null, body: {is_error, content, structured_content?}}`; a result the tool marks `isError` is a result the model sees, not a failed step. The next turn gets it quoted as outside data and cut at 8,000 characters, like an HTTP tool's.
 
+### REQ-470 MCP client, part three: proofs and docs (v2 Must, G10, size S)
+
+Depends on REQ-470 part two (b). Decision D-1465.
+
+- End to end on the production profile against a Streamable HTTP server: the model picks a read-only tool, the worker calls it with the connection's token, and its answer reaches the next turn as outside data; a raw definition with `approval: none` on a tool the server calls read-only still parks, and once approved sends once with `{run_id}:{step_seq}` in `_meta`; reject cancels the run and nothing reaches the server; a tool the server stopped listing fails closed; an answer past `UPSTREAM_MAX_RESPONSE_BYTES` fails the step before the model sees it; publish refuses a tool the connection doesn't allow.
+- Lint reports `mcp_approval_ignored` on an MCP tool with `approval: none`, which has no effect; publish still accepts it.
+- The re-run preview shows a keyed MCP call as `unknown` (may repeat, not known), whatever the connection declares.
+- The threat model's B10 rows for MCP tools, the SAD, the RUNBOOK and the README's known limitations describe what is built.
+
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
 Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decisions D-1460 (part one: recorded vendor answers and the forgery corpus) and D-1461 (part two: the drills on the production profile). Teams (REQ-462) joins the suite when it lands.

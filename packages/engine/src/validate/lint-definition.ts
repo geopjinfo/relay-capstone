@@ -25,7 +25,8 @@ export type LintCode =
   | 'approval_context_missing'
   | 'condition_not_numeric'
   | 'unreachable_node'
-  | 'step_cap_too_low';
+  | 'step_cap_too_low'
+  | 'mcp_approval_ignored';
 
 export interface LintFinding {
   readonly code: LintCode;
@@ -278,6 +279,29 @@ function lintApprovalContext(
   });
 }
 
+/**
+ * `approval: none` on an agent's MCP tool reads like a waiver but does nothing: only the pinned
+ * connection's `read_only_tools` lets a call skip its approval (REQ-470).
+ */
+function lintMcpApproval(def: WorkflowDefinition, out: LintFinding[]): void {
+  def.nodes.forEach((node, index) => {
+    if (node.type !== 'agent') return;
+    const tools = node.params?.['tools'];
+    if (typeof tools !== 'object' || tools === null || Array.isArray(tools)) return;
+    const entries: readonly (readonly [string, unknown])[] = Object.entries(tools);
+    for (const [name, tool] of entries) {
+      if (typeof tool !== 'object' || tool === null || Array.isArray(tool)) continue;
+      if (!('mcp' in tool) || !('approval' in tool) || tool.approval !== 'none') continue;
+      out.push({
+        code: 'mcp_approval_ignored',
+        path: `nodes.${String(index)}.params.tools.${name}.approval`,
+        nodeId: node.id,
+        message: `approval none has no effect on ${name}: every call to an MCP tool waits for an approval unless its connection lists the tool in read_only_tools`,
+      });
+    }
+  });
+}
+
 function lintConditions(def: WorkflowDefinition, out: LintFinding[]): void {
   const byId = buildGraph(def).byId;
   def.nodes.forEach((node, index) => {
@@ -355,7 +379,7 @@ function lintReach(def: WorkflowDefinition, out: LintFinding[]): void {
 
 /**
  * Lints a definition that already parses; same input in every profile, same findings, in a fixed
- * order: url origins, templates, approval context, conditions, reach and the step cap.
+ * order: url origins, templates, approval context, conditions, reach, the step cap and MCP approvals.
  */
 export function lintDefinition(
   def: WorkflowDefinition,
@@ -368,5 +392,6 @@ export function lintDefinition(
   if (opts.catalog !== undefined) lintApprovalContext(def, opts.catalog, uses, out);
   lintConditions(def, out);
   lintReach(def, out);
+  lintMcpApproval(def, out);
   return out;
 }

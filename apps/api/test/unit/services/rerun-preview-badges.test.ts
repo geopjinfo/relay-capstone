@@ -74,3 +74,25 @@ describe('re-run preview badges (REQ-482)', () => {
     expect(result.acknowledgement_required).toBe(false);
   });
 });
+
+describe('agent MCP calls in the re-run preview (REQ-470)', () => {
+  it('REQ-470: a keyed MCP tool call shows as may repeat, not known, whatever the connection declares', () => {
+    const agent = [
+      {
+        id: 'agent',
+        type: 'agent',
+        params: { tools: { create: { mcp: { connection: 'tracker', tool: 'create_issue' } } } },
+      },
+    ];
+    const preview = deriveRerunPreview(
+      agent,
+      [sent('agent', 2, 'succeeded')],
+      catalog,
+      new Map([['tracker', 'honoured' as const]]),
+    );
+    expect(preview.already_happened).toEqual([{ node_id: 'agent', step_seq: 2 }]);
+    expect(preview.effects).toEqual([
+      { node_id: 'agent', support: 'unknown', source: 'default', by: null },
+    ]);
+  });
+});
