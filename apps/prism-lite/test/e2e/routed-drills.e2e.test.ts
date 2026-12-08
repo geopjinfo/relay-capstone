@@ -281,8 +281,9 @@ it('REQ-427: a gateway killed mid-call on a routed step is retried by Relay, the
   expect(first.prompts.length - fromA).toBe(2);
   expect(second.prompts.length - fromB).toBe(0);
   const { steps, rows } = await evidence(runId);
-  // One step row, and its second attempt is the one that answered.
-  expect(steps).toEqual([{ status: 'succeeded', attempt: 2, category: 'refund' }]);
+  // One step row, answered by a later attempt: retries until the new gateway listens are refused.
+  expect(steps.map((st) => [st.status, st.category])).toEqual([['succeeded', 'refund']]);
+  expect(steps[0]?.attempt).toBeGreaterThanOrEqual(2);
   // The killed gateway never wrote its row; the retry did, and paid.
   expect(rows.map((r) => [r.fallback, r.cost === '0'])).toEqual([[false, false]]);
 }, 120_000);
