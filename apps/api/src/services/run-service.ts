@@ -199,7 +199,8 @@ export function createRunService(deps: {
             runs: page.runs,
             nextCursor: page.next === null ? null : encodeRunCursor(page.next),
           });
-        // Only a running run can be waiting to retry; the rest skip the read.
+        // Only a running run can be waiting to retry; the rest skip the read. Its own snapshot
+        // under READ COMMITTED: a step dispatched in between reads as no retry, never a wrong one.
         const retries = await repos.runs.openRetries(
           page.runs.filter((r) => r.status === 'running').map((r) => r.id),
         );

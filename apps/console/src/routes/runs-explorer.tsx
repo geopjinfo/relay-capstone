@@ -31,7 +31,7 @@ import { Time } from '../components/time.js';
 import { useRunCounts, useRunHistory } from '../hooks/use-runs.js';
 import { useSavedViews } from '../hooks/use-saved-views.js';
 import { useChangeFlash } from '../motion/use-change-flash.js';
-import { useProfile } from '../hooks/use-profile.js';
+import { useBootFlagsQuery } from '../hooks/use-profile.js';
 import { retryLabel, retryOf } from '../app/run-retry.js';
 
 const LABEL = 'grid gap-1 label-caps text-fg-muted';
@@ -112,19 +112,25 @@ export function RunsExplorer(props: {
 }): JSX.Element {
   const { onChange } = props;
   // Only the production api reads the retrying filter (REQ-369); elsewhere a link's flag is moot.
-  const production = useProfile() === 'production';
+  const boot = useBootFlagsQuery();
+  const production = boot.data?.profile === 'production';
   const filter = production ? props.filter : { ...props.filter, retrying: false };
+  // A link asking for retrying runs waits for the profile, so it never shows the whole list first.
+  const settled = !(props.filter.retrying && boot.isPending);
   const [from] = useState(() =>
     filter.range === null ? null : rangeStart(filter.range, Date.now()),
   );
-  const history = useRunHistory({
-    workflowId: filter.workflowId,
-    status: filter.status,
-    trigger: filter.trigger,
-    createdFrom: from,
-    idPrefix: filter.idPrefix,
-    ...(filter.retrying ? { retrying: true } : {}),
-  });
+  const history = useRunHistory(
+    {
+      workflowId: filter.workflowId,
+      status: filter.status,
+      trigger: filter.trigger,
+      createdFrom: from,
+      idPrefix: filter.idPrefix,
+      ...(filter.retrying ? { retrying: true } : {}),
+    },
+    settled,
+  );
   // GET /stats counts every workflow, so a one-workflow list shows none rather than wrong ones.
   const counts = useRunCounts(filter.workflowId === null ? from : null);
   const views = useSavedViews('relay.views.runs');

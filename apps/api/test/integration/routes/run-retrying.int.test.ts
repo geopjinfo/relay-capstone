@@ -80,6 +80,12 @@ describe('runs waiting to retry (REQ-369 part one)', () => {
     const ids = (await list(prod, 'retrying=true')).map((r) => r.run_id);
     expect(ids).toContain(waiting);
     expect(ids).not.toContain(plain);
+    // It narrows the other filters as usual: a status that isn't running leaves nothing.
+    expect(await list(prod, 'retrying=true&status=failed')).toEqual([]);
+    expect((await list(prod, 'retrying=true&status=running')).map((r) => r.run_id)).toContain(
+      waiting,
+    );
+    expect(await list(prod, `retrying=true&idPrefix=${plain}`)).toEqual([]);
     // A retry left behind by a run that ended no longer counts.
     await sql`UPDATE runs SET status = 'failed', finished_at = now() WHERE id = ${waiting}`.execute(
       prod.db,

@@ -41,7 +41,14 @@ describe('runs waiting to retry (REQ-369 part one)', () => {
     });
     expect(window.location.hash).toBe('#/runs?retrying=1');
     expect(paths(calls)).toContain('/runs?retrying=true');
-    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/runs');
+    });
+    expect(await screen.findByRole('link', { name: 'run_done' })).toBeInTheDocument();
+    expect(
+      within(filters()).getByRole('checkbox', { name: 'Has a step retrying' }),
+    ).not.toBeChecked();
   });
 
   it('REQ-369: a run waiting to retry says which step, which attempt comes next and when', async () => {
@@ -59,6 +66,19 @@ describe('runs waiting to retry (REQ-369 part one)', () => {
     expect(waitingRow).toHaveTextContent(`at ${at?.textContent ?? 'missing'}`);
     const doneRow = screen.getByRole('link', { name: 'run_done' }).closest('tr');
     expect(doneRow).not.toHaveTextContent('Retrying');
+  });
+
+  it('REQ-369: a production link with the flag asks only for retrying runs, never the whole list first', async () => {
+    const { calls } = renderSignedIn({
+      hash: '#/runs?retrying=1',
+      routes: {
+        'GET /runs': () => page([row(waiting, RETRY), row(done, null)]),
+        'GET /runs?retrying=true': () => page([row(waiting, RETRY)]),
+      },
+    });
+    await screen.findByRole('link', { name: 'run_waiting' });
+    expect(within(filters()).getByRole('checkbox', { name: 'Has a step retrying' })).toBeChecked();
+    expect(paths(calls).filter((p) => p.startsWith('/runs'))).toEqual(['/runs?retrying=true']);
   });
 
   it('REQ-369: outside production there is no Retries facet and a link’s flag is not sent', async () => {

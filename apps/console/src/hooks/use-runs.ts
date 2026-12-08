@@ -69,7 +69,11 @@ interface Frozen {
  * page, and keyset pages are strictly older than the cursor, so the frozen rows are what keeps
  * those pushed-off runs on screen (REQ-030, REQ-036). Live rows win where they overlap.
  */
-export function useRunHistory(query: string | null | Omit<RunListParams, 'cursor'>): RunHistory {
+export function useRunHistory(
+  query: string | null | Omit<RunListParams, 'cursor'>,
+  /** False holds the first page, such as until the profile says which filters apply. */
+  enabled = true,
+): RunHistory {
   const { client } = useApi();
   // A bare workflow id is v1's list; an object adds the v2 filters (REQ-246).
   const params: Omit<RunListParams, 'cursor'> =
@@ -86,6 +90,7 @@ export function useRunHistory(query: string | null | Omit<RunListParams, 'cursor
   const first = useQuery({
     queryKey: queryKeys.runList(workflowId, params),
     queryFn: ({ signal }) => listRuns(client, { ...params, cursor: null }, signal),
+    enabled,
     // A page of finished runs only changes when a new run arrives, so it polls slower.
     refetchInterval: (query) =>
       runPollInterval(LIST_POLL_MS, live, query.state, () => allFinished(query.state.data)),
