@@ -430,9 +430,9 @@ export function createWorkflowService(deps: {
   };
 
   /**
-   * Publish's options for `def`, with each code step's source compiled first. Compiling runs a
-   * thread per source, so it happens here, before any transaction, and publish then looks the
-   * results up (D-957).
+   * Publish's options for `def`: code steps compiled (D-957), agent MCP connections read
+   * (REQ-286) and pinned operations read with their checks compiled (D-1517), all here, before
+   * any transaction, so publish then only looks the results up.
    */
   const optionsFor = async (def: StoredDefinition): Promise<ValidateOptions> => {
     const base = await codeOptionsFor(def);
@@ -527,7 +527,7 @@ export function createWorkflowService(deps: {
     };
   };
 
-  /** A stored definition for `optionsFor`; skipped when there are no code checks or operation reads. */
+  /** A stored definition for `optionsFor`; skipped when it has no code checks, MCP or operation reads. */
   const definitionFor = async (
     read: (repos: Repositories) => Promise<WorkflowDefinition | null>,
     log: Logger,
