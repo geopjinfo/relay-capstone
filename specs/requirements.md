@@ -3500,8 +3500,9 @@ Part two (D-1731): a lost answer instead of a crash.
 
 - A loopback lossy relay sits in front of each vendor, live or stand-in. It passes every request on. For a chosen send, it waits for the vendor's answer and then cuts the worker's connection, so the send lands but the worker sees `upstream_network`. Lookups (GETs) always pass.
 - Mode `retried`: the plain one-step send with the default retry policy. The retry sends again with the same key, so Resend makes 1 effect per round and Slack and GitHub make 2.
-- Mode `checked_first`: Slack and GitHub only. Resend's list can't be narrowed to one send, and it honours the key anyway. The send gets a REQ-481 lookup and check (`addCheckFirst`): Slack's channel history since the round began, and GitHub's issue list since the round began. A REQ-584 retry policy gives the send one attempt, so the lost answer fails the run. The drill then recovers the run (REQ-582). The child restarts at the lookup, finds the send and skips it, so each round makes 1 effect.
-- The report adds `lost_answer` lines per vendor and mode: rounds, effects, duplicates, `complete`, and any failure. The run-level `complete` needs them all.
+- Mode `checked_first`: Slack and GitHub only. Resend's list can't be narrowed to one send, and it honours the key anyway. The send gets a REQ-481 lookup and check (`addCheckFirst`): Slack's channel history since the round began, and GitHub's issue list since the round began. A REQ-584 retry policy gives the send one attempt, so the lost answer fails the run. The drill then recovers the run (REQ-581). The child restarts at the lookup, finds the send and skips it, so each round makes 1 effect.
+- The report adds `lost_answer` lines per vendor and every mode it supports, also one that never ran: rounds, effects, duplicates, `complete`, and any failure. The run-level `complete` needs at least one such line and all of them complete.
+- The lookups read from 5 s before each round, and each round first waits 5 s. Clean-up waits until a vendor's rounds are all done, because closing a GitHub issue moves the `updated_at` that GitHub's `since` reads. Clocks more than 5 s apart from the vendor's need syncing first.
 - The e2e suite runs both modes against the stand-ins on every PR.
 
 ### REQ-471 Relay as an MCP server (v2 Should, G10, size S)

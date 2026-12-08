@@ -38,12 +38,21 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try {
+    for (const v of ready) await v.cleanup(made.get(v.name) ?? []);
     await drill?.stop();
   } finally {
     await relay?.close();
     await standIn?.close();
   }
 }, STACK_STOP_MS + 20_000);
+
+// Cleaned up after every round, as the manual drill does once a vendor's rounds are done.
+const made = new Map<string, string[]>();
+const leftovers = (name: string): string[] => {
+  const list = made.get(name) ?? [];
+  made.set(name, list);
+  return list;
+};
 
 const vendor = (name: string): Vendor => {
   const v = ready.find((r) => r.name === name);
@@ -72,7 +81,7 @@ describe(
       const { drill: d, relay: r } = started();
       const counts: Record<string, number> = {};
       for (const name of ['resend', 'slack', 'github']) {
-        const round = await lostAnswerRound(d, r, vendor(name), 'retried', 0);
+        const round = await lostAnswerRound(d, r, vendor(name), 'retried', leftovers(name), 0, 0);
         expect(round.lost, name).toBe(1);
         expect(
           round.runs.map((run) => run.status),
@@ -87,7 +96,15 @@ describe(
     it('REQ-592: a lost answer on a checked-first send with one attempt fails the run, and recovery finds the send instead of repeating it', async () => {
       const { drill: d, relay: r } = started();
       for (const name of ['slack', 'github']) {
-        const round = await lostAnswerRound(d, r, vendor(name), 'checked_first', 0);
+        const round = await lostAnswerRound(
+          d,
+          r,
+          vendor(name),
+          'checked_first',
+          leftovers(name),
+          0,
+          2_000,
+        );
         expect(
           round.runs.map((run) => run.status),
           name,

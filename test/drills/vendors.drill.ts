@@ -75,7 +75,13 @@ afterAll(async () => {
       counts,
       failures,
       ready().flatMap((v) =>
-        lostAnswerLines(v, rounds, lostCounts.get(v.name) ?? new Map(), lostFailures.get(v.name)),
+        lostAnswerLines(
+          v,
+          rounds,
+          lostModes.get(v.name) ?? [],
+          lostCounts.get(v.name) ?? new Map(),
+          lostFailures.get(v.name),
+        ),
       ),
     );
     const text = `${JSON.stringify(report, null, 2)}\n`;
@@ -132,12 +138,14 @@ describe('vendor duplicate drills (REQ-592)', () => {
         if (relay === undefined) continue;
         const byMode = new Map<LostAnswerMode, RoundCount[]>();
         lostCounts.set(vendor.name, byMode);
+        const leftovers: string[] = [];
+        const errors: string[] = [];
         try {
           for (const mode of lostModes.get(vendor.name) ?? []) {
             const mine: RoundCount[] = [];
             byMode.set(mode, mine);
             for (let i = 0; i < rounds; i += 1) {
-              const round = await lostAnswerRound(drill, relay, vendor, mode);
+              const round = await lostAnswerRound(drill, relay, vendor, mode, leftovers);
               mine.push({ effects: round.effects, ok: round.ok });
               const once = vendor.honoursKey || mode === 'checked_first';
               expect.soft(round.ok, `${vendor.name} ${mode}`).toBe(true);
@@ -145,8 +153,14 @@ describe('vendor duplicate drills (REQ-592)', () => {
             }
           }
         } catch (err) {
-          lostFailures.set(vendor.name, err instanceof Error ? err.message : String(err));
+          errors.push(err instanceof Error ? err.message : String(err));
+        } finally {
+          // After every round of the vendor, so a close can't land inside a later lookup's window.
+          await vendor.cleanup(leftovers).catch((err: unknown) => {
+            errors.push(err instanceof Error ? err.message : String(err));
+          });
         }
+        if (errors.length > 0) lostFailures.set(vendor.name, errors.join('; '));
       }
       expect(Object.fromEntries(lostFailures)).toEqual({});
     },

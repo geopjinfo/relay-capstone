@@ -42,7 +42,11 @@ export function startLossyRelay(target: string): Promise<LossyRelay> {
   const server = createServer((req, res) => {
     void (async () => {
       const method = req.method ?? 'GET';
-      const body = await bodyOf(req);
+      const body = await bodyOf(req).catch(() => undefined);
+      if (body === undefined) {
+        req.socket.destroy();
+        return;
+      }
       const headers: Record<string, string> = {};
       for (const name of FORWARDED) {
         const value = req.headers[name];
@@ -55,6 +59,8 @@ export function startLossyRelay(target: string): Promise<LossyRelay> {
           method,
           headers,
           ...(method === 'GET' || body.length === 0 ? {} : { body: new Uint8Array(body) }),
+          // The worker's own client refuses redirects; following one here would hide that.
+          redirect: 'manual',
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
         const text = Buffer.from(await answer.arrayBuffer());
@@ -64,9 +70,14 @@ export function startLossyRelay(target: string): Promise<LossyRelay> {
           req.socket.destroy();
           return;
         }
-        res.writeHead(answer.status, {
+        const back: Record<string, string> = {
           'content-type': answer.headers.get('content-type') ?? 'application/json',
-        });
+        };
+        for (const name of ['retry-after', 'location']) {
+          const value = answer.headers.get(name);
+          if (value !== null) back[name] = value;
+        }
+        res.writeHead(answer.status, back);
         res.end(text);
       } catch {
         if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' });

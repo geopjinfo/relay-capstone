@@ -134,8 +134,11 @@ describe('vendor drill settings (REQ-592)', () => {
       ['resend', [{ effects: 1, ok: true }]],
       ['github', [{ effects: 2, ok: true }]],
     ]);
-    const report = drillReport({ req: 'REQ-592' }, planned, 1, held);
+    const lost = [{ vendor: 'resend', mode: 'retried', complete: true }];
+    const report = drillReport({ req: 'REQ-592' }, planned, 1, held, new Map(), lost);
     expect(report['complete']).toBe(true);
+    // Part two left out (a filtered run) is not a complete run.
+    expect(drillReport({}, planned, 1, held)['complete']).toBe(false);
     const text = JSON.stringify(report);
     for (const secret of ['re_abc123', 'xoxb-1-2-abc', 'github_pat_x'])
       expect(text).not.toContain(secret);
@@ -227,6 +230,7 @@ describe('vendor drill settings (REQ-592)', () => {
     const lines = lostAnswerLines(
       slack,
       2,
+      ['retried', 'checked_first'],
       new Map([
         [
           'retried',
@@ -266,8 +270,17 @@ describe('vendor drill settings (REQ-592)', () => {
       ],
     ]);
     expect(drillReport({}, planned, 2, held, new Map(), lines)['complete']).toBe(true);
-    const failed = lostAnswerLines(slack, 2, new Map([['retried', []]]), 'relay could not reach');
-    expect(failed[0]).toMatchObject({ complete: false, failure: 'relay could not reach' });
+    const failed = lostAnswerLines(
+      slack,
+      2,
+      ['retried', 'checked_first'],
+      new Map([['retried', [{ effects: 2, ok: true }]]]),
+      'relay could not reach',
+    );
+    expect(failed).toMatchObject([
+      { mode: 'retried', rounds: 1, complete: false, failure: 'relay could not reach' },
+      { mode: 'checked_first', rounds: 0, complete: false },
+    ]);
     expect(drillReport({}, planned, 2, held, new Map(), failed)['complete']).toBe(false);
   });
 });

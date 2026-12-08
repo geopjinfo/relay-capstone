@@ -130,9 +130,11 @@ export function drillReport(
   return {
     ...base,
     rounds,
+    // Every lost-answer line counts; a run with vendors but no lines didn't do part two.
     complete:
       ran.length > 0 &&
       ran.every((l) => l['complete'] === true) &&
+      lostAnswer.length > 0 &&
       lostAnswer.every((l) => l['complete'] === true),
     vendors: lines,
     lost_answer: lostAnswer,
@@ -146,9 +148,11 @@ export type LostAnswerMode = 'retried' | 'checked_first';
 export const LOST_ANSWER_MODES: readonly LostAnswerMode[] = ['retried', 'checked_first'];
 export const lostAnswerWorkflowId = (name: VendorName, mode: LostAnswerMode): string =>
   `wf_drill_${name}_${mode}`;
-// The lookup reads "since the round began" with this much room for clock skew; rounds wait as
-// long between them, so one round's lookup can't see the last round's send.
-const LOOKUP_SKEW_MS = 2_000;
+// The lookup reads "since the round began" less this much room for clock skew, and each round
+// first waits as long, so the last round's sends are older than the lookup reads. Clean-up waits
+// until the vendor's rounds are all done: closing a GitHub issue moves its `updated_at`, which
+// GitHub's `since` reads. Clocks off by more than this need syncing (NTP) first.
+export const LOOKUP_SKEW_MS = 5_000;
 
 /** Publishes both lost-answer workflows the vendor supports, sending through `via`. */
 export async function prepareLostAnswer(
@@ -201,11 +205,14 @@ export async function lostAnswerRound(
   relay: Pick<LossyRelay, 'loseNextAnswers' | 'lost'>,
   vendor: Vendor,
   mode: LostAnswerMode,
+  /** What the round made goes here, also when it throws; the caller cleans up after all rounds. */
+  leftovers: string[],
   settleMs = SETTLE_MS,
+  skewMs = LOOKUP_SKEW_MS,
 ): Promise<LostAnswerRound> {
-  await new Promise((r) => setTimeout(r, LOOKUP_SKEW_MS));
+  await new Promise((r) => setTimeout(r, skewMs));
   const tag = `relay-drill-${randomUUID().slice(0, 8)}`;
-  const sinceMs = Date.now() - LOOKUP_SKEW_MS;
+  const sinceMs = Date.now() - skewMs;
   const input = {
     tag,
     since: (sinceMs / 1000).toFixed(6),
@@ -230,16 +237,15 @@ export async function lostAnswerRound(
   try {
     const once = await vendor.effects(tag, sinceMs - SKEW_MS);
     await new Promise((r) => setTimeout(r, settleMs));
-    const twice = await vendor.effects(tag, sinceMs - SKEW_MS);
+    const twice = await vendor.effects(tag, sinceMs - SKEW_MS).catch((err: unknown) => {
+      errors.push(err);
+      return once;
+    });
     made = twice.length >= once.length ? twice : once;
   } catch (err) {
     errors.push(err);
   }
-  try {
-    await vendor.cleanup(made);
-  } catch (err) {
-    errors.push(err);
-  }
+  leftovers.push(...made);
   if (errors.length > 0) {
     const [first] = errors;
     throw first instanceof Error ? first : new Error(`${vendor.name} round failed`);
@@ -259,20 +265,26 @@ export async function lostAnswerRound(
   };
 }
 
-/** One vendor's lost-answer lines in RELAY_DRILL_OUT, one per mode it ran. */
+/**
+ * One vendor's lost-answer lines in RELAY_DRILL_OUT, one per mode it supports; a mode that never
+ * ran still gets a line, with no rounds, so it can't drop out of `complete`.
+ */
 export function lostAnswerLines(
   vendor: Vendor,
   rounds: number,
+  modes: readonly LostAnswerMode[],
   counts: ReadonlyMap<LostAnswerMode, readonly RoundCount[]>,
   failure?: string,
 ): Record<string, unknown>[] {
-  return [...counts].map(([mode, mine]) => ({
-    vendor: vendor.name,
-    mode,
-    rounds: mine.length,
-    effects: mine.reduce((sum, r) => sum + r.effects, 0),
-    duplicates: duplicates(mine),
-    complete: failure === undefined && mine.length === rounds && mine.every((r) => r.ok),
-    ...(failure === undefined ? {} : { failure }),
-  }));
+  return modes
+    .map((mode) => [mode, counts.get(mode) ?? []] as const)
+    .map(([mode, mine]) => ({
+      vendor: vendor.name,
+      mode,
+      rounds: mine.length,
+      effects: mine.reduce((sum, r) => sum + r.effects, 0),
+      duplicates: duplicates(mine),
+      complete: failure === undefined && mine.length === rounds && mine.every((r) => r.ok),
+      ...(failure === undefined ? {} : { failure }),
+    }));
 }
