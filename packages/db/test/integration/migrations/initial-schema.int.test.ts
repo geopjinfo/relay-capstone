@@ -124,6 +124,7 @@ describe('initial migration', () => {
       '0083_approval_escalation',
       '0084_check_first_recovery',
       '0085_approval_reminders',
+      '0086_security_acceptances',
     ]);
   });
 

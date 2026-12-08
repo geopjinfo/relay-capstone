@@ -774,6 +774,20 @@ export interface ApprovalPoliciesTable {
   remind_every_seconds: ColumnType<number | null, number | null | undefined, never>;
 }
 
+/** An accepted security page warning (REQ-602); revoking sets the two revoked columns. */
+export interface SecurityAcceptancesTable {
+  id: string;
+  workspace_id: string;
+  code: string;
+  subject: string;
+  reason: string;
+  review_at: Date | null;
+  accepted_by: string;
+  accepted_at: Generated<Date>;
+  revoked_at: Date | null;
+  revoked_by: string | null;
+}
+
 /** One reminder or escalation notice the api sent for a waiting gate (REQ-488 part two). */
 export interface ApprovalNoticesTable {
   /** bigint identity, read as text. */
@@ -915,6 +929,7 @@ export interface Database {
   approval_policies: ApprovalPoliciesTable;
   approval_votes: ApprovalVotesTable;
   approval_notices: ApprovalNoticesTable;
+  security_acceptances: SecurityAcceptancesTable;
   approval_answers: ApprovalAnswersTable;
   retry_policies: RetryPoliciesTable;
   workflow_git_sources: WorkflowGitSourcesTable;

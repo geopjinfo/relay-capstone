@@ -77,6 +77,13 @@ export {
   type RetryPolicyVersion,
 } from './repositories/retry-policy-repository.js';
 export {
+  createSecurityAcceptanceRepository,
+  type AcceptOutcome,
+  type NewSecurityAcceptance,
+  type SecurityAcceptance,
+  type SecurityAcceptanceRepository,
+} from './repositories/security-acceptance-repository.js';
+export {
   createWorkflowGitSourceRepository,
   type GitSource,
   type NewGitSource,

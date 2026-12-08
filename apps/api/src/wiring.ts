@@ -16,6 +16,7 @@ import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
+  createSecurityAcceptanceRepository,
   createAiBudgetRepository,
   createMembersRepository,
   createApiKeyRepository,
@@ -303,8 +304,15 @@ import { providerConnectionRoutes } from './routes/provider-connection-routes.js
 import { decisionLogRoutes } from './routes/decision-log-routes.js';
 import { createDecisionLogController } from './controllers/decision-log-controller.js';
 import { createDecisionLogService } from './services/decision-log-service.js';
-import { securityPostureRoutes } from './routes/security-posture-routes.js';
-import { createSecurityPostureController } from './controllers/security-posture-controller.js';
+import {
+  securityAcceptanceRoutes,
+  securityPostureRoutes,
+} from './routes/security-posture-routes.js';
+import {
+  createSecurityAcceptanceController,
+  createSecurityPostureController,
+} from './controllers/security-posture-controller.js';
+import { createSecurityAcceptanceService } from './services/security-acceptance-service.js';
 import { createSecurityPostureService } from './services/security-posture-service.js';
 import { workflowRiskRoutes } from './routes/workflow-risk-routes.js';
 import { createWorkflowRiskController } from './controllers/workflow-risk-controller.js';
@@ -1227,6 +1235,33 @@ export function wireApi(w: Wiring): WiredApi {
         };
   const requireTotpForAdmins = async () =>
     (await settings.runtime('require_totp_for_admins')).value === 1;
+  // The security page (REQ-600, D-1575): read-only, its own transaction per call.
+  const securityPosture = createSecurityPostureService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+        apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+        secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+        members: createMembersRepository(ex, DEFAULT_SCOPE),
+        auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
+        acceptances: createSecurityAcceptanceRepository(ex, DEFAULT_SCOPE),
+        ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
+          ? { budgets: createAiBudgetRepository(ex, DEFAULT_SCOPE) }
+          : {}),
+      }),
+      hooks,
+    ),
+    catalog: w.catalog,
+    ...(riskDeclarations === undefined ? {} : { declarations: riskDeclarations }),
+    // With the off switch off, config refuses to start without the token.
+    demoTokenAccepted: !flagOn(flags.flags, 'RELAY_DEMO_TOKEN_DISABLED'),
+    apiKeys: flagOn(flags.flags, 'RELAY_API_KEYS'),
+    secrets: flagOn(flags.flags, 'RELAY_SECRETS'),
+    aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
+    ssoMfaUnchecked: flagOn(flags.flags, 'RELAY_OIDC_LOGIN') && w.oidcRequireMfa === false,
+    totpRequired: requireTotpForAdmins,
+  });
   const lifetimesFor = settings.sessionLimits;
   const sessionPolicy = production ? { lifetimesFor } : {};
   const loginUow = createUnitOfWork(
@@ -1513,34 +1548,20 @@ export function wireApi(w: Wiring): WiredApi {
               }),
             ),
           ),
-          // The security page (REQ-600, D-1575): read-only, its own transaction per call.
-          securityPostureRoutes(
-            createSecurityPostureController(
-              createSecurityPostureService({
+          securityPostureRoutes(createSecurityPostureController(securityPosture)),
+          // Accepted risks (REQ-602, D-1577): audited writes, never on a run path.
+          securityAcceptanceRoutes(
+            createSecurityAcceptanceController(
+              createSecurityAcceptanceService({
                 uow: createUnitOfWork(
                   w.db,
                   (ex) => ({
-                    workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
-                    apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
-                    secrets: createSecretRepository(ex, DEFAULT_SCOPE),
-                    members: createMembersRepository(ex, DEFAULT_SCOPE),
-                    auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
-                    ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
-                      ? { budgets: createAiBudgetRepository(ex, DEFAULT_SCOPE) }
-                      : {}),
+                    acceptances: createSecurityAcceptanceRepository(ex, DEFAULT_SCOPE),
+                    audit: createAuditRepository(ex, DEFAULT_SCOPE),
                   }),
                   hooks,
                 ),
-                catalog: w.catalog,
-                ...(riskDeclarations === undefined ? {} : { declarations: riskDeclarations }),
-                // With the off switch off, config refuses to start without the token.
-                demoTokenAccepted: !flagOn(flags.flags, 'RELAY_DEMO_TOKEN_DISABLED'),
-                apiKeys: flagOn(flags.flags, 'RELAY_API_KEYS'),
-                secrets: flagOn(flags.flags, 'RELAY_SECRETS'),
-                aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
-                ssoMfaUnchecked:
-                  flagOn(flags.flags, 'RELAY_OIDC_LOGIN') && w.oidcRequireMfa === false,
-                totpRequired: requireTotpForAdmins,
+                posture: securityPosture,
               }),
             ),
           ),
