@@ -111,4 +111,21 @@ describe('test case expectations (REQ-337)', () => {
       'outputs.gone: the node never succeeded',
     ]);
   });
+
+  it('REQ-337: a long path or output is cut, so one mismatch line stays short', () => {
+    const ids = Array.from({ length: 50 }, (_, i) => `node_${String(i)}_${'x'.repeat(190)}`);
+    const [line] = expectationMismatches(
+      [end('succeeded')],
+      { path: ids, outputs: { [ids[0] ?? '']: { blob: 'y'.repeat(5000) } } },
+      new Set(),
+    );
+    expect(line).toMatch(/ and 30 more, got \(none\)$/);
+    expect(line?.length).toBeLessThan(20 * 220);
+    const all = expectationMismatches(
+      [end('succeeded')],
+      { path: ids, outputs: { [ids[0] ?? '']: { blob: 'y'.repeat(5000) } } },
+      new Set(),
+    );
+    expect(all.every((l) => l.length < 5000)).toBe(true);
+  });
 });

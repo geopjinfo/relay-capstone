@@ -41,7 +41,19 @@ function contains(actual: unknown, wanted: unknown): boolean {
   );
 }
 
-const list = (ids: readonly string[]): string => (ids.length === 0 ? '(none)' : ids.join(', '));
+/** Lines stay short: a preview report caps each line, and a reader wants the start anyway. */
+const SHOWN_IDS = 20;
+const SHOWN_CHARS = 200;
+
+function clip(text: string): string {
+  return text.length <= SHOWN_CHARS ? text : `${text.slice(0, SHOWN_CHARS)}…`;
+}
+
+function list(ids: readonly string[]): string {
+  if (ids.length === 0) return '(none)';
+  const shown = ids.slice(0, SHOWN_IDS).map(clip).join(', ');
+  return ids.length > SHOWN_IDS ? `${shown} and ${String(ids.length - SHOWN_IDS)} more` : shown;
+}
 
 /**
  * Why a simulated run doesn't do what its test case expects, one line per mismatch; empty when
@@ -82,9 +94,9 @@ export function expectationMismatches(
   for (const [nodeId, wanted] of Object.entries(expect.outputs ?? {})) {
     const last = steps.findLast((s) => s.node_id === nodeId && s.status === 'succeeded');
     if (last === undefined) {
-      out.push(`outputs.${nodeId}: the node never succeeded`);
+      out.push(`outputs.${clip(nodeId)}: the node never succeeded`);
     } else if (!contains(last.output, wanted)) {
-      out.push(`outputs.${nodeId}: expected it to contain ${JSON.stringify(wanted)}`);
+      out.push(`outputs.${clip(nodeId)}: expected it to contain ${clip(JSON.stringify(wanted))}`);
     }
   }
   return out;
