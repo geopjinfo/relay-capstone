@@ -99,8 +99,17 @@ export function createGate(opts: GateOptions) {
     } catch (err) {
       // A timeout or 5xx may come after the signal landed, so only a container that was gone
       // gives the slot back, and anything else still gets its restart (a running one is a 304).
-      if (err instanceof DockerError && err.status === 404) lastKill = previous;
-      else restartLater(only);
+      if (err instanceof DockerError && err.status === 404) {
+        lastKill = previous;
+        // Best effort: if this write fails the kept time is only later than it should be.
+        if (Number.isFinite(previous)) {
+          try {
+            opts.killClock?.write(previous);
+          } catch (writeErr) {
+            opts.log.warn({ err: writeErr }, 'chaos gate could not hand back the kill time');
+          }
+        }
+      } else restartLater(only);
       throw err;
     }
     opts.log.warn({ container: only.name }, 'chaos gate killed a container');

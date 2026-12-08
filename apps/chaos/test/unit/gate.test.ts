@@ -290,4 +290,22 @@ describe('REQ-491: chaos gate', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('REQ-491: a kill of a container already gone hands the kept time back too', async () => {
+    const kept: number[] = [500_000];
+    const clock: KillClock = {
+      read: () => kept.at(-1) ?? null,
+      write: (at) => {
+        kept.push(at);
+      },
+    };
+    const g = await gate(
+      [WORKER],
+      { kill: () => Promise.reject(new DockerError('docker kill answered 404', 404)) },
+      0,
+      { killClock: clock },
+    );
+    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(404);
+    expect(kept).toEqual([500_000, 1_000_000, 500_000]);
+  });
 });
