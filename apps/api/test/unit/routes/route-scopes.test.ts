@@ -382,6 +382,7 @@ describe('route scopes', () => {
       RELAY_SAMPLE_CAPTURE: 'true',
       RELAY_DRAFT_REVIEW: 'true',
       RELAY_TEMPLATES: 'true',
+      RELAY_SANDBOX_LIVE_AI: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
       RELAY_EXT_CATALOG: 'true',
@@ -1068,6 +1069,7 @@ describe('route scopes', () => {
       'POST /workflows/compile': 'workflows:write',
       'POST /workflows/validate': 'workflows:read',
       'POST /sandbox/simulate': 'workflows:read',
+      'POST /sandbox/simulate/live': 'no_key',
       'GET /catalog': 'workflows:read',
       'GET /catalog/workflows': 'workflows:read',
       'GET /catalog/connections': 'workflows:read',
@@ -1375,6 +1377,126 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
+  it('REQ-338: an editor session simulates on the routed model through the wired api; a key and a viewer are refused', async () => {
+    const env = {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      RELAY_SANDBOX_LIVE_AI: 'true',
+      RELAY_DEMO_TOKEN_DISABLED: 'false',
+      RELAY_RATE_LIMITS: 'false',
+      AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+      AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+    };
+    const route = vi.fn<GatewayAdmin['route']>().mockResolvedValue({
+      kind: 'ok',
+      body: {
+        alias: 'triage',
+        ok: true,
+        status: 200,
+        latencyMs: 30,
+        connectionId: 'conn_1',
+        model: 'gpt-4.1-mini-2025-04-14',
+        fallback: false,
+        text: '{"label":"spam"}',
+        finishReason: 'stop',
+        usage: { prompt: 80, completion: 6 },
+      },
+    });
+    const gateway: GatewayAdmin = {
+      connection: vi.fn(),
+      listRequests: vi.fn(),
+      mintRunKey: vi.fn(),
+      getCapture: vi.fn(),
+      setCapture: vi.fn(),
+      getContent: vi.fn(),
+      route,
+    };
+    const as = (role: 'viewer' | 'editor') => ({
+      sessions: {
+        find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+        touch: () => undefined,
+      },
+      access: {
+        workspaceId: 'ws_default',
+        accessOf: () => Promise.resolve({ role, grants: new Map(), caps: new Map() }),
+        workflowOf: () => Promise.resolve(null),
+      },
+      apiKeys: {
+        env: 'test' as const,
+        servedWorkspaceId: 'ws_default',
+        find: () =>
+          Promise.resolve({ id: 'key_1', workspaceId: 'ws_default', scopes: [...API_KEY_SCOPES] }),
+        touch: () => undefined,
+      },
+    });
+    const editor = await platformRoutesFor(env, as('editor'), gateway);
+    const viewer = await platformRoutesFor(env, as('viewer'), gateway);
+    const session = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    const payload = {
+      definition: {
+        id: 'wf_live',
+        name: 'live',
+        trigger: { type: 'manual' },
+        entry: 'label',
+        limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 10_000 },
+        ai_routes: { label: 'triage' },
+        nodes: [
+          {
+            id: 'label',
+            type: 'ai',
+            next: null,
+            params: {
+              prompt: 'Label it',
+              output_schema: {
+                type: 'object',
+                properties: { label: { type: 'string', enum: ['spam', 'ham'] } },
+                required: ['label'],
+              },
+            },
+          },
+        ],
+      },
+    };
+    const request = { method: 'POST' as const, url: '/sandbox/simulate/live', payload };
+    try {
+      const res = await editor.inject({ ...request, headers: session });
+      expect(res.statusCode).toBe(200);
+      const lines = res.body
+        .trimEnd()
+        .split('\n')
+        .map((line) => SimulationEvent.parse(JSON.parse(line)));
+      expect(lines[0]).toMatchObject({
+        node_id: 'label',
+        status: 'succeeded',
+        output: { label: 'spam' },
+      });
+      expect(lines.at(-1)).toMatchObject({ type: 'end', status: 'succeeded' });
+      expect(route).toHaveBeenCalledWith(
+        'ws_default',
+        expect.objectContaining({ operation: 'complete', alias: 'triage' }),
+      );
+      route.mockClear();
+      const key = { authorization: `Bearer ${mintApiKey('test').key}` };
+      expect((await editor.inject({ ...request, headers: key })).statusCode).toBe(403);
+      expect((await viewer.inject({ ...request, headers: session })).statusCode).toBe(403);
+      expect(route).not.toHaveBeenCalled();
+    } finally {
+      await Promise.all([editor.close(), viewer.close()]);
+    }
+  });
+
+  it('REQ-338: a live simulation is an editor session action that no key can take', () => {
+    expect(ROUTE_PERMISSIONS['POST /sandbox/simulate/live']).toEqual({
+      action: 'ai:simulate',
+      target: 'workspace',
+    });
+    expect(ROUTE_SCOPES['POST /sandbox/simulate/live']).toBe(NO_KEY);
+    // The plain simulation stays open to read-scoped keys, as before.
+    expect(ROUTE_SCOPES['POST /sandbox/simulate']).toBe('workflows:read');
+  });
+
   it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446, REQ-419, REQ-460, REQ-466, REQ-417: no key can call a key management, secrets, connection, audit, webhook, retention, AI request log or AI budget change route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
@@ -1442,6 +1564,7 @@ describe('route scopes', () => {
         'POST /ai/routes/:alias',
         'POST /ai/routes/:alias/retire',
         'POST /ai/routes/:alias/test',
+        'POST /sandbox/simulate/live',
         'GET /ai/run-key',
         'POST /ai/run-key',
         'GET /ai/default-route',

@@ -52,6 +52,7 @@ const FULL_PRODUCTION = {
   RELAY_PROMOTIONS: 'true',
   RELAY_HOSTED_DEMO: 'true',
   RELAY_SAMPLE_CAPTURE: 'true',
+  RELAY_SANDBOX_LIVE_AI: 'true',
   AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
   AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
 };

@@ -12,6 +12,8 @@ export {
   ProviderKeyParams,
   ProviderModelList,
   RouteChange,
+  RouteCompleteRequest,
+  RouteCompleteResult,
   RouteHistory,
   RouteInput,
   RouteList,

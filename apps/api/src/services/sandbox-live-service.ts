@@ -1,0 +1,154 @@
+import { randomUUID } from 'node:crypto';
+import type { SimulateRequest } from '@relay/contract';
+import type { AuditRepository, UnitOfWork } from '@relay/db';
+import type { AuditSource } from '../lib/audit-source.js';
+import type { Logger } from '../observability/logger.js';
+import type { LiveAnswer, LiveBridge, LiveCall } from '../sandbox-worker.js';
+import type { AiDefaultRouteService } from './ai-default-route-service.js';
+import type { AiRouteService } from './ai-route-service.js';
+import { recordAudit } from './audit.js';
+import { ok, type Result } from './result.js';
+import type { SandboxService, SimulationEvent } from './sandbox-service.js';
+
+/** Model calls one live simulation may make, repairs and retries included (REQ-338). */
+export const LIVE_MAX_CALLS = 10;
+
+export interface SandboxLiveService {
+  /**
+   * A simulation whose ai steps call the real model through the workspace's routes as its run
+   * key (REQ-338). Every other step stays simulated. One audit row when any call was made.
+   */
+  simulate(
+    workspaceId: string,
+    req: SimulateRequest,
+    source: AuditSource,
+    log: Logger,
+  ): Promise<Result<readonly SimulationEvent[]>>;
+}
+
+function own(map: Readonly<Record<string, string>> | undefined, id: string): string | undefined {
+  return map !== undefined && Object.hasOwn(map, id) ? map[id] : undefined;
+}
+
+/** A gateway status that may pass on its own: retried like any transient upstream. */
+const transient = (status: number) => status === 429 || status >= 500;
+
+export function createSandboxLiveService(deps: {
+  readonly sandbox: Pick<SandboxService, 'simulate'>;
+  readonly routes: Pick<AiRouteService, 'complete'>;
+  readonly defaultRoute: Pick<AiDefaultRouteService, 'get'>;
+  readonly uow: (workspaceId: string) => UnitOfWork<{ readonly audit: AuditRepository }>;
+}): SandboxLiveService {
+  return {
+    async simulate(workspaceId, req, source, log) {
+      // Read at the first step without its own route, then kept: the default the builder starts
+      // new steps on. A simulation whose steps all name a route never reads it.
+      let fallback: Promise<Result<string | null>> | undefined;
+      const defaultRoute = () => {
+        fallback ??= deps.defaultRoute.get(workspaceId).then((res) => {
+          // A failed read is tried again by the step's retry, not kept.
+          if (!res.ok) fallback = undefined;
+          return res.ok ? ok(res.value.route) : res;
+        });
+        return fallback;
+      };
+      const calls: { route: string; ok: boolean }[] = [];
+
+      async function complete(call: LiveCall): Promise<LiveAnswer> {
+        const named = own(req.definition.ai_routes, call.nodeId);
+        const stored = named === undefined ? await defaultRoute() : ok(named);
+        if (!stored.ok) {
+          return {
+            kind: 'failed',
+            code: 'upstream_network',
+            transient: true,
+            message: "the workspace's default route could not be read",
+          };
+        }
+        const route = stored.value;
+        if (route === null) {
+          return {
+            kind: 'refused',
+            code: 'invalid_request',
+            message:
+              'this AI step has no route and the workspace has no default route; pick one to use the real model',
+          };
+        }
+        const res = await deps.routes.complete(workspaceId, route, {
+          messages: call.messages,
+          maxTokens: call.maxTokens,
+          temperature: call.temperature,
+        });
+        calls.push({ route, ok: res.ok && res.value.ok });
+        if (!res.ok && res.error.code === 'not_found') {
+          return {
+            kind: 'refused',
+            code: 'invalid_request',
+            message: `route ${route} does not exist in this workspace`,
+          };
+        }
+        if (!res.ok && res.error.code === 'run_key_missing') {
+          return {
+            kind: 'refused',
+            code: 'ai_run_key_missing',
+            message: 'the workspace has no AI run key yet; an admin mints one first',
+          };
+        }
+        if (!res.ok) {
+          return {
+            kind: 'failed',
+            code: 'upstream_network',
+            transient: true,
+            message: 'the AI gateway could not be reached',
+          };
+        }
+        const answer = res.value;
+        if (!answer.ok) {
+          return {
+            kind: 'failed',
+            code: 'upstream_http',
+            transient: transient(answer.status),
+            status: answer.status,
+            message: `route ${route} answered ${answer.error.code}`,
+          };
+        }
+        return {
+          kind: 'answer',
+          text: answer.text,
+          model: answer.model ?? route,
+          finishReason: answer.finishReason ?? '',
+          usage: answer.usage,
+        };
+      }
+
+      const bridge: LiveBridge = { maxCalls: LIVE_MAX_CALLS, complete };
+      const result = await deps.sandbox.simulate(req, log, bridge);
+      if (calls.length > 0) {
+        const end = result.ok ? result.value.at(-1) : undefined;
+        const summary = {
+          calls: calls.length,
+          failed_calls: calls.filter((c) => !c.ok).length,
+          routes: [...new Set(calls.map((c) => c.route))].sort(),
+          ...(end?.type === 'end' ? { end_status: end.status } : {}),
+        };
+        try {
+          await deps.uow(workspaceId).transaction(async ({ audit }) => {
+            await recordAudit(audit, source, {
+              area: 'workflows',
+              action: 'sandbox_live_ai',
+              targetType: 'simulation',
+              // A simulation stores nothing, so each gets an id only for its audit row.
+              targetId: randomUUID(),
+              summary,
+            });
+            return { ok: true as const };
+          });
+        } catch (err) {
+          // The calls are made and billed already; the simulation still answers.
+          log.error({ err, workspace_id: workspaceId, ...summary }, 'live simulation unaudited');
+        }
+      }
+      return result;
+    },
+  };
+}
