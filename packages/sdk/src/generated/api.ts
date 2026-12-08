@@ -92525,6 +92525,10 @@ export interface paths {
                     };
                     trigger: {
                       catch_up?: string;
+                      concurrency?: {
+                        key: string;
+                        limit: number;
+                      };
                       cron?: string;
                       dedupe?: boolean;
                       overlap?: string;
@@ -92534,6 +92538,11 @@ export interface paths {
                       /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                       signature_scheme?: string;
                       signing_secret?: string;
+                      throttle?: {
+                        key: string;
+                        limit: number;
+                        period_seconds: number;
+                      };
                       timezone?: string;
                       type: string;
                     };
@@ -92747,6 +92756,10 @@ export interface paths {
                     };
                     trigger: {
                       catch_up?: string;
+                      concurrency?: {
+                        key: string;
+                        limit: number;
+                      };
                       cron?: string;
                       dedupe?: boolean;
                       overlap?: string;
@@ -92756,6 +92769,11 @@ export interface paths {
                       /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                       signature_scheme?: string;
                       signing_secret?: string;
+                      throttle?: {
+                        key: string;
+                        limit: number;
+                        period_seconds: number;
+                      };
                       timezone?: string;
                       type: string;
                     };
@@ -136250,6 +136268,10 @@ export interface paths {
                     };
                     trigger: {
                       catch_up?: string;
+                      concurrency?: {
+                        key: string;
+                        limit: number;
+                      };
                       cron?: string;
                       dedupe?: boolean;
                       overlap?: string;
@@ -136259,6 +136281,11 @@ export interface paths {
                       /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                       signature_scheme?: string;
                       signing_secret?: string;
+                      throttle?: {
+                        key: string;
+                        limit: number;
+                        period_seconds: number;
+                      };
                       timezone?: string;
                       type: string;
                     };
@@ -136472,6 +136499,10 @@ export interface paths {
                     };
                     trigger: {
                       catch_up?: string;
+                      concurrency?: {
+                        key: string;
+                        limit: number;
+                      };
                       cron?: string;
                       dedupe?: boolean;
                       overlap?: string;
@@ -136481,6 +136512,11 @@ export interface paths {
                       /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                       signature_scheme?: string;
                       signing_secret?: string;
+                      throttle?: {
+                        key: string;
+                        limit: number;
+                        period_seconds: number;
+                      };
                       timezone?: string;
                       type: string;
                     };
@@ -148495,6 +148531,10 @@ export interface paths {
               };
               trigger: {
                 catch_up?: string;
+                concurrency?: {
+                  key: string;
+                  limit: number;
+                };
                 cron?: string;
                 dedupe?: boolean;
                 overlap?: string;
@@ -148503,6 +148543,11 @@ export interface paths {
                 /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                 signature_scheme?: string;
                 signing_secret?: string;
+                throttle?: {
+                  key: string;
+                  limit: number;
+                  period_seconds: number;
+                };
                 timezone?: string;
                 type: string;
               };
@@ -149908,6 +149953,10 @@ export interface paths {
               };
               trigger: {
                 catch_up?: string;
+                concurrency?: {
+                  key: string;
+                  limit: number;
+                };
                 cron?: string;
                 dedupe?: boolean;
                 overlap?: string;
@@ -149916,6 +149965,11 @@ export interface paths {
                 /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                 signature_scheme?: string;
                 signing_secret?: string;
+                throttle?: {
+                  key: string;
+                  limit: number;
+                  period_seconds: number;
+                };
                 timezone?: string;
                 type: string;
               };
@@ -181731,6 +181785,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -181740,6 +181798,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -182721,6 +182784,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -182730,6 +182797,11 @@ export interface paths {
                     /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                     signature_scheme?: string;
                     signing_secret?: string;
+                    throttle?: {
+                      key: string;
+                      limit: number;
+                      period_seconds: number;
+                    };
                     timezone?: string;
                     type: string;
                   };
@@ -198990,6 +199062,10 @@ export interface paths {
             };
             trigger: {
               catch_up?: string;
+              concurrency?: {
+                key: string;
+                limit: number;
+              };
               cron?: string;
               dedupe?: boolean;
               overlap?: string;
@@ -198998,6 +199074,11 @@ export interface paths {
               /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
               signature_scheme?: string;
               signing_secret?: string;
+              throttle?: {
+                key: string;
+                limit: number;
+                period_seconds: number;
+              };
               timezone?: string;
               type: string;
             };
@@ -199081,6 +199162,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -199090,6 +199175,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -200446,6 +200536,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -200455,6 +200549,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -201241,6 +201340,10 @@ export interface paths {
             };
             trigger: {
               catch_up?: string;
+              concurrency?: {
+                key: string;
+                limit: number;
+              };
               cron?: string;
               dedupe?: boolean;
               overlap?: string;
@@ -201249,6 +201352,11 @@ export interface paths {
               /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
               signature_scheme?: string;
               signing_secret?: string;
+              throttle?: {
+                key: string;
+                limit: number;
+                period_seconds: number;
+              };
               timezone?: string;
               type: string;
             };
@@ -201332,6 +201440,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -201341,6 +201453,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -207208,6 +207325,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -207217,6 +207338,11 @@ export interface paths {
                     /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                     signature_scheme?: string;
                     signing_secret?: string;
+                    throttle?: {
+                      key: string;
+                      limit: number;
+                      period_seconds: number;
+                    };
                     timezone?: string;
                     type: string;
                   };
@@ -211508,6 +211634,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -211517,6 +211647,11 @@ export interface paths {
                     /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                     signature_scheme?: string;
                     signing_secret?: string;
+                    throttle?: {
+                      key: string;
+                      limit: number;
+                      period_seconds: number;
+                    };
                     timezone?: string;
                     type: string;
                   };
@@ -232559,6 +232694,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -232567,6 +232706,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -234106,6 +234250,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -234114,6 +234262,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -234222,6 +234375,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -234231,6 +234388,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -235730,6 +235892,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -235739,6 +235905,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -260770,6 +260941,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -260779,6 +260954,11 @@ export interface paths {
                     /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                     signature_scheme?: string;
                     signing_secret?: string;
+                    throttle?: {
+                      key: string;
+                      limit: number;
+                      period_seconds: number;
+                    };
                     timezone?: string;
                     type: string;
                   };
@@ -260877,6 +261057,8 @@ export interface paths {
                   | 'RELAY_GATEWAY_KEYS'
                   | 'RELAY_WORKSPACE_TEMPLATES'
                   | 'RELAY_AI_INSIGHTS_WORDING'
+                  | 'RELAY_CONCURRENCY_KEYS'
+                  | 'RELAY_THROTTLE_KEYS'
                 )[];
                 samples: {
                   /** @enum {string} */
@@ -268531,6 +268713,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -268540,6 +268726,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -269490,6 +269681,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -269498,6 +269693,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -271005,6 +271205,10 @@ export interface paths {
                 };
                 trigger: {
                   catch_up?: string;
+                  concurrency?: {
+                    key: string;
+                    limit: number;
+                  };
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
@@ -271014,6 +271218,11 @@ export interface paths {
                   /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                   signature_scheme?: string;
                   signing_secret?: string;
+                  throttle?: {
+                    key: string;
+                    limit: number;
+                    period_seconds: number;
+                  };
                   timezone?: string;
                   type: string;
                 };
@@ -272530,6 +272739,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -272539,6 +272752,11 @@ export interface paths {
                     /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                     signature_scheme?: string;
                     signing_secret?: string;
+                    throttle?: {
+                      key: string;
+                      limit: number;
+                      period_seconds: number;
+                    };
                     timezone?: string;
                     type: string;
                   };
@@ -274029,6 +274247,10 @@ export interface paths {
             };
             trigger: {
               catch_up?: string;
+              concurrency?: {
+                key: string;
+                limit: number;
+              };
               cron?: string;
               dedupe?: boolean;
               overlap?: string;
@@ -274037,6 +274259,11 @@ export interface paths {
               /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
               signature_scheme?: string;
               signing_secret?: string;
+              throttle?: {
+                key: string;
+                limit: number;
+                period_seconds: number;
+              };
               timezone?: string;
               type: string;
             };
@@ -277998,6 +278225,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -278007,6 +278238,11 @@ export interface paths {
                     /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                     signature_scheme?: string;
                     signing_secret?: string;
+                    throttle?: {
+                      key: string;
+                      limit: number;
+                      period_seconds: number;
+                    };
                     timezone?: string;
                     type: string;
                   };
@@ -278105,6 +278341,8 @@ export interface paths {
                   | 'RELAY_GATEWAY_KEYS'
                   | 'RELAY_WORKSPACE_TEMPLATES'
                   | 'RELAY_AI_INSIGHTS_WORDING'
+                  | 'RELAY_CONCURRENCY_KEYS'
+                  | 'RELAY_THROTTLE_KEYS'
                 )[];
                 samples: {
                   /** @enum {string} */
@@ -279506,6 +279744,10 @@ export interface paths {
                   };
                   trigger: {
                     catch_up?: string;
+                    concurrency?: {
+                      key: string;
+                      limit: number;
+                    };
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
@@ -279515,6 +279757,11 @@ export interface paths {
                     /** @description Who signs with signing_secret: standard_webhooks (default), github, stripe, zendesk or intercom. A vendor scheme checks that vendor's signature header instead of X-Relay-Secret. */
                     signature_scheme?: string;
                     signing_secret?: string;
+                    throttle?: {
+                      key: string;
+                      limit: number;
+                      period_seconds: number;
+                    };
                     timezone?: string;
                     type: string;
                   };
@@ -279613,6 +279860,8 @@ export interface paths {
                   | 'RELAY_GATEWAY_KEYS'
                   | 'RELAY_WORKSPACE_TEMPLATES'
                   | 'RELAY_AI_INSIGHTS_WORDING'
+                  | 'RELAY_CONCURRENCY_KEYS'
+                  | 'RELAY_THROTTLE_KEYS'
                 )[];
                 samples: {
                   /** @enum {string} */
