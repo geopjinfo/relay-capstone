@@ -1,6 +1,10 @@
 import type { Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
 import { createApprovalRepository, type ApprovalRepository } from './approval-repository.js';
+import {
+  createApprovalReceiptRepository,
+  type ApprovalReceiptRepository,
+} from './approval-receipt-repository.js';
 import { createAuditRepository, type AuditRepository } from './audit-repository.js';
 import { createBulkActionRepository, type BulkActionRepository } from './bulk-action-repository.js';
 import { createAiBudgetRepository, type AiBudgetRepository } from './ai-budget-repository.js';
@@ -34,7 +38,7 @@ import { createScheduleRepository, type ScheduleRepository } from './schedule-re
 import { createStatsRepository, type StatsRepository } from './stats-repository.js';
 import { createStepRepository, type StepRepository } from './step-repository.js';
 import { createTriggerKeyRepository, type TriggerKeyRepository } from './trigger-key-repository.js';
-import type { WorkspaceScope } from './tenancy.js';
+import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
 import { createWorkflowRepository, type WorkflowRepository } from './workflow-repository.js';
 import { createWorkflowUiRepository, type WorkflowUiRepository } from './workflow-ui-repository.js';
 import {
@@ -76,6 +80,8 @@ export interface Repositories {
   readonly spendAnomalies: SpendAnomalyRepository;
   readonly aiRunKeys: AiRunKeyRepository;
   readonly approvals: ApprovalRepository;
+  /** Approval receipts (REQ-383): the api's decision appends; the worker never calls it. */
+  readonly approvalReceipts: ApprovalReceiptRepository;
   /** The api's audit writer (REQ-215); the worker never appends. */
   readonly audit: AuditRepository;
   /** The api's bulk cancel and re-run (REQ-232); the worker never calls it. */
@@ -137,6 +143,7 @@ export function createRepositories(
     spendAnomalies: createSpendAnomalyRepository(executor, scope),
     aiRunKeys: createAiRunKeyRepository(executor, scope),
     approvals: createApprovalRepository(executor, scope),
+    approvalReceipts: createApprovalReceiptRepository(executor, scope ?? DEFAULT_SCOPE),
     audit: createAuditRepository(executor, scope),
     bulkActions: createBulkActionRepository(executor, scope),
     costLedger: createCostLedgerRepository(executor),

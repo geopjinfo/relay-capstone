@@ -111,6 +111,7 @@ export const API_ERROR_CODES = [
   'embedding_upstream_failed',
   'environment_not_set',
   'promotion_refused',
+  'approval_context_mismatch',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -185,6 +186,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'embedding_upstream_failed',
   'environment_not_set',
   'promotion_refused',
+  // The context header is read only with RELAY_APPROVAL_RECEIPTS, a production flag (REQ-383).
+  'approval_context_mismatch',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

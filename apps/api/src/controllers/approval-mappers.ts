@@ -1,5 +1,6 @@
 import type { Approval } from '@relay/contract';
 import type { ApprovalView } from '../services/approval-service.js';
+import { approvalContextSha256 } from '../lib/approval-receipt.js';
 
 const iso = (d: Date): string => d.toISOString();
 
@@ -17,6 +18,11 @@ export function toApproval(a: ApprovalView): Approval {
     created_at: iso(a.createdAt),
     ...identityOf(a),
   };
+}
+
+/** With RELAY_APPROVAL_RECEIPTS (REQ-383): the gate's context hash too; graded never has it. */
+export function toApprovalWithContext(a: ApprovalView): Approval {
+  return { ...toApproval(a), context_sha256: approvalContextSha256(a) };
 }
 
 /**

@@ -73,6 +73,8 @@ const TENANT_TABLES = [
   'approval_policies',
   'approval_votes',
   'approval_answers',
+  // Approval receipts (REQ-383).
+  'approval_receipts',
   // Reminder and escalation notices (REQ-488 part two).
   'approval_notices',
   // Slack interactive approvals (REQ-461).
@@ -266,6 +268,15 @@ beforeAll(async () => {
     `INSERT INTO approval_answers (approval_id, workspace_id, author, decision, policy_version, answers)
      VALUES ('apr_home', 'ws_default', 'usr_x', 'approved', 1, '{}'),
             ('apr_other', 'ws_other', 'usr_x', 'approved', 1, '{}')`,
+  );
+  await db.pool.query(
+    `INSERT INTO approval_receipts (run_id, chain_index, approval_id, workspace_id, step_seq,
+       decision, decided_by, decided_at, context_sha256, context_verified, receipt_sha256)
+     VALUES ($1, 1, 'apr_home', 'ws_default', 1, 'approved', 'usr_x', '2026-12-08T00:00:00Z',
+             repeat('a', 64), false, repeat('b', 64)),
+            ($2, 1, 'apr_other', 'ws_other', 1, 'approved', 'usr_x', '2026-12-08T00:00:00Z',
+             repeat('a', 64), false, repeat('b', 64))`,
+    [homeRun, otherRun],
   );
   await db.pool.query(
     `INSERT INTO approval_notices (approval_id, workspace_id, kind, number)

@@ -1,6 +1,7 @@
 import type {
   ApprovalPageQuery,
   ApprovalPolicyRepository,
+  ApprovalReceiptRepository,
   ApprovalRepository,
   AuditRepository,
   PageKey,
@@ -25,6 +26,7 @@ import {
 } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
+import { approvalContextSha256, receiptSha256 } from '../lib/approval-receipt.js';
 import { fail, ok, type Result } from './result.js';
 import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 import type { ApiMetrics } from '../observability/metrics.js';
@@ -92,6 +94,11 @@ export interface DecisionInput {
    * session, so the row says `session`; the audit row says where they came from.
    */
   readonly link?: 'email';
+  /**
+   * The Relay-Context-SHA256 header (REQ-383): the gate's context hash as the caller showed it.
+   * Read only with approval receipts on; a different hash refuses the decision.
+   */
+  readonly contextSha256?: string;
 }
 
 /**
@@ -126,6 +133,8 @@ export interface ApprovalRepositories {
   readonly steps: Pick<StepRepository, 'cancelUnleasedWaits'>;
   readonly runs: Pick<RunRepository, 'load' | 'cancelUnleased'>;
   readonly audit: Pick<AuditRepository, 'append'>;
+  /** Read only with RELAY_APPROVAL_RECEIPTS (REQ-383); unit fakes without it leave it out. */
+  readonly approvalReceipts?: Pick<ApprovalReceiptRepository, 'tail' | 'append'>;
   /** Present only with RELAY_APPROVAL_POLICIES (REQ-287); absent, every gate is v1's. */
   readonly policies?: Pick<
     ApprovalPolicyRepository,
@@ -249,6 +258,8 @@ export function createApprovalService(deps: {
   readonly noSelfApproval?: boolean;
   /** Checks a decision's form against its gate's form_schema (REQ-287 part two). */
   readonly formCheck?: InputChecker;
+  /** RELAY_APPROVAL_RECEIPTS (REQ-383): check the context header and append a receipt. */
+  readonly receipts?: boolean;
 }): ApprovalService {
   const { uow } = deps;
   const selfApproval = (decider: Decider, startedBy: string | null | undefined): boolean =>
@@ -315,6 +326,33 @@ export function createApprovalService(deps: {
       const before = await repos.runs.load(runId);
       if (before === null) throw new ApprovalInvariantError(`run ${runId} vanished`);
       const decider = expiry ? EXPIRY_DECIDER : deciderFor(request, before.workflowId);
+      // Approval receipts (REQ-383): the gate is read once here, under the job lock, so its
+      // status can't move; its message never changes after the pause wrote it.
+      let listed: ApprovalView | null = null;
+      let context: string | null = null;
+      const receipts = deps.receipts === true ? repos.approvalReceipts : undefined;
+      if (deps.receipts === true && receipts === undefined)
+        throw new ApprovalInvariantError('approval receipts are on but the decision has no store');
+      if (receipts !== undefined) {
+        listed = await repos.approvals.getListed(id);
+        if (listed === null) return fail('not_found', `Approval ${id} not found`);
+        context = approvalContextSha256(listed);
+        // Only a pending gate: a decided one answers approval_already_decided as it always has.
+        // Before votes, forms and the decision, so a refusal writes nothing.
+        if (
+          listed.status === 'pending' &&
+          request.contextSha256 !== undefined &&
+          request.contextSha256 !== context
+        )
+          return fail(
+            'approval_context_mismatch',
+            `Approval ${id} is not the context you were shown; reload it and decide again`,
+          );
+      }
+      const contextAudit =
+        context === null
+          ? {}
+          : { context_sha256: context, context_verified: request.contextSha256 !== undefined };
       // Set when a backup approver decides through the escalation; the audit says so (REQ-488).
       let escalatedDecider = false;
       // Set when the run's input named this decider as the gate's assignee (REQ-488 part three).
@@ -325,7 +363,7 @@ export function createApprovalService(deps: {
       if (repos.policies !== undefined) {
         // A plain read: every writer of this gate holds the job lock taken above, so the
         // status and the vote count below can't move until this transaction ends.
-        const gate = await repos.approvals.getListed(id);
+        const gate = listed ?? (await repos.approvals.getListed(id));
         if (gate === null) return fail('not_found', `Approval ${id} not found`);
         if (gate.status !== 'pending')
           return fail('approval_already_decided', `Approval ${id} is no longer pending`);
@@ -413,6 +451,7 @@ export function createApprovalService(deps: {
                   ...(request.link === undefined ? {} : { link: request.link }),
                   ...(escalatedDecider ? { escalated: true } : {}),
                   ...(assignedDecider ? { assigned: true } : {}),
+                  ...contextAudit,
                 },
               });
               log.info(
@@ -461,6 +500,32 @@ export function createApprovalService(deps: {
       }
       const run = await repos.runs.load(runId);
       if (run === null) throw new ApprovalInvariantError(`run ${runId} vanished`);
+      // After runs, so the lock order stays jobs, approvals, runs (D-067). The job lock taken
+      // above serializes every decision of this run, so the tail can't move before the insert.
+      let receiptAudit = {};
+      if (receipts !== undefined && context !== null) {
+        const { decidedAt } = decided.approval;
+        if (decidedAt === null)
+          throw new ApprovalInvariantError(`approval ${id} has no decided_at`);
+        const tail = await receipts.tail(runId);
+        const fields = {
+          runId,
+          chainIndex: (tail?.chainIndex ?? 0) + 1,
+          prevReceiptSha256: tail?.receiptSha256 ?? null,
+          approvalId: id,
+          stepSeq: decided.approval.stepSeq,
+          contextSha256: context,
+          decision,
+          decidedBy: decider.by,
+          decidedVia: decider.via,
+          // The Date pg read back (ms precision); the same value is stored and hashed (D-1762).
+          decidedAt,
+          contextVerified: request.contextSha256 !== undefined,
+        };
+        const sealed = { ...fields, receiptSha256: receiptSha256(fields) };
+        await receipts.append(sealed);
+        receiptAudit = { receipt_sha256: sealed.receiptSha256, chain_index: sealed.chainIndex };
+      }
       // Last, after the jobs, approvals, runs locks (D-067). The comment is the decider's own
       // words, already bounded by the contract; it is what a reviewer reads in the log.
       await recordAudit(repos.audit, source, {
@@ -480,6 +545,9 @@ export function createApprovalService(deps: {
           ...(request.link === undefined ? {} : { link: request.link }),
           ...(escalatedDecider ? { escalated: true } : {}),
           ...(assignedDecider ? { assigned: true } : {}),
+          // Written in the same transaction as the receipt: the append-only anchor (REQ-383).
+          ...contextAudit,
+          ...receiptAudit,
           after: { run_status: run.status },
         },
       });

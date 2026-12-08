@@ -260,6 +260,7 @@ import { roleAllows, type AccessResolver } from './lib/permissions.js';
 import { createSessionAuth } from './services/session-auth-service.js';
 import { createAccessService } from './services/access-service.js';
 import { createApprovalService, type ApprovalService } from './services/approval-service.js';
+import { createApprovalReceiptService } from './services/approval-receipt-service.js';
 import { createApprovalPolicyService } from './services/approval-policy-service.js';
 import { createApprovalPolicyController } from './controllers/approval-policy-controller.js';
 import { approvalPolicyRoutes, approvalPreviewRoutes } from './routes/approval-policy-routes.js';
@@ -2166,8 +2167,11 @@ export function wireApi(w: Wiring): WiredApi {
             : []),
         ]
       : [];
+  // Approval receipts (REQ-383): both units of work carry the receipts store.
+  const approvalReceipts = production && flagOn(flags.flags, 'RELAY_APPROVAL_RECEIPTS');
   const approvalService = createApprovalService({
     uow: approvalUow ?? uow,
+    receipts: approvalReceipts,
     pageKey: toApprovalPageKey,
     ...metricsDep(w.metrics),
     noSelfApproval: flagOn(flags.flags, 'RELAY_NO_SELF_APPROVAL'),
@@ -2470,9 +2474,16 @@ export function wireApi(w: Wiring): WiredApi {
           ]
         : []),
       approvalRoutes(
-        createApprovalController(approvalService),
+        createApprovalController(
+          approvalService,
+          approvalReceipts ? createApprovalReceiptService({ uow }) : undefined,
+        ),
         // Decision comments are v2 (REQ-214); graded keeps the v1 empty body.
-        { comments: flags.profile === 'production', forms: approvalUow !== undefined },
+        {
+          comments: flags.profile === 'production',
+          forms: approvalUow !== undefined,
+          receipts: approvalReceipts,
+        },
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
       runRoutes(

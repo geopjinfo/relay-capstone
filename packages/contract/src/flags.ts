@@ -586,6 +586,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_APPROVAL_RECEIPTS',
+    description:
+      "Approval receipts: approvals carry context_sha256, approve and reject refuse a Relay-Context-SHA256 header that doesn't match it, and each decision appends to its run's receipt chain at /runs/{runId}/approval-receipts (REQ-383)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -654,6 +663,7 @@ export const FLAG_NAMES = [
   'RELAY_SANDBOX_LIVE_AI',
   'RELAY_AI_INSIGHTS',
   'RELAY_AI_DRIFT',
+  'RELAY_APPROVAL_RECEIPTS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

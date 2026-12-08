@@ -1160,6 +1160,22 @@ export interface ApprovalVotesTable {
   voted_at: Generated<Date>;
 }
 
+export interface ApprovalReceiptsTable {
+  run_id: string;
+  chain_index: number;
+  approval_id: string;
+  workspace_id: string;
+  step_seq: number;
+  decision: 'approved' | 'rejected';
+  decided_by: string;
+  decided_via: string | null;
+  decided_at: Date;
+  context_sha256: string;
+  context_verified: boolean;
+  prev_receipt_sha256: string | null;
+  receipt_sha256: string;
+}
+
 interface WorkspaceSettingsTable {
   workspace_id: string;
   key: string;
@@ -1242,6 +1258,7 @@ export interface Database {
   workspace_settings: WorkspaceSettingsTable;
   approval_policies: ApprovalPoliciesTable;
   approval_votes: ApprovalVotesTable;
+  approval_receipts: ApprovalReceiptsTable;
   approval_notices: ApprovalNoticesTable;
   security_acceptances: SecurityAcceptancesTable;
   approval_answers: ApprovalAnswersTable;

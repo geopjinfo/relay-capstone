@@ -121,6 +121,7 @@ export const SUCCESS_STATUS = {
   cancelRequested: 202,
   listApprovals: 200,
   getApproval: 200,
+  getApprovalReceipts: 200,
   decideApproval: 200,
   deliverWaitEvent: 200,
   completeWaitpoint: 200,

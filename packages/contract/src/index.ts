@@ -212,6 +212,10 @@ export {
 } from './bulk-actions.js';
 export {
   Approval,
+  ApprovalContextHeaders,
+  ApprovalReceipt,
+  ApprovalReceiptChain,
+  ContextSha256,
   ApprovalList,
   ApprovalListQuery,
   ApprovalListResponse,

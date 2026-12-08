@@ -83,6 +83,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     approval_votes: ['INSERT', 'SELECT'],
     approval_answers: ['INSERT', 'SELECT'],
     approval_notices: ['INSERT', 'SELECT'],
+    // A receipt is never changed or removed by the api (REQ-383).
+    approval_receipts: ['INSERT', 'SELECT'],
     // Append-only suite versions (REQ-283): nothing changes or deletes a version.
     eval_suites: ['INSERT', 'SELECT'],
     // Runs are queued and cancelled (a column grant, checked below); results are the worker's (REQ-283).

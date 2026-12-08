@@ -109,6 +109,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   run_key_mint_in_progress: 409,
   run_key_taken: 409,
   run_key_missing: 409,
+  approval_context_mismatch: 409,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -291,6 +292,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'AI route: the route holds 1000 versions; save the chain under a new name (REQ-415, production profile)',
   run_key_mint_in_progress:
     'AI run key: another mint for this workspace is still running; read the run key once it ends (REQ-416, production profile)',
+  approval_context_mismatch:
+    "Approve or reject with a Relay-Context-SHA256 header that is not the gate's context hash; nothing was decided (REQ-383, production profile)",
   run_key_taken:
     "AI run key: the gateway holds another key under this workspace's run key id, so it minted nothing; an operator renames that key (REQ-416, production profile)",
   run_key_missing:
