@@ -692,6 +692,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       deps.cache !== undefined &&
       ttlMs > 0 &&
       req.cacheAllowed === true &&
+      // Relay's repair call asks about an answer that failed its schema: never serve it the
+      // stored answer, nor store its own under the first call's key (REQ-422).
+      req.callPhase !== 'repair' &&
       req.stream !== true &&
       req.body['temperature'] === 0
         ? cacheKey(key.id, alias, maxTokens, req.body)

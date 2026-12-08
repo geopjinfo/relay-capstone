@@ -34,6 +34,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_on_failure: 422,
   invalid_guards: 422,
   invalid_ai_routes: 422,
+  invalid_ai_cache: 422,
   invalid_redaction: 422,
   invalid_connection_ref: 422,
   invalid_operation: 422,
@@ -154,6 +155,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   invalid_guards: 'Publish: a guards block with RELAY_AI_INPUT_GUARD off (REQ-499)',
   invalid_ai_routes:
     'Publish: an ai_routes block with RELAY_PROVIDER_CONNECTIONS off, an entry for a node that is not an ai node, a route name the gateway would refuse, or more than 100 entries (REQ-416, production profile)',
+  invalid_ai_cache: 'Publish: ai_cache with RELAY_AI_CACHE off (REQ-422, production profile)',
   invalid_redaction:
     'Publish: a redaction path that is not under trigger.body or a node output of this workflow, or an unknown pattern (REQ-571)',
   workflow_already_exists: 'Create with an id that is taken',

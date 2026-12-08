@@ -297,6 +297,8 @@ export function declaredFeatures(on: {
   readonly connections?: boolean;
   /** A worker that calls the gateway can send an ai step to its route (REQ-416). */
   readonly aiRoutes?: boolean;
+  /** A worker that calls the gateway can ask its exact-match cache (REQ-422). */
+  readonly aiCache?: boolean;
   /** RELAY_MCP_CLIENT: this worker sends agent MCP tool calls (REQ-470). */
   readonly mcp?: boolean;
   readonly enforceLimits: boolean;
@@ -315,6 +317,7 @@ export function declaredFeatures(on: {
     ...(on.connections === true && on.mcp === true ? (['mcp_tools'] as const) : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
     ...(on.aiRoutes === true ? (['ai_routes'] as const) : []),
+    ...(on.aiCache === true ? (['ai_cache'] as const) : []),
     ...(on.retryPolicies === true ? (['retry_policies'] as const) : []),
     'priority_credit',
     'failure_routing',
@@ -687,6 +690,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     connections: connections !== null,
     // Only a worker holding the run key resolver (gateway provider, secrets on) claims routed runs.
     aiRoutes: runKeys !== null,
+    // Only a worker that calls the gateway sends the cache header, so only it claims such runs.
+    aiCache: config.ai.stepHeaders,
     mcp: mcpOn,
     enforceLimits: config.enforceLimits,
     retryPolicies: config.retryPolicies,

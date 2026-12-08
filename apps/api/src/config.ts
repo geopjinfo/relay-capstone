@@ -687,6 +687,12 @@ export function loadApiConfig(
     !flagOn(profile.flags, 'RELAY_COST_LEDGER')
       ? [{ path: 'RELAY_SPEND_ANOMALIES', message: 'needs RELAY_COST_LEDGER=true' }]
       : []),
+    // Only the gateway has the exact-match cache; a workflow's ai_cache would ask nothing (REQ-422).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_CACHE') &&
+    !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
+      ? [{ path: 'RELAY_AI_CACHE', message: 'needs RELAY_AI_GATEWAY=true' }]
+      : []),
     // An MCP server's credential and allowlist live in a connection (REQ-470).
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_MCP_CLIENT') &&

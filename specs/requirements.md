@@ -4206,6 +4206,18 @@ Part four, the splits on the page (D-1383):
 - Once the window has spend, the `#/ai/usage` page also reads `GET /stats/ai-spend/breakdown` for the same window and shows three more tables: spend by UTC day, with every day the window touches listed oldest first and quiet days as zero, and a bar against the dearest day that is hidden from screen readers since the cost cell says it; spend by the model that answered with calls, tokens, unpriced calls, cost and share; and spend by step (node and workflow, the workflow linking to its page) with calls, cost and share.
 - A failed split read shows its own error with a retry and leaves the totals and the workflow and run tables in place. A window with no spend reads no splits. The bars are SVG, so the console's CSP needs no inline style.
 
+### REQ-422 Exact-match cache for Relay's AI calls (v2 Could, G8, size S)
+
+Depends on REQ-280 (the gateway's exact-match cache) and REQ-410. Decision D-1774. Built in three parts: the opt-in per workflow (part one), the hit rate on the AI usage page (part two), then the opt-in per route (part three).
+
+Part one, per workflow:
+
+- `RELAY_AI_CACHE` (api, production only, off by default, refused under graded) lets a definition set `"ai_cache": true`. The api refuses to start with it on and `RELAY_AI_GATEWAY` off, since only the gateway has the cache. With the flag off, publish refuses the field as 422 `invalid_ai_cache`; under graded it is refused on create and edit as v1 refused any unknown key, and the graded document leaves it out. Only `true` is accepted.
+- A run whose snapshot sets `ai_cache` needs the `ai_cache` engine feature, which only a worker with `RELAY_AI_GATEWAY` on declares, so an older worker never claims a run it can't read and the api's start guard checks the workers before the flag goes on.
+- In such a run, each `ai` step's first call goes out with `x-prism-cache: allow`. The repair call never does, and the provider never sends the header on a repair even if asked. `agent` steps never ask. Every Relay call is at temperature 0, which the gateway's cache already requires.
+- The gateway never reads or writes the exact cache for a call marked `x-relay-call-phase: repair`, whatever the caller asks: the repair is about an answer that failed its schema, so it must get a new one.
+- The cache key is the gateway's (REQ-280): the key, the alias, `max_tokens` and the whole request body, so the messages and the output schema sent as structured output are in it. A workspace route call is not cached until part three.
+
 ### REQ-423 External virtual keys (v2 Could, G8, size S)
 
 Depends on REQ-410 and REQ-122, and routes through a workspace's provider connections (REQ-411). Decision D-1610 (decided D-K2: Could, production only, off by default). Built in two parts: the gateway (part one), then the api proxy with its audit rows and the console (part two).

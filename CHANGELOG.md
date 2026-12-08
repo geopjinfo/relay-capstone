@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Exact-match cache opt-in per workflow (REQ-422 part one, D-1774): behind the new production-only `RELAY_AI_CACHE`, off by default, a definition may set `"ai_cache": true`, and its `ai` steps' first calls ask the gateway's exact-match cache with `x-prism-cache: allow`. Repair calls never do, and the gateway now refuses the cache to any repair-phase call. Runs that use it need the new `ai_cache` engine feature, which gateway workers declare.
 - Kill drills on the BYOK path (REQ-427 part four, D-1649): with a run key calling a two-step route through provider connections, a gateway killed mid-call is retried by Relay and the step runs once with the provider's two paid calls counted, and a provider killed mid-call fails over to the route's second step.
 - Workspace-key races (REQ-427 part three, D-1648): 50 routed calls at once with a run key, through the gateway process and a provider connection, never pass the run key's budget or RPM and refused calls reach no provider; 50 AI budget holds at once never pass a workspace budget.
 - Adapter contract table (REQ-427 part two, D-1647): one table of provider answers (success, 401, 403, 429, 5xx, timeout, oversize and non-JSON bodies, a non-completion, a repeated key) runs over the wire against both the OpenAI-compatible and the Messages adapters, which must map each to the same result; structured output must reach each provider in its native form.

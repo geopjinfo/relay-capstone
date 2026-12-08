@@ -33,6 +33,11 @@ export interface AiRequest {
    * the model and the workspace's run key as the bearer, and `version` when the run pinned one.
    */
   readonly route?: AiRoute;
+  /**
+   * The workflow opted in to the gateway's exact-match cache (REQ-422). Set on a step's first call
+   * only, never the repair, and sent only by a provider configured for a gateway.
+   */
+  readonly cacheAllowed?: boolean;
 }
 
 /** Which route a call goes to, and the key it is sent with; the key is never stored or traced. */

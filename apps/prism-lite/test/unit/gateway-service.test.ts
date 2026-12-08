@@ -431,6 +431,22 @@ describe('gateway: exact-match cache (REQ-280)', () => {
     });
   });
 
+  it('REQ-422: a repair-phase call is never answered from the exact cache, nor stored in it', async () => {
+    const up = scriptedUpstream([ok(), ok()]);
+    const cache = fakeCache();
+    const { gateway } = cached(up, cache);
+    await gateway.chat(
+      request({ cacheAllowed: true, idempotencyKey: 'run-1:3', callPhase: 'first' }),
+    );
+    expect(cache.puts).toHaveLength(1);
+    const repair = await gateway.chat(
+      request({ cacheAllowed: true, idempotencyKey: 'run-2:3', callPhase: 'repair' }),
+    );
+    expect(repair.headers['x-prism-cache']).toBe('miss');
+    expect(up.calls).toHaveLength(2);
+    expect(cache.puts).toHaveLength(1);
+  });
+
   it('REQ-280: no cache without the caller opting in, above temperature 0, with the TTL at 0, or for a different prompt', async () => {
     const cases: [string, Partial<ChatRequest>, number][] = [
       ['not allowed', { cacheAllowed: false }, TTL],
