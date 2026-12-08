@@ -119,8 +119,8 @@ export function AuditDetail(props: { event: AuditEvent; closeHref: string }): JS
                     {row.field}
                     {row.changed && <span className="visually-hidden"> (changed)</span>}
                   </th>
-                  <td className="font-mono text-xs break-all">{show(row.before)}</td>
-                  <td className="font-mono text-xs break-all">{show(row.after)}</td>
+                  <td className="font-mono text-xs wrap-anywhere">{show(row.before)}</td>
+                  <td className="font-mono text-xs wrap-anywhere">{show(row.after)}</td>
                 </tr>
               ))}
             </tbody>

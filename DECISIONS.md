@@ -5880,3 +5880,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** add `@lhci/cli` 0.16.1 (Lighthouse 13.6) as a root dev dependency, exact pin, as the coordinator approved. `test/browser/site-lighthouse.browser.test.ts` runs `lhci collect` once against the built page in the Playwright Chromium (`CHROME_PATH`) and fails below 0.95 in any of the four categories, naming the audits that cost points. It is a dev dependency only, so the images and `THIRD_PARTY_NOTICES.md` don't change.
 - **Why:** the G7h exit asks for Lighthouse 95+; running it inside `test:browser` puts it in ci:local and the GitHub check without a CI change. One run takes about 15 s.
 - **Numbers:** on 2026-12-08 the page scored 98 performance (LCP 0.9 s, CLS 0), 100 accessibility, 100 best practices and 100 SEO. Lighthouse's simulated throttling makes the performance score steady between runs, and the 3-point margin is the headroom.
+
+## D-1877 Diff values wrap between words
+- **Date:** 2026-12-08
+- **Decision:** the value cells of the repair diff, the attempt compare, the audit settings diff and the AI decision's picked value use `wrap-anywhere` (overflow-wrap: anywhere) instead of `break-all`.
+- **Why:** `break-all` breaks at any character even when a space is near, so a model's summary read "tw o days" in the Call 1 column. `wrap-anywhere` breaks between words first and cuts a word only when it can't fit the column, and it still counts those breaks in the cell's minimum width, so long tokens keep the table inside the panel (D-1870's check still passes).
+- **Trade-off:** none; ids and hashes elsewhere keep `break-all`, since they have no words to keep whole.
