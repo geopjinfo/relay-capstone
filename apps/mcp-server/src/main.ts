@@ -6,10 +6,7 @@ import { createRelayToolsService } from './services/relay-tools-service.js';
 import { createRelayMcpServer } from './tools/relay-tools.js';
 
 // stdout carries the protocol, so every log line goes to stderr (REQ-134).
-const logger = pino(
-  { name: 'relay-mcp-server', redact: ['apiKey', 'config.apiKey'] },
-  pino.destination(2),
-);
+const logger = pino({ name: 'relay-mcp-server' }, pino.destination(2));
 
 try {
   const config = loadProcessConfig();

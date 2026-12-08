@@ -257,7 +257,7 @@ describe('Relay MCP tools (REQ-131..135)', () => {
     });
   });
 
-  it('REQ-131: with an allowlist, start_run refuses without a call and get_run and cancel_run check the run first', async () => {
+  it("REQ-131, REQ-471: with an allowlist, start_run refuses without a call, and get_run and cancel_run answer another workflow's run as missing", async () => {
     const api = fakeApi();
     const c = await connect(api, { allowlist: ['wf_other'] });
     expect(await call(c, 'start_run', { workflow_id: 'wf_refund' })).toMatchObject({
