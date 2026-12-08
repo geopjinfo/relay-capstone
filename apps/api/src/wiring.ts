@@ -19,6 +19,7 @@ import {
   createAccessRepository,
   createSecurityAcceptanceRepository,
   createAiBudgetRepository,
+  createAiHealthRepository,
   createMembersRepository,
   createApiKeyRepository,
   createAuditReadRepository,
@@ -386,6 +387,9 @@ import { createSecurityPostureService } from './services/security-posture-servic
 import { workflowRiskRoutes } from './routes/workflow-risk-routes.js';
 import { createWorkflowRiskController } from './controllers/workflow-risk-controller.js';
 import { createWorkflowRiskService } from './services/workflow-risk-service.js';
+import { aiHealthRoutes } from './routes/ai-health-routes.js';
+import { createAiHealthController } from './controllers/ai-health-controller.js';
+import { createAiHealthService } from './services/ai-health-service.js';
 import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createProviderKeyController } from './controllers/provider-key-controller.js';
@@ -1923,6 +1927,21 @@ export function wireApi(w: Wiring): WiredApi {
                   hooks,
                 ),
                 ...(riskDeclarations === undefined ? {} : { declarations: riskDeclarations }),
+              }),
+            ),
+          ),
+          // AI step health per workflow (REQ-376, D-1811): read-only.
+          aiHealthRoutes(
+            createAiHealthController(
+              createAiHealthService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                    aiHealth: createAiHealthRepository(ex, DEFAULT_SCOPE),
+                  }),
+                  hooks,
+                ),
               }),
             ),
           ),

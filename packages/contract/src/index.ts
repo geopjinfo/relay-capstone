@@ -759,6 +759,15 @@ export {
   type RiskTouch,
 } from './workflow-risk.js';
 export {
+  AI_HEALTH_DEFAULT_DAYS,
+  AI_HEALTH_MAX_DAYS,
+  AI_HEALTH_RUN_CAP,
+  AiHealth,
+  AiHealthEnum,
+  AiHealthNode,
+  AiHealthQuery,
+} from './ai-health.js';
+export {
   COMMENT_BODY_MAX,
   COMMENT_ID,
   StepComment,

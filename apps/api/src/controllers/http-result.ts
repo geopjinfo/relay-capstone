@@ -20,6 +20,7 @@ export const SUCCESS_STATUS = {
   acceptRisk: 201,
   revokeRisk: 200,
   workflowRisk: 200,
+  aiHealth: 200,
   health: 200,
   listWorkflows: 200,
   getWorkflow: 200,
