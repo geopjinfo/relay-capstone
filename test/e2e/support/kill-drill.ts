@@ -64,7 +64,7 @@ export interface DrillStack {
   publish(id: string, entry: string, nodes: readonly unknown[], maxSteps?: number): Promise<void>;
   /** Triggers the workflow and lets a product worker run it to its end. */
   runToEnd(workflowId: string, input?: Readonly<Record<string, unknown>>): Promise<DrillRun>;
-  /** Recovers a failed run (REQ-582) and lets a product worker run the child to its end. */
+  /** Recovers a failed run (REQ-581) and lets a product worker run the child to its end. */
   recoverToEnd(runId: string): Promise<DrillRun>;
   /**
    * Triggers the workflow, lets a worker crash right after the first call landed, then lets a

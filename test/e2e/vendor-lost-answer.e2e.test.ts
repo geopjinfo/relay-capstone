@@ -38,7 +38,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try {
-    for (const v of ready) await v.cleanup(made.get(v.name) ?? []);
+    for (const v of ready) await v.cleanup(made.get(v.name) ?? []).catch(() => undefined);
     await drill?.stop();
   } finally {
     await relay?.close();
@@ -46,7 +46,8 @@ afterAll(async () => {
   }
 }, STACK_STOP_MS + 20_000);
 
-// Cleaned up after every round, as the manual drill does once a vendor's rounds are done.
+// What the rounds made, cleaned up once in afterAll, as the manual drill does after a vendor's
+// last round.
 const made = new Map<string, string[]>();
 const leftovers = (name: string): string[] => {
   const list = made.get(name) ?? [];

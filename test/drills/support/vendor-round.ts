@@ -210,7 +210,9 @@ export async function lostAnswerRound(
   settleMs = SETTLE_MS,
   skewMs = LOOKUP_SKEW_MS,
 ): Promise<LostAnswerRound> {
-  await new Promise((r) => setTimeout(r, skewMs));
+  // Twice the skew: once so the last round's sends are older than this round's window when the
+  // vendor's clock runs behind ours, once more for when it runs ahead.
+  await new Promise((r) => setTimeout(r, 2 * skewMs));
   const tag = `relay-drill-${randomUUID().slice(0, 8)}`;
   const sinceMs = Date.now() - skewMs;
   const input = {
