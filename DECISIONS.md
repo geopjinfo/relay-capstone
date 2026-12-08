@@ -5734,3 +5734,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** `openRun` waits for the page heading only. Under coverage load the header's details can render a tick later, so the synchronous read failed once in 9316 tests (#838).
 - **Trade-off:** none; the test checks the same things and waits at most the shared async timeout.
 
+## D-1872 Console follow-ups: aria-disabled buttons, unenforced caps, estimate walk
+- **Date:** 2026-12-08
+- **Decision:** `Button`'s base classes style `aria-disabled` the same way as `disabled`. The local copies of those classes are removed from the templates pages, the playback bar and the saved-view move buttons. A ghost button that is aria-disabled now gets the same muted box as a natively disabled one. With `RELAY_ENFORCE_LIMITS` off, the publish estimate's Caps row reads "N steps. Recorded, not enforced yet: T to finish, K AI tokens."; with it on, those caps read as plain caps. `formatSpan` returns "under 1 s" for a positive span under half a second, and "too long to show" for a non-finite one. `estimatePublish` walks the graph with its own stack, keeping the same order and memo. The playback bar keeps every control as a Tab stop under `role="toolbar"`, with the reason in a comment.
+- **Why:** these are follow-ups #652, #665, #687, #700 and #723. A busy control kept focus but looked live. With the flag off, publish validation already warns that the timeout and AI token cap are not enforced, so the dialog shouldn't read as a promise. A 50,000-step chain overflowed the recursive walk. The step field uses the arrow keys, so a roving arrow-key toolbar would fight it.
+- **Trade-off:** the other items in those issues stay open: the engine step ceiling isn't exposed, and the motion, drag and playback design questions need more than a small fix.
+

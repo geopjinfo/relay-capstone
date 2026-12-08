@@ -2829,7 +2829,7 @@ Part one:
 - Steps: the longest path from the entry, by the same links the graph draws, with "the cap is N". If a loop is reachable, it's the step cap: "a loop can repeat until the run stops there". If there's no loop but the longest path is longer than the cap, it says a run that takes that path fails at the cap.
 - Each count takes its own worst path, since the path with the most AI steps need not be the longest. AI calls is up to 2 per AI step (the call and its one repair). With a reachable loop it gives the AI steps per pass and says a loop repeats them, with no total. Approvals counts the approval steps on the worst path, each waiting for a person, per pass when a loop is reachable.
 - Delays sums fixed `seconds` along the worst path, shown in its two largest units ("1 h 5 min"), per pass when a loop is reachable. A delay whose `seconds` is a template adds "some set when the run starts"; a missing or bad value adds nothing, since publish blocks it. A target that names no step ends the path, as the engine ends it. An empty draft counts zero.
-- Caps lists the step cap and, where set, the timeout and the AI token cap.
+- Caps lists the step cap and, where set, the timeout and the AI token cap. Unless `RELAY_ENFORCE_LIMITS` is on, the engine only records those two, so they are listed as "Recorded, not enforced yet" (D-1872).
 
 ### REQ-512 Edge semantics (v2 Must, G7b)
 - A condition's edges carry its branch names, or Yes and No (REQ-320, already built).

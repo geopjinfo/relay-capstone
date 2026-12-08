@@ -119,6 +119,11 @@ export function stepCommentsEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** The worker and the limits sweeper enforce the timeout and AI token caps only with `RELAY_ENFORCE_LIMITS` on (REQ-234). */
+export function limitsEnforced(boot: FlagsResponse | undefined): boolean {
+  return boot?.flags.some(({ name, value }) => name === 'RELAY_ENFORCE_LIMITS' && value) === true;
+}
+
 /** The api serves templates only in production with `RELAY_TEMPLATES` on (REQ-341). */
 export function templatesEnabled(boot: FlagsResponse | undefined): boolean {
   return (

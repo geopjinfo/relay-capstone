@@ -58,37 +58,68 @@ export function estimatePublish(definition: WorkflowDefinition): PathEstimate {
   const memo = new Map<string, Totals>();
   const onStack = new Set<string>();
 
-  const walk = (id: string): Totals => {
-    const node = byId.get(id);
-    if (node === undefined) return ZERO;
-    const done = memo.get(id);
-    if (done !== undefined) return done;
-    if (onStack.has(id)) {
-      found.loop = true;
-      return ZERO;
-    }
-    onStack.add(id);
-    let best = ZERO;
-    for (const link of linksOf(node)) {
-      const next = walk(link.target);
-      best = {
-        steps: Math.max(best.steps, next.steps),
-        ai: Math.max(best.ai, next.ai),
-        approvals: Math.max(best.approvals, next.approvals),
-        delay: Math.max(best.delay, next.delay),
-      };
-    }
-    onStack.delete(id);
+  const own = (node: NodeDef, best: Totals): Totals => {
     const delay = node.type === 'delay' ? delayOf(node) : 0;
     if (delay === null) found.delayUnknown = true;
-    const mine: Totals = {
+    return {
       steps: best.steps + 1,
       ai: best.ai + (node.type === 'ai' ? 1 : 0),
       approvals: best.approvals + (node.type === 'approval' ? 1 : 0),
       delay: best.delay + (delay ?? 0),
     };
-    memo.set(id, mine);
-    return mine;
+  };
+  const max = (a: Totals, b: Totals): Totals => ({
+    steps: Math.max(a.steps, b.steps),
+    ai: Math.max(a.ai, b.ai),
+    approvals: Math.max(a.approvals, b.approvals),
+    delay: Math.max(a.delay, b.delay),
+  });
+
+  // Depth-first with its own stack rather than recursion, so a long chained draft can't
+  // overflow the call stack.
+  const walk = (entry: string): Totals => {
+    interface Frame {
+      node: NodeDef;
+      targets: string[];
+      next: number;
+      best: Totals;
+    }
+    const enter = (id: string): Frame | Totals => {
+      const node = byId.get(id);
+      if (node === undefined) return ZERO;
+      const done = memo.get(id);
+      if (done !== undefined) return done;
+      if (onStack.has(id)) {
+        found.loop = true;
+        return ZERO;
+      }
+      onStack.add(id);
+      return { node, targets: linksOf(node).map((l) => l.target), next: 0, best: ZERO };
+    };
+    const first = enter(entry);
+    if (!('node' in first)) return first;
+    const stack: Frame[] = [first];
+    let result: Totals = ZERO;
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1];
+      if (top === undefined) break;
+      const target = top.targets[top.next];
+      if (target !== undefined) {
+        top.next += 1;
+        const child = enter(target);
+        if ('node' in child) stack.push(child);
+        else top.best = max(top.best, child);
+        continue;
+      }
+      stack.pop();
+      onStack.delete(top.node.id);
+      const mine = own(top.node, top.best);
+      memo.set(top.node.id, mine);
+      const parent = stack[stack.length - 1];
+      if (parent === undefined) result = mine;
+      else parent.best = max(parent.best, mine);
+    }
+    return result;
   };
 
   const totals = definition.entry === '' ? ZERO : walk(definition.entry);
@@ -108,6 +139,9 @@ export function estimatePublish(definition: WorkflowDefinition): PathEstimate {
 
 /** A length of time as a person reads it: its two largest units, "2 h 5 min", "3 d 4 h". */
 export function formatSpan(seconds: number): string {
+  // Only a draft that fails validation can sum its delays past what a number holds.
+  if (!Number.isFinite(seconds)) return 'too long to show';
+  if (seconds > 0 && seconds < 0.5) return 'under 1 s';
   let rest = Math.round(seconds);
   const parts: string[] = [];
   for (const [size, name] of [

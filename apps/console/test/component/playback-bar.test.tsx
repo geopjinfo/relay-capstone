@@ -118,7 +118,8 @@ describe('shared playback bar (REQ-354 part three)', () => {
     expect(field()).toHaveValue(3);
     await user.click(button('Play'));
     expect(button('Pause')).toBeInTheDocument();
-    await user.clear(field());
+    // Type over the selected value, so play never sees an empty field first.
+    await user.tripleClick(field());
     await user.keyboard('9');
     // Out of range: play stops and the draft waits.
     expect(button('Play')).toBeInTheDocument();
