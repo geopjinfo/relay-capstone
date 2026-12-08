@@ -24,6 +24,9 @@ export interface FoldControls {
 /** Collapses or expands a condition's branch in the builder. Null where nothing collapses. */
 export const FoldContext = createContext<FoldControls | null>(null);
 
+/** Puts a removed step back into the draft, from its ghost on a version diff (REQ-325). */
+export const RestoreContext = createContext<((id: string) => void) | null>(null);
+
 // `nodrag` and `nopan` so pressing one neither drags the card nor pans the canvas.
 const FOLD_BUTTON = 'nodrag nopan px-1.5! py-0! text-xs';
 
@@ -66,6 +69,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   const categoryOf = useContext(CategoryContext);
   const badges = useContext(IdempotencyContext);
   const testRun = useContext(TestRunContext);
+  const restore = useContext(RestoreContext);
   const visit = data.visit;
   const flow = useReactFlow();
   // Read on focus only, so panning and zooming don't re-render every card.
@@ -217,7 +221,28 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       )}
       {data.answers !== undefined && <AnswerChips answers={data.answers} />}
       {data.diff !== undefined && (
-        <span className="graph-diff-mark text-xs font-medium">{DIFF_WORDS[data.diff]}</span>
+        <span className="flex items-center gap-2">
+          <span className="graph-diff-mark text-xs font-medium">{DIFF_WORDS[data.diff]}</span>
+          {data.diff === 'removed' && data.kind === 'step' && restore !== null && (
+            <Button
+              variant="secondary"
+              className={FOLD_BUTTON}
+              // A read-only card ignores the pointer; its Restore must not.
+              style={{ pointerEvents: 'all' }}
+              aria-label={`Restore ${data.label}`}
+              {...(data.inTabOrder === false ? { tabIndex: -1 } : {})}
+              onFocus={(event) => {
+                if (event.currentTarget.matches(':focus-visible')) showCard();
+              }}
+              onKeyDown={keepKeys}
+              onClick={() => {
+                restore(data.label);
+              }}
+            >
+              Restore
+            </Button>
+          )}
+        </span>
       )}
       {data.duplicate === true && (
         <span className="text-xs text-danger-text">Duplicate id: publish refuses this</span>

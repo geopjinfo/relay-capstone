@@ -22,6 +22,7 @@ import { useView } from '../app/view.js';
 import { DefinitionJsonPanel, useJsonViewPreference } from './definition-json-panel.js';
 import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas } from './canvas.js';
+import { ComparePanel } from './compare-panel.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
 import { unshownAt } from './approval-context.js';
@@ -56,6 +57,7 @@ import { paletteSteps, StepPalette } from './step-palette.js';
 import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
 import { said as selectionSaid, StepsList } from './steps-list.js';
 import { keepUnchanged } from './stable-graph.js';
+import { restoreStep } from './restore-step.js';
 import { useStepIdempotency } from './use-idempotency.js';
 import { useSampleData } from './use-sample-data.js';
 import { useValidation } from './use-validation.js';
@@ -730,6 +732,17 @@ export function BuilderEditor(props: {
           const c = counts.get(next);
           setStatus(c === undefined ? `Step ${next}.` : `Step ${next}: ${countLabel(c)}.`);
           toHeading();
+        }}
+      />
+      <ComparePanel
+        workflowId={props.workflowId}
+        draft={definition}
+        onRestore={(old, id) => {
+          const result = restoreStep(definition, old, id);
+          if (result.ok) forget([id]);
+          apply(result, result.said ?? `Restored ${id}.`, [id]);
+          // The Restore button goes with its ghost; focus moves to the restored step's actions.
+          if (result.ok) toHeading();
         }}
       />
       <TestPanel

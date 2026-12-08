@@ -2407,6 +2407,13 @@ Decision D-1488.
 - A sentence counts added, changed and removed steps and added and removed ways, and a legend says what each look means. The list of changes above stays as the text version. Two canvases on one page get their own React Flow ids, so their aria descriptions don't collide.
 - A version that can't be read shows its error in place of the graph; the list stays. Restoring a removed step from its ghost in the builder is part two.
 
+### REQ-325 Version diff on the graph, part two (v2 Should, G7b)
+Decision D-1489.
+- The builder has a "Compare with a version" section. Nothing is read until Compare is pressed; then it offers the published versions, newest first (Load older versions reads on), and draws the chosen version against the draft as it stands, with the same marks, counts and legend as part one.
+- A step only the version has is a ghost with a Restore button on its card, and is listed under the graph with "Restore <id>" for anyone not using the canvas. Restore puts the step back with the type and params that version had. Its ways out go where they went, passing through steps the draft also lost (as a delete rewires them). A way into it, including the trigger's, comes back only where the draft still goes where the restored step went, which is what deleting it left; a way the author has pointed somewhere else since stays.
+- Restore is one undo step. It selects the restored step, moves focus to its actions heading, and says where it went back ("Restored b, after a.", or that nothing leads to it yet). The draft already having a step with that id, or the version having two, refuses the restore with a reason.
+- With nothing published the section says there is no version to compare with.
+
 ### REQ-326 Large flows, part one (v2 Should, G7b)
 - An edit that changes no card (a step's settings, most of the time) leaves the canvas's graph the same object, so nothing is laid out or redrawn, and cards dragged by hand keep their places. An edit that changes any card, including a check result that changes a card's count pill, still lays the whole canvas out again and puts dragged cards back, as before.
 - In the builder the canvas is one Tab stop (a roving tabindex): the trigger card at first, then the last card focused while it is still drawn, else the step selected in the Steps list. The arrow keys move focus between cards in reading order (top to bottom, then left to right), Home and End to the first and last. On a selected card the arrow keys still move the card (REQ-315).
