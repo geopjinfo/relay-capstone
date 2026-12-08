@@ -12347,7 +12347,10 @@
             "description": "Only runs in one of these statuses, comma-separated (REQ-225)"
           },
           {
-            "schema": { "type": "string", "enum": ["manual", "webhook", "schedule", "on_failure"] },
+            "schema": {
+              "type": "string",
+              "enum": ["manual", "webhook", "schedule", "on_failure", "call_workflow"]
+            },
             "in": "query",
             "name": "trigger",
             "required": false,
@@ -12428,7 +12431,7 @@
                           },
                           "trigger_type": {
                             "type": "string",
-                            "enum": ["manual", "webhook", "schedule", "on_failure"]
+                            "enum": ["manual", "webhook", "schedule", "on_failure", "call_workflow"]
                           },
                           "error": {
                             "anyOf": [
@@ -12937,7 +12940,7 @@
                         },
                         "trigger_type": {
                           "type": "string",
-                          "enum": ["manual", "webhook", "schedule", "on_failure"]
+                          "enum": ["manual", "webhook", "schedule", "on_failure", "call_workflow"]
                         },
                         "input": { "type": "object", "additionalProperties": true },
                         "error": {
@@ -13409,7 +13412,7 @@
                         },
                         "trigger_type": {
                           "type": "string",
-                          "enum": ["manual", "webhook", "schedule", "on_failure"]
+                          "enum": ["manual", "webhook", "schedule", "on_failure", "call_workflow"]
                         },
                         "input": { "type": "object", "additionalProperties": true },
                         "error": {

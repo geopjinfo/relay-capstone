@@ -35,6 +35,7 @@ import {
 } from './builder-draft-repository.js';
 import { createSampleRepository, type SampleRepository } from './sample-repository.js';
 import { createWaitpointRepository, type WaitpointRepository } from './waitpoint-repository.js';
+import { createChildRunRepository, type ChildRunRepository } from './child-run-repository.js';
 
 /** The repositories one transaction can use; each is built on that transaction. */
 export interface Repositories {
@@ -72,6 +73,7 @@ export interface Repositories {
   readonly samples: SampleRepository;
   /** wait_event waitpoints (REQ-284): the worker opens and settles them, delivery receives them. */
   readonly waitpoints: WaitpointRepository;
+  readonly childRuns: ChildRunRepository;
 }
 
 /**
@@ -105,5 +107,6 @@ export function createRepositories(
     builderDrafts: createBuilderDraftRepository(executor, scope),
     samples: createSampleRepository(executor, scope),
     waitpoints: createWaitpointRepository(executor, scope),
+    childRuns: createChildRunRepository(executor, scope),
   };
 }

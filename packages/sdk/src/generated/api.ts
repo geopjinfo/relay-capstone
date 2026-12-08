@@ -31099,7 +31099,7 @@ export interface paths {
                  * @description Only runs started this way
                  * @enum {string}
                  */
-                trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure';
+                trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
                 /** @description Only runs of this workflow */
                 workflowId?: string;
               };
@@ -32321,7 +32321,7 @@ export interface paths {
                  * @description Only runs started this way
                  * @enum {string}
                  */
-                trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure';
+                trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
                 /** @description Only runs of this workflow */
                 workflowId?: string;
               };
@@ -33526,7 +33526,7 @@ export interface paths {
                * @description Only runs started this way
                * @enum {string}
                */
-              trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure';
+              trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
               /** @description Only runs of this workflow */
               workflowId?: string;
             };
@@ -34743,7 +34743,7 @@ export interface paths {
                * @description Only runs started this way
                * @enum {string}
                */
-              trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure';
+              trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
               /** @description Only runs of this workflow */
               workflowId?: string;
             };
@@ -48876,7 +48876,7 @@ export interface paths {
               }[];
               steps_executed: number;
               /** @enum {string} */
-              trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure';
+              trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
               workflow_id: string;
               workflow_name: string;
             };
@@ -68835,7 +68835,7 @@ export interface paths {
           /** @description Only runs in one of these statuses, comma-separated (REQ-225) */
           status?: string;
           /** @description Only runs started this way */
-          trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure';
+          trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
           /** @description Only runs of this workflow */
           workflowId?: string;
         };
@@ -68871,7 +68871,7 @@ export interface paths {
                 status:
                   'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled';
                 /** @enum {string} */
-                trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure';
+                trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
                 workflow_id: string;
                 workflow_name: string;
               }[];
@@ -69519,7 +69519,7 @@ export interface paths {
                   }[];
                   steps_executed: number;
                   /** @enum {string} */
-                  trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure';
+                  trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
                   workflow_id: string;
                   workflow_name: string;
                 }
@@ -69663,7 +69663,7 @@ export interface paths {
                   }[];
                   steps_executed: number;
                   /** @enum {string} */
-                  trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure';
+                  trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
                   workflow_id: string;
                   workflow_name: string;
                 };

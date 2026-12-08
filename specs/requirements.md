@@ -3717,6 +3717,15 @@ Part one, the step, its waitpoint and the worker (D-1650):
 - Runs gain `parent_run_id`, `parent_step_seq` and `call_depth` (0 to 3), and `trigger_type` gains `call_workflow`, which a run has exactly when it names a parent. A unique key on `(parent_run_id, parent_step_seq)` allows one child per parent step, and no role can change a run's parent columns after the insert.
 - A run whose snapshot holds a `call_workflow` node needs the engine feature `call_workflow_step`, which a worker declares when its extension catalog lists the node. With `RELAY_SUBWORKFLOWS` on, the api refuses to start while a live worker lacks it.
 
+Part two, the api's child-run router (D-1652):
+
+- With `RELAY_SUBWORKFLOWS` on, publish and `GET /catalog` list `call_workflow`, and the api runs the child-run router; with it off, both leave the node out.
+- For each pending `child_run` waitpoint with no child yet, the router starts the child through the trigger path: the target's serving version, its secret and connection pins, its `input_schema`, queue admission and an audit row naming the parent. The child's `trigger_type` is `call_workflow`, it names the parent run and step, and its `call_depth` is one more than the parent's. However many passes or api replicas race, one parent step has one child.
+- A target that is missing, unpublished, an `on_failure` handler, or refuses the input, a malformed request, and a call from a run already 3 deep are refused at once: the parent's waitpoint receives `{status: refused, run_id: null, error}` and no child starts. A full queue or a publish mid-start leaves the waitpoint pending for the next pass.
+- When the child ends, the router delivers `{run_id, status, output, error}` to the parent's waitpoint and makes the parent's job due now, locking only the parent's job row. `output` is the output of the child's last succeeded step; past 64 KiB of JSON it arrives null with `output_truncated: true`, which the step's output keeps.
+- A live child whose parent no longer waits for it, because the parent ended or was cancelled, its wait timed out, or the parent is gone, is cancelled through the cancel path.
+- `GET /runs` and the run's `trigger_type` include `call_workflow`.
+
 ### REQ-286 Bounded agent loop node (v2 Could, G6, GR, size L)
 
 Extends REQ-207 with an `agent` extension node, behind `RELAY_AGENT_NODE`. It is the per-call `step_seq` core that the MCP client node (REQ-470, REQ-487) builds on. Decisions D-1472 to D-1475.

@@ -78,6 +78,8 @@ export interface ApiHarness {
   readonly approvalExpiry?: ApprovalExpirySweeper;
   /** Production with RELAY_APPROVAL_POLICIES and RELAY_WEBHOOKS: tests call sweep() themselves. */
   readonly approvalReminders?: ApprovalReminderSweeper;
+  /** The child-run router main.ts would start with RELAY_SUBWORKFLOWS on (REQ-285); tests pass it by hand. */
+  readonly childRuns?: NonNullable<WiredApi['childRuns']>;
   /** The retention job main.ts would start with RELAY_RETENTION on (REQ-267); tests pass it by hand. */
   readonly retentionJob?: RetentionJob;
   /** The hosted trial's sweep (REQ-486), built as main.ts does but never started. */
@@ -284,6 +286,7 @@ export async function startApi(
     ...(wired.scheduler === undefined ? {} : { scheduler: wired.scheduler }),
     ...(wired.bulkProcessor === undefined ? {} : { bulkProcessor: wired.bulkProcessor }),
     ...(wired.approvalExpiry === undefined ? {} : { approvalExpiry: wired.approvalExpiry }),
+    ...(wired.childRuns === undefined ? {} : { childRuns: wired.childRuns }),
     ...(wired.approvalReminders === undefined
       ? {}
       : { approvalReminders: wired.approvalReminders }),

@@ -298,6 +298,7 @@ import {
   type BulkProcessor,
 } from './services/bulk-action-service.js';
 import { createFailureRouter, type FailureRouteOutcome } from './services/failure-router.js';
+import { createChildRunRouter, type ChildRunRouter } from './services/child-run-router.js';
 import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
@@ -335,6 +336,8 @@ import { createAuditReadService } from './services/audit-read-service.js';
 
 /** How often the api looks for expired gates; expiry is minutes at the least, so 15 s is close. */
 const APPROVAL_EXPIRY_SWEEP_MS = 15_000;
+/** How long a parked call_workflow step waits, at most, for the router to start its child. */
+const CHILD_RUN_POLL_MS = 1000;
 /** Reminders are five minutes apart at the least, so a 30 s sweep is close enough. */
 const APPROVAL_REMINDER_SWEEP_MS = 30_000;
 
@@ -431,6 +434,8 @@ export interface Wiring {
    * passes the config's, and the default (60 s) applies when absent.
    */
   readonly priorityOffsetMs?: number | null;
+  /** The child-run router's poll (REQ-285); tests shorten it. */
+  readonly childRunPollMs?: number;
   /** Request limits (REQ-260), used only with RELAY_RATE_LIMITS on; the defaults when absent. */
   readonly rateLimits?: RateLimitPolicy | null;
   /** REQ-587: Redis buckets, with the Postgres ones as their fallback; Postgres only when absent. */
@@ -683,6 +688,8 @@ export type WiredApi = ApiDeps & {
   readonly approvalExpiry?: ApprovalExpirySweeper;
   /** RELAY_APPROVAL_POLICIES with RELAY_WEBHOOKS (REQ-488 part two): reminders and escalations. */
   readonly approvalReminders?: ApprovalReminderSweeper;
+  /** RELAY_SUBWORKFLOWS (REQ-285 part two): starts, delivers and cancels child runs. */
+  readonly childRuns?: ChildRunRouter;
 };
 
 /**
@@ -1090,6 +1097,18 @@ export function wireApi(w: Wiring): WiredApi {
       : {}),
   });
   const triggers = createTriggerController(triggerService, { idempotencyKeys });
+  // Sub-workflows (REQ-285): the child-run router starts each parked call_workflow step's child
+  // through the trigger path, delivers its end, and cancels children nobody waits for.
+  const childRuns = flagOn(flags.flags, 'RELAY_SUBWORKFLOWS')
+    ? createChildRunRouter({
+        uow: triggerUow,
+        triggers: triggerService,
+        cancel: createCancelService({ uow, ...metricsDep(w.metrics) }),
+        everyMs: w.childRunPollMs ?? CHILD_RUN_POLL_MS,
+        batch: 100,
+        log: w.logger,
+      })
+    : undefined;
   // Schedules (REQ-233): production only, behind RELAY_SCHEDULES. Fires go through the same
   // trigger path, in a transaction that also holds the schedule row.
   const schedulesOn = flagOn(flags.flags, 'RELAY_SCHEDULES');
@@ -1722,6 +1741,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(bulkProcessor === undefined ? {} : { bulkProcessor }),
     ...(approvalExpiry === undefined ? {} : { approvalExpiry }),
     ...(approvalReminders === undefined ? {} : { approvalReminders }),
+    ...(childRuns === undefined ? {} : { childRuns }),
     apiKeys,
     sessions,
     access,

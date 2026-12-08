@@ -148,6 +148,54 @@ export function worker(db: Kysely<Database>) {
         await r.runs.advance(lease, { countStep: true, currentNodeId: 'send' });
         await r.jobs.release(lease, ms);
       }),
+
+    /** A call_workflow park (REQ-285): `waiting`, a pending child_run waitpoint, job at its deadline. */
+    callWorkflow: (lease: Lease, workflowId: string, input: object, ms = 60_000) =>
+      checkpoint(lease, async (r) => {
+        await r.steps.write(lease, {
+          stepSeq: 1,
+          nodeId: 'call',
+          nodeType: 'call_workflow',
+          status: 'waiting',
+          attempt: 1,
+          resumeAfterMs: ms,
+        });
+        await r.waitpoints.insertPending(lease, {
+          id: `wpt_${lease.runId}`,
+          nodeId: 'call',
+          stepSeq: 1,
+          event: 'relay:child_run',
+          key: workflowId,
+          timeoutMs: ms,
+          child: { workflowId, input },
+        });
+        await r.runs.advance(lease, { countStep: true, currentNodeId: 'call' });
+        await r.jobs.release(lease, ms);
+      }),
+
+    /** A run's one step and its end, as the worker's last checkpoint writes them. */
+    end: (lease: Lease, status: 'succeeded' | 'failed', output: unknown = { ok: true }) =>
+      checkpoint(lease, async (r) => {
+        await r.steps.write(lease, {
+          stepSeq: 1,
+          nodeId: 'only',
+          nodeType: 'notify',
+          status,
+          attempt: 1,
+          ...(status === 'succeeded'
+            ? { output }
+            : { error: { code: 'upstream_http', message: '500 from the vendor' } }),
+        });
+        await r.runs.advance(lease, {
+          countStep: true,
+          currentNodeId: 'only',
+          status,
+          ...(status === 'failed'
+            ? { error: { code: 'upstream_http', message: '500 from the vendor', node_id: 'only' } }
+            : {}),
+        });
+        await r.jobs.finish(lease);
+      }),
   };
 }
 

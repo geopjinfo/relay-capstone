@@ -41,6 +41,15 @@ describe('omittedNodeTypes', () => {
     expect(on).not.toContain('slack_message');
     expect(nodeTypes(catalogFilesFor({}, true, on))).toContain('slack_message');
   });
+
+  it('REQ-285: the api lists call_workflow only with RELAY_SUBWORKFLOWS, which runs the child-run router', () => {
+    const off = omittedNodeTypes(flagsOf({}));
+    expect(off).toContain('call_workflow');
+    expect(nodeTypes(catalogFilesFor({}, true, off))).not.toContain('call_workflow');
+    const on = omittedNodeTypes(flagsOf({ RELAY_SUBWORKFLOWS: 'true' }));
+    expect(on).not.toContain('call_workflow');
+    expect(nodeTypes(catalogFilesFor({}, true, on))).toContain('call_workflow');
+  });
 });
 
 describe('omittedNodeTypes for Airtable', () => {

@@ -19,7 +19,12 @@ import type {
   UnitOfWork,
   WorkflowRepository,
 } from '@relay/db';
-import { FAILURE_ROUTER_SOURCE, SCHEDULER_SOURCE, type AuditSource } from '../lib/audit-source.js';
+import {
+  CHILD_RUN_SOURCE,
+  FAILURE_ROUTER_SOURCE,
+  SCHEDULER_SOURCE,
+  type AuditSource,
+} from '../lib/audit-source.js';
 import { requestDigest } from '../lib/canonical-json.js';
 import type { InputChecker } from '../lib/input-check.js';
 import { RATE_LIMITED, type RateVerdict } from '../lib/rate-limiter.js';
@@ -58,6 +63,16 @@ export interface FailedRun {
 }
 
 /** A re-run (REQ-230): the new run, the run it re-runs, and the version it executes. */
+/** A parked call_workflow step's request (REQ-285), as the child-run router read it. */
+export interface ChildCall {
+  readonly parentRunId: string;
+  readonly stepSeq: number;
+  readonly workflowId: string;
+  readonly input: Readonly<Record<string, unknown>>;
+  /** The child's depth: the parent's plus one. */
+  readonly depth: number;
+}
+
 export interface QueuedRerun {
   readonly runId: string;
   readonly rerunOf: string;
@@ -133,6 +148,16 @@ export interface TriggerService {
   failureIn(
     repos: FailureTriggerRepositories,
     failed: FailedRun,
+    log: Logger,
+  ): Promise<Result<QueuedRun>>;
+  /**
+   * One parked call_workflow step's child (REQ-285), inside the child-run router's transaction:
+   * the target's serving version, checked like a manual trigger (input_schema, admission), with
+   * the parent recorded. A child that already exists for the step comes back `replayed: true`.
+   */
+  childIn(
+    repos: ChildTriggerRepositories,
+    call: ChildCall,
     log: Logger,
   ): Promise<Result<QueuedRun>>;
   /**
@@ -244,6 +269,10 @@ export interface TriggerRepositories {
   readonly connections?: Pick<ConnectionRepository, 'currentVersions'>;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
+
+export type ChildTriggerRepositories = TriggerRepositories & {
+  readonly runs: Pick<RunRepository, 'findChildRunId'>;
+};
 
 export type FailureTriggerRepositories = TriggerRepositories & {
   readonly runs: Pick<RunRepository, 'findFailureHandlerRunId'>;
@@ -516,6 +545,12 @@ export function createTriggerService(deps: {
       readonly scheduledFor?: Date;
       /** The failed run an `on_failure` run handles (REQ-238). */
       readonly failureOf?: string;
+      /** The call_workflow step that starts a child run (REQ-285). */
+      readonly parent?: {
+        readonly runId: string;
+        readonly stepSeq: number;
+        readonly depth: number;
+      };
       /** A re-run (REQ-230): the run it re-runs, and whether `wf.version` is pinned. */
       readonly rerunOf?: string;
       readonly pinVersion?: boolean;
@@ -554,6 +589,7 @@ export function createTriggerService(deps: {
       ...(extra.scheduledFor === undefined ? {} : { scheduledFor: extra.scheduledFor }),
       ...(extra.rerunOf === undefined ? {} : { rerunOf: extra.rerunOf }),
       ...(extra.failureOf === undefined ? {} : { failureOf: extra.failureOf }),
+      ...(extra.parent === undefined ? {} : { parent: extra.parent }),
       ...(extra.pinVersion === true ? { pinVersion: true } : {}),
     });
     if (created.kind === 'not_published') {
@@ -585,11 +621,14 @@ export function createTriggerService(deps: {
             ? {}
             : { scheduled_for: extra.scheduledFor.toISOString() }),
           ...(extra.failureOf === undefined ? {} : { failure_of: extra.failureOf }),
+          ...(extra.parent === undefined
+            ? {}
+            : { parent_run_id: extra.parent.runId, parent_step_seq: extra.parent.stepSeq }),
         },
       });
     }
-    // The failure router logs after its cursor transaction commits (D-511).
-    if (extra.failureOf === undefined) {
+    // The failure router logs after its cursor transaction commits (D-511), the child router too.
+    if (extra.failureOf === undefined && extra.parent === undefined) {
       log.info(
         {
           workflow_id: wf.id,
@@ -816,6 +855,35 @@ export function createTriggerService(deps: {
         return queueIn(repos, wf, runId(), FAILURE_TRIGGER, input, trace, log, {
           source: FAILURE_ROUTER_SOURCE,
           failureOf: failed.runId,
+        });
+      }),
+    childIn: (repos, call, log) =>
+      within(runTrace(call.workflowId), async (trace) => {
+        const existing = await repos.runs.findChildRunId(call.parentRunId, call.stepSeq);
+        if (existing !== null) return ok({ runId: existing, replayed: true });
+        const wf = await repos.workflows.getTriggerTarget(call.workflowId);
+        if (wf === null) return fail('not_found', `Workflow ${call.workflowId} not found`);
+        // A handler runs only for a failed run, never as a step's child.
+        const refused = checkManual(wf);
+        if (refused !== null) return { ok: false, error: refused };
+        if (wf.status !== 'published' || wf.version === null) {
+          return fail('workflow_not_published', `Workflow ${wf.id} is not published`);
+        }
+        const inputSchema = wf.definition.usage?.input_schema;
+        if (deps.inputCheck !== undefined && inputSchema !== undefined) {
+          const problems = deps.inputCheck.check(wf.id, wf.version, inputSchema, call.input);
+          const [first] = problems;
+          if (first !== undefined) {
+            return fail(
+              'input_invalid',
+              `${first.path} ${first.message} (input_schema of version ${String(wf.version)})`,
+              problems,
+            );
+          }
+        }
+        return queueIn(repos, wf, runId(), 'call_workflow', call.input, trace, log, {
+          source: CHILD_RUN_SOURCE,
+          parent: { runId: call.parentRunId, stepSeq: call.stepSeq, depth: call.depth },
         });
       }),
     manual: (workflowId, input, log, source, idempotencyKey) =>
