@@ -16254,6 +16254,19 @@
                             "required": ["run_id", "step_seq", "workflow_id", "status"],
                             "additionalProperties": false
                           }
+                        },
+                        "secret_binding": {
+                          "type": "object",
+                          "properties": {
+                            "tenant": { "type": "string" },
+                            "aliases": {
+                              "type": "object",
+                              "propertyNames": { "type": "string" },
+                              "additionalProperties": { "type": "string" }
+                            }
+                          },
+                          "required": ["tenant", "aliases"],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -16727,6 +16740,19 @@
                             "required": ["run_id", "step_seq", "workflow_id", "status"],
                             "additionalProperties": false
                           }
+                        },
+                        "secret_binding": {
+                          "type": "object",
+                          "properties": {
+                            "tenant": { "type": "string" },
+                            "aliases": {
+                              "type": "object",
+                              "propertyNames": { "type": "string" },
+                              "additionalProperties": { "type": "string" }
+                            }
+                          },
+                          "required": ["tenant", "aliases"],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -248257,6 +248283,19 @@
                             "required": ["run_id", "step_seq", "workflow_id", "status"],
                             "additionalProperties": false
                           }
+                        },
+                        "secret_binding": {
+                          "type": "object",
+                          "properties": {
+                            "tenant": { "type": "string" },
+                            "aliases": {
+                              "type": "object",
+                              "propertyNames": { "type": "string" },
+                              "additionalProperties": { "type": "string" }
+                            }
+                          },
+                          "required": ["tenant", "aliases"],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -248730,6 +248769,19 @@
                             "required": ["run_id", "step_seq", "workflow_id", "status"],
                             "additionalProperties": false
                           }
+                        },
+                        "secret_binding": {
+                          "type": "object",
+                          "properties": {
+                            "tenant": { "type": "string" },
+                            "aliases": {
+                              "type": "object",
+                              "propertyNames": { "type": "string" },
+                              "additionalProperties": { "type": "string" }
+                            }
+                          },
+                          "required": ["tenant", "aliases"],
+                          "additionalProperties": false
                         }
                       },
                       "required": [

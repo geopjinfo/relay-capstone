@@ -196,6 +196,15 @@ function runHeader(t: RunTrace): Omit<Run, 'steps'> {
             status: c.status,
           })),
         }),
+    // Set by the run service only with the flag and for a member (REQ-384, D-1804).
+    ...(t.secretBinding === undefined
+      ? {}
+      : {
+          secret_binding: {
+            tenant: t.secretBinding.tenant,
+            aliases: { ...t.secretBinding.aliases },
+          },
+        }),
     // The snapshot, secret redacted (REQ-004, REQ-045).
     definition: redactDefinition(run.snapshot),
   };
