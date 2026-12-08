@@ -64,6 +64,13 @@ export {
   type WorkflowDecisionStats,
 } from './repositories/approval-sla-repository.js';
 export {
+  createApprovalReceiptRepository,
+  type ApprovalReceipt,
+  type ApprovalReceiptRepository,
+  type ApprovalReceiptTail,
+  type ListedApprovalReceipt,
+} from './repositories/approval-receipt-repository.js';
+export {
   createApprovalPolicyRepository,
   MAX_GATE_REMINDERS,
   type ApprovalNoticeKind,
