@@ -22,7 +22,12 @@ export function deriveRecoveryImpact(
   steps: readonly ImpactStep[],
   // 'blocked': the planner refused because the failed step's send may have landed.
   // `restart` is where the new run starts; a checked-first send restarts at its lookup (REQ-481).
-  plan: { readonly gate: Gate; readonly restart?: { readonly step_seq: number } } | 'blocked',
+  plan:
+    | {
+        readonly gate: Gate;
+        readonly restart?: { readonly node_id: string; readonly step_seq: number };
+      }
+    | 'blocked',
   declared: ReadonlyMap<string, IdempotencySupport> = new Map(),
 ): Impact {
   const byId = new Map(nodes.map((n) => [n.id, n]));
