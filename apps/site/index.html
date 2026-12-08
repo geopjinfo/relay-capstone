@@ -703,6 +703,1332 @@
         </ol>
       </section>
 
+      <section class="templates" id="templates" aria-labelledby="templates-title">
+        <h2 id="templates-title">Start from a template</h2>
+        <p class="note-muted">
+          Each one is a working workflow you can open in the builder, test on sample data and
+          publish. Open "How it runs" to read a template in plain words.
+        </p>
+        <!-- template-showcase:start -->
+        <div class="template-filter" role="group" aria-label="Show templates for" hidden>
+          <button type="button" aria-pressed="true" data-team="">All (26)</button
+          ><button type="button" aria-pressed="false" data-team="finance">Finance (7)</button
+          ><button type="button" aria-pressed="false" data-team="support">Support (8)</button
+          ><button type="button" aria-pressed="false" data-team="ops">Ops (7)</button
+          ><button type="button" aria-pressed="false" data-team="it">IT (4)</button>
+        </div>
+        <p class="template-status" aria-live="polite"></p>
+        <ul class="template-grid">
+          <li class="template-card" data-team="finance">
+            <img
+              src="/templates/wf_refund_once.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Finance</p>
+            <h3>Refund with no double charge</h3>
+            <p>
+              A customer asks for their money back. AI reads the ticket against the refund policy, a
+              person approves the refund, and the refund goes out once with its idempotency key. If
+              the worker dies mid-refund, another one picks the run up and the order service sees
+              the same key, so the customer is charged back once and only once.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>Asks AI to answer with in_policy (yes or no) and reason.</li>
+                <li>
+                  Checks whether check_policy's in_policy is &quot;yes&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>
+                          Checks whether the input's amount_usd is more than 200.
+                          <ul>
+                            <li>
+                              If yes:
+                              <ol>
+                                <li>Waits for a person to approve. A rejection stops the run.</li>
+                                <li>Refunds in full the order named by the input's order_id.</li>
+                                <li>
+                                  Emails the input's customer_email with the subject &quot;Your
+                                  refund for order [the input's order_id]&quot;.
+                                </li>
+                                <li>The run ends.</li>
+                              </ol>
+                            </li>
+                            <li>
+                              If no:
+                              <ol>
+                                <li>Waits for a person to approve. A rejection stops the run.</li>
+                                <li>Continues at issue_refund, described above.</li>
+                              </ol>
+                            </li>
+                          </ul>
+                        </li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>
+                          Emails the input's customer_email with the subject &quot;About your refund
+                          request for order [the input's order_id]&quot;.
+                        </li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="support">
+            <img
+              src="/templates/wf_triage_guarded.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Support</p>
+            <h3>Support triage with injection defence</h3>
+            <p>
+              Support tickets arrive from anyone, so some try to talk to the AI. The input guard
+              checks the ticket text before any model sees it and holds a suspicious ticket for a
+              person. AI sorts the rest, sends tickets it is unsure about to a human, and routes
+              refunds through an approval.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Asks AI to answer with category (refund_request, complaint or question),
+                  confidence (high or low) and summary.
+                </li>
+                <li>
+                  Checks whether classify's confidence is &quot;low&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>Posts a chat message to &quot;#support-review&quot;.</li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>
+                          Checks whether classify's category is &quot;refund_request&quot;.
+                          <ul>
+                            <li>
+                              If yes:
+                              <ol>
+                                <li>Waits for a person to approve. A rejection stops the run.</li>
+                                <li>Refunds in full the order named by the input's order_id.</li>
+                                <li>
+                                  Emails the input's customer_email with the subject &quot;Your
+                                  refund for order [the input's order_id]&quot;.
+                                </li>
+                                <li>The run ends.</li>
+                              </ol>
+                            </li>
+                            <li>
+                              If no:
+                              <ol>
+                                <li>Posts a chat message to &quot;#support&quot;.</li>
+                                <li>The run ends.</li>
+                              </ol>
+                            </li>
+                          </ul>
+                        </li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="ops">
+            <img
+              src="/templates/wf_incident_rollback.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Ops</p>
+            <h3>Incident to rollback</h3>
+            <p>
+              An alert fires after a deploy. AI writes a short incident summary and says whether the
+              last change looks to blame. Nothing changes until a person approves the rollback. Then
+              Relay opens the revert pull request on GitHub with a token from the secrets store, and
+              the status channel hears what happened either way.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Asks AI to answer with severity (sev1, sev2 or sev3), roll_back (yes or no) and
+                  summary.
+                </li>
+                <li>
+                  Checks whether summarize's roll_back is &quot;yes&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>Waits for a person to approve. A rejection stops the run.</li>
+                        <li>
+                          Sends a POST request to
+                          &quot;https://api.github.com/repos/example-org/shop/pulls&quot;.
+                        </li>
+                        <li>Posts a chat message to &quot;#status&quot;.</li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>Posts a chat message to &quot;#status&quot;.</li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="support">
+            <img
+              src="/templates/support_agent_guardrails.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Support</p>
+            <h3>AI support agent with guardrails</h3>
+            <p>
+              The AI can only pick an action from a fixed list, and its confidence is its own guess,
+              so a person approves every reply before it goes out and every refund or replacement
+              before it runs. The customer's text sits inside the untrusted-input fence, and the
+              step cap bounds the run. A multi-turn agent comes with the agent loop template.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Asks AI to answer with action (refund, replacement, answer or escalate), reply and
+                  confidence (low or high).
+                </li>
+                <li>
+                  Checks whether decide's confidence is &quot;high&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>
+                          Checks whether decide's action is &quot;refund&quot;.
+                          <ul>
+                            <li>
+                              If yes:
+                              <ol>
+                                <li>Waits for a person to approve. A rejection stops the run.</li>
+                                <li>Refunds in full the order named by the input's order_id.</li>
+                                <li>
+                                  Emails the input's customer_email with the subject &quot;About
+                                  your order [the input's order_id]&quot;.
+                                </li>
+                                <li>The run ends.</li>
+                              </ol>
+                            </li>
+                            <li>
+                              If no:
+                              <ol>
+                                <li>
+                                  Checks whether decide's action is &quot;replacement&quot;.
+                                  <ul>
+                                    <li>
+                                      If yes:
+                                      <ol>
+                                        <li>
+                                          Waits for a person to approve. A rejection stops the run.
+                                        </li>
+                                        <li>
+                                          Sends a replacement for the order named by the input's
+                                          order_id.
+                                        </li>
+                                        <li>Continues at email_reply, described above.</li>
+                                      </ol>
+                                    </li>
+                                    <li>
+                                      If no:
+                                      <ol>
+                                        <li>
+                                          Checks whether decide's action is &quot;answer&quot;.
+                                          <ul>
+                                            <li>
+                                              If yes:
+                                              <ol>
+                                                <li>
+                                                  Waits for a person to approve. A rejection stops
+                                                  the run.
+                                                </li>
+                                                <li>Continues at email_reply, described above.</li>
+                                              </ol>
+                                            </li>
+                                            <li>
+                                              If no:
+                                              <ol>
+                                                <li>
+                                                  Posts a chat message to &quot;#support&quot;.
+                                                </li>
+                                                <li>The run ends.</li>
+                                              </ol>
+                                            </li>
+                                          </ul>
+                                        </li>
+                                      </ol>
+                                    </li>
+                                  </ul>
+                                </li>
+                              </ol>
+                            </li>
+                          </ul>
+                        </li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>Continues at escalate, described above.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="support">
+            <img
+              src="/templates/research_agent.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Support</p>
+            <h3>Bounded research agent</h3>
+            <p>
+              Each model turn and each tool call is its own step with its own step_seq, the agent
+              can only read, and the turn cap and step cap are hard limits (the AI token budget too,
+              with RELAY_ENFORCE_LIMITS on). A person sees the drafted reply and its sources before
+              anything leaves.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when someone starts it by hand or through the API.</p>
+              <ol>
+                <li>Runs a agent step.</li>
+                <li>Waits for a person to approve. A rejection stops the run.</li>
+                <li>
+                  Emails the input's customer_email with the subject &quot;About your question on
+                  order [the input's order_id]&quot;.
+                </li>
+                <li>The run ends.</li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="support">
+            <img
+              src="/templates/content_moderation.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Support</p>
+            <h3>Content moderation queue</h3>
+            <p>
+              Nothing is published unless the AI allows it or a moderator approves it, so a failed,
+              rejected or timed-out run leaves the post hidden, as long as your site keeps new posts
+              hidden until then. The post text sits inside the prompt's untrusted-input fence, and
+              the verdict can only be allow, review or block.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>Asks AI to answer with verdict (allow, review or block) and reasons.</li>
+                <li>
+                  Checks whether moderate's verdict is &quot;allow&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>
+                          Sends a PUT request to &quot;https://content.example.test/posts/[the
+                          input's post_id]&quot;.
+                        </li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>
+                          Checks whether moderate's verdict is &quot;block&quot;.
+                          <ul>
+                            <li>
+                              If yes:
+                              <ol>
+                                <li>Posts a chat message to &quot;#trust-safety&quot;.</li>
+                                <li>The run ends.</li>
+                              </ol>
+                            </li>
+                            <li>
+                              If no:
+                              <ol>
+                                <li>Waits for a person to approve. A rejection stops the run.</li>
+                                <li>Continues at publish, described above.</li>
+                              </ol>
+                            </li>
+                          </ul>
+                        </li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="support">
+            <img
+              src="/templates/damaged_item_replacement.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Support</p>
+            <h3>Damaged-item replacement</h3>
+            <p>
+              One approval covers exactly one replacement: the order action runs only after the
+              approval right before it was approved. A reply that isn't a replacement claim never
+              reaches the order service.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Asks AI to answer with claim (replacement, refund or not_a_claim) and summary.
+                </li>
+                <li>
+                  Checks whether classify_claim's claim is &quot;replacement&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>Waits for a person to approve. A rejection stops the run.</li>
+                        <li>Sends a replacement for the order named by the input's order_id.</li>
+                        <li>
+                          Emails the input's customer_email with the subject &quot;Your replacement
+                          is on its way&quot;.
+                        </li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>Posts a chat message to &quot;#support&quot;.</li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="finance">
+            <img
+              src="/templates/discount_approval.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Finance</p>
+            <h3>Deal-desk discount approval</h3>
+            <p>
+              A discount over the limit can't reach the CRM without a recorded approval, and the
+              audit trail keeps who approved which discount. No AI decides anything here.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Checks whether the input's discount_pct is more than 20.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>Waits for a person to approve. A rejection stops the run.</li>
+                        <li>
+                          Sends a PUT request to &quot;https://crm.example.test/quotes/[the input's
+                          quote_id]&quot;.
+                        </li>
+                        <li>
+                          Emails the input's rep_email with the subject &quot;Quote [the input's
+                          quote_id] approved&quot;.
+                        </li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>Continues at approve_quote, described above.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="ops">
+            <img
+              src="/templates/deploy_approval.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Ops</p>
+            <h3>Deploy approval gate</h3>
+            <p>
+              The go/no-go waits through restarts until the run's time limit, a rejection stops the
+              run before anything deploys, and the deploy request carries the step's idempotency
+              key, so a retry doesn't deploy twice when the deploy API honours the key.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>Asks AI to answer with risk (low, medium or high) and summary.</li>
+                <li>Waits for a person to approve. A rejection stops the run.</li>
+                <li>Sends a POST request to &quot;https://deploy.example.test/deploys&quot;.</li>
+                <li>Posts a chat message to &quot;#deploys&quot;.</li>
+                <li>The run ends.</li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="finance">
+            <img
+              src="/templates/wf_expense_approval.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Finance</p>
+            <h3>Expense approval</h3>
+            <p>
+              The approval wait survives worker restarts and deploys until the run's time limit, and
+              the audit trail records who decided and when.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Checks whether the input's amount_usd is more than 100.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>Waits for a person to approve. A rejection stops the run.</li>
+                        <li>
+                          Emails the input's employee_email with the subject &quot;Expense
+                          approved&quot;.
+                        </li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>
+                          Emails the input's employee_email with the subject &quot;Expense
+                          auto-approved&quot;.
+                        </li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="ops">
+            <img
+              src="/templates/github_issue_triage.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Ops</p>
+            <h3>GitHub issue triage</h3>
+            <p>
+              A GitHub-signed issues webhook: AI sorts each newly opened issue, high-priority bugs
+              page on-call and everything else goes to the triage channel. Other events, such as
+              GitHub's setup ping or an edited issue, end without a model call.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Checks whether the input contains
+                  &quot;&quot;action&quot;:&quot;opened&quot;&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>
+                          Asks AI to answer with category (bug, feature_request or question),
+                          priority (low, medium or high) and summary.
+                        </li>
+                        <li>
+                          Checks whether classify's priority is &quot;high&quot;.
+                          <ul>
+                            <li>
+                              If yes:
+                              <ol>
+                                <li>Posts a chat message to &quot;#eng-oncall&quot;.</li>
+                                <li>The run ends.</li>
+                              </ol>
+                            </li>
+                            <li>
+                              If no:
+                              <ol>
+                                <li>Posts a chat message to &quot;#triage&quot;.</li>
+                                <li>The run ends.</li>
+                              </ol>
+                            </li>
+                          </ul>
+                        </li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="ops">
+            <img
+              src="/templates/incident_alert_triage.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Ops</p>
+            <h3>Incident alert triage</h3>
+            <p>
+              The paging call retries with backoff when the paging service is down, and each retry
+              reuses the step's idempotency key, so a resume after a crash doesn't page on-call
+              twice when the service honours the key.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Asks AI to answer with severity (sev1, sev2 or sev3), component and summary.
+                </li>
+                <li>
+                  Checks whether triage's severity is &quot;sev1&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>
+                          Sends a POST request to &quot;https://paging.example.test/incidents&quot;.
+                        </li>
+                        <li>Posts a chat message to &quot;#incident&quot;.</li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>Posts a chat message to &quot;#ops&quot;.</li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="finance">
+            <img
+              src="/templates/invoice_approval.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Finance</p>
+            <h3>Invoice approval with AI extraction</h3>
+            <p>
+              The extracted amount must be a number or the step fails, so the limit compares
+              numbers. The amount is still the model's reading of the invoice, so the finance
+              channel sees every bill filed. An approval waits through restarts until the run's time
+              limit, and the bill request carries the step's idempotency key, so a retry doesn't
+              file it twice when the ERP honours the key.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Asks AI to answer with vendor, amount, category (software, hardware, services,
+                  travel or other) and due_date.
+                </li>
+                <li>
+                  Checks whether extract's amount is more than 1000.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>Waits for a person to approve. A rejection stops the run.</li>
+                        <li>Sends a POST request to &quot;https://erp.example.test/bills&quot;.</li>
+                        <li>Posts a chat message to &quot;#finance&quot;.</li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>Continues at create_bill, described above.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="ops">
+            <img
+              src="/templates/lead_qualification.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Ops</p>
+            <h3>Lead qualification and routing</h3>
+            <p>
+              The fit and size can only be values from a fixed list, so CRM fields stay clean. When
+              the CRM is down, the save retries with backoff and keeps its idempotency key, so the
+              lead isn't saved twice when the CRM honours the key.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Asks AI to answer with fit (hot, warm or cold), company_size (1-10, 11-200 or
+                  201+) and reason.
+                </li>
+                <li>Sends a POST request to &quot;https://crm.example.test/leads&quot;.</li>
+                <li>
+                  Checks whether qualify's fit is &quot;hot&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>Posts a chat message to &quot;#sales&quot;.</li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>
+                          Emails the input's email with the subject &quot;Thanks for getting in
+                          touch&quot;.
+                        </li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="it">
+            <img
+              src="/templates/new_hire_onboarding.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">IT</p>
+            <h3>New-hire onboarding</h3>
+            <p>
+              The day-long wait survives deploys and restarts without holding a worker, until the
+              run's time limit, which the form lets you set. Provisioning carries its step's
+              idempotency key, so a resume doesn't create accounts twice when the IT service honours
+              the key.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when someone starts it by hand or through the API.</p>
+              <ol>
+                <li>Emails the input's email with the subject &quot;Welcome to the team&quot;.</li>
+                <li>Waits for a person to approve. A rejection stops the run.</li>
+                <li>Sends a POST request to &quot;https://it.example.test/provision&quot;.</li>
+                <li>Waits 1 day.</li>
+                <li>
+                  Emails the input's manager_email with the subject &quot;Day-one checklist for [the
+                  input's name]&quot;.
+                </li>
+                <li>The run ends.</li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="it">
+            <img
+              src="/templates/onboarding_with_subworkflows.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">IT</p>
+            <h3>Onboarding with sub-workflows</h3>
+            <p>
+              Each called workflow is its own small graph with its own run, trace and step cap, and
+              the run waits for it without holding a worker. A call starts at most one run per step,
+              even when the run resumes after a crash. If provisioning fails or doesn't end within
+              the hour, the run fails and its called run is cancelled. A rejected or failed
+              equipment order still emails the manager; a wait that times out fails the run.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when someone starts it by hand or through the API.</p>
+              <ol>
+                <li>Runs a call_workflow step.</li>
+                <li>Runs a call_workflow step.</li>
+                <li>
+                  Checks whether equipment's status is &quot;succeeded&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>
+                          Emails the input's manager_email with the subject &quot;[the input's name]
+                          is ready for day one&quot;.
+                        </li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>
+                          Emails the input's manager_email with the subject &quot;Equipment for [the
+                          input's name] needs ordering&quot;.
+                        </li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="it">
+            <img
+              src="/templates/order_equipment.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">IT</p>
+            <h3>Order equipment</h3>
+            <p>
+              Nothing is ordered until a person approves, and the approval waits without holding a
+              worker. Called from another workflow, a rejection ends this run cancelled and the
+              caller sees that status, so it can carry on without the order or stop.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when someone starts it by hand or through the API.</p>
+              <ol>
+                <li>Waits for a person to approve. A rejection stops the run.</li>
+                <li>
+                  Sends a POST request to &quot;https://procurement.example.test/orders&quot;.
+                </li>
+                <li>The run ends.</li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="finance">
+            <img
+              src="/templates/order_fraud_hold.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Finance</p>
+            <h3>Order fraud hold</h3>
+            <p>
+              The order is held before the AI reads it, so an AI failure or a rejected release
+              leaves it held. The AI can only answer low or high. A high answer always goes to a
+              person, and a low answer releases the order with no review, so the AI decides only
+              which orders a person sees.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Sends a PUT request to &quot;https://store.example.test/orders/[the input's
+                  order_id]/hold&quot;.
+                </li>
+                <li>Asks AI to answer with risk (low or high) and signals.</li>
+                <li>
+                  Checks whether assess's risk is &quot;high&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>Waits for a person to approve. A rejection stops the run.</li>
+                        <li>
+                          Sends a PUT request to &quot;https://store.example.test/orders/[the
+                          input's order_id]/release&quot;.
+                        </li>
+                        <li>
+                          Emails the input's email with the subject &quot;Your order is being
+                          prepared&quot;.
+                        </li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>Continues at release, described above.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="it">
+            <img
+              src="/templates/provision_accounts.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">IT</p>
+            <h3>Provision accounts</h3>
+            <p>
+              The call carries its step's idempotency key, so a retry or a resumed run doesn't
+              create the accounts twice when the IT service honours the key. Called from another
+              workflow, the caller gets this run's last output, the IT service's answer.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when someone starts it by hand or through the API.</p>
+              <ol>
+                <li>Sends a POST request to &quot;https://it.example.test/accounts&quot;.</li>
+                <li>The run ends.</li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="finance">
+            <img
+              src="/templates/refund_risk_check.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Finance</p>
+            <h3>Refund with AI risk check</h3>
+            <p>
+              The AI only picks a risk level from a fixed list, and no path refunds without an
+              approval, whatever the AI says. A worker restart doesn't refund twice: the refund
+              carries the step's idempotency key, and the order service honours it.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>Asks AI to answer with risk (low, medium or high) and reason.</li>
+                <li>
+                  Checks whether assess_risk's risk is &quot;low&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>Waits for a person to approve. A rejection stops the run.</li>
+                        <li>Refunds in full the order named by the input's order_id.</li>
+                        <li>
+                          Emails the input's customer_email with the subject &quot;Your refund is on
+                          its way&quot;.
+                        </li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>Waits for a person to approve. A rejection stops the run.</li>
+                        <li>Continues at refund, described above.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="ops">
+            <img
+              src="/templates/scheduled_health_check.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Ops</p>
+            <h3>Scheduled health check</h3>
+            <p>
+              Each five-minute slot starts at most one run, however many api replicas run, and each
+              check keeps its own history. A down endpoint fails the run instead of passing quietly.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts on the schedule &quot;*/5 * * * *&quot; (UTC).</p>
+              <ol>
+                <li>Sends a GET request to &quot;https://status.example.test/health&quot;.</li>
+                <li>
+                  Checks whether check's body.status is &quot;ok&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>Posts a chat message to &quot;#ops&quot;.</li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="ops">
+            <img
+              src="/templates/signup_enrichment.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Ops</p>
+            <h3>Signup enrichment</h3>
+            <p>
+              The industry and size can only be values from your picklists, so the CRM never gets a
+              free-text category. A call that fails for a moment retries with backoff and keeps its
+              step's idempotency key, so the CRM isn't updated twice when it honours the key. A
+              lookup the enrichment API refuses ends the run before the CRM.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Sends a GET request to &quot;https://enrich.example.test/companies?domain=[the
+                  input's domain]&quot;.
+                </li>
+                <li>
+                  Asks AI to answer with industry (saas, retail, finance, health or other),
+                  size_band (1-10, 11-200 or 201+) and summary.
+                </li>
+                <li>
+                  Sends a PUT request to &quot;https://crm.example.test/accounts/[the input's
+                  domain]&quot;.
+                </li>
+                <li>Posts a chat message to &quot;#growth&quot;.</li>
+                <li>The run ends.</li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="finance">
+            <img
+              src="/templates/stripe_dispute_review.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Finance</p>
+            <h3>Stripe dispute review</h3>
+            <p>
+              A Stripe-signed webhook: a new dispute above the review threshold waits for a manager
+              to decide whether to contest it, and a contested one goes to the evidence channel;
+              smaller ones go to finance, and other events end without a message.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Checks whether the input's type is &quot;charge.dispute.created&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>
+                          Checks whether the input's data.object.amount is more than 5000.
+                          <ul>
+                            <li>
+                              If yes:
+                              <ol>
+                                <li>Waits for a person to approve. A rejection stops the run.</li>
+                                <li>Posts a chat message to &quot;#disputes&quot;.</li>
+                                <li>The run ends.</li>
+                              </ol>
+                            </li>
+                            <li>
+                              If no:
+                              <ol>
+                                <li>Posts a chat message to &quot;#finance&quot;.</li>
+                                <li>The run ends.</li>
+                              </ol>
+                            </li>
+                          </ul>
+                        </li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="support">
+            <img
+              src="/templates/wf_support_triage.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Support</p>
+            <h3>Support ticket triage</h3>
+            <p>
+              The AI answer must match its schema, with one repair try, or the step fails. Even if a
+              message talks the AI into a refund, the refund still waits for a person's approval. A
+              worker restart doesn't refund twice: the refund carries the step's idempotency key,
+              and the order service honours it.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Asks AI to answer with category (refund_request, complaint or question), priority
+                  (low, medium or high) and summary.
+                </li>
+                <li>
+                  Checks whether classify's category is &quot;refund_request&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>Waits for a person to approve. A rejection stops the run.</li>
+                        <li>Refunds in full the order named by the input's order_id.</li>
+                        <li>
+                          Emails the input's customer_email with the subject &quot;Your refund for
+                          order [the input's order_id]&quot;.
+                        </li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>Posts a chat message to &quot;#support&quot;.</li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="support">
+            <img
+              src="/templates/wait_for_photo.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Support</p>
+            <h3>Wait for the customer's photo</h3>
+            <p>
+              The run waits for the reply for days without holding a worker. It resumes only on a
+              customer.reply event for this order id, or when someone completes this waitpoint by
+              its id. A replacement still waits for a person's approval, and no reply ends in the
+              support channel, as long as both waits finish within the run's time limit (seven days
+              here).
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Emails the input's customer_email with the subject &quot;A photo of the damage,
+                  please&quot;.
+                </li>
+                <li>Runs a wait_event step.</li>
+                <li>
+                  Checks whether photo_reply's received is &quot;true&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>Asks AI to answer with claim (valid or invalid) and summary.</li>
+                        <li>
+                          Checks whether assess's claim is &quot;valid&quot;.
+                          <ul>
+                            <li>
+                              If yes:
+                              <ol>
+                                <li>Waits for a person to approve. A rejection stops the run.</li>
+                                <li>
+                                  Sends a replacement for the order named by the input's order_id.
+                                </li>
+                                <li>
+                                  Emails the input's customer_email with the subject &quot;Your
+                                  replacement is on its way&quot;.
+                                </li>
+                                <li>The run ends.</li>
+                              </ol>
+                            </li>
+                            <li>
+                              If no:
+                              <ol>
+                                <li>Posts a chat message to &quot;#support&quot;.</li>
+                                <li>The run ends.</li>
+                              </ol>
+                            </li>
+                          </ul>
+                        </li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>Posts a chat message to &quot;#support&quot;.</li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+          <li class="template-card" data-team="support">
+            <img
+              src="/templates/zendesk_ticket_triage.svg"
+              alt=""
+              width="336"
+              height="268"
+              loading="lazy"
+            />
+            <p class="template-team">Support</p>
+            <h3>Zendesk ticket triage</h3>
+            <p>
+              A Zendesk-signed webhook from a ticket trigger: AI sorts the new ticket, urgent ones
+              go to the escalation channel and the rest to the support channel.
+            </p>
+            <details>
+              <summary>How it runs</summary>
+              <p>Starts when a webhook arrives.</p>
+              <ol>
+                <li>
+                  Asks AI to answer with category (refund_request, complaint or question), priority
+                  (low, medium or high) and summary.
+                </li>
+                <li>
+                  Checks whether classify's priority is &quot;high&quot;.
+                  <ul>
+                    <li>
+                      If yes:
+                      <ol>
+                        <li>Posts a chat message to &quot;#support-escalations&quot;.</li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                    <li>
+                      If no:
+                      <ol>
+                        <li>Posts a chat message to &quot;#support&quot;.</li>
+                        <li>The run ends.</li>
+                      </ol>
+                    </li>
+                  </ul>
+                </li>
+              </ol>
+            </details>
+          </li>
+        </ul>
+        <!-- template-showcase:end -->
+      </section>
+
       <section class="audiences" aria-labelledby="audiences-title">
         <h2 id="audiences-title">
           Made for the people who run the work and the people who build it

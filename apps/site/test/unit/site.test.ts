@@ -61,8 +61,9 @@ describe('site app (REQ-390)', () => {
     for (const m of html.matchAll(
       /<(?:link|img|script|source|iframe)\b(?![^>]*rel="canonical")[^>]*\s(?:src|href|srcset)="([^"]+)"/g,
     )) {
-      // Hashed build output, or a console screenshot copied from public/ (REQ-398).
-      expect(m[1]).toMatch(/^\/(assets|shots)\/[^/\s,]+$/);
+      // Hashed build output, a console screenshot copied from public/ (REQ-398), or a template
+      // thumbnail the showcase plugin copies from templates/ (REQ-395).
+      expect(m[1]).toMatch(/^\/(assets|shots|templates)\/[^/\s,]+$/);
       expect(existsSync(join(outDir, m[1] ?? '')), m[1]).toBe(true);
     }
     const css = assets
@@ -73,6 +74,16 @@ describe('site app (REQ-390)', () => {
     expect(urls.length).toBeGreaterThan(0);
     for (const url of urls) expect(url).toMatch(/^\/assets\/[^/]+\.woff2$/);
     for (const url of urls) expect(assets).toContain(url.replace('/assets/', ''));
+  });
+
+  it('REQ-395: every template card’s thumbnail ships beside the page', () => {
+    const images = [...html.matchAll(/\ssrc="\/templates\/([a-z0-9_-]+)\.svg"/g)].map(
+      (m) => m[1] ?? '',
+    );
+    expect(images.length).toBeGreaterThan(20);
+    for (const id of images) {
+      expect(readFileSync(join(outDir, 'templates', `${id}.svg`), 'utf8')).toMatch(/^<svg /);
+    }
   });
 
   it('REQ-390: uses the console tokens, so the brand is the same', () => {

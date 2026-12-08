@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "shots:record": "pnpm --filter @relay/console build && cd ../.. && RELAY_RECORD_SHOTS=1 vitest run --mode browser --project root:browser test/browser/console-shots.browser.test.ts && prettier --write apps/site/index.html",
+    "templates:record": "cd ../.. && RELAY_RECORD_TEMPLATES=1 vitest run apps/site/test/unit/templates.test.ts",
     "demo:record": "cd ../.. && RELAY_RECORD_DEMO=1 vitest run apps/site/test/unit/demo-run.test.ts && prettier --write apps/site/public/demo"
   },
   "devDependencies": {
