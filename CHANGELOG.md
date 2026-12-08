@@ -583,6 +583,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Changed
 - Console follow-ups (D-1814): a run's retry badge shows the date when the retry falls on another day and "due now" once its time has passed; a tip dismissed in another tab hands focus to the page heading; viewers no longer see the builder tip about moving steps; the landing page build also refuses a team entry for a demo flow and a template id its thumbnail address can't carry.
+- Test cases (D-1817): a failed delete shows its error on that case until the next run, viewers and approvers no longer see Delete, the empty Tests page points to Save as a test case, a case over 64 KiB says what to trim, and a saved-sample note no longer lingers after the next run or save.
 - The last layering waivers are gone (REQ-650, D-1720). Prism-lite's ports moved from `services/ports.ts` to `domain/ports.ts`. The api's AI gateway admin client moved from `lib/` to `adapters/`, and its zod wire schemas are re-exported from `lib/gateway-schemas.ts`. Routes, controllers and services may import an adapter as a type only. `LAYER_BASELINE` is empty and capped at zero. No behaviour change.
 - REQ-381 (publish requests) is closed on REQ-591's draft review: a test now walks the request a reviewer reads, the diff from the last published version to the draft and publish's checks, before approving (D-1800).
 - The builder's operation picker reads integrations through the same hooks and cache as the Integrations pages (REQ-494), so a re-import refreshes both.

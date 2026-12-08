@@ -207,6 +207,8 @@ export function TestPanel(props: {
     pending.current = controller;
     setBusy(true);
     setProblem(null);
+    // A note about an earlier save would read as if it described this run.
+    setSavedNote('');
     try {
       const events = await calls.simulate(built.body, controller.signal);
       setPlaying(false);
@@ -296,6 +298,7 @@ export function TestPanel(props: {
       return;
     }
     const data = built.body.trigger?.body ?? {};
+    setSavedNote('');
     setSaving(true);
     void attempt(async () => {
       try {
@@ -336,6 +339,14 @@ export function TestPanel(props: {
         setCaseName('');
         setSavedCase(name);
       } catch (error) {
+        if (error instanceof ApiError && error.code === 'payload_too_large') {
+          setProblem({
+            // MAX_TEST_CASE_BYTES; the contract's values stay out of the builder chunk.
+            message:
+              'This test case is over 64 KiB, mostly from large pins or a large trigger body. Unpin big outputs or trim the trigger, run again and save.',
+          });
+          return;
+        }
         // Saves create only, so a name already taken is the only conflict.
         if (!(error instanceof ApiError && error.code === 'revision_conflict')) throw error;
         setProblem({ message: `A test case named ${name} already exists. Pick another name.` });
