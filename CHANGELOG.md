@@ -633,6 +633,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - Run errors and re-runs in plain words (D-1815): a run stopped by its step cap now says how many steps ran and that it may be stuck in a loop; the Re-run dialog's lead no longer says "up to 0" beside a side effect that may happen again, a disabled Re-run says to tick the acknowledgement first, and the Simple view leaves out the idempotency key format.
+- The published-proof check now reads every body limit the api sets, not only `routes/body-limits.ts`, so a route-level cap outside that file can't move the published 1 KiB to 32 MiB range unnoticed (REQ-484).
 - The RUNBOOK's knowledge base recovery step pointed `psql -f` at `0096_knowledge_bases.sql`, a pre-renumber name; it is `0105_knowledge_bases.sql`.
 - The site analytics test that checks Caddy's log holds no client address now looks for whole IPv4 addresses, so an epoch timestamp such as 1796733172.38 no longer fails it (REQ-403).
 - The runs table no longer breaks short cells mid-word at 1280 px (#642, D-1682). Beside the facet column the table could shrink a column below its words ("Queue/d", "webhoo/k"); from 768 px up its cells now wrap only between words, and a long workflow id scrolls the table inside a labelled "Run list" region instead.
