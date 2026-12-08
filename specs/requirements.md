@@ -1451,6 +1451,7 @@ Depends on REQ-214 and REQ-227. Decisions D-1761 (design) and D-1762 (SQL and lo
 - The count lives in `throttle_buckets`, one row per open window, bumped only under the key's transaction-scoped try lock and only while under the job's own limit, in the claim's transaction (D-1698). A claim that loses the lock, or finds the window filled since its probe, is `contended`, as in REQ-264. Each admission also deletes up to 100 windows that ended over a minute ago.
 - A throttled run requires the `throttle_keys` engine feature, which a worker declares only with both flags on; the api derives the feature from the same values it stores on the job.
 - Under `RELAY_PROFILE=graded`, or with the flags off, nothing changes: the claim statements are REQ-263/265's byte for byte, pinned by a test.
+- With `RELAY_INTAKE_HOLD` on (REQ-385), a held run's job keeps its throttle while parked, counts no start while held, and is admitted through its window once released; a held run cancelled before release counts nothing (D-1766).
 
 ### REQ-261 Queue admission (v2 Should, G5)
 - The v2 flag `RELAY_QUEUE_ADMISSION` (refused under `graded`, on by default under `production`) bounds the backlog. A manual trigger, a webhook, a re-run or a recovery (REQ-581) that would start a new run is refused while the workspace has `RELAY_MAX_READY_JOBS` (default 10,000, 1 to 1,000,000) or more `ready` and due jobs, that is, jobs waiting for a worker (D-400).

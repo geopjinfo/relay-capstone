@@ -328,6 +328,10 @@ try {
     } finally {
       sampling = false;
       await sampler;
+      await world('/admin/config', { latency_ms: 0 }).catch(() => undefined);
+    }
+  });
+
   await drill('held keyed runs released, kill -9 while one holds its lease', async () => {
     await world('/admin/reset');
     await world('/admin/config', { latency_ms: 1_500 });

@@ -1611,6 +1611,8 @@ Held jobs count as due work: they can trip `queue_full` admission (REQ-261) for 
 
 To turn it off, unset the flag on the api first, so new runs carry no throttle, and wait until the first query returns nothing; then unset it on the workers. Only a throttled admission sweeps ended windows, so after turning it off the last windows stay in `throttle_buckets`; they are a few small rows and can be deleted by hand (`DELETE FROM throttle_buckets WHERE window_end < now();`). Migration 0121 adds three nullable columns, a `NOT VALID` check and the small `throttle_buckets` table, and 0122 validates the check without blocking claims; no prebuild is needed.
 
+With `RELAY_INTAKE_HOLD` on as well, a held run's job is parked with its throttle and is admitted through its window once released (D-1766). A held run cancelled before release ends with its throttle columns still set and counts no start; nothing needs cleaning up.
+
 ## Tracing
 
 Tracing is off by default and nothing graded needs it. `OTEL_ENABLED=true` on the api and every worker sends spans over OTLP/HTTP to `${OTEL_EXPORTER_OTLP_ENDPOINT}/v1/traces` (Jaeger under the compose `addons` profile). To send them to a hosted backend instead (REQ-274, D-330):

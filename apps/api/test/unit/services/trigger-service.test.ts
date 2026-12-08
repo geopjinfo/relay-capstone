@@ -846,31 +846,44 @@ describe('intake hold gate (REQ-385)', () => {
   });
 });
 
-describe('concurrency keys under an intake hold (REQ-264, REQ-385)', () => {
+describe('concurrency and throttle keys under an intake hold (REQ-264, REQ-266, REQ-385)', () => {
   const keyedTarget: TriggerTarget = {
     ...workflow,
     definition: {
       ...workflow.definition,
-      trigger: { type: 'manual', concurrency: { key: 'tenant-{{trigger.body.tenant}}', limit: 2 } },
+      trigger: {
+        type: 'manual',
+        concurrency: { key: 'tenant-{{trigger.body.tenant}}', limit: 2 },
+        throttle: { key: 'vendor', limit: 5, period_seconds: 60 },
+      },
     },
   };
 
   function keyedGate(held: boolean) {
     const f = fakeUow([], keyedTarget);
-    const enqueued: { runId: string; held: boolean; key: string | null; limit: number | null }[] =
-      [];
+    const enqueued: {
+      runId: string;
+      held: boolean;
+      key: string | null;
+      limit: number | null;
+      throttle: string | null;
+    }[] = [];
     const repos: ChildTriggerRepositories = {
       ...f.repos,
       runs: { ...f.repos.runs, findChildRunId: () => Promise.resolve(null) },
       workflows: { getTriggerTarget: () => Promise.resolve(keyedTarget) },
       jobs: {
         ...f.repos.jobs,
-        enqueueAtIntake: (runId, _priority, isHeld, concurrency) => {
+        enqueueAtIntake: (runId, _priority, isHeld, concurrency, throttle) => {
           enqueued.push({
             runId,
             held: isHeld,
             key: concurrency?.key ?? null,
             limit: concurrency?.limit ?? null,
+            throttle:
+              throttle === undefined
+                ? null
+                : `${throttle.key}/${String(throttle.limit)}/${String(throttle.periodMs)}`,
           });
           return Promise.resolve();
         },
@@ -883,22 +896,26 @@ describe('concurrency keys under an intake hold (REQ-264, REQ-385)', () => {
       uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
       ...ids,
       concurrencyKeys: true,
+      throttleKeys: true,
       intakeHold: { maxHeldRuns: 10, retryAfterSeconds: 300 },
     });
     return { f, svc, enqueued, repos };
   }
 
-  it('REQ-264: a held and a free keyed run both go in through the intake insert with their key, and need the keyed claim', async () => {
+  it('REQ-264, REQ-266: a held and a free keyed run both go in through the intake insert with their key and throttle, and need the keyed claim', async () => {
     for (const held of [true, false]) {
       const g = keyedGate(held);
       expect((await g.svc.manual('wf_a', { tenant: 't1' }, log, TEST_SOURCE)).ok).toBe(true);
-      expect(g.enqueued).toEqual([expect.objectContaining({ held, key: 'tenant-t1', limit: 2 })]);
+      expect(g.enqueued).toEqual([
+        expect.objectContaining({ held, key: 'tenant-t1', limit: 2, throttle: 'vendor/5/60000' }),
+      ]);
       expect(g.f.committed).toHaveLength(0);
       expect(g.f.created[0]?.concurrencyKey).toBe(true);
+      expect(g.f.created[0]?.throttleKey).toBe(true);
     }
   });
 
-  it('REQ-264: a call_workflow child of a held keyed workflow keeps its key and needs the keyed claim', async () => {
+  it('REQ-264, REQ-266: a call_workflow child of a held keyed workflow keeps its key and throttle and needs the keyed claim', async () => {
     const g = keyedGate(true);
     const res = await g.svc.childIn(
       g.repos,
@@ -913,8 +930,14 @@ describe('concurrency keys under an intake hold (REQ-264, REQ-385)', () => {
     );
     expect(res.ok).toBe(true);
     expect(g.enqueued).toEqual([
-      expect.objectContaining({ held: true, key: 'tenant-t2', limit: 2 }),
+      expect.objectContaining({
+        held: true,
+        key: 'tenant-t2',
+        limit: 2,
+        throttle: 'vendor/5/60000',
+      }),
     ]);
     expect(g.f.created[0]?.concurrencyKey).toBe(true);
+    expect(g.f.created[0]?.throttleKey).toBe(true);
   });
 });
