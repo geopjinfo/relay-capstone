@@ -1,6 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ErrorBody, RunWaitReason, TriggerResponse } from '@relay/contract';
+import { DEFAULT_ORG_ID } from '@relay/db';
+import { insertWorkflow } from '../../../../../test/harness/builders.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 // REQ-382 (D-1763): GET /runs/{id}/wait-reason, production with RELAY_CONCURRENCY_KEYS only.
@@ -104,6 +107,42 @@ describe('wait reason (REQ-382)', () => {
   it('REQ-382: an unknown run is 404 not_found', async () => {
     const read = await reasonOf(on, 'run_00000000000000000000000000');
     expect(read.status).toBe(404);
+    expect(ErrorBody.parse(JSON.parse(read.body)).error.code).toBe('not_found');
+  });
+
+  it("REQ-382: another workspace's run is 404 not_found, even behind a full key", async () => {
+    const otherWs = `ws_wait_${randomUUID().slice(0, 8)}`;
+    await on.tdb.pool.query(`INSERT INTO workspaces (id, org_id, name) VALUES ($2, $1, 'Other')`, [
+      DEFAULT_ORG_ID,
+      otherWs,
+    ]);
+    const wf = await insertWorkflow(on.tdb.pool, { workspaceId: otherWs });
+    const queuedIn = async (): Promise<string> => {
+      const id = `run_${randomUUID()}`;
+      await on.tdb.pool.query(
+        `INSERT INTO runs (id, workflow_id, workspace_id, definition_snapshot, status, trigger_type,
+                           input, trace_id)
+         SELECT $1, w.id, w.workspace_id, w.definition, 'queued', 'manual', '{}', $3
+           FROM workflows w WHERE w.id = $2`,
+        [id, wf, randomUUID().replaceAll('-', '')],
+      );
+      await on.tdb.pool.query(
+        `INSERT INTO jobs (run_id, workspace_id, state, run_at, concurrency_key, concurrency_limit)
+         VALUES ($1, $2, 'ready', now(), 'tenant=1', 1)`,
+        [id, otherWs],
+      );
+      return id;
+    };
+    const holder = await queuedIn();
+    const waiting = await queuedIn();
+    await lease(on, holder);
+    const owner = await on.tdb.pool.query<{ workspace_id: string }>(
+      'SELECT workspace_id FROM jobs WHERE run_id = $1',
+      [waiting],
+    );
+    expect(owner.rows[0]?.workspace_id).toBe(otherWs);
+    const read = await reasonOf(on, waiting);
+    expect(read.status, read.body).toBe(404);
     expect(ErrorBody.parse(JSON.parse(read.body)).error.code).toBe('not_found');
   });
 

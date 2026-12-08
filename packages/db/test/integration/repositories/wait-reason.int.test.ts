@@ -98,6 +98,19 @@ describe('wait reason (REQ-382)', () => {
     expect((await reasonOf(holder)).reason).toBeNull();
   });
 
+  it('REQ-382: a parked or intake-held job behind a full key has no reason', async () => {
+    await keyed('tenant=11', 1, 'leased');
+    const parked = await keyed('tenant=11', 1);
+    await db.pool.query(`UPDATE jobs SET state = 'parked' WHERE run_id = $1`, [parked]);
+    expect((await reasonOf(parked)).reason).toBeNull();
+    const held = await keyed('tenant=11', 1);
+    await db.pool.query(
+      `UPDATE jobs SET state = 'parked', intake_held_at = now() WHERE run_id = $1`,
+      [held],
+    );
+    expect((await reasonOf(held)).reason).toBeNull();
+  });
+
   it("REQ-382: another workspace's run is not found", async () => {
     const id = await keyed('tenant=10', 1);
     expect((await reasonOf(id, scoped)).reason).toBe('not_found');

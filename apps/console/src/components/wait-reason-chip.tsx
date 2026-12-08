@@ -25,8 +25,13 @@ export function WaitReasonChip(props: {
       data-labelled=""
       title="This run starts when one of the key's running runs ends."
     >
-      Waiting: concurrency key <span className="font-mono break-all">{waiting.key}</span> (
-      {waiting.leased}/{waiting.limit})
+      Waiting: concurrency key <span className="font-mono break-all">{waiting.key}</span>{' '}
+      <span aria-hidden="true">
+        ({waiting.leased}/{waiting.limit})
+      </span>
+      <span className="sr-only">
+        , {waiting.leased} of {waiting.limit} running
+      </span>
     </span>
   );
 }

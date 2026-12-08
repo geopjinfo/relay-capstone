@@ -19,6 +19,8 @@ export function useWaitReason(
     queryFn: ({ signal }) => getRunWaitReason(client, runId, signal),
     enabled,
     retry: false,
+    // One entry per poll; old polls are never read again.
+    gcTime: 30_000,
     refetchOnWindowFocus: false,
     placeholderData: (previous) => previous,
   });

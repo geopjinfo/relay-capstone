@@ -4,7 +4,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { json, type Responder } from '../support/fake-api.js';
 import { runOf, stepOf } from '../support/fixtures.js';
-import { openRun, renderSignedIn } from '../support/render.js';
+import { openRun, renderConsole, renderSignedIn } from '../support/render.js';
 
 // REQ-382 (D-1763): run detail says why a queued run waits when its concurrency key is full.
 
@@ -39,6 +39,7 @@ describe('wait reason chip (REQ-382)', () => {
     await openRun('run_1');
     const chip = await screen.findByText(/^Waiting: concurrency key/);
     expect(chip).toHaveTextContent('Waiting: concurrency key tenant=42 (3/3)');
+    expect(chip).toHaveTextContent('3 of 3 running');
     expect(chip).toHaveAttribute(
       'title',
       "This run starts when one of the key's running runs ends.",
@@ -81,6 +82,39 @@ describe('wait reason chip (REQ-382)', () => {
     await openRun('run_1');
     await screen.findByRole('table', { name: 'Step timeline' });
     expect(done.calls.some((c) => c.path.endsWith('/wait-reason'))).toBe(false);
+    expect(screen.queryByText(/^Waiting: concurrency key/)).not.toBeInTheDocument();
+  });
+
+  it('REQ-382: the graded profile with the flag on, and a token tab, never ask', async () => {
+    const graded = renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        'GET /ops/flags': () => json(200, { profile: 'graded', flags: [FLAG] }),
+        'GET /runs/run_1': () => json(200, queued),
+        'GET /runs/run_1/wait-reason': () => json(200, full),
+      },
+    });
+    await openRun('run_1');
+    await waitFor(() => {
+      expect(graded.calls.some((c) => c.path === '/ops/flags')).toBe(true);
+    });
+    await screen.findByText('Steps');
+    expect(graded.calls.some((c) => c.path.endsWith('/wait-reason'))).toBe(false);
+    graded.unmount();
+
+    const token = renderConsole({
+      hash: '#/runs/run_1',
+      routes: {
+        ...keysOn,
+        'GET /runs/run_1': () => json(200, queued),
+        'GET /runs/run_1/wait-reason': () => json(200, full),
+      },
+    });
+    await waitFor(() => {
+      expect(token.calls.some((c) => c.path === '/runs/run_1')).toBe(true);
+    });
+    await screen.findByText('Steps');
+    expect(token.calls.some((c) => c.path.endsWith('/wait-reason'))).toBe(false);
     expect(screen.queryByText(/^Waiting: concurrency key/)).not.toBeInTheDocument();
   });
 });
