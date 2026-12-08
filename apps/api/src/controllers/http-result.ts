@@ -110,6 +110,7 @@ export const SUCCESS_STATUS = {
   previewTeamsLink: 200,
   linkTeams: 201,
   listTeamsLinks: 200,
+  listTeamsConversations: 200,
   unlinkTeams: 204,
   // Bot Framework wants a 2xx and reads no body (REQ-462).
   teamsActivity: 200,
@@ -122,6 +123,7 @@ export const SUCCESS_STATUS = {
   listIntegrations: 200,
   getIntegration: 200,
   getIntegrationOperation: 200,
+  diffIntegrationVersions: 200,
   createWebhook: 201,
   listWebhooks: 200,
   getWebhook: 200,

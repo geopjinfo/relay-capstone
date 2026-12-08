@@ -250,6 +250,7 @@ const wired = wireApi({
       }),
   ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
   ...(config.slack === null ? {} : { slack: config.slack }),
+  ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
   ...(config.teams === null
     ? {}
     : {

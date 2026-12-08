@@ -1,0 +1,162 @@
+import { createServer, type Server } from 'node:http';
+import { pino } from 'pino';
+import { afterEach, describe, expect, it } from 'vitest';
+import { DockerError, type DockerPort, type Target } from '../../src/docker.js';
+import { CHAOS_LABEL, createGate } from '../../src/gate.js';
+
+const TOKEN = 'g'.repeat(40);
+const WORKER = { id: `abc123def456${'0'.repeat(52)}`, name: 'relay-worker-1' };
+const OTHER = { id: `abc123def999${'1'.repeat(52)}`, name: 'relay-worker-2' };
+
+const servers: Server[] = [];
+afterEach(() => {
+  for (const s of servers.splice(0)) s.close();
+});
+
+/** A gate on a free port over a fake Docker, with a clock the test moves. */
+async function gate(targets: Target[], over: Partial<DockerPort> = {}) {
+  const calls: { listed: string[]; killed: string[] } = { listed: [], killed: [] };
+  const clock = { t: 1_000_000 };
+  const docker: DockerPort = {
+    listLabelled: (label) => {
+      calls.listed.push(label);
+      return Promise.resolve(targets);
+    },
+    kill: (id) => {
+      calls.killed.push(id);
+      return Promise.resolve();
+    },
+    ...over,
+  };
+  const handle = createGate({
+    docker,
+    token: TOKEN,
+    minGapMs: 30_000,
+    now: () => clock.t,
+    log: pino({ level: 'silent' }),
+  });
+  const server = createServer((req, res) => void handle(req, res));
+  servers.push(server);
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const address = server.address();
+  const port = typeof address === 'object' && address !== null ? address.port : 0;
+  const base = `http://127.0.0.1:${String(port)}`;
+  const call = (method: string, path: string, token = TOKEN) =>
+    fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${token}` } });
+  return { call, calls, clock };
+}
+
+describe('REQ-491: chaos gate', () => {
+  it('REQ-491: kills only a container carrying relay.chaos=allowed, with SIGKILL', async () => {
+    const g = await gate([WORKER]);
+    const res = await g.call('POST', '/kill/abc123def456');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ killed: 'relay-worker-1' });
+    expect(g.calls.listed).toEqual([CHAOS_LABEL]);
+    expect(g.calls.killed).toEqual([WORKER.id]);
+  });
+
+  it('REQ-491: refuses a container that is not in the labelled list, such as Postgres', async () => {
+    const g = await gate([WORKER]);
+    const res = await g.call('POST', '/kill/fedcba987654');
+    expect(res.status).toBe(404);
+    expect(g.calls.killed).toEqual([]);
+  });
+
+  it('REQ-491: refuses a prefix that matches two labelled containers', async () => {
+    const g = await gate([WORKER, OTHER]);
+    expect((await g.call('POST', '/kill/abc123def')).status).toBe(400);
+    expect((await g.call('POST', '/kill/abc123def4')).status).toBe(400);
+    const both = await gate([
+      WORKER,
+      { ...OTHER, id: `${WORKER.id.slice(0, 20)}${'2'.repeat(44)}` },
+    ]);
+    expect((await both.call('POST', '/kill/abc123def456')).status).toBe(404);
+    expect(both.calls.killed).toEqual([]);
+  });
+
+  it('REQ-491: allows one kill per 30 s across every caller, with Retry-After', async () => {
+    const g = await gate([WORKER, OTHER]);
+    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(200);
+    g.clock.t += 10_000;
+    const refused = await g.call('POST', '/kill/abc123def999');
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('20');
+    g.clock.t += 20_000;
+    expect((await g.call('POST', '/kill/abc123def999')).status).toBe(200);
+    expect(g.calls.killed).toHaveLength(2);
+  });
+
+  it('REQ-491: two kills in the same instant cannot both pass', async () => {
+    // Docker answers only once both calls are in flight, so the second can't wait for the first.
+    let release: () => void = () => undefined;
+    const bothIn = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    const g = await gate([WORKER, OTHER], {
+      listLabelled: async () => {
+        calls += 1;
+        if (calls === 2) release();
+        await Promise.race([bothIn, new Promise((r) => setTimeout(r, 500))]);
+        return [WORKER, OTHER];
+      },
+    });
+    const [a, b] = await Promise.all([
+      g.call('POST', '/kill/abc123def456'),
+      g.call('POST', '/kill/abc123def999'),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 429]);
+    expect(calls).toBe(1);
+  });
+
+  it('REQ-491: a kill refused before Docker acts, or of a container already gone, keeps the 30 s free', async () => {
+    let gone = true;
+    const g = await gate([WORKER], {
+      kill: () => {
+        if (!gone) return Promise.resolve();
+        gone = false;
+        return Promise.reject(new DockerError('docker kill answered 404', 404));
+      },
+    });
+    expect((await g.call('POST', '/kill/fedcba987654')).status).toBe(404);
+    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(404);
+    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(200);
+  });
+
+  it('REQ-491: a kill that failed after Docker may have acted still uses up the 30 s', async () => {
+    const g = await gate([WORKER], {
+      kill: () => Promise.reject(new DockerError('docker kill timed out', 504)),
+    });
+    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(504);
+    expect((await g.call('POST', '/kill/abc123def456')).status).toBe(429);
+  });
+
+  it('REQ-491: answers nothing but health, the labelled list and kill', async () => {
+    const g = await gate([WORKER]);
+    expect((await g.call('GET', '/targets')).status).toBe(200);
+    for (const [method, path] of [
+      ['POST', '/containers/abc123def456/stop'],
+      ['GET', '/containers/json'],
+      ['POST', '/containers/create'],
+      ['DELETE', '/kill/abc123def456'],
+      ['GET', '/kill/abc123def456'],
+      ['POST', '/kill/abc123def456/exec'],
+    ] as const)
+      expect((await g.call(method, path)).status, `${method} ${path}`).toBe(404);
+    expect(g.calls.killed).toEqual([]);
+  });
+
+  it('REQ-491: needs the gate token for everything but health', async () => {
+    const g = await gate([WORKER]);
+    expect((await g.call('POST', '/kill/abc123def456', 'x'.repeat(40))).status).toBe(401);
+    expect((await g.call('GET', '/targets', '')).status).toBe(401);
+    expect((await g.call('GET', '/health', '')).status).toBe(200);
+    expect(g.calls.killed).toEqual([]);
+  });
+
+  it('REQ-491: refuses a target that is not hex before asking Docker', async () => {
+    const g = await gate([WORKER]);
+    for (const target of ['..%2Fcontainers', 'ABC123DEF456', 'abc', 'postgres'])
+      expect((await g.call('POST', `/kill/${target}`)).status, target).toBe(400);
+    expect(g.calls.listed).toEqual([]);
+  });
+});

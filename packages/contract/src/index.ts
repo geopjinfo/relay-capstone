@@ -227,6 +227,11 @@ export {
   ProductionDecisionResponse,
 } from './approvals.js';
 export {
+  EmailApprovalLinkConfirm,
+  EmailApprovalLinkPreview,
+  EmailApprovalLinkRequest,
+} from './email-approval-links.js';
+export {
   SLACK_APPROVE_ACTION,
   SLACK_REASON_ACTION,
   SLACK_REJECT_ACTION,
@@ -245,6 +250,8 @@ export {
   TeamsLink,
   TeamsLinkCode,
   TeamsLinkConfirm,
+  TeamsConversation,
+  TeamsConversationList,
   TeamsLinkList,
   TeamsLinkParams,
   TeamsLinkPreview,
@@ -296,6 +303,7 @@ export { FeatureFlagsResponse } from './feature-flags.js';
 export {
   IDEMPOTENCY_SOURCES,
   IDEMPOTENCY_SUPPORT,
+  connectionsIn,
   idempotencyLabel,
   isIdempotencySupport,
   SIDE_EFFECT_NODE_TYPES,
@@ -527,6 +535,11 @@ export {
   integrationSourceUrl,
   INTEGRATION_URL_MAX_CHARS,
   IntegrationSpecUrl,
+  IntegrationDiff,
+  IntegrationDiffQuery,
+  IntegrationOperationChange,
+  IntegrationSchemaChange,
+  INTEGRATION_CHANGE_KINDS,
 } from './integrations.js';
 export {
   CompleteWaitpointRequest,
@@ -542,3 +555,15 @@ export {
   WaitpointParams,
   WaitpointStatus,
 } from './waitpoints.js';
+export {
+  addCheckFirst,
+  isCheckedFirst,
+  isSendNode,
+  CHECK_FIRST_OPS,
+  type CheckFirstLookup,
+  type CheckFirstOp,
+  type CheckFirstResult,
+  type PatternDefinition,
+  type PatternNode,
+  type WithNodes,
+} from './check-before-send.js';

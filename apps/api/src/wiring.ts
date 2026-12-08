@@ -5,6 +5,7 @@ import {
   exchangeAuthorizationCode,
   fetchClientCredentialsToken,
   listMcpTools,
+  verifyApprovalLink,
   type ExchangeOptions,
   type KekSealer,
 } from '@relay/clients';
@@ -70,8 +71,10 @@ import {
   MAX_WAIT_EVENT_DELIVERIES,
   resolveProfile,
   STATS_MAX_WINDOW_DAYS,
+  teamsBotUrl,
   type ApiKeyEnv,
   type FlagsResponse,
+  type IdempotencySupport,
   type WorkspaceRole,
 } from '@relay/contract';
 import {
@@ -153,6 +156,9 @@ import { createSlackLinkService } from './services/slack-link-service.js';
 import { createSlackInteractionController } from './controllers/slack-interaction-controller.js';
 import { createSlackLinkController } from './controllers/slack-link-controller.js';
 import { slackLinkRoutes } from './routes/slack-link-routes.js';
+import { emailApprovalLinkRoutes } from './routes/email-approval-link-routes.js';
+import { createEmailApprovalLinkController } from './controllers/email-approval-link-controller.js';
+import { createEmailApprovalLinkService } from './services/email-approval-link-service.js';
 import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
 import { createSlackInteractionService } from './services/slack-interaction-service.js';
 import { createTeamsActivityService } from './services/teams-activity-service.js';
@@ -160,6 +166,9 @@ import { createTeamsPressService } from './services/teams-press-service.js';
 import { createTeamsLinkService } from './services/teams-link-service.js';
 import { createTeamsLinkController } from './controllers/teams-link-controller.js';
 import { teamsLinkRoutes } from './routes/teams-link-routes.js';
+import { teamsConversationRoutes } from './routes/teams-conversation-routes.js';
+import { createTeamsConversationController } from './controllers/teams-conversation-controller.js';
+import { createTeamsConversationService } from './services/teams-conversation-service.js';
 import { createTeamsActivityController } from './controllers/teams-activity-controller.js';
 import { teamsActivityRoutes, type TeamsTokenVerifier } from './routes/teams-activity-routes.js';
 import { createBotFrameworkVerifier } from './lib/bot-framework-token.js';
@@ -330,6 +339,8 @@ export interface Wiring {
     readonly publicUrl: string;
     readonly respond?: SlackResponder;
   };
+  /** Email approval links' shared secret (REQ-464), from the config. */
+  readonly emailApprovals?: { readonly linkSecret: string };
   /** Teams approvals' bot (REQ-462), from the config; `verifier` is replaced in tests. */
   readonly teams?: {
     readonly appId: string;
@@ -781,6 +792,16 @@ export function wireApi(w: Wiring): WiredApi {
   const securityEvents =
     flags.profile === 'production' ? createSecurityEvents(w.metrics) : undefined;
   const eventsDep = securityEvents === undefined ? {} : { events: securityEvents };
+  // Badges for validate's send lint and the re-run and recovery previews (REQ-481, REQ-482, REQ-582).
+  const declarations = connectionsOn
+    ? connectionDeclarations(
+        createUnitOfWork(
+          w.db,
+          (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
+          hooks,
+        ),
+      )
+    : undefined;
   const workflows = createWorkflowService({
     uow,
     workspaceId: DEFAULT_SCOPE.workspaceId,
@@ -793,6 +814,20 @@ export function wireApi(w: Wiring): WiredApi {
     ...eventsDep,
     ...publishFlags,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+    // A failed read leaves every connection's support unknown, so the send lint can only warn
+    // more, and validate's errors and warnings still come back (REQ-481).
+    ...(declarations === undefined
+      ? {}
+      : {
+          declarations: async () => {
+            try {
+              return await declarations();
+            } catch (err) {
+              w.logger.warn({ err }, 'connection declarations unreadable for validate lint');
+              return new Map<string, IdempotencySupport>();
+            }
+          },
+        }),
     enforceLimits,
     // New production workflows mask emails, phones and cards in AI prompts unless they say otherwise.
     ...(flags.profile === 'production' ? { defaultRedaction: DEFAULT_REDACTION } : {}),
@@ -865,16 +900,6 @@ export function wireApi(w: Wiring): WiredApi {
         )
       : uow;
   const admissionOn = flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION');
-  // Badges for the re-run and recovery previews (REQ-482, REQ-582).
-  const declarations = connectionsOn
-    ? connectionDeclarations(
-        createUnitOfWork(
-          w.db,
-          (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
-          hooks,
-        ),
-      )
-    : undefined;
   const triggerService = createTriggerService({
     uow: triggerUow,
     secrets: secretsOn,
@@ -1404,6 +1429,11 @@ export function wireApi(w: Wiring): WiredApi {
           batch: 100,
           log: w.logger,
         });
+  const emailLinks = emailApprovalRoutesFor(w, hooks, {
+    on: flagOn(flags.flags, 'RELAY_EMAIL_APPROVALS'),
+    approvals: approvalService,
+    access,
+  });
   const chatDeps = {
     approvals: approvalService,
     access,
@@ -1614,6 +1644,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...secretsRoutes,
       ...connectionsRoutes,
       ...slack.platform,
+      ...emailLinks,
       ...teams.platform,
       ...integrationsRoutes,
       ...aiRoutes,
@@ -1741,7 +1772,51 @@ function teamsRoutesFor(
         }),
     }),
   ];
-  return { platform: [teamsLinkRoutes(createTeamsLinkController(links))], open };
+  const conversations = createTeamsConversationService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({ teamsConversations: createTeamsConversationRepository(ex, DEFAULT_SCOPE) }),
+      hooks,
+    ),
+  });
+  return {
+    platform: [
+      teamsLinkRoutes(createTeamsLinkController(links)),
+      teamsConversationRoutes(createTeamsConversationController(conversations, teamsBotUrl)),
+    ],
+    open,
+  };
+}
+
+/** Approval email links (REQ-464), only with RELAY_EMAIL_APPROVALS on: session-only preview and confirm. */
+function emailApprovalRoutesFor(
+  w: Wiring,
+  hooks: UnitOfWorkHooks,
+  deps: {
+    readonly on: boolean;
+    readonly approvals: ApprovalService;
+    readonly access: AccessResolver;
+  },
+): RouteRegistrar[] {
+  if (!deps.on) return [];
+  if (w.emailApprovals === undefined) {
+    throw new Error('RELAY_EMAIL_APPROVALS is on but the api was wired without its link secret');
+  }
+  const secret = w.emailApprovals.linkSecret;
+  const service = createEmailApprovalLinkService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        approvals: createApprovalRepository(ex, DEFAULT_SCOPE),
+        users: createUserRepository(ex),
+      }),
+      hooks,
+    ),
+    approvals: deps.approvals,
+    access: deps.access,
+    verify: (token, nowSeconds) => verifyApprovalLink(secret, token, nowSeconds),
+  });
+  return [emailApprovalLinkRoutes(createEmailApprovalLinkController(service))];
 }
 
 /**

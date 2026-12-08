@@ -28,6 +28,8 @@ const FULL_PRODUCTION = {
   RELAY_APPROVAL_POLICIES: 'true',
   RELAY_SLACK_APPROVALS: 'true',
   RELAY_SLACK_SIGNING_SECRET: 's'.repeat(32),
+  RELAY_EMAIL_APPROVALS: 'true',
+  RELAY_APPROVAL_LINK_SECRET: 'l'.repeat(32),
   RELAY_PUBLIC_URL: 'https://relay.example.com',
   RELAY_OPENAPI_IMPORT: 'true',
   RELAY_COST_LEDGER: 'true',
