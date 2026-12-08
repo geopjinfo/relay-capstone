@@ -29,6 +29,20 @@ import { previewCommand } from './preview-command.js';
 import { testCommand } from './test-command.js';
 import { gitDeployOf } from './git-repo.js';
 import { deploy, diff, login, logout, pull, pullAll } from './workflow-commands.js';
+import { deployChanged } from './deploy-changed.js';
+
+function usage(message: string): never {
+  throw new UsageError(message);
+}
+
+/** `--pull-request`, checked as the api checks it so a bad link fails before anything is sent. */
+function pullRequestOf(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  if (value.length > GIT_PULL_REQUEST_MAX || !GIT_PULL_REQUEST_PATTERN.test(value)) {
+    throw new UsageError('--pull-request must be a plain https link: a host and a path, no query');
+  }
+  return value;
+}
 
 export { EXIT, type ExitCode } from './common.js';
 
@@ -109,6 +123,12 @@ Commands:
                                   must be committed; the server records its commit)
       --pull-request <url>        The pull request that merged the commit, recorded
                                   on the new version (Git deploys only)
+  deploy-changed                  Deploy every workflow file a push added or changed
+      --base <commit>             The commit before the push (all zeros: every file), or
+      --all                       every file; an unchanged one is reported, not published
+      --ref <branch>              The branch deployed, for a detached checkout
+      --pull-request <url>        The pull request that merged it, or
+      --find-pull-request         ask GitHub which one did (GITHUB_TOKEN, GITHUB_REPOSITORY)
   settings export                 Print the workspace's own runtime settings as YAML
       --out <file>                Write them to a file instead
   settings import <file>          Show what a settings file would change (YAML or JSON)
@@ -417,6 +437,12 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
       ...(headers === undefined ? {} : { headers }),
     });
   const client = clientWith();
+  /** A client whose every write names the deploy's commit, and its pull request if known. */
+  const gitWriter = (commit: string, pr: string | undefined) =>
+    clientWith({
+      [GIT_COMMIT_HEADER]: commit,
+      ...(pr === undefined ? {} : { [GIT_PULL_REQUEST_HEADER]: pr }),
+    });
   try {
     const { values, positionals } = parseArgs({
       args: [...rest],
@@ -443,6 +469,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         ref: { type: 'string' },
         'no-git': { type: 'boolean' },
         'pull-request': { type: 'string' },
+        'find-pull-request': { type: 'boolean' },
         base: { type: 'string' },
         report: { type: 'string' },
         'head-sha': { type: 'string' },
@@ -545,26 +572,37 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         if (git === null && values.ref !== undefined) {
           throw new UsageError(`--ref needs ${file} in a repository with relay/relay.config.json`);
         }
-        const pr = values['pull-request'];
-        if (pr !== undefined) {
-          if (git === null) {
-            throw new UsageError('--pull-request needs a Git deploy; drop --no-git');
-          }
-          if (pr.length > GIT_PULL_REQUEST_MAX || !GIT_PULL_REQUEST_PATTERN.test(pr)) {
-            throw new UsageError(
-              '--pull-request must be an https link with no credentials or query',
-            );
-          }
+        const pr = pullRequestOf(values['pull-request']);
+        if (pr !== undefined && git === null) {
+          throw new UsageError('--pull-request needs a Git deploy; drop --no-git');
         }
         // Every write of a Git deploy names its commit, so a workflow managed in Git takes it.
-        const writer =
-          git === null
-            ? client
-            : clientWith({
-                [GIT_COMMIT_HEADER]: git.commit,
-                ...(pr === undefined ? {} : { [GIT_PULL_REQUEST_HEADER]: pr }),
-              });
+        const writer = git === null ? client : gitWriter(git.commit, pr);
         return await deploy(writer, io, file, values.force === true, git);
+      }
+      case 'deploy-changed': {
+        if (positionals.length > 0) throw new UsageError('deploy-changed takes options only');
+        if ((values.base === undefined) === (values.all !== true)) {
+          throw new UsageError('deploy-changed needs one of --base <commit> or --all');
+        }
+        const github = io.config.github ?? {};
+        return await deployChanged(gitWriter, io, {
+          base: values.all === true ? undefined : values.base,
+          ref: values.ref,
+          cwd: io.cwd ?? process.cwd(),
+          pullRequest: pullRequestOf(values['pull-request']),
+          github:
+            values['find-pull-request'] !== true
+              ? undefined
+              : github.token === undefined || github.repository === undefined
+                ? usage('--find-pull-request needs GITHUB_TOKEN and GITHUB_REPOSITORY')
+                : {
+                    token: github.token,
+                    repository: github.repository,
+                    apiUrl: github.apiUrl ?? 'https://api.github.com',
+                  },
+          fetch: io.fetch ?? globalThis.fetch,
+        });
       }
       case 'discover': {
         if (positionals.length > 1) throw new UsageError('expected at most one workflow id');

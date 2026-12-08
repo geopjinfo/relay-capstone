@@ -162,6 +162,15 @@ describe('deploy on merge records the commit and pull request (RELAY_GIT_WORKFLO
     const newest = (await versions(h)).versions[0];
     expect(newest?.serving).toBe(true);
     expect(newest?.git).toBeNull();
+    const audit = await h.db
+      .selectFrom('audit_events')
+      .select('summary')
+      .where('target_id', '=', WF)
+      .where('action', '=', 'rolled_back')
+      .orderBy('id', 'desc')
+      .executeTakeFirstOrThrow();
+    // The audit still says who sent it, as it does for the commit.
+    expect(audit.summary).toMatchObject({ git_commit: 'e'.repeat(40), git_pull_request: PR });
   });
 
   it('REQ-506: the api and the database agree on which pull request links are plain https', async () => {

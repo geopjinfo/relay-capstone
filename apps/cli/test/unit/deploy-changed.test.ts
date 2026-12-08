@@ -1,0 +1,217 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { EXIT } from '../../src/cli.js';
+import { fakeApi, run, testConfig, type Call } from '../support/fake-api.js';
+
+const definition = (id: string, message: string) => ({
+  id,
+  name: id,
+  trigger: { type: 'manual' },
+  entry: 'say',
+  limits: { max_steps: 5 },
+  nodes: [{ id: 'say', type: 'notify', params: { channel: 'chat', to: '#c', message } }],
+});
+const workflow = (id: string, status: string) => ({
+  id,
+  name: id,
+  description: null,
+  status,
+  trigger_type: 'manual',
+  created_at: '2026-12-08T00:00:00.000Z',
+  updated_at: '2026-12-08T00:00:00.000Z',
+  published_at: status === 'published' ? '2026-12-08T00:00:00.000Z' : null,
+  definition: definition(id, 'x'),
+});
+const json =
+  (body: unknown, status = 200) =>
+  () =>
+    Response.json(body, { status });
+
+const IDS = ['wf_a', 'wf_b', 'wf_c'];
+const PR = 'https://github.com/acme/flows/pull/42';
+
+/** Every workflow is new to the server, so each deploy creates, publishes and links it. */
+function server(extra: Record<string, (call: Call) => Response> = {}) {
+  const routes: Record<string, (call: Call) => Response> = {
+    'POST /workflows/validate': json({ valid: true, errors: [], warnings: [], lint: [] }),
+  };
+  for (const id of IDS) {
+    routes[`GET /workflows/${id}`] = json({ error: { code: 'not_found', message: 'no' } }, 404);
+    routes[`POST /workflows/${id}/publish`] = json({ ...workflow(id, 'published'), warnings: [] });
+    routes[`PUT /workflows/${id}/git-source`] = json({ git: null });
+  }
+  routes['POST /workflows'] = (call) => {
+    const body: unknown = JSON.parse(call.body);
+    const id = typeof body === 'object' && body !== null && 'id' in body ? String(body.id) : '';
+    return Response.json(workflow(id, 'draft'), { status: 201 });
+  };
+  return fakeApi({ ...routes, ...extra });
+}
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync(
+    'git',
+    ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-C', cwd, ...args],
+    { encoding: 'utf8' },
+  ).trim();
+
+function write(root: string, id: string, message: string): void {
+  writeFileSync(
+    join(root, 'relay', 'workflows', `${id}.json`),
+    JSON.stringify(definition(id, message)),
+  );
+}
+
+/** main holds wf_a and wf_b; returns the root and that first commit. */
+function repo() {
+  const root = mkdtempSync(join(tmpdir(), 'relay-506-'));
+  git(root, 'init', '-q', '-b', 'main');
+  mkdirSync(join(root, 'relay', 'workflows', 'nested'), { recursive: true });
+  writeFileSync(
+    join(root, 'relay', 'relay.config.json'),
+    JSON.stringify({ repository: 'https://github.com/acme/flows' }),
+  );
+  write(root, 'wf_a', 'a');
+  write(root, 'wf_b', 'b');
+  git(root, 'add', 'relay');
+  git(root, 'commit', '-q', '-m', 'Base');
+  return { root, base: git(root, 'rev-parse', 'HEAD') };
+}
+
+/** A merge that changes wf_a, deletes wf_b, adds wf_c and a nested file; returns its commit. */
+function merge(root: string): string {
+  write(root, 'wf_a', 'a2');
+  rmSync(join(root, 'relay', 'workflows', 'wf_b.json'));
+  write(root, 'wf_c', 'c');
+  writeFileSync(join(root, 'relay', 'workflows', 'nested', 'x.json'), '{}');
+  git(root, 'add', '-A', 'relay');
+  git(root, 'commit', '-q', '-m', 'Merge pull request #42');
+  return git(root, 'rev-parse', 'HEAD');
+}
+
+const writes = (calls: readonly Call[]) =>
+  calls.filter((c) => c.method !== 'GET' && c.path !== '/workflows/validate');
+
+const github = { token: 'ghs_x', repository: 'acme/flows', apiUrl: 'https://github.test' };
+
+describe('relay deploy-changed', () => {
+  it('REQ-506: deploys each workflow the push added or changed, lists a deleted one, and skips nested files', async () => {
+    const { root, base } = repo();
+    const head = merge(root);
+    const api = server();
+    const res = await run(['deploy-changed', '--base', base, '--pull-request', PR], api.fetch, {
+      cwd: root,
+    });
+    expect(res.err).toEqual([]);
+    expect(res.code).toBe(EXIT.ok);
+    const sent = writes(api.calls);
+    expect(sent.filter((c) => c.path.endsWith('/publish')).map((c) => c.path)).toEqual([
+      '/workflows/wf_a/publish',
+      '/workflows/wf_c/publish',
+    ]);
+    for (const c of sent) {
+      expect(c.headers.get('relay-git-commit')).toBe(head);
+      expect(c.headers.get('relay-git-pull-request')).toBe(PR);
+    }
+    expect(res.out.join('\n')).toContain('"relay/workflows/wf_b.json" was deleted');
+    expect(api.calls.some((c) => c.path.includes('wf_b'))).toBe(false);
+  });
+
+  it('REQ-506: --all deploys every top-level file, as a first push does', async () => {
+    const { root } = repo();
+    for (const args of [['--all'], ['--base', '0'.repeat(40)]]) {
+      const api = server();
+      const res = await run(['deploy-changed', ...args], api.fetch, { cwd: root });
+      expect(res.code).toBe(EXIT.ok);
+      expect(
+        writes(api.calls)
+          .filter((c) => c.path.endsWith('/publish'))
+          .map((c) => c.path),
+      ).toEqual(['/workflows/wf_a/publish', '/workflows/wf_b/publish']);
+    }
+  });
+
+  it('REQ-506: --find-pull-request asks GitHub which merged pull request made the commit', async () => {
+    const { root, base } = repo();
+    const head = merge(root);
+    const api = server({
+      [`GET /repos/acme/flows/commits/${head}/pulls`]: json([
+        {
+          html_url: 'https://github.com/acme/flows/pull/7',
+          merge_commit_sha: 'f'.repeat(40),
+          merged_at: '2026-12-08T00:00:00Z',
+        },
+        { html_url: PR, merge_commit_sha: head, merged_at: '2026-12-08T00:00:00Z' },
+      ]),
+    });
+    const res = await run(['deploy-changed', '--base', base, '--find-pull-request'], api.fetch, {
+      cwd: root,
+      config: { ...testConfig(), github },
+    });
+    expect(res.code).toBe(EXIT.ok);
+    const lookup = api.calls.find((c) => c.path.startsWith('/repos/'));
+    expect(lookup?.headers.get('authorization')).toBe('Bearer ghs_x');
+    for (const c of writes(api.calls)) expect(c.headers.get('relay-git-pull-request')).toBe(PR);
+  });
+
+  it('REQ-506: a failed or unsafe pull request lookup costs the link, never the deploy', async () => {
+    const { root, base } = repo();
+    const head = merge(root);
+    for (const answer of [
+      json({}, 403),
+      json([{ html_url: 'https://x.test/"><b>', merge_commit_sha: head, merged_at: 'now' }]),
+      json([]),
+    ]) {
+      const api = server({ [`GET /repos/acme/flows/commits/${head}/pulls`]: answer });
+      const res = await run(['deploy-changed', '--base', base, '--find-pull-request'], api.fetch, {
+        cwd: root,
+        config: { ...testConfig(), github },
+      });
+      expect(res.code).toBe(EXIT.ok);
+      const sent = writes(api.calls);
+      expect(sent.length).toBeGreaterThan(0);
+      for (const c of sent) {
+        expect(c.headers.get('relay-git-commit')).toBe(head);
+        expect(c.headers.get('relay-git-pull-request')).toBeNull();
+      }
+    }
+  });
+
+  it('REQ-506: one failed deploy fails the run after every other file was tried', async () => {
+    const { root, base } = repo();
+    merge(root);
+    const api = server({
+      'POST /workflows/wf_a/publish': json(
+        { error: { code: 'internal_error', message: 'boom' } },
+        500,
+      ),
+    });
+    const res = await run(['deploy-changed', '--base', base], api.fetch, { cwd: root });
+    expect(res.code).toBe(EXIT.failed);
+    expect(api.calls.some((c) => c.path === '/workflows/wf_c/publish')).toBe(true);
+    expect(res.err.join('\n')).toContain('1 of 3 workflow files failed to deploy');
+  });
+
+  it('REQ-506: bad options are usage errors before anything is sent', async () => {
+    const { root, base } = repo();
+    for (const args of [
+      [],
+      ['--all', '--base', base],
+      ['--base', '--all'],
+      ['--base', 'f'.repeat(40)],
+      ['--all', '--pull-request', 'https://x.test/pull/1?x'],
+      ['--all', '--find-pull-request'],
+    ]) {
+      const api = server();
+      const res = await run(['deploy-changed', ...args], api.fetch, { cwd: root });
+      expect(res.code, args.join(' ')).toBe(EXIT.usage);
+      expect(api.calls).toEqual([]);
+    }
+    const outside = mkdtempSync(join(tmpdir(), 'relay-506-plain-'));
+    const res = await run(['deploy-changed', '--all'], server().fetch, { cwd: outside });
+    expect(res.code).toBe(EXIT.usage);
+  });
+});

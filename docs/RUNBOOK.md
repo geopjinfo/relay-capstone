@@ -631,6 +631,17 @@ The `relay-preview` Action (REQ-505, D-1597) comments on each pull request that 
 - **One comment per pull request.** Each run edits the comment it posted before, found by its `<!-- relay-preview -->` marker and its author (`github-actions[bot]`, or `--author` for another token); a comment by anyone else with the marker is left alone. It looks through the first 30 pages (3,000 comments); past that it posts a new comment.
 - **Fork deleted.** When the fork that opened the pull request is gone, the comment job skips with a notice.
 
+### Deploy on merge
+
+The same Action in `mode: deploy` (REQ-506, D-1598, D-1599) deploys the workflows a merge changed. Each new version records the merge commit and the pull request that merged it.
+
+- **Set it up.** Copy [examples/github-actions/relay-deploy.yml](../examples/github-actions/relay-deploy.yml) into `.github/workflows/` and pin `<sha>` as above. Add a repository variable `RELAY_API_URL` (the api's https address, with `RELAY_GIT_WORKFLOWS` on) and a secret `RELAY_API_KEY`: a key with only `workflows:read`, `workflows:write` and `workflows:publish`, nothing else. The repository needs `relay/relay.config.json`.
+- **What runs.** `relay deploy-changed --all --ref <branch> --find-pull-request`: every top-level file in the workflows folder is deployed as a Git deploy, and one whose definition already serves is reported `unchanged` and only moves its Git link. Deploying every file, not just the push's diff, means a run the concurrency group replaced loses nothing. Pass `base: ${{ github.event.before }}` to deploy only the push's changes instead.
+- **The pull request link.** The job asks GitHub which merged pull request has the pushed commit as its merge commit (`pull-requests: read`). A direct push, a failed lookup or a link that isn't a plain https URL deploys without it and says so in the log.
+- **A deleted file.** It is listed, never archived. Archive the workflow by hand once nothing depends on it.
+- **A failed deploy.** Every file is still tried; the job fails at the end and names each file that failed.
+- **See it.** `GET /workflows/{id}/versions` shows `git: {commit, pull_request}` on each version a deploy published, and the `published` audit row carries both.
+
 ## Rolling out a feature the worker must support
 
 Some v2 features change what a run needs from the worker that runs it: secret references (`secret_refs`, turned on by `RELAY_SECRETS`), connection references (`connection_refs`, turned on by `RELAY_CONNECTIONS`), extension steps (`code_step`, `match_input_step`, `wait_event_step` and `send_email_step`, turned on by `RELAY_EXT_CATALOG`: a worker declares each one its extension catalog lists, and a run whose definition holds that node needs it; a worker that lists `send_email` also declares `send_email_rich`, which a run needs when a `send_email` has `html` or `attachments`), and the input guard (`ai_input_guard`, turned on by `RELAY_AI_INPUT_GUARD`: every worker of this version declares it, and a run whose definition has `guards.ai_input` needs it; `require_approval` also needs `ai_input_guard_approval`). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.

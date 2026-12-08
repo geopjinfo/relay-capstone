@@ -178,6 +178,7 @@ pnpm relay pull --all                       # every workflow, one file each
 pnpm relay diff relay/workflows/wf_order_fulfillment.json --exit-code
 pnpm relay test relay/workflows/wf_order_fulfillment.json --fixtures fixtures.json   # simulate, no server
 pnpm relay preview --base origin/main --out preview.md   # a PR's changed workflows: checks, diff, narration, test cases
+pnpm relay deploy-changed --base HEAD~1                  # deploy a merge's changed workflows as Git deploys
 pnpm relay deploy relay/workflows/wf_order_fulfillment.json   # validate, update, publish
 pnpm relay run wf_order_fulfillment --input '{"order_id":"ord_1"}'
 pnpm relay discover wf_chat_intake          # when to use a workflow, its input and examples

@@ -1,22 +1,33 @@
 name: relay-preview
 description: >-
-  Preview what a pull request does to the Relay workflows kept in Git, and post that preview as
-  one comment that each push edits.
+  Preview what a pull request does to the Relay workflows kept in Git, post that preview as one
+  comment that each push edits, and deploy the workflows a merge changed.
 inputs:
   mode:
     description: >-
-      `preview` in the pull_request job (no secrets, read-only token), or `comment` in the
-      workflow_run job that holds the write token and never checks out the pull request.
+      `preview` in the pull_request job (no secrets, read-only token), `comment` in the
+      workflow_run job that holds the write token and never checks out the pull request, or
+      `deploy` in a push job on the default branch, with the Relay API key.
     required: true
   base:
-    description: The commit to compare with, in preview mode.
+    description: >-
+      The commit to compare with: the pull request base in preview mode. In deploy mode, leave it
+      empty to deploy every file (unchanged ones are skipped), or pass github.event.before.
     default: ${{ github.event.pull_request.base.sha }}
   report:
     description: The report file preview mode writes and comment mode reads.
     default: relay-preview.json
   github-token:
-    description: The token comment mode posts with.
+    description: The token comment mode posts with, and deploy mode finds the merged pull request with.
     default: ${{ github.token }}
+  relay-url:
+    description: The Relay api's https address, in deploy mode.
+    default: ""
+  relay-api-key:
+    description: >-
+      A Relay API key scoped to workflows:read, workflows:write and workflows:publish only, from a
+      repository secret, in deploy mode.
+    default: ""
 runs:
   using: composite
   steps:
@@ -64,3 +75,22 @@ runs:
         fi
         node "$RUNNER_TEMP/relay-cli/relay.mjs" preview-comment "$REPORT" \
           --head-sha "$HEAD_SHA" --head "$HEAD_OWNER:$HEAD_BRANCH"
+    - name: Deploy the merged workflow changes
+      if: inputs.mode == 'deploy'
+      shell: bash
+      env:
+        RELAY_URL: ${{ inputs.relay-url }}
+        RELAY_TOKEN: ${{ inputs.relay-api-key }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        BASE: ${{ inputs.base }}
+        REF: ${{ github.ref_name }}
+      run: |
+        if [ -z "$RELAY_URL" ] || [ -z "$RELAY_TOKEN" ]; then
+          echo "::error::deploy mode needs relay-url and relay-api-key"
+          exit 1
+        fi
+        # No base deploys every file: a concurrency group can drop a pending run, and a later
+        # run's base would then skip that push's changes. Unchanged files aren't republished.
+        if [ -n "$BASE" ]; then range=(--base "$BASE"); else range=(--all); fi
+        node "$RUNNER_TEMP/relay-cli/relay.mjs" deploy-changed "${range[@]}" --ref "$REF" \
+          --find-pull-request
