@@ -8,6 +8,7 @@ import type {
 } from '@relay/db';
 import { computeInsights } from '../../../src/lib/ai-insights.js';
 import type { InsightWorder } from '../../../src/lib/insight-wording.js';
+import { driftEventIdOf } from '../../../src/services/ai-drift-service.js';
 import type { AiInsightService } from '../../../src/services/ai-insight-service.js';
 import {
   createInsightDigestSweeper,
@@ -28,8 +29,17 @@ describe('digestMonday', () => {
     expect(at('2027-01-03T08:00:00Z')).toBe('2026-12-28'); // across a year
   });
 
-  it('REQ-599: a digest event id is digits apart from run events, notices and flags', () => {
-    expect(digestEventIdOf('42')).toBe('0-42');
+  it('REQ-599: a digest event id is digits apart from run events, notices, flags and drift flags', () => {
+    expect(digestEventIdOf('42')).toBe('0-10000000000000000042');
+    // The same seq as a drift flag's must not make the same id: one endpoint subscribed to both
+    // would otherwise keep only the first under the (endpoint, event) key.
+    for (const seq of ['1', '42', '9223372036854775807']) {
+      expect(digestEventIdOf(seq)).not.toBe(driftEventIdOf(seq));
+      expect(digestEventIdOf(seq)).toMatch(/^[0-9]{1,20}-[0-9]{1,20}$/);
+    }
+    // Test deliveries are `0-` and 19 digits; a digest id is 20.
+    expect(digestEventIdOf('1').length - 2).toBe(20);
+    expect(() => digestEventIdOf('12x')).toThrow();
   });
 });
 

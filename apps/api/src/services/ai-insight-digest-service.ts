@@ -23,8 +23,17 @@ const DAY_MS = 86_400_000;
 /** Digests one list answers: about a quarter of weekly digests (the repository's cap). */
 const DIGEST_LIST_LIMIT = 12;
 
-/** A digest's delivery event id: digits, apart from run events, notices and flags (D-1742). */
-export const digestEventIdOf = (seq: string): string => `0-${seq}`;
+/**
+ * A digest's delivery event id: digits, apart from run events (`>=3-`), notices (`1-`) and spend
+ * flags (`2-`) (D-1742). Drift flags use `0-<seq>` and test deliveries `0-` with 19 digits, so a
+ * digest takes `0-1` and its seq padded to 19 digits: 20 digits, which neither ever reaches
+ * (D-1888). Before, a digest and a drift flag with the same seq made the same id, and an endpoint
+ * subscribed to both kept only the first.
+ */
+export function digestEventIdOf(seq: string): string {
+  if (!/^\d{1,19}$/.test(seq)) throw new Error(`not a digest seq: ${seq}`);
+  return `0-1${seq.padStart(19, '0')}`;
+}
 
 /** The Monday that ends the last whole UTC week at `at`, as `YYYY-MM-DD`. */
 export function digestMonday(at: Date): string {
