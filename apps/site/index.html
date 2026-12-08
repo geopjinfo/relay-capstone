@@ -59,7 +59,10 @@
 
       <section class="proof" aria-labelledby="proof-title">
         <h2 id="proof-title">What each part of that promise means</h2>
-        <p class="note-muted">The screens below are drawings of the console, not screenshots.</p>
+        <p class="note-muted">
+          The screens below are taken from the console, running the seeded support ticket triage
+          workflow.
+        </p>
         <ol class="proof-list">
           <li class="proof-item" id="proof-finishes">
             <h3>Every run finishes</h3>
@@ -68,22 +71,28 @@
               run up at the step it reached and retries what failed.
             </p>
             <figure>
-              <div
-                class="specimen"
-                role="img"
-                aria-label="Run timeline: steps 1 and 2 succeeded, step 3 resumed after a restart and succeeded"
-              >
-                <span class="row"
-                  ><span class="mono">1</span> classify <span class="chip ok">Succeeded</span></span
-                >
-                <span class="row"
-                  ><span class="mono">2</span> lookup <span class="chip ok">Succeeded</span></span
-                >
-                <span class="row"
-                  ><span class="mono">3</span> fulfil <span class="chip ok">Succeeded</span></span
-                >
-                <span class="note">Resumed after restart at step 3</span>
-              </div>
+              <picture>
+                <source
+                  type="image/avif"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/timeline-dark.avif"
+                />
+                <source type="image/avif" srcset="/shots/timeline-light.avif" />
+                <source
+                  type="image/webp"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/timeline-dark.webp"
+                />
+                <img
+                  data-shot="timeline"
+                  src="/shots/timeline-light.webp"
+                  width="566"
+                  height="440"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Step trace of a support ticket run: classify, route, refund_gate, issue_refund and notify_customer all succeeded. The AI step needed one repair call, and issue_refund got HTTP 503 on attempt 1 and HTTP 200 on attempt 2."
+                />
+              </picture>
               <figcaption>The run timeline</figcaption>
             </figure>
           </li>
@@ -95,20 +104,28 @@
               on it at most once, so a restart doesn't place the same order twice.
             </p>
             <figure>
-              <div
-                class="specimen"
-                role="img"
-                aria-label="Step inspector: step key run_8f2c:3, sent on both attempts"
-              >
-                <span class="row"
-                  ><span class="label">Step key</span> <span class="mono">run_8f2c:3</span></span
-                >
-                <span class="row"><span class="label">Attempt 1</span> no answer, timed out</span>
-                <span class="row"><span class="label">Attempt 2</span> 200, same step key</span>
-                <span class="note"
-                  >The service honours the key, so it acted on it at most once</span
-                >
-              </div>
+              <picture>
+                <source
+                  type="image/avif"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/inspector-dark.avif"
+                />
+                <source type="image/avif" srcset="/shots/inspector-light.avif" />
+                <source
+                  type="image/webp"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/inspector-dark.webp"
+                />
+                <img
+                  data-shot="inspector"
+                  src="/shots/inspector-light.webp"
+                  width="448"
+                  height="264"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Step inspector for step 4, issue_refund: succeeded on attempt 2, with the idempotency key of the run id and step 4."
+                />
+              </picture>
               <figcaption>The step inspector</figcaption>
             </figure>
           </li>
@@ -119,18 +136,28 @@
               recorded with who made it, when, and what they saw.
             </p>
             <figure>
-              <div
-                class="specimen"
-                role="img"
-                aria-label="Approval card: expense of 1,240 waiting for a decision, with Approve and continue and Reject and stop run"
-              >
-                <span class="row"><span class="chip wait">Waiting for a decision</span></span>
-                <span class="row">Expense 1,240.00 for travel</span>
-                <span class="row"
-                  ><span class="btn primary">Approve and continue</span>
-                  <span class="btn">Reject and stop run</span></span
-                >
-              </div>
+              <picture>
+                <source
+                  type="image/avif"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/approval-dark.avif"
+                />
+                <source type="image/avif" srcset="/shots/approval-light.avif" />
+                <source
+                  type="image/webp"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/approval-dark.webp"
+                />
+                <img
+                  data-shot="approval"
+                  src="/shots/approval-light.webp"
+                  width="390"
+                  height="844"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Approval card on a phone: a refund for order ord_2002 waiting for approval at refund_gate, step 3, with Reject and Approve buttons."
+                />
+              </picture>
               <figcaption>The approval card</figcaption>
             </figure>
           </li>
@@ -142,19 +169,28 @@
               instead of acting on it.
             </p>
             <figure>
-              <div
-                class="specimen"
-                role="img"
-                aria-label="AI step: chose escalate from 3 allowed options"
-              >
-                <span class="row"
-                  ><span class="label">Allowed</span>
-                  <span class="mono">approve · escalate · reject</span></span
-                >
-                <span class="note"
-                  >Chose <span class="mono">escalate</span> from 3 allowed options</span
-                >
-              </div>
+              <picture>
+                <source
+                  type="image/avif"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/ai-dark.avif"
+                />
+                <source type="image/avif" srcset="/shots/ai-light.avif" />
+                <source
+                  type="image/webp"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/ai-dark.webp"
+                />
+                <img
+                  data-shot="ai"
+                  src="/shots/ai-light.webp"
+                  width="448"
+                  height="1034"
+                  loading="lazy"
+                  decoding="async"
+                  alt="AI tab of the classify step: the first answer chose category refund, which is not one of the allowed values refund_request, complaint and question. The repair call chose refund_request and matched the schema."
+                />
+              </picture>
               <figcaption>The AI step</figcaption>
             </figure>
           </li>
@@ -165,20 +201,28 @@
               the run is kept. Share the run link with anyone who can open the console.
             </p>
             <figure>
-              <div
-                class="specimen"
-                role="img"
-                aria-label="Run page: run run_8f2c with its steps, attempts and timing, and a Copy button for the run id"
-              >
-                <span class="row"
-                  ><span class="label">Run</span> <span class="mono">run_8f2c</span>
-                  <span class="btn">Copy</span></span
-                >
-                <span class="row"
-                  ><span class="mono">3</span> fulfil · attempt 2 ·
-                  <span class="mono">1.2 s</span></span
-                >
-              </div>
+              <picture>
+                <source
+                  type="image/avif"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/run-dark.avif"
+                />
+                <source type="image/avif" srcset="/shots/run-light.avif" />
+                <source
+                  type="image/webp"
+                  media="(prefers-color-scheme: dark)"
+                  srcset="/shots/run-dark.webp"
+                />
+                <img
+                  data-shot="run"
+                  src="/shots/run-light.webp"
+                  width="1280"
+                  height="800"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Run page of a succeeded support ticket triage run: its status, trigger, duration and steps, the step trace, the graph, and step 4 open in the inspector."
+                />
+              </picture>
               <figcaption>The run page</figcaption>
             </figure>
           </li>

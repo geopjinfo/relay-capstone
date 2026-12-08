@@ -1759,8 +1759,8 @@ Decisions D-1266 onward. Builds on REQ-368's preview and REQ-480's badge.
 
 ### REQ-393 Proof points (v2 Must, G7h)
 - Below the hero, the page lists the five parts of the brand promise in ADR-0003's order: Every run finishes, Without repeating a step, You decide, The AI stays in bounds, You can show how.
-- Each part says the product fact in a sentence or two and shows a drawing of the console screen where ADR-0003 says the fact shows (the run timeline, the step inspector, the approval card, the AI step, the run page). The section says they are drawings, and draws nothing the product lacks (no trace download, no "sent once").
-- Until the captured screenshots land (REQ-398), each screen is a drawing in HTML and CSS with a text description, so it needs no image and no script.
+- Each part says the product fact in a sentence or two and shows the console screen where ADR-0003 says the fact shows (the run timeline, the step inspector, the approval card, the AI step, the run page), with a text description. The section says where the screens come from, and shows nothing the product lacks (no trace download, no "sent once").
+- The screens are screenshots of the console (REQ-398).
 - Every sentence on the page passes the REQ-307 claims check; "once" appears only as "a service that honours the key acted on it at most once".
 
 ### REQ-394 How it works in three steps (v2 Must, G7h)
@@ -1768,6 +1768,12 @@ Decisions D-1266 onward. Builds on REQ-368's preview and REQ-480's badge.
 - Each clip shows only what the console does: the canvas joins trigger, AI, approval and refund steps; the simulator says what "would" happen and that nothing is sent; the phone card asks for Approve and then Confirm approve, with Reject beside it.
 - A clip's frames come in one after another on the clip's own view timeline, so it plays as it scrolls into view and replays when scrolled past again. Nothing plays on its own or loops, frames move only `opacity` and `transform`, and the page still loads no script (REQ-399, D-1060).
 - Under reduced motion, or in a browser without scroll timelines, each clip shows its final frame with every part drawn.
+
+### REQ-398 Screenshots from the real console (v2 Must, G7h)
+- The proof points' five screens are screenshots of the console, taken by Playwright in a real browser from the api, a product worker and the pack's mock world on a fresh database: one support ticket through the seeded `wf_support_triage` workflow. Only the model is a stand-in, so each recording gives the same answers: a first answer outside the allowed values, then the repair that matches.
+- The run shows each fact its caption names: the AI step's repair call, the refund step's 503 on attempt 1 and 200 on attempt 2 under one idempotency key (the order service is down for the first send), the approval card on a phone while the run waits, and the finished run page.
+- Each screen is taken in the light and dark themes at twice its CSS size and checked in under `apps/site/public/shots/` as AVIF and WebP. The page picks the theme with `prefers-color-scheme`, falls back to WebP, loads them lazily, and gives every image its width and height so nothing shifts.
+- Every browser test run takes the shots again and fails when a screen no longer shows the facts its caption needs. `pnpm --filter @relay/site shots:record` takes them and writes the images and the page's sizes.
 
 ### REQ-401 Accessibility (v2 Must, G7h)
 - The landing page meets WCAG 2.2 AA: axe-core (the console's pinned version) reports no violation for the 2.0, 2.1 and 2.2 A and AA rules in a real browser, in the light and dark themes, at 1280 px and 375 px, so colour contrast is measured on the rendered page; it runs with reduced motion so no section is faded out by a scroll reveal.
