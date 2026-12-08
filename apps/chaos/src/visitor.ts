@@ -111,6 +111,9 @@ export interface VisitorOptions {
   readonly allow?: (client: string) => boolean;
 }
 
+/** The api's error shape, so the console reads these like any other api answer (REQ-490). */
+const fail = (code: string, message: string) => ({ error: { code, message } });
+
 const tokenHashOf = (header: string | undefined): Buffer | null => {
   const token = header?.startsWith('Bearer ') === true ? header.slice(7) : '';
   return VISITOR_TOKEN.test(token) ? createHash('sha256').update(token).digest() : null;
@@ -130,7 +133,9 @@ export function createVisitorRoutes(opts: VisitorOptions) {
     path: string,
   ): Promise<void> {
     if (!allow(clientOf(req))) {
-      send(res, 429, { error: 'rate_limited' }, { 'retry-after': '60' });
+      send(res, 429, fail('rate_limited', 'Too many requests from this address; wait a minute'), {
+        'retry-after': '60',
+      });
       return;
     }
     const hash = tokenHashOf(req.headers.authorization);
@@ -139,12 +144,12 @@ export function createVisitorRoutes(opts: VisitorOptions) {
       live = hash !== null && (await opts.isVisitor(hash));
     } catch (err) {
       opts.log.error({ err }, 'visitor check failed');
-      send(res, 503, { error: 'unavailable' });
+      send(res, 503, fail('unavailable', 'The demo is unavailable right now'));
       return;
     }
     // A lapsed token is told to start again, not that its run is gone.
     if (hash === null || !live) {
-      send(res, 401, { error: 'unauthorized' });
+      send(res, 401, fail('unauthorized', 'This trial visit has ended; start a new one'));
       return;
     }
     if (req.method === 'GET' && path === '/demo/stats') {
@@ -153,7 +158,7 @@ export function createVisitorRoutes(opts: VisitorOptions) {
         counts = await opts.ledger();
       } catch (err) {
         opts.log.warn({ err }, 'mock world ledger unreadable');
-        send(res, 503, { error: 'ledger_unavailable' });
+        send(res, 503, fail('ledger_unavailable', 'The demo counters are unavailable right now'));
         return;
       }
       send(res, 200, { kills, ...counts }, { 'cache-control': 'no-store' });
@@ -161,7 +166,7 @@ export function createVisitorRoutes(opts: VisitorOptions) {
     }
     const match = RUN_PATH.exec(path);
     if (req.method !== 'POST' || match?.[1] === undefined) {
-      send(res, 404, { error: 'not_found' });
+      send(res, 404, fail('not_found', 'No such run among yours'));
       return;
     }
     const runId = match[1];
@@ -169,17 +174,17 @@ export function createVisitorRoutes(opts: VisitorOptions) {
     try {
       if (!(await opts.ownsRun(hash, runId))) {
         // The same answer for another visitor's run and a missing one.
-        send(res, 404, { error: 'not_found' });
+        send(res, 404, fail('not_found', 'No such run among yours'));
         return;
       }
       owner = await opts.leaseOwnerOf(runId);
     } catch (err) {
       opts.log.error({ err, run_id: runId }, 'visitor run check failed');
-      send(res, 503, { error: 'unavailable' });
+      send(res, 503, fail('unavailable', 'The demo is unavailable right now'));
       return;
     }
     if (owner === null) {
-      send(res, 409, { error: 'not_leased' });
+      send(res, 409, fail('not_leased', 'No worker holds this run right now'));
       return;
     }
     // WORKER_ID defaults to hostname:pid:random, and a container's hostname is its short id.
@@ -192,13 +197,17 @@ export function createVisitorRoutes(opts: VisitorOptions) {
       send(
         res,
         429,
-        { error: 'too_soon' },
+        fail('too_soon', 'A worker was killed less than 30 s ago'),
         result.retryAfter === null ? {} : { 'retry-after': result.retryAfter },
       );
     } else if (result.status === 400 || result.status === 404) {
-      send(res, 409, { error: 'worker_not_killable' });
+      send(
+        res,
+        409,
+        fail('worker_not_killable', 'The worker holding this run cannot be killed from the demo'),
+      );
     } else {
-      send(res, 502, { error: 'gate_failed' });
+      send(res, 502, fail('gate_failed', 'The kill switch failed'));
     }
   };
 }
