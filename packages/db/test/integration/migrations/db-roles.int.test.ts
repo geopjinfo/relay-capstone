@@ -119,6 +119,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     runs: ['INSERT', 'SELECT', 'UPDATE'],
     // Sample capture sessions (REQ-336): opened, spent and swept; spending is a column grant.
     sample_captures: ['DELETE', 'INSERT', 'SELECT'],
+    // Accepted security risks (REQ-602): revoking is a column grant (checked below).
+    security_acceptances: ['INSERT', 'SELECT'],
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).
     schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -305,7 +307,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('ai_budgets', 'ai_run_keys', 'connections', 'eval_runs', 'integrations', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'ai_run_keys', 'connections', 'eval_runs', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -334,6 +336,8 @@ describe('database roles', () => {
       { table_name: 'project_grants', column_name: 'role', privilege_type: 'UPDATE' },
       { table_name: 'secrets', column_name: 'revoked_at', privilege_type: 'UPDATE' },
       { table_name: 'secrets', column_name: 'status', privilege_type: 'UPDATE' },
+      { table_name: 'security_acceptances', column_name: 'revoked_at', privilege_type: 'UPDATE' },
+      { table_name: 'security_acceptances', column_name: 'revoked_by', privilege_type: 'UPDATE' },
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },

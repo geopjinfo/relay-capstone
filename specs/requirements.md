@@ -2871,6 +2871,16 @@ Depends on REQ-600, REQ-480 and REQ-312. Decision D-1576. The workflow list, det
 - `GET /security/posture` adds `workflow_risks`: each published workflow it checked, with version, level and score, highest first.
 - The score is pure and deterministic, and every seed and template has its level pinned by a test. The SSRF guard is worker-only config the api can't see, so it is not part of the rubric, and an agent's tools are not scored one by one: an agent counts once as AI on run data. A failed read of connection declarations leaves every badge unknown, so a score can only go up.
 
+### REQ-602 Accepted risks, api part (v2 Should, G9, size S)
+
+Depends on REQ-600 and REQ-215. Decision D-1577. The console's accept and revoke controls are the console lane's.
+
+- `POST /security/acceptances` (production only, `settings:manage`: owners and admins) accepts one warning the security page raises now, named by its `code`, `target_type`, `target_id`, `version` and `path`, with a `reason` (trimmed, 1 to 500 characters) and an optional `review_at`. A warning the page doesn't raise now is 404; a blank reason, or a `review_at` that isn't in the future, is 400. A new acceptance answers 201; accepting a warning that is already accepted answers 200 with the existing row and writes nothing.
+- An acceptance binds to the warning's subject (target, version and path), so a new workflow version, key or admin raises a new warning that needs its own acceptance.
+- `GET /security/posture` keeps accepted warnings listed, each with its `acceptance` (null when there is none). Once `review_at` passes, `acceptance` is null again and the warning can be accepted anew; the lapsed row is revoked when that happens.
+- `GET /security/acceptances` (`audit:read`) lists live acceptances. `POST /security/acceptances/{acceptanceId}/revoke` (`settings:manage`) revokes one; a second revoke, or an unknown id, is 404. Revoked rows stay as history.
+- Accepting and revoking are audited (`platform` area, `security_risk_accepted`, `security_risk_revoked`) in the same transaction as the write. Migration 0096 adds `security_acceptances` with one live row per warning, workspace RLS, and no delete grant. Under `graded` the routes don't exist.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)

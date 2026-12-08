@@ -862,6 +862,15 @@ A workflow's risk, and why: `GET /workflows/{id}/risk` (any version with `?versi
 curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/workflows/wf_support_triage/risk" | jq '.level, .reasons'
 ```
 
+To accept a warning you've decided to live with (D-1577), post its identity from the posture read with a reason. Add `review_at` to have it raised again later; a new version, key or admin is a new warning. Revoke an acceptance to raise the warning now.
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' --json \
+  '{"code":"demo_token_accepted","target_type":"platform","target_id":null,"version":null,"path":null,"reason":"Demo box, token rotates daily","review_at":"2027-01-31T00:00:00Z"}' \
+  "$API_URL/security/acceptances"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X POST "$API_URL/security/acceptances/$ACCEPTANCE_ID/revoke"
+```
+
 ### Projects
 
 Apply migrations 0046 to 0049 first, then set `RELAY_WORKSPACE_PROJECTS=true` on the production api. 0046 gives every workspace a default project and 0047 moves unassigned workflows into it. 0048 adds the required-project check as `NOT VALID` and 0049 validates it, so the scan that checks existing rows doesn't block writes. Keys and the demo token get 403 on these routes; use a session.

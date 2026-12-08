@@ -107,6 +107,8 @@ const TENANT_TABLES = [
   // Eval runs and results (REQ-283 part two): the api queues runs, workers store results.
   'eval_runs',
   'eval_results',
+  // Accepted security risks (REQ-602).
+  'security_acceptances',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -245,6 +247,11 @@ beforeAll(async () => {
   await db.pool.query(
     `INSERT INTO approval_notices (approval_id, workspace_id, kind, number)
      VALUES ('apr_home', 'ws_default', 'reminder', 1), ('apr_other', 'ws_other', 'reminder', 1)`,
+  );
+  await db.pool.query(
+    `INSERT INTO security_acceptances (id, workspace_id, code, subject, reason, accepted_by)
+     VALUES ('acc_home', 'ws_default', 'demo_token_accepted', 'platform|||', 'r', 'usr_x'),
+            ('acc_other', 'ws_other', 'demo_token_accepted', 'platform|||', 'r', 'usr_x')`,
   );
   // A schedule in each workspace (REQ-233), so the scheduler's claim sees only its own.
   await db.pool.query(
