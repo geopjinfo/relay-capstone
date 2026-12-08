@@ -31,6 +31,24 @@ const TemplateSample = z.strictObject({
   sends: z.array(z.string().min(1)).optional(),
 });
 
+/**
+ * A showcase template (REQ-507): the gallery and the landing page lead with these, in rank
+ * order, each with a one-paragraph story.
+ */
+const TemplateShowcase = z.strictObject({
+  rank: z.int().min(1).max(3),
+  story: z.string().trim().min(1).max(600),
+});
+
+const SECRET_REF = z.strictObject({ $secret: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/) });
+const isSecretRef = (value: unknown): boolean => SECRET_REF.safeParse(value).success;
+
+function holdsSecretRef(value: unknown): boolean {
+  if (isSecretRef(value)) return true;
+  if (typeof value !== 'object' || value === null) return false;
+  return Object.values(value).some(holdsSecretRef);
+}
+
 function resolvesEditableField(definition: unknown, pointer: string): boolean {
   if (!pointer.startsWith('/') || /~(?![01])/.test(pointer)) return false;
   const tokens = pointer
@@ -61,6 +79,7 @@ export const TemplateManifest = z
     why: z.string().trim().min(1).max(600).optional(),
     fields: z.array(TemplateField),
     samples: z.array(TemplateSample).min(1),
+    showcase: TemplateShowcase.optional(),
     /**
      * Flags the template's definition needs to publish, so a gallery can hide what this install
      * can't run (REQ-469 part two). Absent: it publishes with every flag off.
@@ -81,16 +100,18 @@ export const TemplateManifest = z
     }
     // Publish checks dedupe whenever it is set, false included.
     if (definition.trigger.dedupe !== undefined) needs('RELAY_TRIGGER_IDEMPOTENCY', 'dedupe');
+    if (definition.guards !== undefined) needs('RELAY_AI_INPUT_GUARD', 'guards');
+    if (definition.nodes.some((n) => holdsSecretRef(n.params))) needs('RELAY_SECRETS', '$secret');
     for (const [index, { params }] of definition.nodes.entries()) {
       const headers = params?.['headers'];
       if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) continue;
       const entries: [string, unknown][] = Object.entries(headers);
       for (const [name, value] of entries) {
-        if (CREDENTIAL_HEADER.test(name) && value !== REDACTED) {
+        if (CREDENTIAL_HEADER.test(name) && value !== REDACTED && !isSecretRef(value)) {
           ctx.addIssue({
             code: 'custom',
             path: ['definition', 'nodes', index, 'params', 'headers', name],
-            message: 'credential headers must use the redaction marker',
+            message: 'credential headers must use the redaction marker or a $secret reference',
           });
         }
       }

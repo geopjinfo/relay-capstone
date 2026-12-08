@@ -98803,6 +98803,13 @@ export interface paths {
                   expected_status: 'succeeded' | 'failed' | 'cancelled';
                   name: string;
                 }[];
+                /** @description Set on the showcase templates the gallery and landing page lead with (REQ-507) */
+                showcase: {
+                  /** @description 1 leads */
+                  rank: number;
+                  /** @description One paragraph on what the template shows */
+                  story: string;
+                } | null;
                 step_count: number;
                 /** @description Each node type the template uses, once, sorted */
                 step_types: string[];
@@ -99558,6 +99565,13 @@ export interface paths {
                 expected_status: 'succeeded' | 'failed' | 'cancelled';
                 name: string;
               }[];
+              /** @description Set on the showcase templates the gallery and landing page lead with (REQ-507) */
+              showcase: {
+                /** @description 1 leads */
+                rank: number;
+                /** @description One paragraph on what the template shows */
+                story: string;
+              } | null;
               step_count: number;
               /** @description Each node type the template uses, once, sorted */
               step_types: string[];

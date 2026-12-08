@@ -26,18 +26,19 @@ const Param = z.object({
 });
 const Job = z.object({
   input: SimulateRequest,
+  // Every flag the api passes, or the worker validates as if it were off. Extension node types
+  // are not carried: code steps come in through `code` below.
   validation: z.object({
     secrets: z.boolean().default(false),
+    connections: z.boolean().default(false),
+    httpRequestParams: z.boolean().default(false),
+    failureRouting: z.boolean().default(false),
+    aiInputGuard: z.boolean().default(false),
+    agentNode: z.boolean().default(false),
     webhookDedupe: z.boolean().default(false),
     workflowUsage: z.boolean().default(false),
     schedules: z.boolean().default(false),
     priority: z.boolean().default(false),
-    // Publish's other flags, so a definition publish accepts also simulates (REQ-344). The
-    // simulator plays the input guard, block and require_approval alike.
-    connections: z.boolean().default(false),
-    failureRouting: z.boolean().default(false),
-    aiInputGuard: z.boolean().default(false),
-    agentNode: z.boolean().default(false),
     enforcedLimits: z.array(z.enum(['max_ai_tokens', 'timeout_seconds'])).default([]),
   }),
   budget: z.object({ maxEvents: z.int(), maxMs: z.int(), maxBytes: z.int() }),

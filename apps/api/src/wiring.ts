@@ -1473,6 +1473,8 @@ export function wireApi(w: Wiring): WiredApi {
     ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
     validation: {
       ...publishFlags,
+      // Publish turns these on with connections (workflow-service); simulation must match.
+      httpRequestParams: connectionsOn,
       enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
     },
   });
