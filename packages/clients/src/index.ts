@@ -2,7 +2,9 @@
 export {
   DEADLINE_HEADER,
   OpenAiCompatibleProvider,
+  REASONING_EFFORTS,
   type OpenAiCompatibleConfig,
+  type ReasoningEffort,
 } from './ai/openai-compatible-provider.js';
 export {
   createOpenAiEmbedder,

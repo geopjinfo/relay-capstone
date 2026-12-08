@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { providerConfig, reasoningFrom } from '../../../examples/nl-eval/endpoint.js';
 import {
@@ -11,13 +13,19 @@ import { runReal, type RealRunDeps, type StepCommand } from '../../../examples/e
 import { SuiteError } from '../../../examples/nl-eval/suites.js';
 import {
   OVERRIDE_YAML,
+  WORKER_SETTINGS_ENV,
   downArgs,
+  oneWorkerSettings,
   overrideYaml,
+  parseWorkerSettings,
   seed,
   upArgs,
+  workerSettingsFrom,
+  workerSettingsPath,
 } from '../../../examples/evals/trustdesk-stack.js';
 
 const ROOT = '/repo';
+const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const OUT = '/tmp/relay-eval-real-x';
 const KEY = 'test-openai-key-not-real-0123456789';
 
@@ -286,6 +294,41 @@ describe('pnpm eval:real', () => {
   });
 });
 
+describe('the reasoning effort the TrustDesk stack ran with (D-1920)', () => {
+  it("D-1920: reads only the effort from the worker container's env, never the key", () => {
+    const env = ['AI_API_KEY=sk-not-real', 'AI_MODEL=gpt-6-luna', 'AI_REASONING_EFFORT=none'];
+    expect(workerSettingsFrom(env)).toEqual({ reasoning_effort: 'none' });
+    expect(JSON.stringify(workerSettingsFrom(env))).not.toContain('sk-not-real');
+    expect(workerSettingsFrom(['AI_REASONING_EFFORT='])).toEqual({ reasoning_effort: null });
+    expect(workerSettingsFrom(['AI_MODEL=m'])).toEqual({ reasoning_effort: null });
+    expect(() => workerSettingsFrom(['AI_REASONING_EFFORT=turbo'])).toThrow('unknown');
+  });
+
+  it('D-1920: every worker must agree, and the settings file round-trips', () => {
+    const none = { reasoning_effort: 'none' } as const;
+    expect(oneWorkerSettings([none, none])).toEqual(none);
+    expect(() => oneWorkerSettings([none, { reasoning_effort: null }])).toThrow('different');
+    expect(() => oneWorkerSettings([])).toThrow('no worker');
+    expect(parseWorkerSettings(JSON.stringify(none))).toEqual(none);
+    expect(parseWorkerSettings('{"reasoning_effort":null}')).toEqual({ reasoning_effort: null });
+    expect(() => parseWorkerSettings('{}')).toThrow('no valid reasoning_effort');
+    expect(() => parseWorkerSettings('{"reasoning_effort":"turbo"}')).toThrow();
+    expect(workerSettingsPath('/tmp/x')).toBe('/tmp/x/trustdesk-stack.worker.json');
+  });
+
+  it('D-1920: the worker, eval:nl and eval:publish share one list of efforts', () => {
+    for (const file of [
+      'apps/worker/src/config.ts',
+      'examples/nl-eval/endpoint.ts',
+      'examples/evals/run-file.ts',
+    ]) {
+      const text = readFileSync(join(REPO, file), 'utf8');
+      expect(text, file).toContain('REASONING_EFFORTS');
+      expect(text, file).not.toMatch(/'xhigh'/);
+    }
+  });
+});
+
 describe('pnpm eval:real, the TrustDesk eval (REQ-549, REQ-563 part three)', () => {
   const TOKEN = 'ab'.repeat(32);
   const KEK = 'cd'.repeat(32);
@@ -325,6 +368,7 @@ describe('pnpm eval:real, the TrustDesk eval (REQ-549, REQ-563 part three)', () 
       expect(step.env['TRUSTDESK_URL']).toBe('http://127.0.0.1:8095');
       expect(Object.values(step.env)).not.toContain(KEY);
       expect(step.env['NO_PROXY']).toContain('127.0.0.1');
+      expect(step.env[WORKER_SETTINGS_ENV]).toBe(workerSettingsPath(OUT));
     }
     expect(byPhase(h.ran, 'teardown')[0]?.args).toEqual(
       expect.arrayContaining(['examples/evals/trustdesk-stack.ts', 'down', OUT]),

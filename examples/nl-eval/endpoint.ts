@@ -1,4 +1,8 @@
-import type { OpenAiCompatibleConfig } from '@relay/clients';
+import {
+  REASONING_EFFORTS,
+  type OpenAiCompatibleConfig,
+  type ReasoningEffort,
+} from '@relay/clients';
 import type { AiProvider } from '@relay/engine';
 import { SuiteError } from './suites.js';
 
@@ -22,23 +26,22 @@ export function routingFrom(env: Env): Readonly<Record<string, unknown>> | null 
   return Object.fromEntries(Object.entries(parsed));
 }
 
-// The worker's list (apps/worker config); the eval refuses anything else before the first call.
-const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
-
 /** AI_REASONING_EFFORT as the worker sends it (REQ-288, D-590): unset or blank sends none. */
-export function reasoningFrom(env: Env): string | null {
+export function reasoningFrom(env: Env): ReasoningEffort | null {
   const text = (env.AI_REASONING_EFFORT ?? '').trim();
   if (text === '') return null;
-  if (!REASONING_EFFORTS.some((e) => e === text))
+  // The worker refuses anything else at start, so the eval does too, before the first call.
+  const effort = REASONING_EFFORTS.find((e) => e === text);
+  if (effort === undefined)
     throw new SuiteError(`AI_REASONING_EFFORT must be one of ${REASONING_EFFORTS.join(', ')}`);
-  return text;
+  return effort;
 }
 
 export function providerConfig(
   baseUrl: string,
   apiKey: string,
   routing: Readonly<Record<string, unknown>> | null,
-  reasoningEffort: string | null = null,
+  reasoningEffort: ReasoningEffort | null = null,
 ): OpenAiCompatibleConfig {
   return {
     baseUrl,

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
+import { REASONING_EFFORTS, type ReasoningEffort } from '@relay/clients';
 import { z } from 'zod';
 import {
   allowKey,
@@ -53,17 +54,6 @@ const PROVIDER_ROUTING = z.strictObject({
   zdr: z.boolean().optional(),
 });
 export type ProviderRouting = z.infer<typeof PROVIDER_ROUTING>;
-
-export const REASONING_EFFORTS = [
-  'none',
-  'minimal',
-  'low',
-  'medium',
-  'high',
-  'xhigh',
-  'max',
-] as const;
-export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
 // Node ids and workflow ids never hold a slash or whitespace, so the key splits one way.
 const NODE_MODELS = z.record(z.string().regex(/^[^/\s]+\/[^/\s]+$/), z.string().trim().min(1));

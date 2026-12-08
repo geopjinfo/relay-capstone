@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- `eval:trustdesk` reports record the reasoning effort the eval stack's worker ran with (`reasoning_effort`, read from the worker container by `eval:real`), and `eval:publish` refuses TrustDesk reports without it or with one that differs from `AI_REASONING_EFFORT`. The valid efforts are one shared list in `@relay/clients` (D-1920).
 - `RELAY_EVAL_COMPOSE_EXTRA` names a compose file outside the repo that `eval:real` adds to its eval stack, for hosts whose containers reach the model provider only through a proxy (REQ-563, D-1891).
 - `eval:publish` records the reasoning effort a run sent (`model.reasoning_effort`, from `AI_REASONING_EFFORT`) and shows it on the run page; an NL publish refuses reports that ran with a different one (REQ-563 part six, D-1910).
 - The G14 durability segment is recorded (REQ-595, D-1911): `docs/showcases/durability.md` gains a "Recorded take" section with the commit, the fault suite result and what each beat showed.
