@@ -86,6 +86,8 @@ export function retrieveExecutor(deps: {
         );
       const ref = { workspaceId: ctx.workspaceId, knowledgeBase };
       // A database failure goes up from here and below: the worker hands the lease back (SAD 9g).
+      // The model read and the search are two reads: a base removed and remade under another model
+      // between them would be searched with this model's vector. Rare, and only scores suffer.
       const model = await deps.knowledge.model(ref);
       if (model === null)
         return fail(

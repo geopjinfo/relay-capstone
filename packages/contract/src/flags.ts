@@ -499,7 +499,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_KNOWLEDGE_BASE',
     description:
-      'Knowledge bases at /knowledge-bases: upload text documents, chunked and embedded with EMBEDDINGS_PROVIDER into pgvector, and the retrieve step that searches them; set on the api and every worker with the same EMBEDDINGS_* settings; needs the pgvector tables (REQ-475)',
+      'Knowledge bases at /knowledge-bases: upload text documents, chunked and embedded with EMBEDDINGS_PROVIDER into pgvector, and the retrieve step that searches them (with RELAY_EXT_CATALOG); set on the api and every worker with the same EMBEDDINGS_* settings; needs the pgvector tables (REQ-475)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api', 'worker'],

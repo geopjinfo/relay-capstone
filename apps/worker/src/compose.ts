@@ -181,11 +181,6 @@ export interface ComposedWorker {
   readonly shutdown: ShutdownTarget;
   /** main.ts serves its registry on the metrics listener. */
   readonly metrics: WorkerMetrics;
-  /**
-   * With RELAY_KNOWLEDGE_BASE on: whether the knowledge base tables exist. main.ts refuses to run
-   * without them, as the api does (REQ-475).
-   */
-  readonly knowledgeAvailable?: () => Promise<boolean>;
 }
 
 /** The SSRF guard's dispatcher under the flag; null keeps undici's default, as v1 and graded have it. */
@@ -326,6 +321,27 @@ export function declaredFeatures(on: {
     // Every worker that runs send_email from REQ-463 on sends its html and attachments.
     ...(on.extensionNodeTypes?.includes('send_email') === true ? ['send_email_rich'] : []),
   ];
+}
+
+/**
+ * With RELAY_KNOWLEDGE_BASE on, why the worker can't run retrieve steps, or null when it can
+ * (REQ-475). It runs before compose, so a worker that would refuse never announces retrieve_step
+ * or claims a run. A failed check names its error, never a missing table it didn't see.
+ */
+export async function knowledgeTablesProblem(
+  config: Pick<WorkerConfig, 'database'>,
+): Promise<string | null> {
+  const pool = createPool({ ...config.database, max: 1 }, { onIdleClientError: () => undefined });
+  try {
+    return (await createKnowledgeReader(createDb(pool)).available())
+      ? null
+      : 'RELAY_KNOWLEDGE_BASE is on but the knowledge base tables are missing: the server needs pgvector 0.8 or later and migration 0096 (RUNBOOK, Knowledge bases)';
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    return `RELAY_KNOWLEDGE_BASE is on but the knowledge base tables could not be checked: ${detail}`;
+  } finally {
+    await pool.end();
+  }
 }
 
 /**
@@ -534,11 +550,10 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ? createOperationReader(db)
     : null;
   // REQ-475: retrieve runs only where a query can be embedded and the bases read.
-  const knowledgeReader = config.embeddings === null ? null : createKnowledgeReader(db);
   const knowledge =
-    knowledgeReader === null || config.embeddings === null
+    config.embeddings === null
       ? null
-      : { source: knowledgeReader, embedder: embedderFor(config.embeddings) };
+      : { source: createKnowledgeReader(db), embedder: embedderFor(config.embeddings) };
   const extensionNodeTypes = runnableExtensionTypes(catalogs.extension?.nodeTypes ?? [], {
     operations: operations !== null,
     knowledge: knowledge !== null,
@@ -705,7 +720,6 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   return {
     logger,
     metrics,
-    ...(knowledgeReader === null ? {} : { knowledgeAvailable: () => knowledgeReader.available() }),
     shutdown: {
       stop: async () => {
         try {

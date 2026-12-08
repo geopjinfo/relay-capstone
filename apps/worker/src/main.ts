@@ -1,6 +1,6 @@
 // The worker's entrypoint: config, then the object graph from compose.ts, then signals.
 import { weakDatabaseCredential } from '@relay/db';
-import { composeWorker } from './compose.js';
+import { composeWorker, knowledgeTablesProblem } from './compose.js';
 import {
   ConfigError,
   loadWorkerConfigFromProcess,
@@ -27,6 +27,16 @@ function loadConfig(): WorkerConfig {
 }
 
 const config = loadConfig();
+
+// REQ-475: checked before compose, so a worker that can't search never announces retrieve_step
+// or claims a run. The api refuses the same way.
+if (config.embeddings !== null) {
+  const problem = await knowledgeTablesProblem(config);
+  if (problem !== null) {
+    process.stderr.write(`${problem}\n`);
+    process.exit(1);
+  }
+}
 
 // A file a variable names (AI_RECORDINGS_FILE, AI_RECORD_TO) is checked while composing: report it
 // like any other config error.
@@ -69,7 +79,7 @@ if (config.loopbackTarget !== null) {
 }
 // Off by default; on, the SDK loads here, before compose builds anything that is traced (SAD 12).
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-worker' });
-const { logger, shutdown, metrics, knowledgeAvailable } = composeOrExit(config);
+const { logger, shutdown, metrics } = composeOrExit(config);
 // /ops/flags shows the api's view; this line is the worker's, so a profile mismatch is visible.
 logger.info(
   {
@@ -83,16 +93,6 @@ const weakLogin =
   config.profile === 'production' ? weakDatabaseCredential(config.database.connectionString) : null;
 if (weakLogin !== null) {
   logger.warn({ reason: weakLogin }, 'DATABASE_URL uses a default or weak login; set your own');
-}
-// REQ-475: the retrieve step reads the knowledge base tables, which a server without pgvector
-// never got; the api refuses the same way, so a half-enabled deploy is visible at once.
-if (knowledgeAvailable !== undefined && !(await knowledgeAvailable().catch(() => false))) {
-  logger.error(
-    'RELAY_KNOWLEDGE_BASE is on but the knowledge base tables are missing (pgvector, migration 0096)',
-  );
-  await shutdown.stop();
-  await shutdown.close();
-  process.exit(1);
 }
 // A metrics port clash is a failed start: drain what was claimed, then exit 1.
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger).catch(

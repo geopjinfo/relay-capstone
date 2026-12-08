@@ -833,9 +833,10 @@ function checkRetrieve(
   const literal = hasTemplate(query) ? { ...params, query: 'x' } : params;
   const problem = retrieveParamsProblem(literal);
   if (problem !== null) {
-    // A missing or blank required param already has its own error.
+    // A missing or blank param, or one of the wrong JSON type, already has its own error.
     const value = params[problem.param];
-    if (value !== undefined && !(typeof value === 'string' && value.trim() === ''))
+    const typed = problem.param === 'top_k' ? typeof value === 'number' : typeof value === 'string';
+    if (typed && !(typeof value === 'string' && value.trim() === ''))
       issues.error('invalid_param_type', `${base}.params.${problem.param}`, problem.message);
     return;
   }

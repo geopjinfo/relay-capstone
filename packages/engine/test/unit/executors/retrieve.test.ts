@@ -265,6 +265,10 @@ describe('retrieve publish checks (REQ-475)', () => {
     expect(errors({ ...params, knowledge_base: 'Bad Name' })).toEqual([
       ['invalid_param_type', 'nodes.0.params.knowledge_base'],
     ]);
+    // A query of the wrong type is reported once, by the catalog's type check.
+    expect(errors({ ...params, query: 5 })).toEqual([
+      ['invalid_param_type', 'nodes.0.params.query'],
+    ]);
     // A blank query is reported once, as missing.
     expect(errors({ ...params, query: ' ' })).toEqual([
       ['missing_required_param', 'nodes.0.params.query'],
