@@ -6,10 +6,18 @@
     "types": ["node"],
     "rootDir": "../../.."
   },
-  "include": ["**/*.ts"],
+  "include": [
+    "**/*.ts",
+    "../../../test/harness/test-db.ts",
+    "../../../test/harness/database-url.ts",
+    "../../../test/harness/postgres-global-setup.ts"
+  ],
   "references": [
     {
       "path": ".."
+    },
+    {
+      "path": "../../../packages/db"
     }
   ]
 }

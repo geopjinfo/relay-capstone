@@ -238,6 +238,19 @@ describe('profile and flag registry', () => {
     }
   });
 
+  it('REQ-283: eval suites are opt-in for the production api and refused under graded', () => {
+    expect(issuesOf({ RELAY_EVAL_SUITES: 'true' })).toEqual([
+      expect.objectContaining({ path: 'RELAY_EVAL_SUITES' }),
+    ]);
+    const env = { RELAY_PROFILE: 'production' };
+    const defaults = resolveProfile(env, 'api');
+    const enabled = resolveProfile({ ...env, RELAY_EVAL_SUITES: 'true' }, 'api');
+    expect(defaults.ok && flagOn(defaults.flags, 'RELAY_EVAL_SUITES')).toBe(false);
+    expect(enabled.ok && flagOn(enabled.flags, 'RELAY_EVAL_SUITES')).toBe(true);
+    // The worker runs the cases, so it reads the flag too.
+    const worker = resolveProfile({ ...env, RELAY_EVAL_SUITES: 'true' }, 'worker');
+    expect(worker.ok && flagOn(worker.flags, 'RELAY_EVAL_SUITES')).toBe(true);
+  });
   it('REQ-417: AI budgets are opt-in for the production api and refused under graded', () => {
     expect(issuesOf({ RELAY_AI_BUDGETS: 'true' })).toEqual([
       expect.objectContaining({ path: 'RELAY_AI_BUDGETS' }),

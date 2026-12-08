@@ -24,6 +24,7 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   send_email_rich: 'RELAY_EXT_CATALOG',
   oauth2_connections: 'RELAY_CONNECTIONS',
   oauth2_consent: 'RELAY_CONNECTIONS',
+  ai_routes: 'RELAY_PROVIDER_CONNECTIONS',
   agent_step: 'RELAY_AGENT_NODE',
   retry_policies: 'RELAY_RETRY_POLICIES',
   call_operation_step: 'RELAY_OPENAPI_IMPORT',
@@ -33,6 +34,19 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   airtable_record_step: 'RELAY_EXT_CATALOG',
   notion_page_step: 'RELAY_EXT_CATALOG',
   airtable_find_update_steps: 'RELAY_EXT_CATALOG',
+  notion_query_update_steps: 'RELAY_EXT_CATALOG',
+  call_workflow_step: 'RELAY_SUBWORKFLOWS',
+  sheets_find_update_steps: 'RELAY_EXT_CATALOG',
+  retrieve_step: 'RELAY_KNOWLEDGE_BASE',
+};
+
+/**
+ * A second flag a feature's step also needs before any run can hold it. retrieve is an extension
+ * type, so with RELAY_EXT_CATALOG off no workflow can use it and an uploads-only deploy of
+ * RELAY_KNOWLEDGE_BASE needs nothing from the workers (REQ-475).
+ */
+const FEATURE_ALSO_NEEDS: Partial<Record<EngineFeature, FlagName>> = {
+  retrieve_step: 'RELAY_EXT_CATALOG',
 };
 
 export interface FeatureRefusal {
@@ -55,6 +69,8 @@ export async function featureRefusals(
   for (const feature of ENGINE_FEATURES) {
     const flag = FEATURE_FLAGS[feature];
     if (!flagOn(flags, flag)) continue;
+    const also = FEATURE_ALSO_NEEDS[feature];
+    if (also !== undefined && !flagOn(flags, also)) continue;
     const workers = await presence.lacking(feature, PRESENCE_FRESH_SECONDS);
     if (workers.length > 0) refusals.push({ feature, flag, workers });
   }

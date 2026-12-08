@@ -9,7 +9,7 @@ import type {
   StoredRequest,
   UsageGroupBy,
   UsageSums,
-} from '../services/ports.js';
+} from '../domain/ports.js';
 
 const INSERT = `
 INSERT INTO prism.requests (

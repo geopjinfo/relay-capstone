@@ -20,6 +20,7 @@ import { Button, buttonClass } from '../components/button.js';
 import { PageErrorBoundary } from '../components/error-boundary.js';
 import {
   useAiRequestsNav,
+  useAiEvalsNav,
   useAiUsageNav,
   useProfile,
   useTemplatesNav,
@@ -85,6 +86,7 @@ export function Shell(): JSX.Element {
   const route = useCurrentRoute(signedIn);
   const aiNav = useAiRequestsNav(signedIn);
   const usageNav = useAiUsageNav(signedIn);
+  const evalsNav = useAiEvalsNav(signedIn);
   const templatesNav = useTemplatesNav(signedIn);
   const role =
     token === null && session.status === 'signed_in' ? session.session.workspace_role : undefined;
@@ -296,6 +298,16 @@ export function Shell(): JSX.Element {
                   label: 'AI usage',
                   href: hrefFor({ name: 'ai_usage' }),
                   current: route.name === 'ai_usage',
+                },
+              ]
+            : []),
+          // Only where the api serves suites: production with RELAY_EVAL_SUITES on (REQ-283).
+          ...(evalsNav
+            ? [
+                {
+                  label: 'AI evals',
+                  href: hrefFor({ name: 'ai_evals' }),
+                  current: route.name === 'ai_evals',
                 },
               ]
             : []),

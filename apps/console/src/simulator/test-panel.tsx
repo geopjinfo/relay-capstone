@@ -2,7 +2,9 @@ import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { SimulationEvent, WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
-import { useProfile } from '../hooks/use-profile.js';
+import { PlaybackBar, usePlayTimer } from '../components/playback-bar.js';
+import { sampleCaptureEnabled, useBootFlags, useProfile } from '../hooks/use-profile.js';
+import { CaptureSample } from './capture-sample.js';
 import {
   aiSteps,
   approvalSteps,
@@ -28,9 +30,6 @@ export interface SimulationResult {
   /** How many events the canvas shows: playback steps through them. */
   readonly shown: number;
 }
-
-// Slow enough to read each card's change; playback only moves when the author presses Play.
-const PLAYBACK_MS = 700;
 
 /** "category: refund_request, complaint or question", from the step's output schema enums. */
 function enumHints(node: WorkflowDefinition['nodes'][number]): string[] {
@@ -140,6 +139,7 @@ export function TestPanel(props: {
   const profile = useProfile();
   const storeId = profile === 'production' ? (props.workflowId ?? null) : null;
   const stored = useStoredTestData(storeId);
+  const captureOn = sampleCaptureEnabled(useBootFlags());
   // Pins write through only once the store has answered; until then they're page state.
   const pinStore = stored.query.isSuccess ? storeId : null;
   // Saved pins replace the page's own whenever they're read: after a pin write, they agree.
@@ -303,15 +303,10 @@ export function TestPanel(props: {
   const moving = playing && result !== null && !stale && result.shown < result.events.length;
   // Once stopped by an edit or the end, it stays stopped: Undo mustn't set it moving again.
   if (playing && !moving) setPlaying(false);
-  useEffect(() => {
-    if (!moving) return;
-    const timer = setTimeout(() => {
-      onResult({ ...result, shown: result.shown + 1 });
-    }, PLAYBACK_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [moving, result, onResult]);
+  // Playback only moves when the author presses Play, at the run page's pace (REQ-354).
+  usePlayTimer(moving, shown, () => {
+    if (result !== null) onResult({ ...result, shown: Math.min(result.shown + 1, total) });
+  });
 
   const pinned = Object.keys(settings.pins).filter((id) =>
     definition.nodes.some((n) => n.id === id),
@@ -387,6 +382,22 @@ export function TestPanel(props: {
             {savedNote}
           </span>
         </div>
+      )}
+      {storeId !== null && captureOn && (
+        <CaptureSample
+          workflowId={storeId}
+          name={sampleName.trim() === '' ? 'Captured request' : sampleName.trim()}
+          onError={(error) => {
+            setProblem({ error });
+          }}
+          onCaptured={(id) => {
+            void attempt(async () => {
+              await stored.refresh();
+              const sample = await calls.getSample(storeId, id);
+              setSettings((s) => ({ ...s, triggerText: JSON.stringify(sample.data, null, 2) }));
+            });
+          }}
+        />
       )}
       {storeId !== null && stored.query.isError && (
         <p className="m-0 text-sm text-fg-muted">
@@ -518,56 +529,31 @@ export function TestPanel(props: {
               Your draft changed after this simulation. Run it again to see the new path.
             </p>
           )}
-          <div role="group" aria-label="Playback" className="flex flex-wrap items-center gap-1">
-            <Button
-              variant="secondary"
-              className={SMALL}
-              aria-disabled={stale}
-              onClick={() => {
-                if (stale) return;
-                if (!moving && shown >= total) show(1);
-                setPlaying(!moving);
-              }}
-            >
-              {moving ? 'Pause' : 'Play'}
-            </Button>
-            <Button
-              variant="secondary"
-              className={SMALL}
-              aria-disabled={stale || shown <= 1}
-              onClick={() => {
-                setPlaying(false);
-                show(shown - 1);
-              }}
-            >
-              Previous
-            </Button>
-            <Button
-              variant="secondary"
-              className={SMALL}
-              aria-disabled={stale || shown >= total}
-              onClick={() => {
-                setPlaying(false);
-                show(shown + 1);
-              }}
-            >
-              Next
-            </Button>
-            <Button
-              variant="secondary"
-              className={SMALL}
-              aria-disabled={stale || shown >= total}
-              onClick={() => {
-                setPlaying(false);
-                show(total);
-              }}
-            >
-              Show the end
-            </Button>
+          <PlaybackBar
+            noun="event"
+            at={shown}
+            total={total}
+            playing={moving}
+            unavailable={stale}
+            onGo={(n) => {
+              setPlaying(false);
+              show(n);
+            }}
+            onPlay={() => {
+              if (shown >= total) show(1);
+              setPlaying(true);
+            }}
+            onPause={() => {
+              setPlaying(false);
+            }}
+            onHold={() => {
+              setPlaying(false);
+            }}
+          >
             <span aria-live="polite" className="text-xs">
               {`Showing ${String(shown)} of ${String(total)}`}
             </span>
-          </div>
+          </PlaybackBar>
           <ol className="m-0 grid gap-1 pl-5 text-sm">
             {result.events.map((e, i) => (
               <li

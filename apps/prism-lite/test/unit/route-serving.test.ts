@@ -8,7 +8,7 @@ import type {
   StoredConnection,
 } from '../../src/repositories/connection-repository.js';
 import { createGatewayService } from '../../src/services/gateway-service.js';
-import type { UpstreamCall, UpstreamResult } from '../../src/services/ports.js';
+import type { UpstreamCall, UpstreamResult } from '../../src/domain/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
 import {
   fakeCache,

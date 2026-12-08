@@ -15,6 +15,23 @@ describe('declared engine features', () => {
     expect(features(false)).toContain('send_email_step');
   });
 
+  it('REQ-475: retrieve_step is declared only by a worker that can embed a query and read the bases', () => {
+    const listed = ['code', 'call_operation', 'retrieve'];
+    const features = (knowledge: boolean | undefined) =>
+      declaredFeatures({
+        secrets: false,
+        enforceLimits: false,
+        extensionNodeTypes: runnableExtensionTypes(listed, {
+          operations: false,
+          ...(knowledge === undefined ? {} : { knowledge }),
+        }),
+      });
+    expect(features(true)).toContain('retrieve_step');
+    expect(features(false)).not.toContain('retrieve_step');
+    expect(features(undefined)).not.toContain('retrieve_step');
+    expect(features(true)).not.toContain('call_operation_step');
+  });
+
   it('REQ-581: production workers declare recovery independently of API admission', () => {
     expect(
       declaredFeatures({ secrets: false, enforceLimits: false, recoveryStepCeiling: 1_000 }),
@@ -81,6 +98,13 @@ describe('declared engine features', () => {
     expect(declaredFeatures({ secrets: true, enforceLimits: false })).not.toContain(
       'oauth2_connections',
     );
+  });
+
+  it('REQ-416: ai_routes is declared only by a worker that calls the gateway and can open run keys', () => {
+    expect(declaredFeatures({ secrets: true, enforceLimits: false, aiRoutes: true })).toContain(
+      'ai_routes',
+    );
+    expect(declaredFeatures({ secrets: true, enforceLimits: false })).not.toContain('ai_routes');
   });
 
   it('REQ-499: every worker declares ai_input_guard, since every ai executor applies the guard', () => {

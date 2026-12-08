@@ -253,3 +253,27 @@ describe('Airtable find and update badges (REQ-473)', () => {
     });
   });
 });
+
+describe('Notion query and update badges (REQ-473)', () => {
+  it('REQ-473: a query is a read with no badge, and an update says what Notion keeps', () => {
+    const auth = { authorization: { $connection: 'notion' } };
+    expect(stepIdempotency({ type: 'notion_query_pages', params: { auth } }, new Map())).toBeNull();
+    expect(stepIdempotency({ type: 'notion_update_page', params: { auth } }, new Map())).toEqual({
+      support: 'not_honoured',
+      source: 'vendor',
+      by: 'Notion',
+    });
+  });
+});
+
+describe('Sheets find and update badges (REQ-473)', () => {
+  it('REQ-473: a find is a read with no badge, and an update says what Sheets keeps', () => {
+    const auth = { authorization: { $connection: 'sheets' } };
+    expect(stepIdempotency({ type: 'sheets_find_rows', params: { auth } }, new Map())).toBeNull();
+    expect(stepIdempotency({ type: 'sheets_update_row', params: { auth } }, new Map())).toEqual({
+      support: 'not_honoured',
+      source: 'vendor',
+      by: 'Google Sheets',
+    });
+  });
+});

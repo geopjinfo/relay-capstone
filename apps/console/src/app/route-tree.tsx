@@ -7,7 +7,7 @@ import {
   useRouterState,
   type RouterHistory,
 } from '@tanstack/react-router';
-import { lazy, Suspense, type JSX } from 'react';
+import { lazy, Suspense, useEffect, type JSX } from 'react';
 import { ApprovalsPage } from '../routes/approvals-page.js';
 import { RunDetailPage } from '../routes/run-detail-page.js';
 import { RunsPage } from '../routes/runs-page.js';
@@ -25,6 +25,7 @@ import { toOverviewRange } from './overview-range.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
 import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
+import { markBuilderOpened } from '../getting-started/checklist.js';
 import { pageTransition } from '../motion/transitions.js';
 import { parseSearch, stringifySearch } from './search.js';
 import { isAdminSection, isLegacySettingsPage, type AdminSectionId } from './settings.js';
@@ -159,14 +160,31 @@ const WorkflowDetailPage = lazy(async () => {
   return { default: module.WorkflowDetailPage };
 });
 
+/** `?from=&to=` opens the Changes section on those two versions (REQ-374); kept as text. */
+export interface WorkflowSearch {
+  from?: string | undefined;
+  to?: string | undefined;
+}
+
 const workflowRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'workflows/$workflowId',
+  validateSearch: (search: Record<string, unknown>): WorkflowSearch => ({
+    from: text(search['from']),
+    to: text(search['to']),
+  }),
   component: function WorkflowRoute(): JSX.Element {
     const { workflowId } = workflowRoute.useParams();
+    const { from, to } = workflowRoute.useSearch();
+    const older = version(from);
+    const newer = version(to);
     return (
       <Suspense fallback={<Loading />}>
-        <WorkflowDetailPage key={workflowId} workflowId={workflowId} />
+        <WorkflowDetailPage
+          key={workflowId}
+          workflowId={workflowId}
+          compare={older === null || newer === null ? null : { from: older, to: newer }}
+        />
       </Suspense>
     );
   },
@@ -179,6 +197,10 @@ const builderRoute = createRoute({
   component: function BuilderRoute(): JSX.Element {
     const { workflowId } = builderRoute.useParams();
     const signedIn = useSignedIn();
+    useEffect(() => {
+      // Ticks the getting-started list (REQ-365); only a session can open the builder.
+      if (signedIn) markBuilderOpened();
+    }, [signedIn]);
     if (!signedIn) {
       return (
         <section aria-labelledby="builder-title">
@@ -508,6 +530,26 @@ const describeRoute = createRoute({
   },
 });
 
+const NewWorkflowPage = lazy(async () => {
+  const module = await import('../routes/new-workflow-page.js');
+  return { default: module.NewWorkflowPage };
+});
+
+/** `#/new`: the new-workflow start screen (REQ-519), a signed-in session only. */
+const newWorkflowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'new',
+  component: function NewWorkflowRoute(): JSX.Element {
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <NewWorkflowPage />
+      </Suspense>
+    );
+  },
+});
+
 export interface IntegrationsSearch {
   connection?: string | undefined;
   consent?: string | undefined;
@@ -561,6 +603,30 @@ const auditRoute = createRoute({
 
 /** `#/ai/requests?…`: the AI gateway's request log (REQ-419), its filters in the URL. */
 export type AiRequestsSearch = AiRequestsSearchText;
+
+const SampleRunPage = lazy(async () => {
+  const module = await import('../routes/sample-run-page.js');
+  return { default: module.SampleRunPage };
+});
+
+/** `#/getting-started/sample-run?step=N`: the recorded run (REQ-365), a signed-in session only. */
+const sampleRunRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'getting-started/sample-run',
+  validateSearch: (search: Record<string, unknown>): RunSearch => {
+    return { step: text(search['step']) };
+  },
+  component: function SampleRunRoute(): JSX.Element {
+    const { step } = sampleRunRoute.useSearch();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <SampleRunPage step={parseStepSeq(step)} />
+      </Suspense>
+    );
+  },
+});
 
 const AI_REQUEST_KEYS = [
   'route',
@@ -632,6 +698,46 @@ const aiUsageRoute = createRoute({
     return (
       <Suspense fallback={<Loading />}>
         <AiUsagePage
+          search={search}
+          onChange={(next) => {
+            void navigate({ search: next });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
+const AiEvalsPage = lazy(async () => {
+  const module = await import('../routes/ai-evals-page.js');
+  return { default: module.AiEvalsPage };
+});
+
+/** `#/ai/evals?suite=&run=`: eval suites and their runs (REQ-283), the selection in the URL. */
+const aiEvalsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'ai/evals',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { suite?: string | undefined; run?: string | undefined } => ({
+    suite: text(search['suite']),
+    run: text(search['run']),
+  }),
+  component: function AiEvalsRoute(): JSX.Element {
+    const search = aiEvalsRoute.useSearch();
+    const navigate = aiEvalsRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) {
+      return (
+        <section aria-labelledby="ai-evals-title">
+          <h1 id="ai-evals-title">AI evals</h1>
+          <p>The AI evals page needs a signed-in session. A token tab can&apos;t open it.</p>
+        </section>
+      );
+    }
+    return (
+      <Suspense fallback={<Loading />}>
+        <AiEvalsPage
           search={search}
           onChange={(next) => {
             void navigate({ search: next });
@@ -736,6 +842,7 @@ export const routeTree = rootRoute.addChildren([
   builderRoute,
   runsRoute,
   runRoute,
+  sampleRunRoute,
   approvalsRoute,
   approvalCardRoute,
   slackLinkRoute,
@@ -743,11 +850,13 @@ export const routeTree = rootRoute.addChildren([
   auditRoute,
   aiRequestsRoute,
   aiUsageRoute,
+  aiEvalsRoute,
   integrationsRoute,
   integrationChangesRoute,
   templatesRoute,
   templateUseRoute,
   describeRoute,
+  newWorkflowRoute,
   settingsRoute,
   adminRoute,
   adminSectionRoute,

@@ -1,4 +1,4 @@
-import type { GatewayLog } from './ports.js';
+import type { GatewayLog } from '../domain/ports.js';
 
 export interface SweeperDeps {
   /** Expires up to `limit` dead holds and returns how many it expired. */

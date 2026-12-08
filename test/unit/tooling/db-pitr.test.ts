@@ -81,7 +81,8 @@ case "$*" in
   *":/old --entrypoint"*) [[ "\${SWAP_FAILS:-}" != 1 ]] || exit 1 ;;
   *":/new --entrypoint"*) [[ "\${SWAP_FAILS:-}" != 2 ]] || exit 1 ;;
   *"up -d --wait"*) [[ -z "\${UP_FAILS:-}" ]] || exit 1; touch "${bin}/up" ;;
-  *"config --images"*) echo postgres:16-alpine ;;
+  *"config --images postgres"*) echo pgvector/pgvector:0.8.7-pg16 ;;
+  *"INSERT INTO backup_records"*) [[ -z "\${RECORD_FAILS:-}" ]] || exit 1 ;;
   "run --rm -i"*) cat > /dev/null; [[ -z "\${RECOVERY_FAILS:-}" ]] || exit 1 ;;
   *) cat > /dev/null ;;
 esac
@@ -157,6 +158,10 @@ describe('db:pitr (REQ-272)', () => {
     expect(r.calls[0]).toBe(
       'docker compose exec -T postgres pg_basebackup -U relay -D - -Ft -X fetch -c fast',
     );
+    // REQ-433: the base is recorded for System health with its encrypted size.
+    expect(r.calls[1]).toMatch(
+      /^docker compose exec -T postgres psql -U relay -d relay -v ON_ERROR_STOP=1 -qc INSERT INTO backup_records \(kind, bytes\) VALUES \('pitr_base', \d+\)$/,
+    );
     const set = files(dir).sort();
     expect(set).toHaveLength(3);
     expect(set[0]).toMatch(/^base-\d{8}T\d{6}Z\.sha256\.enc$/);
@@ -184,6 +189,14 @@ describe('db:pitr (REQ-272)', () => {
     const again = run(['wal', dir], env);
     expect(again.out).toContain('0 new WAL file(s)');
     expect(again.calls.filter((c) => c.includes('cat /wal/'))).toEqual([]);
+  });
+
+  it('REQ-433: a base whose record fails only warns, and the base is kept', () => {
+    const dir = join(temp('relay-pitr-set-'), 'set');
+    const r = run(['base', dir], { RELAY_BACKUP_KEY_FILE: keyFile(), RECORD_FAILS: '1' });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("couldn't record the base for System health");
+    expect(files(dir).filter((f) => f.endsWith('.tar.enc'))).toHaveLength(1);
   });
 
   it('REQ-272: a base that writes nothing usable fails and leaves no backup behind', () => {

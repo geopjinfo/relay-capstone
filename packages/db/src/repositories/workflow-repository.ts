@@ -129,9 +129,14 @@ export interface WorkflowRepository {
    * just validated, so a concurrent edit can't publish unchecked. Freezes it as the next version,
    * or serves the latest version again when the definition equals it, so publishing twice makes
    * one version (REQ-220). Locks the workflow row first (FOR NO KEY UPDATE), so concurrent
-   * publishes number in turn while triggers keep inserting runs.
+   * publishes number in turn while triggers keep inserting runs. `frozen` is what the version
+   * holds when it differs from the draft: the draft with its prompt references resolved (REQ-282).
    */
-  publish(id: string, validated: WorkflowDefinition): Promise<PublishOutcome>;
+  publish(
+    id: string,
+    validated: WorkflowDefinition,
+    frozen?: WorkflowDefinition,
+  ): Promise<PublishOutcome>;
 }
 
 /** The most rows one workflows page holds (REQ-225). */
@@ -505,8 +510,9 @@ export function createWorkflowRepository(
         : { kind: 'updated', workflow: toWorkflow(row) };
     },
 
-    async publish(id, validated) {
+    async publish(id, validated, frozen = validated) {
       const body = json(validated);
+      const versionBody = json(frozen);
       const locked = await db
         .selectFrom('workflows')
         .select(['workspace_id', sql<boolean>`definition = ${body}::jsonb`.as('same')])
@@ -519,7 +525,7 @@ export function createWorkflowRepository(
       if (!locked.same) return { kind: 'changed' };
       const latest = await db
         .selectFrom('workflow_versions')
-        .select(['version', sql<boolean>`definition = ${body}::jsonb`.as('same')])
+        .select(['version', sql<boolean>`definition = ${versionBody}::jsonb`.as('same')])
         .where('workspace_id', '=', locked.workspace_id)
         .where('workflow_id', '=', id)
         .orderBy('version', 'desc')
@@ -535,7 +541,7 @@ export function createWorkflowRepository(
             workspace_id: locked.workspace_id,
             workflow_id: id,
             version,
-            definition: body,
+            definition: versionBody,
           })
           .execute();
       }

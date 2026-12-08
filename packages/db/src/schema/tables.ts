@@ -48,7 +48,7 @@ export interface RunsTable {
   workflow_id: string;
   definition_snapshot: Json;
   status: Defaulted<RunStatusColumn>;
-  trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure';
+  trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
   input: ColumnType<unknown, string | undefined, string>;
   current_node_id: string | null;
   steps_executed: Defaulted<number>;
@@ -68,6 +68,8 @@ export interface RunsTable {
   secret_pins: ColumnType<unknown, string | undefined, string>;
   /** Connection name to the version this run uses (REQ-460); `{}` when it references none. */
   connection_pins: ColumnType<unknown, string | undefined, string>;
+  /** AI route name to the version this run pinned on first use (REQ-416); `{}` when none. */
+  route_pins: ColumnType<unknown, string | undefined, string>;
   /** Engine features the claiming worker must declare (REQ-223b, D-313); `{}` when none. */
   required_features: Defaulted<string[]>;
   /** The schedule occurrence a `schedule` run fired for (REQ-233); null for other runs. */
@@ -86,6 +88,11 @@ export interface RunsTable {
   recovery_continuation: ColumnType<unknown, string | null | undefined, string | null>;
   /** Node id to model, pinned at the run's first claim with RELAY_AI_NODE_MODELS on (REQ-289). */
   ai_node_models: ColumnType<unknown, string | null | undefined, string | null>;
+  /** A child run's parent and the call_workflow step that started it (REQ-285); null otherwise. */
+  parent_run_id: Defaulted<string | null>;
+  parent_step_seq: Defaulted<number | null>;
+  /** Calls from the top run down: 0 for a run nobody called, at most 3. */
+  call_depth: Defaulted<number>;
 }
 
 export interface StepsTable {
@@ -153,6 +160,10 @@ export interface WaitpointsTable {
   deadline_at: Timestamp;
   settled_at: Defaulted<Date | null>;
   created_at: CreatedAt;
+  /** `child_run` for a call_workflow step (REQ-285); event deliveries match `event` rows only. */
+  kind: Defaulted<'event' | 'child_run'>;
+  /** A child_run row's `{workflow_id, input}`; null on an event row. */
+  request: ColumnType<unknown, string | null | undefined, string | null>;
 }
 
 export interface JobsTable {
@@ -439,7 +450,112 @@ export interface AiBudgetsTable {
   updated_by: string | null;
 }
 
-/** A day's AI spend that sat far above its trailing median (REQ-598). */
+/** One version of an eval suite (REQ-283); versions are append-only. */
+export interface EvalSuitesTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  prompt: string;
+  output_schema: ColumnType<unknown, string, never>;
+  model: string | null;
+  cases: ColumnType<unknown, string, never>;
+  case_count: ColumnType<number, never, never>;
+  created_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
+/** A knowledge base for the retrieval step (REQ-475); exists only on a pgvector server. */
+export interface KnowledgeBasesTable {
+  workspace_id: string;
+  name: string;
+  embedding_model: string;
+  created_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
+/** One document of a knowledge base (REQ-475). */
+export interface KbDocumentsTable {
+  id: Generated<string>;
+  workspace_id: string;
+  kb_name: string;
+  title: string;
+  source: string | null;
+  bytes: number;
+  chunk_count: number;
+  created_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
+/** A document's chunk and its embedding, written as pgvector's text form '[x,y,…]' (REQ-475). */
+export interface KbChunksTable {
+  workspace_id: string;
+  kb_name: string;
+  document_id: string;
+  seq: number;
+  text: string;
+  embedding: ColumnType<string, string, never>;
+}
+
+/** An eval run of one suite version (REQ-283 part two). */
+export interface EvalRunsTable {
+  id: string;
+  workspace_id: string;
+  suite_name: string;
+  suite_version: number;
+  model: string | null;
+  state: ColumnType<EvalRunState, EvalRunState | undefined, EvalRunState>;
+  cases_total: number;
+  error_code: ColumnType<string | null, string | null | undefined, string | null>;
+  error_message: ColumnType<string | null, string | null | undefined, string | null>;
+  lease_owner: ColumnType<string | null, string | null | undefined, string | null>;
+  lease_expires_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  created_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+  started_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  finished_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  /** The occurrence a scheduled run fired for (REQ-500); null for a run started by hand. */
+  scheduled_for: ColumnType<Date | null, Date | string | null | undefined, never>;
+  /** The gateway route the run calls instead of a model (REQ-500 part three); null for none. */
+  route: ColumnType<string | null, string | null | undefined, never>;
+  /** The route version it calls: picked at start, or pinned on the first answer. */
+  route_version: ColumnType<number | null, number | null | undefined, number>;
+}
+
+/** A suite's cron schedule (REQ-500 part two, migration 0098). */
+export interface EvalSchedulesTable {
+  workspace_id: string;
+  suite_name: string;
+  cron: string;
+  timezone: string;
+  next_fire_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  paused_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  last_fired_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  last_run_id: ColumnType<string | null, string | null | undefined, string | null>;
+  created_by: ColumnType<string | null, string | null | undefined, never>;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+export type EvalRunState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+/** One case's result in an eval run; inserted once, never changed. */
+export interface EvalResultsTable {
+  run_id: string;
+  workspace_id: string;
+  case_index: number;
+  case_id: string;
+  outcome: 'pass' | 'fail' | 'error';
+  output: ColumnType<unknown, string | null, never>;
+  mismatched: ColumnType<string[], string[] | undefined, never>;
+  error_code: string | null;
+  model_returned: string | null;
+  prompt_tokens: ColumnType<number, number | undefined, never>;
+  completion_tokens: ColumnType<number, number | undefined, never>;
+  cost_micros: ColumnType<string | null, string | bigint | null, never>;
+  latency_ms: number | null;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
 /** The UTC days rolled up for spend anomaly sweeps, and whether one judged them (REQ-598). */
 export interface AiSpendAnomalyDaysTable {
   workspace_id: string;
@@ -465,6 +581,7 @@ export interface AiSpendDailyTable {
   top_model: string;
 }
 
+/** A day's AI spend that sat far above its trailing median (REQ-598). */
 export interface AiSpendAnomaliesTable {
   id: string;
   seq: ColumnType<string, never, never>;
@@ -715,6 +832,57 @@ export interface WorkflowSamplesTable {
   expires_at: ColumnType<Date, Date | string, Date | string>;
 }
 
+/** Sample capture sessions (REQ-336): single-use, ten-minute URLs that write a trigger sample. */
+export interface SampleCapturesTable {
+  workspace_id: string;
+  workflow_id: string;
+  id: string;
+  token_hash: Buffer;
+  name: string;
+  created_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  expires_at: ColumnType<Date, Date | string, Date | string>;
+  used_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  sample_id: string | null;
+}
+
+/** Who has a workflow's builder open (REQ-330); a row older than 30 s counts as gone. */
+export interface BuilderPresenceTable {
+  workspace_id: string;
+  workflow_id: string;
+  principal: string;
+  label: string;
+  editing: Defaulted<boolean>;
+  seen_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** The builder's soft edit lock (REQ-330): one row per workflow, live until `expires_at`. */
+export interface BuilderLocksTable {
+  workspace_id: string;
+  workflow_id: string;
+  holder: string;
+  holder_label: string;
+  expires_at: ColumnType<Date, Date | string, Date | string>;
+  taken_from: string | null;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** Review comments on steps (REQ-331): a root per thread and its replies. */
+export interface WorkflowCommentsTable {
+  workspace_id: string;
+  workflow_id: string;
+  id: string;
+  node_id: string;
+  thread_id: string | null;
+  body: string;
+  author: string;
+  author_label: string;
+  mention_user_ids: Defaulted<string[]>;
+  created_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  resolved_at: Timestamp | null;
+  resolved_by_label: string | null;
+}
+
 /** One row per live worker process and what it declares (REQ-223b, D-313). */
 export interface WorkerPresenceTable {
   owner: string;
@@ -832,6 +1000,20 @@ export interface ApprovalPoliciesTable {
   assignee_input_path: ColumnType<string | null, string | null | undefined, never>;
 }
 
+/** An accepted security page warning (REQ-602); revoking sets the two revoked columns. */
+export interface SecurityAcceptancesTable {
+  id: string;
+  workspace_id: string;
+  code: string;
+  subject: string;
+  reason: string;
+  review_at: Date | null;
+  accepted_by: string;
+  accepted_at: Generated<Date>;
+  revoked_at: Date | null;
+  revoked_by: string | null;
+}
+
 /** One reminder or escalation notice the api sent for a waiting gate (REQ-488 part two). */
 export interface ApprovalNoticesTable {
   /** bigint identity, read as text. */
@@ -854,6 +1036,42 @@ export interface WorkflowGitSourcesTable {
   commit_sha: string;
   updated_by: string;
   updated_at: Generated<Date>;
+}
+
+/** A draft review (REQ-591): bound to the draft's sha256; decided rows stay as history. */
+export type WorkflowReviewStatus = 'requested' | 'approved' | 'changes_requested' | 'withdrawn';
+export interface WorkflowReviewsTable {
+  id: string;
+  workspace_id: string;
+  workflow_id: string;
+  definition_sha256: string;
+  status: ColumnType<WorkflowReviewStatus, WorkflowReviewStatus | undefined, WorkflowReviewStatus>;
+  requested_by: string;
+  requested_at: Generated<Date>;
+  decided_by: string | null;
+  decided_at: Date | null;
+  note: string | null;
+}
+
+export interface PromptsTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  hash: string;
+  body: string;
+  created_by: string;
+  created_at: Generated<Date>;
+}
+
+/** A comment on a draft review, optionally on one node (REQ-591). Never edited or deleted. */
+export interface WorkflowReviewCommentsTable {
+  id: string;
+  workspace_id: string;
+  review_id: string;
+  node_id: string | null;
+  author: string;
+  body: string;
+  created_at: CreatedAt;
 }
 
 export interface RetryPoliciesTable {
@@ -973,9 +1191,13 @@ export interface Database {
   approval_policies: ApprovalPoliciesTable;
   approval_votes: ApprovalVotesTable;
   approval_notices: ApprovalNoticesTable;
+  security_acceptances: SecurityAcceptancesTable;
   approval_answers: ApprovalAnswersTable;
   retry_policies: RetryPoliciesTable;
+  prompts: PromptsTable;
   workflow_git_sources: WorkflowGitSourcesTable;
+  workflow_reviews: WorkflowReviewsTable;
+  workflow_review_comments: WorkflowReviewCommentsTable;
   org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
@@ -1007,6 +1229,13 @@ export interface Database {
   ai_spend_anomaly_days: AiSpendAnomalyDaysTable;
   ai_spend_daily: AiSpendDailyTable;
   ai_budget_holds: AiBudgetHoldsTable;
+  eval_suites: EvalSuitesTable;
+  knowledge_bases: KnowledgeBasesTable;
+  kb_documents: KbDocumentsTable;
+  kb_chunks: KbChunksTable;
+  eval_runs: EvalRunsTable;
+  eval_results: EvalResultsTable;
+  eval_schedules: EvalSchedulesTable;
   ai_run_keys: AiRunKeysTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;
@@ -1031,6 +1260,10 @@ export interface Database {
   workflow_ui: WorkflowUiTable;
   workflow_builder_drafts: WorkflowBuilderDraftsTable;
   workflow_samples: WorkflowSamplesTable;
+  sample_captures: SampleCapturesTable;
+  builder_presence: BuilderPresenceTable;
+  builder_locks: BuilderLocksTable;
+  workflow_comments: WorkflowCommentsTable;
   rate_limit_buckets: RateLimitBucketsTable;
   bulk_actions: BulkActionsTable;
   bulk_action_runs: BulkActionRunsTable;

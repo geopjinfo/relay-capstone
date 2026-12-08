@@ -83,8 +83,10 @@ describe('#/try (hosted trial)', () => {
     expect(join?.headers.get('authorization')).toBeNull();
     const list = calls.find((c) => c.path === '/demo/workflows');
     expect(list?.headers.get('authorization')).toBe(`Bearer ${TOKEN}`);
-    // Only the demo api is called: no platform route, no session probe.
-    expect(calls.every((c: Recorded) => c.path.startsWith('/demo/'))).toBe(true);
+    // Only the demo api and the chaos demo's probe are called: no platform route, no session probe.
+    expect(
+      calls.every((c: Recorded) => c.path.startsWith('/demo/') || c.path === '/chaos/demo/stats'),
+    ).toBe(true);
     expect(await axeViolations(container)).toEqual([]);
   });
 
@@ -152,6 +154,44 @@ describe('#/try (hosted trial)', () => {
     });
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('REQ-585: the refund showcase starts with a seeded order and a delivery age its rule reads', async () => {
+    const user = userEvent.setup();
+    const REFUND = 'wf_refund_once_demo';
+    const { calls } = renderTry(
+      {
+        'GET /demo/workflows': () =>
+          json(200, {
+            workflows: [
+              {
+                workflow_id: REFUND,
+                name: 'Refund once (demo, rule-based check)',
+                description: 'The policy check is a fixed rule here, not a model.',
+              },
+            ],
+          } satisfies DemoWorkflowList),
+        'POST /demo/runs': () => json(202, { run_id: 'run_r1', status: 'queued' }),
+        'GET /demo/runs': () => json(200, { runs: [] } satisfies DemoRunList),
+      },
+      { stored: true },
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Start Refund once (demo, rule-based check)' }),
+    );
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === 'POST' && c.path === '/demo/runs')).toBe(true);
+    });
+    const start = calls.find((c) => c.method === 'POST' && c.path === '/demo/runs');
+    expect(JSON.parse(start?.body ?? '{}')).toEqual({
+      workflow_id: REFUND,
+      input: {
+        order_id: 'ord_2001',
+        amount_usd: 89,
+        days_since_delivery: 6,
+        customer_email: 'buyer@example.com',
+      },
     });
   });
 

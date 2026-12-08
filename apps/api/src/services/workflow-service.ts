@@ -20,10 +20,13 @@ import {
   agentMcpConnections,
   approvalWitness,
   CheckCache,
+  definitionPromptHashes,
   nextFireAfter,
   operationKey,
   pinnedOperationOf,
+  retrieveKnowledgeBaseOf,
   lintDefinition,
+  resolvePromptRefs,
   MAX_CODE_SOURCE_BYTES,
   validateDefinition,
   type Catalog,
@@ -41,6 +44,8 @@ import {
 import type { CodeLanguage } from '@relay/code-sandbox';
 import type { AuditSource } from '../lib/audit-source.js';
 import { canonicalJson } from '../lib/canonical-json.js';
+import { definitionSha256 } from '../lib/definition-sha.js';
+import { promptHash } from '../lib/prompt-hash.js';
 import { decide, denialMessage, type Actor } from '../lib/permissions.js';
 import { restoreRedacted } from '../lib/redact.js';
 import type { Logger } from '../observability/logger.js';
@@ -183,6 +188,8 @@ export const MAX_CODE_CHECKS = 25;
 const UNREAD = Symbol('unread');
 /** Pinned operations one publish reads before its transaction (REQ-494, D-1517). */
 const MAX_OPERATION_READS = 30;
+// The same 1 MiB the request body allows, so a frozen version is never bigger than a sent one.
+const MAX_FROZEN_BYTES = 1_048_576;
 // Compiled checks shared by every publish; two per pin, so one publish's all fit (issue #466).
 const operationChecks = new CheckCache(2 * MAX_OPERATION_READS + 4);
 type StoredDefinition = WorkflowDefinition | null | typeof UNREAD;
@@ -241,6 +248,8 @@ export async function updateDefinitionIn(
     readonly source: AuditSource;
     /** RELAY_GIT_WORKFLOWS (REQ-504): a workflow managed in Git refuses edits from elsewhere. */
     readonly gitWorkflows?: boolean;
+    /** The builder draft's last writer, when a commit brings a draft in (REQ-591). */
+    readonly draftBy?: string | null;
   },
 ): Promise<Result<WorkflowRecord>> {
   // A definition read back from a GET keeps its stored secrets where it says [Redacted].
@@ -273,6 +282,7 @@ export async function updateDefinitionIn(
       before: { name: stored.name, status: stored.status },
       after: { name: res.workflow.name, status: res.workflow.status },
       ...commitOf(gitWorkflows, opts.source),
+      ...(opts.draftBy === undefined || opts.draftBy === null ? {} : { draft_by: opts.draftBy }),
     },
   });
   opts.log.info({ workflow_id: id }, 'workflow updated');
@@ -321,8 +331,17 @@ export function createWorkflowService(deps: {
   readonly webhookDedupe?: boolean;
   /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
   readonly liveEdit?: boolean;
+  /**
+   * RELAY_PROMPT_REGISTRY (REQ-282): an ai or agent prompt may be `{"$prompt": "<sha256>"}`, and
+   * publish freezes the text it names into the version, so a run never reads the registry.
+   */
+  readonly promptRegistry?: boolean;
   /** RELAY_GIT_WORKFLOWS (REQ-504): workflows managed in Git refuse edits that name no commit. */
   readonly gitWorkflows?: boolean;
+  /**
+   * RELAY_DRAFT_REVIEW (REQ-591): whether publish_requires_review is on now. Unset never asks.
+   */
+  readonly requireReview?: () => Promise<boolean>;
   /** RELAY_WORKFLOW_USAGE: publish accepts a usage block (REQ-620). */
   readonly workflowUsage?: boolean;
   /** RELAY_SCHEDULES: publish checks schedule settings and keeps the schedule row in step (REQ-233). */
@@ -349,6 +368,8 @@ export function createWorkflowService(deps: {
    * the graded contract, codes included, stays v1's (REQ-085, REQ-499).
    */
   readonly guardsField?: boolean;
+  /** RELAY_PROVIDER_CONNECTIONS: a definition may carry an `ai_routes` block (REQ-416). */
+  readonly aiRoutes?: boolean;
   /**
    * Masking a new workflow gets when its definition has no `redaction` block of its own; production
    * sets the built-in patterns (REQ-571). An explicit block, even an empty one, is kept as sent.
@@ -380,6 +401,11 @@ export function createWorkflowService(deps: {
   readonly operationReads?: (
     pins: readonly PinnedOperationRef[],
   ) => Promise<ReadonlyMap<string, PublishOperation | null>>;
+  /**
+   * RELAY_KNOWLEDGE_BASE: whether each knowledge base retrieve nodes name exists in the
+   * workspace (REQ-475, D-1665). Publish refuses a missing one.
+   */
+  readonly knowledgeBaseReads?: (names: readonly string[]) => Promise<ReadonlyMap<string, boolean>>;
 }): WorkflowService {
   const { uow, catalog } = deps;
   const guardsRefused = (definition: WorkflowDefinition) =>
@@ -392,6 +418,18 @@ export function createWorkflowService(deps: {
           },
         ])
       : undefined;
+  // Graded never takes ai_routes (REQ-416): refused as v1 refused any unknown key.
+  const aiRoutesRefused = (definition: WorkflowDefinition) =>
+    deps.guardsField === false && definition.ai_routes !== undefined
+      ? fail('invalid_request', 'ai_routes is accepted under the production profile only', [
+          {
+            code: 'invalid_request',
+            path: 'body.ai_routes',
+            message: 'not accepted under the graded profile',
+          },
+        ])
+      : undefined;
+
   const redactionRefused = (definition: WorkflowDefinition) =>
     deps.redaction === false && definition.redaction !== undefined
       ? fail('invalid_request', 'redaction is accepted under the production profile only', [
@@ -401,7 +439,7 @@ export function createWorkflowService(deps: {
             message: 'not accepted under the graded profile',
           },
         ])
-      : undefined;
+      : aiRoutesRefused(definition);
 
   // Publish's warning says a node is reachable without its approval; the builder also needs
   // the run that does it, so the canvas can light that path (REQ-312).
@@ -422,6 +460,7 @@ export function createWorkflowService(deps: {
     priority: deps.priority === true,
     failureRouting: deps.failureRouting === true,
     aiInputGuard: deps.aiInputGuard === true,
+    aiRoutes: deps.aiRoutes === true,
     agentNode: deps.agentNode === true,
     mcpTools: deps.mcpConnections !== undefined,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
@@ -436,7 +475,8 @@ export function createWorkflowService(deps: {
    */
   const optionsFor = async (def: StoredDefinition): Promise<ValidateOptions> => {
     const base = await codeOptionsFor(def);
-    const withMcp = await mcpOptionsFor(def, base);
+    const withKb = await knowledgeOptionsFor(def, base);
+    const withMcp = await mcpOptionsFor(def, withKb);
     const reads = deps.operationReads;
     if (reads === undefined || def === UNREAD || def === null) return withMcp;
     const pins = new Map<string, PinnedOperationRef>();
@@ -457,6 +497,22 @@ export function createWorkflowService(deps: {
       operationChecks.get(op.outputCheck);
     }
     return { ...withMcp, operations, operationChecks };
+  };
+
+  /** The knowledge bases retrieve nodes name, read before publish's transaction (REQ-475). */
+  const knowledgeOptionsFor = async (
+    def: StoredDefinition,
+    base: ValidateOptions,
+  ): Promise<ValidateOptions> => {
+    const reads = deps.knowledgeBaseReads;
+    if (reads === undefined || def === UNREAD || def === null) return base;
+    const names = new Set<string>();
+    for (const node of def.nodes) {
+      const kb = retrieveKnowledgeBaseOf(node);
+      if (kb !== null) names.add(kb);
+    }
+    if (names.size === 0) return base;
+    return { ...base, knowledgeBases: await reads([...names]) };
   };
 
   /** The MCP connections agent nodes name, read before publish's transaction (REQ-286). */
@@ -577,6 +633,48 @@ export function createWorkflowService(deps: {
     return parts === null ? null : deps.pageKey(parts[0] ?? '', parts[1] ?? '');
   };
 
+  /** Freezes `definition` with the texts read for its hashes, and caps the result (REQ-282). */
+  const freezeWith = (
+    definition: WorkflowDefinition,
+    stored: ReadonlyMap<string, string>,
+  ): Result<WorkflowDefinition> => {
+    // Trust no stored pair: a text filed under a hash it doesn't hash to resolves as unknown.
+    const bodies = new Map([...stored].filter(([hash, body]) => promptHash(body) === hash));
+    const res = resolvePromptRefs(definition, bodies);
+    if (!res.ok) {
+      const [first] = res.problems;
+      return fail(
+        'invalid_prompt_ref',
+        first?.message ?? 'a prompt reference could not be resolved',
+        res.problems.map((p) => ({ code: 'invalid_prompt_ref', path: p.path, message: p.message })),
+      );
+    }
+    // Each reference can grow by 32 KiB, so the body limit no longer bounds what gets frozen.
+    if (Buffer.byteLength(JSON.stringify(res.definition), 'utf8') > MAX_FROZEN_BYTES) {
+      const message = 'With its prompts frozen in, the definition is over 1 MiB';
+      return fail('invalid_prompt_ref', message, [
+        { code: 'invalid_prompt_ref', path: 'nodes', message },
+      ]);
+    }
+    return ok(res.definition);
+  };
+
+  /**
+   * The definition with each prompt reference replaced by its text, read in the caller's
+   * transaction (REQ-282). With the registry off it is the definition as stored, and a reference
+   * meets the catalog's check as the object it is.
+   */
+  const freezePrompts = async (
+    repos: Pick<Repositories, 'prompts'>,
+    definition: WorkflowDefinition,
+  ): Promise<Result<WorkflowDefinition>> => {
+    if (deps.promptRegistry !== true) return ok(definition);
+    const hashes = definitionPromptHashes(definition);
+    const stored =
+      hashes.length === 0 ? new Map<string, string>() : await repos.prompts.bodiesByHash(hashes);
+    return freezeWith(definition, stored);
+  };
+
   /**
    * The one publish path (REQ-220): validates the stored draft and freezes it as the next
    * version, inside the caller's transaction. Publish and rollback (REQ-221) both come here, and
@@ -591,16 +689,30 @@ export function createWorkflowService(deps: {
     clientIp: string,
     /** From `optionsFor`, read before the transaction. */
     checks: ValidateOptions,
+    /** publish_requires_review, read before the transaction; rollback passes false. */
+    reviewNeeded: boolean,
     /** Set for a rollback: the version whose definition this publishes again. */
     fromVersion?: number,
   ): Promise<Result<PublishedWorkflow>> => {
     const wf = await repos.workflows.get(id);
     if (wf === null) return notFound(id);
-    const checked = validateDefinition(wf.definition, catalog, checks);
+    const frozen = await freezePrompts(repos, wf.definition);
+    if (!frozen.ok) return frozen;
+    const checked = validateDefinition(frozen.value, catalog, checks);
     if (!checked.ok) {
       const [first] = checked.errors;
       const details: ErrorDetail[] = checked.errors.map((e) => ({ ...e }));
       return fail(first.code, first.message, details);
+    }
+    // Git deploys ask too: Relay-Git-Commit is an unverified drift guard, not proof of a review.
+    if (
+      reviewNeeded &&
+      !(await repos.workflowReviews.approvedFor(id, definitionSha256(wf.definition)))
+    ) {
+      return fail(
+        'review_required',
+        `Workflow ${id} needs an approved review of this exact draft before it can be published; request one and ask another member to approve it`,
+      );
     }
     const handler = wf.definition.on_failure;
     if (handler !== undefined) {
@@ -620,7 +732,8 @@ export function createWorkflowService(deps: {
         return fail('forbidden', denialMessage(verdict, action));
       }
     }
-    const res = await repos.workflows.publish(id, wf.definition);
+    // The draft keeps its references; the version holds the text they named (REQ-282).
+    const res = await repos.workflows.publish(id, wf.definition, frozen.value);
     if (res.kind === 'not_found') return notFound(id);
     if (res.kind === 'changed') {
       return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
@@ -764,7 +877,27 @@ export function createWorkflowService(deps: {
       );
     },
 
-    validate: async (definition) => {
+    validate: async (sent) => {
+      // Only a definition naming a well-formed hash needs the registry, so only that one reads it.
+      const frozen =
+        deps.promptRegistry !== true
+          ? ok(sent)
+          : definitionPromptHashes(sent).length === 0
+            ? freezeWith(sent, new Map())
+            : await uow.transaction((repos) => freezePrompts(repos, sent));
+      // A reference publish would refuse is the answer; checking the rest would only add a type
+      // error for the reference itself.
+      if (!frozen.ok)
+        return {
+          errors: (frozen.error.details ?? []).map((d) => ({
+            code: 'invalid_prompt_ref' as const,
+            path: d.path,
+            message: d.message,
+          })),
+          warnings: [],
+          lint: [],
+        };
+      const definition = frozen.value;
       const checked = validateDefinition(definition, catalog, await optionsFor(definition));
       return {
         errors: checked.ok ? [] : checked.errors.map((e) => ({ ...e })),
@@ -796,7 +929,10 @@ export function createWorkflowService(deps: {
           log,
         ),
       );
-      return uow.transaction((repos) => publishIn(repos, id, log, source, actor, clientIp, checks));
+      const reviewNeeded = deps.requireReview === undefined ? false : await deps.requireReview();
+      return uow.transaction((repos) =>
+        publishIn(repos, id, log, source, actor, clientIp, checks, reviewNeeded),
+      );
     },
 
     listVersions: (id, page) =>
@@ -858,7 +994,8 @@ export function createWorkflowService(deps: {
         const res = await repos.workflows.update(id, v.definition, { keepPublished: true });
         if (res.kind === 'not_found') return notFound(id);
         log.info({ workflow_id: id, from_version: version }, 'workflow rollback');
-        return publishIn(repos, id, log, source, actor, clientIp, checks, version);
+        // Rollback isn't gated: an incident fix must not wait for a reviewer.
+        return publishIn(repos, id, log, source, actor, clientIp, checks, false, version);
       });
     },
   };

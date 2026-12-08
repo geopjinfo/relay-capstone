@@ -71,8 +71,11 @@ export interface JobRepository {
    * `last_error`, which stays cleared only if the checkpoint commits.
    */
   fence(lease: Lease): Promise<void>;
-  /** Same WHERE as the fence, in its own transaction. */
-  heartbeat(lease: Lease): Promise<void>;
+  /**
+   * Same WHERE as the fence, in its own transaction. With `timeoutMs` the statement and its lock
+   * wait give up after that long (SET LOCAL), so one stuck beat can't use up the lease (D-1692).
+   */
+  heartbeat(lease: Lease, timeoutMs?: number): Promise<void>;
   /** Back to `ready`, due after `delayMs` on the database clock, lease cleared. */
   release(lease: Lease, delayMs: number): Promise<void>;
   /** The poison-run release (SAD 9g): like `release`, and records the error on the job. */
@@ -404,7 +407,14 @@ export function createJobRepository(
       return toSafeInt(row.n, 'count(due ready jobs)');
     },
     fence: (lease) => renew(lease, true),
-    heartbeat: (lease) => renew(lease, false),
+    async heartbeat(lease, timeoutMs) {
+      if (timeoutMs !== undefined) {
+        const ms = String(Math.max(1, Math.floor(timeoutMs)));
+        await sql`SELECT set_config('statement_timeout', ${ms}, true),
+                         set_config('lock_timeout', ${ms}, true)`.execute(db);
+      }
+      await renew(lease, false);
+    },
     release: (lease, delayMs) => endLease(lease, 'ready', delayMs),
     releaseAfterError: (lease, delayMs, message) => endLease(lease, 'ready', delayMs, message),
     finish: (lease) => endLease(lease, 'done', 0),

@@ -1,5 +1,6 @@
 import type { StepType } from '../catalog/catalog.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
+import type { AiRoute } from '../ports/ai-provider.js';
 import type { StepResult } from '../types.js';
 import type { ModelPin } from './node-models.js';
 
@@ -24,7 +25,15 @@ export interface ExecutionContext {
    * opened the pinned version; never stored, logged or traced.
    */
   readonly signing?: RequestSigning;
-  /** The run's workspace: where a call_operation step reads its pinned operation (REQ-494). */
+  /**
+   * The route an `ai` step calls, with the workspace's run key (REQ-416). Set by the worker for a
+   * node the snapshot's `ai_routes` names; never stored, logged or traced.
+   */
+  readonly aiRoute?: AiRoute;
+  /**
+   * The run's workspace: where a call_operation step reads its pinned operation (REQ-494) and a
+   * retrieve step its knowledge base (REQ-475).
+   */
   readonly workspaceId?: string;
 }
 

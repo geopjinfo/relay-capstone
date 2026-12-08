@@ -161,3 +161,93 @@ export function pruneCollapsed(collapsed: ReadonlySet<string>, graph: Graph): Re
   );
   return kept.size === collapsed.size ? collapsed : kept;
 }
+
+/** A folded group's chip key, as the chip's Expand button reports it (REQ-326 part five). */
+export const groupFoldKey = (group: string): string => `\u0000groupfold:${group}`;
+
+/** The group a fold key names, or null for a branch's key. */
+export const groupOfFoldKey = (key: string): string | null =>
+  key.startsWith('\u0000groupfold:') ? key.slice('\u0000groupfold:'.length) : null;
+
+export interface FoldableGroup {
+  readonly id: string;
+  readonly name: string;
+  readonly collapsed?: boolean | undefined;
+}
+
+/**
+ * Each folded group's drawn steps as one chip, with links into and out of the group moved to the
+ * chip as `fold` moves a branch's. A group whose steps a folded branch already hides has no chip.
+ */
+export function foldGroups(
+  graph: Graph,
+  groups: readonly FoldableGroup[],
+  groupOf: Readonly<Record<string, string>>,
+): Graph {
+  let shown = graph;
+  for (const group of groups) {
+    if (group.collapsed !== true) continue;
+    const hidden = new Set(
+      shown.nodes
+        .filter((n) => n.data.kind === 'step' && groupOf[n.id] === group.id)
+        .map((n) => n.id),
+    );
+    if (hidden.size === 0) continue;
+    const chip = groupFoldKey(group.id);
+    const steps = hidden.size;
+    const summary: StepNode = {
+      id: chip,
+      type: 'step',
+      position: { x: 0, y: 0 },
+      data: {
+        kind: 'collapsed',
+        label: steps === 1 ? '1 step' : `${String(steps)} steps`,
+        type: null,
+        goesTo: 'hidden steps',
+        current: false,
+        after: group.name,
+        of: group.id,
+        group: group.name,
+        hidden: steps,
+      },
+    };
+    const out = new Map<string, GraphEdge>();
+    for (const e of shown.edges) {
+      if (!hidden.has(e.source) || hidden.has(e.target)) continue;
+      const seen = out.get(e.target);
+      if (seen !== undefined && seen.data?.back !== true) continue;
+      const back = e.data?.back === true;
+      const branch = e.data?.branch;
+      // A branch leaving the group keeps its Yes or No, so the layout still puts Yes left.
+      out.set(e.target, {
+        ...e,
+        id: `${chip}\u0000${e.target}`,
+        source: chip,
+        ...(back ? { sourceHandle: BACK_OUT, targetHandle: BACK_IN } : {}),
+        ariaLabel: `Group ${group.name}, folded, to ${e.target}${back ? ', loops back' : ''}`,
+        data: { back, taken: false, ...(branch === undefined ? {} : { branch }) },
+      });
+    }
+    // One link in per source and branch, so a step entering two members draws once.
+    const into = new Map<string, GraphEdge>();
+    for (const e of shown.edges) {
+      const way = `${e.source}\u0000${e.data?.branch ?? ''}`;
+      if (hidden.has(e.source) || !hidden.has(e.target) || into.has(way)) continue;
+      into.set(way, {
+        ...e,
+        id: `${way}\u0000${chip}`,
+        target: chip,
+        ariaLabel: `${e.ariaLabel ?? `${e.source} to ${e.target}`}, enters the folded group ${group.name}`,
+      });
+    }
+    shown = {
+      nodes: [...shown.nodes.filter((n) => !hidden.has(n.id)), summary],
+      edges: [
+        ...shown.edges.filter((e) => !hidden.has(e.source) && !hidden.has(e.target)),
+        ...into.values(),
+        ...out.values(),
+      ],
+    };
+  }
+  return shown;
+}

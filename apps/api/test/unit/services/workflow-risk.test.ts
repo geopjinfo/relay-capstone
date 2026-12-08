@@ -80,7 +80,10 @@ describe('workflow risk rubric (REQ-601)', () => {
       invoice_approval: 'high 7',
       lead_qualification: 'high 8',
       new_hire_onboarding: 'low 2',
+      onboarding_with_subworkflows: 'low 2',
+      order_equipment: 'low 1',
       order_fraud_hold: 'high 10',
+      provision_accounts: 'medium 3',
       refund_risk_check: 'medium 4',
       research_agent: 'medium 3',
       scheduled_health_check: 'low 2',
@@ -89,9 +92,12 @@ describe('workflow risk rubric (REQ-601)', () => {
       support_agent_guardrails: 'medium 6',
       wait_for_photo: 'high 7',
       wf_expense_approval: 'low 1',
+      wf_incident_rollback: 'medium 5',
+      wf_refund_once: 'medium 5',
       wf_runaway: 'low 2',
       wf_slow_fulfillment: 'medium 5',
       wf_support_triage: 'medium 5',
+      wf_triage_guarded: 'medium 4',
       zendesk_ticket_triage: 'medium 5',
     });
   });

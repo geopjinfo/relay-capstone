@@ -47,10 +47,18 @@ describe('GET /ops/health (REQ-375)', () => {
       'retention',
       'migrations',
       'workers',
+      'backup',
     ]);
     const by = Object.fromEntries(body.checks.map((c) => [c.name, c.status]));
     // Same host, same clock; every bundled migration is applied in the test database.
-    expect(by).toMatchObject({ clock: 'ok', migrations: 'ok', workers: 'warn', retention: 'off' });
+    expect(by).toMatchObject({
+      clock: 'ok',
+      migrations: 'ok',
+      workers: 'warn',
+      retention: 'off',
+      // REQ-433: a fresh database has no recorded backup.
+      backup: 'off',
+    });
     expect(body.status).toBe('warn');
   });
 

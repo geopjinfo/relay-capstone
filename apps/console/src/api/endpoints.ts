@@ -5,9 +5,11 @@ import type {
   CompileRefusalResponse,
   DescribedDraftResponse,
   WorkflowUi,
+  WorkflowUiResponse,
   CatalogResponse,
   ApiKey,
   ApiKeyList,
+  BuilderPresence,
   CreateApiKeyRequest,
   CreateWebhookRequest,
   DiscoveredWorkflow,
@@ -21,6 +23,9 @@ import type {
   ProjectUpdate,
   PutSecretRequest,
   Sample,
+  SampleCapture,
+  SampleCaptureCreateRequest,
+  SampleCaptureOpened,
   SampleCreateRequest,
   SampleList,
   Schedule,
@@ -52,10 +57,12 @@ import type {
   RerunRequest,
   RerunResponse,
   Run,
+  RunAcknowledgement,
   RunList,
   RunOverview,
   Stats,
   Step,
+  VersionDetail,
   VersionList,
   TriggerResponse,
   ValidateResponse,
@@ -65,6 +72,10 @@ import type {
   WorkflowList,
   WorkflowPage,
   WorkflowStats,
+  RunVersion,
+  StepCommentCreateRequest,
+  StepThread,
+  StepThreadList,
 } from '@relay/contract';
 import type { ApiClient, ApiResponse } from './api-fetch.js';
 import { ApiError } from './api-fetch.js';
@@ -158,6 +169,21 @@ export async function listVersions(
 /** A version number, or the stored draft. */
 export type VersionRef = number | 'draft';
 
+/** One published version with its definition (REQ-221); its secret reads as the placeholder. */
+export async function getWorkflowVersion(
+  client: ApiClient,
+  workflowId: string,
+  version: number,
+  signal?: AbortSignal,
+): Promise<VersionDetail> {
+  return (
+    await client.request<VersionDetail>(
+      `/workflows/${seg(workflowId)}/versions/${String(version)}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
 /** The structural changes from one version, or the draft, to another (REQ-221). */
 export async function getWorkflowDiff(
   client: ApiClient,
@@ -190,6 +216,14 @@ export async function validateWorkflow(
   ).body;
 }
 
+/** Creates a workflow as a draft; nothing is published (REQ-030, REQ-519). The builder makes a source's undo handler this way. */
+export async function createWorkflow(
+  client: ApiClient,
+  definition: WorkflowDefinition,
+): Promise<Workflow> {
+  return (await client.request<Workflow>('/workflows', { method: 'POST', body: definition })).body;
+}
+
 /** Replaces the stored definition; a published workflow goes back to draft (D-024). */
 export async function updateWorkflow(
   client: ApiClient,
@@ -200,6 +234,35 @@ export async function updateWorkflow(
     await client.request<Workflow>(`/workflows/${seg(workflowId)}`, {
       method: 'PUT',
       body: definition,
+    })
+  ).body;
+}
+
+/** The workflow with its builder layout and the layout's revision (REQ-313); production only. */
+export async function getBuilderView(
+  client: ApiClient,
+  workflowId: string,
+  signal?: AbortSignal,
+): Promise<BuilderView> {
+  return (
+    await client.request<BuilderView>(`/workflows/${seg(workflowId)}/builder`, {
+      ...(signal ? { signal } : {}),
+    })
+  ).body;
+}
+
+/** Replaces the builder layout at `revision`; a stale one is 409 `revision_conflict`. */
+export async function saveBuilderUi(
+  client: ApiClient,
+  workflowId: string,
+  ui: WorkflowUi,
+  revision: number,
+): Promise<WorkflowUiResponse> {
+  return (
+    await client.request<WorkflowUiResponse>(`/workflows/${seg(workflowId)}/builder/ui`, {
+      method: 'PUT',
+      body: { ui },
+      ifMatch: revision,
     })
   ).body;
 }
@@ -303,6 +366,84 @@ export async function discardBuilderDraft(
   });
 }
 
+/** An open builder tab's heartbeat (REQ-330): who else is here and who holds the edit lock. */
+export async function putBuilderPresence(
+  client: ApiClient,
+  workflowId: string,
+): Promise<BuilderPresence> {
+  return (
+    await client.request<BuilderPresence>(`/workflows/${seg(workflowId)}/builder/presence`, {
+      method: 'PUT',
+    })
+  ).body;
+}
+
+/** Takes or extends the soft edit lock; someone else's stays theirs unless `takeOver`. */
+export async function putBuilderLock(
+  client: ApiClient,
+  workflowId: string,
+  takeOver: boolean,
+): Promise<BuilderPresence> {
+  return (
+    await client.request<BuilderPresence>(`/workflows/${seg(workflowId)}/builder/lock`, {
+      method: 'PUT',
+      body: takeOver ? { take_over: true } : {},
+    })
+  ).body;
+}
+
+/** The tab is closing: drop out of the list and let go of the lock. Outlives the page. */
+export async function leaveBuilder(client: ApiClient, workflowId: string): Promise<void> {
+  await client.request<null>(`/workflows/${seg(workflowId)}/builder/presence`, {
+    method: 'DELETE',
+    keepalive: true,
+  });
+}
+
+/** Review threads on one step of the saved workflow, resolved ones included (REQ-331). */
+export async function listStepComments(
+  client: ApiClient,
+  workflowId: string,
+  nodeId: string,
+  signal?: AbortSignal,
+): Promise<StepThreadList> {
+  return (
+    await client.request<StepThreadList>(
+      `/workflows/${seg(workflowId)}/comments?node_id=${encodeURIComponent(nodeId)}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+/** Starts a thread on a step, or replies to one with `thread_id`; answers the whole thread. */
+export async function addStepComment(
+  client: ApiClient,
+  workflowId: string,
+  body: StepCommentCreateRequest,
+): Promise<StepThread> {
+  return (
+    await client.request<StepThread>(`/workflows/${seg(workflowId)}/comments`, {
+      method: 'POST',
+      body,
+    })
+  ).body;
+}
+
+/** Resolves or reopens a thread. */
+export async function setStepThreadResolved(
+  client: ApiClient,
+  workflowId: string,
+  threadId: string,
+  resolved: boolean,
+): Promise<StepThread> {
+  return (
+    await client.request<StepThread>(
+      `/workflows/${seg(workflowId)}/comments/${seg(threadId)}/${resolved ? 'resolve' : 'reopen'}`,
+      { method: 'POST' },
+    )
+  ).body;
+}
+
 /** Publishes the stored draft as the next version (REQ-030, REQ-220). */
 export async function publishWorkflow(client: ApiClient, workflowId: string): Promise<Workflow> {
   return (
@@ -332,6 +473,8 @@ export interface RunListParams {
   trigger?: string | null;
   createdFrom?: string | null;
   idPrefix?: string | null;
+  /** Production only (REQ-372): leave out runs someone acknowledged. */
+  unacknowledged?: boolean;
 }
 
 export async function listRuns(
@@ -348,6 +491,7 @@ export async function listRuns(
     const value = params[key] ?? null;
     if (value !== null) query.set(key, value);
   }
+  if (params.unacknowledged === true) query.set('unacknowledged', 'true');
   if (params.cursor !== null) query.set('cursor', params.cursor);
   const qs = query.toString();
   return (
@@ -357,6 +501,16 @@ export async function listRuns(
 
 export async function getRun(client: ApiClient, runId: string, signal?: AbortSignal): Promise<Run> {
   return (await client.request<Run>(`/runs/${seg(runId)}`, signal ? { signal } : {})).body;
+}
+
+/** The version a run executes and the one serving now (REQ-374, production profile). */
+export async function getRunVersion(
+  client: ApiClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<RunVersion> {
+  return (await client.request<RunVersion>(`/runs/${seg(runId)}/version`, signal ? { signal } : {}))
+    .body;
 }
 
 export async function listPendingApprovals(
@@ -498,6 +652,16 @@ export async function cancelRun(
   return client.request<CancelResponse>(`/runs/${seg(runId)}/cancel`, { method: 'POST' });
 }
 
+/** Marks a finished run as seen, so it leaves the attention list (REQ-372, production only). */
+export async function acknowledgeRun(
+  client: ApiClient,
+  runId: string,
+): Promise<RunAcknowledgement> {
+  return (
+    await client.request<RunAcknowledgement>(`/runs/${seg(runId)}/acknowledge`, { method: 'POST' })
+  ).body;
+}
+
 /**
  * Runs a definition on the simulator (REQ-333) and returns its events in order, ending with
  * `end`. Nothing is stored or sent, so the builder's test panel calls it freely (REQ-335).
@@ -555,6 +719,35 @@ export async function createSample(
       method: 'POST',
       body,
     })
+  ).body;
+}
+
+/** Opens a single-use, ten-minute capture address (REQ-336); its token is in this answer only. */
+export async function openSampleCapture(
+  client: ApiClient,
+  workflowId: string,
+  body: SampleCaptureCreateRequest,
+): Promise<SampleCaptureOpened> {
+  return (
+    await client.request<SampleCaptureOpened>(`/workflows/${seg(workflowId)}/sample-captures`, {
+      method: 'POST',
+      body,
+    })
+  ).body;
+}
+
+/** A capture session's status: waiting, captured (with its sample) or expired. */
+export async function getSampleCapture(
+  client: ApiClient,
+  workflowId: string,
+  captureId: string,
+  signal?: AbortSignal,
+): Promise<SampleCapture> {
+  return (
+    await client.request<SampleCapture>(
+      `/workflows/${seg(workflowId)}/sample-captures/${seg(captureId)}`,
+      signal ? { signal } : {},
+    )
   ).body;
 }
 

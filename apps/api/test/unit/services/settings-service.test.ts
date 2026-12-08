@@ -798,6 +798,7 @@ describe('settings history and rollback', () => {
       session_idle_minutes: 4,
       session_absolute_hours: 1,
       require_totp_for_admins: 0,
+      publish_requires_review: 0,
     };
     const before = '2025-01-01T00:00:00Z';
     await expect(
@@ -823,6 +824,7 @@ describe('settings history and rollback', () => {
       ['session_idle_minutes', 'default'],
       ['session_absolute_hours', 'default'],
       ['require_totp_for_admins', 'default'],
+      ['publish_requires_review', 'default'],
     ]);
   });
 
@@ -842,6 +844,7 @@ describe('settings history and rollback', () => {
           session_idle_minutes: 2,
           session_absolute_hours: 1,
           require_totp_for_admins: 0,
+          publish_requires_review: 0,
         },
       },
       admin,
@@ -853,6 +856,7 @@ describe('settings history and rollback', () => {
       ['session_idle_minutes', 600],
       ['session_absolute_hours', 12],
       ['require_totp_for_admins', 0],
+      ['publish_requires_review', 0],
     ]);
     // One cleanup at the tighter of before (30 min, 1 h) and after (600 min, 12 h).
     expect(f.deleteExpiredForPolicy).toHaveBeenCalledOnce();

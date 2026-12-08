@@ -2589,6 +2589,36 @@
                       ]
                     }
                   },
+                  "children": {
+                    "type": "object",
+                    "propertyNames": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": ["succeeded", "failed", "cancelled", "refused"]
+                            },
+                            "output": { "type": "object", "additionalProperties": true },
+                            "error": {
+                              "type": "object",
+                              "properties": {
+                                "code": { "type": "string", "minLength": 1 },
+                                "message": { "type": "string" }
+                              },
+                              "required": ["code", "message"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": ["status"],
+                          "additionalProperties": false
+                        },
+                        { "type": "string", "enum": ["timeout"] }
+                      ]
+                    }
+                  },
                   "pins": {
                     "type": "object",
                     "propertyNames": { "type": "string", "minLength": 1, "maxLength": 200 },
@@ -12353,7 +12383,10 @@
             "description": "Only runs in one of these statuses, comma-separated (REQ-225)"
           },
           {
-            "schema": { "type": "string", "enum": ["manual", "webhook", "schedule", "on_failure"] },
+            "schema": {
+              "type": "string",
+              "enum": ["manual", "webhook", "schedule", "on_failure", "call_workflow"]
+            },
             "in": "query",
             "name": "trigger",
             "required": false,
@@ -12434,7 +12467,7 @@
                           },
                           "trigger_type": {
                             "type": "string",
-                            "enum": ["manual", "webhook", "schedule", "on_failure"]
+                            "enum": ["manual", "webhook", "schedule", "on_failure", "call_workflow"]
                           },
                           "error": {
                             "anyOf": [
@@ -12943,7 +12976,7 @@
                         },
                         "trigger_type": {
                           "type": "string",
-                          "enum": ["manual", "webhook", "schedule", "on_failure"]
+                          "enum": ["manual", "webhook", "schedule", "on_failure", "call_workflow"]
                         },
                         "input": { "type": "object", "additionalProperties": true },
                         "error": {
@@ -13415,7 +13448,7 @@
                         },
                         "trigger_type": {
                           "type": "string",
-                          "enum": ["manual", "webhook", "schedule", "on_failure"]
+                          "enum": ["manual", "webhook", "schedule", "on_failure", "call_workflow"]
                         },
                         "input": { "type": "object", "additionalProperties": true },
                         "error": {

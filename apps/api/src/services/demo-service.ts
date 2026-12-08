@@ -12,6 +12,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { ApprovalService, DecidedApproval, Decision } from './approval-service.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
+import type { RecoveryService } from './recovery-service.js';
 import type { RunService, RunTrace } from './run-service.js';
 import type { TriggerService } from './trigger-service.js';
 
@@ -63,7 +64,25 @@ export interface DemoService {
     log: Logger,
     source: AuditSource,
   ): Promise<Result<DecidedApproval>>;
+  /**
+   * Previews or confirms recovery of one of the visitor's failed runs (REQ-585), through the
+   * platform's recovery service. A child it creates, or finds already created, is linked to the
+   * visitor, so they can follow it and the sweep ends it with them.
+   */
+  recover(
+    visitorId: string,
+    runId: string,
+    operation: DemoRecovery,
+    log: Logger,
+  ): Promise<Result<RecoveryOutcome>>;
 }
+
+export type DemoRecovery =
+  { readonly kind: 'preview' } | { readonly kind: 'confirm'; readonly actor: AuditSource };
+export type RecoveryOutcome = Extract<
+  Awaited<ReturnType<RecoveryService['recover']>>,
+  { ok: true }
+>['value'];
 
 export const hashDemoToken = (token: string): Buffer =>
   createHash('sha256').update(token, 'utf8').digest();
@@ -84,6 +103,8 @@ export function createDemoService(deps: {
   readonly triggers: Pick<TriggerService, 'manual'>;
   readonly runs: Pick<RunService, 'get'>;
   readonly approvals: Pick<ApprovalService, 'decide'>;
+  /** Null without RELAY_RECOVERY: the trial then offers no recovery either. */
+  readonly recovery?: Pick<RecoveryService, 'recover'> | null;
   readonly settings: DemoSettings;
 }): DemoService {
   const { uow, settings } = deps;
@@ -196,6 +217,61 @@ export function createDemoService(deps: {
         return fail('approval_already_decided', 'This run is not waiting for an approval');
       }
       return deps.approvals.decide(gate[1], decision, {}, log, source);
+    },
+
+    async recover(visitorId, runId, operation, log) {
+      const recovery = deps.recovery ?? null;
+      if (recovery === null) return fail('not_found', 'This demo does not offer recovery');
+      if (!(await owns(visitorId, runId)).ok) return runNotFound();
+      if (operation.kind === 'confirm') {
+        // Only a confirmation that would make a new child meets the trial's limits: an existing
+        // child or a refusal answers as the platform route does (REQ-581).
+        const plan = await recovery.recover(runId, { kind: 'preview' });
+        if (plan.ok && plan.value.plan.outcome === 'eligible') {
+          const room = await uow.transaction(async (r) => ({
+            ok: true,
+            starts: await r.demo.startsSince(visitorId, HOUR),
+            active: await r.demo.activeRuns(settings.visitorSeconds),
+          }));
+          // A child is a run the visitor starts, so it counts against the hourly limit too.
+          if (room.starts >= settings.startsPerHour) {
+            return {
+              ok: false,
+              error: limited(
+                `A demo visitor can start ${String(settings.startsPerHour)} runs an hour`,
+                HOUR,
+              ),
+            };
+          }
+          if (room.active >= settings.activeRuns) {
+            return {
+              ok: false,
+              error: {
+                code: 'queue_full',
+                message: 'The demo is busy; try again in a minute',
+                retryAfterSeconds: 60,
+              },
+            };
+          }
+        }
+      }
+      const result = await recovery.recover(runId, operation);
+      // The visitor owns the run, so only a purge between the two reads lands here.
+      if (!result.ok) return runNotFound();
+      const childId =
+        result.value.created?.run_id ??
+        (result.value.plan.outcome === 'existing_child' ? result.value.plan.run_id : null);
+      if (operation.kind === 'confirm' && childId !== null) {
+        await uow.transaction(async (r) => {
+          await r.demo.recordRun(childId, visitorId);
+          return { ok: true };
+        });
+        log.info(
+          { run_id: childId, recovery_of: runId, demo_visitor: visitorId },
+          'demo run recovered',
+        );
+      }
+      return ok(result.value);
     },
   };
 }

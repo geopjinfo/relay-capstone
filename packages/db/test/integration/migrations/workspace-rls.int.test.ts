@@ -91,15 +91,40 @@ const TENANT_TABLES = [
   'teams_conversations',
   // Node retry policies (REQ-584): the api writes them, workers read them.
   'retry_policies',
+  // The prompt registry (REQ-282): the api's only.
+  'prompts',
   'teams_user_links',
   'teams_link_codes',
   // Which workflows a Git repository manages (REQ-504).
   'workflow_git_sources',
+  // Review comments on steps (REQ-331).
+  'workflow_comments',
   // Hosted-trial visitors and the runs they started (REQ-486).
   'demo_visitors',
   'demo_runs',
   // A workspace's run key (REQ-416 part two): the api mints it, workers read it.
   'ai_run_keys',
+  // Sample capture sessions (REQ-336).
+  'sample_captures',
+  // Builder presence and its soft lock (REQ-330).
+  'builder_presence',
+  'builder_locks',
+  // Eval suites (REQ-283): only the api reads and saves them.
+  'eval_suites',
+  // Eval runs and results (REQ-283 part two): the api queues runs, workers store results.
+  'eval_runs',
+  'eval_results',
+  // Accepted security risks (REQ-602).
+  'security_acceptances',
+  // A suite's cron schedule (REQ-500): the api keeps it, workers fire it.
+  'eval_schedules',
+  // Draft reviews and their comments (REQ-591).
+  'workflow_reviews',
+  'workflow_review_comments',
+  // Knowledge bases (REQ-475): the api manages them, the worker searches.
+  'knowledge_bases',
+  'kb_documents',
+  'kb_chunks',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -239,6 +264,22 @@ beforeAll(async () => {
     `INSERT INTO approval_notices (approval_id, workspace_id, kind, number)
      VALUES ('apr_home', 'ws_default', 'reminder', 1), ('apr_other', 'ws_other', 'reminder', 1)`,
   );
+  await db.pool.query(
+    `INSERT INTO security_acceptances (id, workspace_id, code, subject, reason, accepted_by)
+     VALUES ('acc_home', 'ws_default', 'demo_token_accepted', 'platform|||', 'r', 'usr_x'),
+            ('acc_other', 'ws_other', 'demo_token_accepted', 'platform|||', 'r', 'usr_x')`,
+  );
+  await db.pool.query(
+    `INSERT INTO workflow_reviews (id, workspace_id, workflow_id, definition_sha256, requested_by)
+     VALUES ('rev_home', 'ws_default', $1, repeat('a', 64), 'usr_x'),
+            ('rev_other', 'ws_other', $2, repeat('a', 64), 'usr_x')`,
+    [homeWf, otherWf],
+  );
+  await db.pool.query(
+    `INSERT INTO workflow_review_comments (id, workspace_id, review_id, author, body)
+     VALUES ('rvc_home', 'ws_default', 'rev_home', 'usr_x', 'c'),
+            ('rvc_other', 'ws_other', 'rev_other', 'usr_x', 'c')`,
+  );
   // A schedule in each workspace (REQ-233), so the scheduler's claim sees only its own.
   await db.pool.query(
     `INSERT INTO schedules (workspace_id, workflow_id, cron, next_fire_at)
@@ -277,10 +318,36 @@ beforeAll(async () => {
             ('ws_other', $2, 'smp_other', 'trigger', 'other', '{}', now() + interval '1 day')`,
     [homeWf, otherWf],
   );
+  // And a capture session in each (REQ-336).
+  await db.pool.query(
+    `INSERT INTO sample_captures (workspace_id, workflow_id, id, token_hash, name, expires_at)
+     VALUES ('ws_default', $1, 'cap_' || repeat('a', 24), sha256('home'), 'home', now() + interval '10 minutes'),
+            ('ws_other', $2, 'cap_' || repeat('b', 24), sha256('other'), 'other', now() + interval '10 minutes')`,
+    [homeWf, otherWf],
+  );
+  // And a comment in each (REQ-331).
+  await db.pool.query(
+    `INSERT INTO workflow_comments (workspace_id, workflow_id, id, node_id, body, author, author_label)
+     VALUES ('ws_default', $1, 'cmt_' || repeat('a', 24), 'n', 'home', 'demo_token', 'Demo token'),
+            ('ws_other', $2, 'cmt_' || repeat('b', 24), 'n', 'other', 'demo_token', 'Demo token')`,
+    [homeWf, otherWf],
+  );
   // And a builder draft in each (REQ-314).
   await db.pool.query(
     `INSERT INTO workflow_builder_drafts (workspace_id, workflow_id, definition, ui, base_sha256)
      VALUES ('ws_default', $1, '{}', '{}', repeat('0', 64)), ('ws_other', $2, '{}', '{}', repeat('0', 64))`,
+    [homeWf, otherWf],
+  );
+  // And a presence row and a lock in each (REQ-330).
+  await db.pool.query(
+    `INSERT INTO builder_presence (workspace_id, workflow_id, principal, label)
+     VALUES ('ws_default', $1, 'user:home', 'home'), ('ws_other', $2, 'user:other', 'other')`,
+    [homeWf, otherWf],
+  );
+  await db.pool.query(
+    `INSERT INTO builder_locks (workspace_id, workflow_id, holder, holder_label, expires_at)
+     VALUES ('ws_default', $1, 'user:home', 'home', now() + interval '30 seconds'),
+            ('ws_other', $2, 'user:other', 'other', now() + interval '30 seconds')`,
     [homeWf, otherWf],
   );
   // A home workflow with no runs, so it may be written and moved; the api can write workflows.
@@ -453,6 +520,28 @@ beforeAll(async () => {
     `INSERT INTO ai_budgets (workspace_id, scope, limit_micros)
      VALUES ('ws_default', 'workspace', 1000000), ('ws_other', 'workspace', 2000000)`,
   );
+  // An eval suite in each workspace (REQ-283).
+  await db.pool.query(
+    `INSERT INTO eval_suites (workspace_id, name, version, prompt, output_schema, cases)
+     VALUES ('ws_default', 'home', 1, 'p', '{}', '[{"id":"a","input":{},"expected":{"x":1}}]'),
+            ('ws_other', 'other', 1, 'p', '{}', '[{"id":"a","input":{},"expected":{"x":1}}]')`,
+  );
+  // An eval run with one result in each workspace (REQ-283 part two).
+  await db.pool.query(
+    `INSERT INTO eval_runs (id, workspace_id, suite_name, suite_version, cases_total)
+     VALUES ('evr_00000000-0000-4000-8000-000000000001', 'ws_default', 'home', 1, 1),
+            ('evr_00000000-0000-4000-8000-000000000002', 'ws_other', 'other', 1, 1)`,
+  );
+  await db.pool.query(
+    `INSERT INTO eval_results (run_id, workspace_id, case_index, case_id, outcome, output)
+     VALUES ('evr_00000000-0000-4000-8000-000000000001', 'ws_default', 0, 'a', 'pass', '{}'),
+            ('evr_00000000-0000-4000-8000-000000000002', 'ws_other', 0, 'a', 'pass', '{}')`,
+  );
+  // An eval schedule in each workspace (REQ-500).
+  await db.pool.query(
+    `INSERT INTO eval_schedules (workspace_id, suite_name, cron, next_fire_at)
+     VALUES ('ws_default', 'home', '0 * * * *', now()), ('ws_other', 'other', '0 * * * *', now())`,
+  );
   // A spend anomaly flag in each workspace (REQ-598).
   await db.pool.query(
     `INSERT INTO ai_spend_anomalies (id, workspace_id, subject_kind, subject, day, metric,
@@ -471,6 +560,15 @@ beforeAll(async () => {
      VALUES ('ws_default', '2026-12-01', 'workflow', 'wf_home', 9, 1, 1, 1, 0, 0, 'm'),
             ('ws_other', '2026-12-01', 'workflow', 'wf_other', 9, 1, 1, 1, 0, 0, 'm')`,
   );
+  // A knowledge base with one document and chunk in each workspace (REQ-475).
+  await db.pool.query(
+    `INSERT INTO knowledge_bases (workspace_id, name, embedding_model)
+     VALUES ('ws_default', 'kb', 'm'), ('ws_other', 'kb', 'm');
+     INSERT INTO kb_documents (workspace_id, kb_name, title, bytes, chunk_count)
+     VALUES ('ws_default', 'kb', 'home', 1, 1), ('ws_other', 'kb', 'other', 1, 1);
+     INSERT INTO kb_chunks (workspace_id, kb_name, document_id, seq, text, embedding)
+     SELECT workspace_id, kb_name, id, 0, title, ('[1' || repeat(',0', 1535) || ']')::vector FROM kb_documents`,
+  );
   // A retry policy in each workspace (REQ-584).
   await db.pool.query(
     `INSERT INTO retry_policies
@@ -478,6 +576,12 @@ beforeAll(async () => {
      VALUES ('ws_default', $1, 'call', 1, 2, 100, 100, '{}', 'usr_x'),
             ('ws_other', $2, 'call', 1, 2, 100, 100, '{}', 'usr_x')`,
     [homeWf, otherWf],
+  );
+  // A prompt in each workspace (REQ-282).
+  await db.pool.query(
+    `INSERT INTO prompts (workspace_id, name, version, hash, body, created_by)
+     VALUES ('ws_default', 'p', 1, $1, 'home', 'usr_x'), ('ws_other', 'p', 1, $1, 'other', 'usr_x')`,
+    ['c'.repeat(64)],
   );
   // A Git link in each workspace (REQ-504).
   await db.pool.query(

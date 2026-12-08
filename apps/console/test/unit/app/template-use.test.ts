@@ -31,6 +31,7 @@ const detail: TemplateDetail = {
     { label: 'Tags', pointer: '/nodes/0/params/a~1b' },
   ],
   samples: [],
+  showcase: null,
   definition: {
     id: 'wf_t',
     name: 'T',

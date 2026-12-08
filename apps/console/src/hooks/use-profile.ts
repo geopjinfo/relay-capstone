@@ -39,6 +39,14 @@ export function aiGatewayEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** The api serves builder presence only in production with `RELAY_BUILDER_PRESENCE` on (REQ-330). */
+export function builderPresenceEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_BUILDER_PRESENCE' && value)
+  );
+}
+
 /** The api serves AI spend only in production with `RELAY_COST_LEDGER` on (REQ-281). */
 export function costLedgerEnabled(boot: FlagsResponse | undefined): boolean {
   return (
@@ -71,6 +79,14 @@ export function secretsEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** The api serves review comments only in production with `RELAY_STEP_COMMENTS` on (REQ-331). */
+export function stepCommentsEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_STEP_COMMENTS' && value)
+  );
+}
+
 /** The api serves templates only in production with `RELAY_TEMPLATES` on (REQ-341). */
 export function templatesEnabled(boot: FlagsResponse | undefined): boolean {
   return (
@@ -79,10 +95,32 @@ export function templatesEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** The api serves capture addresses only in production with `RELAY_SAMPLE_CAPTURE` on (REQ-336). */
+export function sampleCaptureEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_SAMPLE_CAPTURE' && value)
+  );
+}
+
 /** Whether the shell links the template gallery (REQ-342), read from the cache like the others. */
 export function useTemplatesNav(signedIn: boolean): boolean {
   const boot = useCachedBootFlags();
   return signedIn && templatesEnabled(boot);
+}
+
+/** The api serves eval suites and runs only in production with `RELAY_EVAL_SUITES` on (REQ-283). */
+export function evalSuitesEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_EVAL_SUITES' && value)
+  );
+}
+
+/** Whether the shell links the evals page (REQ-283), read from the cache like the others. */
+export function useAiEvalsNav(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return signedIn && evalSuitesEnabled(boot);
 }
 
 /** Whether the shell links the AI usage page (REQ-418), read from the cache like the log's link. */

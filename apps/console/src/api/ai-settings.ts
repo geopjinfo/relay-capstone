@@ -1,4 +1,15 @@
-import type { AiBudgetChange, AiBudgetKeyQuery, AiBudgets, AiBudgetUpdate } from '@relay/contract';
+import type {
+  AiBudgetChange,
+  AiBudgetKeyQuery,
+  AiBudgets,
+  AiBudgetUpdate,
+  AiDefaultRoute,
+  AiDefaultRouteWrite,
+  AiRunKey,
+  AiRouteGates,
+  RouteChangeEvidence,
+  RouteChangeOverride,
+} from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
 
 /**
@@ -138,6 +149,9 @@ export interface RouteChange {
 export interface RouteInput {
   steps: RouteStep[];
   expectedVersion?: number;
+  /** A gated route's change (REQ-501): the two runs it is scored on, or why it goes ahead without. */
+  evidence?: RouteChangeEvidence;
+  override?: RouteChangeOverride;
 }
 
 export interface ProviderModel {
@@ -185,6 +199,11 @@ export async function retireRoute(
   ).body;
 }
 
+/** The workspace's route gates (REQ-501 part two); only served with eval suites on. */
+export async function getRouteGates(client: ApiClient, signal: AbortSignal): Promise<AiRouteGates> {
+  return (await client.request<AiRouteGates>('/ai/route-gates', { ...SESSION, signal })).body;
+}
+
 export async function listConnectionModels(
   client: ApiClient,
   id: string,
@@ -196,4 +215,30 @@ export async function listConnectionModels(
       { ...SESSION, signal },
     )
   ).body.models;
+}
+
+/** The workspace's run key, which its runs call routes with (REQ-416): never the key itself. */
+export async function getRunKey(client: ApiClient, signal: AbortSignal): Promise<AiRunKey> {
+  return (await client.request<AiRunKey>('/ai/run-key', { ...SESSION, signal })).body;
+}
+
+export async function mintRunKey(client: ApiClient): Promise<AiRunKey> {
+  return (await client.request<AiRunKey>('/ai/run-key', { ...SESSION, method: 'POST' })).body;
+}
+
+/** The route the builder starts new AI steps on (REQ-416 part four). */
+export async function getDefaultRoute(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<AiDefaultRoute> {
+  return (await client.request<AiDefaultRoute>('/ai/default-route', { ...SESSION, signal })).body;
+}
+
+export async function putDefaultRoute(
+  client: ApiClient,
+  body: AiDefaultRouteWrite,
+): Promise<AiDefaultRoute> {
+  return (
+    await client.request<AiDefaultRoute>('/ai/default-route', { ...SESSION, method: 'PUT', body })
+  ).body;
 }

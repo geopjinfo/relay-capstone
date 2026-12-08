@@ -5,10 +5,12 @@ import type { AdminController } from './controllers/admin-controller.js';
 import type { ChatController } from './controllers/chat-controller.js';
 import { errorType, type AppErrorCode } from './domain/errors.js';
 import { adminRoutes } from './routes/admin-routes.js';
+import { externalKeyRoutes } from './routes/external-key-routes.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
 import { workspaceRouteRoutes } from './routes/workspace-route-routes.js';
 import { runKeyRoutes } from './routes/run-key-routes.js';
 import type { RunKeys } from './services/run-keys.js';
+import type { ExternalKeyController } from './controllers/external-key-controller.js';
 import type { ProviderConnections } from './services/provider-connections.js';
 import type { WorkspaceRoutes } from './services/workspace-routes.js';
 import { chatRoutes, type PrismFastify } from './routes/chat-routes.js';
@@ -27,6 +29,11 @@ export interface AppDeps {
   readonly routes?: { readonly adminToken: string; readonly service: WorkspaceRoutes };
   /** Each workspace's run key for Relay's worker (REQ-416); present only beside connections. */
   readonly runKeys?: { readonly adminToken: string; readonly service: RunKeys };
+  /** Absent unless PRISM_EXTERNAL_KEYS is on (REQ-423). */
+  readonly externalKeys?: {
+    readonly adminToken: string;
+    readonly controller: ExternalKeyController;
+  };
   /** The ops console page (REQ-531); served only beside the admin routes. */
   readonly console?: ConsoleAssets;
 }
@@ -57,5 +64,7 @@ export function buildApp(deps: AppDeps): PrismFastify {
   if (deps.routes !== undefined)
     workspaceRouteRoutes(app, deps.routes.adminToken, deps.routes.service);
   if (deps.runKeys !== undefined) runKeyRoutes(app, deps.runKeys.adminToken, deps.runKeys.service);
+  if (deps.externalKeys !== undefined)
+    externalKeyRoutes(app, deps.externalKeys.adminToken, deps.externalKeys.controller);
   return app;
 }

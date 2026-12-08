@@ -77,17 +77,38 @@ export {
   type NewApprovalPolicy,
 } from './repositories/approval-policy-repository.js';
 export {
+  createPromptRepository,
+  PROMPT_LIST_MAX,
+  type PromptRepository,
+  type PromptVersion,
+} from './repositories/prompt-repository.js';
+export {
   createRetryPolicyRepository,
   type NewRetryPolicy,
   type RetryPolicyRepository,
   type RetryPolicyVersion,
 } from './repositories/retry-policy-repository.js';
 export {
+  createSecurityAcceptanceRepository,
+  type AcceptOutcome,
+  type NewSecurityAcceptance,
+  type SecurityAcceptance,
+  type SecurityAcceptanceRepository,
+} from './repositories/security-acceptance-repository.js';
+export {
   createWorkflowGitSourceRepository,
   type GitSource,
   type NewGitSource,
   type WorkflowGitSourceRepository,
 } from './repositories/workflow-git-source-repository.js';
+export {
+  createWorkflowReviewRepository,
+  type ReviewRequestOutcome,
+  type WorkflowReviewStatus,
+  type WorkflowReview,
+  type ReviewComment,
+  type WorkflowReviewRepository,
+} from './repositories/workflow-review-repository.js';
 export {
   createApprovalRepository,
   type Approval,
@@ -119,6 +140,14 @@ export {
   type WaitpointRepository,
   type WaitpointStatus,
 } from './repositories/waitpoint-repository.js';
+export {
+  createChildRunRepository,
+  type ChildRunLink,
+  type ChildRunRepository,
+  type ChildRunView,
+  type EndedChild,
+  type PendingChildCall,
+} from './repositories/child-run-repository.js';
 export {
   createJobRepository,
   type ClaimOutcome,
@@ -197,6 +226,7 @@ export {
   createHealthRepository,
   type HealthRepository,
   type HealthSnapshot,
+  type LastBackup,
   type HealthWorker,
 } from './repositories/health-repository.js';
 export {
@@ -306,6 +336,20 @@ export {
   type SampleSummary,
 } from './repositories/sample-repository.js';
 export {
+  createSampleCaptureRepository,
+  type NewSampleCapture,
+  type SampleCaptureRepository,
+  type SampleCaptureRow,
+  type SpentCapture,
+} from './repositories/sample-capture-repository.js';
+export {
+  createBuilderPresenceRepository,
+  type BuilderPresenceRepository,
+  type LockRow,
+  type Presence,
+  type PresenceRow,
+} from './repositories/builder-presence-repository.js';
+export {
   createBulkActionRepository,
   type BulkAction,
   type BulkActionKind,
@@ -327,6 +371,37 @@ export {
   type AiBudgetScope,
 } from './repositories/ai-budget-repository.js';
 export {
+  createEvalScheduleRepository,
+  type EvalScheduleRepository,
+  type EvalScheduleRow,
+} from './repositories/eval-schedule-repository.js';
+export {
+  createEvalWorkRepository,
+  type ClaimedEvalRun,
+  type EvalFire,
+  type EvalFireError,
+  type EvalWorkRepository,
+  type FireOptions,
+  type ModelPrice,
+  type NewEvalResult,
+} from './repositories/eval-work-repository.js';
+export {
+  createEvalRunRepository,
+  type EvalResult,
+  type EvalRun,
+  type EvalRunRepository,
+  type EvalRunState,
+  type NewEvalRun,
+} from './repositories/eval-run-repository.js';
+export {
+  createEvalSuiteRepository,
+  type EvalCase,
+  type EvalSuite,
+  type EvalSuiteRepository,
+  type EvalSuiteSummary,
+  type NewEvalSuite,
+} from './repositories/eval-suite-repository.js';
+export {
   createSpendAnomalyRepository,
   type AcknowledgeOutcome,
   type AnomalyDayMetrics,
@@ -339,6 +414,16 @@ export {
   type SpendAnomaly,
   type SpendAnomalyRepository,
 } from './repositories/spend-anomaly-repository.js';
+export {
+  createKnowledgeBaseRepository,
+  vectorLiteral,
+  KB_EMBEDDING_DIMS,
+  type KbDocument,
+  type KbPassage,
+  type KnowledgeBase,
+  type KnowledgeBaseRepository,
+  type NewKbDocument,
+} from './repositories/knowledge-base-repository.js';
 export {
   createAiRunKeyRepository,
   type AiRunKeyRepository,
@@ -421,6 +506,7 @@ export {
   type WorkerGrant,
 } from './repositories/connection-grant-repository.js';
 export { createOperationReader } from './repositories/operation-reader.js';
+export { createKnowledgeReader, type KnowledgeReader } from './repositories/knowledge-reader.js';
 export {
   createConnectionReader,
   createConnectionRepository,
@@ -505,6 +591,7 @@ export {
   type StatsRepository,
 } from './repositories/stats-repository.js';
 export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
+export { needsReindex, reindexAfterLibcChange, type DatabaseCollation } from './collation.js';
 export type { Database } from './schema/tables.js';
 export { CANCEL_REASON_ERRORS, CANCEL_REASONS, type CancelReason } from './schema/tables.js';
 export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';
@@ -520,6 +607,7 @@ export {
 export {
   createMembersRepository,
   type MembersRepository,
+  type MemberStatus,
 } from './repositories/members-repository.js';
 export {
   createHierarchyRepository,
@@ -531,3 +619,9 @@ export {
   type ProjectMove,
   type Renamed,
 } from './repositories/hierarchy-repository.js';
+export {
+  createWorkflowCommentRepository,
+  type CommentRow,
+  type NewComment,
+  type WorkflowCommentRepository,
+} from './repositories/workflow-comment-repository.js';
