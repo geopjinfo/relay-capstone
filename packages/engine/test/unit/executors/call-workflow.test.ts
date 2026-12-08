@@ -101,7 +101,7 @@ describe('call_workflow node', () => {
     expect(errorsOf({ workflow_id: 'wf_x', timeout_seconds: 60 })).toEqual([]);
   });
 
-  it('REQ-285: parks on a child_run waitpoint naming the workflow and its resolved input, with no key', async () => {
+  it('REQ-285: parks on a child_run waitpoint naming the workflow and its resolved input, with no idempotency key', async () => {
     const step = planned();
     expect(step.isSideEffect).toBe(false);
     expect(step.idempotencyKey).toBeNull();
@@ -206,10 +206,23 @@ describe('call_workflow node', () => {
       key: 'wf_onboard_laptop',
     });
     expect(timedOut).toMatchObject({ kind: 'failed', error: { code: 'child_run_timed_out' } });
-    expect(resumeCallWorkflow(planned(), received({ status: 'odd' }))).toMatchObject({
-      kind: 'failed',
-      error: { code: 'child_run_failed' },
-    });
+    for (const payload of [
+      { status: 'odd' },
+      { status: 'failed' },
+      { run_id: 'run_c', status: 'failed', output: null, error: 'boom' },
+      { run_id: 7, status: 'succeeded', output: {}, error: null },
+      { run_id: 'run_c', status: 'failed', output: null, error: { code: 1, message: 'x' } },
+      null,
+    ]) {
+      expect(resumeCallWorkflow(planned(), received(payload)), JSON.stringify(payload)).toEqual({
+        kind: 'failed',
+        class: 'permanent',
+        error: {
+          code: 'child_run_failed',
+          message: 'the wf_onboard_laptop run sent no usable result',
+        },
+      });
+    }
     if (timedOut.kind !== 'failed') throw new Error('expected failure');
     const policy = retryPolicy({ httpMaxRetries: 3, retryBaseMs: 1, retryCapMs: 1 });
     expect(decideRetry(timedOut, 1, policy).kind).toBe('give_up');

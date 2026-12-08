@@ -7,6 +7,10 @@
 -- same conditional update an event delivery uses, after locking only the parent's job row.
 SET lock_timeout = '5s';
 
+-- Both tables up front, in one statement, so this migration never holds one while it waits for
+-- the other behind a worker checkpoint.
+LOCK TABLE waitpoints, runs IN ACCESS EXCLUSIVE MODE;
+
 -- Every existing row is an event wait. A child_run row carries its request, an event row none.
 ALTER TABLE waitpoints
   ADD COLUMN kind text NOT NULL DEFAULT 'event' CHECK (kind IN ('event', 'child_run')),
@@ -21,7 +25,11 @@ CREATE INDEX waitpoints_pending_child_idx ON waitpoints (created_at)
 -- may only time them out or close them, so it can never mark a child's result received. Its
 -- column grant doesn't reach kind or request, so it can't turn an event row into a child one.
 
--- A child run names its parent step; depth counts calls from the top run (0) down.
+-- A child run names its parent step; depth counts calls from the top run (0) down. One ALTER, so
+-- every new check is verified in a single scan of runs (the defaults need no rewrite), and
+-- trigger_type gains call_workflow, which a run has exactly when it names a parent. As in 0036,
+-- the scan runs under the ACCESS EXCLUSIVE lock; for a large runs table see RUNBOOK "Indexes on a
+-- large table".
 ALTER TABLE runs
   ADD COLUMN parent_run_id text,
   ADD COLUMN parent_step_seq integer CHECK (parent_step_seq IS NULL OR parent_step_seq >= 1),
@@ -29,19 +37,33 @@ ALTER TABLE runs
   -- No foreign key: purge can delete a parent before its children, as with failure_of.
   ADD CONSTRAINT runs_parent_check
     CHECK ((parent_run_id IS NULL) = (parent_step_seq IS NULL)
-           AND (parent_run_id IS NULL) = (call_depth = 0)) NOT VALID;
+           AND (parent_run_id IS NULL) = (call_depth = 0)),
+  DROP CONSTRAINT runs_trigger_type_check,
+  ADD CONSTRAINT runs_trigger_type_check
+    CHECK (trigger_type IN ('manual', 'webhook', 'schedule', 'on_failure', 'call_workflow')),
+  ADD CONSTRAINT runs_call_workflow_check
+    CHECK ((trigger_type = 'call_workflow') = (parent_run_id IS NOT NULL));
 
--- The child key. Partial, so only child runs have an entry; the columns are new here, so the
--- build is a scan of runs under the lock the ADD COLUMN took (RUNBOOK "Indexes on a large table").
+-- The child key. Partial, so only child runs have an entry; the columns are new, so the build is
+-- one more scan of runs under the lock already held.
 CREATE UNIQUE INDEX runs_parent_step_key
   ON runs (parent_run_id, parent_step_seq) WHERE parent_run_id IS NOT NULL;
 
--- trigger_type gains call_workflow, and only a child run has it.
-ALTER TABLE runs DROP CONSTRAINT runs_trigger_type_check;
-ALTER TABLE runs ADD CONSTRAINT runs_trigger_type_check
-  CHECK (trigger_type IN ('manual', 'webhook', 'schedule', 'on_failure', 'call_workflow')) NOT VALID;
-ALTER TABLE runs ADD CONSTRAINT runs_call_workflow_check
-  CHECK ((trigger_type = 'call_workflow') = (parent_run_id IS NOT NULL)) NOT VALID;
-ALTER TABLE runs VALIDATE CONSTRAINT runs_trigger_type_check;
-ALTER TABLE runs VALIDATE CONSTRAINT runs_parent_check;
-ALTER TABLE runs VALIDATE CONSTRAINT runs_call_workflow_check;
+-- A run's parent is fixed when it is created. The worker may update runs (its checkpoints do), so
+-- without this a worker could repoint a child at another run's waiting step and the router would
+-- deliver a result there. No role, the owner's included, changes parentage after the insert.
+CREATE FUNCTION relay_runs_parent_fixed() RETURNS trigger
+  LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.parent_run_id IS DISTINCT FROM OLD.parent_run_id
+     OR NEW.parent_step_seq IS DISTINCT FROM OLD.parent_step_seq
+     OR NEW.call_depth IS DISTINCT FROM OLD.call_depth
+     OR (NEW.trigger_type = 'call_workflow') IS DISTINCT FROM (OLD.trigger_type = 'call_workflow') THEN
+    RAISE EXCEPTION 'a run''s parent is fixed when it is created' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER runs_parent_fixed
+  BEFORE UPDATE OF parent_run_id, parent_step_seq, call_depth, trigger_type ON runs
+  FOR EACH ROW EXECUTE FUNCTION relay_runs_parent_fixed();

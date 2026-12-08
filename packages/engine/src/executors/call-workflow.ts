@@ -60,11 +60,24 @@ export function runCallWorkflow(step: PlannedStep): StepResult {
   };
 }
 
+const isText = (v: unknown): v is string => typeof v === 'string';
+
+/** The router writes the payload, but a resume reads every field it uses before trusting it. */
 function isChildRunResult(value: unknown): value is ChildRunResult {
   if (typeof value !== 'object' || value === null) return false;
   const status: unknown = Reflect.get(value, 'status');
+  const runId: unknown = Reflect.get(value, 'run_id');
+  const error: unknown = Reflect.get(value, 'error');
   return (
-    status === 'succeeded' || status === 'failed' || status === 'cancelled' || status === 'refused'
+    (status === 'succeeded' ||
+      status === 'failed' ||
+      status === 'cancelled' ||
+      status === 'refused') &&
+    (runId === null || isText(runId)) &&
+    (error === null ||
+      (typeof error === 'object' &&
+        isText(Reflect.get(error, 'code')) &&
+        isText(Reflect.get(error, 'message'))))
   );
 }
 

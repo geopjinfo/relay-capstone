@@ -260,35 +260,44 @@ describe('waitpoint repository', () => {
     ).rejects.toThrow(/waitpoints_request_check/);
   });
 
-  it('REQ-285: a child run names its parent step once, and only a call_workflow run has a parent', async () => {
+  it('REQ-285: a child run names its parent step once, only a call_workflow run has a parent, and nobody changes it later', async () => {
     const parent = await insertQueuedRun(db.pool, { workflowId: wf });
-    const child = async () => {
-      const id = await insertQueuedRun(db.pool, { workflowId: wf });
-      return db.pool.query(
-        `UPDATE runs SET trigger_type = 'call_workflow', parent_run_id = $2, parent_step_seq = 1,
-           call_depth = 1 WHERE id = $1`,
-        [id, parent],
+    const insert = (
+      trigger: string,
+      parentRunId: string | null,
+      stepSeq: number | null,
+      depth: number,
+    ) =>
+      db.pool.query(
+        `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, input,
+           parent_run_id, parent_step_seq, call_depth)
+         SELECT $1, w.id, w.definition, 'queued', $3, '{}', $4, $5, $6 FROM workflows w WHERE w.id = $2`,
+        [`run_c${String(++seq)}`, wf, trigger, parentRunId, stepSeq, depth],
       );
-    };
-    await child();
-    await expect(child()).rejects.toThrow(/runs_parent_step_key/);
-    const plain = await insertQueuedRun(db.pool, { workflowId: wf });
+    await insert('call_workflow', parent, 1, 1);
+    await expect(insert('call_workflow', parent, 1, 1)).rejects.toThrow(/runs_parent_step_key/);
+    await expect(insert('call_workflow', null, null, 0)).rejects.toThrow(
+      /runs_call_workflow_check/,
+    );
+    await expect(insert('manual', parent, 2, 1)).rejects.toThrow(/runs_call_workflow_check/);
+    await expect(insert('call_workflow', parent, 2, 4)).rejects.toThrow(/call_depth/);
+    await expect(insert('call_workflow', parent, 2, 0)).rejects.toThrow(/runs_parent_check/);
+    // Fixed at insert: a worker that may update runs still can't repoint a child.
+    const other = await insertQueuedRun(db.pool, { workflowId: wf });
+    for (const change of [
+      `parent_run_id = '${other}'`,
+      'parent_step_seq = 9',
+      'call_depth = 2',
+      `trigger_type = 'manual', parent_run_id = NULL, parent_step_seq = NULL, call_depth = 0`,
+    ]) {
+      await expect(
+        db.pool.query(`UPDATE runs SET ${change} WHERE parent_run_id = $1`, [parent]),
+        change,
+      ).rejects.toThrow(/parent is fixed/);
+    }
     await expect(
-      db.pool.query(`UPDATE runs SET trigger_type = 'call_workflow' WHERE id = $1`, [plain]),
-    ).rejects.toThrow(/runs_call_workflow_check/);
-    await expect(
-      db.pool.query(
-        `UPDATE runs SET trigger_type = 'call_workflow', parent_run_id = $2, parent_step_seq = 2,
-           call_depth = 4 WHERE id = $1`,
-        [plain, parent],
-      ),
-    ).rejects.toThrow(/call_depth/);
-    await expect(
-      db.pool.query(
-        `UPDATE runs SET trigger_type = 'call_workflow', parent_run_id = $2, parent_step_seq = 2
-           WHERE id = $1`,
-        [plain, parent],
-      ),
-    ).rejects.toThrow(/runs_parent_check/);
+      db.pool.query(`UPDATE runs SET trigger_type = 'call_workflow' WHERE id = $1`, [other]),
+    ).rejects.toThrow(/parent is fixed/);
+    await db.pool.query(`UPDATE runs SET status = 'running' WHERE parent_run_id = $1`, [parent]);
   });
 });
