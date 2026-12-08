@@ -676,6 +676,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Fixed
 - In the builder, a step whose last param was set and then cleared no longer reads as an unsaved change against a stored step with no params. That kept Save as a test case closed and made publish save a draft that changed nothing (#744, D-1874).
 - A saved view released in the 4 px gap between two rows lands on the row showing the drop line instead of snapping back (REQ-358, D-1876).
+- Diff values in the repair diff, attempt compare, audit settings diff and AI decision wrap between words instead of cutting one mid-word ("tw o days"); long tokens still wrap inside the panel (REQ-370, D-1877).
 - Publishing a workflow with pinned `call_operation` steps no longer recompiles their checks inside its transaction when concurrent publishes evict them from the shared cache: validation gets this publish's own compiled set (#538, D-1795).
 - Spend anomaly flags (REQ-598, D-1619): the sweep judges the day by the database's clock, so an api host running ahead can't roll a day up before its last calls are booked; a workflow's day carries its top model's price id, so calling a second, newly priced model no longer reads as a price change; and the api role can delete only rollups past the 35-day window (migration 0124).
 - The Trace mark's reduced-motion cut uses the shared `motion-cut` variant, with a Chromium test of its computed animation for every device and Motion setting; `pnpm brand:check` fails on a read error other than a missing file (REQ-305, D-1619).

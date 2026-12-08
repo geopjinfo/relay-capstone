@@ -5983,3 +5983,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the live demo needs a public repository, an https Relay with `RELAY_GIT_WORKFLOWS` on and a scoped key, none of which exist yet. Building the repository from checked-in files means the live run later is push, open, merge, and that the comment it will get is already tested here.
 - **Trade-off:** the demo repository's workflows pin a commit of this repository, so it must be rebuilt (or its `<sha>` moved) to pick up later Action fixes. Pushing and creating the GitHub repository are left to the owner, as the script never touches a remote.
 
+## D-1877 Diff values wrap between words
+- **Date:** 2026-12-08
+- **Decision:** the value cells of the repair diff, the attempt compare, the audit settings diff and the AI decision's picked value use `wrap-anywhere` (overflow-wrap: anywhere) instead of `break-all`.
+- **Why:** `break-all` breaks at any character even when a space is near, so a model's summary read "tw o days" in the Call 1 column. `wrap-anywhere` breaks between words first and cuts a word only when it can't fit the column, and it still counts those breaks in the cell's minimum width, so long tokens keep the table inside the panel (D-1870's check still passes).
+- **Trade-off:** none; ids and hashes elsewhere keep `break-all`, since they have no words to keep whole.
