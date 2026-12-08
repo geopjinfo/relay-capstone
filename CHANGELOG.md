@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Why a queued run waits (REQ-382, D-1763), production with `RELAY_CONCURRENCY_KEYS` on: `GET /runs/{runId}/wait-reason` says when a due run waits behind its full concurrency key, with the key, its limit and how many of its runs hold a lease, and run detail shows it as a chip beside the status.
 - Gate-exit evidence for G7e and G7f in the verification report, section 10 (D-1560): a reduced-motion sweep of every console route, the motion budgets measured from the build's source maps, and the G7f usability row run as a scripted walkthrough judged by five independent reviewers.
 - Workspace templates, part one (REQ-345, D-1802): with `RELAY_WORKSPACE_TEMPLATES` on (production, needs `RELAY_TEMPLATES`), `POST /workflows/{id}/template-preview` shows the template a workflow would become, with its secrets stripped into fields to fill in and up to 5 trigger samples anonymised and re-run in the simulator, plus a list of every change. `POST /workspace-templates` saves only a preview whose hash the caller sends back, and `GET`/`DELETE` list, read and remove them. Migration 0117 adds `workspace_templates`.
 - Save as template in the console (REQ-345, D-1854): with `RELAY_WORKSPACE_TEMPLATES` on, editors, admins and owners get a "Save as template…" dialog on a workflow's page. It previews what the template strips and anonymises, then saves exactly that preview by its hash, and asks for a new preview when the workflow changed in between.

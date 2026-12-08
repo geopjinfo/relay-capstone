@@ -1604,6 +1604,8 @@ Migration 0119 only adds two nullable columns and a `NOT VALID` check. On a larg
 
 With `RELAY_INTAKE_HOLD` on as well, a held run's job is parked with its key and limit, and a release hands it back as an ordinary keyed job (D-1764). A released job of a full key stays `ready` with `intake_released_at` set until its key has room, so `relay_intake_holds_exist()` keeps refusing an api start with the hold flag off until those jobs run, and their queue TTL counts from the release. Drain the key, or wait, before turning the hold flag off.
 
+To see why one queued run isn't starting, read `GET /runs/{runId}/wait-reason` (scope `runs:read`, REQ-382). `waiting` names the key, its limit and how many of its runs hold a lease; null means the key has room, the run isn't due yet, or it isn't keyed, so look at worker capacity instead. Run detail shows the same as a chip beside the status.
+
 ## Throttle keys
 
 Off by default (REQ-266, D-1697), and it needs concurrency keys on. Turn it on for the workers first: set `RELAY_THROTTLE_KEYS=true` next to `RELAY_CONCURRENCY_KEYS=true` (both refused under `graded`) on every worker and restart them, then on the api. Either process refuses to start with the throttle flag alone. A throttled run requires the `throttle_keys` feature, so a worker without both flags never takes one. Then add `"throttle": {"key": "{{trigger.body.customer_id}}", "limit": 10, "period_seconds": 60}` to a workflow's `trigger` and publish it; runs started after that carry it.

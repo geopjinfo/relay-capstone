@@ -1453,6 +1453,13 @@ Depends on REQ-214 and REQ-227. Decisions D-1761 (design) and D-1762 (SQL and lo
 - Under `RELAY_PROFILE=graded`, or with the flags off, nothing changes: the claim statements are REQ-263/265's byte for byte, pinned by a test.
 - With `RELAY_INTAKE_HOLD` on (REQ-385), a held run's job keeps its throttle while parked, counts no start while held, and is admitted through its window once released; a held run cancelled before release counts nothing (D-1766).
 
+### REQ-382 Why a queued run waits (v2 Could, G5, size S)
+- With `RELAY_CONCURRENCY_KEYS` on (production only), `GET /runs/{runId}/wait-reason` (scope `runs:read`) answers `{ "waiting": null }` or `{ "waiting": { "kind": "concurrency_key", "key", "limit", "leased" } }`. The route doesn't exist with the flag off or under `graded` (D-1763).
+- `waiting` is set only while the run's job is `ready` and due, carries a concurrency key, and the key's other leased jobs are at or over its limit, the keyed claim's recount rule. A delayed, leased, held or unkeyed job, or a key with room, answers null. It is worked out when asked: one read of the job by primary key and one count on `jobs_concurrency_leased_idx`, no locks, no migration.
+- An unknown run, or another workspace's, is 404 `not_found`.
+- Run detail in the console shows a chip beside the status, "Waiting: concurrency key tenant=42 (3/3)", while the run hasn't finished, read again with each poll of the run. A signed-in session on a production api with the flag on asks; a token tab, another profile, the flag off or a finished run makes no call.
+- A throttle reason is not shown: `throttle_buckets` is readable only by the worker role, and the job's columns alone can't tell a full window from a busy worker.
+
 ### REQ-261 Queue admission (v2 Should, G5)
 - The v2 flag `RELAY_QUEUE_ADMISSION` (refused under `graded`, on by default under `production`) bounds the backlog. A manual trigger, a webhook, a re-run or a recovery (REQ-581) that would start a new run is refused while the workspace has `RELAY_MAX_READY_JOBS` (default 10,000, 1 to 1,000,000) or more `ready` and due jobs, that is, jobs waiting for a worker (D-400).
 - The refusal is 503 `queue_full` "N or more runs are already waiting for a worker; retry later" with `Retry-After: 30`. It starts no run, writes no audit row and claims no Idempotency-Key, and `relay_queue_full_total{trigger_type}` counts it.
