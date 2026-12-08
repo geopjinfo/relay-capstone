@@ -20,6 +20,7 @@ import {
   saveRoute,
   setProviderConnectionEnabled,
   testProviderConnection,
+  testRoute,
   type ProviderConnection,
   type ProviderConnectionInput,
   type RouteInput,
@@ -179,6 +180,18 @@ export function useRunKey() {
     },
   });
   return { key, mint };
+}
+
+/** One test prompt through a route (REQ-426); each test writes an audit row. */
+export function useRouteTest() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: (alias: string) => testRoute(client, alias),
+    onSettled: async () => {
+      await cache.invalidateQueries({ queryKey: queryKeys.audit() });
+    },
+  });
 }
 
 /** The workspace default route (REQ-416 part four, D-1642). A stale version reloads it. */

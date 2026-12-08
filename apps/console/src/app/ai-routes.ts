@@ -1,5 +1,11 @@
 import type { EvalRun } from '@relay/contract';
-import type { RouteChange, RouteInput, RouteStep, RouteVersion } from '../api/ai-settings.js';
+import type {
+  ProviderConnection,
+  RouteChange,
+  RouteInput,
+  RouteStep,
+  RouteVersion,
+} from '../api/ai-settings.js';
 
 /** The gateway's rules for a route (REQ-415), checked here so a bad draft never leaves the page. */
 export const ROUTE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
@@ -164,6 +170,18 @@ export function refusedStep(message: string): { index: number; part: StepPart | 
 
 /** "openai · gpt-4.1-mini", or the id's start when the connection isn't known to this page. */
 export type ConnectionName = (connectionId: string) => string;
+
+/** Names a connection by its provider, with its key's last four when two share a provider. */
+export function connectionNamer(
+  connections: readonly Pick<ProviderConnection, 'id' | 'provider' | 'keyLastFour'>[] | undefined,
+): ConnectionName {
+  return (connectionId) => {
+    const found = connections?.find((c) => c.id === connectionId);
+    if (found === undefined) return `connection ${connectionId.slice(0, 8)}`;
+    const shared = (connections ?? []).filter((c) => c.provider === found.provider).length > 1;
+    return shared ? `${found.provider} (key …${found.keyLastFour})` : found.provider;
+  };
+}
 
 export function stepLabel(step: RouteStep, name: ConnectionName): string {
   return `${name(step.connectionId)} · ${step.model}`;

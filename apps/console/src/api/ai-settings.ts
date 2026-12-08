@@ -140,6 +140,26 @@ export type RouteStepChange =
   | { kind: 'changed'; index: number; from: RouteStep; to: RouteStep }
   | { kind: 'moved'; from: number; to: number; step: RouteStep };
 
+/** One test prompt through a route (REQ-426); a failed call is a result too. */
+export type RouteTestResult =
+  | {
+      alias: string;
+      ok: true;
+      status: number;
+      latencyMs: number;
+      connectionId: string | null;
+      model: string | null;
+      fallback: boolean;
+      answer: string;
+    }
+  | {
+      alias: string;
+      ok: false;
+      status: number;
+      latencyMs: number;
+      error: { code: string; message: string };
+    };
+
 export interface RouteChange {
   route: RouteVersion;
   previousVersion: number | null;
@@ -195,6 +215,16 @@ export async function retireRoute(
       ...SESSION,
       method: 'POST',
       body: { expectedVersion },
+    })
+  ).body;
+}
+
+export async function testRoute(client: ApiClient, alias: string): Promise<RouteTestResult> {
+  return (
+    await client.request<RouteTestResult>(`${routePath(alias)}/test`, {
+      ...SESSION,
+      method: 'POST',
+      body: {},
     })
   ).body;
 }

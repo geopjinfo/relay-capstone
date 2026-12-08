@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- AI setup steps (REQ-426 part two, D-1788): Admin > AI opens with "Set up AI", three steps from adding a provider key to a route that answered a test prompt, with a button that sends the test through the default route and says what came back.
 - Route test (REQ-426 part one, D-1787): `POST /ai/routes/{alias}/test` sends one short fixed prompt through a route as the workspace's run key and reports the connection, model, time and answer start, or the gateway's error code; each test is billed like a run's call and audited as `ai_route_tested`.
 - Key-leak check for the gateway (REQ-427 part one, D-1646): an e2e test drives connection register, rotate, revoke and test, a provider that repeats a key in its errors and answers, the run key and routed runs with capture on, through the gateway process, the api and a worker at `trace`, then searches their logs, the worker's exported spans, every api answer and every database row for each secret. The gateway's wiring moves into `composeGateway` (`apps/prism-lite/src/compose.ts`) so the test runs the same composition as `main.ts`.
 - Step estimate at publish (REQ-373 part one, D-1751): the publish dialog shows the most one run can take, worked out from the definition alone: steps (the longest path, or the step cap when a loop is reachable), AI calls with their repair, approvals, fixed delays, and the caps.
