@@ -7,16 +7,19 @@ import { Skeleton } from './skeleton.js';
 
 /**
  * How each ai step fared over the last 7 days (REQ-376, D-1811): passes, repairs, failures, the
- * enum spread and token percentiles. Production only, and only for a workflow with ai steps.
+ * enum spread and token percentiles. Production only; shown
+ * when the draft or the serving version has ai steps.
  */
 export function AiHealthPanel(props: { workflow: Workflow }): JSX.Element | null {
   const { workflow } = props;
   const boot = useBootFlagsQuery();
   const production = boot.data?.profile === 'production';
-  const hasAi = workflow.definition.nodes.some((n) => n.type === 'ai');
-  const health = useAiHealth(workflow.id, production && hasAi);
-  if (!production || !hasAi) return null;
+  // The api reads the serving version's ai steps, which a draft may have dropped, so production
+  // always asks; a draft without ai steps shows the panel only once the answer names some.
+  const draftHasAi = workflow.definition.nodes.some((n) => n.type === 'ai');
+  const health = useAiHealth(workflow.id, production);
   const nodes = health.data?.nodes ?? [];
+  if (!production || (!draftHasAi && nodes.length === 0)) return null;
   const ended = nodes.some((n) => n.steps > 0);
   return (
     <section aria-labelledby="ai-health-title" className="grid gap-2">

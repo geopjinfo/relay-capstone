@@ -184,12 +184,26 @@ describe('AI step health panel', () => {
     expect(await p.findByText("AI step health couldn't load.")).toBeVisible();
   });
 
-  it('REQ-376: no panel and no read for a workflow without ai steps', async () => {
-    const calls = open('wf_expense_approval', {});
+  it('REQ-376: no panel when neither the draft nor the serving version has ai steps', async () => {
+    const calls = open('wf_expense_approval', {
+      'GET /workflows/wf_expense_approval/ai-health': () =>
+        json(200, health({ workflow_id: 'wf_expense_approval', nodes: [] })),
+    });
     await pageHeading(workflowFor('wf_expense_approval').name);
     await screen.findByRole('region', { name: 'Last 24 hours' });
+    await waitFor(() => {
+      expect(calls.some((c) => c.path.endsWith('/ai-health'))).toBe(true);
+    });
     expect(screen.queryByRole('region', { name: 'AI step health' })).toBeNull();
-    expect(calls.some((c) => c.path.endsWith('/ai-health'))).toBe(false);
+  });
+
+  it('REQ-376: a draft that dropped its ai steps still shows the serving version’s health', async () => {
+    open('wf_expense_approval', {
+      'GET /workflows/wf_expense_approval/ai-health': () =>
+        json(200, health({ workflow_id: 'wf_expense_approval' })),
+    });
+    const p = await panel();
+    expect(await p.findByRole('rowheader', { name: /classify/ })).toBeVisible();
   });
 
   it('REQ-376: no panel and no read off the production profile', async () => {

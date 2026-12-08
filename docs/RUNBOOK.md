@@ -625,7 +625,7 @@ With `RELAY_AI_INSIGHTS=true` on the api (production profile only, and only with
 
 ## AI step drift
 
-With `RELAY_AI_DRIFT=true` on the api (production profile only), each api sweeps hourly, starting a minute after boot, and flags an `ai` step whose share of repaired and schema-failed steps on the last whole UTC day rose well above its 7 days before (REQ-376, D-1812). Flags live in `ai_health_drifts`; each judged day is marked in `ai_health_drift_days`, and later passes skip it.
+With `RELAY_AI_DRIFT=true` on the api (production profile only), each api sweeps hourly, starting a minute after boot, and flags an `ai` step whose share of repaired and schema-failed steps on the last whole UTC day rose well above its 7 days before (REQ-376, D-1812). Flags live in `ai_health_drifts`; each judged day is marked in `ai_health_drift_days`, and later passes skip it. The mark's `flags` is how many nodes the rule flagged that day, whether recorded by that pass or already recorded by an earlier one (a day judged again after its mark was deleted counts its flags again), so count `ai_health_drifts` rows for what was recorded.
 
 - **See them.** The workflow page's AI step health panel marks a drifting step with the day and both rates, and `GET /workflows/{id}/ai-health` carries it as `drift`. The api logs `ai step drift flagged` with the workflow, node and day of each new one.
 - **Nothing flags.** The day needs at least 20 ended steps of the node and the 7 days before at least 50, and the day's rate must be at least 0.10 above the week's and twice it. Timeouts and provider errors don't count as drift.
