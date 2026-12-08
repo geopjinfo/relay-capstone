@@ -64,6 +64,8 @@ import {
   airtableUpdateRecordExecutor,
   notionQueryPagesExecutor,
   notionUpdatePageExecutor,
+  sheetsFindRowsExecutor,
+  sheetsUpdateRowExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -423,6 +425,12 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('notion_update_page') === true
       ? { notion_update_page: notionUpdatePageExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('sheets_find_rows') === true
+      ? { sheets_find_rows: sheetsFindRowsExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('sheets_update_row') === true
+      ? { sheets_update_row: sheetsUpdateRowExecutor({ client }) }
       : {}),
   };
 }

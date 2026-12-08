@@ -271,6 +271,12 @@ export {
   notionUpdatePageExecutor,
 } from './executors/notion-query-update.js';
 export {
+  SHEETS_FIND_MAX,
+  SHEETS_SCAN_ROWS,
+  sheetsFindRowsExecutor,
+  sheetsUpdateRowExecutor,
+} from './executors/sheets-find-update.js';
+export {
   NOTION_PROPERTY_TYPES,
   NOTION_VERSION,
   notionCreatePageExecutor,

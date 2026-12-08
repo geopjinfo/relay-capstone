@@ -20,9 +20,15 @@ import {
   AIRTABLE_RECORD_ID,
   badMatchName,
 } from '../executors/airtable-find-update.js';
-import { badName, isFirstPartyNodeType } from '../executors/first-party.js';
+import { badName, findLimit, isFirstPartyNodeType } from '../executors/first-party.js';
 import { NOTION_ID, propertiesShapeProblem } from '../executors/notion-create-page.js';
 import { NOTION_QUERY_MAX, notionMatchShapeProblem } from '../executors/notion-query-update.js';
+import {
+  rowNumber,
+  SHEETS_FIND_MAX,
+  SHEETS_ROW_LIMIT,
+  sheetsMatchShapeProblem,
+} from '../executors/sheets-find-update.js';
 import {
   badTabName,
   SHEETS_COLUMN,
@@ -885,6 +891,10 @@ const FIRST_PARTY_CREDENTIAL: Readonly<Record<string, string>> = {
     'notion_query_pages sends one credential, as auth.authorization from a bearer or OAuth2 connection holding a Notion integration token',
   notion_update_page:
     'notion_update_page sends one credential, as auth.authorization from a bearer or OAuth2 connection holding a Notion integration token',
+  sheets_find_rows:
+    'sheets_find_rows sends one credential, as auth.authorization from an OAuth2 or bearer connection',
+  sheets_update_row:
+    'sheets_update_row sends one credential, as auth.authorization from an OAuth2 or bearer connection',
 };
 
 // First-party steps send one credential, always as Authorization (REQ-487, D-1535, D-1536): the
@@ -1039,6 +1049,52 @@ function checkNotionQueryUpdate(node: NodeDef, base: string, issues: IssueList):
       'invalid_param_type',
       `${base}.params.limit`,
       `limit is a whole number from 1 to ${String(NOTION_QUERY_MAX)}`,
+    );
+}
+
+// A Sheets find's match columns, scan and limit, and an update's literal row, are checked now
+// (REQ-473 part five, D-1661); values and a templated row are checked again when they render.
+function checkSheetsFindUpdate(node: NodeDef, base: string, issues: IssueList): void {
+  const row = node.params?.['row'];
+  if (typeof row === 'string' && !row.includes('{{') && rowNumber(row, null) === null)
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.row`,
+      `row is a row number from 1 to ${String(SHEETS_ROW_LIMIT)}`,
+    );
+  if (node.type !== 'sheets_find_rows') return;
+  const match = node.params?.['match'];
+  if (isJsonObject(match)) {
+    const problem = sheetsMatchShapeProblem(match);
+    if (problem !== null) issues.error('invalid_param_type', `${base}.params.match`, problem);
+    for (const [key, value] of Object.entries(match))
+      if (typeof value === 'object' && value !== null)
+        issues.error(
+          'invalid_param_type',
+          `${base}.params.match.${key}`,
+          'a match value is text, a number, true/false or a template',
+        );
+  }
+  const limit = node.params?.['limit'];
+  if (typeof limit === 'number' && findLimit(limit, SHEETS_FIND_MAX) === null)
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.limit`,
+      `limit is a whole number from 1 to ${String(SHEETS_FIND_MAX)}`,
+    );
+  const first = node.params?.['first_row'];
+  if (typeof first === 'number' && rowNumber(first, null) === null)
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.first_row`,
+      `first_row is a row number from 1 to ${String(SHEETS_ROW_LIMIT)}`,
+    );
+  const last = node.params?.['last_column'];
+  if (typeof last === 'string' && !SHEETS_COLUMN.test(last))
+    issues.error(
+      'invalid_param_type',
+      `${base}.params.last_column`,
+      'last_column is a column letter, A to ZZ',
     );
 }
 
@@ -1484,7 +1540,14 @@ export function validateDefinition(
       if (spec.type === 'notion_create_page') checkNotionPage(node, base, issues);
       if (spec.type === 'notion_query_pages' || spec.type === 'notion_update_page')
         checkNotionQueryUpdate(node, base, issues);
-      if (spec.type === 'sheets_append_row') checkSheetsColumns(node, base, issues);
+      if (
+        spec.type === 'sheets_append_row' ||
+        spec.type === 'sheets_find_rows' ||
+        spec.type === 'sheets_update_row'
+      )
+        checkSheetsColumns(node, base, issues);
+      if (spec.type === 'sheets_find_rows' || spec.type === 'sheets_update_row')
+        checkSheetsFindUpdate(node, base, issues);
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);
     }

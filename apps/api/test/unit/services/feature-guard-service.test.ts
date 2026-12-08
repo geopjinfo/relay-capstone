@@ -154,6 +154,7 @@ describe('feature guard for limits (REQ-234)', () => {
       ['notion_page_step', PRESENCE_FRESH_SECONDS],
       ['airtable_find_update_steps', PRESENCE_FRESH_SECONDS],
       ['notion_query_update_steps', PRESENCE_FRESH_SECONDS],
+      ['sheets_find_update_steps', PRESENCE_FRESH_SECONDS],
     ]);
     expect(refusals).toMatchObject([
       { feature: 'code_step', flag: 'RELAY_EXT_CATALOG' },
@@ -167,6 +168,7 @@ describe('feature guard for limits (REQ-234)', () => {
       { feature: 'notion_page_step', flag: 'RELAY_EXT_CATALOG' },
       { feature: 'airtable_find_update_steps', flag: 'RELAY_EXT_CATALOG' },
       { feature: 'notion_query_update_steps', flag: 'RELAY_EXT_CATALOG' },
+      { feature: 'sheets_find_update_steps', flag: 'RELAY_EXT_CATALOG' },
     ]);
   });
 
