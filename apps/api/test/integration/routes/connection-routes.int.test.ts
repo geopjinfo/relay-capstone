@@ -1231,7 +1231,7 @@ describe('connection idempotency declarations (REQ-480)', () => {
     }
   });
 
-  it('REQ-480: GET /catalog/connections lists names and declarations only, to a key that may read workflows but not manage connections', async () => {
+  it('REQ-480, REQ-494: GET /catalog/connections lists names, types and declarations only, to a key that may read workflows but not manage connections', async () => {
     const h = await startApi({ env: ENV });
     try {
       expect((await put(h, 'SLACK', bearer({ idempotency: 'not_honoured' }))).statusCode).toBe(201);
@@ -1252,9 +1252,9 @@ describe('connection idempotency declarations (REQ-480)', () => {
       expect(res.statusCode, res.body).toBe(200);
       expect(JSON.parse(res.body)).toEqual({
         connections: [
-          { name: 'BILLING', idempotency: 'honoured' },
-          { name: 'CRM', idempotency: 'unknown' },
-          { name: 'SLACK', idempotency: 'not_honoured' },
+          { name: 'BILLING', idempotency: 'honoured', type: 'bearer' },
+          { name: 'CRM', idempotency: 'unknown', type: 'bearer' },
+          { name: 'SLACK', idempotency: 'not_honoured', type: 'bearer' },
         ],
       });
       expect(res.body).not.toContain('api.example.com');

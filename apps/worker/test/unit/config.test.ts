@@ -404,6 +404,24 @@ describe('worker config', () => {
     expect(off.ssrf.enabled).toBe(false);
   });
 
+  it('REQ-585: NOTIFY_EMAIL_URL is unset by default, joins the SSRF allowlist, and must be a URL', () => {
+    expect(loadWorkerConfig(BASE).mockWorld.notifyEmailUrl).toBeNull();
+    expect(loadWorkerConfig({ ...BASE, NOTIFY_EMAIL_URL: '' }).mockWorld.notifyEmailUrl).toBeNull();
+    const prod = loadWorkerConfig({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      MOCK_WORLD_URL: 'http://mock-world:9210',
+      NOTIFY_EMAIL_URL: 'http://Chaos:9211',
+    });
+    expect(prod.mockWorld.notifyEmailUrl).toBe('http://Chaos:9211');
+    expect(prod.ssrf.allow).toEqual(['chaos:9211', 'mock-world:9210']);
+    for (const bad of ['not a url', 'http://chaos:9211/']) {
+      expect(errorFor({ ...BASE, NOTIFY_EMAIL_URL: bad }).variables, bad).toEqual([
+        'NOTIFY_EMAIL_URL',
+      ]);
+    }
+  });
+
   it('REQ-268: a RELAY_SSRF_ALLOWLIST entry that is not host:port stops the worker', () => {
     for (const bad of [
       'billing.internal',
@@ -780,6 +798,68 @@ describe('worker OTLP export config (REQ-274)', () => {
       loadWorkerConfig({ ...BASE, ORDER_ACTION_TOKEN_FILE: '/run/secrets/order-action' }, read)
         .mockWorld.orderActionToken,
     ).toBe(token);
+  });
+});
+
+describe('worker per-node model choice (REQ-289)', () => {
+  const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+  const ON = {
+    ...PROD,
+    RELAY_AI_NODE_MODELS: 'true',
+    AI_MODEL_ALLOWLIST: 'beta-large, gamma-mini',
+    AI_NODE_MODELS: '{"wf_support_triage/classify": "beta-large"}',
+  };
+
+  it('REQ-289: choices load as a map with AI_MODEL always on the allowlist', () => {
+    const models = loadWorkerConfig(ON).ai.nodeModels;
+    expect(models?.byNode).toEqual(new Map([['wf_support_triage/classify', 'beta-large']]));
+    expect([...(models?.allowed ?? [])].sort()).toEqual(
+      [BASE.AI_MODEL, 'beta-large', 'gamma-mini'].sort(),
+    );
+    expect(loadWorkerConfig(PROD).ai.nodeModels).toBeNull();
+  });
+
+  it('REQ-289: a choice outside the allowlist refuses to start, naming the node', () => {
+    const err = errorFor({ ...ON, AI_NODE_MODELS: '{"wf_a/n1": "beta-large", "wf_a/n2": "huge"}' });
+    expect(err.variables).toEqual(['AI_NODE_MODELS']);
+    expect(err.message).toContain("wf_a/n2 names 'huge', which isn't in AI_MODEL_ALLOWLIST");
+  });
+
+  it('REQ-289: malformed choices and keys refuse to start', () => {
+    expect(errorFor({ ...ON, AI_NODE_MODELS: '[1]' }).variables).toEqual(['AI_NODE_MODELS']);
+    expect(errorFor({ ...ON, AI_NODE_MODELS: 'nope' }).variables).toEqual(['AI_NODE_MODELS']);
+    expect(errorFor({ ...ON, AI_NODE_MODELS: '{"classify": "beta-large"}' }).message).toContain(
+      'workflow_id/node_id',
+    );
+    expect(errorFor({ ...ON, AI_MODEL_ALLOWLIST: ' , ' }).variables).toContain(
+      'AI_MODEL_ALLOWLIST',
+    );
+  });
+
+  it('REQ-289: the settings need the flag, and the flag is refused under graded', () => {
+    expect(errorFor({ ...PROD, AI_NODE_MODELS: '{}' }).message).toContain(
+      'needs RELAY_AI_NODE_MODELS=true',
+    );
+    expect(errorFor({ ...PROD, AI_MODEL_ALLOWLIST: 'beta-large' }).variables).toEqual([
+      'AI_MODEL_ALLOWLIST',
+    ]);
+    expect(errorFor({ ...BASE, RELAY_AI_NODE_MODELS: 'true' }).variables).toContain(
+      'RELAY_AI_NODE_MODELS',
+    );
+    expect(errorFor({ ...PROD, RELAY_AI_NODE_MODELS: 'true' }).message).toContain(
+      'AI_MODEL_ALLOWLIST: is required',
+    );
+  });
+
+  it('REQ-289: with the direct provider every allowed model must be one pinned model', () => {
+    const direct = { ...ON, AI_PROVIDER: 'direct', AI_MODEL: 'gpt-6-luna' };
+    expect(loadWorkerConfig(direct).ai.nodeModels).not.toBeNull();
+    expect(errorFor({ ...direct, AI_MODEL_ALLOWLIST: 'beta-large,gpt-latest' }).message).toContain(
+      'AI_MODEL_ALLOWLIST: gpt-latest',
+    );
+    expect(
+      errorFor({ ...direct, AI_MODEL_ALLOWLIST: 'beta-large,openrouter/auto' }).variables,
+    ).toEqual(['AI_MODEL_ALLOWLIST']);
   });
 });
 

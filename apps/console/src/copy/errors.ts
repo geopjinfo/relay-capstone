@@ -72,6 +72,12 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Raise the budget the error names in AI budgets, or wait for the next month.',
     action: 'step',
   },
+  ai_model_not_allowed: {
+    title: "This AI step asks for a model the worker doesn't allow.",
+    safe: 'The step stopped before calling the model, so nothing was spent.',
+    next: 'Ask an operator to put the model back on the allowlist, or re-run: a new run uses the current model choices.',
+    action: 'step',
+  },
   response_too_large: {
     title: "The service's answer was larger than Relay accepts.",
     safe: SENT_SAFE,

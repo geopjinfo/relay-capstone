@@ -196,5 +196,151 @@ export const EXTENSION_CATALOG_FILE: {
       notes:
         "path, query, header and body together must pass the operation's params check, or the step fails with invalid_params and nothing is sent. A 2xx body that fails the output check fails the step with output_mismatch after the call. The first server in the spec that is an absolute http or https URL is called. A missing operation, or one whose method differs from the step's, fails with operation_unavailable. auth headers are filled from connections just before the call, only when the connection allows the operation server's origin, and are not part of the params check.",
     }),
+    Object.freeze({
+      type: 'slack_message',
+      description:
+        'Posts a message to a Slack channel with chat.postMessage, as the bot whose token a bearer connection holds (REQ-487). A side effect: Slack does not dedupe, so a send cut off by a crash can post twice.',
+      side_effect: true,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: a bearer connection holding the bot token, which allows https://slack.com; needs RELAY_CONNECTIONS',
+        }),
+        channel: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: 'a channel id such as C024BE91L, or #name for a public channel',
+        }),
+        text: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: 'the message, at most 40,000 characters, in Slack mrkdwn',
+        }),
+        thread_ts: Object.freeze({
+          type: 'string',
+          required: false,
+          templatable: true,
+          description: "a message's ts, to reply in its thread",
+        }),
+      }),
+      output: Object.freeze({ channel: 'string', ts: 'string', thread_ts: 'string?' }),
+      notes:
+        "Slack answers ok:false with a reason: a credential problem fails the step as connection_unusable, a Slack outage is retried, anything else fails it. Later steps read {{nodes.<id>.output.ts}}, for example as another step's thread_ts.",
+    }),
+    Object.freeze({
+      type: 'sheets_append_row',
+      description:
+        'Appends one row to a Google Sheets tab with values.append, with the token an OAuth2 or bearer connection holds (REQ-487). A side effect: Sheets does not dedupe, so a send cut off by a crash can append the row twice.',
+      side_effect: true,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: an OAuth2 (scope spreadsheets) or bearer connection that allows https://sheets.googleapis.com; needs RELAY_CONNECTIONS',
+        }),
+        spreadsheet_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the id in the spreadsheet's URL, between /d/ and /edit",
+        }),
+        sheet: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: 'the tab to append to, by its title, such as Sheet1',
+        }),
+        columns: Object.freeze({
+          type: 'object',
+          required: true,
+          templatable: true,
+          description:
+            'the row, keyed by column letter (A to ZZ, at most 200): {"A": "{{trigger.body.email}}", "C": 42}. Values are written as typed, never as formulas',
+        }),
+      }),
+      output: Object.freeze({
+        spreadsheet_id: 'string',
+        updated_range: 'string',
+        updated_rows: 'number',
+      }),
+      notes:
+        'Sheets appends after the last row of the table on the tab. Columns left out stay empty. A refused token is refreshed once for an OAuth2 connection; a 403 means the connection has no access to the spreadsheet.',
+    }),
+    Object.freeze({
+      type: 'airtable_create_record',
+      description:
+        'Creates one record in an Airtable table, with the personal access token a bearer connection holds (REQ-473). A side effect: Airtable does not dedupe, so a send cut off by a crash can create the record twice.',
+      side_effect: true,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: a bearer connection holding a personal access token with data.records:write, which allows https://api.airtable.com; needs RELAY_CONNECTIONS',
+        }),
+        base_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the base's id, app followed by 14 letters or digits",
+        }),
+        table: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: "the table's id (tbl…) or name; an id keeps working after a rename",
+        }),
+        fields: Object.freeze({
+          type: 'object',
+          required: true,
+          templatable: true,
+          description:
+            'the record, keyed by field name or id: {"Email": "{{trigger.body.email}}", "Score": 42}. Values must fit their field types as they are',
+        }),
+      }),
+      output: Object.freeze({ record_id: 'string', created_time: 'string' }),
+      notes:
+        'Airtable checks each value against its field: a value that does not fit fails the step (422) rather than being converted. A 429 is retried after the backoff; Airtable allows 5 requests a second per base.',
+    }),
+    Object.freeze({
+      type: 'notion_create_page',
+      description:
+        'Creates one page in a Notion data source (a database), with the token a bearer or OAuth2 connection holds (REQ-473). A side effect: Notion does not dedupe, so a send cut off by a crash can create the page twice.',
+      side_effect: true,
+      requires_approval: false,
+      params: Object.freeze({
+        auth: Object.freeze({
+          type: 'object',
+          required: true,
+          description:
+            'exactly {"authorization": {"$connection": "NAME"}}: a bearer connection holding an internal integration token, or an OAuth2 connection, which allows https://api.notion.com; needs RELAY_CONNECTIONS',
+        }),
+        data_source_id: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description:
+            "the data source's id, from the database's Manage data sources menu; share the database with the integration first",
+        }),
+        properties: Object.freeze({
+          type: 'object',
+          required: true,
+          templatable: true,
+          description:
+            'the page, keyed by property name, each one type and a plain value: {"Name": {"title": "{{trigger.body.subject}}"}, "Score": {"number": 3}, "Tags": {"multi_select": ["new"]}}. Types: title, rich_text, number, checkbox, select, status, multi_select, date, url, email, phone_number',
+        }),
+      }),
+      output: Object.freeze({ page_id: 'string', url: 'string' }),
+      notes:
+        'Text over 2,000 characters is split into several text items, up to 200,000. An empty value clears a select, date, url, email or phone number. Requests pin Notion-Version 2026-03-11.',
+    }),
   ]),
 });

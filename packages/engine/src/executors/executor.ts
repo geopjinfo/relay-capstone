@@ -1,6 +1,7 @@
 import type { StepType } from '../catalog/catalog.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { StepResult } from '../types.js';
+import type { ModelPin } from './node-models.js';
 
 export interface ExecutionContext {
   /** 1-based; a re-send of a dispatching row keeps its attempt (SAD section 8). */
@@ -14,6 +15,8 @@ export interface ExecutionContext {
   readonly aiTokensLeft?: number;
   /** The run's `trace_id`, when it has one; the ai executor passes it to the provider (REQ-419). */
   readonly traceId?: string;
+  /** The run's pinned per-node models (REQ-289, D-1506); set only with RELAY_AI_NODE_MODELS on. */
+  readonly nodeModels?: ModelPin;
   /** The run's created_at in epoch ms: a seeded code step's fixed clock, the same on every attempt (REQ-497). */
   readonly runCreatedAtMs?: number;
   /**

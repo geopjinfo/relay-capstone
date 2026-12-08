@@ -4,13 +4,13 @@ import { REDACTED, TemplateManifest, flagOn, resolveProfile } from '@relay/contr
 import { loadCatalog } from '@relay/engine';
 import { check, resolveConfig } from 'prettier';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_STEP_CEILING, simulateRequest } from '../../../packages/sandbox/src/index.js';
+import { simulateRequest } from '../../../packages/sandbox/src/index.js';
 import {
   generateSeedManifests,
   readTemplates,
   serializeManifest,
   renderThumbnail,
-  validationFor,
+  simulationFor,
 } from '../../../scripts/template-assets.js';
 
 const manifest = {
@@ -159,7 +159,7 @@ describe('template assets', () => {
         const result = await simulateRequest(
           catalog,
           { ...fixtures, definition: manifest.definition },
-          { validation: validationFor(manifest), stepCeiling: DEFAULT_STEP_CEILING },
+          simulationFor(manifest),
         );
         if (!result.ok) {
           throw new Error(`${context}: simulation refused (${result.refusal.code})`);
@@ -260,7 +260,7 @@ describe('vendor-signed templates', () => {
         const result = await simulateRequest(
           catalog,
           { ...fixtures, definition: template.manifest.definition },
-          { validation: validationFor(template.manifest), stepCeiling: DEFAULT_STEP_CEILING },
+          simulationFor(template.manifest),
         );
         if (!result.ok) throw new Error(`${id} / ${name}: refused (${result.refusal.code})`);
         const effects = result.events.flatMap((event) =>
@@ -344,6 +344,9 @@ describe('template content', () => {
     'new_hire_onboarding',
     'order_fraud_hold',
     'support_agent_guardrails',
+    'scheduled_health_check',
+    'wait_for_photo',
+    'research_agent',
   ];
   // A GET reads; every other call is a send.
   const isSend = (node: { type: string; params?: Record<string, unknown> | undefined }) =>
@@ -364,7 +367,14 @@ describe('template content', () => {
     expect(find(id).why, id).toEqual(expect.any(String));
   });
 
-  it.each(CATALOGUE)(
+  // Every shipped template, catalogue or not: the gallery's tests-pass badge rests on these.
+  const SHIPPED = readTemplates().map(({ directory }) => directory);
+
+  it('REQ-344: the catalogue names shipped templates only', () => {
+    expect(SHIPPED).toEqual(expect.arrayContaining(CATALOGUE));
+  });
+
+  it.each(SHIPPED)(
     'REQ-344: each %s sample tries exactly the sends it names, in order',
     async (id) => {
       const manifest = find(id);
@@ -374,7 +384,7 @@ describe('template content', () => {
         const result = await simulateRequest(
           catalog,
           { ...fixtures, definition: manifest.definition },
-          { validation: validationFor(manifest), stepCeiling: DEFAULT_STEP_CEILING },
+          simulationFor(manifest),
         );
         if (!result.ok) throw new Error(`${id} / ${name}: refused (${result.refusal.code})`);
         const sends = result.events.flatMap((event) =>
@@ -412,7 +422,7 @@ describe('template content', () => {
     for (const id of CATALOGUE) {
       const { nodes } = find(id).definition;
       for (const node of nodes) {
-        if (node.type !== 'ai') continue;
+        if (node.type !== 'ai' && node.type !== 'agent') continue;
         expect(node.params?.['output_schema'], `${id} / ${node.id}`).toMatchObject({
           additionalProperties: false,
         });
@@ -428,7 +438,7 @@ describe('template content', () => {
   });
 
   it('REQ-344: a condition that compares an AI answer for equality reads an enum', () => {
-    for (const id of CATALOGUE) {
+    for (const id of SHIPPED) {
       const { nodes } = find(id).definition;
       for (const node of nodes) {
         if (node.type !== 'condition') continue;
@@ -448,8 +458,8 @@ describe('template content', () => {
     }
   });
 
-  it('REQ-344: a template that calls a vendor has a sample where the vendor refuses', () => {
-    for (const id of CATALOGUE.filter((t) => !t.startsWith('wf_'))) {
+  it('REQ-344: a template that sends to a vendor has a sample where the vendor refuses', () => {
+    for (const id of SHIPPED) {
       const { definition, samples } = find(id);
       const vendorSends = definition.nodes.filter((n) => isSend(n) && n.type !== 'notify');
       if (vendorSends.length === 0) continue;
@@ -459,6 +469,59 @@ describe('template content', () => {
       );
       expect(refused.length, id).toBeGreaterThan(0);
     }
+  });
+
+  it('REQ-344: a manifest must declare the flags its schedule trigger and extension steps need', () => {
+    const scheduled = {
+      ...manifest,
+      definition: { ...manifest.definition, trigger: { type: 'schedule', cron: '0 * * * *' } },
+    };
+    expect(TemplateManifest.safeParse(scheduled).success).toBe(false);
+    expect(
+      TemplateManifest.safeParse({ ...scheduled, requires: ['RELAY_SCHEDULES'] }).success,
+    ).toBe(true);
+    const waiting = {
+      ...manifest,
+      definition: {
+        ...manifest.definition,
+        nodes: [
+          {
+            id: 'step',
+            type: 'wait_event',
+            params: { event: 'x', key: 'k', timeout_seconds: 60 },
+            next: null,
+          },
+        ],
+      },
+    };
+    const missing = TemplateManifest.safeParse(waiting);
+    expect(missing.success).toBe(false);
+    if (!missing.success) expect(missing.error.issues[0]?.message).toContain('RELAY_EXT_CATALOG');
+    expect(
+      TemplateManifest.safeParse({ ...waiting, requires: ['RELAY_EXT_CATALOG'] }).success,
+    ).toBe(true);
+    const agent = {
+      ...manifest,
+      definition: {
+        ...manifest.definition,
+        nodes: [
+          {
+            id: 'step',
+            type: 'agent',
+            params: { prompt: 'p', output_schema: { type: 'object' }, tools: {} },
+            next: null,
+          },
+        ],
+      },
+    };
+    const noAgentFlag = TemplateManifest.safeParse({ ...agent, requires: ['RELAY_EXT_CATALOG'] });
+    expect(noAgentFlag.success).toBe(false);
+    if (!noAgentFlag.success)
+      expect(noAgentFlag.error.issues[0]?.message).toContain('RELAY_AGENT_NODE');
+    expect(
+      TemplateManifest.safeParse({ ...agent, requires: ['RELAY_EXT_CATALOG', 'RELAY_AGENT_NODE'] })
+        .success,
+    ).toBe(true);
   });
 
   it('REQ-344: a sample can only name sends that are nodes of its template', () => {

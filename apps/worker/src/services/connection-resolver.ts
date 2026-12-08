@@ -13,6 +13,8 @@ import {
   parseCredentials,
   renderHeader,
   requestOrigin,
+  FIRST_PARTY_ORIGINS,
+  isFirstPartyNodeType,
   type OpenedConnection,
   SecretIntegrityError,
   SecretsUnavailableError,
@@ -410,6 +412,13 @@ async function originOf(
   operations: OperationSource | undefined,
   signal: AbortSignal,
 ): Promise<Origin> {
+  // A first-party step always goes to its vendor's api (REQ-487, REQ-473); the executor builds
+  // the url from the same origin.
+  const type = planned.node.type;
+  if (isFirstPartyNodeType(type)) {
+    const url = new URL(FIRST_PARTY_ORIGINS[type]);
+    return { ok: true, origin: requestOrigin(url.origin), host: url.hostname };
+  }
   if (planned.node.type === 'call_operation') {
     const { integration, version, operation } = planned.input;
     if (operations === undefined)

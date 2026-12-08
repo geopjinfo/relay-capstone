@@ -120,6 +120,8 @@ describe('trigger service', () => {
         errorCode: 'timeout',
         nodeId: null,
         failedAt: new Date(0),
+        input: {},
+        succeeded: [],
       },
       routeLog,
     );
@@ -147,6 +149,8 @@ describe('trigger service', () => {
         errorCode: 'timeout',
         nodeId: null,
         failedAt: new Date(0),
+        input: {},
+        succeeded: [],
       },
       log,
     );
@@ -217,6 +221,8 @@ describe('trigger service', () => {
           errorCode: 'timeout',
           nodeId: null,
           failedAt: new Date(0),
+          input: {},
+          succeeded: [],
         },
         log,
       );

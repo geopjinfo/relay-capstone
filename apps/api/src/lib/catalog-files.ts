@@ -1,4 +1,5 @@
-import { EXTENSION_CATALOG_FILE, extensionFileWithout } from '@relay/engine';
+import { flagOn, type ResolvedFlag } from '@relay/contract';
+import { EXTENSION_CATALOG_FILE, extensionFileWithout, FIRST_PARTY_ORIGINS } from '@relay/engine';
 
 /** The catalog files the api loaded at startup, as read; main.ts passes them (REQ-222). */
 export interface CatalogFiles {
@@ -9,6 +10,17 @@ export interface CatalogFiles {
 
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * Extension types no worker runs under these flags, so publish must not accept them: without
+ * the import flag call_operation (REQ-494), without connections every first-party step (REQ-487, REQ-473), whose credential is always one.
+ */
+export function omittedNodeTypes(flags: readonly ResolvedFlag[]): string[] {
+  return [
+    ...(flagOn(flags, 'RELAY_OPENAPI_IMPORT') ? [] : ['call_operation']),
+    ...(flagOn(flags, 'RELAY_CONNECTIONS') ? [] : Object.keys(FIRST_PARTY_ORIGINS)),
+  ];
+}
 
 /**
  * What `GET /catalog` serves: the pack file exactly as parsed, and the extension file only when

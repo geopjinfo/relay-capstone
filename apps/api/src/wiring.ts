@@ -38,6 +38,7 @@ import {
   createRecoveryRepository,
   createWebhookRepository,
   createWebhookDeriveRepository,
+  createApprovalSlaRepository,
   createPostgresEventBus,
   setWorkspace,
   DEFAULT_SCOPE,
@@ -263,7 +264,7 @@ import { createRecoveryController } from './controllers/recovery-controller.js';
 import { createWaitpointController } from './controllers/waitpoint-controller.js';
 import { recoveryRoutes } from './routes/recovery-routes.js';
 import { waitpointRoutes } from './routes/waitpoint-routes.js';
-import { createRecoveryService } from './services/recovery-service.js';
+import { createRecoveryService, type RecoveryService } from './services/recovery-service.js';
 import { createWaitpointService } from './services/waitpoint-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import { bulkActionRoutes } from './routes/bulk-action-routes.js';
@@ -313,8 +314,14 @@ import { createAiRouteController } from './controllers/ai-route-controller.js';
 import { createAiRouteService } from './services/ai-route-service.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
 import { decisionLogRoutes } from './routes/decision-log-routes.js';
+import { approvalSlaRoutes } from './routes/approval-sla-routes.js';
+import { createApprovalSlaController } from './controllers/approval-sla-controller.js';
+import { createApprovalSlaService } from './services/approval-sla-service.js';
 import { createDecisionLogController } from './controllers/decision-log-controller.js';
 import { createDecisionLogService } from './services/decision-log-service.js';
+import { securityPostureRoutes } from './routes/security-posture-routes.js';
+import { createSecurityPostureController } from './controllers/security-posture-controller.js';
+import { createSecurityPostureService } from './services/security-posture-service.js';
 import type { GroupRoles } from './lib/oidc-presets.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createProviderKeyController } from './controllers/provider-key-controller.js';
@@ -1448,8 +1455,10 @@ export function wireApi(w: Wiring): WiredApi {
     catalog: w.catalog,
     code: w.extension?.nodeTypes.includes('code') === true,
     ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
+    // The simulator doesn't play a guard, so it refuses guarded definitions (REQ-344).
     validation: {
       ...publishFlags,
+      aiInputGuard: false,
       enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
     },
   });
@@ -1568,6 +1577,46 @@ export function wireApi(w: Wiring): WiredApi {
               }),
             ),
           ),
+          // Approval timing (REQ-489): deadlines only with policies, as decisions use them.
+          approvalSlaRoutes(
+            createApprovalSlaController(
+              createApprovalSlaService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({ sla: createApprovalSlaRepository(ex, DEFAULT_SCOPE) }),
+                  hooks,
+                ),
+                policies: approvalUow !== undefined,
+              }),
+            ),
+          ),
+          // The security page (REQ-600, D-1575): read-only, its own transaction per call.
+          securityPostureRoutes(
+            createSecurityPostureController(
+              createSecurityPostureService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                    apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                    secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                    members: createMembersRepository(ex, DEFAULT_SCOPE),
+                    auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
+                  }),
+                  hooks,
+                ),
+                catalog: w.catalog,
+                // With the off switch off, config refuses to start without the token.
+                demoTokenAccepted: !flagOn(flags.flags, 'RELAY_DEMO_TOKEN_DISABLED'),
+                apiKeys: flagOn(flags.flags, 'RELAY_API_KEYS'),
+                secrets: flagOn(flags.flags, 'RELAY_SECRETS'),
+                aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
+                ssoMfaUnchecked:
+                  flagOn(flags.flags, 'RELAY_OIDC_LOGIN') && w.oidcRequireMfa === false,
+                totpRequired: requireTotpForAdmins,
+              }),
+            ),
+          ),
           ...(schedules === undefined ? [] : [scheduleRoutes(createScheduleController(schedules))]),
           // Run retention (REQ-267, D-328): production with RELAY_RETENTION on.
           ...(flagOn(flags.flags, 'RELAY_RETENTION')
@@ -1660,11 +1709,34 @@ export function wireApi(w: Wiring): WiredApi {
     on: flagOn(flags.flags, 'RELAY_SLACK_APPROVALS'),
     ...chatDeps,
   });
+  // One service for the platform's recover routes and the trial's (REQ-581, REQ-585).
+  const recovery =
+    recoveryUow !== undefined && flagOn(flags.flags, 'RELAY_RECOVERY')
+      ? createRecoveryService({
+          uow: recoveryUow,
+          catalog: w.catalog,
+          extension: w.extension ?? null,
+          stepCeiling: w.stepCeiling ?? DEFAULT_STEP_CEILING,
+          ...(declarations === undefined ? {} : { declarations }),
+          ...(priorityOn
+            ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }
+            : {}),
+          ...(admissionOn
+            ? {
+                admission: {
+                  maxReadyJobs: w.maxReadyJobs ?? DEFAULT_MAX_READY_JOBS,
+                  onRefused: () => w.metrics?.queueFull('recovery'),
+                },
+              }
+            : {}),
+        })
+      : null;
   const demoOn = flagOn(flags.flags, 'RELAY_HOSTED_DEMO');
   const demo = demoRoutesFor(w, hooks, {
     on: demoOn,
     triggers: triggerService,
     approvals: approvalService,
+    recovery,
   });
   return {
     logger: w.logger,
@@ -1831,32 +1903,7 @@ export function wireApi(w: Wiring): WiredApi {
         createRunController(createRunService({ uow: recoveryUow ?? uow, pageKey: toRunPageKey })),
         production,
       ),
-      ...(recoveryUow !== undefined && flagOn(flags.flags, 'RELAY_RECOVERY')
-        ? [
-            recoveryRoutes(
-              createRecoveryController(
-                createRecoveryService({
-                  uow: recoveryUow,
-                  catalog: w.catalog,
-                  extension: w.extension ?? null,
-                  stepCeiling: w.stepCeiling ?? DEFAULT_STEP_CEILING,
-                  ...(declarations === undefined ? {} : { declarations }),
-                  ...(priorityOn
-                    ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }
-                    : {}),
-                  ...(admissionOn
-                    ? {
-                        admission: {
-                          maxReadyJobs: w.maxReadyJobs ?? DEFAULT_MAX_READY_JOBS,
-                          onRefused: () => w.metrics?.queueFull('recovery'),
-                        },
-                      }
-                    : {}),
-                }),
-              ),
-            ),
-          ]
-        : []),
+      ...(recovery === null ? [] : [recoveryRoutes(createRecoveryController(recovery))]),
       // Delivery is v2 (REQ-284): graded has no wait_event step, so it has nothing to deliver to.
       ...(production && w.extension?.nodeTypes.includes('wait_event') === true
         ? [
@@ -2058,6 +2105,7 @@ function demoRoutesFor(
     readonly on: boolean;
     readonly triggers: TriggerService;
     readonly approvals: ApprovalService;
+    readonly recovery: RecoveryService | null;
   },
 ): RouteRegistrar[] {
   if (!deps.on) return [];
@@ -2074,14 +2122,24 @@ function demoRoutesFor(
       hooks,
     ),
     triggers: deps.triggers,
+    // With the recovery repository, as the platform's run reads have, so a recovered child's
+    // carried steps read back (REQ-585); the trial runs only under production.
     runs: createRunService({
-      uow: createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), hooks),
+      uow: createUnitOfWork(
+        w.db,
+        (ex) => ({
+          ...createRepositories(ex, DEFAULT_SCOPE),
+          recovery: createRecoveryRepository(ex, DEFAULT_SCOPE),
+        }),
+        hooks,
+      ),
       pageKey: toRunPageKey,
     }),
     approvals: deps.approvals,
+    recovery: deps.recovery,
     settings: w.demo,
   });
-  return [demoRoutes(createDemoController(service))];
+  return [demoRoutes(createDemoController(service), { recovery: deps.recovery !== null })];
 }
 
 /**

@@ -15,6 +15,7 @@ export type StepErrorCode =
   | 'ai_output_invalid'
   | 'ai_token_cap'
   | 'ai_budget_exceeded'
+  | 'ai_model_not_allowed'
   | 'response_too_large'
   | 'upstream_timeout'
   | 'upstream_network'
@@ -126,4 +127,6 @@ export type StepResult =
       /** Tokens spent before the failure still count toward the run total (REQ-014). */
       readonly tokens?: TokenUsage;
       readonly attempts?: readonly AttemptRecord[];
+      /** No connection was made, so nothing was sent: proof of no effect (REQ-585, D-1604). */
+      readonly notSent?: true;
     };

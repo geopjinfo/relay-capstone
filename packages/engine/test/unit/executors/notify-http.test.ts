@@ -67,6 +67,30 @@ describe('notify', () => {
     ]);
   });
 
+  it('REQ-585: email goes to its own host when one is given; chat stays on the mock world', async () => {
+    const client = new FakeSideEffectClient().answer(delivered, delivered);
+    const notify = notifyExecutor({
+      client,
+      mockWorldUrl: 'http://w',
+      emailUrl: 'http://mail:9211/',
+    });
+    await notify.execute(
+      plannedNode({
+        type: 'notify',
+        params: { channel: 'email', to: 'a@example.com', message: 'M' },
+      }),
+      ctx,
+    );
+    await notify.execute(
+      plannedNode({ type: 'notify', params: { channel: 'chat', to: '#s', message: 'M' } }),
+      ctx,
+    );
+    expect(client.requests.map((r) => r.url)).toEqual([
+      'http://mail:9211/email/send',
+      'http://w/chat/message',
+    ]);
+  });
+
   it('REQ-018: sends only to the definition target, whatever the payload says', async () => {
     const client = new FakeSideEffectClient().answer(delivered);
     const step = plannedNode(
