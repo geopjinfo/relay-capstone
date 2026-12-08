@@ -162,6 +162,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /runs/:runId/version': on('runs:read', 'run'),
   // Approval receipts (REQ-383): whoever reads the run reads who decided its gates.
   'GET /runs/:runId/approval-receipts': on('runs:read', 'run'),
+  // Why a due run waits (REQ-382): whoever reads the run reads why it waits.
+  'GET /runs/:runId/wait-reason': on('runs:read', 'run'),
   'POST /runs/:runId/cancel': on('runs:cancel', 'run'),
   // Acknowledging is an operator's call on a run, like cancel (REQ-372, D-1683).
   'POST /runs/:runId/acknowledge': on('runs:cancel', 'run'),

@@ -100,6 +100,13 @@ describe('dailyMetrics (REQ-598)', () => {
        VALUES ('luna', '2026-01-01T00:00:00Z', 1, 1, 'test') RETURNING id::text AS id`,
     );
     lunaPrice = price.rows[0]?.id ?? '';
+    // A newer row for another model: a workflow's price id is its top model's, not the highest.
+    const zeta = await db.pool.query<{ id: string }>(
+      `INSERT INTO ai_prices (model, effective_from, input_per_million_micros,
+         output_per_million_micros, source)
+       VALUES ('zeta', '2026-01-01T00:00:00Z', 1, 1, 'test') RETURNING id::text AS id`,
+    );
+    const zetaPrice = zeta.rows[0]?.id ?? '';
     // The judged day: wf_a has two runs, one with a repair call that fell back to another model.
     await book({
       workflow: 'wf_a',
@@ -117,6 +124,7 @@ describe('dailyMetrics (REQ-598)', () => {
       requested: 'luna',
       tokens: 50,
       cost: 500_000,
+      priceId: zetaPrice,
       at: `${DAY}T23:59:59.999Z`,
     });
     // History: 28 days back is read, 29 is not; the next day is not.
@@ -227,6 +235,16 @@ describe('dailyMetrics (REQ-598)', () => {
     expect(out.find((s) => s.subject === 'zeta')?.days).toEqual([
       expect.objectContaining({ runs: 1, calls: 1, laterCalls: 1, fallbackCalls: 1 }),
     ]);
+  });
+
+  it("REQ-598: gives a workflow its top model's newest price id, and each model its own", async () => {
+    const out = await inTx((r) =>
+      r.spendAnomalies.dailyMetrics({ day: DAY, floorMicros: 1n, maxSubjects: 10 }),
+    );
+    const last = (subject: string) => out.find((s) => s.subject === subject)?.days.at(-1);
+    expect(last('wf_a')).toMatchObject({ topModel: 'luna', newestPriceId: Number(lunaPrice) });
+    expect(last('luna')?.newestPriceId).toBe(Number(lunaPrice));
+    expect(last('zeta')?.newestPriceId).toBeGreaterThan(Number(lunaPrice));
   });
 
   it('REQ-598: refuses a malformed day', async () => {

@@ -251,11 +251,13 @@
 
 /*
  * More contrast (REQ-309): muted and subtle text, borders and the ultraviolet roles move to
- * steps further from the page on their own ramps (one to three steps, per token). Text tiers stay
- * one step apart, so 7:1 for subtle text leaves muted text close to body text by design. It applies when the device asks for more contrast
- * or Appearance says More. The light blocks come first; the dark blocks repeat the same tokens
- * with higher specificity, so a dark page never keeps a light value. test/unit/styles.test.ts
- * checks that every copy agrees and that no pair gets less contrast than the standard theme.
+ * steps further from the page on their own ramps; how many steps differs per token and per theme
+ * (dark --border moves four). What holds is contrast: 7:1 for subtle text leaves muted text about
+ * 1.2:1 from body text in both themes (one ramp step in light, two in dark), close by design.
+ * It applies when the device asks for more contrast or Appearance says More. The light blocks
+ * come first; the dark blocks repeat the same tokens with higher specificity, so a dark page
+ * never keeps a light value. test/unit/styles.test.ts checks that every copy agrees and that no
+ * pair gets less contrast than the standard theme.
  */
 @media (prefers-contrast: more) {
   :root {

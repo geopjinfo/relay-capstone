@@ -8,9 +8,8 @@ import type {
   TemplateSummary,
 } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
-import type { StoredTemplate } from '../lib/template-store.js';
 import type { Logger } from '../observability/logger.js';
-import type { TemplateService } from '../services/template-service.js';
+import type { ServedTemplate, TemplateService } from '../services/template-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 import { toWorkflow } from './workflow-mappers.js';
 
@@ -18,9 +17,9 @@ type Res<T> = HttpResult<T | ErrorBody>;
 
 /** Workflow templates (REQ-341). */
 export interface TemplateController {
-  list(query: TemplateListQuery): Res<TemplateList>;
-  get(id: string): Res<TemplateDetail>;
-  thumbnail(id: string): Res<string>;
+  list(query: TemplateListQuery): Promise<Res<TemplateList>>;
+  get(id: string): Promise<Res<TemplateDetail>>;
+  thumbnail(id: string): Promise<Res<string>>;
   simulate(id: string, sample: string, log: Logger): Promise<Res<string>>;
   instantiate(
     id: string,
@@ -30,7 +29,7 @@ export interface TemplateController {
   ): Promise<Res<TemplateInstantiateResponse>>;
 }
 
-function toSummary({ manifest }: StoredTemplate): TemplateSummary {
+function toSummary({ manifest, source }: ServedTemplate): TemplateSummary {
   const { definition } = manifest;
   return {
     id: manifest.id,
@@ -43,17 +42,22 @@ function toSummary({ manifest }: StoredTemplate): TemplateSummary {
     fields: manifest.fields.map((f) => ({ label: f.label, pointer: f.pointer })),
     samples: manifest.samples.map((s) => ({ name: s.name, expected_status: s.expected_status })),
     showcase: manifest.showcase ?? null,
+    ...(source === 'workspace' ? { source } : {}),
   };
 }
 
 export function createTemplateController(service: TemplateService): TemplateController {
   return {
-    list: (query) => ({
-      status: SUCCESS_STATUS.listTemplates,
-      body: { templates: service.list(query).map(toSummary) },
-    }),
-    get(id) {
-      const res = service.get(id);
+    async list(query) {
+      const res = await service.list(query);
+      if (!res.ok) return toErrorResult(res.error);
+      return {
+        status: SUCCESS_STATUS.listTemplates,
+        body: { templates: res.value.map(toSummary) },
+      };
+    },
+    async get(id) {
+      const res = await service.get(id);
       if (!res.ok) return toErrorResult(res.error);
       return {
         status: SUCCESS_STATUS.getTemplate,
@@ -63,13 +67,13 @@ export function createTemplateController(service: TemplateService): TemplateCont
         },
       };
     },
-    thumbnail(id) {
-      const res = service.get(id);
+    async thumbnail(id) {
+      const res = await service.get(id);
       if (!res.ok) return toErrorResult(res.error);
       return {
         status: SUCCESS_STATUS.getTemplate,
         body: res.value.thumbnail,
-        // A checked-in file that changes only with a deploy; the sandbox CSP stops any script.
+        // Drawn from a definition, escaped, and served under a sandbox CSP that stops any script.
         headers: {
           'content-type': 'image/svg+xml; charset=utf-8',
           'content-security-policy': "default-src 'none'; sandbox",

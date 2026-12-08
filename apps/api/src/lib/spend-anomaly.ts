@@ -145,8 +145,8 @@ function usualModel(history: readonly DayMetrics[]): string | undefined {
  * since runs cancel out of cost per run), more calls per run, more tokens per call, or a dearer
  * token. More calls are repair calls only when the later calls of a step (call 2 onward) grew;
  * a dearer token is a pricier model when more calls fell back to another model than usual (or a
- * workflow's usual model changed), and a price change only when a newer ai_prices row priced the
- * day. Anything else, or nothing up by a quarter, is `unclear`.
+ * workflow's usual model changed), and a price change only when a newer ai_prices row for the
+ * same model priced the day. Anything else, or nothing up by a quarter, is `unclear`.
  */
 function driverOf(
   metric: AnomalyMetric,
@@ -156,11 +156,14 @@ function driverOf(
   factors: AnomalyFactors,
 ): AnomalyDriver {
   const usualFallback = median(history.map((d) => share(d.fallbackCalls, d.calls)));
-  const newestBefore = history.reduce<number | null>(
-    (max, d) =>
-      d.newestPriceId !== null && (max === null || d.newestPriceId > max) ? d.newestPriceId : max,
-    null,
-  );
+  // Price ids number every model's rows in one sequence, so only the same model's days compare.
+  const newestBefore = history
+    .filter((d) => d.topModel === today.topModel)
+    .reduce<number | null>(
+      (max, d) =>
+        d.newestPriceId !== null && (max === null || d.newestPriceId > max) ? d.newestPriceId : max,
+      null,
+    );
   const priceDriver: AnomalyDriver =
     share(today.fallbackCalls, today.calls) >= usualFallback + MIN_FALLBACK_SHIFT ||
     (kind === 'workflow' && usualModel(history) !== today.topModel)

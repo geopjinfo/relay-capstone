@@ -300,6 +300,12 @@ export const RunRetry = z.strictObject({
   node_id: z.string(),
   step_seq: z.int().min(1),
   failed_attempts: z.int().min(1).describe('Attempts of this step that have failed so far'),
+  max_attempts: z
+    .int()
+    .min(1)
+    .describe(
+      'Attempts the step gets in all: its node policy pinned at run start, else the worker rule (REQ-369)',
+    ),
   next_attempt_at: Timestamp.describe('When the next attempt may start'),
 });
 

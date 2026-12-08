@@ -106,19 +106,24 @@ export interface SpendAnomalySweeper {
  * send each flag once.
  */
 export function createSpendAnomalySweeper(opts: SpendAnomalySweeperOptions): SpendAnomalySweeper {
-  const now = opts.now ?? (() => new Date());
   const floorMicros = opts.floorMicros ?? DEFAULT_FLOOR_MICROS;
 
   async function sweep(): Promise<readonly SpendAnomaly[]> {
-    const at = now();
-    const day = judgedDay(new Date(at.getTime() - SETTLE_MS));
-    const pending = await opts.uow.transaction(async ({ spendAnomalies }) => ({
-      ok: true,
-      value: (await spendAnomalies.judged(day)) ? null : await spendAnomalies.unrolledDays(day),
-    }));
+    // The ledger's created_at comes from the database clock, so the day ends by that clock too.
+    const pending = await opts.uow.transaction(async ({ spendAnomalies }) => {
+      const at = opts.now === undefined ? await spendAnomalies.clock() : opts.now();
+      const day = judgedDay(new Date(at.getTime() - SETTLE_MS));
+      return {
+        ok: true,
+        value: (await spendAnomalies.judged(day))
+          ? null
+          : { at, day, unrolled: await spendAnomalies.unrolledDays(day) },
+      };
+    });
     if (pending.value === null) return [];
+    const { at, day } = pending.value;
     // One transaction per day, so a first sweep over a long ledger stays within the timeout.
-    for (const d of pending.value) {
+    for (const d of pending.value.unrolled) {
       await opts.uow.transaction(async ({ spendAnomalies }) => {
         await spendAnomalies.rollUp(d);
         return { ok: true, value: null };

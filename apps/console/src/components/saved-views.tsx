@@ -118,6 +118,18 @@ export function SavedViews(props: {
             if (to instanceof Node && e.currentTarget.contains(to)) return;
             setDrag({ name: drag.name, over: null });
           }}
+          // The 4 px gap between rows belongs to the list: the line stays on the last row
+          // passed, so a release there lands on that row instead of snapping back (#714).
+          onDragOver={(e) => {
+            if (drag === null || drag.over === null || e.isDefaultPrevented()) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+          }}
+          onDrop={(e) => {
+            if (drag === null || drag.over === null || e.isDefaultPrevented()) return;
+            e.preventDefault();
+            row.drop(drag.over);
+          }}
         >
           {views.map((view, index) => (
             <ViewRow
