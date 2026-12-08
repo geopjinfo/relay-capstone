@@ -73,6 +73,15 @@ let vendorUrl = '';
 let vendorHostPort = '';
 const started: WorkerProcess[] = [];
 
+const parseJson = (text: string): unknown => JSON.parse(text);
+
+function record(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('expected a JSON object');
+  }
+  return Object.fromEntries(Object.entries(value));
+}
+
 const header = (req: IncomingMessage, name: string): string | undefined => {
   const v = req.headers[name];
   return typeof v === 'string' ? v : undefined;
@@ -99,27 +108,42 @@ function startVendor(): Promise<void> {
         path,
         key,
         authorization,
-        body: text === '' ? null : (JSON.parse(text) as unknown),
+        body: text === '' ? null : parseJson(text),
       });
       if (method === 'GET' && path.startsWith('/v1/customers/')) {
-        if (authorization !== `Bearer ${STRIPE_KEY}`) return reply(res, 401, {});
+        if (authorization !== `Bearer ${STRIPE_KEY}`) {
+          reply(res, 401, {});
+          return;
+        }
         const id = decodeURIComponent(path.slice('/v1/customers/'.length).split('?')[0] ?? '');
         // Stripe's customer object with the fields its schema requires, and an email.
-        return reply(res, 200, {
-          id,
-          object: 'customer',
-          created: 1_765_000_000,
-          livemode: false,
-          email: 'ana@example.com',
-        });
+        {
+          reply(res, 200, {
+            id,
+            object: 'customer',
+            created: 1_765_000_000,
+            livemode: false,
+            email: 'ana@example.com',
+          });
+          return;
+        }
       }
       if (method === 'POST' && path === '/repos/octo/shop/issues') {
-        if (authorization !== `Bearer ${GITHUB_TOKEN}`) return reply(res, 401, {});
-        if (key === undefined) return reply(res, 400, { message: 'missing Idempotency-Key' });
+        if (authorization !== `Bearer ${GITHUB_TOKEN}`) {
+          reply(res, 401, {});
+          return;
+        }
+        if (key === undefined) {
+          reply(res, 400, { message: 'missing Idempotency-Key' });
+          return;
+        }
         const number = issues.get(key) ?? issues.size + 1;
         issues.set(key, number);
         // GitHub's own example issue from the spec, so the output check meets their real shape.
-        return reply(res, 201, { ...githubIssue, number });
+        {
+          reply(res, 201, { ...githubIssue, number });
+          return;
+        }
       }
       reply(res, 404, { message: 'Not Found' });
     });
@@ -153,7 +177,7 @@ async function ok(res: Promise<Response>, status: number): Promise<Response> {
 
 /** The vendor's spec as pinned, with only its servers pointed at the local vendor. */
 async function localSpec(name: string, base: string): Promise<string> {
-  const doc = JSON.parse(await loadPinnedSpec(pinned(name))) as Record<string, unknown>;
+  const doc = record(JSON.parse(await loadPinnedSpec(pinned(name))));
   doc['servers'] = [{ url: base }];
   return JSON.stringify(doc);
 }
@@ -263,10 +287,11 @@ beforeAll(async () => {
     extensionCatalog: true,
     apiEnv: { ...PRODUCTION, RELAY_DEMO_TOKEN_DISABLED: 'false' },
   });
-  const githubDoc = JSON.parse(await loadPinnedSpec(pinned('github'))) as {
-    components: { examples: { issue: { value: Record<string, unknown> } } };
-  };
-  githubIssue = githubDoc.components.examples.issue.value;
+  // GitHub's own example issue: components.examples.issue.value.
+  const githubDoc = record(JSON.parse(await loadPinnedSpec(pinned('github'))));
+  githubIssue = record(
+    record(record(record(githubDoc['components'])['examples'])['issue'])['value'],
+  );
   stripe = await importSpec('stripe', await localSpec('stripe', `${vendorUrl}/`));
   github = await importSpec('github', await localSpec('github', vendorUrl));
   for (const [name, token] of [
@@ -387,12 +412,13 @@ describe(
 
       // GitHub's schema requires a title: a body without one fails before anything would be sent.
       const refused = await simulate({
-        definition: {
-          ...def,
-          nodes: [
-            { ...step, params: { ...(step['params'] as object), body: { labels: ['refund'] } } },
-          ],
-        },
+        definition: definition(
+          'wf_real_github',
+          typedStep(op, 'github_token', {
+            path: { owner: 'octo', repo: 'shop' },
+            body: { labels: ['refund'] },
+          }),
+        ),
         trigger: { body: {} },
       });
       expect(refused[0]).toMatchObject({

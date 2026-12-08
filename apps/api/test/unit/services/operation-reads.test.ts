@@ -37,14 +37,21 @@ describe('pinnedOperationReads', () => {
 });
 
 describe('simulationOperationReads (D-1881)', () => {
-  const row = {
+  interface Row {
+    readonly method: string;
+    readonly path: string;
+    readonly servers: readonly string[];
+    readonly paramsCheck: unknown;
+    readonly outputCheck: unknown;
+  }
+  const row: Row = {
     method: 'get',
     path: '/v1/customers/{customer}',
     servers: ['https://api.vendor.test'],
     paramsCheck: { type: 'object' },
     outputCheck: {},
   };
-  const reads = (rows: Readonly<Record<string, typeof row | null>>) =>
+  const reads = (rows: Readonly<Record<string, Row | null>>) =>
     simulationOperationReads(
       {
         transaction: (fn) =>
@@ -59,7 +66,7 @@ describe('simulationOperationReads (D-1881)', () => {
     const found = await reads({
       Pay: row,
       Trace: { ...row, method: 'trace' },
-      Odd: { ...row, paramsCheck: [] as unknown as { type: string } },
+      Odd: { ...row, paramsCheck: [] },
     })([
       pin,
       { ...pin, integration: 'Gone' },
