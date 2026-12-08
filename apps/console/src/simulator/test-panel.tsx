@@ -4,7 +4,7 @@ import { ApiError } from '../api/api-fetch.js';
 import { hrefFor } from '../app/router.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
-import { sameValue } from '../builder/stable-graph.js';
+import { draftChanges } from '../builder/draft-changes.js';
 import { useCatalog } from '../hooks/use-catalog.js';
 import { useProfile } from '../hooks/use-profile.js';
 import {
@@ -352,10 +352,10 @@ export function TestPanel(props: {
   };
   const stale = result !== null && result.definition !== definition;
   // The api runs a saved case against the stored definition, so a case made from an unpublished
-  // draft would fail there; it can be saved once the draft is.
+  // draft would fail there. Same test as publish's, so publishing always clears it.
   const { saved } = props;
   const draftIsStored = useMemo(
-    () => saved === undefined || sameValue(definition, saved),
+    () => saved === undefined || draftChanges(saved, definition).length === 0,
     [definition, saved],
   );
   const saveable =
