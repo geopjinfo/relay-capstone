@@ -6,12 +6,13 @@ import { DockerError, type DockerPort } from './docker.js';
 /** The label a container needs before the gate will kill it (REQ-491). */
 export const CHAOS_LABEL = 'relay.chaos=allowed';
 
-/** The labels a target must carry: the chaos label, and the project's when one is named. */
-export function targetLabels(project?: string): string[] {
-  return project === undefined
-    ? [CHAOS_LABEL]
-    : [CHAOS_LABEL, `com.docker.compose.project=${project}`];
+/** The labels a target must carry: the chaos label and its compose project's. */
+export function targetLabels(project: string): string[] {
+  return [CHAOS_LABEL, `com.docker.compose.project=${project}`];
 }
+
+/** Kept in place of "no kill yet": the file clock reads only positive times (D-1921). */
+const LONG_AGO = 1;
 
 /** Where the time of the last kill is kept, so a restarted gate still waits out the gap. */
 export interface KillClock {
@@ -24,8 +25,11 @@ export interface KillClock {
 export interface GateOptions {
   readonly docker: DockerPort;
   readonly token: string;
-  /** Only containers of this compose project are targets; unset means any labelled one. */
-  readonly project?: string;
+  /**
+   * Only containers of this compose project are targets. Required, so a second stack on the same
+   * Docker daemon is never in reach (D-1921).
+   */
+  readonly project: string;
   /** Keeps the last kill's time across restarts; unset keeps it in memory only. */
   readonly killClock?: KillClock;
   /** One kill per this many ms, across every caller. */
@@ -101,13 +105,12 @@ export function createGate(opts: GateOptions) {
       // gives the slot back, and anything else still gets its restart (a running one is a 304).
       if (err instanceof DockerError && err.status === 404) {
         lastKill = previous;
-        // Best effort: if this write fails the kept time is only later than it should be.
-        if (Number.isFinite(previous)) {
-          try {
-            opts.killClock?.write(previous);
-          } catch (writeErr) {
-            opts.log.warn({ err: writeErr }, 'chaos gate could not hand back the kill time');
-          }
+        // Best effort: if this write fails the kept time is only later than it should be. With
+        // no earlier kill, "long ago" goes back, or a restart would wait out a gap for nothing.
+        try {
+          opts.killClock?.write(Number.isFinite(previous) ? previous : LONG_AGO);
+        } catch (writeErr) {
+          opts.log.warn({ err: writeErr }, 'chaos gate could not hand back the kill time');
         }
       } else restartLater(only);
       throw err;

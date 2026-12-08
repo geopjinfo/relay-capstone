@@ -22,7 +22,7 @@ async function gate(
   targets: Target[],
   over: Partial<DockerPort> = {},
   restartAfterMs = 0,
-  extra: Pick<GateOptions, 'project' | 'killClock'> = {},
+  extra: Partial<Pick<GateOptions, 'project' | 'killClock'>> = {},
 ) {
   const calls: { listed: (string | readonly string[])[]; killed: string[]; started: string[] } = {
     listed: [],
@@ -49,6 +49,7 @@ async function gate(
   const handle = createGate({
     docker,
     token: TOKEN,
+    project: 'relay',
     minGapMs: 30_000,
     restartAfterMs,
     later: (fn, ms) => timers.push({ fn, ms }),
@@ -73,7 +74,7 @@ describe('REQ-491: chaos gate', () => {
     const res = await g.call('POST', '/kill/abc123def456');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ killed: 'relay-worker-1' });
-    expect(g.calls.listed).toEqual([[CHAOS_LABEL]]);
+    expect(g.calls.listed).toEqual([[CHAOS_LABEL, 'com.docker.compose.project=relay']]);
     expect(g.calls.killed).toEqual([WORKER.id]);
   });
 
@@ -307,5 +308,35 @@ describe('REQ-491: chaos gate', () => {
     );
     expect((await g.call('POST', '/kill/abc123def456')).status).toBe(404);
     expect(kept).toEqual([500_000, 1_000_000, 500_000]);
+  });
+
+  it('D-1921: a first kill whose container is gone writes back a time long ago, so a restarted gate does not wait', async () => {
+    const kept: number[] = [];
+    const clock: KillClock = {
+      read: () => kept.at(-1) ?? null,
+      write: (at) => {
+        kept.push(at);
+      },
+    };
+    const gone = await gate(
+      [WORKER],
+      { kill: () => Promise.reject(new DockerError('docker kill answered 404', 404)) },
+      0,
+      { killClock: clock },
+    );
+    expect((await gone.call('POST', '/kill/abc123def456')).status).toBe(404);
+    expect(kept).toEqual([1_000_000, 1]);
+    expect(kept.every(Number.isFinite)).toBe(true);
+    // The file clock reads the handed-back time as a real one, not as garbled.
+    const dir = mkdtempSync(join(tmpdir(), 'chaos-gate-'));
+    try {
+      const path = join(dir, 'last-kill');
+      fileKillClock(path).write(1);
+      expect(fileKillClock(path).read()).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const restarted = await gate([WORKER], {}, 0, { killClock: clock });
+    expect((await restarted.call('POST', '/kill/abc123def456')).status).toBe(200);
   });
 });
