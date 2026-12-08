@@ -244,7 +244,7 @@ describe('REQ-486: deploy.sh', () => {
       'docker',
       `if [ "$2" = version ]; then echo 2.29.1; exit 0; fi\necho "PARALLEL=$COMPOSE_PARALLEL_LIMIT $*" >> "${dir}/docker.log"`,
     );
-    const out = run(['up'], { RELAY_VPS_ENV: envFile });
+    const out = run(['up', '--build'], { RELAY_VPS_ENV: envFile });
     const base = `compose -p relay-trial -f compose.yaml -f compose.demo.yaml -f ${VPS} --profile demo`;
     expect(readFileSync(join(dir, 'docker.log'), 'utf8').trim().split('\n')).toEqual([
       `PARALLEL=1 ${base} build`,
@@ -279,5 +279,120 @@ describe('REQ-486: deploy.sh', () => {
 
   it('REQ-486: keeps the secrets file outside the repository', () => {
     expect(() => run(['status'], { RELAY_VPS_ENV: 'trial.env' })).toThrow(/absolute path/);
+  });
+
+  describe('pulling the images CI built (D-1845)', () => {
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' }).trim();
+    const head = git('rev-parse', 'HEAD');
+    // A docker that answers `image inspect` with the revision the test picks.
+    const pullingDocker = () =>
+      fake(
+        'docker',
+        [
+          'if [ "$2" = version ]; then echo 2.29.1; exit 0; fi',
+          'if [ "$1" = image ]; then echo "$FAKE_REV"; exit 0; fi',
+          `echo "$RELAY_TRIAL_IMAGES:$RELAY_TRIAL_TAG $*" >> "${dir}/docker.log"`,
+        ].join('\n'),
+      );
+    const calls = () => readFileSync(join(dir, 'docker.log'), 'utf8').trim().split('\n');
+
+    it('REQ-486: up pulls the trial images from GHCR, checks they match the checkout, and never builds', () => {
+      pullingDocker();
+      rmSync(join(dir, 'docker.log'), { force: true });
+      const env = { RELAY_VPS_ENV: join(dir, 'pull.env'), FAKE_REV: head };
+      run(['up'], env);
+      const g = 'ghcr.io/geopjinfo/relay-trial';
+      expect(calls()).toEqual([
+        `${g}:trial pull ${g}-api:trial`,
+        `${g}:trial pull ${g}-worker:trial`,
+        `${g}:trial pull ${g}-chaos:trial`,
+        `${g}:trial compose -p relay-trial -f compose.yaml -f compose.demo.yaml -f ${VPS} --profile demo up -d --wait --remove-orphans --no-build`,
+      ]);
+    });
+
+    it('REQ-486: refuses images older than an image change in the checkout, or from a commit it lacks', () => {
+      pullingDocker();
+      const envFile = join(dir, 'stale.env');
+      // The commit before the newest change to apps/: the checkout has changed the images since.
+      const stale = git('rev-parse', `${git('log', '-1', '--format=%H', '--', 'apps')}~1`);
+      expect(() => run(['up'], { RELAY_VPS_ENV: envFile, FAKE_REV: stale })).toThrow(
+        /changed the images since/,
+      );
+      expect(() => run(['up'], { RELAY_VPS_ENV: envFile, FAKE_REV: 'f'.repeat(40) })).toThrow(
+        /git pull first/,
+      );
+      expect(() => run(['up'], { RELAY_VPS_ENV: envFile, FAKE_REV: '' })).toThrow(
+        /no revision label/,
+      );
+    });
+
+    it('REQ-486: --tag pulls the images of the commit it names, and refuses a tag Docker would not take', () => {
+      pullingDocker();
+      rmSync(join(dir, 'docker.log'), { force: true });
+      const envFile = join(dir, 'tag.env');
+      run(['up', '--tag', 'sha-abc123'], { RELAY_VPS_ENV: envFile, FAKE_REV: 'f'.repeat(40) });
+      expect(calls()[0]).toBe(
+        'ghcr.io/geopjinfo/relay-trial:sha-abc123 pull ghcr.io/geopjinfo/relay-trial-api:sha-abc123',
+      );
+      expect(calls().at(-1)).toMatch(/^ghcr\.io\/geopjinfo\/relay-trial:sha-abc123 compose /);
+      expect(() => run(['up', '--tag', 'a;b'], { RELAY_VPS_ENV: envFile })).toThrow(
+        /is not a Docker tag/,
+      );
+      expect(() => run(['up', '--fast'], { RELAY_VPS_ENV: envFile })).toThrow(/unknown option/);
+    });
+
+    it('REQ-486: the image names follow RELAY_TRIAL_IMAGES and RELAY_TRIAL_TAG, and stay local without them', () => {
+      const pulled = record(
+        config([], ['demo', 'site'], {
+          RELAY_TRIAL_IMAGES: 'ghcr.io/geopjinfo/relay-trial',
+          RELAY_TRIAL_TAG: 'trial',
+        })['services'],
+      );
+      for (const [name, app] of [
+        ['api', 'api'],
+        ['demo-secrets', 'api'],
+        ['worker', 'worker'],
+        ['migrate', 'worker'],
+        ['chaos', 'chaos'],
+        ['site', 'site'],
+      ])
+        expect(record(pulled[name ?? ''])['image'], name).toBe(
+          `ghcr.io/geopjinfo/relay-trial-${app ?? ''}:trial`,
+        );
+    });
+  });
+});
+
+describe('REQ-486: the trial-images workflow (D-1845)', () => {
+  const workflow = read('.github/workflows/trial-images.yml');
+  const script = read('deploy/hosted-trial/vps/deploy.sh');
+
+  it('REQ-486: rebuilds on main for every path deploy.sh treats as part of the images', () => {
+    const paths = [...workflow.matchAll(/^ {6}- "([^"]+)"$/gm)].map((m) =>
+      (m[1] ?? '').replace(/\/\*\*$/, ''),
+    );
+    const listed = /IMAGE_PATHS=\(([^)]*)\)/.exec(script)?.[1] ?? '';
+    const ours = listed
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((p) => p.replace(/^'|'$/g, ''));
+    expect(paths.sort()).toEqual(ours.sort());
+    expect(workflow).toMatch(/^ {4}branches: \[main\]$/m);
+    expect(workflow).toMatch(/^ {2}workflow_dispatch:$/m);
+  });
+
+  it('REQ-486: pushes amd64 images by commit, pins every action, and moves trial only after all are pushed', () => {
+    for (const m of workflow.matchAll(/uses: (\S+)/g)) expect(m[1], m[1]).toMatch(/@[0-9a-f]{40}$/);
+    expect(workflow).toContain('platforms: linux/amd64');
+    expect(workflow).toContain('tags: ${{ env.IMAGE }}:sha-${{ github.sha }}');
+    expect(workflow).toMatch(/app: \[api, worker, chaos, site\]/);
+    expect(workflow).toMatch(/trial-tag:\n {4}needs: images/);
+    expect(workflow).toMatch(/^permissions:\n {2}contents: read$/m);
+    // Only the GITHUB_TOKEN: no stored secret reaches this workflow.
+    expect([...workflow.matchAll(/secrets\.(\w+)/g)].map((m) => m[1])).toEqual([
+      'GITHUB_TOKEN',
+      'GITHUB_TOKEN',
+    ]);
   });
 });

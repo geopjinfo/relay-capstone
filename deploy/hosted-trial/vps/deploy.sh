@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
 # The hosted trial on a shared VPS (REQ-486 part six, D-1718). Run from the repository root:
-#   bash deploy/hosted-trial/vps/deploy.sh up       build, start or update the trial
+#   bash deploy/hosted-trial/vps/deploy.sh up       pull the images CI built, start or update
+#   bash deploy/hosted-trial/vps/deploy.sh up --tag sha-<commit>   pull one commit's images
+#   bash deploy/hosted-trial/vps/deploy.sh up --build              build here instead (slow)
 #   bash deploy/hosted-trial/vps/deploy.sh status   services and the edge's /ready
 #   bash deploy/hosted-trial/vps/deploy.sh logs     follow the trial's logs
 #   bash deploy/hosted-trial/vps/deploy.sh down     stop it; the database volume stays
 # The secrets live in one file outside the repository, made on the first run and kept after:
 # RELAY_VPS_ENV, default ~/.config/relay-trial/env. Set RELAY_VPS_SITE_URL and RELAY_VPS_TRY_URL
-# there to also serve the landing page.
+# there to also serve the landing page. Images come from GHCR (D-1845): the trial-images workflow
+# builds them on main, so this host never builds unless asked to.
 set -euo pipefail
 
 PROJECT=relay-trial
+# What the images hold, as the trial-images workflow's paths list; a change here since the
+# images' commit means they are stale for this checkout.
+IMAGE_PATHS=(apps packages templates pack package.json pnpm-lock.yaml pnpm-workspace.yaml
+  'tsconfig*.json' compose.yaml compose.demo.yaml deploy/hosted-trial .github/workflows/trial-images.yml)
 ENV_FILE=${RELAY_VPS_ENV:-${HOME:?set HOME or RELAY_VPS_ENV}/.config/relay-trial/env}
 
 die() {
@@ -115,11 +122,60 @@ ready() {
   return 1
 }
 
+APPS=(api worker chaos)
+[ -n "${RELAY_VPS_SITE_URL:-}" ] && APPS+=(site)
+
+# The images' commit must be this checkout's, or one with no image change since.
+check_fresh() {
+  local image=$1 rev
+  rev=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image") ||
+    die "can't read $image"
+  [ -n "$rev" ] || die "$image carries no revision label"
+  command -v git >/dev/null && git rev-parse --git-dir >/dev/null 2>&1 || {
+    echo "deploy.sh: not a git checkout; images are from $rev, not checked against it" >&2
+    return 0
+  }
+  git cat-file -e "$rev^{commit}" 2>/dev/null && git merge-base --is-ancestor "$rev" HEAD ||
+    die "the images are from $rev, which this checkout doesn't have; git pull first"
+  git diff --quiet "$rev" HEAD -- "${IMAGE_PATHS[@]}" ||
+    die "this checkout changed the images since $rev; wait for the trial-images run on GitHub, pass --tag, or deploy with --build"
+}
+
 case "${1:-}" in
   up)
-    # One image at a time: builds run outside the services' caps, on a host other services share.
-    COMPOSE_PARALLEL_LIMIT=1 compose build
-    compose up -d --wait --remove-orphans
+    shift
+    build=false
+    tag=trial
+    pinned=false
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --build) build=true ;;
+        --tag)
+          [ $# -ge 2 ] || die "--tag needs a value"
+          tag=$2
+          pinned=true
+          shift
+          ;;
+        *) die "unknown option $1" ;;
+      esac
+      shift
+    done
+    [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || die "--tag $tag is not a Docker tag"
+    if [ "$build" = true ]; then
+      # One image at a time: builds run outside the services' caps, on a host other services share.
+      COMPOSE_PARALLEL_LIMIT=1 compose build
+      compose up -d --wait --remove-orphans
+    else
+      export RELAY_TRIAL_IMAGES=${RELAY_VPS_IMAGES:-ghcr.io/geopjinfo/relay-trial}
+      export RELAY_TRIAL_TAG=$tag
+      for app in "${APPS[@]}"; do
+        docker pull "$RELAY_TRIAL_IMAGES-$app:$tag" ||
+          die "couldn't pull $RELAY_TRIAL_IMAGES-$app:$tag; see RUNBOOK, hosted trial images"
+      done
+      # A tag named by hand is the operator's call; the moving one must match this checkout.
+      [ "$pinned" = true ] || for app in "${APPS[@]}"; do check_fresh "$RELAY_TRIAL_IMAGES-$app:$tag"; done
+      compose up -d --wait --remove-orphans --no-build
+    fi
     ready
     ;;
   status)
@@ -134,7 +190,7 @@ case "${1:-}" in
     compose down --remove-orphans
     ;;
   *)
-    echo "usage: bash deploy/hosted-trial/vps/deploy.sh up|status|logs|down" >&2
+    echo "usage: bash deploy/hosted-trial/vps/deploy.sh up [--tag TAG | --build]|status|logs|down" >&2
     exit 2
     ;;
 esac

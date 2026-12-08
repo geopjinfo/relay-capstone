@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Hosted trial images built on GitHub (D-1845): the `trial-images` workflow builds the trial's api, worker, chaos and (with its repository variables) site images for amd64 on main pushes that change them, pushes them to GHCR as `sha-<commit>`, and moves `trial` once all are pushed. `deploy/hosted-trial/vps/deploy.sh up` now pulls them and refuses images older than an image change in the checkout; `--tag` pulls a chosen build and `--build` builds on the host as before.
 - GitHub CI uploads the console screenshots its browser run takes (`console-shots`, REQ-398, D-1859), so the landing page's proof screens can be checked against what the seeded console renders.
 - The console run page names the tenant whose API key started a run, and the Developer view lists which secret names its bindings swapped (REQ-384, D-1873).
 - A tenant run's secret binding on the run page's data (REQ-384, D-1804): with `RELAY_SECRET_BINDINGS` on, the production `GET /runs/{runId}` now includes `secret_binding` (`{tenant, aliases}`, names only) on a run a tenant API key started, for signed-in members and the operator token but never an API key, so the console can show which tenant's secrets it used. Other runs and the graded document are unchanged.
