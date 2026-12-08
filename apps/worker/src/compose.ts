@@ -58,6 +58,7 @@ import {
   callOperationExecutor,
   slackMessageExecutor,
   sheetsAppendRowExecutor,
+  airtableCreateRecordExecutor,
   codeExecutor,
   createMatchInputExecutor,
   approvalExecutor,
@@ -398,6 +399,9 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('sheets_append_row') === true
       ? { sheets_append_row: sheetsAppendRowExecutor({ client }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('airtable_create_record') === true
+      ? { airtable_create_record: airtableCreateRecordExecutor({ client }) }
       : {}),
   };
 }

@@ -1,6 +1,7 @@
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import type { SecretRef } from '../ports/secret-cipher.js';
 import { agentMcpConnections } from '../executors/agent-params.js';
+import { isFirstPartyNodeType } from '../executors/first-party.js';
 import { SECRET_NAME_PATTERN } from './secret-ref.js';
 
 /** The key a definition uses to point at a connection: `{"$connection": "CRM"}` (REQ-460). */
@@ -60,12 +61,7 @@ export function connectionKeySites(
  */
 export function connectionRefGroup(nodeType: string): ConnectionRefGroup | null {
   if (nodeType === 'http_request') return 'headers';
-  if (
-    nodeType === 'call_operation' ||
-    nodeType === 'slack_message' ||
-    nodeType === 'sheets_append_row'
-  )
-    return 'auth';
+  if (nodeType === 'call_operation' || isFirstPartyNodeType(nodeType)) return 'auth';
   return null;
 }
 

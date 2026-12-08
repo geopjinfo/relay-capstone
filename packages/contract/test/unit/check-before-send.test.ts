@@ -227,7 +227,7 @@ describe('check-before-send pattern', () => {
 
 describe('check-before-send for first-party steps', () => {
   it('REQ-487: a Slack message or a Sheets row is a send that may repeat, so a lookup can go in front', () => {
-    for (const type of ['slack_message', 'sheets_append_row']) {
+    for (const type of ['slack_message', 'sheets_append_row', 'airtable_create_record']) {
       const step: PatternNode = { id: 'send', type, params: {}, next: null };
       expect(isSendNode(step), type).toBe(true);
       const result = addCheckFirst(def('send', [step]), 'send', LOOKUP);

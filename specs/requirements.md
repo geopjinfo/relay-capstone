@@ -2861,6 +2861,17 @@ Depends on part one and REQ-466 (OAuth2 connections). It is also the append-row 
 - The idempotency badge shows "May repeat" (vendor Slack or Google Sheets) for both first-party steps, whatever their connection declares, and both count as sends for the `unprotected_send` lint and the builder's check-before-send fix (REQ-481).
 - Workers with the extension catalog declare the engine feature `sheets_append_row_step`.
 
+### REQ-473 Sheets, Airtable and Notion steps, part one: Airtable record (v2 Could, G10, size S, GR)
+
+Builds on REQ-487's first-party steps; its Sheets append is REQ-487 part two. Part two adds a Notion page; find and update steps stay open. Decision D-1537.
+
+- With the extension catalog and `RELAY_CONNECTIONS` on, an `airtable_create_record` step creates one record in the table `table` (id or name) of the base `base_id` with Airtable's create records call, sending `typecast: false` so a value that doesn't fit its field fails instead of creating a select option. The api leaves the step out of its catalog while `RELAY_CONNECTIONS` is off.
+- The record comes from `fields`, keyed by field name or id (1 to 200 names, each 1 to 255 characters with no control character). A whole-value template keeps its type, so numbers, booleans and lists reach Airtable as they are.
+- Its only credential is `auth.authorization`, a `$connection` reference to a bearer connection holding a personal access token, checked at publish as for `slack_message`. The worker opens it only when the connection allows `https://api.airtable.com`; otherwise the step fails `destination_blocked` and nothing is sent. The stored step input keeps the reference, never the token.
+- The step is a side effect: the dispatching checkpoint stores `{run_id}:{step_seq}` before the call. Airtable keeps no idempotency key, so a step reclaimed after dispatch can create the record twice; the badge shows "May repeat" (vendor Airtable). Only a 429 or 503 is retried; a timeout, a dropped connection or another 5xx fails the step.
+- A base id that isn't `app` and 14 letters or digits, a blank table, a `fields` that isn't an object or is over 1,000,000 characters of JSON fails `invalid_params` before anything is sent; literal ones are refused at publish. The table name is URL-encoded whole. An answer without the record id fails `upstream_invalid_response`. The output is `{record_id, created_time}`.
+- Workers with the extension catalog declare the engine feature `airtable_record_step`.
+
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
 Depends on REQ-460, REQ-461, REQ-463, REQ-465 and REQ-466. Decisions D-1460 (part one: recorded vendor answers and the forgery corpus) and D-1461 (part two: the drills on the production profile). Teams (REQ-462) joins the suite when it lands.

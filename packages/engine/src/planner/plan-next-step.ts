@@ -164,7 +164,9 @@ function buildStep(
         ? ['path', 'query', 'header', 'body']
         : nodeType === 'sheets_append_row'
           ? ['columns']
-          : [];
+          : nodeType === 'airtable_create_record'
+            ? ['fields']
+            : [];
   // Only a prompt leaves Relay for a model, so only it is masked (REQ-571); an agent's too.
   const rules = input.definition.redaction;
   const redactors =
