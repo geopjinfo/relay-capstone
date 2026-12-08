@@ -5880,3 +5880,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** add `@lhci/cli` 0.16.1 (Lighthouse 13.6) as a root dev dependency, exact pin, as the coordinator approved. `test/browser/site-lighthouse.browser.test.ts` runs `lhci collect` once against the built page in the Playwright Chromium (`CHROME_PATH`) and fails below 0.95 in any of the four categories, naming the audits that cost points. It is a dev dependency only, so the images and `THIRD_PARTY_NOTICES.md` don't change.
 - **Why:** the G7h exit asks for Lighthouse 95+; running it inside `test:browser` puts it in ci:local and the GitHub check without a CI change. One run takes about 15 s.
 - **Numbers:** on 2026-12-08 the page scored 98 performance (LCP 0.9 s, CLS 0), 100 accessibility, 100 best practices and 100 SEO. Lighthouse's simulated throttling makes the performance score steady between runs, and the 3-point margin is the headroom.
+
+## D-1709 Dependabot holds TypeScript majors until typescript-eslint supports them
+- **Date:** 2026-12-08
+- **Decision:** the npm entry in `.github/dependabot.yml` ignores `typescript` major updates. Minors and patches still come through the monthly grouped PR. The grouped PR that moved TypeScript from 6.0.3 to 7.0.2 (#804) is closed without merging.
+- **Why:** typescript-eslint 8.74 can't load TypeScript 7, so `pnpm lint` crashes before it lints anything (exit 123 on that PR's check). TypeScript 6.0.3 is the pinned, approved version (SAD 15), and a major compiler move is a decision of its own, not part of a monthly dependency sweep.
+- **Trade-off:** someone has to notice when typescript-eslint supports 7 and drop the rule; the comment beside it says so. Until then the other twelve updates in that group wait for next month's PR, or come in by hand.
