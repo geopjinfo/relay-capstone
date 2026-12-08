@@ -6,6 +6,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  RedactedDefinition,
   WorkflowDefinition,
   type TemplateSummary,
   type ValidateResponse,
@@ -62,7 +63,7 @@ const TEMPLATES = [
 const CLEAN: ValidateResponse = { valid: true, errors: [], warnings: [], lint: [] };
 
 function stored(call: Recorded): Workflow {
-  const definition = WorkflowDefinition.parse(JSON.parse(call.body ?? '{}'));
+  const definition = RedactedDefinition.parse(JSON.parse(call.body ?? '{}'));
   return {
     id: definition.id,
     name: definition.name,
