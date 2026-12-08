@@ -150,6 +150,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // The decisions log reads what the list already shows, so it takes the same scope (REQ-371).
   'GET /approvals/decisions': on('approvals:read'),
   'GET /approvals/decisions/export': on('approvals:read'),
+  // Timing over gates the list already shows (REQ-489).
+  'GET /approvals/sla': on('approvals:read'),
+  'GET /approvals/stats': on('approvals:read'),
   'GET /approvals/:approvalId': on('approvals:read', 'approval'),
   'POST /approvals/:approvalId/approve': on('approvals:decide', 'approval'),
   'POST /approvals/:approvalId/reject': on('approvals:decide', 'approval'),
