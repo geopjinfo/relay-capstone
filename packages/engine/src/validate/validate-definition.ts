@@ -103,6 +103,7 @@ export type PublishErrorCode =
   | 'invalid_knowledge_base'
   | 'invalid_guards'
   | 'invalid_ai_routes'
+  | 'invalid_ai_cache'
   | 'invalid_prompt_ref';
 
 export type PublishWarningCode =
@@ -368,6 +369,12 @@ function checkAiRoutes(def: WorkflowDefinition, options: ValidateOptions, issues
       );
     }
   }
+}
+
+/** `ai_cache`: a v2 field, refused unless its flag is on (REQ-422). */
+function checkAiCache(def: WorkflowDefinition, options: ValidateOptions, issues: IssueList): void {
+  if (def.ai_cache === undefined || options.aiCache === true) return;
+  issues.error('invalid_ai_cache', 'ai_cache', 'ai_cache needs RELAY_AI_CACHE');
 }
 
 /**
@@ -1505,6 +1512,8 @@ export interface ValidateOptions {
   readonly priority?: boolean;
   /** RELAY_PROVIDER_CONNECTIONS: a definition may carry an `ai_routes` block (REQ-416). */
   readonly aiRoutes?: boolean;
+  /** RELAY_AI_CACHE: a definition may set `ai_cache` (REQ-422). */
+  readonly aiCache?: boolean;
   /** The limits RELAY_ENFORCE_LIMITS enforces, which publish no longer warns about (REQ-234). */
   readonly enforcedLimits?: readonly EnforcedLimit[];
   /** RELAY_EXT_CATALOG: extension node types publish accepts beside the pack's (REQ-207, REQ-497). */
@@ -1677,6 +1686,7 @@ export function validateDefinition(
   checkLimits(def, issues, options.enforcedLimits ?? []);
   checkRedaction(def, issues);
   checkAiRoutes(def, options, issues);
+  checkAiCache(def, options, issues);
 
   const warnings = Object.freeze(issues.warnings);
   const [first, ...rest] = issues.errors;

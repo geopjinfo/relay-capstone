@@ -72,6 +72,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
   },
   {
+    name: 'RELAY_AI_CACHE',
+    description:
+      "A workflow may set ai_cache, so its ai steps' first calls ask the gateway's exact-match cache: needs RELAY_AI_GATEWAY (REQ-422)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    reportInGraded: false,
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_PROVIDER_CONNECTIONS',
     description: 'Workspace provider connection management (REQ-411)',
     graded: 'forced_off',
@@ -622,6 +631,7 @@ export const FLAG_NAMES = [
   'RELAY_EXT_CATALOG',
   'RELAY_AI_STRUCTURED_OUTPUT',
   'RELAY_AI_GATEWAY',
+  'RELAY_AI_CACHE',
   'RELAY_PROVIDER_CONNECTIONS',
   'RELAY_API_KEYS',
   'RELAY_DEMO_TOKEN_DISABLED',
