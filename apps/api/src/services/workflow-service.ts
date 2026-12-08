@@ -10,7 +10,10 @@ import type {
 } from '@relay/db';
 import {
   approvalWitness,
+  CheckCache,
   nextFireAfter,
+  operationKey,
+  pinnedOperationOf,
   lintDefinition,
   MAX_CODE_SOURCE_BYTES,
   validateDefinition,
@@ -18,7 +21,9 @@ import {
   type CodeSourceProblem,
   type ExtensionCatalog,
   type LintFinding,
+  type PinnedOperationRef,
   type PublishError,
+  type PublishOperation,
   type PublishWarning,
   type ValidateOptions,
   type WorkflowDefinition,
@@ -166,6 +171,10 @@ export const MAX_CODE_CHECKS = 25;
 
 // Publish's pre-read of the stored definition failed, as distinct from finding none.
 const UNREAD = Symbol('unread');
+/** Pinned operations one publish reads before its transaction (REQ-494, D-1517). */
+const MAX_OPERATION_READS = 50;
+// Compiled params checks shared by every publish; a large one compiles once (issue #466).
+const operationChecks = new CheckCache();
 type StoredDefinition = WorkflowDefinition | null | typeof UNREAD;
 
 // The audit summary names the workflow and its status, never the definition (REQ-215).
@@ -280,6 +289,13 @@ export function createWorkflowService(deps: {
    * it compiles, else the reason. Present with the extension.
    */
   readonly codeCheck?: (source: string, language: CodeLanguage) => Promise<string | null>;
+  /**
+   * RELAY_OPENAPI_IMPORT: reads the operations call_operation nodes pin, by `operationKey`, null
+   * for one the workspace doesn't have (REQ-494, D-1517). Publish checks each one it read.
+   */
+  readonly operationReads?: (
+    pins: readonly PinnedOperationRef[],
+  ) => Promise<ReadonlyMap<string, PublishOperation | null>>;
 }): WorkflowService {
   const { uow, catalog } = deps;
   const guardsRefused = (definition: WorkflowDefinition) =>
@@ -334,6 +350,22 @@ export function createWorkflowService(deps: {
    * results up (D-957).
    */
   const optionsFor = async (def: StoredDefinition): Promise<ValidateOptions> => {
+    const withCode = await codeOptionsFor(def);
+    const reads = deps.operationReads;
+    if (reads === undefined || def === UNREAD || def === null) return withCode;
+    const pins = new Map<string, PinnedOperationRef>();
+    for (const node of def.nodes) {
+      const pin = pinnedOperationOf(node);
+      if (pin === null) continue;
+      // Bounded, so one publish can't read a workspace's whole catalog; the rest run unchecked.
+      if (pins.size >= MAX_OPERATION_READS) break;
+      pins.set(operationKey(pin.integration, pin.version, pin.operation), pin);
+    }
+    if (pins.size === 0) return withCode;
+    return { ...withCode, operations: await reads([...pins.values()]), operationChecks };
+  };
+
+  const codeOptionsFor = async (def: StoredDefinition): Promise<ValidateOptions> => {
     const check = deps.codeCheck;
     if (check === undefined || deps.extension === null || deps.extension === undefined) {
       return options;
@@ -389,7 +421,7 @@ export function createWorkflowService(deps: {
     read: (repos: Repositories) => Promise<WorkflowDefinition | null>,
     log: Logger,
   ): Promise<StoredDefinition> => {
-    if (deps.codeCheck === undefined) return null;
+    if (deps.codeCheck === undefined && deps.operationReads === undefined) return null;
     try {
       const res = await uow.transaction(async (repos) => ok(await read(repos)));
       return res.ok ? res.value : UNREAD;

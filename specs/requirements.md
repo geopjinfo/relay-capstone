@@ -2801,7 +2801,7 @@ Part three (fetch by URL, same flag and scopes):
 
 ### REQ-494 Imported operations in the builder (v2 Must, G10, size M)
 
-Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1510 to D-1516. Built in parts: part one keeps what the builder needs from the spec, and part two stores and serves it. Part three adds the `call_operation` step that runs a pinned operation (D-1510): first the engine and worker (D-1514), then connection credentials, the publish check and the idempotency badge. Part four adds the builder's operation picker, form, connection choice, badge and narration.
+Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1510 to D-1517. Built in parts: part one keeps what the builder needs from the spec, and part two stores and serves it. Part three adds the `call_operation` step that runs a pinned operation (D-1510): first the engine and worker (D-1514), then connection credentials, the publish check and the idempotency badge. Part four adds the builder's operation picker, form, connection choice, badge and narration.
 
 Part one (`packages/openapi-import`):
 
@@ -2836,6 +2836,12 @@ Part three B, connections (with `RELAY_CONNECTIONS`, D-1516):
 - The worker opens each pinned connection just before the call and allows it only for the pinned operation's server origin, or the step fails `destination_blocked` and nothing is sent. `auth` headers are sent after the params check and are not part of it.
 - An hmac connection signs the exact body bytes sent into its header; an OAuth2 token refused with a 401 is refreshed and sent once more.
 - Stored inputs keep the references, never the opened values. A worker that can't read operations fails such a step `connection_unusable`.
+
+Part three C, publish check (api, D-1517):
+
+- Publish reads the operations that `call_operation` nodes pin, at most 50 distinct, before its own transaction. It refuses with `invalid_operation` (422, production only) when a pinned operation isn't in the workspace or the node's `method` isn't the operation's.
+- When `path`, `query`, `header` and `body` hold no template, they must pass the operation's params check, and must not name a header twice, or publish refuses with `invalid_operation`. A stored check that won't compile is refused too. Templated values are checked when the step runs.
+- A failed read, pins past the cap, or a draft that changes between the read and publish leave the node unchecked: publish goes on and the run-time checks still apply.
 
 ### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
 Depends on REQ-448. Decision D-1194.

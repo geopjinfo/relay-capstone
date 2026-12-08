@@ -2,7 +2,7 @@ import { Pool } from 'pg';
 import { pino } from 'pino';
 import { expect, it, vi } from 'vitest';
 import { createDb, createRepositories, DEFAULT_WORKSPACE_ID, type WorkflowRecord } from '@relay/db';
-import { loadCatalog, loadCatalogs } from '@relay/engine';
+import { loadCatalog, loadCatalogs, operationKey } from '@relay/engine';
 import { auditSourceOf } from '../../../src/lib/audit-source.js';
 import type { Actor } from '../../../src/lib/permissions.js';
 import { createSecurityEvents } from '../../../src/observability/security-events.js';
@@ -382,6 +382,53 @@ it('REQ-451: a handler binding to a workflow in a project that caps the editor i
       error: { code: 'forbidden', message: 'The viewer role does not allow runs:trigger' },
     });
     expect(publish).not.toHaveBeenCalled();
+  } finally {
+    await db.destroy();
+  }
+});
+
+it("REQ-494: validate reads each pinned operation once and refuses one the workspace doesn't have", async () => {
+  const db = createDb(new Pool());
+  try {
+    const repositories = createRepositories(db);
+    const catalogs = loadCatalogs(catalogJson, { extension: true });
+    const operationReads = vi.fn((pins: readonly { integration: string }[]) =>
+      Promise.resolve(
+        new Map(
+          pins.map((p) => [
+            operationKey(p.integration, 1, 'create'),
+            p.integration === 'Pay' ? { method: 'post', paramsCheck: { type: 'object' } } : null,
+          ]),
+        ),
+      ),
+    );
+    const service = createWorkflowService({
+      uow: { transaction: (fn) => fn(repositories) },
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      catalog: catalogs.pack,
+      extension: catalogs.extension,
+      operationReads,
+      pageKey: () => null,
+    });
+    const call = (id: string, integration: string, next: string | null) => ({
+      id,
+      type: 'call_operation',
+      params: { integration, version: 1, operation: 'create', method: 'POST' },
+      next,
+    });
+    const view = await service.validate({
+      id: 'wf_ops',
+      name: 'Ops',
+      trigger: { type: 'manual' },
+      entry: 'a',
+      limits: { max_steps: 5 },
+      nodes: [call('a', 'Pay', 'b'), call('b', 'Pay', 'c'), call('c', 'Gone', null)],
+    });
+    expect(operationReads).toHaveBeenCalledTimes(1);
+    expect(operationReads.mock.calls[0]?.[0]).toHaveLength(2);
+    expect(view.errors.map((e) => [e.code, e.path])).toEqual([
+      ['invalid_operation', 'nodes.2.params.operation'],
+    ]);
   } finally {
     await db.destroy();
   }
