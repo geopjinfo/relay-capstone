@@ -467,6 +467,12 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         `model ${alias}${asked} is not allowed for this key`,
       );
     }
+    const schema = req.body['response_format'];
+    // Structured output is the operator's word about one workspace model (REQ-414): a built-in
+    // alias or a model not marked for it is refused before anything is held or sent.
+    if (schema !== undefined && selected?.structuredOutput !== true) {
+      throw new PrismError('invalid_request', `model ${alias} does not support structured output`);
+    }
     const maxTokens = req.maxTokens ?? config.defaultMaxTokens;
     // Only a caller that opted in, and only deterministic calls: an answer at temperature above 0
     // is a sample, and serving it twice would hide that (REQ-280).
@@ -513,7 +519,11 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       chain,
       selected === undefined
         ? estimatePromptTokens(req.messages)
-        : reserveProviderPromptTokens(req.messages),
+        : reserveProviderPromptTokens(
+            schema === undefined
+              ? req.messages
+              : [...req.messages, { content: JSON.stringify(schema) }],
+          ),
       maxTokens,
       deps.catalog?.prices,
     );

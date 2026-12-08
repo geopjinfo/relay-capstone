@@ -269,6 +269,7 @@ export function createProviderConnections({
       };
       return {
         target,
+        structuredOutput: price.structuredOutput === true,
         call: (request: UpstreamCall) => callWithKeys(row, request),
       };
     },
