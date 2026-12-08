@@ -969,9 +969,17 @@ describe('exact-match cache on workspace routes (REQ-422 part three)', () => {
   });
 
   it("REQ-422: a hit writes no replay entry, so REQ-570's rows stay each step's own answer", async () => {
-    const s = await setup({ cacheTtlMs: 60_000, answerReplay: true, answers: { a: ok('{"x":1}') } });
+    const s = await setup({
+      cacheTtlMs: 60_000,
+      answerReplay: true,
+      answers: { a: ok('{"x":1}') },
+    });
     s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
-    const step = (key: string) => ({ ...ask, 'idempotency-key': key, 'x-relay-call-phase': 'first' });
+    const step = (key: string) => ({
+      ...ask,
+      'idempotency-key': key,
+      'x-relay-call-phase': 'first',
+    });
     expect((await s.chat(body, step('run_a:1'))).headers['x-prism-cache']).toBe('miss');
     // The first answer is kept twice: as run_a's replay row and as the route's cache entry.
     expect(s.cache.puts).toHaveLength(2);

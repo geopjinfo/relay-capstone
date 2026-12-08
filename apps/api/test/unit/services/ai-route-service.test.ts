@@ -103,7 +103,11 @@ describe('ai route service (REQ-415 part three)', () => {
 
   it('REQ-422: a zero-retention route that asks for the cache is refused on the cache field, and the gateway, the gate and the audit never hear of it', async () => {
     const h = harness({ kind: 'ok', body: SAVED });
-    const input = { steps: [step], requires: { zeroRetention: true as const }, cache: true as const };
+    const input = {
+      steps: [step],
+      requires: { zeroRetention: true as const },
+      cache: true as const,
+    };
     const res = await h.service.save(WS, 'smart', input, SOURCE);
     expect(res.ok ? undefined : res.error).toMatchObject({
       code: 'route_cache_zero_retention',

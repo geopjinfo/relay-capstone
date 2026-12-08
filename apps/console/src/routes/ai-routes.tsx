@@ -482,8 +482,8 @@ function RouteEditor(props: {
         : next.field === 'cache'
           ? `${id}-cache`
           : next.field === 'gate' && gated
-          ? `${id}-gate-problem`
-          : `${id}-problem`;
+            ? `${id}-gate-problem`
+            : `${id}-problem`;
     if (next.field === 'step') {
       const step = draft.steps[next.index];
       if (step !== undefined) target = fieldId(stepBase(id, step.key), next.part ?? 'connection');

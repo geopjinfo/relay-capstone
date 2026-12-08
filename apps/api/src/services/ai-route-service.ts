@@ -74,9 +74,7 @@ const CACHE_ZERO_RETENTION =
  * Checked before the gate and the gateway, so a refused save runs no eval and stores no version.
  */
 export function cacheRefusal(input: RouteInput): Result<never> | undefined {
-  return input.cache === true && input.requires?.zeroRetention === true
-    ? refuseCache()
-    : undefined;
+  return input.cache === true && input.requires?.zeroRetention === true ? refuseCache() : undefined;
 }
 
 function refuseCache<T>(): Result<T> {
