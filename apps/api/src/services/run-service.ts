@@ -1,5 +1,6 @@
 import type {
   ApprovalRepository,
+  AuditRepository,
   RunListFilter,
   RunPageKey,
   RunRepository,
@@ -10,7 +11,9 @@ import type {
   StepRepository,
   UnitOfWork,
 } from '@relay/db';
+import type { AuditSource } from '../lib/audit-source.js';
 import { decodeRunCursor, encodeRunCursor } from '../lib/run-cursor.js';
+import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
 /** A trace step as controllers see it. */
@@ -49,14 +52,28 @@ export interface RunService {
   get(runId: string, opts?: { readonly summary?: boolean }): Promise<Result<RunTrace>>;
   getStep(runId: string, stepSeq: number): Promise<Result<RunStep>>;
   list(req: RunListRequest): Promise<Result<RunListPage>>;
+  /**
+   * Marks a finished run as seen, so it leaves the attention list (REQ-372). Writes one audit row
+   * the first time and nothing after; the run itself never changes.
+   */
+  acknowledge(runId: string, source: AuditSource): Promise<Result<RunAcknowledged>>;
+}
+
+/** When a run was first acknowledged (REQ-372). */
+export interface RunAcknowledged {
+  readonly runId: string;
+  readonly acknowledgedAt: Date;
 }
 
 export interface RunRepositories {
-  readonly runs: Pick<RunRepository, 'load' | 'listPage'>;
+  readonly runs: Pick<RunRepository, 'load' | 'listPage' | 'acknowledgedAt'>;
   readonly steps: Pick<StepRepository, 'listForRun' | 'listSummariesForRun' | 'getForRun'>;
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
   readonly recovery?: Pick<RecoveryRepository, 'existing'>;
+  readonly audit: Pick<AuditRepository, 'append'>;
 }
+
+const FINISHED = new Set(['succeeded', 'failed', 'cancelled']);
 
 /**
  * A sortable form of an RFC 3339 UTC time with up to nine fraction digits, so bounds that differ
@@ -132,5 +149,30 @@ export function createRunService(deps: {
         });
       });
     },
+
+    acknowledge: (runId, source) =>
+      deps.uow.transaction(async (repos) => {
+        const run = await repos.runs.load(runId);
+        if (run === null) return fail('not_found', `Run ${runId} not found`);
+        // A live run can still fail, so seeing it now says nothing about how it ends.
+        if (!FINISHED.has(run.status))
+          return fail(
+            'run_not_finished',
+            `Run ${runId} is ${run.status}; only a finished run is acknowledged`,
+          );
+        const earlier = await repos.runs.acknowledgedAt(runId);
+        if (earlier !== null) return ok({ runId, acknowledgedAt: earlier });
+        await recordAudit(repos.audit, source, {
+          area: 'runs',
+          action: 'acknowledged',
+          targetType: 'run',
+          targetId: runId,
+          summary: { status: run.status, workflow_id: run.workflowId },
+        });
+        const at = await repos.runs.acknowledgedAt(runId);
+        if (at === null)
+          throw new Error(`run ${runId}: the acknowledgement just written is missing`);
+        return ok({ runId, acknowledgedAt: at });
+      }),
   };
 }

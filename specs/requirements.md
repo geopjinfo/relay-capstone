@@ -1788,6 +1788,12 @@ Decision D-1629.
 
 ## v2 G7g operator safety
 
+### REQ-372 Acknowledge runs on the attention list (v2 Should, G7, size S)
+Decisions D-1683 (api), D-1684 (console).
+- Production profile: `POST /runs/{id}/acknowledge` (`runs:cancel`, the grant cancel takes) acknowledges a finished run. The first call writes one audit row (area `runs`, action `acknowledged`, target the run, with its status and workflow in the summary) and answers `{run_id, acknowledged_at}`; a later call answers the first time and writes nothing. The run itself never changes: no status, column or event moves. A run still queued, running or waiting answers 409 `run_not_finished`; an unknown run, or another workspace's, 404.
+- `GET /runs?unacknowledged=true` (production only) leaves out every run with such a row, combined with the other filters as usual, so `status=failed,cancelled&unacknowledged=true` is the attention list. The graded profile has neither and still refuses the parameter, and `apps/api/openapi.json` is unchanged.
+- Console: the Overview's attention list shows the newest failed or cancelled runs nobody has acknowledged, whatever the range, each with an Acknowledge button that takes it off the list; the run stays in the runs list and its page.
+
 ### REQ-368 Read-only re-run impact preview (v2 Must, G7, size S)
 - Production exposes `GET /runs/{runId}/rerun/preview` with the re-run route's run scope and `runs:trigger` permission. The preview reads a finished source run and creates no run, job or approval. Missing or inaccessible runs follow re-run's scope checks, and an unfinished run returns `run_not_finished`. Graded and the demo-token console keep v1 behavior.
 - From the source snapshot and trace, list succeeded sends under “Already happened”, uncertain sends under “May have happened”, and side-effect nodes with no step under “Could happen”. Identify recorded sends by step sequence, including repeated visits. Mark approval gates “Ask again” if reached in the new run.

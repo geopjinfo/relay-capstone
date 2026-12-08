@@ -1123,6 +1123,7 @@ describe('route scopes', () => {
       'GET /runs/:runId': 'runs:read',
       'GET /runs/:runId/steps/:stepSeq': 'runs:read',
       'POST /runs/:runId/cancel': 'runs:write',
+      'POST /runs/:runId/acknowledge': 'runs:write',
       'GET /runs/:runId/rerun/preview': 'runs:write',
       'POST /runs/:runId/rerun': 'runs:write',
       'GET /runs/:runId/recover': 'runs:write',
