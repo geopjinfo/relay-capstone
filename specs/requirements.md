@@ -1762,6 +1762,13 @@ Depends on REQ-315 and REQ-350. Decision D-1752. Rules from ADR-0005.
 - Only transform, opacity and stroke-dashoffset move. Under reduced motion (REQ-348, from the system or the setting) nothing glides, fades or draws, and the end state shows at once. The read-only graph on workflow and run pages never glides.
 - Motion only shows the change: the cards, links and their names are the same with it cut (rule 5).
 
+### REQ-358 Drag feedback (v2 Should, G7e, size S)
+Depends on REQ-246 and REQ-347. Decision D-1753. The console's one list a person orders by hand is the runs list's saved views. The overview's tiles keep their fixed order, and builder cards already move by drag and by arrow keys (REQ-315).
+- A saved view can be dragged to a new place in the list. While dragged it lifts (raised 2 px with the popover elevation, over `--dur-instant`), and the view under the pointer shows a line where it will land: after that view when moving down, before it when moving up.
+- Dropped on another view, it takes that place, the new order is kept in this browser (`relay.views.runs`), and the moved view settles: its background tints once and fades over `--dur-base`. Dropped on itself or outside the list, the order doesn't change, it snaps back to its place over `--dur-fast`, and the announcer says "View {name} not moved."
+- Each view has Move up and Move down buttons (WCAG 2.5.7), named "Move view {name} up" and "... down". At the top or the bottom that button is aria-disabled. A keyboard move keeps focus on the button pressed, settles the view as a drop does and announces "Moved view {name} to position N of M." A drop announces the same.
+- Under reduced motion (REQ-348) the lift, settle and snap-back are cut; the line, the new order and the announcements stay (rule 5).
+
 ## v2 G7f help and onboarding
 
 ### REQ-359 Simple and Developer view (v2 Must, G7f, size M)
