@@ -3240,6 +3240,17 @@ Depends on REQ-502, REQ-504 and REQ-327. Decision D-1596. Part two is the `relay
 - Pull request text is untrusted. Paths and case names go on one line inside `<code>` with every character except letters, digits, space, `/` and `-` written as an entity (Markdown is still parsed between inline tags), every other value sits in a fenced block whose fence is longer than any backtick run in it, and control and bidi characters become spaces, so no content can close a fence, add a heading, mention someone or inject markup. The comment stays under GitHub's limit (60,000 characters); workflows that don't fit are named at the end.
 - `--base` must name a commit; a value that is empty, starts with `-` or isn't a commit in the checkout is a usage error (exit 2).
 
+### REQ-506 Deploy on merge, part one: the version records its deploy (v2 Should, G12, size S)
+
+Depends on REQ-504 and REQ-505. Decision D-1598. Part two is the Action's `deploy` mode on a push to the default branch.
+
+- A Git deploy may send `Relay-Git-Pull-Request` (an https link with no credentials, query or fragment, at most 500 characters) beside `Relay-Git-Commit`. With `RELAY_GIT_WORKFLOWS` on, the api keeps it only together with a valid commit header; a malformed link, or a link with no commit, is dropped and the write goes ahead.
+- A publish that freezes a new version from a Git deploy records the commit and the pull request on that version. A publish whose definition equals the latest version serves it again and keeps what it recorded first; a rollback records nothing; a version published any other way records nothing.
+- `GET /workflows/{id}/versions` and `GET /workflows/{id}/versions/{n}` show `git: {commit, pull_request}` or `null` (production routes; the graded OpenAPI is unchanged).
+- The `updated` and `published` audit rows of a Git deploy carry `git_pull_request` beside `git_commit`.
+- The database refuses a version with a pull request and no commit, and a commit that is not a full lower-case object id.
+- `relay deploy --pull-request <url>` sends the header on every write of a Git deploy; with `--no-git`, or with a link that isn't plain https, it is a usage error before anything is sent.
+
 ### REQ-505 PR previews, part two: the `relay-preview` Action (v2 Should, G12, size M)
 
 Decision D-1597.

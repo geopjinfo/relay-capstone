@@ -13,7 +13,13 @@ import {
   UsageError,
   type ExitCode,
 } from './common.js';
-import { GIT_COMMIT_HEADER, type DiscoveredWorkflow } from '@relay/contract';
+import {
+  GIT_COMMIT_HEADER,
+  GIT_PULL_REQUEST_HEADER,
+  GIT_PULL_REQUEST_MAX,
+  GIT_PULL_REQUEST_PATTERN,
+  type DiscoveredWorkflow,
+} from '@relay/contract';
 import type { CliConfig } from './config.js';
 import { doctor } from './doctor.js';
 import { exportSettings, importSettings } from './settings-commands.js';
@@ -101,6 +107,8 @@ Commands:
       --no-git                    Don't send the commit or set the Git link
                                   (a file in a repository with relay/relay.config.json
                                   must be committed; the server records its commit)
+      --pull-request <url>        The pull request that merged the commit, recorded
+                                  on the new version (Git deploys only)
   settings export                 Print the workspace's own runtime settings as YAML
       --out <file>                Write them to a file instead
   settings import <file>          Show what a settings file would change (YAML or JSON)
@@ -434,6 +442,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         all: { type: 'boolean' },
         ref: { type: 'string' },
         'no-git': { type: 'boolean' },
+        'pull-request': { type: 'string' },
         base: { type: 'string' },
         report: { type: 'string' },
         'head-sha': { type: 'string' },
@@ -536,8 +545,25 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         if (git === null && values.ref !== undefined) {
           throw new UsageError(`--ref needs ${file} in a repository with relay/relay.config.json`);
         }
+        const pr = values['pull-request'];
+        if (pr !== undefined) {
+          if (git === null) {
+            throw new UsageError('--pull-request needs a Git deploy; drop --no-git');
+          }
+          if (pr.length > GIT_PULL_REQUEST_MAX || !GIT_PULL_REQUEST_PATTERN.test(pr)) {
+            throw new UsageError(
+              '--pull-request must be an https link with no credentials or query',
+            );
+          }
+        }
         // Every write of a Git deploy names its commit, so a workflow managed in Git takes it.
-        const writer = git === null ? client : clientWith({ [GIT_COMMIT_HEADER]: git.commit });
+        const writer =
+          git === null
+            ? client
+            : clientWith({
+                [GIT_COMMIT_HEADER]: git.commit,
+                ...(pr === undefined ? {} : { [GIT_PULL_REQUEST_HEADER]: pr }),
+              });
         return await deploy(writer, io, file, values.force === true, git);
       }
       case 'discover': {

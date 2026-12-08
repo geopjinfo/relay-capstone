@@ -51449,9 +51449,30 @@
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                           },
-                          "serving": { "type": "boolean" }
+                          "serving": { "type": "boolean" },
+                          "git": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "commit": {
+                                    "type": "string",
+                                    "description": "The commit the deployed file came from"
+                                  },
+                                  "pull_request": {
+                                    "description": "The pull request that merged that commit; null when the deploy named none",
+                                    "type": ["string", "null"]
+                                  }
+                                },
+                                "required": ["commit", "pull_request"],
+                                "additionalProperties": false
+                              },
+                              { "type": "null" }
+                            ],
+                            "description": "The Git deploy that published this version; null for a version published any other way"
+                          }
                         },
-                        "required": ["version", "created_at", "serving"],
+                        "required": ["version", "created_at", "serving", "git"],
                         "additionalProperties": false
                       }
                     },
@@ -52255,6 +52276,27 @@
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                     },
                     "serving": { "type": "boolean" },
+                    "git": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "commit": {
+                              "type": "string",
+                              "description": "The commit the deployed file came from"
+                            },
+                            "pull_request": {
+                              "description": "The pull request that merged that commit; null when the deploy named none",
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["commit", "pull_request"],
+                          "additionalProperties": false
+                        },
+                        { "type": "null" }
+                      ],
+                      "description": "The Git deploy that published this version; null for a version published any other way"
+                    },
                     "workflow_id": { "type": "string" },
                     "definition": {
                       "type": "object",
@@ -52403,7 +52445,14 @@
                       "additionalProperties": false
                     }
                   },
-                  "required": ["version", "created_at", "serving", "workflow_id", "definition"],
+                  "required": [
+                    "version",
+                    "created_at",
+                    "serving",
+                    "git",
+                    "workflow_id",
+                    "definition"
+                  ],
                   "additionalProperties": false
                 }
               }

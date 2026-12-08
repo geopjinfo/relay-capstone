@@ -22,7 +22,7 @@ function workflowRoutes(wf: Workflow, extra: Record<string, Responder> = {}) {
         workflow_id: WF,
         published_version: 1,
         draft_changed: false,
-        versions: [{ version: 1, created_at: '2026-11-28T10:00:00.000Z', serving: true }],
+        versions: [{ version: 1, created_at: '2026-11-28T10:00:00.000Z', serving: true, git: null }],
         next_before: null,
       }),
     [`GET /audit-events?targetType=workflow&targetId=${WF}`]: () =>

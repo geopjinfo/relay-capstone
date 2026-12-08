@@ -7,6 +7,16 @@ import { Timestamp } from './common.js';
  */
 export const GIT_COMMIT_HEADER = 'relay-git-commit';
 
+/**
+ * The header a Git deploy may add beside the commit (REQ-506): the pull request that merged it,
+ * recorded on the new version and in the audit. Ignored without a valid commit header.
+ */
+export const GIT_PULL_REQUEST_HEADER = 'relay-git-pull-request';
+
+/** An https link with no credentials, query or fragment, as the repository field takes. */
+export const GIT_PULL_REQUEST_PATTERN = /^https:\/\/[^\s?#@]+$/;
+export const GIT_PULL_REQUEST_MAX = 500;
+
 /** SHA-1 or SHA-256 object names, lower case, as `git rev-parse HEAD` prints them. */
 export const GIT_COMMIT_PATTERN = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 

@@ -603,6 +603,10 @@ export interface WorkflowVersionsTable {
   version: number;
   definition: Json;
   created_at: CreatedAt;
+  /** The commit a Git deploy published this version from (REQ-506); null otherwise. */
+  git_commit: string | null;
+  /** The pull request that merged that commit, when the deploy named one. */
+  git_pull_request: string | null;
 }
 
 /** Login attempts per account, by the SHA-256 of the lowercased email (REQ-216). */

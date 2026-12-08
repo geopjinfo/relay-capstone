@@ -468,6 +468,7 @@ export {
   type WorkflowStatus,
   type WorkflowVersionRecord,
   type WorkflowVersionSummary,
+  type WorkflowVersionGit,
 } from './repositories/workflow-repository.js';
 export { type PageKey } from './repositories/page-key.js';
 export {

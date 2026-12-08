@@ -252,8 +252,8 @@ function history(draftChanged: boolean, over: Partial<VersionList> = {}): Versio
     published_version: 2,
     draft_changed: draftChanged,
     versions: [
-      { version: 2, created_at: '2026-11-30T10:00:00.000Z', serving: true },
-      { version: 1, created_at: '2026-11-29T10:00:00.000Z', serving: false },
+      { version: 2, created_at: '2026-11-30T10:00:00.000Z', serving: true, git: null },
+      { version: 1, created_at: '2026-11-29T10:00:00.000Z', serving: false, git: null },
     ],
     next_before: null,
     ...over,
@@ -361,7 +361,7 @@ describe('v2 workflow detail (signed in)', () => {
             ? history(false, {
                 published_version: 3,
                 versions: [
-                  { version: 3, created_at: '2026-12-01T12:00:00.000Z', serving: true },
+                  { version: 3, created_at: '2026-12-01T12:00:00.000Z', serving: true, git: null },
                   ...history(false).versions.map((v) => ({ ...v, serving: false })),
                 ],
               })
@@ -471,7 +471,7 @@ describe('v2 workflow detail (signed in)', () => {
         versions: () =>
           history(false, {
             published_version: 3,
-            versions: [{ version: 3, created_at: '2026-11-30T12:00:00.000Z', serving: true }],
+            versions: [{ version: 3, created_at: '2026-11-30T12:00:00.000Z', serving: true, git: null }],
             next_before: 3,
           }),
         extra: {

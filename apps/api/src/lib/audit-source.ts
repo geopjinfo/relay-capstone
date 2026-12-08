@@ -14,6 +14,8 @@ export interface AuditSource {
    * writes read it, and only with RELAY_GIT_WORKFLOWS on.
    */
   readonly gitCommit?: string;
+  /** The pull request a Git deploy names in Relay-Git-Pull-Request (REQ-506); only with a commit. */
+  readonly gitPullRequest?: string;
 }
 
 /** A request's ids, for an auth row; who acted is known only once a sign-in succeeds (D-303). */

@@ -223,9 +223,20 @@ async function managedInGit(
   );
 }
 
-/** The commit a Git deploy named, for the audit summary (REQ-504). */
+/** The commit a Git deploy named, and its pull request, for the audit summary (REQ-504, REQ-506). */
 const commitOf = (gitWorkflows: boolean, source: AuditSource) =>
-  gitWorkflows && source.gitCommit !== undefined ? { git_commit: source.gitCommit } : {};
+  gitWorkflows && source.gitCommit !== undefined
+    ? {
+        git_commit: source.gitCommit,
+        ...(source.gitPullRequest === undefined ? {} : { git_pull_request: source.gitPullRequest }),
+      }
+    : {};
+
+/** What a new version records of the Git deploy that published it (REQ-506). */
+const versionGitOf = (gitWorkflows: boolean, source: AuditSource) =>
+  gitWorkflows && source.gitCommit !== undefined
+    ? { commit: source.gitCommit, pullRequest: source.gitPullRequest ?? null }
+    : undefined;
 
 /**
  * PUT /workflows/{id}'s write inside the caller's transaction, so a builder draft commit
@@ -620,7 +631,12 @@ export function createWorkflowService(deps: {
         return fail('forbidden', denialMessage(verdict, action));
       }
     }
-    const res = await repos.workflows.publish(id, wf.definition);
+    // A rollback restores an old definition; only a publish of the file records the deploy.
+    const res = await repos.workflows.publish(
+      id,
+      wf.definition,
+      fromVersion === undefined ? versionGitOf(deps.gitWorkflows === true, source) : undefined,
+    );
     if (res.kind === 'not_found') return notFound(id);
     if (res.kind === 'changed') {
       return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
