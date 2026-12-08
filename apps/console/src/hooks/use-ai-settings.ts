@@ -5,6 +5,7 @@ import { ApiError } from '../api/api-fetch.js';
 import {
   deleteAiBudget,
   getAiBudgets,
+  getRouteGates,
   getRouteHistory,
   listConnectionModels,
   listProviderConnections,
@@ -139,5 +140,15 @@ export function useStructuredModels(connectionId: string) {
     queryFn: ({ signal }) => listConnectionModels(client, connectionId, signal),
     enabled: connectionId !== '',
     select: (models) => models.filter((m) => m.structuredOutput).map((m) => m.model),
+  });
+}
+
+/** The route gates (REQ-501), read only where eval suites are on: elsewhere the route is 404. */
+export function useRouteGates(enabled: boolean) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.aiRouteGates(),
+    queryFn: ({ signal }) => getRouteGates(client, signal),
+    enabled,
   });
 }

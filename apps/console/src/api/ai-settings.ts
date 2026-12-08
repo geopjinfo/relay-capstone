@@ -1,4 +1,12 @@
-import type { AiBudgetChange, AiBudgetKeyQuery, AiBudgets, AiBudgetUpdate } from '@relay/contract';
+import type {
+  AiBudgetChange,
+  AiBudgetKeyQuery,
+  AiBudgets,
+  AiBudgetUpdate,
+  AiRouteGates,
+  RouteChangeEvidence,
+  RouteChangeOverride,
+} from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
 
 /**
@@ -138,6 +146,9 @@ export interface RouteChange {
 export interface RouteInput {
   steps: RouteStep[];
   expectedVersion?: number;
+  /** A gated route's change (REQ-501): the two runs it is scored on, or why it goes ahead without. */
+  evidence?: RouteChangeEvidence;
+  override?: RouteChangeOverride;
 }
 
 export interface ProviderModel {
@@ -183,6 +194,11 @@ export async function retireRoute(
       body: { expectedVersion },
     })
   ).body;
+}
+
+/** The workspace's route gates (REQ-501 part two); only served with eval suites on. */
+export async function getRouteGates(client: ApiClient, signal: AbortSignal): Promise<AiRouteGates> {
+  return (await client.request<AiRouteGates>('/ai/route-gates', { ...SESSION, signal })).body;
 }
 
 export async function listConnectionModels(
