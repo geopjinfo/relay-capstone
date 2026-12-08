@@ -306,6 +306,13 @@ export {
   type SampleSummary,
 } from './repositories/sample-repository.js';
 export {
+  createSampleCaptureRepository,
+  type NewSampleCapture,
+  type SampleCaptureRepository,
+  type SampleCaptureRow,
+  type SpentCapture,
+} from './repositories/sample-capture-repository.js';
+export {
   createBulkActionRepository,
   type BulkAction,
   type BulkActionKind,

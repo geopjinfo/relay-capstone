@@ -43,6 +43,7 @@ const FULL_PRODUCTION = {
   RELAY_RETRY_POLICIES: 'true',
   RELAY_GIT_WORKFLOWS: 'true',
   RELAY_HOSTED_DEMO: 'true',
+  RELAY_SAMPLE_CAPTURE: 'true',
   AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
   AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
 };

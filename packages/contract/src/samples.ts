@@ -71,3 +71,43 @@ export const PinParams = z.strictObject({
   workflowId: z.string().min(1),
   nodeId: z.string().min(1).max(200),
 });
+
+/** `POST /workflows/{id}/sample-captures` (REQ-336): what to call the sample the capture writes. */
+export const SampleCaptureCreateRequest = z.strictObject({ name: SampleName });
+export type SampleCaptureCreateRequest = z.infer<typeof SampleCaptureCreateRequest>;
+
+/** A capture session: waiting for its one request, captured into a sample, or expired unused. */
+export const SampleCapture = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  status: z.enum(['waiting', 'captured', 'expired']),
+  created_by: z.string().nullable(),
+  created_at: z.string(),
+  expires_at: z.string(),
+  /** The trigger sample the request became; null until it arrives. */
+  sample_id: z.string().nullable(),
+});
+export type SampleCapture = z.infer<typeof SampleCapture>;
+
+/** The new session, with its URL. The token is shown here once; Relay keeps only its hash. */
+export const SampleCaptureOpened = SampleCapture.extend({
+  token: z.string(),
+  /** `/capture/{token}`, to send the sample request to. */
+  path: z.string(),
+});
+export type SampleCaptureOpened = z.infer<typeof SampleCaptureOpened>;
+
+export const SampleCaptureParams = z.strictObject({
+  workflowId: z.string().min(1),
+  captureId: z.string().min(1),
+});
+
+/** Bounded but not checked here: a malformed token is answered like a wrong one. */
+export const CaptureParams = z.strictObject({ token: z.string().min(1).max(200) });
+
+/** `POST /capture/{token}`: the request body, saved as the sample's data. */
+export const CaptureBody = SampleData;
+
+/** The sender learns only that its request was kept, nothing about the workflow. */
+export const CaptureReceipt = z.strictObject({ captured: z.literal(true) });
+export type CaptureReceipt = z.infer<typeof CaptureReceipt>;

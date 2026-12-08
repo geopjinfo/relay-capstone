@@ -460,6 +460,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['worker'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_SAMPLE_CAPTURE',
+    description:
+      'Sample capture sessions: a builder user opens a single-use, ten-minute /capture/{token} URL whose one request becomes a trigger sample and starts no run; /hooks is unchanged (REQ-336)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -514,6 +523,7 @@ export const FLAG_NAMES = [
   'RELAY_GIT_WORKFLOWS',
   'RELAY_HOSTED_DEMO',
   'RELAY_AI_NODE_MODELS',
+  'RELAY_SAMPLE_CAPTURE',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

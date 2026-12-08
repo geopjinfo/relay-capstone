@@ -95,6 +95,8 @@ const TENANT_TABLES = [
   'demo_runs',
   // A workspace's run key (REQ-416 part two): the api mints it, workers read it.
   'ai_run_keys',
+  // Sample capture sessions (REQ-336).
+  'sample_captures',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
@@ -270,6 +272,13 @@ beforeAll(async () => {
     `INSERT INTO workflow_samples (workspace_id, workflow_id, id, kind, name, data, expires_at)
      VALUES ('ws_default', $1, 'smp_home', 'trigger', 'home', '{}', now() + interval '1 day'),
             ('ws_other', $2, 'smp_other', 'trigger', 'other', '{}', now() + interval '1 day')`,
+    [homeWf, otherWf],
+  );
+  // And a capture session in each (REQ-336).
+  await db.pool.query(
+    `INSERT INTO sample_captures (workspace_id, workflow_id, id, token_hash, name, expires_at)
+     VALUES ('ws_default', $1, 'cap_' || repeat('a', 24), sha256('home'), 'home', now() + interval '10 minutes'),
+            ('ws_other', $2, 'cap_' || repeat('b', 24), sha256('other'), 'other', now() + interval '10 minutes')`,
     [homeWf, otherWf],
   );
   // And a builder draft in each (REQ-314).

@@ -400,9 +400,16 @@ export {
   WorkflowUiResponse,
 } from './builder.js';
 export {
+  CaptureBody,
+  CaptureParams,
+  CaptureReceipt,
   PinParams,
   PinRequest,
   Sample,
+  SampleCapture,
+  SampleCaptureCreateRequest,
+  SampleCaptureOpened,
+  SampleCaptureParams,
   SampleCreateRequest,
   SampleList,
   SampleParams,

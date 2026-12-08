@@ -167,6 +167,8 @@ function securityFor(url: string): Record<string, string[]>[] {
   // The hosted trial (REQ-486): a visitor's own token, which no other route takes.
   if (url === '/demo/visitors') return [];
   if (url.startsWith('/demo/')) return [{ demoVisitor: [] }];
+  // The path's single-use token is the credential, checked by the route itself (REQ-336).
+  if (url.startsWith('/capture/')) return [];
   if (
     url === '/settings/runtime' ||
     url.startsWith('/settings/runtime/') ||

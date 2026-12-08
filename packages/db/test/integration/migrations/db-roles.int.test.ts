@@ -109,6 +109,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     run_event_cursors: ['INSERT', 'SELECT', 'UPDATE'],
     run_recoveries: ['INSERT', 'SELECT'],
     runs: ['INSERT', 'SELECT', 'UPDATE'],
+    // Sample capture sessions (REQ-336): opened, spent and swept; spending is a column grant.
+    sample_captures: ['DELETE', 'INSERT', 'SELECT'],
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).
     schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -228,6 +230,17 @@ describe('database roles', () => {
     );
     for (const row of res.rows)
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
+  });
+
+  it('REQ-336: the api can spend a capture session but never change its token, owner or deadline', async () => {
+    for (const sql of [
+      `UPDATE sample_captures SET token_hash = '\\x00'`,
+      `UPDATE sample_captures SET workflow_id = 'wf_other'`,
+      `UPDATE sample_captures SET workspace_id = 'ws_other'`,
+      `UPDATE sample_captures SET expires_at = now() + interval '1 day'`,
+    ]) {
+      await denied('relay_api', sql);
+    }
   });
 
   it('REQ-461, REQ-462: the api can not rewrite which Slack account, Teams conversation or workspace a row is for', async () => {
