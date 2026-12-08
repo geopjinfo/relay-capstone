@@ -28,6 +28,10 @@ services:
       # A shorter lease, so the other worker takes over a killed one's run in about 10 s.
       WORKER_LEASE_MS: "10000"
       WORKER_HEARTBEAT_MS: "2000"
+      # Email goes through the chaos relay, which a visitor can take down (REQ-585). Two retries
+      # (2 s, then 4 s) fail the step well inside a 45 s outage, so the run is left to recover.
+      NOTIFY_EMAIL_URL: http://chaos:9211
+      HTTP_MAX_RETRIES: "2"
     deploy:
       replicas: 2
 
@@ -78,8 +82,8 @@ services:
     volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
     networks: [chaos]
 
-  # The kill switch the demo page calls. No socket and no published port; the api reaches it
-  # on the default network.
+  # The kill switch the demo page calls, and the email relay the workers send to. No socket and
+  # no published port; the api and the workers reach it on the default network.
   chaos:
     <<: *chaos
     environment:
@@ -89,6 +93,9 @@ services:
       MOCK_WORLD_URL: http://mock-world:9210
       # Every mock call takes 3 s, so a side-effect step holds its lease long enough to kill.
       RELAY_DEMO_MOCK_LATENCY_MS: "3000"
+      # The email relay the workers send to; an outage closes it for 45 s, once a minute at most.
+      RELAY_DEMO_EMAIL_PORT: "9211"
+      RELAY_DEMO_EMAIL_OUTAGE_MS: "45000"
     depends_on:
       postgres: { condition: service_healthy }
       mock-world: { condition: service_started }

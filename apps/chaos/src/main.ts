@@ -4,6 +4,7 @@ import pg from 'pg';
 import { loadControllerConfig } from './config.js';
 import { createController, gateOverHttp, leaseOwnerQuery } from './controller.js';
 import { createVisitorRoutes, holdMockLatency, ledgerOverHttp, visitorQueries } from './visitor.js';
+import { emailRelay } from './email-outage.js';
 import { createLogger } from './logger.js';
 
 const config = loadControllerConfig();
@@ -19,6 +20,20 @@ pool.on('error', (err) => {
   log.error({ err }, 'idle database client failed');
 });
 
+// Between the worker and the mock world's email route, so a visitor can take email down alone.
+const email =
+  config.RELAY_DEMO_EMAIL_PORT > 0
+    ? emailRelay({
+        target: new URL(config.MOCK_WORLD_URL),
+        host: config.CHAOS_HOST,
+        port: config.RELAY_DEMO_EMAIL_PORT,
+        outageMs: config.RELAY_DEMO_EMAIL_OUTAGE_MS,
+        gapMs: 60_000,
+        log,
+      })
+    : undefined;
+await email?.start();
+
 const gate = gateOverHttp(config.CHAOS_GATE_URL, config.CHAOS_GATE_TOKEN);
 const leaseOwnerOf = leaseOwnerQuery(pool);
 const handle = createController({
@@ -33,6 +48,7 @@ const handle = createController({
     gate,
     ledger: ledgerOverHttp(config.MOCK_WORLD_URL),
     log,
+    ...(email === undefined ? {} : { email }),
   }),
 });
 const stopLatency =
@@ -46,5 +62,6 @@ server.listen(config.CHAOS_PORT, config.CHAOS_HOST, () => {
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.once(signal, () => {
     stopLatency();
+    email?.stop();
     server.close(() => void pool.end().then(() => process.exit(0)));
   });

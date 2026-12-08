@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Logger } from 'pino';
 import type { GateClient, Queryable } from './controller.js';
+import type { EmailRelay } from './email-outage.js';
 import { send } from './http.js';
 
 /** The hosted trial's visitor token (REQ-486): `rdv_` and 32 random bytes in base64url. */
@@ -109,6 +110,8 @@ export interface VisitorOptions {
   readonly log: Logger;
   /** False when this caller has made too many requests; defaults to 60 a minute per address. */
   readonly allow?: (client: string) => boolean;
+  /** The demo's switchable email provider (REQ-585); without it there is no outage route. */
+  readonly email?: EmailRelay;
 }
 
 /** The api's error shape, so the console reads these like any other api answer (REQ-490). */
@@ -161,7 +164,31 @@ export function createVisitorRoutes(opts: VisitorOptions) {
         send(res, 503, fail('ledger_unavailable', 'The demo counters are unavailable right now'));
         return;
       }
-      send(res, 200, { kills, ...counts }, { 'cache-control': 'no-store' });
+      const down = opts.email?.downUntil();
+      const email =
+        opts.email === undefined
+          ? {}
+          : { email_down_until: down == null ? null : new Date(down).toISOString() };
+      send(res, 200, { kills, ...counts, ...email }, { 'cache-control': 'no-store' });
+      return;
+    }
+    if (req.method === 'POST' && path === '/demo/email-outage' && opts.email !== undefined) {
+      const started = opts.email.outage();
+      if (started.ok) {
+        opts.log.warn('a visitor took the demo email provider down');
+        send(res, 202, { email_down_until: new Date(started.downUntil).toISOString() });
+      } else {
+        const seconds = Math.ceil(started.retryAfterMs / 1000);
+        send(
+          res,
+          429,
+          fail(
+            'too_soon',
+            `Email went down less than a minute ago; try again in ${String(seconds)} s`,
+          ),
+          { 'retry-after': String(seconds) },
+        );
+      }
       return;
     }
     const match = RUN_PATH.exec(path);

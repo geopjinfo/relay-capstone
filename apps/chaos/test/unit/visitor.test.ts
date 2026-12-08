@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createController, type GateClient } from '../../src/controller.js';
+import type { EmailRelay, OutageStart } from '../../src/email-outage.js';
 import {
   clientOf,
   countLedger,
@@ -46,6 +47,7 @@ async function demo(opts: {
   ledgerFails?: boolean;
   dbFails?: boolean;
   allow?: (client: string) => boolean;
+  email?: EmailRelay;
 }) {
   const killed: string[] = [];
   const owns = new Map([[hashOf(VISITOR).toString('hex'), RUN]]);
@@ -62,6 +64,7 @@ async function demo(opts: {
           ? Promise.reject(new Error('pool exhausted'))
           : Promise.resolve(owns.get(hash.toString('hex')) === runId),
       ...(opts.allow === undefined ? {} : { allow: opts.allow }),
+      ...(opts.email === undefined ? {} : { email: opts.email }),
       leaseOwnerOf: () =>
         Promise.resolve(opts.owner === undefined ? 'abc123def456:7:9f3a' : opts.owner),
       gate: {
@@ -341,5 +344,62 @@ describe('REQ-490: the demo counters', () => {
     expect(await q.isVisitor(hashOf(VISITOR))).toBe(true);
     for (const s of seen) expect(s.text).toContain('expires_at > now()');
     expect(seen[0]?.values).toEqual([hashOf(VISITOR), RUN]);
+  });
+});
+
+describe('REQ-585: the demo email outage switch', () => {
+  // A stand-in for the relay: only the switch and its state matter to the routes.
+  function stubRelay(answers: OutageStart[]): EmailRelay & { starts: number } {
+    let down: number | null = null;
+    const relay = {
+      starts: 0,
+      start: () => Promise.resolve(),
+      outage: () => {
+        relay.starts++;
+        const next = answers.shift() ?? { ok: false, retryAfterMs: 60_000 };
+        if (next.ok) down = next.downUntil;
+        return next;
+      },
+      downUntil: () => down,
+      port: 0,
+      stop: () => undefined,
+    };
+    return relay;
+  }
+
+  it('REQ-585: a visitor takes email down, and the counters say until when', async () => {
+    const until = Date.parse('2026-12-08T10:00:45Z');
+    const email = stubRelay([{ ok: true, downUntil: until }]);
+    const d = await demo({ email });
+    const before: unknown = await (await d.call('/demo/stats', VISITOR, 'GET')).json();
+    expect(before).toMatchObject({ email_down_until: null });
+    const res = await d.call('/demo/email-outage');
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ email_down_until: '2026-12-08T10:00:45.000Z' });
+    const after: unknown = await (await d.call('/demo/stats', VISITOR, 'GET')).json();
+    expect(after).toMatchObject({ email_down_until: '2026-12-08T10:00:45.000Z' });
+  });
+
+  it('REQ-585: a second outage within the minute is refused with when to try again', async () => {
+    const email = stubRelay([{ ok: false, retryAfterMs: 12_300 }]);
+    const d = await demo({ email });
+    const res = await d.call('/demo/email-outage');
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('13');
+    expect(await res.json()).toMatchObject({ error: { code: 'too_soon' } });
+  });
+
+  it('REQ-585: only a live visitor can switch it, and without a relay the route does not exist', async () => {
+    const email = stubRelay([{ ok: true, downUntil: 1 }]);
+    const d = await demo({ email });
+    expect((await d.call('/demo/email-outage', OPERATOR)).status).toBe(401);
+    expect((await d.call('/demo/email-outage', null)).status).toBe(401);
+    expect((await d.call('/demo/email-outage', VISITOR, 'GET')).status).toBe(404);
+    expect(email.starts).toBe(0);
+    const bare = await demo({});
+    expect((await bare.call('/demo/email-outage')).status).toBe(404);
+    expect(await (await bare.call('/demo/stats', VISITOR, 'GET')).json()).not.toHaveProperty(
+      'email_down_until',
+    );
   });
 });

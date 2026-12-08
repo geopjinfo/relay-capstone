@@ -2802,6 +2802,13 @@ Part two (D-1604, D-1605) lets the email outage leave proof that nothing was sen
 - A vendor step with no idempotency key (REQ-487) retries a never-made connection too, since nothing was posted.
 - `NOTIFY_EMAIL_URL` sends `notify` email to another host than `MOCK_WORLD_URL`, with the same wire body, and joins the SSRF allowlist. Unset, email goes to the mock world as before; graded leaves it unset.
 
+Part three (D-1606) gives the chaos demo an email outage switch:
+- With `RELAY_DEMO_EMAIL_PORT` set, the chaos controller runs a relay that passes `POST /email/send` to the mock world and answers 404 to anything else. Every answer closes its connection. The demo overlay points the workers' `NOTIFY_EMAIL_URL` at it.
+- `POST /chaos/demo/email-outage` with a live visitor token closes the relay's port for `RELAY_DEMO_EMAIL_OUTAGE_MS` (45 s in the demo), so new connections are refused, and answers 202 with `email_down_until`. A send already in flight finishes. After the outage the relay listens on the same port again.
+- One outage a minute across every visitor: another start within 60 s answers 429 `too_soon` with `Retry-After`. Without a token, or with a lapsed one, 401; without a relay the route answers 404.
+- `GET /chaos/demo/stats` adds `email_down_until` (null while email is up) when the relay runs.
+- Demo workers retry twice, so an email step fails inside one outage instead of waiting it out.
+
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
 
 Depends on REQ-267 and REQ-432. Decision D-682.
