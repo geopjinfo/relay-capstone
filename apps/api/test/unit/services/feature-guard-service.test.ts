@@ -224,4 +224,20 @@ describe('feature guard for limits (REQ-234)', () => {
     expect(p.asked).toEqual([['retry_policies', PRESENCE_FRESH_SECONDS]]);
     expect(refusals).toMatchObject([{ feature: 'retry_policies', flag: 'RELAY_RETRY_POLICIES' }]);
   });
+
+  it('REQ-470: RELAY_MCP_CLIENT on while a live worker lacks mcp_tools is refused', async () => {
+    const p = presence([{ owner: 'worker-old', workerVersion: 'claim-features/2' }]);
+    const on: ResolvedFlag[] = [
+      {
+        name: 'RELAY_MCP_CLIENT',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'mcp client',
+      },
+    ];
+    const refusals = await featureRefusals(on, p);
+    expect(p.asked).toEqual([['mcp_tools', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'mcp_tools', flag: 'RELAY_MCP_CLIENT' }]);
+  });
 });

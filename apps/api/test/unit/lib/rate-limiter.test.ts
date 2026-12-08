@@ -159,6 +159,8 @@ describe('the hooks route under a limiter', () => {
   const controller: TriggerController = {
     manual: () => Promise.resolve({ status: 202, body: { run_id: 'run_x', status: 'queued' } }),
     webhook: () => Promise.resolve({ status: 202, body: { run_id: 'run_x', status: 'queued' } }),
+    inboundEmail: () =>
+      Promise.resolve({ status: 200, body: { run_id: 'run_x', status: 'queued' } }),
   };
   function build(limiter: RateLimiter): RelayFastify {
     app = buildApi(

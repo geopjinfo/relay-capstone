@@ -73,6 +73,12 @@ export {
   type RetryPolicyVersion,
 } from './repositories/retry-policy-repository.js';
 export {
+  createWorkflowGitSourceRepository,
+  type GitSource,
+  type NewGitSource,
+  type WorkflowGitSourceRepository,
+} from './repositories/workflow-git-source-repository.js';
+export {
   createApprovalRepository,
   type Approval,
   type ApprovalRepository,
