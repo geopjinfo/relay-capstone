@@ -713,3 +713,12 @@ export {
   StepThreadList,
   StepThreadParams,
 } from './comments.js';
+export {
+  ENVIRONMENTS,
+  Environment,
+  EnvironmentResponse,
+  isLaterEnvironment,
+  PROMOTION_FORMAT,
+  PromotedDefinition,
+  PromotionBundle,
+} from './promotions.js';

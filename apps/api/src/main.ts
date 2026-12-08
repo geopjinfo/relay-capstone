@@ -276,6 +276,7 @@ const wired = wireApi({
         },
       }),
   publicUrl: config.publicUrl,
+  environment: config.environment,
   ...(config.secrets === null
     ? {}
     : {

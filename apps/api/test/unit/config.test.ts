@@ -25,6 +25,16 @@ function errorFor(env: Record<string, string>): ConfigError {
 }
 
 describe('api config', () => {
+  it('REQ-590: RELAY_ENVIRONMENT names the deployment under production, is ignored under graded, and must be a known name', () => {
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig({ ...prod, RELAY_ENVIRONMENT: 'staging' }).environment).toBe('staging');
+    expect(loadApiConfig(prod).environment).toBeNull();
+    expect(
+      loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_ENVIRONMENT: 'prod' }).environment,
+    ).toBeNull();
+    expect(errorFor({ ...prod, RELAY_ENVIRONMENT: 'qa' }).variables).toEqual(['RELAY_ENVIRONMENT']);
+  });
+
   it('REQ-070: fills the SAD section 13 defaults and the api pool guards', () => {
     const c = loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'change-me' });
     expect(c.nodeEnv).toBe('development');

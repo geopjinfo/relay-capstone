@@ -84,6 +84,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   eval_run_limit_reached: 409,
   eval_run_finished: 409,
   invalid_eval_schedule: 422,
+  environment_not_set: 409,
+  promotion_refused: 422,
   key_rotation_in_progress: 409,
   key_limit_reached: 409,
   invalid_route_step: 400,
@@ -228,6 +230,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   eval_run_finished: 'Eval run: the run has already finished (REQ-283, production profile)',
   invalid_eval_schedule:
     'Eval schedule: the cron is not five valid fields, or the timezone is not an IANA zone; details name which (REQ-500, production profile)',
+  environment_not_set:
+    'Promotion: this deployment has no RELAY_ENVIRONMENT, so there is no release path to place a promotion on (REQ-590, production profile)',
+  promotion_refused:
+    'Promotion export: the version holds a credential that must not leave its deployment (a credential header holding a value at any depth, a credential query key, or userinfo in a url); details name each place (REQ-590, production profile)',
   key_rotation_in_progress:
     'Provider key rotation: the connection already has two active keys; revoke one before adding another (REQ-412, production profile)',
   key_limit_reached:

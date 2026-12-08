@@ -1,9 +1,11 @@
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import {
+  ENVIRONMENTS,
   flagOn,
   resolveProfile,
   RUNTIME_SETTINGS,
+  type Environment,
   type RelayProfile,
   type ResolvedFlag,
 } from '@relay/contract';
@@ -162,6 +164,8 @@ export const API_ENV_SCHEMA = z
     RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
     RELAY_PUBLIC_URL: z.url().optional(),
+    // Which environment this deployment is, for promotions between deployments (REQ-590).
+    RELAY_ENVIRONMENT: z.enum(ENVIRONMENTS).optional(),
     // Teams interactive approvals (REQ-462): the bot's Entra app registration, and the one Entra
     // tenant whose activities are taken. Required and used only with RELAY_TEAMS_APPROVALS on.
     RELAY_TEAMS_APP_ID: z.string().regex(GUID).optional(),
@@ -420,6 +424,8 @@ export interface ApiConfig {
   };
   /** The hosted trial (REQ-486); null unless RELAY_HOSTED_DEMO is on, so always under graded. */
   readonly demo: DemoSettings | null;
+  /** RELAY_ENVIRONMENT (REQ-590); null when unset, and always under graded. */
+  readonly environment: Environment | null;
   /** The limits sweeper (REQ-234); null unless RELAY_ENFORCE_LIMITS is on. */
   readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number } | null;
   /** Queue admission (REQ-261); null unless RELAY_QUEUE_ADMISSION is on, so always under graded. */
@@ -862,6 +868,7 @@ export function loadApiConfig(
       retentionSeconds: e.RELAY_RUN_EVENTS_RETENTION_HOURS * 3_600,
       maxStreams: e.RELAY_EVENTS_MAX_STREAMS,
     },
+    environment: profile.profile === 'production' ? (e.RELAY_ENVIRONMENT ?? null) : null,
     demo: flagOn(profile.flags, 'RELAY_HOSTED_DEMO')
       ? {
           workflowIds: e.RELAY_DEMO_WORKFLOWS,

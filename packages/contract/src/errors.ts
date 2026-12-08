@@ -94,6 +94,8 @@ export const API_ERROR_CODES = [
   'eval_run_limit_reached',
   'eval_run_finished',
   'invalid_eval_schedule',
+  'environment_not_set',
+  'promotion_refused',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -149,6 +151,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'eval_run_limit_reached',
   'eval_run_finished',
   'invalid_eval_schedule',
+  'environment_not_set',
+  'promotion_refused',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

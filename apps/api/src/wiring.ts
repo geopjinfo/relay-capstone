@@ -82,6 +82,7 @@ import {
   STATS_MAX_WINDOW_DAYS,
   teamsBotUrl,
   type ApiKeyEnv,
+  type Environment,
   type FlagsResponse,
   type IdempotencySupport,
   type WorkspaceRole,
@@ -233,6 +234,9 @@ import { retryPolicyRoutes } from './routes/retry-policy-routes.js';
 import { createGitSourceService } from './services/git-source-service.js';
 import { createGitSourceController } from './controllers/git-source-controller.js';
 import { gitSourceRoutes } from './routes/git-source-routes.js';
+import { createPromotionService } from './services/promotion-service.js';
+import { createPromotionController } from './controllers/promotion-controller.js';
+import { promotionRoutes } from './routes/promotion-routes.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import { createDemoSweep, type DemoSweep } from './services/demo-sweep-service.js';
@@ -405,6 +409,8 @@ export interface Wiring {
   readonly connectionTokenProbe?: ConnectionTokenProbe;
   /** OAuth2 consent (REQ-466 part two): RELAY_PUBLIC_URL, and the code exchange tests replace. */
   readonly publicUrl?: string | null;
+  /** RELAY_ENVIRONMENT (REQ-590); null or absent when unset. */
+  readonly environment?: Environment | null;
   readonly connectionCodeExchange?: CodeExchange;
   /** Slack approvals' settings (REQ-461), from the config; `respond` is replaced in tests. */
   readonly slack?: {
@@ -2058,6 +2064,16 @@ export function wireApi(w: Wiring): WiredApi {
           ]),
       ...(gitWorkflows
         ? [gitSourceRoutes(createGitSourceController(createGitSourceService({ uow })))]
+        : []),
+      // Promotion between deployments (REQ-590): production with RELAY_PROMOTIONS only.
+      ...(flags.profile === 'production' && flagOn(flags.flags, 'RELAY_PROMOTIONS')
+        ? [
+            promotionRoutes(
+              createPromotionController(
+                createPromotionService({ uow, environment: w.environment ?? null }),
+              ),
+            ),
+          ]
         : []),
       approvalRoutes(
         createApprovalController(approvalService),

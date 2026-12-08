@@ -642,6 +642,16 @@ With `RELAY_GIT_WORKFLOWS=true` (production profile only) a workflow can be link
 - **Who changed what.** The `updated`, `published` and `rolled_back` audit rows of a Git deploy carry `git_commit`; `git_linked` and `git_unlinked` rows show when the link moved.
 - The header is a drift guard, not a secret: any caller with `workflows:publish` can send it. Use scoped keys (REQ-446) to keep the console's users from publishing if that matters.
 
+## Promoting between environments
+
+Each deployment serves one workspace, so dev, staging and prod are separate deployments (REQ-590, D-1700). Set `RELAY_ENVIRONMENT` to `dev`, `staging` or `prod` on each api and turn on `RELAY_PROMOTIONS` (production profile only).
+
+- **Export.** `POST /workflows/{id}/versions/{version}/export` on the source deployment answers a `relay.promotion/1` bundle. Keep it as a file. It holds no webhook secret and no credential headers or url credentials, only the secret and connection names the target needs under `needs`. Other literals in the definition, such as a password in a request body, travel as the version history shows them, so keep those in secrets too.
+- **422 `promotion_refused`.** A credential header such as `Authorization` (an agent tool's too) holds a value, a url carries a key such as `api_key=` or a password, or a `query` map does. `details` names each place. Store it as a secret, reference it as `{"$secret": "NAME"}` in a header, publish, and export the new version.
+- **409 `environment_not_set`.** The api has no `RELAY_ENVIRONMENT`.
+- **Who exported what.** A `promotion_exported` audit row on the workflow names the version, environment and hash.
+- Workflows kept in Git promote through their branch instead: deploy the same file to each environment.
+
 ## Rolling out a feature the worker must support
 
 Some v2 features change what a run needs from the worker that runs it: secret references (`secret_refs`, turned on by `RELAY_SECRETS`), connection references (`connection_refs`, turned on by `RELAY_CONNECTIONS`), extension steps (`code_step`, `match_input_step`, `wait_event_step` and `send_email_step`, turned on by `RELAY_EXT_CATALOG`: a worker declares each one its extension catalog lists, and a run whose definition holds that node needs it; a worker that lists `send_email` also declares `send_email_rich`, which a run needs when a `send_email` has `html` or `attachments`), and the input guard (`ai_input_guard`, turned on by `RELAY_AI_INPUT_GUARD`: every worker of this version declares it, and a run whose definition has `guards.ai_input` needs it; `require_approval` also needs `ai_input_guard_approval`), and routed AI steps (`ai_routes`, turned on by `RELAY_PROVIDER_CONNECTIONS`: declared only by workers with `AI_PROVIDER=prism` and secrets on, and needed by a run whose definition has `ai_routes`). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.
