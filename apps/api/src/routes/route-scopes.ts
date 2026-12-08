@@ -208,6 +208,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /audit-events/export': on('audit:read'),
   'GET /ai/requests': on('ai:read'),
   'GET /ai/connections': on('provider_connections:manage'),
+  'GET /ai/connections/:connectionId/models': on('provider_connections:manage'),
   'POST /ai/connections': on('provider_connections:manage'),
   'POST /ai/connections/:connectionId/test': on('provider_connections:manage'),
   'PUT /ai/connections/:connectionId/enabled': on('provider_connections:manage'),

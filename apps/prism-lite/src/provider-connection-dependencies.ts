@@ -14,6 +14,8 @@ export {
   ProviderKey,
   ProviderKeyInput,
   ProviderKeyList,
+  ProviderModel,
+  ProviderModelList,
   ProviderKeyParams,
 } from '@relay/clients';
 export type { SecretCipher } from '@relay/engine';

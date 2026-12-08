@@ -13,6 +13,7 @@ export {
   ProviderKeyInput,
   ProviderKeyList,
   ProviderKeyParams,
+  ProviderModelList,
 } from '@relay/clients';
 
 export interface GatewayAdminSettings {
@@ -38,6 +39,7 @@ export type ConnectionRequest =
   | { readonly operation: 'test'; readonly id: string }
   | { readonly operation: 'setEnabled'; readonly id: string; readonly enabled: boolean }
   | { readonly operation: 'keys'; readonly id: string }
+  | { readonly operation: 'models'; readonly id: string }
   | { readonly operation: 'rotate'; readonly id: string; readonly input: ProviderKeyInput }
   | { readonly operation: 'revoke'; readonly id: string; readonly keyId: string };
 
@@ -162,6 +164,10 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
           method = 'PUT';
           url.pathname += `/${encodeURIComponent(request.id)}/enabled`;
           json = { enabled: request.enabled };
+          break;
+        case 'models':
+          method = 'GET';
+          url.pathname += `/${encodeURIComponent(request.id)}/models`;
           break;
         case 'keys':
           method = 'GET';
