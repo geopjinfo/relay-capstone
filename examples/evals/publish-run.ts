@@ -1,8 +1,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { pageFile, renderPage } from './page.js';
-import { overBudget, readRun, RELEASE_BUDGET_USD } from './run-file.js';
+import { overBudget, readRun, RELEASE_BUDGET_USD, SUITES, type PromptHash } from './run-file.js';
 import { loadRuns } from './runs.js';
-import { foldTrustdeskReports, trustdeskPrompts } from './trustdesk.js';
+import { loadCatalog } from '@relay/engine';
+import { foldNlReports, nlPrompts, nlRanOn } from './nl.js';
+import { foldTrustdeskReports, trustdeskPrompts, type TrustdeskRepeats } from './trustdesk.js';
 
 // `pnpm eval:publish` (REQ-550): three real-model reports from one clean checkout become
 // docs/evals/runs/<id>.json and the page docs/evals/<id>.md. Model, base URL and provider pin
@@ -33,8 +35,9 @@ function flag(args: readonly string[], name: string): string {
 
 function publish(input: PublishInput): string[] {
   const { args, env, root } = input;
-  const suite = flag(args, '--suite');
-  if (suite !== 'trustdesk') throw new Refused(`no publisher for suite ${suite}`);
+  const suite = SUITES.find((s) => s === flag(args, '--suite'));
+  if (suite === undefined)
+    throw new Refused(`no publisher for suite ${flag(args, '--suite')}; use ${SUITES.join(', ')}`);
   const release = flag(args, '--release');
   const costText = flag(args, '--cost-usd');
   if (!/^\d+(\.\d+)?$/.test(costText))
@@ -47,14 +50,25 @@ function publish(input: PublishInput): string[] {
     );
   const commit = input.git(['rev-parse', 'HEAD']);
 
-  const folded = foldTrustdeskReports(
-    files.map((f): unknown => JSON.parse(readFileSync(f, 'utf8'))),
-  );
-  const workflow: unknown = JSON.parse(
-    readFileSync(new URL('examples/support-triage/trustdesk-workflow.json', root), 'utf8'),
-  );
+  const reports = files.map((f): unknown => JSON.parse(readFileSync(f, 'utf8')));
+  const readJson = (path: string): unknown => JSON.parse(readFileSync(new URL(path, root), 'utf8'));
   const routingText = env.AI_PROVIDER_ROUTING ?? '';
   const routing: unknown = routingText.trim() === '' ? null : JSON.parse(routingText);
+  let prompts: PromptHash[];
+  let folded: TrustdeskRepeats;
+  if (suite === 'trustdesk') {
+    prompts = trustdeskPrompts(readJson('examples/support-triage/trustdesk-workflow.json'));
+    folded = foldTrustdeskReports(reports);
+  } else {
+    prompts = nlPrompts(loadCatalog(readJson('pack/data/node_catalog.json')));
+    const { ran, ...rest } = foldNlReports(reports);
+    // eval:nl records its own endpoint, so the published one must be what it really called.
+    if (ran !== nlRanOn(env.AI_MODEL ?? '', env.AI_BASE_URL ?? '', routing))
+      throw new Refused(
+        'the reports ran on a different AI_MODEL, AI_BASE_URL or AI_PROVIDER_ROUTING than this shell exports',
+      );
+    folded = rest;
+  }
   const runsDir = new URL('docs/evals/runs/', root);
   const existing = loadRuns(runsDir);
   const broken = existing.filter((e) => e.problems.length > 0).map((e) => e.file);
@@ -71,7 +85,7 @@ function publish(input: PublishInput): string[] {
     date,
     commit,
     model: { slug: env.AI_MODEL ?? '', base_url: env.AI_BASE_URL ?? '', routing, temperature: 0 },
-    prompts: trustdeskPrompts(workflow),
+    prompts,
     ...folded,
     cost_usd: Number(costText),
   });

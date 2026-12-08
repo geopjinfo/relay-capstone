@@ -21,6 +21,7 @@ export const ADDON_TESTS = [
   'test/adversarial/trustdesk-eval.test.ts',
   'test/adversarial/nl-draft-approvals.test.ts',
   'test/unit/examples/eval-publish.test.ts',
+  'test/unit/examples/nl-eval-publish.test.ts',
   'test/unit/examples/nl-eval-suites.test.ts',
   // Not an add-on, but it starts a Valkey container, and graded runs on Postgres alone (D-1450).
   'packages/adapters-redis/**',
