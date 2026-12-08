@@ -33,21 +33,6 @@ function holdsSecretRef(value: unknown): boolean {
   return Object.values(value).some(holdsSecretRef);
 }
 
-/**
- * The flags a deployment must turn on before a template's definition simulates or publishes
- * (REQ-507): a guards block needs the input guard, a `$secret` reference the secrets store.
- * The template test validates each template with only these on, so a missing one fails it.
- */
-export function templateNeedsFlags(definition: {
-  readonly guards?: unknown;
-  readonly nodes: readonly { readonly params?: unknown }[];
-}): string[] {
-  return [
-    ...(definition.guards === undefined ? [] : ['RELAY_AI_INPUT_GUARD']),
-    ...(definition.nodes.some((n) => holdsSecretRef(n.params)) ? ['RELAY_SECRETS'] : []),
-  ];
-}
-
 function resolvesEditableField(definition: unknown, pointer: string): boolean {
   if (!pointer.startsWith('/') || /~(?![01])/.test(pointer)) return false;
   const tokens = pointer
@@ -92,6 +77,8 @@ export const TemplateManifest = z
     if (definition.trigger.signing_secret !== undefined) needs('RELAY_SECRETS', 'signing_secret');
     // Publish checks dedupe whenever it is set, false included.
     if (definition.trigger.dedupe !== undefined) needs('RELAY_TRIGGER_IDEMPOTENCY', 'dedupe');
+    if (definition.guards !== undefined) needs('RELAY_AI_INPUT_GUARD', 'guards');
+    if (definition.nodes.some((n) => holdsSecretRef(n.params))) needs('RELAY_SECRETS', '$secret');
     for (const [index, { params }] of definition.nodes.entries()) {
       const headers = params?.['headers'];
       if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) continue;

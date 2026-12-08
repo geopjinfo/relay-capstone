@@ -1,12 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import {
-  REDACTED,
-  TemplateManifest,
-  flagOn,
-  resolveProfile,
-  templateNeedsFlags,
-} from '@relay/contract';
+import { REDACTED, TemplateManifest, flagOn, resolveProfile } from '@relay/contract';
 import { loadCatalog } from '@relay/engine';
 import { check, resolveConfig } from 'prettier';
 import { describe, expect, it } from 'vitest';
@@ -32,14 +26,6 @@ const manifest = {
   fields: [],
   samples: [{ name: 'Example', fixtures: {}, expected_status: 'succeeded' }],
 };
-
-function validationFor(m: TemplateManifest): { aiInputGuard: boolean; secrets: boolean } {
-  const needs = templateNeedsFlags(m.definition);
-  return {
-    aiInputGuard: needs.includes('RELAY_AI_INPUT_GUARD'),
-    secrets: needs.includes('RELAY_SECRETS'),
-  };
-}
 
 describe('template assets', () => {
   it('REQ-340: every template directory contains a valid manifest with its own id', () => {
@@ -270,11 +256,23 @@ describe('template assets', () => {
         ],
       },
     });
-    const ref = TemplateManifest.safeParse(withHeader({ $secret: 'GITHUB_TOKEN' }));
-    expect(ref.success).toBe(true);
-    if (ref.success) expect(templateNeedsFlags(ref.data.definition)).toEqual(['RELAY_SECRETS']);
+    const ref = withHeader({ $secret: 'GITHUB_TOKEN' });
+    expect(TemplateManifest.safeParse({ ...ref, requires: ['RELAY_SECRETS'] }).success).toBe(true);
+    // The template API hides a template whose required flags are off, so it must list them.
+    expect(TemplateManifest.safeParse(ref).success).toBe(false);
     expect(TemplateManifest.safeParse(withHeader({ $secret: '1bad' })).success).toBe(false);
     expect(TemplateManifest.safeParse(withHeader({ $secret: 'A', extra: 1 })).success).toBe(false);
+  });
+
+  it('REQ-507: a guards block needs RELAY_AI_INPUT_GUARD in requires', () => {
+    const guarded = {
+      ...manifest,
+      definition: { ...manifest.definition, guards: { ai_input: 'require_approval' } },
+    };
+    expect(TemplateManifest.safeParse(guarded).success).toBe(false);
+    expect(
+      TemplateManifest.safeParse({ ...guarded, requires: ['RELAY_AI_INPUT_GUARD'] }).success,
+    ).toBe(true);
   });
 
   it('REQ-507: showcase ranks are unique', () => {

@@ -54,7 +54,6 @@ export function TemplatesPage(): JSX.Element {
 }
 
 function Gallery(): JSX.Element {
-  const flags = useBootFlagsQuery();
   const list = useTemplates();
   const catalog = useCatalog();
   const [filter, setFilter] = useState<TemplateFilter>(NO_FILTER);
@@ -71,7 +70,6 @@ function Gallery(): JSX.Element {
     );
   }
   const shown = all.filter((t) => matchesFilter(t, filter));
-  const flagsOn = new Set(flags.data?.flags.filter((f) => f.value).map((f) => f.name));
   return (
     <>
       {catalog.isError && (
@@ -117,7 +115,6 @@ function Gallery(): JSX.Element {
             showcase={group.showcase}
             templates={group.templates}
             catalog={catalog.isError ? null : catalog.data}
-            flagsOn={flagsOn}
             onPreview={setOpen}
           />
         ))
@@ -203,7 +200,6 @@ function Category(props: {
   templates: readonly TemplateSummary[];
   /** Null when the catalog couldn't be read: no card is disabled on a guess. */
   catalog: CatalogTypes | null;
-  flagsOn: ReadonlySet<string>;
   showcase: boolean;
   onPreview: (t: TemplateSummary) => void;
 }): JSX.Element {
@@ -224,9 +220,7 @@ function Category(props: {
           <Card
             key={t.id}
             template={t}
-            reason={
-              props.catalog === null ? null : unavailableReason(t, props.catalog, props.flagsOn)
-            }
+            reason={props.catalog === null ? null : unavailableReason(t, props.catalog)}
             onPreview={props.onPreview}
           />
         ))}

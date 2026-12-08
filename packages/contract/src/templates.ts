@@ -55,9 +55,6 @@ export const TemplateSummary = z.strictObject({
     })
     .nullable()
     .describe('Set on the showcase templates the gallery and landing page lead with (REQ-507)'),
-  needs_flags: z
-    .array(z.string())
-    .describe('Flags a deployment must turn on before this template can simulate or publish'),
 });
 export type TemplateSummary = z.infer<typeof TemplateSummary>;
 

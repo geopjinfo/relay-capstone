@@ -104,10 +104,12 @@ export function generateSeedManifests(): TemplateManifest[] {
  * with those flags would (REQ-469 part two).
  */
 export function validationFor({ requires = [] }: TemplateManifest): {
+  aiInputGuard?: boolean;
   secrets?: boolean;
   webhookDedupe?: boolean;
 } {
   return {
+    ...(requires.includes('RELAY_AI_INPUT_GUARD') ? { aiInputGuard: true } : {}),
     ...(requires.includes('RELAY_SECRETS') ? { secrets: true } : {}),
     ...(requires.includes('RELAY_TRIGGER_IDEMPOTENCY') ? { webhookDedupe: true } : {}),
   };

@@ -196,5 +196,6 @@
   "showcase": {
     "rank": 2,
     "story": "Support tickets arrive from anyone, so some try to talk to the AI. The input guard checks the ticket text before any model sees it and holds a suspicious ticket for a person. AI sorts the rest, sends tickets it is unsure about to a human, and routes refunds through an approval."
-  }
+  },
+  "requires": ["RELAY_AI_INPUT_GUARD"]
 }

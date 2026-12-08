@@ -29,9 +29,12 @@ describe('template drafts (REQ-341)', () => {
       'github_issue_triage',
       'stripe_dispute_review',
       'wf_expense_approval',
+      'wf_incident_rollback',
+      'wf_refund_once',
       'wf_runaway',
       'wf_slow_fulfillment',
       'wf_support_triage',
+      'wf_triage_guarded',
       'zendesk_ticket_triage',
     ]);
   });

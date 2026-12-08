@@ -87,26 +87,15 @@ export function groupTemplates(list: readonly TemplateSummary[]): TemplateGroup[
 
 /**
  * Why this deployment can't run a template, or null when it can: a trigger or step type its
- * catalog lacks (an extension step with RELAY_EXT_CATALOG off, say), or a flag it has off.
+ * catalog lacks (an extension step with RELAY_EXT_CATALOG off, say).
  */
-export function unavailableReason(
-  t: TemplateSummary,
-  catalog: CatalogTypes,
-  flagsOn: ReadonlySet<string> = new Set(),
-): string | null {
+export function unavailableReason(t: TemplateSummary, catalog: CatalogTypes): string | null {
   const triggers = new Set(catalog.triggers.map((x) => x.type));
   const nodes = new Set(catalog.nodes.map((x) => x.type));
   const missing = [
     ...(triggers.has(t.trigger_type) ? [] : [`the ${t.trigger_type} trigger`]),
     ...t.step_types.filter((type) => !nodes.has(type)).map((type) => `${type} steps`),
   ];
-  const off = t.needs_flags.filter((name) => !flagsOn.has(name));
-  if (missing.length === 0 && off.length === 0) return null;
-  const parts = [
-    ...(missing.length === 0
-      ? []
-      : [`Needs ${missing.join(', ')}, which this deployment doesn't have.`]),
-    ...(off.length === 0 ? [] : [`Needs ${off.join(', ')} on.`]),
-  ];
-  return parts.join(' ');
+  if (missing.length === 0) return null;
+  return `Needs ${missing.join(', ')}, which this deployment doesn't have.`;
 }

@@ -76036,8 +76036,6 @@ export interface paths {
                 }[];
                 id: string;
                 name: string;
-                /** @description Flags a deployment must turn on before this template can simulate or publish */
-                needs_flags: string[];
                 samples: {
                   /** @enum {string} */
                   expected_status: 'succeeded' | 'failed' | 'cancelled';
@@ -76744,8 +76742,6 @@ export interface paths {
               }[];
               id: string;
               name: string;
-              /** @description Flags a deployment must turn on before this template can simulate or publish */
-              needs_flags: string[];
               samples: {
                 /** @enum {string} */
                 expected_status: 'succeeded' | 'failed' | 'cancelled';

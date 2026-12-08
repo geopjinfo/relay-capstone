@@ -30,7 +30,7 @@ export interface TemplateController {
   ): Promise<Res<TemplateInstantiateResponse>>;
 }
 
-function toSummary({ manifest }: StoredTemplate, needsFlags: string[]): TemplateSummary {
+function toSummary({ manifest }: StoredTemplate): TemplateSummary {
   const { definition } = manifest;
   return {
     id: manifest.id,
@@ -42,7 +42,6 @@ function toSummary({ manifest }: StoredTemplate, needsFlags: string[]): Template
     fields: manifest.fields.map((f) => ({ label: f.label, pointer: f.pointer })),
     samples: manifest.samples.map((s) => ({ name: s.name, expected_status: s.expected_status })),
     showcase: manifest.showcase ?? null,
-    needs_flags: needsFlags,
   };
 }
 
@@ -50,7 +49,7 @@ export function createTemplateController(service: TemplateService): TemplateCont
   return {
     list: (query) => ({
       status: SUCCESS_STATUS.listTemplates,
-      body: { templates: service.list(query).map((t) => toSummary(t, service.needsFlags(t))) },
+      body: { templates: service.list(query).map(toSummary) },
     }),
     get(id) {
       const res = service.get(id);
@@ -58,7 +57,7 @@ export function createTemplateController(service: TemplateService): TemplateCont
       return {
         status: SUCCESS_STATUS.getTemplate,
         body: {
-          ...toSummary(res.value, service.needsFlags(res.value)),
+          ...toSummary(res.value),
           definition: res.value.manifest.definition,
         },
       };

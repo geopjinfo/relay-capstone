@@ -32,7 +32,6 @@ function detailOf(id: string): TemplateDetail {
         fields: m.fields.map((f) => ({ label: f.label, pointer: f.pointer })),
         samples: m.samples.map((s) => ({ name: s.name, expected_status: s.expected_status })),
         showcase: m.showcase ?? null,
-        needs_flags: [],
         definition: d,
       };
     }

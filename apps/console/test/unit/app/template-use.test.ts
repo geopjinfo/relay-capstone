@@ -24,7 +24,6 @@ const detail: TemplateDetail = {
   ],
   samples: [],
   showcase: null,
-  needs_flags: [],
   definition: {
     id: 'wf_t',
     name: 'T',

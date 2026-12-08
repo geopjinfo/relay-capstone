@@ -69122,11 +69122,6 @@
                               { "type": "null" }
                             ],
                             "description": "Set on the showcase templates the gallery and landing page lead with (REQ-507)"
-                          },
-                          "needs_flags": {
-                            "type": "array",
-                            "items": { "type": "string" },
-                            "description": "Flags a deployment must turn on before this template can simulate or publish"
                           }
                         },
                         "required": [
@@ -69138,8 +69133,7 @@
                           "step_types",
                           "fields",
                           "samples",
-                          "showcase",
-                          "needs_flags"
+                          "showcase"
                         ],
                         "additionalProperties": false
                       }
@@ -69933,11 +69927,6 @@
                       ],
                       "description": "Set on the showcase templates the gallery and landing page lead with (REQ-507)"
                     },
-                    "needs_flags": {
-                      "type": "array",
-                      "items": { "type": "string" },
-                      "description": "Flags a deployment must turn on before this template can simulate or publish"
-                    },
                     "definition": {
                       "type": "object",
                       "properties": {
@@ -70095,7 +70084,6 @@
                     "fields",
                     "samples",
                     "showcase",
-                    "needs_flags",
                     "definition"
                   ],
                   "additionalProperties": false

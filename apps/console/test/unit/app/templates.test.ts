@@ -19,7 +19,6 @@ const t = (over: Partial<TemplateSummary>): TemplateSummary => ({
   fields: [],
   samples: [],
   showcase: null,
-  needs_flags: [],
   ...over,
 });
 
@@ -93,19 +92,9 @@ describe('template gallery model (REQ-342)', () => {
     ]);
   });
 
-  it('REQ-507: names a flag the template needs that this deployment has off', () => {
-    const full = catalog(['manual'], ['notify']);
-    const guarded = t({ needs_flags: ['RELAY_AI_INPUT_GUARD'] });
-    expect(unavailableReason(guarded, full)).toBe('Needs RELAY_AI_INPUT_GUARD on.');
-    expect(unavailableReason(guarded, full, new Set(['RELAY_AI_INPUT_GUARD']))).toBeNull();
-    expect(unavailableReason(t({ ...guarded, step_types: ['ai'] }), full)).toBe(
-      "Needs ai steps, which this deployment doesn't have. Needs RELAY_AI_INPUT_GUARD on.",
-    );
-  });
-
   it('REQ-507: search also reads a showcase story', () => {
     const shown = t({ showcase: { rank: 1, story: 'Charged back once and only once.' } });
     expect(matchesFilter(shown, { ...NO_FILTER, q: 'only once' })).toBe(true);
-    expect(matchesFilter(t(), { ...NO_FILTER, q: 'only once' })).toBe(false);
+    expect(matchesFilter(t({}), { ...NO_FILTER, q: 'only once' })).toBe(false);
   });
 });

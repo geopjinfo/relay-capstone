@@ -4,12 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {
-  TemplateManifest,
-  templateNeedsFlags,
-  type TemplateDetail,
-  type TemplateSummary,
-} from '@relay/contract';
+import { TemplateManifest, type TemplateDetail, type TemplateSummary } from '@relay/contract';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { claimProblems } from '../../src/copy/copy.js';
@@ -41,7 +36,6 @@ function summaryOf(m: TemplateManifest): TemplateSummary {
     fields: m.fields.map((f) => ({ label: f.label, pointer: f.pointer })),
     samples: m.samples.map((s) => ({ name: s.name, expected_status: s.expected_status })),
     showcase: m.showcase ?? null,
-    needs_flags: templateNeedsFlags(d),
   };
 }
 
@@ -346,7 +340,7 @@ describe('REQ-342: template gallery', () => {
 const SHOWCASES = ['wf_incident_rollback', 'wf_triage_guarded', 'wf_refund_once'].map((id) =>
   summaryOf(manifest(id)),
 );
-const showcaseFlags = (on: boolean): Response =>
+const showcaseFlags = (): Response =>
   json(200, {
     profile: 'production',
     flags: [
@@ -357,14 +351,6 @@ const showcaseFlags = (on: boolean): Response =>
         graded: 'forced_off',
         description: 't',
       },
-      {
-        name: 'RELAY_AI_INPUT_GUARD',
-        value: on,
-        source: 'env',
-        graded: 'forced_off',
-        description: 't',
-      },
-      { name: 'RELAY_SECRETS', value: on, source: 'env', graded: 'forced_off', description: 't' },
     ],
   });
 
@@ -375,7 +361,7 @@ describe('REQ-507: showcases lead the gallery', () => {
 
   it('REQ-507: the three showcases come first, in rank order, each with its story', async () => {
     await openGallery({
-      'GET /ops/flags': () => showcaseFlags(true),
+      'GET /ops/flags': () => showcaseFlags(),
       'GET /templates': () => json(200, { templates: [summaryOf(TRIAGE), ...SHOWCASES] }),
     });
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
@@ -406,23 +392,9 @@ describe('REQ-507: showcases lead the gallery', () => {
     );
   });
 
-  it('REQ-507: a showcase that needs a flag this deployment has off says which', async () => {
-    await openGallery({
-      'GET /ops/flags': () => showcaseFlags(false),
-      'GET /templates': () => json(200, { templates: [summaryOf(TRIAGE), ...SHOWCASES] }),
-    });
-    const guarded = screen.getByRole('article', { name: 'Support triage with injection defence' });
-    const reason = 'Needs RELAY_AI_INPUT_GUARD on.';
-    expect(within(guarded).getByText(reason)).toBeInTheDocument();
-    expect(within(guarded).getByRole('button', { name: /^Preview/ })).toHaveAccessibleDescription(
-      reason,
-    );
-    expect(within(guarded).queryByRole('link', { name: /Use this template/ })).toBeNull();
-  });
-
   it('REQ-507: the gallery with showcases has no axe violations', async () => {
     const { container } = await openGallery({
-      'GET /ops/flags': () => showcaseFlags(false),
+      'GET /ops/flags': () => showcaseFlags(),
       'GET /templates': () => json(200, { templates: [summaryOf(TRIAGE), ...SHOWCASES] }),
     });
     expect(await axeViolations(container)).toEqual([]);
