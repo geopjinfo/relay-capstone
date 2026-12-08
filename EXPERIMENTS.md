@@ -372,6 +372,21 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
   - `duplication_check.py` passed in every arm, about 45,000 sends in total, with no side effect sent twice. In the postgres 10-worker arm with streams that covers only what the mock world received, since its runs never read back as finished.
 - **Decision:** keep `RELAY_ADAPTERS=postgres` as the default; REQ-587's adapters stay available for multi-host deployments but bought nothing here. Replace ADR-0008's estimated triggers with these: look at NOTIFY wake-ups once lock waiters show in more than 10% of samples at a steady load on a host that isn't CPU-bound, and plan api capacity for live streams by frames per second (streams times run events): two apis on this 4 vCPU host kept up with about 225,000 frames/s (15 runs/s, 3 events per run, 5,000 streams), already with trigger p99 near 1 s. Follow-ups: serialise each event once for all streams, find why the apis stopped answering at 10 workers with 5,000 streams, and have `pnpm load` record 503 error codes. The JSON outputs are kept with the project files, outside the repo.
 
+## E-029 5,000 event streams at 10 workers, before and after one write per poll (REQ-235)
+- **Question:** why did two apis stop answering at 10 workers with 5,000 live event streams in E-024, and does building each frame once and writing a poll's batch in one write (D-1840) fix it?
+- **Setup:** main at ffe403e0, api image from that tree (before) and from that tree plus D-1840 (after), worker image the same in both. `pnpm bench:scale --adapters postgres --workers 10` with E-024's settings: 2 apis, 10 workers at concurrency 4, 5,000 streams held across 250 keys, offered load 50, 100, 150 and 200 runs/s for 30 s each, mock world at 200 ms. The same 4 vCPU, 16 GB cloud container. Api health, CPU and memory sampled every 10 s from the host.
+- **Result:**
+
+  | Api build | Sustained | Peak completed | Runs read back | Streams held at the end | Host CPU | Api memory, highest |
+  |---|---|---|---|---|---|---|
+  | before | none | 0 runs/s | 0 | 0 of 5,000 | 39% | 3.1 GB each |
+  | after | 50 runs/s | 62 runs/s | 7,655 | 5,000 of 5,000 | 94% | 1.9 GB each |
+
+  - Before: about 4 minutes in, host requests to both apis started failing to connect. Inside their containers both apis were still running, healthy and answering `/ready` in 1 ms, with no restart and no OOM kill; Docker logged "Userland proxy exited early" for host ports 8081 and then 8080 (the `docker-proxy` processes relaying the published ports). Every stream and every load request went through those two processes.
+  - After: health answered throughout (worst 1.4 s under the 150 runs/s stage), and the duplication check passed with 7,655 runs. NOTIFY lock waiters showed in 51% of samples at 94% CPU, as in E-024's CPU-bound arms.
+- **Reading it:** the stall was the port proxies giving out under per-event writes to thousands of sockets, with the apis' unsent backlogs growing toward 3 GB behind them, not the apis or Postgres. One write per stream per poll keeps the write count at streams per second, so 10 workers now reach 62 runs/s with 5,000 streams open against 81 to 85 without streams (E-024). The raw JSON and monitor logs are kept with the project files, outside the repo.
+- **Decision:** keep D-1840. Deployments with thousands of streams should publish the apis through a load balancer or host networking rather than Docker's userland proxy.
+
 ## E-025 Duplicates after kill -9 against real targets (REQ-483)
 - **Question:** how many duplicate effects does a worker crash right after a side-effect call cause, against a target that honours `Idempotency-Key` and one that ignores it?
 - **Setup:** branch `feature/real-api-drills`, production profile, api in process, workers as real processes, 4-vCPU cloud VM, Node 22. Each round kills the worker with SIGKILL after its first call returned and before the checkpoint, then another worker reclaims the run.

@@ -85,11 +85,8 @@ function sink() {
         ended = true;
       },
     },
-    ids: () =>
-      chunks.flatMap((c) => {
-        const m = /^id: (\S+)\n/.exec(c);
-        return m?.[1] === undefined ? [] : [m[1]];
-      }),
+    // A write can carry several frames: a poll's batch goes out in one write.
+    ids: () => chunks.flatMap((c) => [...c.matchAll(/^id: (\S+)$/gm)].flatMap((m) => m[1] ?? [])),
   };
 }
 
@@ -364,5 +361,53 @@ describe('event stream service', () => {
     await vi.waitFor(() => {
       expect(one.ids()).toEqual(['3-3']);
     });
+  });
+
+  it('REQ-235: a tail event is serialised once however many streams receive it', async () => {
+    const f = feed([event(1, 1)]);
+    const streams = build(f, { maxStreams: 50, maxPerCaller: 50 });
+    const outs = Array.from({ length: 20 }, () => sink());
+    for (const out of outs) await open(streams, out);
+    // One stream that hasn't gone live yet: its buffered copy uses the same frame.
+    const late = sink();
+    const pending = await streams.start(request());
+    if (!pending.ok) throw new Error(pending.reason);
+    const stringify = vi.spyOn(JSON, 'stringify');
+    try {
+      f.all.push(event(2, 2), event(3, 3, { workspaceId: 'ws_other' }));
+      await vi.waitFor(() => {
+        for (const out of outs) expect(out.ids()).toEqual(['2-2']);
+      });
+      await pending.stream.run(late.sink);
+      expect(late.ids()).toEqual(['2-2']);
+      // One for the event the streams share; none for the other workspace's.
+      expect(stringify).toHaveBeenCalledTimes(1);
+    } finally {
+      stringify.mockRestore();
+    }
+    expect(new Set(outs.map((o) => o.chunks.join(''))).size).toBe(1);
+  });
+
+  it('REQ-235: a poll batch reaches each stream in one write, filters and order kept', async () => {
+    const f = feed([event(1, 1)]);
+    const streams = build(f);
+    const all = sink();
+    const one = sink();
+    await open(streams, all);
+    await open(streams, one, { workflowId: 'wf_b' });
+    f.all.push(
+      event(2, 2),
+      event(2, 3, { workflowId: 'wf_b' }),
+      event(3, 4, { workspaceId: 'ws_other' }),
+      event(4, 5),
+    );
+    await vi.waitFor(() => {
+      expect(all.ids()).toEqual(['2-2', '2-3', '4-5']);
+    });
+    expect(all.chunks).toHaveLength(1);
+    expect(one.ids()).toEqual(['2-3']);
+    expect(one.chunks).toHaveLength(1);
+    // Each frame is still a whole SSE event.
+    expect(all.chunks[0]?.split('\n\n').filter((x) => x !== '')).toHaveLength(3);
   });
 });
