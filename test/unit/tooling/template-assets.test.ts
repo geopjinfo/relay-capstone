@@ -338,6 +338,12 @@ describe('template content', () => {
     'incident_alert_triage',
     'deploy_approval',
     'lead_qualification',
+    'discount_approval',
+    'content_moderation',
+    'signup_enrichment',
+    'new_hire_onboarding',
+    'order_fraud_hold',
+    'support_agent_guardrails',
   ];
   // A GET reads; every other call is a send.
   const isSend = (node: { type: string; params?: Record<string, unknown> | undefined }) =>

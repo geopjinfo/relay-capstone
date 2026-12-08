@@ -1,0 +1,106 @@
+{
+  "id": "new_hire_onboarding",
+  "definition": {
+    "id": "new_hire_onboarding",
+    "name": "New-hire onboarding",
+    "description": "HR starts it by hand: the new hire gets a welcome email, IT approves provisioning before accounts are created, and a day later the manager gets the day-one checklist.",
+    "trigger": { "type": "manual" },
+    "entry": "welcome",
+    "limits": { "max_steps": 10, "timeout_seconds": 604800, "max_ai_tokens": 0 },
+    "nodes": [
+      {
+        "id": "welcome",
+        "type": "notify",
+        "params": {
+          "channel": "email",
+          "to": "{{trigger.body.email}}",
+          "subject": "Welcome to the team",
+          "message": "Welcome, {{trigger.body.name}}. You start on {{trigger.body.start_date}} as {{trigger.body.role}}."
+        },
+        "next": "it_gate"
+      },
+      {
+        "id": "it_gate",
+        "type": "approval",
+        "params": {
+          "message": "IT: provision a laptop and accounts for {{trigger.body.name}} ({{trigger.body.role}}), starting {{trigger.body.start_date}}?"
+        },
+        "next": "provision"
+      },
+      {
+        "id": "provision",
+        "type": "http_request",
+        "params": {
+          "method": "POST",
+          "url": "https://it.example.test/provision",
+          "headers": { "Authorization": "[Redacted]", "Content-Type": "application/json" },
+          "body": {
+            "name": "{{trigger.body.name}}",
+            "email": "{{trigger.body.email}}",
+            "role": "{{trigger.body.role}}"
+          }
+        },
+        "next": "wait_a_day"
+      },
+      {
+        "id": "wait_a_day",
+        "type": "delay",
+        "params": { "seconds": 86400 },
+        "next": "brief_manager"
+      },
+      {
+        "id": "brief_manager",
+        "type": "notify",
+        "params": {
+          "channel": "email",
+          "to": "{{trigger.body.manager_email}}",
+          "subject": "Day-one checklist for {{trigger.body.name}}",
+          "message": "{{trigger.body.name}} has a laptop and accounts on the way. Plan their first week, introduce their buddy and book a check-in."
+        },
+        "next": null
+      }
+    ]
+  },
+  "why": "The day-long wait survives deploys and restarts without holding a worker, and provisioning carries its step's idempotency key, so a resume doesn't create accounts twice when the IT service honours the key.",
+  "fields": [
+    { "label": "IT provisioning URL", "pointer": "/nodes/2/params/url" },
+    { "label": "IT Authorization header", "pointer": "/nodes/2/params/headers/Authorization" },
+    { "label": "Wait before the manager email (seconds)", "pointer": "/nodes/3/params/seconds" }
+  ],
+  "samples": [
+    {
+      "name": "New hire onboarded",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "name": "Jordan Lee",
+            "email": "jordan@example.test",
+            "manager_email": "ana@example.test",
+            "role": "Support Engineer",
+            "start_date": "2026-12-14"
+          }
+        },
+        "http": { "provision": { "status": 201, "body": { "ticket": "it_401" } } }
+      },
+      "expected_status": "succeeded",
+      "sends": ["welcome", "provision", "brief_manager"]
+    },
+    {
+      "name": "IT declines provisioning",
+      "fixtures": {
+        "trigger": {
+          "body": {
+            "name": "Jordan Lee",
+            "email": "jordan@example.test",
+            "manager_email": "ana@example.test",
+            "role": "Support Engineer",
+            "start_date": "2026-12-14"
+          }
+        },
+        "approvals": { "it_gate": "reject" }
+      },
+      "expected_status": "cancelled",
+      "sends": ["welcome"]
+    }
+  ]
+}
