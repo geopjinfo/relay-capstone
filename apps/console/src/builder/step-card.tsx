@@ -1,7 +1,8 @@
-import { createContext, useContext, type JSX } from 'react';
+import { createContext, useContext, useEffect, useRef, type JSX } from 'react';
 import { Handle, Position, useReactFlow, useStoreApi, type NodeProps } from '@xyflow/react';
 import { Button } from '../components/button.js';
 import { StatusChip } from '../components/status-chip.js';
+import { nudge } from '../motion/nudge.js';
 import { plainText } from '../narrator/narrate.js';
 import { TestCardLine, TestRunContext } from './test-run-overlay.js';
 import { CategoryContext, CategoryMark } from './categories.js';
@@ -80,6 +81,15 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   const testRun = useContext(TestRunContext);
   const restore = useContext(RestoreContext);
   const visit = data.visit;
+  const status = visit?.status;
+  const card = useRef<HTMLDivElement>(null);
+  const lastStatus = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    // One nudge as a step turns failed, never a loop: the red edge and chip carry it after.
+    const was = lastStatus.current;
+    lastStatus.current = status;
+    if (status === 'failed' && was !== 'failed' && card.current !== null) nudge(card.current);
+  }, [status]);
   const flow = useReactFlow();
   // Read on focus only, so panning and zooming don't re-render every card.
   const store = useStoreApi();
@@ -187,9 +197,11 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         });
   return (
     <div
+      ref={card}
       className={BASE}
       data-kind={data.kind}
       data-status={visit === undefined ? undefined : (visit?.status ?? 'not_reached')}
+      data-halo={status === 'waiting' && data.type === 'approval' ? 'true' : undefined}
       data-current={data.current ? 'true' : undefined}
       data-on-path={data.onPath === true ? 'true' : undefined}
       data-diff={data.diff}
@@ -305,6 +317,11 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
                 ? `Step ${String(visit.seq)}, ran ${String(visit.count)} times`
                 : `Step ${String(visit.seq)}`}
             </a>
+          )}
+          {visit.attempt > 1 && (
+            <span className="graph-retry rounded-control border border-border px-1">
+              {`Attempt ${String(visit.attempt)}`}
+            </span>
           )}
         </span>
       )}

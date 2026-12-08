@@ -3,9 +3,12 @@ import '../support/dom.js';
 import '../support/react-flow.js';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Run } from '@relay/contract';
 import { RunPlayback } from '../../src/graph/run-playback.js';
+import { nudge } from '../../src/motion/nudge.js';
+
+vi.mock('../../src/motion/nudge.js', () => ({ nudge: vi.fn() }));
 import { axeViolations } from '../support/axe.js';
 import { runOf, stepOf } from '../support/fixtures.js';
 
@@ -34,6 +37,9 @@ const listed = () =>
     .getAllByRole('listitem')
     .map((li) => li.textContent);
 
+beforeEach(() => {
+  vi.mocked(nudge).mockClear();
+});
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -275,6 +281,83 @@ describe('run playback', () => {
     expect(stepField()).toHaveAttribute('max', '4');
     fireEvent.click(control('Live'));
     expect(stepField()).toHaveValue(4);
+  });
+
+  it('REQ-354: a retried step shows its attempt on the card', async () => {
+    const retried = [
+      stepOf({ step_seq: 1, node_id: 'check_order', type: 'http_request', attempt: 3 }),
+      ...STEPS.slice(1, 3),
+    ];
+    const { container } = render(
+      <RunPlayback run={runWith(retried)} selectedStep={null} stepHref={href} />,
+    );
+    await screen.findAllByRole('link', { name: 'Step 1' });
+    expect(within(card(container, 'check_order')).getByText('Attempt 3')).toBeInTheDocument();
+    expect(within(card(container, 'hold')).queryByText(/^Attempt/)).toBeNull();
+  });
+
+  it('REQ-354: a waiting approval card wears the halo, and only while it waits', async () => {
+    const waiting = runOf('wf_expense_approval', {
+      status: 'waiting_approval',
+      steps: [
+        stepOf({ step_seq: 1, node_id: 'is_large', type: 'condition', output: { result: true } }),
+        stepOf({ step_seq: 2, node_id: 'finance_gate', type: 'approval', status: 'waiting' }),
+      ],
+    });
+    const { container, rerender } = render(
+      <RunPlayback run={waiting} selectedStep={null} stepHref={href} />,
+    );
+    await screen.findAllByRole('link', { name: 'Step 2' });
+    const gate = card(container, 'finance_gate');
+    expect(gate).toHaveAttribute('data-halo', 'true');
+    expect(card(container, 'is_large')).not.toHaveAttribute('data-halo');
+    const decided = runOf('wf_expense_approval', {
+      status: 'succeeded',
+      steps: [
+        stepOf({ step_seq: 1, node_id: 'is_large', type: 'condition', output: { result: true } }),
+        stepOf({ step_seq: 2, node_id: 'finance_gate', type: 'approval' }),
+      ],
+    });
+    rerender(<RunPlayback run={decided} selectedStep={null} stepHref={href} />);
+    expect(card(container, 'finance_gate')).not.toHaveAttribute('data-halo');
+  });
+
+  it('REQ-354: a card nudges once as its step turns failed, not again while it stays failed', async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <RunPlayback run={runWith(STEPS)} selectedStep={null} stepHref={href} />,
+    );
+    await screen.findByRole('link', { name: 'Step 4, ran 2 times' });
+    // Live opens on the failed run: one nudge for check_order.
+    expect(vi.mocked(nudge)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(nudge)).toHaveBeenLastCalledWith(card(container, 'check_order'));
+    await user.click(control('Previous step'));
+    expect(card(container, 'check_order')).toHaveAttribute('data-status', 'succeeded');
+    await user.click(control('Next step'));
+    expect(vi.mocked(nudge)).toHaveBeenCalledTimes(2);
+    // Live again shows the same failed step: no further nudge.
+    await user.click(control('Live'));
+    expect(vi.mocked(nudge)).toHaveBeenCalledTimes(2);
+  });
+
+  it('REQ-354: the edge into step N is the latest, and it moves with the replay', async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <RunPlayback run={runWith(STEPS)} selectedStep={null} stepHref={href} />,
+    );
+    await screen.findByRole('link', { name: 'Step 4, ran 2 times' });
+    const latest = () => container.querySelectorAll('.graph-edge-latest');
+    expect(latest()).toHaveLength(1);
+    expect(latest()[0]).toHaveAttribute(
+      'aria-label',
+      expect.stringMatching(/^hold to check_order/),
+    );
+    await user.click(control('First step'));
+    expect(latest()).toHaveLength(1);
+    expect(latest()[0]).toHaveAttribute(
+      'aria-label',
+      expect.stringMatching(/trigger to check_order/i),
+    );
   });
 
   it('REQ-354: a run with no steps shows the graph without a playback toolbar', () => {

@@ -13,6 +13,8 @@ export interface Visit {
   readonly seq: number;
   readonly status: string;
   readonly count: number;
+  /** Which attempt the latest step is on; above 1 the card shows a retry badge (REQ-354). */
+  readonly attempt: number;
 }
 
 export interface StepCardData extends Record<string, unknown> {
@@ -87,7 +89,10 @@ export interface Graph {
   readonly edges: GraphEdge[];
 }
 
-type OverlayStep = Pick<Step, 'step_seq' | 'node_id' | 'status' | 'type' | 'output'>;
+// The simulator's overlay has no attempts, so a step without one counts as its first.
+type OverlayStep = Pick<Step, 'step_seq' | 'node_id' | 'status' | 'type' | 'output'> & {
+  readonly attempt?: number;
+};
 
 export interface RunOverlay {
   readonly steps: readonly OverlayStep[];
@@ -192,7 +197,12 @@ function visitsOf(run: RunOverlay): Map<string, Visit> {
   const visits = new Map<string, Visit>();
   for (const step of [...run.steps].sort((a, b) => a.step_seq - b.step_seq)) {
     const count = (visits.get(step.node_id)?.count ?? 0) + 1;
-    visits.set(step.node_id, { seq: step.step_seq, status: step.status, count });
+    visits.set(step.node_id, {
+      seq: step.step_seq,
+      status: step.status,
+      count,
+      attempt: step.attempt ?? 1,
+    });
   }
   return visits;
 }
@@ -208,15 +218,21 @@ function branchOf(step: OverlayStep): 'Yes' | 'No' | null {
 
 /**
  * The edges a run took, by edge id: each step to the next, through the branch the condition
- * chose when two links of one node reach the same target.
+ * chose when two links of one node reach the same target. `latest` holds the edges into the
+ * last step, which the playback traces in (REQ-354).
  */
-function takenOf(run: RunOverlay, links: ReadonlyMap<string, readonly Link[]>): Set<string> {
+function takenOf(
+  run: RunOverlay,
+  links: ReadonlyMap<string, readonly Link[]>,
+): { taken: Set<string>; latest: Set<string> } {
   const steps = [...run.steps].sort((a, b) => a.step_seq - b.step_seq);
   const taken = new Set<string>();
+  let latest = new Set<string>();
   steps.forEach((step, i) => {
     const prev = i === 0 ? undefined : steps[i - 1];
     if (prev === undefined) {
       taken.add(edgeId(TRIGGER_ID, undefined));
+      latest = new Set([edgeId(TRIGGER_ID, undefined)]);
       return;
     }
     const candidates = (links.get(prev.node_id) ?? []).filter((l) => l.target === step.node_id);
@@ -225,9 +241,10 @@ function takenOf(run: RunOverlay, links: ReadonlyMap<string, readonly Link[]>): 
       candidates.length > 1 && branch !== null
         ? candidates.filter((l) => l.label === branch)
         : candidates;
-    for (const l of chosen) taken.add(edgeId(prev.node_id, l.label));
+    latest = new Set(chosen.map((l) => edgeId(prev.node_id, l.label)));
+    for (const id of latest) taken.add(id);
   });
-  return taken;
+  return { taken, latest };
 }
 
 function edgeId(source: string, label: Link['label']): string {
@@ -281,7 +298,8 @@ export function buildGraph(
   }
   const back = backEdges(TRIGGER_ID, out);
   const visits = run === undefined ? undefined : visitsOf(run);
-  const taken = run === undefined ? new Set<string>() : takenOf(run, links);
+  const { taken, latest } =
+    run === undefined ? { taken: new Set<string>(), latest: new Set<string>() } : takenOf(run, links);
   const selectedNode =
     run?.selectedStep == null
       ? undefined
@@ -383,7 +401,12 @@ export function buildGraph(
       ...(label === undefined ? {} : { label }),
       // React Flow's default name would read the internal ids; say it as a person would.
       ariaLabel: `${nameOf(source)} to ${targetName}${link.label === undefined ? '' : `, ${link.label}`}${named === undefined ? '' : ` (${named})`}${approved ? ', approved' : ''}${isBack ? ', loops back' : ''}`,
-      className: ['graph-edge', isBack ? 'graph-edge-back' : '', isTaken ? 'graph-edge-taken' : '']
+      className: [
+        'graph-edge',
+        isBack ? 'graph-edge-back' : '',
+        isTaken ? 'graph-edge-taken' : '',
+        latest.has(id) ? 'graph-edge-latest' : '',
+      ]
         .filter((c) => c !== '')
         .join(' '),
       data: {
