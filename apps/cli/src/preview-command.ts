@@ -7,7 +7,7 @@ import { diffLines, redactLocal } from './definition-json.js';
 import { EXIT, UsageError, type ExitCode } from './common.js';
 import { gitOutput, previewRoots } from './git-repo.js';
 import { ALL_FEATURES, describeEvent, fixtureProblems, packCatalog } from './test-command.js';
-import { renderPreview, type CaseResult, type FileReport } from './preview-markdown.js';
+import { layoutPreview, totalsOf, type CaseResult, type FileReport } from './preview-markdown.js';
 
 /** Where test cases live: `relay/tests/<workflowId>/<case>.json`, each a `relay test` fixtures file. */
 export const TESTS_DIR = join('relay', 'tests');
@@ -270,6 +270,30 @@ async function reportFile(
   };
 }
 
+/** Past this many lines a list says how many it left out; the comment can't show more anyway. */
+const MAX_LINES = 1_000;
+const MAX_LINE_CHARS = 2_000;
+const capLine = (line: string): string =>
+  line.length <= MAX_LINE_CHARS
+    ? line
+    : `${Array.from(line)
+        .slice(0, MAX_LINE_CHARS - 3)
+        .join('')}...`;
+const capLines = (lines: readonly string[]): readonly string[] =>
+  (lines.length <= MAX_LINES
+    ? lines
+    : [...lines.slice(0, MAX_LINES - 1), `... ${String(lines.length - MAX_LINES + 1)} more lines`]
+  ).map(capLine);
+
+function capped(r: FileReport): FileReport {
+  return {
+    ...r,
+    problems: capLines(r.problems),
+    diff: capLines(r.diff),
+    cases: r.cases.map((c) => ({ ...c, lines: capLines(c.lines) })),
+  };
+}
+
 const errorName = (err: unknown): string => (err instanceof Error ? err.name : 'error');
 
 /** A job log line: JSON-quoted, so a path can't add a line or start a workflow command. */
@@ -282,7 +306,12 @@ const logged = (s: string): string => JSON.stringify(s);
  */
 export async function previewCommand(
   io: { readonly out: (line: string) => void },
-  opts: { readonly base: string; readonly out: string | undefined; readonly cwd: string },
+  opts: {
+    readonly base: string;
+    readonly out: string | undefined;
+    readonly json?: string | undefined;
+    readonly cwd: string;
+  },
   catalog: Catalog = packCatalog(),
 ): Promise<ExitCode> {
   if (opts.base === '' || opts.base.startsWith('-')) {
@@ -320,7 +349,7 @@ export async function previewCommand(
   const reports: FileReport[] = [];
   for (const [path, change] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
     try {
-      reports.push(await reportFile(catalog, roots.root, commit, path, change));
+      reports.push(capped(await reportFile(catalog, roots.root, commit, path, change)));
     } catch (err) {
       if (err instanceof UsageError) throw err;
       // A definition nested deep enough to exhaust the stack, say: one file fails, not the run.
@@ -336,7 +365,27 @@ export async function previewCommand(
       });
     }
   }
-  const markdown = renderPreview({ base: commit, reports });
+  const layout = layoutPreview({ base: commit, reports });
+  const markdown = layout.text;
+  // For a comment posted by a job that never checks out the pull request (D-1597): only what
+  // the comment shows, so the report stays within the bounds that job checks.
+  if (opts.json !== undefined) {
+    const report = {
+      version: 1,
+      base: commit,
+      totals: totalsOf(reports),
+      // An unchanged narration renders as one "no change" line, so it needn't carry the text,
+      // which for a large workflow can pass the report's bounds.
+      reports: layout.shown.map((r) =>
+        r.narration.before !== null && r.narration.before === r.narration.after
+          ? { ...r, narration: { before: '', after: '' } }
+          : r,
+      ),
+      left: layout.left.slice(0, 10),
+      leftCount: layout.left.length,
+    };
+    writeFileSync(opts.json, `${JSON.stringify(report)}\n`);
+  }
   if (opts.out === undefined) io.out(markdown);
   else {
     writeFileSync(opts.out, `${markdown}\n`);

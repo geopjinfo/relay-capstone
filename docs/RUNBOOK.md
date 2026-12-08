@@ -656,6 +656,18 @@ With `RELAY_GIT_WORKFLOWS=true` (production profile only) a workflow can be link
 - **Who changed what.** The `updated`, `published` and `rolled_back` audit rows of a Git deploy carry `git_commit`; `git_linked` and `git_unlinked` rows show when the link moved.
 - The header is a drift guard, not a secret: any caller with `workflows:publish` can send it. Use scoped keys (REQ-446) to keep the console's users from publishing if that matters.
 
+### Pull request previews
+
+The `relay-preview` Action (REQ-505, D-1597) comments on each pull request that changes `relay/`: what each changed workflow does now, in words and as a diff, whether publish would accept it, and the simulated path of each test case in `relay/tests/<workflowId>/` (a `relay test --fixtures` file). It needs no Relay server and no secret.
+
+- **Set it up.** Copy [examples/github-actions/relay-preview.yml](../examples/github-actions/relay-preview.yml) and [relay-preview-comment.yml](../examples/github-actions/relay-preview-comment.yml) into `.github/workflows/`, and replace `<sha>` with the full commit of the Relay release you use. Never point `uses:` at a tag or a branch: a moved tag would run someone else's code with your token.
+- **Why two workflows.** The preview runs on `pull_request`, forks included, with a read-only token, and keeps its result as an artifact. The comment workflow runs on `workflow_run` in your repository with `pull-requests: write`, never checks out the pull request, reads the artifact as data, refuses anything that isn't a preview report, and renders the comment from the pinned Action's own code. Don't merge them into one `pull_request_target` job that checks out the fork: that runs the fork's code with a write token.
+- **Forks.** A fork's preview runs the fork's own copy of the preview workflow, so a fork can make its verdict say anything. Trust it as you would the fork's own CI: read the diff, and don't make the preview a required check that lets a fork through on its own say-so. The comment itself is always a rendered preview report, never the fork's Markdown.
+- **The preview check fails.** A definition is invalid or a test case didn't end `succeeded` (or `stopped` where it asked to). The job summary shows the same preview as the comment.
+- **No comment.** The comment job says why: `has moved past` (a newer push replaced it; that push's run comments instead), `no single open pull request` (the pull request closed, or two share a head), or `GitHub answered 403` (the comment workflow lacks `pull-requests: write`).
+- **One comment per pull request.** Each run edits the comment it posted before, found by its `<!-- relay-preview -->` marker and its author (`github-actions[bot]`, or `--author` for another token); a comment by anyone else with the marker is left alone. It looks through the first 30 pages (3,000 comments); past that it posts a new comment.
+- **Fork deleted.** When the fork that opened the pull request is gone, the comment job skips with a notice.
+
 ## Draft review before publish
 
 With `RELAY_DRAFT_REVIEW=true` (production profile only) members can ask for a review of a workflow's stored draft (REQ-591, D-1703). Run migration 0099 first.
