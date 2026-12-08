@@ -44,7 +44,9 @@ services:
   migrate:
     environment:
       RELAY_PROFILE: production
-      RELAY_SEED_DEMO: "true"
+      # The pack's workflows and the showcase templates (REQ-509), whose AI steps need the
+      # scripted model above.
+      RELAY_SEED_DEMO: showcase
 
   api:
     environment:
@@ -52,7 +54,7 @@ services:
       RELAY_HOSTED_DEMO: "true"
       # Recover on the Try page (REQ-585); without it the trial's recover routes answer 404.
       RELAY_RECOVERY: "true"
-      # The showcases first (REQ-509): migrate seeds them here because RELAY_SEED_DEMO is on. The
+      # The showcases first (REQ-509): migrate seeds them here because RELAY_SEED_DEMO is showcase. The
       # pack's support triage is left out: the scripted model has no answers for its prompt.
       RELAY_DEMO_WORKFLOWS: wf_refund_once,wf_triage_guarded,wf_expense_approval,wf_slow_fulfillment
       # The triage showcase's input guard (REQ-499) holds an injection for a person.

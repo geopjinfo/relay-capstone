@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 /**
- * The showcases the hosted trial seeds with RELAY_SEED_DEMO=true (REQ-509 part two, D-1712), as
+ * The showcases the demo overlay seeds with RELAY_SEED_DEMO=showcase (REQ-509 part two, D-1712), as
  * their templates define them. The demo's scripted model answers their ai steps from the same
  * templates' samples (D-1711). The incident showcase joins once the demo has a mock GitHub.
  */
@@ -21,9 +21,13 @@ export function showcaseSeeds(
   secret: () => string = () => `whsec_${randomBytes(24).toString('base64url')}`,
 ): { readonly workflows: readonly unknown[] } {
   const workflows = SHOWCASE_SEED_IDS.map((id) => {
-    const manifest: unknown = JSON.parse(
-      readFileSync(new URL(`${id}/manifest.json`, templatesDir), 'utf8'),
-    );
+    let manifest: unknown;
+    try {
+      manifest = JSON.parse(readFileSync(new URL(`${id}/manifest.json`, templatesDir), 'utf8'));
+    } catch (cause) {
+      // Name the showcase: a missing templates/ in the image fails migrate, and this is the line.
+      throw new Error(`template ${id}: cannot read its manifest.json`, { cause });
+    }
     if (!isRecord(manifest) || !isRecord(manifest['definition']))
       throw new Error(`template ${id} has no definition`);
     const definition = manifest['definition'];

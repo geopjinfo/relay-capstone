@@ -301,7 +301,27 @@ describe('worker config', () => {
     expect(loadMigrateConfig({ ...url, RELAY_PROFILE: 'production' }).showcase).toBe(false);
     expect(
       loadMigrateConfig({ ...url, RELAY_PROFILE: 'production', RELAY_SEED_DEMO: 'true' }),
-    ).toMatchObject({ seed: true, showcase: true });
+    ).toMatchObject({ seed: true, showcase: false });
+  });
+
+  it('REQ-509: the showcases need RELAY_SEED_DEMO=showcase, which only the chaos demo sets, and it seeds the pack too', () => {
+    const url = { DATABASE_URL: 'postgres://u:p@h:5432/d' };
+    const production = { ...url, RELAY_PROFILE: 'production' };
+    expect(loadMigrateConfig({ ...production, RELAY_SEED_DEMO: 'true' })).toMatchObject({
+      seed: true,
+      showcase: false,
+    });
+    expect(loadMigrateConfig({ ...production, RELAY_SEED_DEMO: 'showcase' })).toMatchObject({
+      seed: true,
+      showcase: true,
+    });
+    expect(loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'showcase' })).toMatchObject({
+      seed: true,
+      showcase: true,
+    });
+    expect(() => loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'yes' })).toThrow(
+      /RELAY_SEED_DEMO: true, false or showcase/,
+    );
   });
 
   it('REQ-201: the worker refuses NODE_ENV=production with no RELAY_PROFILE and agrees with the registry on OTEL_ENABLED', () => {

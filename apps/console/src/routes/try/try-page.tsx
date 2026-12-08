@@ -22,7 +22,9 @@ import {
 
 /**
  * The showcases' named samples (REQ-509): the inputs the demo's scripted model has answers for,
- * taken from each template's samples. The first one fills the input when the page opens.
+ * one per distinct input in each template's samples. A sample that differs only by what the
+ * approver decides ("Refund rejected at the gate") is the visitor's choice at the gate, not an
+ * input. The first one fills the input when the page opens.
  */
 export const SHOWCASE_SAMPLES: Readonly<
   Record<string, readonly { readonly name: string; readonly input: Record<string, unknown> }[]>
@@ -91,10 +93,18 @@ export const SHOWCASE_SAMPLES: Readonly<
         customer_email: 'buyer@example.test',
       },
     },
+    {
+      name: 'Order service refuses the refund',
+      input: {
+        message: 'Please refund my order, the speaker arrived cracked.',
+        order_id: 'ord_9999',
+        customer_email: 'buyer@example.test',
+      },
+    },
   ],
 };
 
-/** What each seeded workflow starts with, from the pack's sample payloads; editable before a start. */
+/** What each seeded workflow starts with: a showcase's first sample, else the pack's sample payload; editable before a start. */
 export const SAMPLE_INPUTS: Readonly<Record<string, Record<string, unknown>>> = {
   ...Object.fromEntries(
     Object.entries(SHOWCASE_SAMPLES).map(([id, samples]) => [id, samples[0]?.input ?? {}]),
@@ -138,6 +148,8 @@ function StartForm(props: {
   const problemId = useId();
   const showcase = SHOWCASE_SAMPLES[workflow.workflow_id];
   const [text, setText] = useState(() => sampleFor(workflow.workflow_id));
+  // Derived, so an edited input shows as the visitor's own and any sample can be picked again.
+  const sampleName = showcase?.find((s) => JSON.stringify(s.input, null, 2) === text)?.name ?? '';
   const parsed = parseJsonObject(text);
   const input = parsed.ok ? parsed.value : null;
   const start = useStartDemoRun(client, workflow.workflow_id, props.onStarted);
@@ -155,11 +167,13 @@ function StartForm(props: {
           <label htmlFor={sampleId}>Sample</label>
           <select
             id={sampleId}
+            value={sampleName}
             onChange={(e) => {
               const picked = showcase.find((s) => s.name === e.target.value);
               if (picked !== undefined) setText(JSON.stringify(picked.input, null, 2));
             }}
           >
+            {sampleName === '' && <option value="">Your own input</option>}
             {showcase.map((s) => (
               <option key={s.name} value={s.name}>
                 {s.name}

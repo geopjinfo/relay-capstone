@@ -41,7 +41,10 @@ const env = (name: string) => record(service(name).environment);
 describe('REQ-490: the chaos demo deployment', () => {
   it('REQ-490: runs the hosted trial in production with two labelled workers', () => {
     expect(env('api')).toMatchObject({ RELAY_PROFILE: 'production', RELAY_HOSTED_DEMO: 'true' });
-    expect(env('migrate')).toMatchObject({ RELAY_PROFILE: 'production', RELAY_SEED_DEMO: 'true' });
+    expect(env('migrate')).toMatchObject({
+      RELAY_PROFILE: 'production',
+      RELAY_SEED_DEMO: 'showcase',
+    });
     expect(env('worker')).toMatchObject({ RELAY_PROFILE: 'production' });
     expect(record(service('worker').deploy).replicas).toBe(2);
     expect(env('chaos')['MOCK_WORLD_URL']).toBe('http://mock-world:9210');
@@ -121,13 +124,26 @@ describe('REQ-490: the chaos demo deployment', () => {
     for (const name of ['chaos', 'chaos-gate']) expect(list(service(name).ports), name).toEqual([]);
   });
 
-  it('REQ-509: the showcases lead the Try page, seeded because RELAY_SEED_DEMO is on, with their guard on', () => {
+  it('REQ-509: the showcases lead the Try page, seeded because RELAY_SEED_DEMO is showcase, with their guard on', () => {
     const ids = String(env('api')['RELAY_DEMO_WORKFLOWS']).split(',');
     expect(ids.slice(0, 2)).toEqual(['wf_refund_once', 'wf_triage_guarded']);
     // The scripted model has no answers for the pack's own triage prompt.
     expect(ids).not.toContain('wf_support_triage');
-    expect(env('migrate')['RELAY_SEED_DEMO']).toBe('true');
+    expect(env('migrate')['RELAY_SEED_DEMO']).toBe('showcase');
     expect(env('api')['RELAY_AI_INPUT_GUARD']).toBe('true');
+  });
+
+  it('REQ-509: only the chaos demo seeds the showcases; core compose, the bench and the trial templates never do', () => {
+    // Elsewhere the worker calls the prose mock model and the api's guard flag is off.
+    for (const path of [
+      'compose.yaml',
+      'compose.bench.yaml',
+      'deploy/hosted-trial/render.yaml',
+      'deploy/hosted-trial/railway/api.json',
+      'deploy/hosted-trial/railway/worker.json',
+      'deploy/hosted-trial/railway/mocks.json',
+    ])
+      expect(read(path), path).not.toMatch(/RELAY_SEED_DEMO[\s\S]{0,40}showcase/);
   });
 
   it('REQ-585: the demo api has recovery on, so a failed trial run can be recovered', () => {

@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadCatalog, loadSeedWorkflows, validateDefinition } from '@relay/engine';
 import { SHOWCASE_SEED_IDS, showcaseSeeds } from '../../../src/setup/demo-showcase.js';
@@ -50,5 +53,23 @@ describe('trial showcase seeds (REQ-509, D-1712)', () => {
     const two = showcaseSeeds(TEMPLATES).workflows.map((w) => at(w, 'trigger', 'secret'));
     for (const s of [...one, ...two]) expect(String(s)).toMatch(/^whsec_[A-Za-z0-9_-]{32}$/);
     expect(one).not.toEqual(two);
+  });
+  it('REQ-509: a missing, broken or definition-less manifest stops migrate and names the showcase', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'showcase-'));
+    try {
+      const base = pathToFileURL(`${dir}/`);
+      expect(() => showcaseSeeds(base)).toThrow(
+        'template wf_refund_once: cannot read its manifest.json',
+      );
+      for (const id of SHOWCASE_SEED_IDS) mkdirSync(join(dir, id));
+      writeFileSync(join(dir, 'wf_refund_once', 'manifest.json'), '{not json');
+      expect(() => showcaseSeeds(base)).toThrow(
+        'template wf_refund_once: cannot read its manifest.json',
+      );
+      writeFileSync(join(dir, 'wf_refund_once', 'manifest.json'), '{"id":"wf_refund_once"}');
+      expect(() => showcaseSeeds(base)).toThrow('template wf_refund_once has no definition');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

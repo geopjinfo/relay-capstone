@@ -212,6 +212,41 @@ describe('#/try (hosted trial)', () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  it('REQ-509: an edited input shows as your own, and a sample can be picked again', async () => {
+    const user = userEvent.setup();
+    const TRIAGE = 'wf_triage_guarded';
+    renderTry(
+      {
+        'GET /demo/workflows': () =>
+          json(200, {
+            workflows: [
+              {
+                workflow_id: TRIAGE,
+                name: 'Support triage with injection defence',
+                description: null,
+              },
+            ],
+          } satisfies DemoWorkflowList),
+        'GET /demo/runs': () => json(200, { runs: [] } satisfies DemoRunList),
+      },
+      { stored: true },
+    );
+    const picker = await screen.findByLabelText('Sample');
+    const input = screen.getByLabelText('Input (JSON)');
+    const injection = JSON.stringify(
+      SHOWCASE_SAMPLES[TRIAGE]?.find((x) => x.name === 'Try an injection')?.input,
+      null,
+      2,
+    );
+    await user.selectOptions(picker, 'Try an injection');
+    expect(picker).toHaveDisplayValue('Try an injection');
+    await user.type(input, ' ');
+    expect(picker).toHaveDisplayValue('Your own input');
+    await user.selectOptions(picker, 'Try an injection');
+    expect(input).toHaveValue(injection);
+    expect(screen.queryByRole('option', { name: 'Your own input' })).not.toBeInTheDocument();
+  });
+
   it('REQ-509: a workflow that is not a showcase gets no scripted-model note or sample list', async () => {
     renderTry(
       {
@@ -227,11 +262,14 @@ describe('#/try (hosted trial)', () => {
 
   it("REQ-509: the showcase samples on the page are the templates' own sample inputs", () => {
     for (const [id, samples] of Object.entries(SHOWCASE_SAMPLES)) {
-      const fromTemplate = templateManifest(id).samples.map((s) => ({
-        name: s.name,
-        input: s.fixtures.trigger?.body,
-      }));
-      for (const sample of samples) expect(fromTemplate).toContainEqual(sample);
+      // One per distinct input, in the template's order; a gate-only variant is the visitor's call.
+      const fromTemplate: { name: string; input: unknown }[] = [];
+      for (const s of templateManifest(id).samples) {
+        const input = s.fixtures.trigger?.body;
+        const seen = fromTemplate.some((t) => JSON.stringify(t.input) === JSON.stringify(input));
+        if (!seen) fromTemplate.push({ name: s.name, input });
+      }
+      expect(samples).toEqual(fromTemplate);
     }
   });
 

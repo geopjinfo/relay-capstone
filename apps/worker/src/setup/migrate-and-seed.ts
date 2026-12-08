@@ -16,7 +16,7 @@ export interface MigrateAndSeedOptions {
   readonly log: (message: string) => void;
   /** False skips the pack's demo workflows (production without RELAY_SEED_DEMO, REQ-276). */
   readonly seed?: boolean;
-  /** True adds the showcase templates (RELAY_SEED_DEMO=true, REQ-509, D-1712). */
+  /** True adds the showcase templates (RELAY_SEED_DEMO=showcase, REQ-509, D-1712). */
   readonly showcase?: boolean;
   /** The folder holding `templates/<id>/manifest.json`; needed when `showcase` is true. */
   readonly templatesDir?: URL;

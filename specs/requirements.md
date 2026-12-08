@@ -2960,9 +2960,9 @@ Part one (D-1711), a scripted demo model:
 - Demo workers call it as `relay-demo-scripted`. Graded compose and the hosted deploy templates never name it.
 
 Part two (D-1712), the showcases as their templates define them:
-- With `RELAY_SEED_DEMO=true`, `migrate` publishes `wf_refund_once` and `wf_triage_guarded` from `templates/`, unchanged except for a fresh random webhook secret in place of the template's redacted one, and validated with the input guard allowed. The rule-based copy from REQ-585 part six is no longer seeded or listed.
+- With `RELAY_SEED_DEMO=showcase` (any profile; it seeds the pack's workflows as `true` does), `migrate` publishes `wf_refund_once` and `wf_triage_guarded` from `templates/`, unchanged except for a fresh random webhook secret in place of the template's redacted one, and validated with the input guard allowed. The rule-based copy from REQ-585 part six is no longer seeded or listed. `true` never seeds them, and only `compose.demo.yaml` sets `showcase`.
 - The demo api turns on `RELAY_AI_INPUT_GUARD` and lists the two showcases first; the pack's `wf_support_triage` is no longer offered, since the scripted model has no answers for it.
-- On `#/try` a showcase says its AI steps run on a scripted demo model that only answers the sample inputs, and offers its template's named samples (including "Try an injection") to fill the input.
+- On `#/try` a showcase says its AI steps run on a scripted demo model that only answers the sample inputs, and offers one named sample per distinct input in its template (including "Try an injection") to fill the input; an edited input shows as the visitor's own.
 
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
 

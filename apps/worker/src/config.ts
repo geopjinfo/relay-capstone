@@ -858,7 +858,7 @@ export const MIGRATE_ENV_SCHEMA = z.object({
   DATABASE_URL: WORKER_ENV_SCHEMA.shape.DATABASE_URL,
   NODE_ENV: z.preprocess(unsetIfEmpty, z.enum(['development', 'test', 'production']).optional()),
   RELAY_PROFILE: z.preprocess(unsetIfEmpty, z.enum(['graded', 'production']).optional()),
-  RELAY_SEED_DEMO: z.preprocess(unsetIfEmpty, z.enum(['true', 'false']).optional()),
+  RELAY_SEED_DEMO: z.preprocess(unsetIfEmpty, z.enum(['true', 'false', 'showcase']).optional()),
 });
 
 export interface MigrateConfig {
@@ -870,8 +870,10 @@ export interface MigrateConfig {
    */
   readonly seed: boolean;
   /**
-   * The hosted trial's showcase templates (REQ-509, D-1712): only with RELAY_SEED_DEMO=true, so
-   * the graded seed set stays the pack's four.
+   * The demo overlay's showcase templates (REQ-509, D-1712): only with RELAY_SEED_DEMO=showcase,
+   * which also seeds the pack's workflows. Their AI steps need the demo's scripted model and the
+   * api's input guard flag, which only compose.demo.yaml sets, so `true` (the bench, the Render
+   * trial) leaves them out.
    */
   readonly showcase: boolean;
 }
@@ -888,7 +890,13 @@ export function loadMigrateConfig(
         .map((v) =>
           v === 'DATABASE_URL'
             ? '  DATABASE_URL: must be a postgres: URL'
-            : `  ${v}: ${v === 'RELAY_PROFILE' ? 'graded or production' : 'true or false'}`,
+            : `  ${v}: ${
+                v === 'RELAY_PROFILE'
+                  ? 'graded or production'
+                  : v === 'RELAY_SEED_DEMO'
+                    ? 'true, false or showcase'
+                    : 'true or false'
+              }`,
         )
         .join('\n')}`,
     );
@@ -904,8 +912,11 @@ export function loadMigrateConfig(
   }
   return {
     databaseUrl: DATABASE_URL,
-    seed: RELAY_PROFILE !== 'production' || RELAY_SEED_DEMO === 'true',
-    showcase: RELAY_SEED_DEMO === 'true',
+    seed:
+      RELAY_PROFILE !== 'production' ||
+      RELAY_SEED_DEMO === 'true' ||
+      RELAY_SEED_DEMO === 'showcase',
+    showcase: RELAY_SEED_DEMO === 'showcase',
   };
 }
 
