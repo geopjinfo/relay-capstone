@@ -37,6 +37,8 @@ export interface StepCardData extends Record<string, unknown> {
   readonly duplicate?: boolean;
   /** A collapsed branch's chip: which branch, of which condition card (`after` names it). */
   readonly branch?: 'Yes' | 'No';
+  /** A folded group's chip (REQ-326 part five): the group's name; `of` holds its id. */
+  readonly group?: string;
   readonly of?: string;
   /** How many steps a collapsed branch's chip stands for. */
   readonly hidden?: number;

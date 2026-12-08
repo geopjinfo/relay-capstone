@@ -5,7 +5,7 @@ import { StatusChip } from '../components/status-chip.js';
 import { plainText } from '../narrator/narrate.js';
 import { TestCardLine, TestRunContext } from './test-run-overlay.js';
 import { CategoryContext, CategoryMark } from './categories.js';
-import { branchKey, type Branch } from './collapse.js';
+import { branchKey, groupFoldKey, type Branch } from './collapse.js';
 import { BACK_IN, BACK_OUT, countLabel, type StepNode } from './graph-model.js';
 import { DraftedContext } from './drafted-steps.js';
 import { IdempotencyBadge, IdempotencyContext } from './idempotency-badge.js';
@@ -146,6 +146,32 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       <div className="graph-pill graph-stop flex h-full w-full items-center justify-center rounded-full border border-dashed text-xs">
         <Handle type="target" position={Position.Top} isConnectable={false} />
         Run stops
+      </div>
+    );
+  }
+  if (data.kind === 'collapsed' && data.group !== undefined) {
+    const key = groupFoldKey(data.of ?? '');
+    return (
+      <div className="graph-chip flex h-full w-full items-center justify-between gap-2 rounded-control border border-dashed px-3 text-xs">
+        <Handle type="target" position={Position.Top} isConnectable={false} />
+        <span className="min-w-0 truncate">{`${data.group}: ${data.label}`}</span>
+        {fold !== null && (
+          <Button
+            variant="secondary"
+            className={FOLD_BUTTON}
+            aria-label={`Expand group ${data.group}, ${data.label}`}
+            {...(data.inTabOrder === false ? { tabIndex: -1 } : {})}
+            onKeyDown={keepKeys}
+            onClick={(event) => {
+              fold.toggle(key, 'Expand', event.detail === 0);
+            }}
+          >
+            Expand
+          </Button>
+        )}
+        <Handle id={BACK_IN} type="target" position={Position.Right} isConnectable={false} />
+        <Handle type="source" position={Position.Bottom} isConnectable={false} />
+        <Handle id={BACK_OUT} type="source" position={Position.Right} isConnectable={false} />
       </div>
     );
   }
