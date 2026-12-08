@@ -92,11 +92,9 @@ export interface UpdateOptions {
 }
 
 export type CreateOutcome =
-  | { readonly kind: 'created'; readonly workflow: WorkflowRecord }
-  | { readonly kind: 'duplicate' };
+  { readonly kind: 'created'; readonly workflow: WorkflowRecord } | { readonly kind: 'duplicate' };
 export type UpdateOutcome =
-  | { readonly kind: 'updated'; readonly workflow: WorkflowRecord }
-  | { readonly kind: 'not_found' };
+  { readonly kind: 'updated'; readonly workflow: WorkflowRecord } | { readonly kind: 'not_found' };
 export type PublishOutcome =
   | {
       readonly kind: 'published';
