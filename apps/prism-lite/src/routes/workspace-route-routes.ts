@@ -6,6 +6,7 @@ import {
   RouteInput,
   RouteParams,
   RouteRetire,
+  type RouteTestResult,
   type RouteVersion,
 } from '../provider-connection-dependencies.js';
 import type { PrismFastify } from './chat-routes.js';
@@ -30,6 +31,11 @@ interface RouteAdmin {
     alias: string,
     input: RouteRetire,
   ): Promise<RouteChange | RouteRefusal>;
+}
+
+/** Sends one test prompt through a route as the workspace's run key (REQ-426). */
+interface RouteTesting {
+  test(workspaceId: string, alias: string): Promise<RouteTestResult | { kind: 'run_key_missing' }>;
 }
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
@@ -72,7 +78,12 @@ function refusal(r: RouteRefusal) {
 const isRefusal = (v: object): v is RouteRefusal => 'kind' in v;
 
 /** Admin routes for workspace routes (REQ-415), under the same token as connections. */
-export function workspaceRouteRoutes(app: PrismFastify, token: string, service: RouteAdmin): void {
+export function workspaceRouteRoutes(
+  app: PrismFastify,
+  token: string,
+  service: RouteAdmin,
+  tester?: RouteTesting,
+): void {
   const expected = digest(`Bearer ${token}`);
   const base = '/admin/workspaces/:workspaceId/routes';
   void app.register((routes, _opts, done) => {
@@ -143,6 +154,28 @@ export function workspaceRouteRoutes(app: PrismFastify, token: string, service: 
         return reply.send(out);
       },
     );
+
+    // A failed test is still a 200: the route answered the admin's question, which was "does it
+    // work"; only a test that couldn't be sent is an error (REQ-426).
+    if (tester !== undefined) {
+      routes.post<{ Params: { workspaceId: string; alias: string } }>(
+        `${base}/:alias/test`,
+        { bodyLimit: 1_024 },
+        async (req, reply) => {
+          const scope = Workspace.safeParse(req.params.workspaceId);
+          const params = RouteParams.safeParse({ alias: req.params.alias });
+          if (!scope.success || !params.success)
+            return reply.code(400).send(error('invalid_request', 'invalid route'));
+          const out = await tester.test(scope.data, params.data.alias);
+          if ('kind' in out) {
+            return reply
+              .code(409)
+              .send(error('run_key_missing', 'the workspace has no run key; mint one first'));
+          }
+          return reply.send(out);
+        },
+      );
+    }
     done();
   });
 }

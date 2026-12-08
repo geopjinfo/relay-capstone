@@ -387,7 +387,11 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   }
 
   return {
-    async chat(req: ChatRequest): Promise<ChatReply> {
+    /**
+     * `as` is a key the gateway already looked up for a call it makes itself (REQ-426); a
+     * caller's call never passes one, so it always authenticates by its own key.
+     */
+    async chat(req: ChatRequest, as?: VirtualKey): Promise<ChatReply> {
       // As before REQ-523, a key that can't stream is turned away before any hold or log row.
       if (req.stream === true && !(await mayAsk(req.apiKey))) {
         return errorReply(
@@ -424,7 +428,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       const routed: { reason?: string } = {};
       let reply: ChatReply;
       try {
-        reply = await run(req, row, started, id, routed);
+        reply = await run(req, row, started, id, routed, as);
       } catch (err) {
         if (!(err instanceof PrismError)) {
           // A bug or a lost database: the row still records the call, then the 500 goes back.
@@ -589,8 +593,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     started: number,
     reservationId: string,
     routed: { reason?: string },
+    as: VirtualKey | undefined,
   ): Promise<ChatReply> {
-    const key = await authenticate(req.apiKey);
+    const key = as ?? (await authenticate(req.apiKey));
     row.keyId = key.id;
     // Before any throw below, so a refused call's row is still the key's workspace's.
     const workspaceId = key.workspaceId;

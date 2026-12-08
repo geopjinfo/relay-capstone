@@ -18,4 +18,5 @@ export {
   RouteParams,
   RouteRetire,
   RouteStep,
+  RouteTestResult,
 } from '@relay/clients';

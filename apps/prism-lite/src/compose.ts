@@ -25,6 +25,7 @@ import { createExternalKeys } from './services/external-keys.js';
 import { createGatewayService } from './services/gateway-service.js';
 import { createProviderConnections } from './services/provider-connections.js';
 import { createRequestLogService } from './services/request-log-service.js';
+import { createRouteTester } from './services/route-test.js';
 import { createRunKeys } from './services/run-keys.js';
 import { createSemanticCache } from './services/semantic-cache.js';
 import { startSweeper } from './services/sweep-service.js';
@@ -132,8 +133,9 @@ export async function composeGateway(
           log: logger,
           now: () => performance.now(),
         });
+  const keys = createKeyRepository(pool);
   const gateway = createGatewayService(config.gateway, {
-    keys: createKeyRepository(pool),
+    keys,
     externalKeys: config.externalKeys,
     ...(connections === undefined ? {} : { connections: connections.service }),
     ...(routeRepo === undefined ? {} : { routes: routeRepo }),
@@ -153,7 +155,14 @@ export async function composeGateway(
     logger,
     chat: createChatController(gateway),
     ...(connections === undefined ? {} : { connections }),
-    ...(routes === undefined ? {} : { routes }),
+    ...(routes === undefined
+      ? {}
+      : {
+          routes: {
+            ...routes,
+            tester: createRouteTester({ keys, gateway, now: () => performance.now() }),
+          },
+        }),
     ...(runKeys === undefined ? {} : { runKeys }),
     // Config refuses external keys without provider connections, so connections is set here.
     ...(config.externalKeys && connections !== undefined

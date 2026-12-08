@@ -10,6 +10,8 @@ import type {
 import { createGatewayService } from '../../src/services/gateway-service.js';
 import type { UpstreamCall, UpstreamResult } from '../../src/domain/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
+import { createRouteTester, TEST_PROMPT } from '../../src/services/route-test.js';
+import { ANY_ROUTE, type VirtualKey } from '../../src/domain/keys.js';
 import {
   fakeCache,
   fakeKeys,
@@ -191,7 +193,7 @@ async function setup(
       model: call.target.model,
       timeoutMs: call.timeoutMs,
     }));
-  return { chat, complete, calledWith, connections, ids, meter, requests, rows, save };
+  return { chat, complete, calledWith, connections, gateway, ids, meter, requests, rows, save };
 }
 
 describe('serving workspace routes (REQ-415 part two)', () => {
@@ -403,5 +405,75 @@ describe('serving workspace routes (REQ-415 part two)', () => {
     other.save([{ connection: 'a', model: 'vendor/smart' }]);
     expect((await other.chat({ model: 'smart', messages })).status).not.toBe(200);
     expect(other.calledWith()).toHaveLength(0);
+  });
+});
+
+describe('testing a route from Admin (REQ-426 part one)', () => {
+  const runKey = (over: Partial<VirtualKey> = {}): VirtualKey => ({
+    ...VKEY,
+    id: `run:${workspace}`,
+    workspaceId: workspace,
+    allowedModels: [ANY_ROUTE],
+    ...over,
+  });
+  const tester = (gateway: Parameters<typeof createRouteTester>[0]['gateway'], key?: VirtualKey) =>
+    createRouteTester({
+      keys: { findById: (id) => Promise.resolve(id === key?.id ? key : undefined) },
+      gateway,
+      now: () => 0,
+    });
+
+  it("REQ-426: sends one fixed prompt through the route as the workspace's run key, metered and logged like a run's call", async () => {
+    const s = await setup({ answers: { a: down } });
+    s.save([
+      { connection: 'a', model: 'vendor/smart' },
+      { connection: 'b', model: 'vendor/smart' },
+    ]);
+    const out = await tester(s.gateway, runKey()).test(workspace, 'smart');
+    expect(out).toEqual({
+      alias: 'smart',
+      ok: true,
+      status: 200,
+      latencyMs: 0,
+      connectionId: s.ids.b,
+      model: null,
+      fallback: true,
+      answer: 'b',
+    });
+    expect(s.complete.mock.calls.map(([, , call]) => call.body['messages'])).toEqual([
+      [{ role: 'user', content: TEST_PROMPT }],
+      [{ role: 'user', content: TEST_PROMPT }],
+    ]);
+    expect(s.meter.admits).toHaveLength(1);
+    expect(s.requests.rows).toEqual([
+      expect.objectContaining({ keyId: `run:${workspace}`, workspaceId: workspace, status: 200 }),
+    ]);
+  });
+
+  it('REQ-426: a route that fails answers its code, and no run key means nothing is sent', async () => {
+    const s = await setup({ answers: { a: down, b: down } });
+    s.save([
+      { connection: 'a', model: 'vendor/smart' },
+      { connection: 'b', model: 'vendor/smart' },
+    ]);
+    const failed = await tester(s.gateway, runKey()).test(workspace, 'smart');
+    expect(failed).toMatchObject({
+      ok: false,
+      status: 502,
+      error: { code: 'upstream_unavailable' },
+    });
+    const unknown = await tester(s.gateway, runKey()).test(workspace, 'nope');
+    expect(unknown).toMatchObject({ ok: false, error: { code: 'model_not_allowed' } });
+    const calls = s.complete.mock.calls.length;
+    for (const key of [
+      undefined,
+      runKey({ enabled: false }),
+      runKey({ workspaceId: 'ws_other' }),
+    ]) {
+      expect(await tester(s.gateway, key).test(workspace, 'smart')).toEqual({
+        kind: 'run_key_missing',
+      });
+    }
+    expect(s.complete.mock.calls.length).toBe(calls);
   });
 });

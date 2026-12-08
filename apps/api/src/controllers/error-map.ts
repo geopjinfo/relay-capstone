@@ -107,6 +107,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   route_version_limit_reached: 409,
   run_key_mint_in_progress: 409,
   run_key_taken: 409,
+  run_key_missing: 409,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -289,6 +290,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'AI run key: another mint for this workspace is still running; read the run key once it ends (REQ-416, production profile)',
   run_key_taken:
     "AI run key: the gateway holds another key under this workspace's run key id, so it minted nothing; an operator renames that key (REQ-416, production profile)",
+  run_key_missing:
+    'AI route test: the workspace has no run key at the gateway yet; mint one with POST /ai/run-key, then test again (REQ-426, production profile)',
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:

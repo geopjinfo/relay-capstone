@@ -146,5 +146,7 @@ export {
   RouteRetire,
   RouteStep,
   RouteStepChange,
+  RouteTestResult,
+  ROUTE_TEST_ANSWER_CHARS,
   RouteVersion,
 } from './provider-routes.js';
