@@ -27,3 +27,8 @@ export const WAIT_EVENT_BODY_BYTES = 80 * 1_024;
  * is 15 MB escaped; twice the cap leaves room for a YAML spec heavy on quotes and newlines.
  */
 export const INTEGRATION_SPEC_BODY_BYTES = 32 * 1_024 * 1_024;
+/**
+ * A console error report (REQ-474 part three): up to 50 stack lines of 500 characters, each up to
+ * 6 bytes once JSON-escaped, plus a 100-character name, so any valid one fits.
+ */
+export const CLIENT_ERROR_BODY_BYTES = 150 * 1_024;

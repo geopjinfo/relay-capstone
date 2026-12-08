@@ -418,6 +418,13 @@ export interface ApiConfig {
     readonly secretsKek: 'env' | 'file' | 'off';
     readonly previousKeks: number;
   };
+  /** What System health says about traces and errors: on or off and the preset, never a key, a DSN or a host (REQ-474). */
+  readonly telemetry: {
+    readonly tracing: boolean;
+    readonly otlpPreset: 'datadog' | 'grafana' | 'honeycomb' | null;
+    readonly errorReporting: boolean;
+    readonly errorEnvironment: string | null;
+  };
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
   readonly oidc: OidcSettings | null;
   /**
@@ -816,6 +823,7 @@ export function loadApiConfig(
           idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
           lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
         };
+  const errors = errorReportingConfig(e, profile.profile);
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     profile: profile.profile,
@@ -984,7 +992,13 @@ export function loadApiConfig(
       enabled: e.OTEL_ENABLED,
       ...otelTarget(e),
     },
-    errors: errorReportingConfig(e, profile.profile),
+    errors,
+    telemetry: {
+      tracing: e.OTEL_ENABLED,
+      otlpPreset: e.RELAY_OTLP_PRESET ?? null,
+      errorReporting: errors !== null,
+      errorEnvironment: errors?.environment ?? null,
+    },
   });
 }
 

@@ -1266,6 +1266,30 @@ describe('api OTLP export config (REQ-274)', () => {
     expect(err.message).not.toContain('k_throwaway');
   });
 
+  it('REQ-474: System health learns whether traces and errors are on, never the key or DSN', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: STRONG }).telemetry).toEqual({
+      tracing: false,
+      otlpPreset: null,
+      errorReporting: false,
+      errorEnvironment: null,
+    });
+    const c = loadApiConfig({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      OTEL_ENABLED: 'true',
+      RELAY_OTLP_PRESET: 'datadog',
+      RELAY_OTLP_PRESET_KEY: 'k_throwaway',
+      SENTRY_DSN: 'https://k_throwaway@o1.ingest.sentry.io/42',
+    });
+    expect(c.telemetry).toEqual({
+      tracing: true,
+      otlpPreset: 'datadog',
+      errorReporting: true,
+      errorEnvironment: c.profile,
+    });
+    expect(JSON.stringify(c.telemetry)).not.toContain('k_throwaway');
+  });
+
   it('REQ-274: a bad export variable stops the boot, naming it and never quoting the value', () => {
     const err = errorFor({
       ...BASE,

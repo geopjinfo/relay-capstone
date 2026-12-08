@@ -234,6 +234,47 @@ describe('System health instance (REQ-433)', () => {
     });
   });
 
+  it('REQ-474: the instance block says whether traces and error reports are on, never where to', async () => {
+    const withTelemetry = createHealthService({
+      uow: {
+        transaction: (fn) =>
+          fn({
+            health: {
+              snapshot: () => Promise.resolve(snapshot()),
+              retentionBacklog: () => Promise.resolve(0),
+              lastBackup: () => Promise.resolve(null),
+            },
+            retention: { runRetentionDays: () => Promise.resolve(null) },
+          }),
+      },
+      knownMigrations: ['0001_init', '0002_next'],
+      retention: null,
+      freshSeconds: 60,
+      instance: {
+        version: null,
+        profile: 'production',
+        secretsKek: 'off',
+        previousKeks: 0,
+        uptimeSeconds: () => 1,
+        telemetry: {
+          tracing: true,
+          otlpPreset: 'honeycomb',
+          errorReporting: true,
+          errorEnvironment: 'staging',
+        },
+      },
+      now: () => T0,
+    });
+    const res = await withTelemetry.check();
+    if (!res.ok) throw new Error('expected ok');
+    expect(res.value.instance?.telemetry).toEqual({
+      tracing: true,
+      otlp_preset: 'honeycomb',
+      error_reporting: true,
+      error_environment: 'staging',
+    });
+  });
+
   it('REQ-433: without instance facts the answer has no instance block', async () => {
     const { svc } = service({});
     const res = await svc.check();

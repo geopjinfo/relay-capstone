@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { reportConsoleError } from '../app/error-reporting.js';
 
 /**
  * Keeps an optional section's failure inside it: a lazy chunk that won't load or a view that
@@ -16,6 +17,7 @@ export class SectionBoundary extends Component<
 
   override componentDidCatch(error: unknown, info: ErrorInfo): void {
     console.error('console section failed to render', error, info.componentStack);
+    reportConsoleError('section', error);
   }
 
   override render(): ReactNode {

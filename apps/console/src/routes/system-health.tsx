@@ -1,5 +1,11 @@
 import type { JSX } from 'react';
-import type { HealthCheckName, HealthInstance, HealthStatus, SystemHealth } from '@relay/contract';
+import type {
+  HealthCheckName,
+  HealthInstance,
+  HealthStatus,
+  HealthTelemetry,
+  SystemHealth,
+} from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import { useSystemHealth } from '../hooks/use-system-health.js';
 import { Button } from '../components/button.js';
@@ -112,6 +118,27 @@ function formatBytes(n: number): string {
   return `${v.toFixed(1)} ${units[i] ?? 'TB'}`;
 }
 
+const PRESET: Readonly<Record<string, string>> = {
+  datadog: 'Datadog',
+  grafana: 'Grafana Cloud',
+  honeycomb: 'Honeycomb',
+};
+
+/** This api process's view (REQ-474); a worker set up differently says so in its own logs. */
+function tracesText(telemetry: HealthTelemetry): string {
+  if (!telemetry.tracing) return 'Off (OTEL_ENABLED)';
+  const preset = telemetry.otlp_preset;
+  return preset === null
+    ? 'On, to OTEL_EXPORTER_OTLP_ENDPOINT'
+    : `On, to ${PRESET[preset] ?? preset} (RELAY_OTLP_PRESET)`;
+}
+
+function errorsText(telemetry: HealthTelemetry): string {
+  return telemetry.error_reporting
+    ? `On, to Sentry as ${telemetry.error_environment ?? 'unnamed'}.`
+    : 'Off (SENTRY_DSN).';
+}
+
 function Instance({
   instance,
   backup,
@@ -158,6 +185,24 @@ function Instance({
           </dd>
         )}
       </div>
+      {/* An api from before REQ-474 doesn't say, so the rows are left out rather than guessed. */}
+      {instance?.telemetry !== undefined && (
+        <>
+          <div>
+            <dt className="text-fg-muted">Traces</dt>
+            <dd className="m-0">{tracesText(instance.telemetry)}</dd>
+          </div>
+          <div>
+            <dt className="text-fg-muted">Error reports</dt>
+            <dd className="m-0">
+              {errorsText(instance.telemetry)}{' '}
+              <a href={`${RUNBOOK}#error-reporting`} target="_blank" rel="noreferrer">
+                Error reporting
+              </a>
+            </dd>
+          </div>
+        </>
+      )}
       <div className="sm:col-span-2">
         <dt className="text-fg-muted">Last backup</dt>
         <dd className="m-0">

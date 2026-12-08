@@ -288,7 +288,8 @@ const wired = wireApi({
   bulk: config.bulk,
   ...(purgeDb === null ? {} : { purgeDb }),
   ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
-  instance: config.instance,
+  instance: { ...config.instance, telemetry: config.telemetry },
+  errors,
   ...(config.oidc === null
     ? {}
     : {

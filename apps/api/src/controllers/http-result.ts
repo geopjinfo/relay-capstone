@@ -49,6 +49,7 @@ export const SUCCESS_STATUS = {
   getIntakeHold: 200,
   placeIntakeHold: 200,
   releaseIntakeHold: 200,
+  reportClientError: 204,
   listStepComments: 200,
   addStepComment: 201,
   resolveStepThread: 200,

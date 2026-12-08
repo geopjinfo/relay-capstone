@@ -32,6 +32,7 @@ export const ACTIONS = [
   'setup:read',
   'setup:manage',
   'health:read',
+  'client_errors:report',
   'slack:link',
   'teams:link',
 ] as const;
@@ -108,6 +109,8 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'setup:manage': NO_KEY,
   // An ops key (monitoring, relay doctor) may read it: counts and versions, no workspace data.
   'health:read': 'settings:manage',
+  // A key is no browser: only the console reports its own errors (REQ-474).
+  'client_errors:report': NO_KEY,
   // A key is no person, so it has no Slack account to link (REQ-461).
   'slack:link': NO_KEY,
   'teams:link': NO_KEY,
@@ -150,6 +153,7 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'setup:read': 'viewer',
   'setup:manage': 'owner',
   'health:read': 'admin',
+  'client_errors:report': 'viewer',
   // Any member links their own account; the decision itself checks approvals:decide.
   'slack:link': 'viewer',
   'teams:link': 'viewer',

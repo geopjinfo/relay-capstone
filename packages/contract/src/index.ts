@@ -377,8 +377,10 @@ export {
   SystemHealth,
   HealthStatus,
   HealthInstance,
+  HealthTelemetry,
   KEK_SOURCES,
 } from './health.js';
+export { CLIENT_ERROR_SOURCES, ClientErrorReport } from './client-errors.js';
 export {
   FLAG_NAMES,
   FLAG_REGISTRY,
