@@ -1,4 +1,5 @@
 import type {
+  StepRetries,
   BuilderDraftResponse,
   BuilderView,
   CompileDraftResponse,
@@ -515,6 +516,21 @@ export async function getRunVersion(
 ): Promise<RunVersion> {
   return (await client.request<RunVersion>(`/runs/${seg(runId)}/version`, signal ? { signal } : {}))
     .body;
+}
+
+/** A step's retry policy and each attempt's class and wait (REQ-386, production profile). */
+export async function getStepRetries(
+  client: ApiClient,
+  runId: string,
+  stepSeq: number,
+  signal?: AbortSignal,
+): Promise<StepRetries> {
+  return (
+    await client.request<StepRetries>(
+      `/runs/${seg(runId)}/steps/${String(stepSeq)}/retries`,
+      signal ? { signal } : {},
+    )
+  ).body;
 }
 
 export async function listPendingApprovals(

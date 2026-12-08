@@ -1,9 +1,24 @@
 import { useInfiniteQuery, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useState } from 'react';
-import type { Run, RunList, RunSummary, RunVersion, Stats } from '@relay/contract';
+import type {
+  Run,
+  RunList,
+  RunSummary,
+  RunVersion,
+  Stats,
+  Step,
+  StepRetries,
+} from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
-import { getRun, getRunVersion, getStats, listRuns, type RunListParams } from '../api/endpoints.js';
+import {
+  getRun,
+  getRunVersion,
+  getStats,
+  getStepRetries,
+  listRuns,
+  type RunListParams,
+} from '../api/endpoints.js';
 import { POLLED, useLive } from '../app/live.js';
 import {
   COUNTS_POLL_MS,
@@ -164,6 +179,20 @@ export function useRunVersion(runId: string): UseQueryResult<RunVersion> {
   return useQuery({
     queryKey: queryKeys.runVersion(runId),
     queryFn: ({ signal }) => getRunVersion(client, runId, signal),
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+/** A step's retries explained (REQ-386); the production api serves the route. */
+export function useStepRetries(
+  runId: string,
+  step: Pick<Step, 'step_seq' | 'attempt' | 'status'>,
+): UseQueryResult<StepRetries> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.stepRetries(runId, step.step_seq, step.attempt, step.status),
+    queryFn: ({ signal }) => getStepRetries(client, runId, step.step_seq, signal),
     staleTime: Infinity,
     retry: false,
   });
