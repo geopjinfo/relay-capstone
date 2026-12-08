@@ -189994,6 +189994,7 @@ export interface paths {
                   | 'run.cancelled'
                   | 'ai.spend_anomaly'
                   | 'ai.health_drift'
+                  | 'ai.enum_drift'
                   | 'ai.spend_digest'
                 )[];
                 failing_since: string | null;
@@ -190581,6 +190582,7 @@ export interface paths {
               | 'run.cancelled'
               | 'ai.spend_anomaly'
               | 'ai.health_drift'
+              | 'ai.enum_drift'
               | 'ai.spend_digest'
             )[];
             /**
@@ -190617,6 +190619,7 @@ export interface paths {
                 | 'run.cancelled'
                 | 'ai.spend_anomaly'
                 | 'ai.health_drift'
+                | 'ai.enum_drift'
                 | 'ai.spend_digest'
               )[];
               failing_since: string | null;
@@ -191777,6 +191780,7 @@ export interface paths {
                 | 'run.cancelled'
                 | 'ai.spend_anomaly'
                 | 'ai.health_drift'
+                | 'ai.enum_drift'
                 | 'ai.spend_digest'
               )[];
               failing_since: string | null;
@@ -193487,6 +193491,7 @@ export interface paths {
               | 'run.cancelled'
               | 'ai.spend_anomaly'
               | 'ai.health_drift'
+              | 'ai.enum_drift'
               | 'ai.spend_digest'
             )[];
             url?: string;
@@ -193517,6 +193522,7 @@ export interface paths {
                 | 'run.cancelled'
                 | 'ai.spend_anomaly'
                 | 'ai.health_drift'
+                | 'ai.enum_drift'
                 | 'ai.spend_digest'
               )[];
               failing_since: string | null;
@@ -196718,6 +196724,7 @@ export interface paths {
                 | 'run.cancelled'
                 | 'ai.spend_anomaly'
                 | 'ai.health_drift'
+                | 'ai.enum_drift'
                 | 'ai.spend_digest'
               )[];
               failing_since: string | null;

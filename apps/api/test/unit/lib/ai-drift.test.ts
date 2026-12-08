@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { driftingNodes } from '../../../src/lib/ai-drift.js';
+import { driftingNodes, spreadingValues } from '../../../src/lib/ai-drift.js';
 import { aiHealthNodes } from '../../../src/services/ai-health.js';
 
 // REQ-376 part two, D-1812: the drift rule and the drift on the health read.
@@ -61,5 +61,42 @@ describe('ai drift rule', () => {
         { day: '2026-12-07', rate: 0.25, baseline_rate: 0.1, steps: 20, baseline_steps: 50 },
       ],
     ]);
+  });
+});
+
+describe('ai enum spread rule', () => {
+  const v = (value: string, count: number, baselineCount: number) => ({
+    workflowId: 'wf',
+    nodeId: 'route',
+    field: 'queue',
+    value,
+    count,
+    baselineCount,
+  });
+  const flagged = (rows: Parameters<typeof spreadingValues>[0]) =>
+    spreadingValues(rows).map((r) => [r.value, r.total, r.baselineTotal]);
+
+  it('REQ-376: flags a value at 0.25 of the day, 0.20 above and three times its week, on the line included', () => {
+    // 5/20 = 0.25 against 5/100 = 0.05: 0.20 higher and five times.
+    expect(flagged([v('"a"', 5, 5), v('"b"', 15, 95)])).toEqual([['"a"', 20, 100]]);
+    // 0.24 of the day: under the share floor.
+    expect(flagged([v('"a"', 6, 0), v('"b"', 19, 100)])).toEqual([]);
+    // 0.40 against 0.21: only 0.19 higher.
+    expect(flagged([v('"a"', 8, 21), v('"b"', 12, 79)])).toEqual([]);
+    // 0.60 against 0.30: 0.30 higher but only twice.
+    expect(flagged([v('"a"', 12, 30), v('"b"', 8, 70)])).toEqual([]);
+    // A value the week never gave counts as 0 there.
+    expect(flagged([v('"a"', 10, 0), v('"b"', 10, 50)])).toEqual([['"a"', 20, 50]]);
+  });
+
+  it('REQ-376: needs 20 answers on the day and 50 in the week, per field and node', () => {
+    expect(flagged([v('"a"', 10, 0), v('"b"', 9, 50)])).toEqual([]);
+    expect(flagged([v('"a"', 10, 0), v('"b"', 10, 49)])).toEqual([]);
+    // Another node's answers don't add to this one's totals.
+    expect(
+      flagged([v('"a"', 10, 0), v('"b"', 9, 50), { ...v('"b"', 30, 30), nodeId: 'other' }]),
+    ).toEqual([]);
+    // A value only the week had isn't flagged for its absence; the one that took its place is.
+    expect(flagged([v('"a"', 0, 40), v('"b"', 20, 10)])).toEqual([['"b"', 20, 50]]);
   });
 });

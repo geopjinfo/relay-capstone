@@ -98,6 +98,8 @@ const TENANT_TABLES = [
   'ai_health_drift_days',
   'ai_health_daily',
   'ai_health_daily_days',
+  'ai_enum_daily',
+  'ai_enum_drifts',
   // AI budget holds (REQ-417 part two): only workers hold and drop them.
   'ai_budget_holds',
   // Where the Teams bot is installed (REQ-462).
@@ -643,6 +645,19 @@ beforeAll(async () => {
     `INSERT INTO ai_health_drift_days (workspace_id, day, flags)
      VALUES ('ws_default', '2026-12-01', 1), ('ws_other', '2026-12-01', 1)`,
   );
+  // An enum rollup row and an enum drift flag in each workspace (REQ-376, D-1930).
+  await db.pool.query(
+    `INSERT INTO ai_enum_daily (workspace_id, day, workflow_id, node_id, field, value, count)
+     VALUES ('ws_default', '2026-12-01', 'wf_home', 'pick', 'queue', '"a"', 3),
+            ('ws_other', '2026-12-01', 'wf_other', 'pick', 'queue', '"a"', 3)`,
+  );
+  await db.pool.query(
+    `INSERT INTO ai_enum_drifts (id, workspace_id, workflow_id, node_id, day, field, value, count,
+       total, baseline_count, baseline_total)
+     VALUES ($1, 'ws_default', 'wf_home', 'pick', '2026-12-01', 'queue', '"a"', 8, 20, 1, 50),
+            ($2, 'ws_other', 'wf_other', 'pick', '2026-12-01', 'queue', '"a"', 8, 20, 1, 50)`,
+    [`aed_${'a'.repeat(32)}`, `aed_${'b'.repeat(32)}`],
+  );
   // A rolled-up day and one node's rollup in each workspace (#778).
   await db.pool.query(
     `INSERT INTO ai_health_daily_days (workspace_id, day)
@@ -1089,6 +1104,21 @@ it('REQ-376: the API database role deletes only drift rollups past the kept wind
        RETURNING ((now() AT TIME ZONE 'UTC')::date - day)::text AS day`,
     );
     // Only the day older than 14 days goes; today's and the 14th day's rows stay.
+    expect(gone.rows).toEqual([{ day: '15' }]);
+  });
+});
+
+it('REQ-376: the API database role deletes only enum rollups past the kept window', async () => {
+  await asApi('ws_default', async (c) => {
+    await c.query(
+      `INSERT INTO ai_enum_daily (workspace_id, day, workflow_id, node_id, field, value, count)
+       SELECT 'ws_default', (now() AT TIME ZONE 'UTC')::date - d, 'wf_keep', 'pick', 'queue', '"a"', 1
+       FROM unnest(ARRAY[0, 14, 15]) AS d`,
+    );
+    const gone = await c.query<{ day: string }>(
+      `DELETE FROM ai_enum_daily WHERE workflow_id = 'wf_keep'
+       RETURNING ((now() AT TIME ZONE 'UTC')::date - day)::text AS day`,
+    );
     expect(gone.rows).toEqual([{ day: '15' }]);
   });
 });

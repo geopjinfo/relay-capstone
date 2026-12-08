@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- AI enum spread drift (REQ-376, D-1930): with `RELAY_AI_DRIFT` on, the daily drift sweep also flags a declared enum value of an `ai` step's output whose share of the day's answers jumped (at least 0.25, 0.20 above and 3 times its 7 days before). Flags are kept in `ai_enum_drifts` (migration 0126, with the `ai_enum_daily` rollup) and sent as a new `ai.enum_drift` delivery, with a one-line Slack, Teams and email summary.
 - The G14 durability segment is recorded (REQ-595, D-1911): `docs/showcases/durability.md` gains a "Recorded take" section with the commit, the fault suite result and what each beat showed.
 - A run waiting to retry shows its attempt cap (REQ-369 part two, D-1875): each production `GET /runs` row's `retry` carries `max_attempts`, the node policy the run pinned or else the worker rule, and the runs list badge reads "attempt 3 of 5". The graded document is unchanged.
 - Imported operations in simulations (G12, REQ-494, D-1881): `POST /sandbox/simulate` runs a `call_operation` step with the worker's executor. The api reads the pinned operations first (at most 30 per request), the step's `http` fixture answers the call and the output check applies; a pin that isn't imported fails as a run would. A connection in a simulated step's header shows as `[connection NAME]`, on `http_request` steps too, where a connection header used to fail the step.

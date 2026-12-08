@@ -79,6 +79,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     ai_health_drift_days: ['INSERT', 'SELECT'],
     ai_health_daily: ['DELETE', 'INSERT', 'SELECT'],
     ai_health_daily_days: ['INSERT', 'SELECT'],
+    ai_enum_daily: ['DELETE', 'INSERT', 'SELECT'],
+    ai_enum_drifts: ['INSERT', 'SELECT'],
     // A workspace's run key (REQ-416): minted and replaced through column grants, never deleted.
     ai_run_keys: ['INSERT', 'SELECT'],
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],

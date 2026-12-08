@@ -19,6 +19,34 @@ export interface AiNodeDays {
   readonly baselineTroubled: number;
 }
 
+/** One declared enum value of an ai node's output field, on the judged day and the days before. */
+export interface AiEnumValueDays {
+  readonly workflowId: string;
+  readonly nodeId: string;
+  readonly field: string;
+  /** The value as JSON text. */
+  readonly value: string;
+  readonly count: number;
+  readonly baselineCount: number;
+}
+
+export interface NewAiEnumDrift {
+  readonly id: string;
+  readonly workflowId: string;
+  readonly nodeId: string;
+  readonly day: string;
+  readonly field: string;
+  readonly value: string;
+  readonly count: number;
+  readonly total: number;
+  readonly baselineCount: number;
+  readonly baselineTotal: number;
+}
+
+export interface AiEnumDrift extends NewAiEnumDrift {
+  readonly seq: string;
+}
+
 export interface NewAiDrift extends AiNodeDays {
   readonly id: string;
   /** YYYY-MM-DD, UTC. */
@@ -48,12 +76,33 @@ export interface AiDriftRepository {
    * days before it, counted per side: rolled days from the rollup, the rest from the steps.
    */
   nodeDays(day: string, baselineDays: number): Promise<readonly AiNodeDays[]>;
+  /**
+   * Every declared enum value succeeded ai steps answered, per workflow, node and field, on runs
+   * created on `day` or the `baselineDays` days before it: rolled days from the rollup.
+   */
+  enumDays(day: string, baselineDays: number): Promise<readonly AiEnumValueDays[]>;
+  /** Records enum flags not yet recorded and returns only those. */
+  recordEnum(flags: readonly NewAiEnumDrift[]): Promise<readonly AiEnumDrift[]>;
   /** Marks the day judged; false when another sweep got there first. */
   markJudged(day: string, flags: number): Promise<boolean>;
   /** Records flags not yet recorded and returns only those. */
   record(flags: readonly NewAiDrift[]): Promise<readonly AiDrift[]>;
   /** Each node's newest flag of one workflow on or after `sinceDay`. */
   newestFor(workflowId: string, sinceDay: string): Promise<readonly AiDrift[]>;
+}
+
+interface EnumDriftRow {
+  id: string;
+  seq: string;
+  workflow_id: string;
+  node_id: string;
+  day: string;
+  field: string;
+  value: string;
+  count: number;
+  total: number;
+  baseline_count: number;
+  baseline_total: number;
 }
 
 interface DriftRow {
@@ -82,6 +131,29 @@ const toDrift = (r: DriftRow): AiDrift => ({
   baselineSteps: r.baseline_steps,
   baselineTroubled: r.baseline_troubled,
 });
+
+/**
+ * Succeeded ai steps' declared enum answers, per run: a top-level output field counts only when
+ * the run's own definition declares an `enum` for it and the step's scalar value is one of them
+ * (D-1930). Expects `r` (runs) and `s` (steps) in scope; non-object shapes count nothing.
+ */
+const ENUM_ANSWERS = sql`
+  CROSS JOIN LATERAL (
+    SELECT n.value AS node
+    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.definition_snapshot -> 'nodes') = 'array'
+                                   THEN r.definition_snapshot -> 'nodes' ELSE '[]'::jsonb END) n
+    WHERE n.value ->> 'id' = s.node_id
+    LIMIT 1) nd
+  CROSS JOIN LATERAL jsonb_each(
+    CASE WHEN jsonb_typeof(nd.node -> 'params' -> 'output_schema' -> 'properties') = 'object'
+         THEN nd.node -> 'params' -> 'output_schema' -> 'properties' ELSE '{}'::jsonb END) p`;
+
+const ENUM_MATCH = sql`
+  s.node_type = 'ai' AND s.status = 'succeeded' AND jsonb_typeof(s.output) = 'object'
+  AND jsonb_typeof(p.value -> 'enum') = 'array' AND p.key <> '' AND s.output ? p.key
+  AND jsonb_typeof(s.output -> p.key) IN ('string', 'number', 'boolean', 'null')
+  AND (p.value -> 'enum') @> jsonb_build_array(s.output -> p.key)
+  AND char_length((s.output -> p.key)::text) <= 200`;
 
 export function createAiDriftRepository(
   db: Kysely<Database>,
@@ -145,10 +217,26 @@ export function createAiDriftRepository(
           WHERE EXISTS (SELECT 1 FROM mark) AND r.workspace_id = ${ws}
             AND s.node_type = 'ai' AND s.status IN ('succeeded', 'failed')
           GROUP BY r.workflow_id, s.node_id
+          ON CONFLICT DO NOTHING
+          RETURNING 1),
+        answers AS (
+          INSERT INTO ai_enum_daily (workspace_id, day, workflow_id, node_id, field, value, count)
+          SELECT ${ws}, ${day}::date, r.workflow_id, s.node_id, p.key, (s.output -> p.key)::text,
+                 count(*)
+          FROM d
+          JOIN runs r ON r.created_at >= d.start AND r.created_at < d.stop
+          JOIN steps s ON s.run_id = r.id AND s.workspace_id = r.workspace_id
+          ${ENUM_ANSWERS}
+          WHERE EXISTS (SELECT 1 FROM mark) AND r.workspace_id = ${ws} AND ${ENUM_MATCH}
+          GROUP BY r.workflow_id, s.node_id, p.key, (s.output -> p.key)::text
+          ON CONFLICT DO NOTHING
           RETURNING 1)
         SELECT one FROM mark`.execute(db);
       await sql`
         DELETE FROM ai_health_daily
+        WHERE workspace_id = ${ws} AND day < ${day}::date - ${KEEP_DAYS}::int`.execute(db);
+      await sql`
+        DELETE FROM ai_enum_daily
         WHERE workspace_id = ${ws} AND day < ${day}::date - ${KEEP_DAYS}::int`.execute(db);
       return rows.rows.length > 0;
     },
@@ -206,6 +294,86 @@ export function createAiDriftRepository(
         troubled: toSafeInt(r.troubled, 'troubled'),
         baselineSteps: toSafeInt(r.baseline_steps, 'baseline_steps'),
         baselineTroubled: toSafeInt(r.baseline_troubled, 'baseline_troubled'),
+      }));
+    },
+
+    async enumDays(day, baselineDays) {
+      await sql`SET LOCAL transaction_read_only = on`.execute(db);
+      const rows = await sql<{
+        workflow_id: string;
+        node_id: string;
+        field: string;
+        value: string;
+        count: string;
+        baseline_count: string;
+      }>`
+        WITH d AS (
+          SELECT (${day}::date)::timestamp AT TIME ZONE 'UTC' AS start,
+                 (${day}::date + 1)::timestamp AT TIME ZONE 'UTC' AS stop,
+                 (${day}::date - ${baselineDays}::int)::timestamp AT TIME ZONE 'UTC' AS since),
+        live AS (
+          SELECT r.workflow_id, s.node_id, p.key AS field, (s.output -> p.key)::text AS value,
+                 r.created_at >= d.start AS judged_day, count(*) AS count
+          FROM d
+          JOIN runs r ON r.created_at >= d.since AND r.created_at < d.stop
+          JOIN steps s ON s.run_id = r.id AND s.workspace_id = r.workspace_id
+          ${ENUM_ANSWERS}
+          WHERE r.workspace_id = ${ws} AND ${ENUM_MATCH}
+            AND NOT EXISTS (
+              SELECT 1 FROM ai_health_daily_days m
+              WHERE m.workspace_id = ${ws}
+                AND m.day = (r.created_at AT TIME ZONE 'UTC')::date)
+          GROUP BY 1, 2, 3, 4, 5),
+        rolled AS (
+          SELECT workflow_id, node_id, field, value, day = ${day}::date AS judged_day,
+                 count::bigint AS count
+          FROM ai_enum_daily
+          WHERE workspace_id = ${ws}
+            AND day BETWEEN ${day}::date - ${baselineDays}::int AND ${day}::date),
+        e AS (SELECT * FROM live UNION ALL SELECT * FROM rolled)
+        SELECT workflow_id, node_id, field, value,
+               coalesce(sum(count) FILTER (WHERE judged_day), 0) AS count,
+               coalesce(sum(count) FILTER (WHERE NOT judged_day), 0) AS baseline_count
+        FROM e GROUP BY workflow_id, node_id, field, value
+        ORDER BY workflow_id, node_id, field, value COLLATE "C"`.execute(db);
+      return rows.rows.map((r) => ({
+        workflowId: r.workflow_id,
+        nodeId: r.node_id,
+        field: r.field,
+        value: r.value,
+        count: toSafeInt(r.count, 'count'),
+        baselineCount: toSafeInt(r.baseline_count, 'baseline_count'),
+      }));
+    },
+
+    async recordEnum(flags) {
+      if (flags.length === 0) return [];
+      const values = flags.map(
+        (f) =>
+          sql`(${f.id}, ${ws}, ${f.workflowId}, ${f.nodeId}, ${f.day}::date, ${f.field}, ${f.value},
+               ${f.count}, ${f.total}, ${f.baselineCount}, ${f.baselineTotal})`,
+      );
+      const rows = await sql<EnumDriftRow>`
+        INSERT INTO ai_enum_drifts
+          (id, workspace_id, workflow_id, node_id, day, field, value, count, total,
+           baseline_count, baseline_total)
+        VALUES ${sql.join(values)}
+        ON CONFLICT ON CONSTRAINT ai_enum_drifts_once DO NOTHING
+        RETURNING id, seq::text AS seq, workflow_id, node_id,
+          to_char(day::timestamp, 'YYYY-MM-DD') AS day, field, value, count, total,
+          baseline_count, baseline_total`.execute(db);
+      return rows.rows.map((r) => ({
+        id: r.id,
+        seq: r.seq,
+        workflowId: r.workflow_id,
+        nodeId: r.node_id,
+        day: r.day,
+        field: r.field,
+        value: r.value,
+        count: r.count,
+        total: r.total,
+        baselineCount: r.baseline_count,
+        baselineTotal: r.baseline_total,
       }));
     },
 

@@ -92,6 +92,56 @@ describe('notification text', () => {
     });
   });
 
+  it('REQ-376: an enum drift flag names the step, field, value and both shares as plain text', () => {
+    const drift = (data: Record<string, unknown>) => ({
+      type: 'ai.enum_drift',
+      timestamp: '2026-12-08T01:00:00.000Z',
+      data: {
+        workspace_id: 'ws_default',
+        event_id: '0-30000000000000000001',
+        drift_id: 'aed_1',
+        workflow_id: 'wf_support_triage',
+        node_id: 'route',
+        day: '2026-12-07',
+        field: 'queue',
+        value: '"refund"',
+        share: 0.4,
+        baseline_share: 0.02,
+        count: 16,
+        total: 40,
+        baseline_count: 2,
+        baseline_total: 100,
+        ...data,
+      },
+    });
+    const line =
+      'AI enum drift: step route of workflow wf_support_triage answered queue = refund in 40% of 40 declared answers on 2026-12-07, against 2% of 100 over the 7 days before.';
+    expect(notificationText(drift({}))).toBe(line);
+    expect(notificationText(drift({ value: '3', baseline_share: 0.001 }))).toBe(
+      line.replace('= refund', '= 3').replace('against 2%', 'against under 1%'),
+    );
+    // Markup in ids or the value, bad JSON and numbers out of range never reach the channel.
+    expect(
+      notificationText(
+        drift({
+          node_id: '<!channel>',
+          field: '[x](https://e.vil)',
+          value: '"<@U1> pay.evil-example.com"',
+          day: 'soon',
+          share: 7,
+          total: 0,
+          baseline_total: 1.5,
+        }),
+      ),
+    ).toBe(
+      'AI enum drift: step __channel_ of workflow wf_support_triage answered _x__https:__e_vil_ = __U1__pay_evil-example_com in an unknown share of its declared answers on an unknown day, against 2% over the 7 days before.',
+    );
+    expect(notificationText(drift({ value: '{not json' }))).toContain('= unknown in');
+    expect(notificationText(drift({ value: '{"a":1}' }))).toContain('= unknown in');
+    expect(JSON.parse(renderBody('slack', drift({})))).toEqual({ text: line });
+    expect(renderBody('teams', drift({}))).toContain(JSON.stringify(line));
+  });
+
   it('REQ-599: a weekly digest says the week, its spend, the change and how many suggestions wait', () => {
     const digest = (data: Record<string, unknown>) => ({
       type: 'ai.spend_digest',

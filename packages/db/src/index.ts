@@ -648,8 +648,11 @@ export {
   createAiDriftRepository,
   type AiDrift,
   type AiDriftRepository,
+  type AiEnumDrift,
+  type AiEnumValueDays,
   type AiNodeDays,
   type NewAiDrift,
+  type NewAiEnumDrift,
 } from './repositories/ai-drift-repository.js';
 export {
   createAiHealthRepository,

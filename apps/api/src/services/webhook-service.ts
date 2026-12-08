@@ -1,6 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import {
   AI_DRIFT_EVENT_TYPE,
+  AI_ENUM_DRIFT_EVENT_TYPE,
   isMailtoUrl,
   parseTeamsBotUrl,
   SPEND_ANOMALY_EVENT_TYPE,
@@ -113,7 +114,7 @@ export function createWebhookService(deps: {
   readonly teamsBot?: boolean;
   /** RELAY_SPEND_ANOMALIES: endpoints may subscribe to `ai.spend_anomaly` (REQ-598). */
   readonly spendAnomalies?: boolean;
-  /** RELAY_AI_DRIFT: endpoints may subscribe to `ai.health_drift` (REQ-376). */
+  /** RELAY_AI_DRIFT: endpoints may subscribe to `ai.health_drift` and `ai.enum_drift` (REQ-376). */
   readonly aiDrift?: boolean;
   /** RELAY_AI_INSIGHTS: endpoints may subscribe to `ai.spend_digest` (REQ-599). */
   readonly spendDigests?: boolean;
@@ -177,6 +178,8 @@ export function createWebhookService(deps: {
       return fail('invalid_request', `${SPEND_DIGEST_EVENT_TYPE} needs RELAY_AI_INSIGHTS`);
     if (deps.aiDrift !== true && types?.includes(AI_DRIFT_EVENT_TYPE) === true)
       return fail('invalid_request', `${AI_DRIFT_EVENT_TYPE} needs RELAY_AI_DRIFT`);
+    if (deps.aiDrift !== true && types?.includes(AI_ENUM_DRIFT_EVENT_TYPE) === true)
+      return fail('invalid_request', `${AI_ENUM_DRIFT_EVENT_TYPE} needs RELAY_AI_DRIFT`);
     return null;
   };
 

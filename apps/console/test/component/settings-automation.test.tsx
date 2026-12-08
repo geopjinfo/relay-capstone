@@ -429,13 +429,14 @@ it('REQ-598: offers ai.spend_anomaly as an event only when the anomaly sweep is 
   expect(await screen.findByLabelText('ai.spend_anomaly')).toBeInTheDocument();
 });
 
-it('REQ-376: offers ai.health_drift as an event only when the drift sweep is on', async () => {
+it('REQ-376: offers ai.health_drift and ai.enum_drift as events only when the drift sweep is on', async () => {
   const off = renderSignedIn({
     hash: '#/settings/outbound-webhooks',
     routes: { 'GET /webhooks': () => json(200, { webhooks: [] }) },
   });
   expect(await screen.findByLabelText('run.failed')).toBeInTheDocument();
   expect(screen.queryByLabelText('ai.health_drift')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('ai.enum_drift')).not.toBeInTheDocument();
   off.unmount();
   renderSignedIn({
     hash: '#/settings/outbound-webhooks',
@@ -457,6 +458,7 @@ it('REQ-376: offers ai.health_drift as an event only when the drift sweep is on'
     },
   });
   expect(await screen.findByLabelText('ai.health_drift')).toBeInTheDocument();
+  expect(screen.getByLabelText('ai.enum_drift')).toBeInTheDocument();
   expect(screen.queryByLabelText('ai.spend_anomaly')).not.toBeInTheDocument();
 });
 

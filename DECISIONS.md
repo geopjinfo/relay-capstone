@@ -6065,3 +6065,23 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `test/e2e/showcases.e2e.test.ts` plays every sample of `wf_refund_once`, `wf_triage_guarded` and `wf_incident_rollback` through the public api and a real worker on the production profile, with `RELAY_EXT_CATALOG`, `RELAY_SECRETS` and `RELAY_AI_INPUT_GUARD` on. The workflows are the demo's seeds (`showcaseSeeds`, D-1712/D-1713) with a known webhook secret, started through `POST /hooks/{id}`. The ai steps call the demo's scripted model (D-1711) and the revert calls the demo's mock GitHub, both started in process on free ports from the same manifests; orders and messages go to the pack's mock world. Each gate is decided as the sample's `approvals` says (approve otherwise). The run's end status and its tried sends (send nodes as the contract's `isSendNode` reads them, one per step that ended succeeded or failed, as the simulator counts them) must equal the sample's `expected_status` and `sends`. The gates each sample stops at are listed in the test itself, so a misrouted or skipped gate fails. The mock world's ledger must hold exactly the run's succeeded world sends, keyed `{run_id}:{step_seq}` and not replayed; the mock GitHub's opened count must move only with a succeeded revert; and `duplication_check.py` must pass with no keyless send. A malformed sample fails the file rather than being skipped.
 - **Why:** G12 asked for the showcases on mock worlds, not only in the simulator. Reusing the demo's mocks means the test runs what the hosted trial runs, from one source of truth: the templates' samples.
 - **Trade-off:** the scripted model answers from the samples, so this proves the paths, the gates, the guard, the secret and the effects, not a model's judgment; the real-model evals cover that. The mock world listens on its fixed port, so this file takes the shared mock-world lock like the other world tests.
+
+## D-1930 AI enum spread drift: a declared value that suddenly takes a large share of a step's answers
+
+- **Date:** 2026-12-08
+- **Decision:** the drift sweep (REQ-376) gains a second rule, from #778. On the judged day, it flags a declared enum value of an `ai` step's top-level output field when four conditions all hold:
+  - its share of that field's declared answers is at least 0.25;
+  - that share is at least 0.20 above its share over the 7 days before;
+  - it is at least 3 times that earlier share;
+  - the day has at least 20 declared answers and the week at least 50.
+- **What counts:** a field counts only when the run's own `definition_snapshot` declares an `enum` for it. The step must have succeeded, and its scalar value must be one of the declared values. So answers from an older version with another enum, free-text fields and values over 200 characters of JSON text are left out.
+- **Storage:** migration 0126 adds `ai_enum_daily` and `ai_enum_drifts`.
+  - `ai_enum_daily` counts answers per workflow, node, field and value. It is rolled in the same statement as `ai_health_daily` and uses the same closed-day rule (D-1886). It is read live while a day is open, and kept for 14 days under the same restrictive delete policy.
+  - `ai_enum_drifts` holds the flags, once per workflow, node, day, field and value.
+- **Recording and delivery:**
+  - Flags are recorded in the drift sweep's judging transaction, after the day's mark.
+  - They go out as a new `ai.enum_drift` delivery, gated by `RELAY_AI_DRIFT` like `ai.health_drift`. Its event id is `0-3` and the seq padded to 19 digits, the next kind digit after D-1888's.
+  - Slack, Teams and email channels get one plain line, and the console's webhook form offers the event when the flag is on.
+  - The day mark's `flags` still counts only rate flags.
+- **Why:** a classifier that starts routing a third of tickets to `refund` passes every schema check, so the rate rule never sees it. A shift in the answer mix is the other early sign of a model, prompt or input change. Requiring an absolute share, an absolute rise and a relative rise keeps small wobbles quiet. Reading the run's own snapshot means a new enum value added in a new version only counts once runs of that version answer it.
+- **Trade-off:** adding a new value to an enum and then using it heavily will flag it once. That is a real shift in the answers, and one flag per value per day is cheap to read past. The health panel doesn't show enum flags yet; that is left to the console.
