@@ -27,8 +27,8 @@ const LIVE = `SELECT 1 FROM runs WHERE status IN ('queued', 'running', 'waiting_
 
 /**
  * Keeps the refund showcase working on a long-lived demo (REQ-585, D-1607). The mock world
- * refunds each seeded order once, so once all of them are refunded it is reset, but only at a
- * quiet moment: with no demo run that could still send. The check and the reset happen under a
+ * refunds each seeded order once, and the showcase always refunds the same sample order, so
+ * once any of them is refunded it is reset (D-1609), but only at a quiet moment: with no demo run that could still send. The check and the reset happen under a
  * SHARE lock on `runs`, which holds back any new run (or recovered child) until the reset is
  * done, so no send can start between the check and the reset.
  */
@@ -38,7 +38,7 @@ export function orderReset(opts: OrderResetOptions) {
   const resetTimeoutMs = 1_000;
   let pending = false;
 
-  async function allRefunded(): Promise<boolean> {
+  async function anyRefunded(): Promise<boolean> {
     for (const id of opts.orderIds) {
       const res = await fetch(`${opts.mockWorldUrl}/orders/${encodeURIComponent(id)}`, {
         signal: AbortSignal.timeout(timeoutMs),
@@ -47,13 +47,13 @@ export function orderReset(opts: OrderResetOptions) {
       const body: unknown = await res.json();
       const status: unknown =
         typeof body === 'object' && body !== null ? Reflect.get(body, 'status') : null;
-      if (status !== 'refunded') return false;
+      if (status === 'refunded') return true;
     }
-    return true;
+    return false;
   }
 
   async function tick(): Promise<ResetTick> {
-    if (!(await allRefunded())) {
+    if (!(await anyRefunded())) {
       pending = false;
       return 'not_needed';
     }
@@ -85,12 +85,12 @@ export function orderReset(opts: OrderResetOptions) {
         why = err instanceof Error ? err.message : String(err);
       }
       // A reset whose answer was lost may still have landed: the orders tell.
-      if (!landed) landed = !(await allRefunded().catch(() => true));
+      if (!landed) landed = !(await anyRefunded().catch(() => true));
       if (!landed) throw new Error(`mock world reset failed: ${why}`);
       await client.query('COMMIT');
       pending = false;
       opts.onReset();
-      opts.log.warn('mock world reset: every seeded order was refunded and no demo run was live');
+      opts.log.warn('mock world reset: a seeded order was refunded and no demo run was live');
       return 'reset';
     } catch (err) {
       failed = err instanceof Error ? err : new Error(String(err));
@@ -103,7 +103,7 @@ export function orderReset(opts: OrderResetOptions) {
 
   return {
     tick,
-    /** True while every seeded order is refunded and the reset waits for a quiet moment. */
+    /** True while a seeded order is refunded and the reset waits for a quiet moment. */
     pending: (): boolean => pending,
     /** Ticks every `everyMs`; a failed tick is logged and the next one tries again. */
     every(everyMs: number): () => void {

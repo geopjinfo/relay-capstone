@@ -81,8 +81,8 @@ function subject(url: string, db: ReturnType<typeof database>, seen: string[] = 
 }
 
 describe('REQ-585: the quiet-moment order reset', () => {
-  it('REQ-585: does nothing while any seeded order can still be refunded', async () => {
-    const w = await world({ refunded: ['ord_2001', 'ord_2002'] });
+  it('REQ-585: does nothing while no seeded order is refunded', async () => {
+    const w = await world({ refunded: [] });
     const db = database(false);
     const s = subject(w.url, db);
     expect(await s.reset.tick()).toBe('not_needed');
@@ -109,8 +109,8 @@ describe('REQ-585: the quiet-moment order reset', () => {
     expect(db.released()).toEqual([undefined]);
   });
 
-  it('REQ-585: resets under the lock once every order is refunded and nothing is live', async () => {
-    const w = await world({ refunded: [...ORDERS] });
+  it('REQ-585: resets under the lock once the showcase order alone is refunded and nothing is live', async () => {
+    const w = await world({ refunded: ['ord_2001'] });
     const db = database(false);
     const s = subject(w.url, db);
     expect(await s.reset.tick()).toBe('reset');

@@ -8,7 +8,8 @@ const readJson = (path: string): unknown =>
 const catalog = loadCatalog(readJson('../../../../../pack/data/node_catalog.json'));
 const [demo] = loadSeedWorkflows(DEMO_SHOWCASE_SEEDS);
 const template = readJson('../../../../../templates/wf_refund_once/manifest.json');
-const templateNodes: readonly { id: string; type: string }[] =
+type Node = Readonly<Record<string, unknown> & { id: string; type: string }>;
+const templateNodes: readonly Node[] =
   typeof template === 'object' &&
   template !== null &&
   'definition' in template &&
@@ -16,7 +17,7 @@ const templateNodes: readonly { id: string; type: string }[] =
   template.definition !== null &&
   'nodes' in template.definition &&
   Array.isArray(template.definition.nodes)
-    ? Array.from<{ id: string; type: string }>(template.definition.nodes)
+    ? Array.from<Node>(template.definition.nodes)
     : [];
 
 describe('trial refund showcase (REQ-585, D-1609)', () => {
@@ -37,5 +38,31 @@ describe('trial refund showcase (REQ-585, D-1609)', () => {
     expect(demo.nodes.map((n) => ({ id: n.id, type: n.type }))).toEqual(
       after.map((n) => ({ id: n.id, type: n.type })),
     );
+    const edges = (n: Readonly<Record<string, unknown>>) => ({
+      next: n['next'],
+      on_true: n['on_true'],
+      on_false: n['on_false'],
+    });
+    for (const t of after) {
+      const d = demo.nodes.find((n) => n.id === t.id);
+      expect(d && edges(d)).toEqual(edges(t));
+      // Params that never read the AI check's answer are the template's, word for word.
+      if (!JSON.stringify(t['params']).includes('check_policy')) {
+        expect(d?.params).toEqual(t['params']);
+      }
+    }
+  });
+
+  it('REQ-585: the rule in place of the AI check is a 30-day window on the delivery age', () => {
+    if (demo === undefined) throw new Error('no demo seed');
+    expect(demo.entry).toBe('in_policy');
+    const rule = demo.nodes.find((n) => n.id === 'in_policy');
+    expect(rule?.params).toEqual({
+      left: '{{trigger.body.days_since_delivery}}',
+      op: 'less_than',
+      right: '31',
+    });
+    // Every node that read the AI check's answer is rewritten not to.
+    expect(JSON.stringify(demo)).not.toContain('check_policy');
   });
 });

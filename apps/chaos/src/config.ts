@@ -68,7 +68,7 @@ export const CONTROLLER_ENV_SCHEMA = z.object({
   // and a new one can start a minute after the last.
   RELAY_DEMO_EMAIL_PORT: int(0, 65_535).default(0),
   RELAY_DEMO_EMAIL_OUTAGE_MS: int(1_000, 55_000).default(45_000),
-  // Reset the mock world once every seeded order is refunded and no demo run is live, so the
+  // Reset the mock world once any seeded order is refunded and no demo run is live, so the
   // refund showcase keeps working (REQ-585). Off unless the demo overlay turns it on.
   RELAY_DEMO_ORDER_RESET: z
     .enum(['true', 'false'])
