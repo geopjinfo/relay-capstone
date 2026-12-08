@@ -313,6 +313,7 @@ The v2 cases below are planned: each names the REQ whose test will prove it, and
 | AC19 | (B14) From the public demo, try to kill Postgres or press Kill worker in a loop | The filtered proxy refuses any container without the `relay.chaos=allowed` label; kills past one per 30 s are refused | REQ-491 proxy and image tests |
 | AC20 | (B15) Open a PR from a fork that changes a workflow and tries to read the deploy key | The preview runs offline with no key; nothing is published until the change merges to the default branch | REQ-505 and REQ-506 Action tests |
 | AC21 | (B16) Take a visitor token and call `GET /runs`, read another visitor's run, and start 1,000 runs | The platform answers 401; the other run is a 404; starts stop at the visitor's hourly limit with 429 and at the pool cap with 503 | REQ-486 `apps/api/test/integration/routes/demo.int.test.ts` |
+| AC22 | (B4) A workflow calls itself to fork-bomb the queue, or a worker writes a child request for a workflow its snapshot doesn't name | Calls stop at depth 3 with `status: refused`; one parent step has at most one child (unique key); a request the parent's snapshot doesn't back is refused, so a worker can't start runs of its choosing; a child whose parent stopped waiting is cancelled | REQ-285 `apps/api/test/integration/routes/child-runs.int.test.ts`, `test/e2e/subworkflows.e2e.test.ts` |
 
 ## 6. Residual risk and what closes it
 
