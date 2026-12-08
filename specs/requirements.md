@@ -2871,6 +2871,12 @@ Part two (D-1632):
 - Axe reports no WCAG 2.2 A or AA violation in light or dark on the gallery, the preview, the use form and the use form showing its problems.
 - The flow from plain English joins with the describe flow (REQ-328).
 
+Part three, the G7b exit checks (D-1737):
+
+- From blank in the Simple view: "Start blank" on `#/new`, then the expense approval and support triage seeds are rebuilt by keyboard alone (the step picker, settings fields, native selects moved by arrow keys, the data picker, the Ask AI composer's inputs and answers, a saved trigger sample, and the webhook trigger), published, and compared with the pack seeds step for step once step ids are renamed in walk order. The AI step is compared by what its schema allows (the same answer keys, choices, length cap and required list) and by its prompt fencing the same inputs, since the composer writes its own prompt.
+- On the canvas, under the console's own CSP (`default-src 'self'`, no `unsafe-inline`): dragging a card with the mouse, Tidy, and copying a step with Ctrl+C and pasting it with Ctrl+V add no CSP violation, page error or console error, with motion on.
+- With 200 steps, panning by mouse and zooming by wheel hold about 60 fps: the median frame gap is at most 17.5 ms and the average rate at least 55 fps, measured from `requestAnimationFrame`. Letting go of a pan, which redraws the cards now in view, stays within one 200 ms frame.
+
 ### REQ-515 Zoom, fit and minimap (v2 Should, G7b, size S)
 Decision D-1483.
 - With focus anywhere in a canvas (a card or the canvas toolbar), in the builder and in the read-only graph: `=` or `+` zooms in, `-` zooms out, `0` goes back to actual size (100%) and `F` fits the whole workflow. A key with Ctrl, Cmd or Alt, a key typed in a text field and a key another handler already took are left alone, and the keys don't move focus.
