@@ -1,0 +1,223 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import type { TestCase, TestCaseRunResponse } from '@relay/contract';
+import { axeViolations } from '../support/axe.js';
+import { apiError, json, type Responder } from '../support/fake-api.js';
+import { workflowFor } from '../support/fixtures.js';
+import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
+
+const WF = workflowFor('wf_support_triage');
+const BASE = `/workflows/${WF.id}/test-cases`;
+const AT = '2026-12-08T10:00:00.000Z';
+
+const REFUND: TestCase = {
+  name: 'refund-goes-to-approval',
+  case: {
+    trigger: { body: { message: 'I want my money back' } },
+    expect: {
+      status: 'cancelled',
+      path: ['classify', 'route'],
+      sends: [],
+      outputs: { classify: { category: 'refund_request' } },
+    },
+  },
+  revision: 2,
+  updated_at: AT,
+};
+const PLAIN: TestCase = {
+  name: 'question',
+  case: { trigger: { body: { message: 'Where is my order?' } } },
+  revision: 1,
+  updated_at: AT,
+};
+
+const RUN: TestCaseRunResponse = {
+  workflow_id: WF.id,
+  passed: 1,
+  failed: 1,
+  results: [
+    {
+      name: 'refund-goes-to-approval',
+      status: 'failed',
+      mismatches: ['expected status: cancelled, got succeeded'],
+      end_status: 'succeeded',
+      steps_executed: 4,
+    },
+    {
+      name: 'question',
+      status: 'passed',
+      mismatches: [],
+      end_status: 'succeeded',
+      steps_executed: 3,
+    },
+  ],
+};
+
+function openTests(routes: Record<string, Responder> = {}) {
+  return renderSignedIn({
+    hash: `#/workflows/${WF.id}/tests`,
+    routes: {
+      [`GET /workflows/${WF.id}`]: () => json(200, WF),
+      [`GET ${BASE}`]: () => json(200, { test_cases: [REFUND, PLAIN] }),
+      ...routes,
+    },
+  });
+}
+
+const card = (name: string) => screen.getByRole('listitem', { name });
+
+describe('workflow Tests page (REQ-337)', () => {
+  it('REQ-337: lists each saved case with what it expects, in words', async () => {
+    openTests();
+    await pageHeading(`Tests: ${WF.name}`);
+    const refund = await screen.findByRole('listitem', { name: REFUND.name });
+    expect(within(refund).getByText('cancelled')).toBeInTheDocument();
+    expect(within(refund).getByText('classify → route')).toBeInTheDocument();
+    expect(within(refund).getByText('nothing')).toBeInTheDocument();
+    expect(within(refund).getByText('Not run yet')).toBeInTheDocument();
+    // No `expect`: the old rule, which the case still passes by.
+    expect(within(card(PLAIN.name)).getByText('succeeded or stopped')).toBeInTheDocument();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-337: Run all tests shows the counts and each case’s pass or fail with its lines', async () => {
+    let release = (): void => undefined;
+    const view = openTests({
+      [`POST ${BASE}/run`]: () =>
+        new Promise<Response>((resolve) => {
+          release = () => {
+            resolve(json(200, RUN));
+          };
+        }),
+    });
+    await pageHeading(`Tests: ${WF.name}`);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Run all tests' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Running 2 test cases…');
+    const running = screen.getByRole('button', { name: 'Running tests…' });
+    expect(running).toHaveAttribute('aria-disabled', 'true');
+    await user.click(running);
+    expect(view.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    release();
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('1 passed, 1 failed');
+    });
+    const refund = card(REFUND.name);
+    expect(within(refund).getByText('Failed')).toBeInTheDocument();
+    expect(
+      within(within(refund).getByRole('list', { name: `Why ${REFUND.name} failed` })).getByText(
+        'expected status: cancelled, got succeeded',
+      ),
+    ).toBeInTheDocument();
+    expect(within(card(PLAIN.name)).getByText('Passed')).toBeInTheDocument();
+    expect(within(card(PLAIN.name)).queryByRole('list')).toBeNull();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-337: a case that can’t run says so with the reason', async () => {
+    openTests({
+      [`POST ${BASE}/run`]: () =>
+        json(200, {
+          ...RUN,
+          results: [
+            { ...RUN.results[1], name: PLAIN.name },
+            {
+              name: REFUND.name,
+              status: 'invalid',
+              mismatches: ['trigger.body: Required'],
+              end_status: null,
+              steps_executed: 0,
+            },
+          ],
+        }),
+    });
+    await pageHeading(`Tests: ${WF.name}`);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Run all tests' }));
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('1 passed, 1 couldn’t run');
+    });
+    const refund = card(REFUND.name);
+    expect(within(refund).getByText('Couldn’t run')).toBeInTheDocument();
+    expect(within(refund).getByText('trigger.body: Required')).toBeInTheDocument();
+  });
+
+  it('REQ-337: a full simulator shows an error and keeps the list', async () => {
+    openTests({
+      [`POST ${BASE}/run`]: () => apiError(429, 'rate_limited', 'The simulator is busy; try again'),
+    });
+    await pageHeading(`Tests: ${WF.name}`);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Run all tests' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The simulator is busy');
+    expect(card(REFUND.name)).toBeInTheDocument();
+  });
+
+  it('REQ-337: Delete removes a case, keeps focus on the page, and Undo puts it back', async () => {
+    let cases = [REFUND, PLAIN];
+    const view = openTests({
+      [`GET ${BASE}`]: () => json(200, { test_cases: cases }),
+      [`DELETE ${BASE}/${REFUND.name}`]: () => {
+        cases = [PLAIN];
+        return new Response(null, { status: 204 });
+      },
+      [`PUT ${BASE}/${REFUND.name}`]: () => {
+        cases = [REFUND, PLAIN];
+        return json(200, { ...REFUND, revision: 1 });
+      },
+    });
+    const heading = await pageHeading(`Tests: ${WF.name}`);
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('button', { name: /^Delete ?refund-goes-to-approval$/ }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('listitem', { name: REFUND.name })).toBeNull();
+    });
+    expect(heading).toHaveFocus();
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByRole('listitem', { name: REFUND.name })).toBeInTheDocument();
+    const put = view.calls.find((c) => c.method === 'PUT');
+    // Create only, so Undo never overwrites a case saved under that name since.
+    expect(JSON.parse(put?.body ?? 'null')).toEqual({ case: REFUND.case, revision: 0 });
+  });
+
+  it('REQ-337: no saved cases shows how to add some', async () => {
+    openTests({ [`GET ${BASE}`]: () => json(200, { test_cases: [] }) });
+    await pageHeading(`Tests: ${WF.name}`);
+    const empty = await screen.findByRole('region', { name: 'No test cases yet' });
+    expect(empty).toHaveTextContent(`relay/tests/${WF.id}/`);
+    expect(screen.queryByRole('button', { name: 'Run all tests' })).toBeNull();
+  });
+
+  it('REQ-337: the graded profile asks for no test cases and says why', async () => {
+    const view = openTests({
+      'GET /ops/flags': () => json(200, { profile: 'graded', flags: [] }),
+    });
+    await pageHeading(`Tests: ${WF.name}`);
+    expect(
+      await screen.findByText(/Saved test cases come with the production profile/),
+    ).toBeInTheDocument();
+    expect(view.calls.some((c) => c.path.startsWith(BASE))).toBe(false);
+  });
+
+  it('REQ-337: the workflow page links to its test cases', async () => {
+    renderSignedIn({
+      hash: `#/workflows/${WF.id}`,
+      routes: {
+        [`GET /workflows/${WF.id}`]: () => json(200, WF),
+      },
+    });
+    expect(await screen.findByRole('link', { name: 'Test cases' })).toHaveAttribute(
+      'href',
+      `#/workflows/${WF.id}/tests`,
+    );
+  });
+
+  it('REQ-337: a token tab gets a note instead of the Tests page', async () => {
+    const view = renderConsole({ hash: `#/workflows/${WF.id}/tests` });
+    expect(await screen.findByText(/A token tab can.t open them/)).toBeInTheDocument();
+    expect(view.calls.some((c) => c.path.startsWith(BASE))).toBe(false);
+  });
+});

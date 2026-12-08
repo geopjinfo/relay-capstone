@@ -15,6 +15,8 @@ export function titleFor(route: Route): string {
       return `Workflow ${route.workflowId} · ${PRODUCT}`;
     case 'builder':
       return `Builder: ${route.workflowId} · ${PRODUCT}`;
+    case 'workflow_tests':
+      return `Tests: ${route.workflowId} · ${PRODUCT}`;
     case 'runs':
       return route.workflowId === null
         ? `Runs · ${PRODUCT}`
@@ -67,6 +69,7 @@ export function sectionOf(route: Route): NavSection | null {
     case 'describe':
     case 'workflow':
     case 'builder':
+    case 'workflow_tests':
       return 'workflows';
     case 'runs':
     case 'run':

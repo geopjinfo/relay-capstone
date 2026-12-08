@@ -3246,6 +3246,13 @@ Part two (D-1655), production profile only:
 - `POST /workflows/{id}/test-cases/run` simulates every saved case against the workflow's stored definition with the same checker as `relay test`, and answers `passed`, `failed` and per case `status` (`passed`, `failed`, or `invalid` when the case or the definition can't run), the mismatch lines, the end status and the steps run. Nothing is sent and nothing is stored. A full simulator is 429 for the whole call.
 - Reads and runs take `workflows:read`, writes take `workflows:write`. No run, worker or hook reads a case. The graded profile serves none of these routes.
 
+Part three (D-1756), the console's Tests page, production profile only:
+
+- `#/workflows/:id/tests`, linked from the workflow page, lists the saved cases by name with what each expects in words (the end status, or "succeeded or stopped" with no `expect`; the steps that succeed; what it sends; which outputs it checks) and when it was saved. With no cases it says how to add one.
+- "Run all tests" runs every case once on the simulator and shows "N passed, N failed, N couldn't run" as a status, then on each case Passed, Failed or Couldn't run with the end status, the steps run and one line per mismatch. The button is held while a run is in flight; a refused run (for example a full simulator) shows the error and keeps the list.
+- Delete removes a case, keeps focus on the page heading, and offers Undo, which saves the case back as new only.
+- Under another profile the page asks for no test cases and points to `relay test`; a token tab gets a note instead of the page.
+
 ### REQ-505 PR previews, part one: `relay preview` (v2 Should, G12, size M)
 
 Depends on REQ-502, REQ-504 and REQ-327. Decision D-1596. Part two is the `relay-preview` GitHub Action that posts the result as one pull request comment and edits it on each push.
