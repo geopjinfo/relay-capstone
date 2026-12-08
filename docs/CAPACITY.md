@@ -89,6 +89,10 @@ These apply the sizing rule beyond the measured range. None of them is measured,
 
 Webhooks weren't load-tested on their own. A webhook does the same write as a manual trigger (one run row and one job) after checking the workflow's secret, so its latency should be close to the trigger's, but that's unmeasured. Under the production profile the rate limits bite first: each 60 s window allows 600 accepted hooks per workflow (10 a second on average) and 300 per client address (5 a second), with 429 `rate_limited` past either ([RUNBOOK, Rate limits](RUNBOOK.md#rate-limits)). The windows are fixed, so a burst can use a whole window's allowance at once. The graded profile has no rate limits.
 
+## Live event streams
+
+Every open `GET /events` stream gets every run event in its workspace, about three per run. E-029 held 5,000 streams on two apis while 10 workers ran: 50 runs/s sustained and 62 peak, against 81 to 85 with no streams open (E-024). Each api writes a poll's events to a stream in one write, so the cost grows with streams more than with the event rate (D-1840). Before that change the same arm stalled, because Docker's userland port proxy for each api exited under the per-event writes. With thousands of streams, publish the apis through a load balancer or host networking rather than Docker's port proxy.
+
 ## Repeating it
 
 E-013's command, with the apis started under `RELAY_DEMO_TOKEN_DISABLED=false RELAY_ENFORCE_LIMITS=false` so per-key limits don't change the numbers:

@@ -57,6 +57,10 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   sample_limit_reached: 409,
   comment_limit_reached: 409,
   test_case_limit_reached: 409,
+  template_exists: 409,
+  template_limit_reached: 409,
+  template_preview_stale: 409,
+  template_needs_sample: 409,
   bulk_action_active: 409,
   retention_unavailable: 409,
   bulk_count_changed: 409,
@@ -184,6 +188,14 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Adding a sample to a workflow that already has 50 live samples and pins; delete one first (production profile)',
   comment_limit_reached:
     'Adding a review comment to a workflow that already has 1,000 comments (production profile)',
+  template_exists:
+    'Saving a workspace template under an id that a checked-in or saved template already has (production profile)',
+  template_limit_reached:
+    'Saving a workspace template when the workspace already keeps 100; delete one first (production profile)',
+  template_preview_stale:
+    'Saving a workspace template whose preview no longer matches the workflow; preview it again (production profile)',
+  template_needs_sample:
+    'Previewing a workspace template from a workflow with no trigger sample that the simulator can run (production profile)',
   test_case_limit_reached:
     'Saving a new test case on a workflow that already keeps 20; delete one first (production profile)',
   bulk_action_active:

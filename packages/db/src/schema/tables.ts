@@ -454,6 +454,8 @@ export interface AiCostLedgerTable {
   cost_micros: ColumnType<string | null, number | bigint | string | null, never>;
   cost_source: 'provider' | 'price_table' | 'unpriced';
   price_id: ColumnType<string | null, number | bigint | string | null, never>;
+  /** Answered from the gateway's exact-match cache (REQ-422). */
+  cache_hit: ColumnType<boolean, boolean | undefined, never>;
   created_at: ColumnType<Date, never, never>;
 }
 
@@ -1125,6 +1127,18 @@ export interface WorkflowSecretBindingsTable {
   updated_at: Generated<Date>;
 }
 
+/** A template a member saved from a workflow (REQ-345); never updated. */
+export interface WorkspaceTemplatesTable {
+  workspace_id: string;
+  id: string;
+  name: string;
+  manifest: Json;
+  manifest_sha256: string;
+  source_workflow_id: string;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}
+
 /** A draft review (REQ-591): bound to the draft's sha256; decided rows stay as history. */
 export type WorkflowReviewStatus = 'requested' | 'approved' | 'changes_requested' | 'withdrawn';
 export interface WorkflowReviewsTable {
@@ -1313,6 +1327,7 @@ export interface Database {
   workflow_secret_bindings: WorkflowSecretBindingsTable;
   workflow_reviews: WorkflowReviewsTable;
   workflow_examples: WorkflowExamplesTable;
+  workspace_templates: WorkspaceTemplatesTable;
   workflow_review_comments: WorkflowReviewCommentsTable;
   org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;

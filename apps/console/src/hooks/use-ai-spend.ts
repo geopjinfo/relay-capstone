@@ -9,6 +9,8 @@ import type {
   AiSpend,
   AiSpendAnomalies,
   AiSpendAnomalyAcknowledged,
+  AiInsightDigestList,
+  AiInsights,
   AiSpendBreakdown,
   AiSpendForecast,
 } from '@relay/contract';
@@ -20,6 +22,8 @@ import {
   getAiSpendBreakdown,
   getAiSpendForecast,
   getSpendAnomalies,
+  getAiInsightDigests,
+  getAiInsights,
 } from '../api/ai-spend.js';
 import { queryKeys } from './query-keys.js';
 
@@ -69,6 +73,17 @@ export function useSpendAnomalies(enabled = true): UseQueryResult<AiSpendAnomali
     queryKey: anomaliesKey,
     enabled,
     queryFn: ({ signal }) => getSpendAnomalies(client, signal),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Last week's insights: fixed until the week turns, so a minute-old answer is fresh enough. */
+export function useAiInsights(): UseQueryResult<AiInsights> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.aiSpend('insights'),
+    queryFn: ({ signal }) => getAiInsights(client, signal),
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
@@ -126,5 +141,16 @@ export function useAcknowledgeSpendAnomaly(): UseMutationResult<
         void queryClient.invalidateQueries({ queryKey: anomaliesKey });
       }
     },
+  });
+}
+
+/** The stored weekly digests: a new one appears at most once a week. */
+export function useAiInsightDigests(): UseQueryResult<AiInsightDigestList> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.aiSpend('insight-digests'),
+    queryFn: ({ signal }) => getAiInsightDigests(client, signal),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 }

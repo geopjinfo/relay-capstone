@@ -556,7 +556,7 @@ Turn on `RELAY_SANDBOX_LIVE_AI` (production only, with `RELAY_AI_GATEWAY` and `R
 - **`ai_run_key_missing`.** Mint the run key (`POST /ai/run-key`).
 - **`ai_budget_exceeded`.** The simulation used its 10 calls, or the next step's call and repair wouldn't fit. Pin earlier AI steps' outputs to spend calls only where needed.
 - **`upstream_http` / `upstream_network`.** The route answered an error, or the gateway was out of reach; 429 and 5xx retry within the 10 calls.
-- **Audit.** Each simulation that called the model writes one `sandbox_live_ai` row (calls, failed calls, routes, end status). `live simulation unaudited` in the api log means the row was lost after the calls were billed.
+- **Audit.** Each simulation that called the model writes one `sandbox_live_ai` row (calls, failed calls, calls still in flight when it stopped, routes, end status). An in-flight call was sent and may still be billed. `live simulation unaudited` in the api log means the row was lost after the calls were billed.
 - A live simulation stops at 120 s. At most 2 run at once per api process; the rest get 429. A gateway call already sent when one stops still finishes (up to 35 s) and is billed.
 - **`invalid_request` with "over the live model's limits".** The rendered prompt is over 65,536 characters; nothing was sent.
 
@@ -1182,6 +1182,7 @@ GitHub, Stripe, Zendesk and Intercom sign their webhooks their own way and can't
 - **Retries.** Add `"dedupe": true` (needs `RELAY_TRIGGER_IDEMPOTENCY`). Stripe and Intercom retries replay by event id, even if the vendor changed an attempt count in the body. GitHub redeliveries replay when the bytes match. A Zendesk retry that carries a new signed timestamp has different signed bytes, so it starts a new run.
 - **401 `webhook_signature_missing`** names the header the scheme needs; the vendor isn't signing or a proxy strips it. **403 `webhook_signature_invalid`** means the stored secret isn't the vendor's, a proxy changed the body, or (Stripe, Zendesk) the timestamp is more than 5 minutes off.
 - **Rotate** as for Standard Webhooks: put the new secret as the next version, move the vendor, then revoke the old version.
+- **400 on a manual trigger's `Idempotency-Key`.** Keys starting `github:`, `stripe:`, `zendesk:`, `intercom:`, `webhook-id:` or `email:` are Relay's own keys for verified deliveries and are refused (D-1794). A client sending such keys should pick another prefix; `Stripe:` or `my-stripe-` are fine.
 - **Templates.** `templates/github_issue_triage`, `stripe_dispute_review` and `zendesk_ticket_triage` are ready-made workflows for these schemes (REQ-469 part two). For GitHub, subscribe the webhook to Issues events only. For Stripe, send `charge.dispute.created`. For Zendesk, make a ticket trigger with the condition "Ticket is Created" that notifies the webhook with the JSON body `{"ticket": {"id": "{{ticket.id}}", "subject": "{{ticket.title}}", "description": "{{ticket.description}}"}}`; without the condition every ticket update is triaged again.
 
 ## Sample capture
