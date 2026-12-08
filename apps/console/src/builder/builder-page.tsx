@@ -6,6 +6,7 @@ import { Loading } from '../components/loading.js';
 import { useCatalog } from '../hooks/use-catalog.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
 import { BuilderEditor } from './builder-editor.js';
+import { useBuilderLayout } from './use-builder-layout.js';
 import { CategoryContext } from './categories.js';
 
 /**
@@ -16,6 +17,7 @@ import { CategoryContext } from './categories.js';
 export function BuilderPage(props: { workflowId: string }): JSX.Element {
   const { workflowId } = props;
   const workflow = useWorkflow(workflowId);
+  const layout = useBuilderLayout(workflowId);
   // Same query the editor's picker reads, so this adds no request.
   const catalog = useCatalog();
   const categoryOf = useMemo(() => {
@@ -33,13 +35,14 @@ export function BuilderPage(props: { workflowId: string }): JSX.Element {
       </p>
       {workflow.isPending && <Loading />}
       {workflow.isError && <ErrorBanner error={workflow.error} />}
-      {workflow.data !== undefined && (
+      {workflow.data !== undefined && layout !== 'loading' && (
         // The first read seeds the edits; a background refetch must not throw them away.
         <CategoryContext value={categoryOf}>
           <BuilderEditor
             key={workflowId}
             workflowId={workflowId}
             definition={workflow.data.definition}
+            layout={layout}
           />
         </CategoryContext>
       )}

@@ -1795,6 +1795,11 @@ Decision D-1629.
 
 ## v2 G7g operator safety
 
+### REQ-374 Run to version link (v2 Should, G7, size S)
+Decisions D-1680 (api), D-1681 (console).
+- Production profile: `GET /runs/{id}/version` (`runs:read`) answers `{run_id, workflow_id, workflow_version, current_version}`: the version the run executes as recorded when it was triggered (re-runs keep theirs, and a later publish doesn't change it), and the version its workflow serves now. A run from before versions answers `workflow_version: null`, a workflow saved back to a draft `current_version: null`. The run shape itself (`GET /runs/{id}`) is unchanged, since strict clients parse it; the graded profile has no such route and `apps/api/openapi.json` is unchanged.
+- Console: the run page header says "Ran on v7" and, when the workflow serves another version now, "(current v9)" with a link to the workflow page's comparison of the two. A run with no version, or on a deployment without versions, shows neither.
+
 ### REQ-368 Read-only re-run impact preview (v2 Must, G7, size S)
 - Production exposes `GET /runs/{runId}/rerun/preview` with the re-run route's run scope and `runs:trigger` permission. The preview reads a finished source run and creates no run, job or approval. Missing or inaccessible runs follow re-run's scope checks, and an unfinished run returns `run_not_finished`. Graded and the demo-token console keep v1 behavior.
 - From the source snapshot and trace, list succeeded sends under “Already happened”, uncertain sends under “May have happened”, and side-effect nodes with no step under “Could happen”. Identify recorded sends by step sequence, including repeated visits. Mark approval gates “Ask again” if reached in the new run.
@@ -1826,12 +1831,24 @@ Decisions D-1266 onward. Builds on REQ-368's preview and REQ-480's badge.
 - The Trace mark plots itself once as a stepped line (`--ease-progress`, four `--dur-watch` long), its end node fades in, and then it stays still. Under reduced motion it is drawn with no animation. It is decoration, hidden from assistive tech, and animates only `stroke-dashoffset` and `opacity` from the stylesheet, so it needs no script.
 
 ### REQ-392 Live run demo with no server (v2 Must, G7h)
-- Right after the hero, "See it run" leads to a demo of a recorded run of the seeded Expense approval template: a $125 expense goes through `is_large`, waits at the `finance_gate` approval, is approved, and `approved_notice` emails the employee. The not-taken `auto_ok` branch is drawn greyed.
+- Since REQ-508 the demo plays the three showcase recordings in tabs; the rules below hold for each tab with a Restart worker moment. As first built, "See it run" led to a demo of a recorded run of the seeded Expense approval template: a $125 expense goes through `is_large`, waits at the `finance_gate` approval, is approved, and `approved_notice` emails the employee. The not-taken `auto_ok` branch is drawn greyed.
 - The recording comes from the real simulator (REQ-333) running the template's first sample, and a test runs it again and fails if the committed fixture differs; `pnpm --filter @relay/site demo:record` writes it again. The DAG on the page has exactly the template's nodes and edges. Nothing on the page calls a server.
 - Play steps the run on the SVG DAG, one beat at a time, and Pause holds it; at the end the button offers Replay. A Live/Paused line says which. Each beat adds one line to a transcript (a `log`), so every step has text.
 - Restart worker, while the run plays and a step is running or waiting, stops the worker on that step. The transcript says the lease runs out and another worker picks up at the last checkpoint's step (step 3 when pressed during the email), the step runs again (a wait keeps waiting), and the run ends with "Nothing was sent twice": because the repeated step kept its idempotency key, or because no step had sent anything yet. It works once a play.
 - Without the script the section reads as the finished run: every node drawn done and the whole transcript listed, with no controls. The script is the page's only one: an external module, deferred, under 30 KB gzip, using `motion/mini` `animate` only for a fade and a 4 px rise on a node as it changes; under reduced motion it steps with no animation. Nothing plays until the visitor presses Play, and nothing loops.
 - The controls work by keyboard, the transcript lines pass the claims check, and axe finds no issue with the demo mounted.
+
+### REQ-508 Showcase switcher on the landing page (v2 Must, G7h)
+
+Depends on REQ-392 and REQ-507. Decision D-1580.
+
+- The landing demo has three tabs, one per showcase in REQ-507's rank order: Refund with no double charge, Support triage with injection defence, and Incident to rollback. Each tab plays a recording of its template on the same SVG DAG, with a caption, Play/Pause/Replay and a transcript line per beat.
+- Each recording comes from the real simulator running the showcase's sample, laid out by a test-only recorder. The fixtures are JSON files served next to the page (`/demo/refund.json`, `/demo/triage.json`, `/demo/incident.json`). A test records them again and fails if a committed fixture differs, and `pnpm --filter @relay/site demo:record` writes them again.
+- A tab's fixture is fetched only when the tab opens, once per page view, from the same origin. Nothing else is requested, so the page script stays under the 30 KB gzip cap (REQ-400). A tab picked again while its fixture loads waits on the same request. While a tab loads, nothing of the previous tab stays drawn or playable. A fixture that fails to load or doesn't have the expected shape leaves the tab saying it couldn't load the recording (a polite live status), and nothing plays.
+- Refund and Incident have Restart worker (REQ-392's rules). It is not offered while a step calls a service that ignores idempotency keys (the incident's GitHub call), so the close never claims a key protected a call it can't. The refund close credits the key when the resumed step sent under one: "Nothing was sent twice: the step that ran again kept its key, and the service it calls honours it."
+- Triage has Try an injection instead. It plays a second recording, in which the input guard holds `classify` before any model sees the ticket, a person rejects it, and the run ends cancelled, with `classify` drawn as not taken. Opening the tab again starts from the normal ticket.
+- Deep links `/#refund`, `/#triage` and `/#incident` open their tab, and the hash follows the open tab without adding history entries. Tabs follow the ARIA tabs pattern: arrow keys, Home and End move between them, and only the open tab is in the Tab order.
+- Without the script, the section reads as the finished refund run, its graph and full transcript in the HTML, with no tabs or controls. Every transcript line, caption and hint passes the claims check, and axe finds no issue mid-restart or at the end.
 
 ### REQ-393 Proof points (v2 Must, G7h)
 - Below the hero, the page lists the five parts of the brand promise in ADR-0003's order: Every run finishes, Without repeating a step, You decide, The AI stays in bounds, You can show how.
@@ -1860,6 +1877,14 @@ Decisions D-1266 onward. Builds on REQ-368's preview and REQ-480's badge.
 - The page answers four questions in this order, each leading with the plain answer in at most four sentences: what happens if a server crashes mid-run, whether the AI can go off script, who sees the data, and how to host it yourself.
 - Each answer stays inside the engine's behaviour and the ADR-0003 claims: a crash resumes from the saved step and re-sends with the same key ("at most once" for a service that honours it), the AI picks only declared options with one repair attempt, data stays in the operator's Postgres, and `docker compose up` runs it with the mock AI once a strong `RELAY_DEMO_TOKEN` is in `.env`.
 - The footer links the docs, the changelog, the repository's security page and the licence, and names the Apache-2.0 licence.
+
+### REQ-403 Privacy-friendly analytics (v2 Could, G7h)
+Depends on REQ-390. Decision D-1509.
+- Off by default. One build-time switch, `RELAY_SITE_ANALYTICS` (`on` or `off`, anything else fails the build), turns it on for the page and for Caddy together; the site image and compose default to `off`.
+- Self-hosted and cookie-free: counts come from the site's own Caddy access log. The page still ships no script, sets no cookie, uses no storage and talks to no other origin, so the strict CSP is unchanged.
+- Only page views and call-to-action clicks are counted. Page views are `GET /` answered 200; each marked call to action (header Docs and Source, hero See it run and Read the docs) carries a same-origin `ping` to `/hit/cta/<name>`, which Caddy answers 204 only for a `POST` whose raw request target is one of those four exact paths, byte for byte (no other case, encoding, extra slash, dot segment or query string). Any other method, name, spelling or path under `/hit/` gets 404 and isn't logged, and a page view is counted only for a `GET` whose raw request target is `/` or `/index.html` (a query string is allowed and dropped from the log). An absolute-form target (`http://host/`), a percent-encoded spelling, any other method or a padded path is served or refused as usual but never logged, so stray, look-alike or oversized requests can't fill the log that holds the counts, and no host or userinfo ever reaches it. Off, the page has no ping and Caddy logs nothing and has no hit path.
+- A request with `DNT: 1` or `Sec-GPC: 1` isn't logged. The log keeps only time, method, path (query string removed) and status: no address, port, header, user agent, referrer or TLS detail.
+- `pnpm site:stats` reads the log on stdin and prints views and clicks per UTC day with totals; it counts only the known call-to-action names and reports lines that aren't access records, including a record whose time isn't a valid date, without stopping.
 
 ### REQ-396 Two audiences (v2 Should, G7h)
 - Two columns side by side from 48 rem wide, stacked on a phone. "For ops teams": the Simple view's plain words, one approvals inbox with recorded decisions, and failures that say what is safe and what to do, with no developer terms. "For developers": the REST API with its OpenAPI document and typed client, the CLI (validate, publish, trigger, tail), webhook triggers with a shared secret or HMAC-SHA256 Standard Webhooks signatures, OpenTelemetry and Prometheus, and Postgres as the only dependency.
@@ -2634,6 +2659,28 @@ Part two, finding steps and drawing only what's in view (D-1635):
 - The read-only canvas on workflow and run pages is unchanged: no search, every card drawn.
 - Not in part two: notes and groups. Both live in the layout sidecar (REQ-313), which the builder doesn't load or save yet, so they wait for that.
 
+Part three, keeping the layout (D-1636):
+
+- Under the production profile the builder reads `GET /workflows/{id}/builder` once when it opens, and opens with the stored step names, branch names and the cards placed by hand where they were left. A stored place that matches where the layout puts the card counts as the layout's, so that card still follows the layout after an edit.
+- A card moved by hand (dragged, or moved with the arrow keys) keeps its place through later edits until Tidy, which puts every card back on the layout.
+- When a card, a name, a branch name or a placement changes, the builder saves the whole layout with `PUT /workflows/{id}/builder/ui` 800 ms after changes pause, one save at a time, each at the revision the last one returned. Every step's place is stored, with its name and branch names; notes, groups and any other stored field are kept as loaded. A settings edit alone saves nothing, and opening saves nothing.
+- A save refused as `revision_conflict` (another tab saved first) reads the current revision and saves this layout over it once. Any other failure says "The layout didn't save" in the builder's status line, and the next change tries again. Leaving the builder sends a waiting save at once.
+- Under graded, or when the layout fails to load, the builder opens as before with the layout as page state and makes no layout call.
+
+Part four A, notes (D-1637):
+
+- When the layout is kept (production, loaded), a Notes list beside the canvas shows every stored note as a labelled text box ("Note 1", "Note 2"…), with Show on canvas and Delete. Add a note adds an empty note above the top left card and puts focus in its text. A workflow keeps up to 200 notes of up to 4,000 characters each and 80,000 in all, plain text only (D-533); the list says how much room is left once it's under 4,000.
+- Each note is drawn on the canvas as a card named "Note: " and its first line. It is moved like a step, by dragging or with Enter and the arrow keys, and Tidy leaves it where it is. A note is never a step: runs, checks and publish don't see it.
+- Writing, adding, deleting or moving a note saves the layout like any other layout change. On a `revision_conflict` the save keeps a note another tab added, and a note deleted here stays deleted; where both changed the same note, this page's copy wins.
+- Under graded, or when the layout fails to load, there is no Notes list, since nothing would keep them.
+
+Part four B, groups (D-1638):
+
+- When the layout is kept, the step actions offer Group for the selected steps, which puts them in a new group named "Group N" (a step is in one group at a time), and Remove from group when any selected step is in one. Either drops a group it leaves with no steps and says so. A workflow keeps up to 200 groups.
+- A Groups list beside the canvas names each group in a labelled text box (up to 120 characters), lists its steps, and offers Select its steps and Ungroup. Ungroup removes the group; its steps stay where they are.
+- The canvas draws a named frame behind each group's drawn cards, sized to them as they move. A frame is drawn only: it takes no focus or selection, the arrows skip it, and the pointer reaches the canvas through it.
+- Groups and each step's `group_id` are saved like any other layout change. On a `revision_conflict` a group another tab added is kept and one ungrouped here stays gone; which group a step is in follows this page. Folding a group (`collapsed`) is kept as stored but not offered yet.
+
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
 - Under `RELAY_PROFILE=production`, `PUT /workflows/{id}/builder/draft` with `{definition, ui}` and `If-Match: <revision>` (0 to start) autosaves; the definition only has to be a JSON object of at most 1 MiB, as `PUT /workflows/{id}` takes (413 `payload_too_large` otherwise). It never changes `workflows.definition`, the status or a version, so a published workflow's hooks keep answering 202.
@@ -2935,6 +2982,35 @@ Part one (D-1602, D-1603) lets a visitor recover their own runs:
 - Without `RELAY_RECOVERY`, the routes don't exist and both answer 404 before reading a body.
 - `GET /demo/runs/{runId}` answers in the production run shape, so a recovered child's carried steps keep `carried_from`. The graded OpenAPI document is unchanged.
 
+Part two (D-1604, D-1605) lets the email outage leave proof that nothing was sent:
+- A side-effect send whose connection was never made (the port refused it, or the name did not resolve, `ECONNREFUSED`, `ENOTFOUND` or `EAI_AGAIN`) still fails `upstream_network`, transient, and is retried as before. It adds no send record and counts as proof of no effect for that attempt (ADR-0009), on every node that sends through the HTTP client.
+- A dropped connection, a reset, an unreachable route, a TLS failure or a timeout is not proof. With several addresses, every one must have refused.
+- The proof follows the existing rules: it holds only for a fresh dispatch (never after a reclaim), and an earlier attempt that may have sent keeps the step's outcome unknown, so recovery still refuses it.
+- A vendor step with no idempotency key (REQ-487) retries a never-made connection too, since nothing was posted.
+- `NOTIFY_EMAIL_URL` sends `notify` email to another host than `MOCK_WORLD_URL`, with the same wire body, and joins the SSRF allowlist. Unset, email goes to the mock world as before; graded leaves it unset.
+
+Part three (D-1606) gives the chaos demo an email outage switch:
+- With `RELAY_DEMO_EMAIL_PORT` set, the chaos controller runs a relay that passes `POST /email/send` to the mock world and answers 404 to anything else. Every answer closes its connection. The demo overlay points the workers' `NOTIFY_EMAIL_URL` at it.
+- `POST /chaos/demo/email-outage` with a live visitor token closes the relay's port for `RELAY_DEMO_EMAIL_OUTAGE_MS` (45 s in the demo), so new connections are refused, and answers 202 with `email_down_until`. A send already in flight finishes. After the outage the relay listens on the same port again.
+- One outage a minute across every visitor: another start within 60 s answers 429 `too_soon` with `Retry-After`. Without a token, or with a lapsed one, 401; without a relay the route answers 404.
+- `GET /chaos/demo/stats` adds `email_down_until` (null while email is up) when the relay runs.
+- Demo workers retry twice, so an email step fails inside one outage instead of waiting it out.
+
+Part four (D-1607) keeps the refund showcase working on a long-lived demo:
+- The mock world refunds each seeded order once (a second refund answers 409), and `pack/` can't change. With `RELAY_DEMO_ORDER_RESET` on, the chaos controller checks every 30 s and calls the mock world's `POST /admin/reset` only when a seeded order is refunded (any one, since part six) and no demo run is `queued`, `running` or `waiting_approval`.
+- The check and the reset run inside one transaction holding `LOCK TABLE runs IN SHARE MODE`, so no run or recovered child can be created between them. The lock waits at most 1 s. The ledger is read once more under the lock, so the counters miss no entry, and a reset whose answer is lost counts once the orders show it landed.
+- `GET /chaos/demo/stats` adds `orders_resetting`, true while a seeded order is refunded and the reset waits for a quiet moment. The counters keep their totals across a reset, and the demo latency is set again.
+- Never a reset while any demo run is live.
+
+Part five (D-1608) puts it on the Try page:
+- A failed run on `#/try` shows "Recover this run" with the same plan the console's Recover dialog shows (restart step, carried, runs again, gates asked again, blocked). Recover is offered only for an eligible plan with nothing blocked, and opens the new run. An already recovered run offers to open its child, and focus moves to the opened run. The trial's hourly limit, a busy pool and a refusal are said in words. A trial without recovery shows no Recover section, and Recover waits while the demo resets its orders.
+- Where the chaos demo has the email switch, an "Email outage" panel takes email down for 45 s and says until when; a second press within the minute is explained.
+- While `orders_resetting` is true the page says the demo is resetting its sample orders and the Start buttons wait, so a visitor never meets a refund's 409.
+
+Part six (D-1609) gives the trial a refund workflow that runs on the mock model:
+- With `RELAY_SEED_DEMO=true`, under any profile, `migrate` also publishes `wf_refund_once_demo`, named "Refund once (demo, rule-based check)". It is the `wf_refund_once` template's steps after the policy check, with the AI check replaced by a condition (`days_since_delivery` under 31), a manual trigger and no AI tokens. Without `RELAY_SEED_DEMO=true` it is not seeded, so graded's seeds are the pack's four.
+- The chaos demo lists it first on the Try page, with a sample input on seeded order `ord_2001`. Since every visitor refunds that same order, the quiet-moment reset (part four) now fires once any seeded order is refunded, not only once all three are.
+
 ### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
 
 Depends on REQ-267 and REQ-432. Decision D-682.
@@ -3150,6 +3226,15 @@ Depends on part two. Decision D-1660.
 - Notion narrows a full page of 100 with an `and` filter built from `match` (`is_empty` for ""); every page it returns is then checked for an exact match on a property of the named type, and only then cut to `limit` (a literal whole number 1 to 100, default 10). `truncated` is true when Notion has more. Data sources and pages in the trash are skipped. A bad shape, a non-number for number, a non-boolean for checkbox, non-text for the rest and a null that a template rendered (only a literal "" asks for empty) are refused before the call, and the shape and literal limit at publish.
 - A `notion_update_page` step sets `properties` on the page `page_id`, in the shorthand of part two, with PATCH, as a side effect with the dispatching checkpoint and `{run_id}:{step_seq}`. Setting the same values again leaves the same page, so a timeout, a 5xx or Notion's 409 edit collision is retried. The badge shows "May repeat" (Notion). The output is `{page_id, url}`.
 - Both pin Notion-Version 2026-03-11, take the credential rule of part two, are opened only for `https://api.notion.com`, are left out of the api catalog without `RELAY_CONNECTIONS`, and need the engine feature `notion_query_update_steps`.
+
+### REQ-473 Sheets, Airtable and Notion steps, part five: find and update Google Sheets rows (v2 Could, G10, size S, GR)
+
+Depends on REQ-487 part two. Decision D-1661.
+
+- With the extension catalog and `RELAY_CONNECTIONS` on, a `sheets_find_rows` step reads one block of a tab, rows `first_row` (default 1) to `first_row` + 999 and columns A to `last_column` (default Z), as unformatted values, and lists the rows whose cells equal `match`: 1 to 10 column letters, each text, a number or true/false, compared exactly (a missing cell is ""). It is a read: no step key, retried like any read. The output is `{rows: [{row, values}], count, truncated}`, with `values` keyed by column letter, cut to `limit` (a literal whole number 1 to 100, default 10) after the check; `truncated` is true when more rows matched than `limit` or the tab's grid, read first with one small request, goes on past the block. A `first_row` past the grid lists nothing; a missing tab fails the step.
+- A null that a template rendered, a value that isn't text, a number or true/false, a match column past `last_column`, a bad column letter and a bad `first_row` are refused before the call, and literal ones at publish.
+- A `sheets_update_row` step sets the cells `columns` (keyed by letter, null or "" clears) in the row `row` (a row number as text, so a find's output fits) with values.batchUpdate, one range per cell and RAW values, as a side effect with the dispatching checkpoint and `{run_id}:{step_seq}`. Cells it doesn't name keep their values. Writing the same values again leaves the same row, so a timeout or 5xx is retried like any send. The badge shows "May repeat" (Google Sheets). The output is `{spreadsheet_id, row, updated_cells}`.
+- Both take the spreadsheet, tab and credential rules of REQ-487 part two, are opened only for `https://sheets.googleapis.com`, are left out of the api catalog without `RELAY_CONNECTIONS`, and need the engine feature `sheets_find_update_steps`.
 
 ### REQ-477 Integration test suite and drills (v2 Must, G10, size M)
 
@@ -3415,15 +3500,18 @@ Depends on REQ-212 and REQ-430. Decision D-685.
 - Of the admin routes, only runtime settings accept API keys. Key management, secrets, outbound webhooks, audit, retention and erasure stay session-only in the default production configuration.
 - Migration `0039_api_key_settings_scope.sql` adds `settings:manage` to the allowed scopes while retaining existing grants. The validated constraint accepts the new scope and rejects unknown scopes. Rerunning migrations applies nothing.
 
-### REQ-447 Admin test suite, part one (v2 Must, G9, size M)
-Depends on REQ-430 to REQ-446. Decision D-1422.
+### REQ-447 Admin test suite (v2 Must, G9, size M)
+Depends on REQ-430 to REQ-446. Decisions D-1422, D-1584. Part one covers the wizard and the settings sections; part two covers members, keys, automation and the config round-trip.
 - `test/browser/console-admin.browser.test.ts` drives the console in Chromium against a real api and Postgres, in `pnpm test:browser`.
 - Setup wizard end to end: on a production deployment with `RELAY_SETUP_WIZARD` and no workflows yet, an owner names the workspace, confirms sign-in, sees that invitations need OIDC, continues and starts a blank workflow; the browser lands in its builder, the api reports setup complete with the new name, and a reload opens the console, not the wizard.
 - Changed by an admin: run retention (Data and retention), a rate limit (Runtime limits) and a session timeout (Security), each through its form; the page shows the new value, and each change writes exactly one audit row (`retention_changed` on the workspace, `setting_changed` on the setting).
 - Refused for an editor: the Admin nav hides API keys, Secrets, Outbound webhooks and Security; Members, Data and retention, Runtime limits, Security and System each say only admins and owners can use them and show no form; the api answers 403 to the same changes and writes no audit row.
 - Graded profile: with no sign-in, the token tab gets "Settings need a signed-in session." on every admin section and no form or field, and the settings routes answer 404 to the demo token.
 - Axe finds no WCAG 2.2 AA violation on any admin section in light or dark.
-- Part two adds the config export and import round-trip once REQ-445 exists, and the members, keys and automation sections' changes.
+- Part two, members: an admin changes an editor's role to admin and removes another member; the page confirms each, and each writes one audit row (`role_set` with the old and new role, `member_removed`).
+- Part two, API keys: an admin creates a key and sees its value once; the key reads `GET /runs`; after a typed-name revoke it gets 401. The trail holds one `created` and one `revoked` row for the same key and never the key value.
+- Part two, automation: saving a secret and revoking its version, creating an outbound webhook, and pausing then resuming a schedule each write one audit row (`version_added`, `version_revoked`, `endpoint_created`, `schedule_paused`, `schedule_resumed`).
+- Part two, config round-trip (REQ-445): the api exports the settings, an admin changes a runtime limit in the console, a dry-run import of the export lists that one setting with its before and after values and changes nothing, the applied import restores it, the page shows the old value after a reload, and the import writes one `setting_changed` row.
 
 ### REQ-448 Organization, workspace and project model (v2 Must, G9, size M)
 Depends on REQ-210. Decisions D-900, D-901.
@@ -3978,6 +4066,18 @@ Part two, schedules (D-1676):
 - One run per occurrence: `eval_runs` has a unique index on `(workspace_id, suite_name, scheduled_for)`, so two workers can never queue the same occurrence twice, and a fire that dies before commit leaves nothing behind.
 - An occurrence is skipped, and the schedule moves on, when a run of the suite is still queued or running (REQ-233's `overlap: skip`), when the workspace is at its 3 active runs (counted under the same lock the api's start takes), or when the suite is gone. A cron that no longer parses stops the schedule (`next_fire_at` null) and logs an error.
 - Runs carry `scheduled_for` (null for a run started by hand). The console's suite panel shows the schedule, read only, and marks a scheduled run "by schedule". Under graded, or with the flag off, the routes don't exist (404) and the graded `apps/api/openapi.json` is unchanged.
+
+### REQ-501 Model change diff (v2 Should, G12, size M)
+
+Depends on REQ-500 and REQ-415. Decisions D-1677 onward. Before a route's model or prompt changes, the eval suite runs on the old and the new, the diff shows the answers that changed per case and the pass-rate delta, and publishing the route change is blocked below a threshold unless overridden (audited). Built in parts: comparing two runs first, then the route-change gate once eval runs can be pinned to a route version.
+
+Part one, comparing runs (D-1677):
+
+- With `RELAY_EVAL_SUITES` on, `GET /ai/eval-runs/{id}/compare?against={other}` compares run `id` (the head) with run `other` (the base) of the same suite, under `workflows:read`. Runs of different suites are 422 `eval_runs_not_comparable`; an unknown run, or one in another workspace, is 404; a missing `against` is 400.
+- Cases are matched by case id, so two versions of a suite that reorder or add cases still line up. Only cases both runs have scored are compared, so either run may still be going. Cases only one run scored are listed in `only_in_base` and `only_in_head`.
+- Each compared case is `fixed` (passes now and didn't), `broke` (passed and doesn't now), `answer_changed` (same pass or not, but another answer, another error code, other wrong fields, or fail turned error or back), or unchanged. Answers compare by value, so key order doesn't count. `changes` lists each changed case with both sides' outcome, answer, wrong fields and error code, in the head run's case order; `counts` totals them.
+- `pass_rate` gives both runs' pass rates over the compared cases and their delta (head minus base), all null when no case was compared.
+- The console's run panel has "Compare with an earlier run": picking a run of the suite started before this one shows the two pass rates, the change in points, the fixed, broke and changed counts and a table of changed cases. It reads again while either run is still going. Under graded, or with the flag off, the route doesn't exist (404) and the graded `apps/api/openapi.json` is unchanged.
 
 ### REQ-284 `wait_event` step (v2 Should, G6, GR, size M)
 

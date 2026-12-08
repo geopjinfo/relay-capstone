@@ -248,3 +248,19 @@
 :root[data-motion='reduced'] .react-flow__node.describe-arrive {
   animation: none;
 }
+
+/* A note reads as paper beside the steps, not as one of them (REQ-326 part four). */
+.graph-note {
+  border-color: var(--border-strong);
+  background: var(--subtle);
+}
+
+/* A frame sits behind its cards and lets the pointer through to the canvas around them. */
+.graph-canvas .react-flow__node-frame {
+  pointer-events: none !important;
+}
+
+.graph-group {
+  border-color: var(--border-strong);
+  color: var(--fg-muted);
+}

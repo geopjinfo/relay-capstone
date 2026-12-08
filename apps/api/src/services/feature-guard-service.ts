@@ -36,6 +36,7 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   airtable_find_update_steps: 'RELAY_EXT_CATALOG',
   notion_query_update_steps: 'RELAY_EXT_CATALOG',
   call_workflow_step: 'RELAY_SUBWORKFLOWS',
+  sheets_find_update_steps: 'RELAY_EXT_CATALOG',
 };
 
 export interface FeatureRefusal {

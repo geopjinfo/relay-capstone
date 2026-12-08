@@ -1,0 +1,117 @@
+import { randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import { pino } from 'pino';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
+import { orderReset } from '../../src/order-reset.js';
+
+// REQ-585 part four against real Postgres: the share lock holds new runs back until the reset
+// is done, and a live run stops the reset.
+let db: TestDatabase;
+let server: Server;
+let url = '';
+let resetCalls = 0;
+// The reset handler waits on this, so a test can act while the lock is held.
+let releaseReset: () => void = () => undefined;
+let resetReached: () => void = () => undefined;
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  server = createServer((req, res) => {
+    if (req.url === '/admin/reset') {
+      resetCalls++;
+      resetReached();
+      new Promise<void>((r) => {
+        releaseReset = r;
+      })
+        .then(() => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end('{}');
+        })
+        .catch(() => undefined);
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"status":"refunded"}');
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const address = server.address();
+  url = `http://127.0.0.1:${String(typeof address === 'object' && address !== null ? address.port : 0)}`;
+});
+
+afterAll(async () => {
+  server.close();
+  await db.drop();
+});
+
+async function workflow(): Promise<string> {
+  const id = `wf_${randomUUID().slice(0, 8)}`;
+  const definition = {
+    id,
+    name: 'Reset test',
+    trigger: { type: 'manual' },
+    entry: 'a',
+    nodes: [{ id: 'a', type: 'delay', params: { seconds: 1 }, next: null }],
+  };
+  await db.pool.query(
+    `INSERT INTO workflows (id, name, definition, status) VALUES ($1, 'Reset test', $2, 'draft')`,
+    [id, definition],
+  );
+  return id;
+}
+
+async function insertRun(workflowId: string, status: string): Promise<string> {
+  const id = `run_${randomUUID()}`;
+  await db.pool.query(
+    `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, input, trace_id)
+     SELECT $1, w.id, w.definition, $3, 'manual', '{}', $4 FROM workflows w WHERE w.id = $2`,
+    [id, workflowId, status, randomUUID().replaceAll('-', '')],
+  );
+  return id;
+}
+
+function subject() {
+  return orderReset({
+    connect: () => db.pool.connect(),
+    mockWorldUrl: url,
+    orderIds: ['ord_2001'],
+    log: pino({ level: 'silent' }),
+    onReset: () => undefined,
+  });
+}
+
+describe('REQ-585: the quiet-moment order reset on Postgres', () => {
+  it('REQ-585: a queued, running or waiting run stops the reset', async () => {
+    const wf = await workflow();
+    for (const status of ['queued', 'running', 'waiting_approval']) {
+      const id = await insertRun(wf, status);
+      expect(await subject().tick(), status).toBe('waiting');
+      await db.pool.query(
+        `UPDATE runs SET status = 'succeeded', finished_at = now() WHERE id = $1`,
+        [id],
+      );
+    }
+    expect(resetCalls).toBe(0);
+  });
+
+  it('REQ-585: a new run waits for the reset to finish before it is written', async () => {
+    const wf = await workflow();
+    const reached = new Promise<void>((r) => {
+      resetReached = r;
+    });
+    const tick = subject().tick();
+    await reached;
+    let inserted = false;
+    const insert = insertRun(wf, 'queued').then(() => {
+      inserted = true;
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    // Held back by the share lock while the reset call is open.
+    expect(inserted).toBe(false);
+    releaseReset();
+    expect(await tick).toBe('reset');
+    await insert;
+    expect(inserted).toBe(true);
+    expect(resetCalls).toBe(1);
+  });
+});

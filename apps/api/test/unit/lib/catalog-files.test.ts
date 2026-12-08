@@ -96,3 +96,13 @@ describe('omittedNodeTypes for Notion query and update', () => {
     );
   });
 });
+
+describe('omittedNodeTypes for Sheets find and update', () => {
+  it('REQ-473: the api leaves the Sheets find and update steps out while RELAY_CONNECTIONS is off', () => {
+    const r = resolveProfile({ RELAY_PROFILE: 'production', RELAY_EXT_CATALOG: 'true' }, 'api');
+    if (!r.ok) throw new Error(JSON.stringify(r.issues));
+    expect(omittedNodeTypes(r.flags)).toEqual(
+      expect.arrayContaining(['sheets_find_rows', 'sheets_update_row']),
+    );
+  });
+});

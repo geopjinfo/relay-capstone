@@ -68,6 +68,7 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 | Back up, restore the compose database | `pnpm db:backup [dir]`, `pnpm db:restore <file> --yes` | yes |
 | Point-in-time backups, restore, drill | `pnpm db:pitr base\|wal <dir>`, `pnpm db:pitr restore <dir> [--to <time>] --yes`, `pnpm db:pitr drill <dir>` (needs `RELAY_BACKUP_KEY_FILE` and `compose.pitr.yaml`) | yes |
 | Backup and restore | `pg_dump` and `pg_restore` through `docker compose exec` ([RUNBOOK.md](docs/RUNBOOK.md#backup-and-restore)) | yes, by hand |
+| Landing page counts | `docker compose logs --no-log-prefix site \| pnpm site:stats` (site built with `RELAY_SITE_ANALYTICS=on`, REQ-403) | yes |
 | Load test | `pnpm load --scenario <1-4>` (SAD section 2 scenarios against a running stack) | yes, with the stack up |
 | Purge | `pnpm db:purge` (SAD 13.1.5) | deferred |
 
@@ -78,6 +79,7 @@ Every flag is an env var, off by default (PLAYBOOK section 9). Remove a flag onc
 |---|---|---|---|
 | `NL_COMPILER_ENABLED` | `false` | George | The compiler becomes core, or is cut (D-011) |
 | `AI_PROVIDER=prism` | `mock` | George | Prism-lite cut, or adopted as the default gateway after an EXPERIMENTS.md entry |
+| `RELAY_SITE_ANALYTICS` (site image build arg) | `off` | George | Landing analytics cut, or the demo instance turns it on for good (REQ-403) |
 | `OTEL_ENABLED` | `false` | George | Tracing on by default after measuring its cost |
 | `RELAY_EXT_CATALOG` | `false`; refused under `RELAY_PROFILE=graded` | George | On by default in the production profile once the first extension node ships (REQ-207, D-277) |
 | `RELAY_API_KEYS` | `false`; `true` under `RELAY_PROFILE=production`; refused under `graded` | George | Removed when the graded profile is retired and keys are the only platform credential (REQ-212, D-283) |
