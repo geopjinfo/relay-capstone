@@ -1375,6 +1375,13 @@ Depends on REQ-214 and REQ-225. Decision D-1491. Production profile only; graded
 - `docs/asvs-l2-report.md` gives every Level 1 and 2 requirement a verdict at assessment and now, with evidence, and lists each remaining gap as an exception with its reason (D-420). SAD 11.1 states the authentication pathways, field-level rules, cryptographic inventory, key management, patch timeframes and log inventory.
 - Every SSO sign-in sends `max_age` (`RELAY_OIDC_MAX_AGE_SECONDS`, by default the absolute session lifetime) and refuses, as `sso_failed`, an ID token with no `auth_time` or one older than that, so a provider session can't outlive a Relay one.
 
+### REQ-271 CD and supply chain, part one: release images (v2 Should, G5)
+- Decision D-1705. `.github/workflows/release.yml` starts only on a `v*` tag push or a manual run, never on a pull request. Only a tag pushes; a manual run builds the images and pushes nothing. A tag that isn't `vMAJOR.MINOR.PATCH[-pre]`, or whose commit is not on main, stops the job before anything is pushed.
+- For each of the api, worker and Prism-lite Dockerfiles, it builds the image with a BuildKit SBOM and max-mode provenance attached, and pushes it to `ghcr.io/<owner>/relay-<image>` tagged `sha-<12-char commit>`, plus the version on a tag.
+- It signs the pushed digest, never a tag, keyless with cosign, and records a GitHub build provenance attestation for the digest, pushed to the registry.
+- The workflow's token holds `contents: read` everywhere. Only the image job adds `packages: write`, `id-token: write` and `attestations: write`. Every action is pinned by full commit SHA.
+- The RUNBOOK explains how to verify a release image's signature, attestation and SBOM before deploying it. Part two adds image and dependency scanning and SAST to `ci:local` and the nightly job.
+
 ### REQ-272 Backups: point-in-time recovery, encrypted, with restore and rollback drills (v2 Must, G5)
 - `compose.pitr.yaml` turns on WAL archiving (`archive_timeout` 60 s) into a `walarchive` volume; the graded compose file is unchanged and never loads it (D-405).
 - `pnpm db:pitr base <dir>` writes a self-contained physical base backup (`pg_basebackup -Ft -X fetch`) and `pnpm db:pitr wal <dir>` copies new WAL segments, backup labels and timeline history files, each once, checks each copy decrypts to the bytes the archive sums, flushes it, then removes it from the archive volume; a file already shipped is removed only if it matches, a `.partial` segment is dropped, and anything else in the archive is ignored. One run at a time holds a backup directory.

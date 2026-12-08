@@ -67,7 +67,7 @@ By chapter, now:
 | V13.2.1 | accepted | Internal services use individual least-privilege logins on a private network, without client certificates. |
 | V13.2.4 | P7 | As V1.3.6: an egress allowlist belongs at the firewall or forward proxy (RUNBOOK "Outbound traffic"). |
 | V13.2.5 | P7 | As V13.2.4. |
-| V15.1.2 | P4 | No SBOM yet; it needs a new tool. |
+| V15.1.2 | P4 | Release images carry an SBOM (REQ-271); the source tree still has none. |
 | V16.4.2 | accepted | Logs on the host are as safe as the host; the audit trail is hash-chained. |
 | V16.4.3 | P8 | Shipping logs to another host is the operator's service; the RUNBOOK says how. |
 
@@ -370,7 +370,7 @@ Two more proposals have no row of their own:
 | Requirement | At assessment | Now | Evidence | Change or reason |
 |---|---|---|---|---|
 | V15.1.1 | Not met | Met | SAD.md:1961-1975 (Supply chain) and SAD.md:2419 cover pinning, frozen installs and a manual `pnpm audit`, but define no remediation time frames for vulnerable components nor a general update cadence ("monthly `pnpm outdated`" is only the fallback if no bot) | Documented (D-420): SAD 11.1 patch timeframes. |
-| V15.1.2 | Partial | Exception | Direct deps inventoried with exact versions (SAD.md:2079 on), `pnpm-lock.yaml` with integrity hashes for every package, `.npmrc` `save-exact=true`, `engine-strict`, `onlyBuiltDependencies`. No SBOM: CycloneDX deferred (SAD.md:1969, 2299, 2508); registry trust is implicit (default npmjs) | P4: No SBOM yet; it needs a new tool. |
+| V15.1.2 | Partial | Exception | Direct deps inventoried with exact versions (SAD.md:2079 on), `pnpm-lock.yaml` with integrity hashes for every package, `.npmrc` `save-exact=true`, `engine-strict`, `onlyBuiltDependencies`. Release images carry a BuildKit SBOM (REQ-271); the source tree has no CycloneDX SBOM; registry trust is implicit (default npmjs) | P4: Release images carry an SBOM (REQ-271); the source tree still has none. |
 | V15.1.3 | Met | Met | SAD.md:2029 (13.1.9 Consumption bounds) names the expensive paths (model calls, upstream calls, bulk actions, SSE streams, login argon2, exports) and the defenses: async worker queue, step cap, timeouts, `max_tokens`, response cap, `RELAY_MAX_READY_JOBS` admission, per-key/IP rate limits, bulk rate per second | - |
 | V15.2.1 | Partial | Met | `pnpm audit --prod` today: 0 critical, 0 high, 3 moderate (`glob` <13.0.7 and `minimatch` <11.0.1, transitive under `@opentelemetry/auto-instrumentations-node` > resource-detector-gcp > gaxios > rimraf, and api tooling). Without V15.1.1 time frames compliance can't be shown, and `pnpm audit` is not a CI step (D-220, SAD.md:2370) | Fixed (D-408): `pnpm audit:prod` (high and critical) in CI and `ci:local`; the patch timeframes are in SAD 11.1. |
 | V15.2.2 | Met | Met | Built: `RELAY_RATE_LIMITS` on in production (lib/rate-limiter.ts:171-182, auth-prehandler.ts:150-154), queue admission 503 `queue_full` (`RELAY_QUEUE_ADMISSION`), login throttle before argon2 (REQ-216), body limits and 15 s request timeout (app.ts:79,103), DB statement/lock/idle timeouts (config.ts), `RELAY_EVENTS_MAX_STREAMS`, `RELAY_BULK_RATE_PER_SECOND`, list `limit` <= 200 | - |
