@@ -8,7 +8,7 @@ import {
   type JSX,
   type KeyboardEvent,
 } from 'react';
-import type { WorkflowDefinition } from '@relay/contract';
+import type { WorkflowDefinition, WorkflowUi } from '@relay/contract';
 import type { UndoAction } from '@relay/contract/undo-handler';
 import { Button } from '../components/button.js';
 import { PresenceBar } from './presence-bar.js';
@@ -26,10 +26,13 @@ import type { CodeStepEvent } from './code-editor.js';
 import { useView } from '../app/view.js';
 import { DefinitionJsonPanel, useJsonViewPreference } from './definition-json-panel.js';
 import type { AnswerRename } from './ask-ai-composer.js';
-import { Canvas } from './canvas.js';
+import { Canvas, type CardPosition } from './canvas.js';
 import { ComparePanel } from './compare-panel.js';
+import { seedFromUi, uiFor, type LayoutSeed } from './layout-sidecar.js';
+import { layoutGraph } from './layout.js';
 import { UndoSection } from './undo-section.js';
 import { handlerIdFor, undoModeOf, undoSaveOf, withUndoRouting } from './undo-model.js';
+import { useLayoutSave } from './use-layout-save.js';
 import { useUndoHandler } from './use-undo-handler.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
@@ -180,7 +183,15 @@ function WayOut(props: {
 export function BuilderEditor(props: {
   workflowId: string;
   definition: WorkflowDefinition;
+  /** The stored layout and its revision; null keeps the layout as page state (graded). */
+  layout?: { readonly ui: WorkflowUi; readonly revision: number } | null;
 }): JSX.Element {
+  // Seeded once from the stored layout: names, branch names and cards placed by hand.
+  const [seed] = useState<LayoutSeed>(() =>
+    props.layout == null
+      ? { names: {}, branchNames: {}, pinned: {} }
+      : seedFromUi(props.layout.ui, layoutGraph(buildGraph(props.definition))),
+  );
   const [history, setHistory] = useState<History<WorkflowDefinition>>(() =>
     startHistory(props.definition),
   );
@@ -231,6 +242,9 @@ export function BuilderEditor(props: {
   const setStatus = useCallback((text: string) => {
     setSaid((prev) => ({ text, n: prev.n + 1 }));
   }, []);
+  const saveLayout = useLayoutSave(props.workflowId, props.layout ?? null, (message) => {
+    setStatus(`The layout didn't save: ${message}.`);
+  });
   // After a panel action the button pressed may be gone; focus goes to the panel's heading.
   const heading = useRef<HTMLHeadingElement>(null);
   const [focusHeading, setFocusHeading] = useState(0);
@@ -256,11 +270,14 @@ export function BuilderEditor(props: {
     () => Object.fromEntries((catalog.data?.nodes ?? []).map((n) => [n.type, n.ui?.name])),
     [catalog.data],
   );
-  // Plain step names are page state until the layout sidecar keeps them (REQ-313, REQ-314).
-  const [names, setNames] = useState<Readonly<Record<string, string>>>({});
+  // Plain step names, kept in the layout sidecar in production (REQ-313, REQ-326 part three).
+  const [names, setNames] = useState<Readonly<Record<string, string>>>(seed.names);
   // A new step can get a freed id back (`delay` after `delay` was deleted): it starts unnamed.
-  // Branch names are page state the same way (`branch_labels`, REQ-320).
-  const [branchNames, setBranchNames] = useState<Readonly<Record<string, BranchNames>>>({});
+  // Branch names are kept the same way (`branch_labels`, REQ-320).
+  const [branchNames, setBranchNames] = useState<Readonly<Record<string, BranchNames>>>(
+    seed.branchNames,
+  );
+  const [pinned, setPinned] = useState<Readonly<Record<string, CardPosition>>>(seed.pinned);
   const forget = (ids: readonly string[]): void => {
     const drop = <T,>(prev: Readonly<Record<string, T>>): Readonly<Record<string, T>> =>
       ids.some((id) => Object.hasOwn(prev, id))
@@ -268,6 +285,7 @@ export function BuilderEditor(props: {
         : prev;
     setNames(drop);
     setBranchNames(drop);
+    setPinned(drop);
   };
   // Bumped when a field loses focus, which choosing another step always does, so a later edit
   // to the same field is its own undo step.
@@ -353,6 +371,31 @@ export function BuilderEditor(props: {
   const [kept, setKept] = useState(() => ({ from: fresh, graph: fresh }));
   const drawn = kept.from === fresh ? kept.graph : keepUnchanged(kept.graph, fresh);
   if (kept.from !== fresh) setKept({ from: fresh, graph: drawn });
+  // What the stored layout depends on: the cards and links, names and hand placements. Badges,
+  // checks, paths and test runs change the drawn cards but never this, so they save nothing.
+  const layoutKey = useMemo(
+    () =>
+      JSON.stringify([
+        graph.nodes.map((n) => n.id),
+        graph.edges.map((e) => [e.source, e.target, e.data?.branch ?? '']),
+        names,
+        branchNames,
+        pinned,
+      ]),
+    [graph, names, branchNames, pinned],
+  );
+  // Compared, not counted, so opening (and StrictMode's second run) saves nothing.
+  const lastLayout = useRef(layoutKey);
+  useEffect(() => {
+    if (lastLayout.current === layoutKey) return;
+    lastLayout.current = layoutKey;
+    const seed = { names, branchNames, pinned };
+    // Built when the save runs, from the definition as it is then.
+    saveLayout((stored) => {
+      const at = shownNow.current;
+      return uiFor(stored, at, seed, layoutGraph(buildGraph(at)));
+    });
+  }, [layoutKey, names, branchNames, pinned, saveLayout]);
   // Under 768 px the Steps list is the editor and the canvas waits behind a button (REQ-317).
   const [showCanvas, setShowCanvas] = useState(false);
   const canvasId = useId();
@@ -811,6 +854,8 @@ export function BuilderEditor(props: {
                       ? {}
                       : { onFailure: definition.on_failure.workflow_id })}
                     arriving={review.arriving}
+                    pinned={pinned}
+                    onPinnedChange={setPinned}
                   />
                 </TestRunContext.Provider>
               </DraftedContext.Provider>

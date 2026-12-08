@@ -103,6 +103,7 @@ export const queryKeys = {
   template: (id: string) => ['templates', id] as const,
   aiConnections: () => ['ai', 'connections'] as const,
   aiBudgets: () => ['ai', 'budgets'] as const,
+  builderLayout: (workflowId: string) => ['workflows', workflowId, 'builder'] as const,
   integrations: () => ['integrations'] as const,
   integration: (name: string) => ['integrations', name] as const,
   integrationOperation: (name: string, operation: string, version: number) =>
