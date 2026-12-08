@@ -1,6 +1,12 @@
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ApprovalList, ProductionRunResponse, TriggerResponse } from '@relay/contract';
+import {
+  ApprovalList,
+  isSendNode,
+  ProductionRunResponse,
+  TriggerResponse,
+  type PatternNode,
+} from '@relay/contract';
 import { createLogger } from '../../apps/chaos/src/logger.js';
 import { githubCallsFromManifests, mockGithub } from '../../apps/chaos/src/mock-github.js';
 import {
@@ -34,7 +40,30 @@ const AUTH = { authorization: `Bearer ${STACK_TOKEN}` };
 const KEK = Buffer.alloc(32, 9).toString('base64');
 const HOOK_SECRET = 'whsec_showcase_e2e_0001';
 const GITHUB_TOKEN = 'Bearer ghp_showcase_e2e_0001';
-const SEND_TYPES = new Set(['notify', 'order_action']);
+/** The mock world's own actions; the revert goes to the mock GitHub instead. */
+const WORLD_TYPES = new Set(['notify', 'order_action']);
+
+/**
+ * The gates each sample passes, in order. Stated here rather than read from the run, so a
+ * condition that routes to the wrong gate, or skips one, fails the test. A new sample must add
+ * its line.
+ */
+const GATES: Readonly<Record<string, readonly string[]>> = {
+  'wf_refund_once/Refund approved': ['agent_gate'],
+  'wf_refund_once/Over the limit, manager approves': ['manager_gate'],
+  'wf_refund_once/Refund rejected at the gate': ['agent_gate'],
+  'wf_refund_once/Outside the policy': [],
+  'wf_refund_once/Order service refuses the refund': ['agent_gate'],
+  'wf_triage_guarded/Refund approved': ['refund_gate'],
+  'wf_triage_guarded/Unsure goes to a person': [],
+  // The input guard holds the ai step itself before any model call (REQ-499).
+  'wf_triage_guarded/Try an injection': ['classify'],
+  'wf_triage_guarded/Order service refuses the refund': ['refund_gate'],
+  'wf_incident_rollback/Rollback approved': ['rollback_gate'],
+  'wf_incident_rollback/Rollback declined': ['rollback_gate'],
+  'wf_incident_rollback/No rollback needed': [],
+  'wf_incident_rollback/GitHub refuses the revert': ['rollback_gate'],
+};
 
 const PRODUCTION = {
   RELAY_PROFILE: 'production',
@@ -51,6 +80,7 @@ interface Sample {
   readonly approvals: Readonly<Record<string, string>>;
   readonly expectedStatus: string;
   readonly sends: readonly string[];
+  readonly nodes: ReadonlyMap<string, PatternNode>;
 }
 
 // A production run: its guarded steps carry `guard`, which the graded Run refuses.
@@ -63,29 +93,59 @@ const strings = (v: unknown): readonly string[] =>
 
 const manifests = loadShowcaseManifests(fileURLToPath(TEMPLATES));
 
-/** Every sample of every showcase, as its manifest states it. */
+function fail(where: string, what: string): never {
+  throw new Error(`${where}: ${what}`);
+}
+
+/** Every sample of every showcase, as its manifest states it; a malformed one fails the file. */
 const samples: readonly Sample[] = manifests.flatMap((m) => {
-  if (!isRecord(m) || typeof m['id'] !== 'string' || !Array.isArray(m['samples'])) return [];
+  if (!isRecord(m) || typeof m['id'] !== 'string' || !Array.isArray(m['samples'])) {
+    return fail('a showcase manifest', 'has no id or samples');
+  }
   const template = m['id'];
-  return m['samples'].flatMap((s: unknown) => {
-    if (!isRecord(s) || !isRecord(s['fixtures'])) return [];
-    const fixtures = s['fixtures'];
-    const trigger = isRecord(fixtures['trigger']) ? fixtures['trigger'] : {};
-    const approvals = isRecord(fixtures['approvals']) ? fixtures['approvals'] : {};
-    return [
-      {
-        template,
-        name: String(s['name']),
-        body: trigger['body'] ?? {},
-        approvals: Object.fromEntries(
-          Object.entries(approvals).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v]] : [])),
-        ),
-        expectedStatus: String(s['expected_status']),
-        sends: strings(s['sends']),
-      },
-    ];
+  const definition = isRecord(m['definition']) ? m['definition'] : {};
+  const nodes = new Map<string, PatternNode>(
+    (Array.isArray(definition['nodes']) ? definition['nodes'] : []).flatMap((n: unknown) =>
+      isRecord(n) && typeof n['id'] === 'string' && typeof n['type'] === 'string'
+        ? [
+            [
+              n['id'],
+              { id: n['id'], type: n['type'], params: isRecord(n['params']) ? n['params'] : {} },
+            ],
+          ]
+        : [],
+    ),
+  );
+  return m['samples'].map((s: unknown): Sample => {
+    const where = `${template} sample ${isRecord(s) ? String(s['name']) : '?'}`;
+    if (!isRecord(s) || typeof s['name'] !== 'string') return fail(where, 'has no name');
+    const fixtures = isRecord(s['fixtures']) ? s['fixtures'] : fail(where, 'has no fixtures');
+    const trigger = isRecord(fixtures['trigger'])
+      ? fixtures['trigger']
+      : fail(where, 'has no trigger');
+    const approvals = fixtures['approvals'] ?? {};
+    if (!isRecord(approvals)) return fail(where, 'approvals is not an object');
+    for (const v of Object.values(approvals)) {
+      if (v !== 'approve' && v !== 'reject')
+        fail(where, `approval ${String(v)} is not approve or reject`);
+    }
+    if (typeof s['expected_status'] !== 'string') return fail(where, 'has no expected_status');
+    if (!Array.isArray(s['sends'])) return fail(where, 'has no sends');
+    return {
+      template,
+      name: s['name'],
+      body: trigger['body'] ?? fail(where, 'has no trigger body'),
+      approvals: Object.fromEntries(Object.entries(approvals).map(([k, v]) => [k, String(v)])),
+      expectedStatus: s['expected_status'],
+      sends: strings(s['sends']),
+      nodes,
+    };
   });
 });
+const sampleCount = manifests.reduce<number>(
+  (n, m) => n + (isRecord(m) && Array.isArray(m['samples']) ? m['samples'].length : 0),
+  0,
+);
 
 let db: TestDatabase | undefined;
 let world: MockWorld | undefined;
@@ -129,42 +189,65 @@ async function readRun(runId: string): Promise<Run> {
 }
 
 /** Plays the run to its end, deciding each gate as the sample says (approve when it says nothing). */
-async function playToEnd(runId: string, sample: Sample): Promise<Run> {
+async function playToEnd(
+  runId: string,
+  sample: Sample,
+): Promise<{ readonly run: Run; readonly gates: readonly string[] }> {
   const deadline = Date.now() + 60_000;
   const decided = new Set<string>();
+  const gates: string[] = [];
   for (;;) {
     const run = await readRun(runId);
-    if (['succeeded', 'failed', 'cancelled'].includes(run.status)) return run;
+    if (['succeeded', 'failed', 'cancelled'].includes(run.status)) return { run, gates };
     if (run.status === 'waiting_approval') {
       const pending = ApprovalList.parse(
         await (await ok(api('GET', '/approvals?status=pending'), 200)).json(),
       ).find((a) => a.run_id === runId && !decided.has(a.id));
       if (pending !== undefined) {
         decided.add(pending.id);
+        gates.push(pending.node_id);
         const choice = sample.approvals[pending.node_id] === 'reject' ? 'reject' : 'approve';
         await ok(api('POST', `/approvals/${pending.id}/${choice}`), 200);
       }
     }
-    if (Date.now() > deadline) throw new Error(`run ${runId} is still ${run.status}`);
+    if (Date.now() > deadline) {
+      throw new Error(`run ${runId} is still ${run.status}: ${JSON.stringify(run.steps)}`);
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
 }
 
-/** The send steps a run tried, in order, once each however many attempts: as a sample's `sends`. */
-function sendsOf(run: Run): readonly string[] {
+/**
+ * The send steps a run tried, in order, once each however many attempts: as a sample's `sends`,
+ * and as the simulator counts them (a step that ended succeeded or failed).
+ */
+function sendsOf(run: Run, sample: Sample): readonly string[] {
   const seen = new Set<number>();
   return run.steps.flatMap((s) => {
-    const send =
-      SEND_TYPES.has(s.type) ||
-      (s.type === 'http_request' &&
-        'input' in s &&
-        isRecord(s.input) &&
-        s.input['method'] !== 'GET');
-    if (!send || seen.has(s.step_seq) || s.status === 'waiting') return [];
+    const node = sample.nodes.get(s.node_id);
+    const ended = s.status === 'succeeded' || s.status === 'failed';
+    if (node === undefined || !isSendNode(node) || !ended || seen.has(s.step_seq)) return [];
     seen.add(s.step_seq);
     return [s.node_id];
   });
 }
+
+/** What the mock world kept since its reset: one entry per side effect it received. */
+async function worldLedger(): Promise<readonly Readonly<Record<string, unknown>>[]> {
+  const res = await fetch(`${world?.url ?? ''}/admin/ledger?since=0`);
+  const body: unknown = await res.json();
+  const entries: unknown[] =
+    isRecord(body) && Array.isArray(body['entries']) ? body['entries'] : [];
+  return entries.filter(isRecord);
+}
+
+/** How many reverts the mock GitHub has opened so far. */
+async function revertsOpened(): Promise<number> {
+  const body: unknown = await (await fetch(`${githubUrl}/health`)).json();
+  return isRecord(body) && typeof body['opened'] === 'number' ? body['opened'] : -1;
+}
+
+let githubUrl = '';
 
 beforeAll(async () => {
   db = await createTestDatabase();
@@ -172,6 +255,7 @@ beforeAll(async () => {
   const modelPort = await model.start();
   const githubPort = await github.start();
   const githubHost = `127.0.0.1:${String(githubPort)}`;
+  githubUrl = `http://${githubHost}`;
   stack = await startStack({
     databaseUrl: db.url,
     mockWorldUrl: world.url,
@@ -215,25 +299,46 @@ describe(
   'the three showcases end to end on mock worlds (G12, REQ-507)',
   { timeout: 90_000 },
   () => {
-    it('REQ-507: every showcase has samples to play, and the demo seeds all three', () => {
+    it('REQ-507: every sample of the three showcases is played, and each has its gates stated', () => {
       expect(new Set(samples.map((s) => s.template))).toEqual(new Set(SHOWCASE_SEED_IDS));
-      expect(samples.length).toBeGreaterThanOrEqual(SHOWCASE_SEED_IDS.length * 3);
+      expect(samples).toHaveLength(sampleCount);
+      expect(samples.map((s) => `${s.template}/${s.name}`).sort()).toEqual(
+        Object.keys(GATES).sort(),
+      );
     });
 
     it.each(samples.map((s) => [s.template, s.name, s] as const))(
       'REQ-507: %s "%s" ends as its sample says and tries the sends it names',
-      async (template, _name, sample) => {
+      async (template, name, sample) => {
+        const openedBefore = await revertsOpened();
         const res = await ok(
           api('POST', `/hooks/${template}`, sample.body, { 'x-relay-secret': HOOK_SECRET }),
           202,
         );
         const runId = TriggerResponse.parse(await res.json()).run_id;
-        const run = await playToEnd(runId, sample);
+        const { run, gates } = await playToEnd(runId, sample);
         expect(run.status, JSON.stringify(run.steps)).toBe(sample.expectedStatus);
-        expect(sendsOf(run)).toEqual(sample.sends);
-        // Nothing the run sent landed twice in the mock world.
+        expect(gates).toEqual(GATES[`${template}/${name}`]);
+        expect(sendsOf(run, sample)).toEqual(sample.sends);
+
+        // What the mock world took is exactly the world sends the run recorded as done, each under
+        // its step's key and none replayed.
+        const done = run.steps
+          .filter((s) => WORLD_TYPES.has(s.type) && s.status === 'succeeded')
+          .map((s) => `${runId}:${String(s.step_seq)}`);
+        const landed = (await worldLedger()).filter(
+          (e) => typeof e['status'] === 'number' && e['status'] < 300,
+        );
+        expect(landed.map((e) => String(e['idempotency_key'])).sort()).toEqual(done.sort());
+        expect(landed.filter((e) => e['replayed'] === true)).toEqual([]);
+        // The revert reached GitHub only when the run says it opened one.
+        const opened = run.steps.filter(
+          (s) => s.node_id === 'open_revert' && s.status === 'succeeded',
+        ).length;
+        expect((await revertsOpened()) - openedBefore).toBe(opened);
         const dup = await runDuplicationCheck(world?.url ?? '');
         expect(dup.code, dup.output).toBe(0);
+        expect(dup.keyless, dup.output).toBe(false);
       },
     );
   },
