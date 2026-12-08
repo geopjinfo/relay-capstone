@@ -11,6 +11,7 @@ import {
 } from '@relay/adapters-redis';
 import {
   createDb,
+  createIntakeHoldRepository,
   createPool,
   createRunEventRepository,
   createUnitOfWork,
@@ -23,6 +24,7 @@ import {
 } from '@relay/db';
 import type { EventBus } from '@relay/platform';
 import { flagOn } from '@relay/contract';
+import { intakeHoldRefusal } from './lib/intake-hold-check.js';
 import { loadCatalogs } from '@relay/engine';
 import { buildApi } from './app.js';
 import { runEventCodec } from './adapters/run-event-codec.js';
@@ -39,9 +41,15 @@ import {
   purgeDatabaseOf,
   type ApiConfig,
 } from './config.js';
+import { createGatewayRouteChat } from './adapters/gateway-chat-client.js';
 import { createGatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createOidcProvider } from './lib/oidc-client.js';
-import { createLocalKekSealer, createLocalSecretCipher, embedderFor } from '@relay/clients';
+import {
+  createErrorReporter,
+  createLocalKekSealer,
+  createLocalSecretCipher,
+  embedderFor,
+} from '@relay/clients';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -55,6 +63,7 @@ import { describeRefusals, featureRefusals } from './services/feature-guard-serv
 import { SCHEDULER_POLL_MS, startScheduler } from './services/schedule-service.js';
 import {
   changeFeedRepositories,
+  secretBindingsEnabled,
   wireApi,
   wireDemoSweep,
   wireLimitsSweeper,
@@ -78,7 +87,10 @@ function configOrExit(): ApiConfig {
 }
 
 const config = configOrExit();
-const logger = createLogger(config.log);
+// Off unless SENTRY_DSN is set; error lines with an `err` also go there (REQ-474, D-1772).
+const errors =
+  config.errors === null ? null : createErrorReporter({ ...config.errors, service: 'relay-api' });
+const logger = createLogger(config.log, undefined, errors);
 
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
 // The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
@@ -146,6 +158,7 @@ const refusals = await featureRefusals(config.flags, createWorkerPresenceReposit
         : 'feature check could not reach the database',
     );
     await pool.end();
+    await errors?.flush(2_000);
     process.exit(1);
   },
 );
@@ -171,6 +184,20 @@ if (
   logger.error(
     'RELAY_KNOWLEDGE_BASE is on but the knowledge base tables are missing: run Postgres with pgvector and migrate (RUNBOOK, Knowledge bases)',
   );
+  await pool.end();
+  process.exit(1);
+}
+const holdRefusal = await intakeHoldRefusal(
+  config.profile,
+  config.flags,
+  createIntakeHoldRepository(db),
+).catch(async (err: unknown) => {
+  logger.error({ err }, 'intake hold check could not reach the database');
+  await pool.end();
+  process.exit(1);
+});
+if (holdRefusal !== null) {
+  logger.error(holdRefusal);
   await pool.end();
   process.exit(1);
 }
@@ -222,6 +249,7 @@ const wired = wireApi({
   catalog,
   extension: catalogs.extension,
   stepCeiling: config.stepCeiling,
+  retryRule: config.retry,
   logger,
   state,
   metrics,
@@ -257,11 +285,13 @@ const wired = wireApi({
       }),
   settingsEnv: config.settingsEnv,
   maxReadyJobs: config.maxReadyJobs,
+  maxHeldRuns: config.maxHeldRuns,
   priorityOffsetMs: config.priorityOffsetMs,
   bulk: config.bulk,
   ...(purgeDb === null ? {} : { purgeDb }),
   ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
-  instance: config.instance,
+  instance: { ...config.instance, telemetry: config.telemetry },
+  errors,
   ...(config.oidc === null
     ? {}
     : {
@@ -275,6 +305,7 @@ const wired = wireApi({
         },
       }),
   ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
+  ...(config.aiGateway === null ? {} : { routeChat: createGatewayRouteChat(config.aiGateway) }),
   ...(config.slack === null ? {} : { slack: config.slack }),
   ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
   demo: config.demo,
@@ -316,6 +347,7 @@ const app = buildApi(config, {
 const feedRepositories = changeFeedRepositories({
   secrets: flagOn(config.flags, 'RELAY_SECRETS'),
   connections: flagOn(config.flags, 'RELAY_CONNECTIONS'),
+  secretBindings: secretBindingsEnabled(config.profile, config.flags),
 });
 const webhookDeriver = flagOn(config.flags, 'RELAY_WEBHOOKS') ? createWebhookDeriver() : undefined;
 const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
@@ -351,7 +383,15 @@ if (wired.failureRouter !== undefined) {
 // The limits sweeper (REQ-234, D-381): production with RELAY_ENFORCE_LIMITS on only, so graded
 // never runs it. It cancels through the same service as POST /runs/{id}/cancel.
 const limitsSweeper =
-  config.limits === null ? null : wireLimitsSweeper({ db, logger, metrics, limits: config.limits });
+  config.limits === null
+    ? null
+    : wireLimitsSweeper({
+        db,
+        logger,
+        metrics,
+        limits: config.limits,
+        intakeHold: config.maxHeldRuns !== null,
+      });
 // Run retention (REQ-267, D-328): production with RELAY_RETENTION on only. It deletes through its
 // own small pool as the purge role (REQ-218); the api's pool never holds that privilege.
 const retentionJob =
@@ -399,6 +439,8 @@ const shutdown = createShutdown({
       await wired.approvalReminders?.stop();
       await wired.childRuns?.stop();
       await wired.spendAnomalies?.stop();
+      await wired.aiDrift?.stop();
+      await wired.insightDigests?.stop();
     },
     // A purge batch in flight commits or rolls back before its pool goes.
     async () => {
@@ -415,9 +457,14 @@ const shutdown = createShutdown({
     () => db.destroy(),
     () => metricsServer.close(),
     // Bounded and never rejects: a collector that is down costs a warning, not exit 1.
+    // Side by side, so traces and error reports share one 2 s of the drain budget.
     async () => {
-      const outcome = await tracing.shutdown();
+      const [outcome, errorsFlushed] = await Promise.all([
+        tracing.shutdown(),
+        errors === null ? Promise.resolve(true) : errors.flush(2_000),
+      ]);
       if (outcome !== 'flushed') logger.warn({ outcome }, 'trace flush incomplete');
+      if (!errorsFlushed) logger.warn('error report flush incomplete');
     },
   ],
   exit: (code) => process.exit(code),
@@ -447,6 +494,8 @@ wired.approvalReminders?.start();
 // Sub-workflows (REQ-285): every replica may route; the unique child key keeps one child a step.
 wired.childRuns?.start();
 wired.spendAnomalies?.start();
+wired.aiDrift?.start();
+wired.insightDigests?.start();
 // Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
 retentionJob?.start();
 // The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.

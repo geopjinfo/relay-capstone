@@ -25,6 +25,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_redaction',
   'invalid_connection_ref',
   'invalid_ai_routes',
+  'invalid_ai_cache',
   'invalid_operation',
   'invalid_prompt_ref',
   'invalid_knowledge_base',
@@ -56,6 +57,11 @@ export const API_ERROR_CODES = [
   'revision_conflict',
   'sample_limit_reached',
   'comment_limit_reached',
+  'test_case_limit_reached',
+  'template_exists',
+  'template_limit_reached',
+  'template_preview_stale',
+  'template_needs_sample',
   'bulk_action_active',
   'bulk_count_changed',
   'retention_unavailable',
@@ -83,6 +89,7 @@ export const API_ERROR_CODES = [
   'teams_link_invalid',
   'teams_unavailable',
   'spec_refused',
+  'invalid_mark',
   'budget_not_nested',
   'key_rotation_in_progress',
   'key_limit_reached',
@@ -92,6 +99,7 @@ export const API_ERROR_CODES = [
   'route_version_limit_reached',
   'run_key_mint_in_progress',
   'run_key_taken',
+  'run_key_missing',
   'eval_suite_version_conflict',
   'eval_suite_limit_reached',
   'eval_suite_version_limit_reached',
@@ -109,6 +117,7 @@ export const API_ERROR_CODES = [
   'embedding_upstream_failed',
   'environment_not_set',
   'promotion_refused',
+  'approval_context_mismatch',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -134,6 +143,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'invalid_connection_ref',
   // An ai_routes block is production-only (REQ-416), so graded publish never sends this.
   'invalid_ai_routes',
+  // ai_cache is production-only (REQ-422), so graded publish never sends this.
+  'invalid_ai_cache',
   // call_operation is production-only (REQ-494), so graded publish never sends this.
   'invalid_operation',
   // Prompt references are production-only (REQ-282), so graded publish never sends this.
@@ -149,6 +160,7 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'teams_link_invalid',
   'teams_unavailable',
   'spec_refused',
+  'invalid_mark',
   'budget_not_nested',
   'key_rotation_in_progress',
   'key_limit_reached',
@@ -164,6 +176,7 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'route_version_limit_reached',
   'run_key_mint_in_progress',
   'run_key_taken',
+  'run_key_missing',
   'comment_limit_reached',
   'eval_suite_version_conflict',
   'eval_suite_limit_reached',
@@ -182,6 +195,13 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'embedding_upstream_failed',
   'environment_not_set',
   'promotion_refused',
+  // The context header is read only with RELAY_APPROVAL_RECEIPTS, a production flag (REQ-383).
+  'approval_context_mismatch',
+  // Workspace templates are production-only (REQ-345), so graded routes never send these.
+  'template_exists',
+  'template_limit_reached',
+  'template_preview_stale',
+  'template_needs_sample',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

@@ -99,6 +99,25 @@ describe('AI routes on workflow definitions (REQ-416 part three)', () => {
     expect(ErrorBody.parse(res.json()).error.code).toBe('invalid_ai_routes');
   });
 
+  it('REQ-338: the plain simulate route takes a routed definition as publish does, and refuses it where publish would', async () => {
+    const body = (id: string) => ({
+      definition: definition(id, { ai_routes: { triage: 'smart' } }),
+      trigger: { body: {} },
+      ai: { triage: { answer: { category: 'refund' } } },
+    });
+    const ok = await post(routed, '/sandbox/simulate', body('wf_routes_sim'));
+    expect(ok.statusCode, ok.body).toBe(200);
+    const end = ok.body
+      .trim()
+      .split('\n')
+      .map((line): unknown => JSON.parse(line))
+      .at(-1);
+    expect(end).toMatchObject({ type: 'end', status: 'succeeded' });
+    const off = await post(prod, '/sandbox/simulate', body('wf_routes_sim_off'));
+    expect(off.statusCode).toBe(422);
+    expect(ErrorBody.parse(off.json()).error.code).toBe('invalid_ai_routes');
+  });
+
   it('REQ-416: production without provider connections refuses ai_routes at publish', async () => {
     const def = definition('wf_routes_off', { ai_routes: { triage: 'smart' } });
     expect((await post(prod, '/workflows', def)).statusCode).toBe(201);

@@ -494,6 +494,29 @@ On main `85a75469`, 2026-12-08. All 26 G9 requirements are merged (REQ-430 to RE
 
 Settings and admin suites together: 7 files, 86 tests passed, plus `console-admin.browser.test.ts` with 6 passed.
 
+### G7e Motion system
+
+On main `eb8284bf`, 2026-12-08. All 12 G7e requirements are merged (REQ-347 to REQ-358).
+
+| Exit check | Result |
+|---|---|
+| No running animation 500 ms after load, under `reducedMotion: 'reduce'`, on every route | A one-off Playwright sweep of the built console, production profile, signed in as an owner with the page flags on: 39 addresses, every route in the route tree (builder, each settings and admin page, the approval card, the link pages, Page not found). Each page waited for its h1 plus 500 ms, then counted `document.getAnimations()` with `playState === 'running'`: 0 on every route. `console-transitions.browser.test.ts` pins the same for the runs list (REQ-348, REQ-351) |
+| CSP smoke with WAAPI, `setProperty`, SMIL and view transitions: zero violations | `motion-csp.browser.test.ts` (REQ-349), with its negative control that proves the check can fail |
+| No loop past 5 s without a pause control | The console's only infinite animation is the running status chip's icon; the Live toggle stops it (REQ-352 test "pausing Live stops the running indicator"). The site has none. Run playback starts only when asked |
+| Motion budgets: tiers 1 and 2 at most 7 KB gzip on first load, tier 3 at most 36 KB in the builder chunk | Production build attributed through its source maps: `src/motion` code on the first load is 0.7 KB gzip alone and at most 3.4 KB marginal, motion CSS rules 2.3 KB, so at most 5.7 KB. The `motion/mini` chunk (3.6 KB) loads on first use. The builder chunks hold no `motion/react` code, so tier 3 adds nothing; the builder chunk is 165 KB gzip of its 200 KB budget |
+
+G7e and G7f suites together: 49 unit and component files, 513 tests passed; 4 browser files, 20 passed.
+
+### G7f Simple mode and onboarding
+
+On main `efe44394`, 2026-12-08. All 9 G7f requirements are merged (REQ-359 to REQ-367).
+
+| Exit check | Result |
+|---|---|
+| Mobile approval in at most 3 taps with an announced confirm (REQ-363) | 2 taps from the card at `#/approve/{id}`: Approve, then Confirm, both announced, nothing sent before the confirm (`approval-card.test.tsx`, 18 tests) |
+| Graded profile: onboarding creates no runs or approvals (REQ-365) | The getting-started list only reads, and the sample run is a recording with no api call; a token tab has neither (`getting-started.test.tsx`, `checklist.test.ts`, `sample-run.test.ts`) |
+| Non-technical usability script with 5 participants | Run as a substitute (D-1560): a scripted Simple-view walkthrough in Chromium on the production profile with a real worker (approve, find why a run failed, re-run, raise the expense threshold from 100 to 200 and publish; the served definition then held 200), then five independent reviewers with different non-technical backgrounds judged each task from the screenshots alone. First pass on `eb8284bf`: 19 of 20 task passes; the step cap wording failed one, and every reviewer flagged the Re-run dialog's contradictory counts (#786). After the fixes, five fresh reviewers re-checked the two affected tasks on `efe44394`: 10 of 10 passes, each explaining the failure in their own words |
+
 ## 11. Published proof gate run (REQ-484)
 
 The duplicate count the landing page and the README publish. Main at `bac8fe3b` in a fresh `git worktree`, started 2026-12-08 01:40 UTC, `pnpm gate:graded --skip-suite` (the graded suite runs in every `ci:local`, so the gate run here covers the stack and the drills): fresh volume, images built from that commit, core compose under the graded profile with the pack's mock world. Excerpt of the output; the smoke test's per-check lines and the repeated results block are left out.

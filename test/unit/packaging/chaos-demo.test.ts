@@ -16,6 +16,8 @@ const TOKENS = {
   RELAY_DEMO_TOKEN: 'x'.repeat(43),
   RELAY_CHAOS_TOKEN: 'c'.repeat(40),
   CHAOS_GATE_TOKEN: 'g'.repeat(40),
+  RELAY_DEMO_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
+  RELAY_DEMO_GITHUB_TOKEN: 'h'.repeat(40),
 };
 
 const out = execFileSync(
@@ -41,7 +43,10 @@ const env = (name: string) => record(service(name).environment);
 describe('REQ-490: the chaos demo deployment', () => {
   it('REQ-490: runs the hosted trial in production with two labelled workers', () => {
     expect(env('api')).toMatchObject({ RELAY_PROFILE: 'production', RELAY_HOSTED_DEMO: 'true' });
-    expect(env('migrate')).toMatchObject({ RELAY_PROFILE: 'production', RELAY_SEED_DEMO: 'true' });
+    expect(env('migrate')).toMatchObject({
+      RELAY_PROFILE: 'production',
+      RELAY_SEED_DEMO: 'showcase',
+    });
     expect(env('worker')).toMatchObject({ RELAY_PROFILE: 'production' });
     expect(record(service('worker').deploy).replicas).toBe(2);
     expect(env('chaos')['MOCK_WORLD_URL']).toBe('http://mock-world:9210');
@@ -77,6 +82,38 @@ describe('REQ-490: the chaos demo deployment', () => {
     expect(env('chaos')['RELAY_DEMO_ORDER_RESET']).toBe('true');
   });
 
+  it('REQ-509: demo workers call the scripted model on the chaos controller, named for what it is', () => {
+    const model = new URL(String(env('worker')['AI_BASE_URL']));
+    expect(model.hostname).toBe('chaos');
+    expect(model.port).toBe(String(env('chaos')['RELAY_DEMO_MODEL_PORT']));
+    expect(model.pathname).toBe('/v1');
+    expect(env('worker')['AI_MODEL']).toBe('relay-demo-scripted');
+  });
+
+  it('REQ-509: graded compose and the hosted deploy templates never name the scripted model', () => {
+    const graded = record(
+      JSON.parse(
+        execFileSync('docker', ['compose', '-f', 'compose.yaml', 'config', '--format', 'json'], {
+          cwd: repoRoot,
+          encoding: 'utf8',
+          env: { ...process.env, ...TOKENS },
+        }),
+      ),
+    );
+    const worker = record(record(record(graded['services'])['worker'])['environment']);
+    expect(new URL(String(worker['AI_BASE_URL'])).hostname).toBe('mock-llm');
+    // Only the chaos controller runs the model, and only the demo overlay starts it.
+    for (const file of [
+      'compose.yaml',
+      'deploy/hosted-trial/render.yaml',
+      'deploy/hosted-trial/railway/api.json',
+      'deploy/hosted-trial/railway/worker.json',
+      'deploy/hosted-trial/railway/mocks.json',
+    ]) {
+      expect(read(file)).not.toMatch(/relay-demo-scripted|RELAY_DEMO_MODEL_PORT|:9212/);
+    }
+  });
+
   it('REQ-490: the edge is the one way in, with no socket, no privileges and a pinned image', () => {
     const edge = service('demo-edge');
     expect(list(edge.profiles)).toEqual(['demo']);
@@ -89,9 +126,80 @@ describe('REQ-490: the chaos demo deployment', () => {
     for (const name of ['chaos', 'chaos-gate']) expect(list(service(name).ports), name).toEqual([]);
   });
 
-  it('REQ-585: the rule-based refund copy leads the Try page, seeded because RELAY_SEED_DEMO is on', () => {
-    expect(String(env('api')['RELAY_DEMO_WORKFLOWS']).split(',')[0]).toBe('wf_refund_once_demo');
-    expect(env('migrate')['RELAY_SEED_DEMO']).toBe('true');
+  it('REQ-509: the showcases lead the Try page, seeded because RELAY_SEED_DEMO is showcase, with their guard on', () => {
+    const ids = String(env('api')['RELAY_DEMO_WORKFLOWS']).split(',');
+    expect(ids.slice(0, 2)).toEqual(['wf_refund_once', 'wf_triage_guarded']);
+    // The scripted model has no answers for the pack's own triage prompt.
+    expect(ids).not.toContain('wf_support_triage');
+    expect(env('migrate')['RELAY_SEED_DEMO']).toBe('showcase');
+    expect(env('api')['RELAY_AI_INPUT_GUARD']).toBe('true');
+  });
+
+  it('REQ-509: only the chaos demo seeds the showcases; core compose, the bench and the trial templates never do', () => {
+    // Elsewhere the worker calls the prose mock model and the api's guard flag is off.
+    for (const path of [
+      'compose.yaml',
+      'compose.bench.yaml',
+      'deploy/hosted-trial/render.yaml',
+      'deploy/hosted-trial/railway/api.json',
+      'deploy/hosted-trial/railway/worker.json',
+      'deploy/hosted-trial/railway/mocks.json',
+    ])
+      expect(read(path), path).not.toMatch(/RELAY_SEED_DEMO[\s\S]{0,40}showcase/);
+  });
+
+  it('REQ-509: the incident showcase reaches only the mock GitHub, with a token the demo stores once', () => {
+    expect(String(env('api')['RELAY_DEMO_WORKFLOWS']).split(',').slice(0, 3)).toEqual([
+      'wf_refund_once',
+      'wf_triage_guarded',
+      'wf_incident_rollback',
+    ]);
+    // The seeds' GitHub host is the alias and port chaos serves the mock on.
+    const seedUrl = /DEMO_GITHUB_URL = '([^']+)'/.exec(
+      read('apps/worker/src/setup/demo-showcase.ts'),
+    )?.[1];
+    expect(seedUrl).toBe('http://mock-github:9213');
+    const aliases = record(record(service('chaos').networks)['default']).aliases;
+    expect(list(aliases)).toEqual(['mock-github']);
+    expect(env('chaos')['RELAY_DEMO_GITHUB_PORT']).toBe('9213');
+    // The only extra host the workers' SSRF guard lets through.
+    expect(env('worker')['RELAY_SSRF_ALLOWLIST']).toBe('mock-github:9213');
+    for (const name of ['api', 'worker']) expect(env(name)['RELAY_SECRETS'], name).toBe('true');
+    // One KEK for the api, the workers and the step that seals the token.
+    const kek = env('api')['RELAY_SECRETS_KEK'];
+    expect(kek).toBe(TOKENS.RELAY_DEMO_SECRETS_KEK);
+    for (const name of ['worker', 'demo-secrets'])
+      expect(env(name)['RELAY_SECRETS_KEK'], name).toBe(kek);
+    // What the mock checks is what the store holds.
+    expect(env('demo-secrets')['RELAY_SECRET_VALUE']).toBe(
+      `Bearer ${String(env('chaos')['RELAY_DEMO_GITHUB_TOKEN'])}`,
+    );
+    expect(service('demo-secrets').command).toEqual([
+      'node',
+      'dist/secret-put.js',
+      '--name',
+      'GITHUB_TOKEN',
+      '--if-absent',
+    ]);
+    expect(record(record(service('demo-secrets').depends_on)['migrate']).condition).toBe(
+      'service_completed_successfully',
+    );
+    expect(record(record(service('api').depends_on)['demo-secrets']).condition).toBe(
+      'service_completed_successfully',
+    );
+    expect(list(service('demo-secrets').ports)).toEqual([]);
+  });
+
+  it('REQ-509: core compose and the hosted deploy templates never name the mock GitHub', () => {
+    for (const path of [
+      'compose.yaml',
+      'compose.bench.yaml',
+      'deploy/hosted-trial/render.yaml',
+      'deploy/hosted-trial/railway/api.json',
+      'deploy/hosted-trial/railway/worker.json',
+      'deploy/hosted-trial/railway/mocks.json',
+    ])
+      expect(read(path), path).not.toMatch(/mock-github|RELAY_DEMO_GITHUB/);
   });
 
   it('REQ-585: the demo api has recovery on, so a failed trial run can be recovered', () => {

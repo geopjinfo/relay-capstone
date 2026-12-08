@@ -1,9 +1,18 @@
 import type { Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
 import { createApprovalRepository, type ApprovalRepository } from './approval-repository.js';
+import {
+  createApprovalReceiptRepository,
+  type ApprovalReceiptRepository,
+} from './approval-receipt-repository.js';
 import { createAuditRepository, type AuditRepository } from './audit-repository.js';
 import { createBulkActionRepository, type BulkActionRepository } from './bulk-action-repository.js';
 import { createAiBudgetRepository, type AiBudgetRepository } from './ai-budget-repository.js';
+import { createExampleRepository, type ExampleRepository } from './example-repository.js';
+import {
+  createWorkspaceTemplateRepository,
+  type WorkspaceTemplateRepository,
+} from './workspace-template-repository.js';
 import { createEvalRunRepository, type EvalRunRepository } from './eval-run-repository.js';
 import {
   createEvalScheduleRepository,
@@ -21,6 +30,7 @@ import {
   type AiBudgetHoldRepository,
 } from './ai-budget-hold-repository.js';
 import { createJobRepository, type JobRepository } from './job-repository.js';
+import { createIntakeHoldRepository, type IntakeHoldRepository } from './intake-hold-repository.js';
 import { createRetentionRepository, type RetentionRepository } from './retention-repository.js';
 import { createRunEventRepository, type RunEventRepository } from './run-event-repository.js';
 import { createRunRepository, type RunRepository } from './run-repository.js';
@@ -33,7 +43,7 @@ import { createScheduleRepository, type ScheduleRepository } from './schedule-re
 import { createStatsRepository, type StatsRepository } from './stats-repository.js';
 import { createStepRepository, type StepRepository } from './step-repository.js';
 import { createTriggerKeyRepository, type TriggerKeyRepository } from './trigger-key-repository.js';
-import type { WorkspaceScope } from './tenancy.js';
+import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
 import { createWorkflowRepository, type WorkflowRepository } from './workflow-repository.js';
 import { createWorkflowUiRepository, type WorkflowUiRepository } from './workflow-ui-repository.js';
 import {
@@ -61,6 +71,7 @@ import {
   createSampleCaptureRepository,
   type SampleCaptureRepository,
 } from './sample-capture-repository.js';
+import { createTestCaseRepository, type TestCaseRepository } from './test-case-repository.js';
 import { createWaitpointRepository, type WaitpointRepository } from './waitpoint-repository.js';
 import { createChildRunRepository, type ChildRunRepository } from './child-run-repository.js';
 
@@ -74,6 +85,8 @@ export interface Repositories {
   readonly spendAnomalies: SpendAnomalyRepository;
   readonly aiRunKeys: AiRunKeyRepository;
   readonly approvals: ApprovalRepository;
+  /** Approval receipts (REQ-383): the api's decision appends; the worker never calls it. */
+  readonly approvalReceipts: ApprovalReceiptRepository;
   /** The api's audit writer (REQ-215); the worker never appends. */
   readonly audit: AuditRepository;
   /** The api's bulk cancel and re-run (REQ-232); the worker never calls it. */
@@ -82,6 +95,8 @@ export interface Repositories {
   readonly costLedger: CostLedgerRepository;
   readonly aiBudgetHolds: AiBudgetHoldRepository;
   readonly jobs: JobRepository;
+  /** The api's intake holds (REQ-385); the worker never calls it. */
+  readonly intakeHolds: IntakeHoldRepository;
   /** The api's run retention setting (REQ-267); the worker never calls it. */
   readonly retention: RetentionRepository;
   readonly runs: RunRepository;
@@ -105,12 +120,17 @@ export interface Repositories {
   /** Review comments on steps (REQ-331); the worker never calls it. */
   readonly workflowComments: WorkflowCommentRepository;
   readonly workflowReviews: WorkflowReviewRepository;
+  /** Example workflows (REQ-346); the worker never calls it. */
+  readonly examples: ExampleRepository;
+  /** Workspace templates (REQ-345); the worker never calls it. */
+  readonly workspaceTemplates: WorkspaceTemplateRepository;
   readonly builderDrafts: BuilderDraftRepository;
   /** Who has the builder open and the soft edit lock (REQ-330); the worker never calls it. */
   readonly builderPresence: BuilderPresenceRepository;
   readonly samples: SampleRepository;
   /** Sample capture sessions (REQ-336); the worker never calls it. */
   readonly sampleCaptures: SampleCaptureRepository;
+  readonly testCases: TestCaseRepository;
   /** wait_event waitpoints (REQ-284): the worker opens and settles them, delivery receives them. */
   readonly waitpoints: WaitpointRepository;
   readonly childRuns: ChildRunRepository;
@@ -132,11 +152,13 @@ export function createRepositories(
     spendAnomalies: createSpendAnomalyRepository(executor, scope),
     aiRunKeys: createAiRunKeyRepository(executor, scope),
     approvals: createApprovalRepository(executor, scope),
+    approvalReceipts: createApprovalReceiptRepository(executor, scope ?? DEFAULT_SCOPE),
     audit: createAuditRepository(executor, scope),
     bulkActions: createBulkActionRepository(executor, scope),
     costLedger: createCostLedgerRepository(executor),
     aiBudgetHolds: createAiBudgetHoldRepository(executor),
     jobs: createJobRepository(executor, scope),
+    intakeHolds: createIntakeHoldRepository(executor, scope),
     retention: createRetentionRepository(executor, scope),
     runs: createRunRepository(executor, scope),
     retryPolicies: createRetryPolicyRepository(executor, scope),
@@ -151,10 +173,13 @@ export function createRepositories(
     workflowGitSources: createWorkflowGitSourceRepository(executor, scope),
     workflowComments: createWorkflowCommentRepository(executor, scope),
     workflowReviews: createWorkflowReviewRepository(executor, scope),
+    examples: createExampleRepository(executor, scope),
+    workspaceTemplates: createWorkspaceTemplateRepository(executor, scope),
     builderDrafts: createBuilderDraftRepository(executor, scope),
     builderPresence: createBuilderPresenceRepository(executor, scope),
     samples: createSampleRepository(executor, scope),
     sampleCaptures: createSampleCaptureRepository(executor, scope),
+    testCases: createTestCaseRepository(executor, scope),
     waitpoints: createWaitpointRepository(executor, scope),
     childRuns: createChildRunRepository(executor, scope),
   };

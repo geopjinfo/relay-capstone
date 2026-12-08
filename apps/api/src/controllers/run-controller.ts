@@ -2,6 +2,7 @@ import type {
   ErrorBody,
   Run,
   RunAcknowledgement,
+  ProductionRunList,
   RunList,
   RunOverview,
   RunVersion,
@@ -13,10 +14,14 @@ import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js
 import { toRun, toRunList, toRunOverview, toStep } from './run-mappers.js';
 
 export interface RunController {
-  get(runId: string, summary?: boolean): Promise<HttpResult<Run | RunOverview | ErrorBody>>;
+  get(
+    runId: string,
+    summary?: boolean,
+    showSecretBinding?: boolean,
+  ): Promise<HttpResult<Run | RunOverview | ErrorBody>>;
   getStep(runId: string, stepSeq: number): Promise<HttpResult<Step | ErrorBody>>;
   version(runId: string): Promise<HttpResult<RunVersion | ErrorBody>>;
-  list(req: RunListRequest): Promise<HttpResult<RunList | ErrorBody>>;
+  list(req: RunListRequest): Promise<HttpResult<RunList | ProductionRunList | ErrorBody>>;
   acknowledge(
     runId: string,
     source: AuditSource,
@@ -25,8 +30,8 @@ export interface RunController {
 
 export function createRunController(service: RunService): RunController {
   return {
-    async get(runId, summary = false) {
-      const res = await service.get(runId, { summary });
+    async get(runId, summary = false, showSecretBinding = false) {
+      const res = await service.get(runId, { summary, showSecretBinding });
       if (!res.ok) return toErrorResult(res.error);
       return {
         status: SUCCESS_STATUS.getRun,

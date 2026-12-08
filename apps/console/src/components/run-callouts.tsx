@@ -1,9 +1,10 @@
 import { useRef, useState, type JSX } from 'react';
 import type { Run, Step } from '@relay/contract';
 import type { Decision } from '../api/endpoints.js';
+import { useView, type View } from '../app/view.js';
 import { useApproval, useInboxDecision } from '../hooks/use-approval-inbox.js';
 import type { DecisionOutcome } from '../hooks/use-approvals.js';
-import { explainRunError } from '../copy/errors.js';
+import { explainRunError, stepCapPlain } from '../copy/errors.js';
 import { Button } from './button.js';
 import { DecisionDialog, type DecisionRequest } from './decision-dialog.js';
 import { ErrorBanner } from './error-banner.js';
@@ -11,12 +12,14 @@ import { RelativeTime } from './relative-time.js';
 
 const NOTE = 'grid gap-2 rounded-control border p-3 text-sm';
 
-function outcomeText(outcome: DecisionOutcome): string | null {
+function outcomeText(outcome: DecisionOutcome, view: View): string | null {
   switch (outcome.kind) {
     case 'decided':
-      return outcome.decision === 'approve'
-        ? 'Approved. The run continues when a worker picks it up.'
-        : 'Rejected. The run ends as cancelled.';
+      if (outcome.decision === 'reject') return 'Rejected. The run ends as cancelled.';
+      // The Simple view (REQ-359) says when without naming the worker, as the confirm does.
+      return view === 'simple'
+        ? 'Approved. The run carries on in a moment.'
+        : 'Approved. The run continues when a worker picks it up.';
     case 'already_decided':
       return 'Someone already decided this approval.';
     case 'failed':
@@ -81,7 +84,12 @@ function ApprovalCallout(props: {
         onConfirm={(r, comment) => {
           setRequest(null);
           onOutcome(null);
-          decide.mutate({ approvalId: r.approval.id, decision: r.decision, comment });
+          decide.mutate({
+            approvalId: r.approval.id,
+            decision: r.decision,
+            comment,
+            contextSha256: r.approval.context_sha256,
+          });
         }}
       />
     </div>
@@ -101,7 +109,8 @@ export function RunCallouts(props: {
   // the refetch removes the callout, and the line that says what happened must stay, with focus.
   const [outcome, setOutcome] = useState<DecisionOutcome | null>(null);
   const message = useRef<HTMLParagraphElement>(null);
-  const text = outcome === null ? null : outcomeText(outcome);
+  const view = useView();
+  const text = outcome === null ? null : outcomeText(outcome, view);
   return (
     <>
       <p ref={message} tabIndex={-1} aria-live="polite" className="m-0 text-sm empty:hidden">
@@ -206,6 +215,9 @@ function RunErrorHero(props: {
       className={`${NOTE} border-danger-solid bg-danger-subtle`}
     >
       <h2 className="m-0 text-base">{entry.title}</h2>
+      {error.code === 'max_steps_exceeded' && (
+        <p className="m-0">{stepCapPlain(props.run.max_steps)}</p>
+      )}
       <p className="m-0">{entry.safe}</p>
       <p className="m-0">{entry.next}</p>
       {action !== null && <p className="m-0">{action}</p>}

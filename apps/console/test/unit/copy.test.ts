@@ -15,6 +15,7 @@ import {
   statusLabel,
   VERBS,
   WORKFLOW_LABELS,
+  HINTS,
 } from '../../src/copy/copy.js';
 
 const srcDir = fileURLToPath(new URL('../../src', import.meta.url));
@@ -214,6 +215,7 @@ describe('voice and copy (REQ-307)', () => {
       ...Object.values(WORKFLOW_LABELS),
       ...Object.values(VERBS),
       ...GLOSSARY.flatMap((g) => [g.term, g.plain, g.example]),
+      ...Object.values(HINTS),
     ];
     for (const text of catalogue) {
       for (const why of claimProblems(text)) problems.push(`copy.ts: "${text}" (${why})`);

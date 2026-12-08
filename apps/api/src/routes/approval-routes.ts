@@ -1,5 +1,7 @@
 import {
   Approval,
+  ApprovalContextHeaders,
+  ApprovalReceiptChain,
   ApprovalListQuery,
   ApprovalListResponse,
   DEFAULT_PAGE_SIZE,
@@ -12,6 +14,7 @@ import {
   ProductionApproval,
   ProductionApprovalListResponse,
   ProductionDecisionResponse,
+  RunParams,
 } from '@relay/contract';
 import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
@@ -37,6 +40,11 @@ export interface ApprovalRouteOptions {
   readonly comments: boolean;
   /** RELAY_APPROVAL_POLICIES: the body also takes `form`, so 422 is declared (REQ-287 part two). */
   readonly forms?: boolean;
+  /**
+   * RELAY_APPROVAL_RECEIPTS (REQ-383), production only: approve and reject read
+   * Relay-Context-SHA256, and a run's receipt chain is served. Off, the header is never read.
+   */
+  readonly receipts?: boolean;
 }
 
 /** Approvals (AC §4). Platform routes: behind the Bearer check. */
@@ -52,6 +60,14 @@ export function approvalRoutes(
         decided: ProductionDecisionResponse,
       }
     : { approval: Approval, list: ApprovalListResponse, decided: DecisionResponse };
+  // Production only, so graded never reads the header and never answers a new 400 for it.
+  const receipts = opts.comments && opts.receipts === true;
+  const contextOf = (headers: Readonly<Record<string, unknown>>): { contextSha256?: string } => {
+    if (!receipts) return {};
+    // The schema already checked its form; a repeated header arrives joined and fails there.
+    const value = headers['relay-context-sha256'];
+    return typeof value === 'string' ? { contextSha256: value } : {};
+  };
   return (app) => {
     app.get(
       '/approvals',
@@ -100,6 +116,7 @@ export function approvalRoutes(
       const schema = {
         tags: ['approvals'],
         params: ApprovalParams,
+        ...(receipts ? { headers: ApprovalContextHeaders } : {}),
         response: { 200: shapes.decided, ...decisionErrors },
       };
       if (opts.comments && opts.forms === true) {
@@ -126,6 +143,7 @@ export function approvalRoutes(
                 withActor(actorOf(req), {
                   ...(comment === undefined ? {} : { comment }),
                   ...(form === undefined ? {} : { form }),
+                  ...contextOf(req.headers),
                 }),
                 req.log,
                 auditSourceFor(req),
@@ -141,7 +159,10 @@ export function approvalRoutes(
             await controller.decide(
               req.params.approvalId,
               decision,
-              withActor(actorOf(req), comment === undefined ? {} : { comment }),
+              withActor(actorOf(req), {
+                ...(comment === undefined ? {} : { comment }),
+                ...contextOf(req.headers),
+              }),
               req.log,
               auditSourceFor(req),
             ),
@@ -165,6 +186,23 @@ export function approvalRoutes(
             ),
         );
       }
+    }
+    if (receipts) {
+      app.get(
+        '/runs/:runId/approval-receipts',
+        {
+          schema: {
+            tags: ['approvals'],
+            description:
+              "The run's approval decisions as a hash chain, oldest first (REQ-383). " +
+              'chain_consistent recomputes every link; each receipt_sha256 is also in its ' +
+              'decision audit row.',
+            params: RunParams,
+            response: { 200: ApprovalReceiptChain, 400: ErrorBody, 404: ErrorBody, ...always },
+          },
+        },
+        async (req, reply) => sendResult(reply, await controller.receipts(req.params.runId)),
+      );
     }
   };
 }

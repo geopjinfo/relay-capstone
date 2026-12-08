@@ -46,12 +46,19 @@ export const PRISM_ENV_SCHEMA = z.object({
   PRISM_CACHE_TTL_SECONDS: int(0, 2_592_000).default(0),
   // REQ-570: a step's retry gets its finished answer back for 24 h instead of a second paid call.
   PRISM_ANSWER_REPLAY: z.enum(['true', 'false']).default('false'),
+  // REQ-421: skip a workspace connection after failures in a row, for a cool-down. Off by default.
+  PRISM_CIRCUIT_BREAKER: z.enum(['true', 'false']).default('false'),
+  PRISM_BREAKER_FAILURES: int(1, 100).default(5),
+  PRISM_BREAKER_COOLDOWN_MS: int(1_000, 3_600_000).default(30_000),
   PRISM_MAX_RESPONSE_BYTES: int().default(1_048_576),
   // REQ-523: a stream's longest gap between events, and its longest total time.
   PRISM_STREAM_IDLE_MS: int(100, 300_000).default(15_000),
   PRISM_STREAM_MAX_MS: int(1_000, 3_600_000).default(300_000),
   // Under the 10 s stop grace period compose gives it.
   PRISM_DRAIN_MS: int(1, 9_000).default(5_000),
+  // Same names as Relay's api and worker (SAD 12); spans go to the collector Relay uses (REQ-425).
+  OTEL_ENABLED: z.enum(['true', 'false']).default('false'),
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
   // The migrate step upserts one demo key from these; unset, it seeds nothing.
   // Compose passes an unset variable as '', which means the same as unset.
   PRISM_DEMO_KEY: z.union([z.literal(''), z.string().min(32)]).optional(),
@@ -185,7 +192,13 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
       retryBaseMs: e.PRISM_RETRY_BASE_MS,
       retryCapMs: e.PRISM_RETRY_CAP_MS,
     },
+    breaker: {
+      trip: e.PRISM_CIRCUIT_BREAKER === 'true',
+      failures: e.PRISM_BREAKER_FAILURES,
+      coolDownMs: e.PRISM_BREAKER_COOLDOWN_MS,
+    },
     sweepMs: e.PRISM_SWEEP_MS,
+    tracing: { enabled: e.OTEL_ENABLED === 'true', endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
     adminToken,
     // In production the browser never calls the gateway; Relay's console proxies it (ADR-0006).
     opsConsole: adminToken !== undefined && e.RELAY_PROFILE !== 'production',

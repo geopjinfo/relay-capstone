@@ -1,0 +1,85 @@
+import { pino } from 'pino';
+import { describe, expect, it, vi } from 'vitest';
+import type { ClaimContended, ClaimOutcome, UnitOfWork } from '@relay/db';
+import { createLeaseService, type LeaseRepositories } from '../../../src/services/lease-service.js';
+
+const silent = pino({ level: 'silent' });
+
+const claimed = (runId: string): ClaimOutcome => ({
+  kind: 'claimed',
+  lease: { runId, leaseVersion: 1, owner: 'w1', leaseMs: 10_000, reclaimed: false },
+  reclaimCount: 0,
+  lastError: null,
+  waitedMs: 0,
+});
+
+const CONTENDED: ClaimContended = { kind: 'contended' };
+
+function fakeUow(answers: (ClaimOutcome | ClaimContended | null)[]) {
+  const claimKeyed = vi.fn(() => Promise.resolve(answers.shift() ?? null));
+  const claimNext = vi.fn(() => Promise.resolve(null));
+  const unused = (): Promise<never> => Promise.reject(new Error('not used by a claim'));
+  const repos: LeaseRepositories = {
+    jobs: {
+      claimKeyed,
+      claimNext,
+      claimBatch: unused,
+      heartbeat: unused,
+      release: unused,
+      fence: unused,
+      finish: unused,
+      releaseAfterError: unused,
+    },
+    runs: { advance: unused, load: unused },
+    steps: { closeOpen: unused, findOpen: unused },
+    waitpoints: { closeOpen: unused },
+  };
+  const uow: UnitOfWork<LeaseRepositories> = { transaction: (fn) => fn(repos) };
+  return { uow, claimKeyed, claimNext };
+}
+
+const keyed = { owner: 'w1', leaseMs: 10_000, heartbeatMs: 2_500, maxReclaims: 5 };
+
+describe('lease service with concurrency keys', () => {
+  it('REQ-264: a contended keyed claim polls again at once, each in a new transaction', async () => {
+    const { uow, claimKeyed, claimNext } = fakeUow([CONTENDED, CONTENDED, claimed('run_1')]);
+    const pause = vi.fn(() => Promise.resolve());
+    const leases = createLeaseService(
+      uow,
+      { ...keyed, concurrencyKeys: true },
+      { log: silent, contendedPause: pause },
+    );
+    expect(await leases.claim()).toMatchObject({ runId: 'run_1' });
+    expect(claimKeyed).toHaveBeenCalledTimes(3);
+    expect(pause).toHaveBeenCalledTimes(2);
+    expect(claimNext).not.toHaveBeenCalled();
+  });
+
+  it('REQ-264: after three re-polls still contended the claim reports nothing to do', async () => {
+    const { uow, claimKeyed } = fakeUow([CONTENDED, CONTENDED, CONTENDED, CONTENDED, claimed('x')]);
+    const pause = vi.fn(() => Promise.resolve());
+    const leases = createLeaseService(
+      uow,
+      { ...keyed, concurrencyKeys: true },
+      { log: silent, contendedPause: pause },
+    );
+    expect(await leases.claim()).toBeNull();
+    expect(claimKeyed).toHaveBeenCalledTimes(4);
+    expect(pause).toHaveBeenCalledTimes(3);
+  });
+
+  it('REQ-264: a batch on the keyed claim takes one job per transaction until none is due', async () => {
+    const { uow, claimKeyed } = fakeUow([claimed('a'), claimed('b'), null]);
+    const leases = createLeaseService(uow, { ...keyed, concurrencyKeys: true }, { log: silent });
+    expect((await leases.claimMany(4)).map((l) => l.runId)).toEqual(['a', 'b']);
+    expect(claimKeyed).toHaveBeenCalledTimes(3);
+  });
+
+  it('REQ-264: with the flag off the worker claims with claimNext only', async () => {
+    const { uow, claimKeyed, claimNext } = fakeUow([]);
+    const leases = createLeaseService(uow, keyed, { log: silent });
+    expect(await leases.claim()).toBeNull();
+    expect(claimNext).toHaveBeenCalledTimes(1);
+    expect(claimKeyed).not.toHaveBeenCalled();
+  });
+});

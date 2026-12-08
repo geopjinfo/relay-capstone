@@ -31,6 +31,7 @@ describe('run filter', () => {
       range: null,
       idPrefix: null,
       sort: 'newest',
+      retrying: false,
     });
   });
 
@@ -52,5 +53,14 @@ describe('run filter', () => {
     const now = Date.parse('2026-11-30T12:00:00.000Z');
     expect(rangeStart('1h', now)).toBe('2026-11-30T11:00:00.000Z');
     expect(rangeStart('30d', now)).toBe('2026-10-31T12:00:00.000Z');
+  });
+
+  it('REQ-369: the retrying flag reads only as 1, goes back as 1, and counts as a filter', () => {
+    expect(parseRunFilter({ retrying: '1' }).retrying).toBe(true);
+    expect(parseRunFilter({ retrying: 'true' }).retrying).toBe(false);
+    const filter = parseRunFilter({ retrying: '1' });
+    expect(runFilterSearch(filter).retrying).toBe('1');
+    expect(runFilterSearch(parseRunFilter({})).retrying).toBeUndefined();
+    expect(isFiltered(filter)).toBe(true);
   });
 });

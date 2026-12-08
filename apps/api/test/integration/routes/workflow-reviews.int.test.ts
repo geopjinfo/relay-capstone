@@ -4,7 +4,10 @@ import {
   ErrorBody,
   ReviewComment,
   ReviewCommentList,
+  ValidateResponse,
+  VersionList,
   Workflow,
+  WorkflowDiff,
   WorkflowReview,
   WorkflowReviewList,
   type WorkspaceRole,
@@ -281,6 +284,42 @@ describe('draft review with publish_requires_review on (production, RELAY_DRAFT_
     await c.edit(631);
     const review = parse((await c.request(author.headers)).body);
     expect((await c.decide(review.id, 'approve', approver.headers)).statusCode).toBe(403);
+  });
+
+  it('REQ-381: a publish request shows the reviewer the draft against what serves and its publish checks, and self-approval is blocked', async () => {
+    const h = api();
+    const c = client(h);
+    const author = await member(h, 'editor');
+    const reviewer = await member(h, 'editor');
+    await c.edit(661, author.headers);
+    expect(errorOf((await c.publish(author.headers)).body).code).toBe('review_required');
+    const review = parse((await c.request(author.headers)).body);
+
+    // What the reviewer reads before deciding: the structural diff from the last published
+    // version (an edit took the workflow out of service, D-024)...
+    const listed = await c.call('GET', `/workflows/${WF}/versions?limit=1`, reviewer.headers);
+    const serving = VersionList.parse(JSON.parse(listed.body)).versions[0]?.version;
+    expect(serving).toBeDefined();
+    const diff = await c.call(
+      'GET',
+      `/workflows/${WF}/diff?from=${String(serving)}&to=draft`,
+      reviewer.headers,
+    );
+    expect(diff.statusCode, diff.body).toBe(200);
+    expect(WorkflowDiff.parse(JSON.parse(diff.body)).changes).toContainEqual(
+      expect.objectContaining({ kind: 'changed', path: ['limits', 'timeout_seconds'], after: 661 }),
+    );
+    // ...and publish's own checks on that draft, with nothing stored.
+    const got = Workflow.parse(
+      JSON.parse((await c.call('GET', `/workflows/${WF}`, reviewer.headers)).body),
+    );
+    const checked = await c.call('POST', '/workflows/validate', reviewer.headers, got.definition);
+    expect(checked.statusCode, checked.body).toBe(200);
+    expect(ValidateResponse.parse(JSON.parse(checked.body)).valid).toBe(true);
+
+    expect((await c.decide(review.id, 'approve', author.headers)).statusCode).toBe(403);
+    expect((await c.decide(review.id, 'approve', reviewer.headers)).statusCode).toBe(200);
+    expect((await c.publish(author.headers)).statusCode).toBe(200);
   });
 
   it('REQ-591: rollback is not held for review, so an incident fix never waits', async () => {

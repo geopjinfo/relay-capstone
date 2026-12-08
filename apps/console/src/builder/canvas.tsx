@@ -1,3 +1,4 @@
+import type { CardPosition } from './card-position.js';
 import {
   useCallback,
   useContext,
@@ -8,6 +9,7 @@ import {
   useRef,
   useState,
   type JSX,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import {
   applyNodeChanges,
@@ -115,7 +117,10 @@ function ariaLabelOf(
   const named = data.name === undefined ? '' : `${data.name}, `;
   const category = data.type === null ? null : (categoryOf?.(data.type) ?? null);
   const kind = category === null ? '' : `, ${categoryLabel(category)}`;
-  const name = `${named}${data.label}${data.type === null ? '' : `, ${data.type} step`}${kind}, goes to ${data.goesTo}`;
+  // A call_operation card shows its integration only as a mark, so the name says it (REQ-511).
+  const calls =
+    data.type === 'call_operation' && data.vendor !== undefined ? `, calls ${data.vendor}` : '';
+  const name = `${named}${data.label}${data.type === null ? '' : `, ${data.type} step`}${calls}${kind}, goes to ${data.goesTo}`;
   const issues = data.issues === undefined ? '' : `, ${countLabel(data.issues)}`;
   const badge = data.kind === 'step' ? badges?.get(node.id) : undefined;
   const repeat = badge === undefined ? '' : `, ${idempotencyLabel(badge.support)}`;
@@ -126,10 +131,7 @@ function ariaLabelOf(
   return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${repeat}${issues}${onPath}${tested}${diff}`;
 }
 
-export interface CardPosition {
-  readonly x: number;
-  readonly y: number;
-}
+export type { CardPosition } from './card-position.js';
 
 /** Cards placed by hand keep their place over the layout; an unknown id is ignored. */
 function pinnedOver(
@@ -142,6 +144,17 @@ function pinnedOver(
     const at = Object.hasOwn(pinned, n.id) ? pinned[n.id] : undefined;
     return at === undefined ? n : { ...n, position: { x: at.x, y: at.y } };
   });
+}
+
+/** One landed move: the new hand placements and notes, whichever it moved. */
+export interface CardMove {
+  readonly pinned?: Readonly<Record<string, CardPosition>>;
+  readonly notes?: Note[];
+  /**
+   * Set for an arrow-key move: what to say about it, and a key shared by presses that move the
+   * same cards, so a run of presses is one undo step.
+   */
+  readonly keys?: { readonly said: string; readonly run: string };
 }
 
 export interface CanvasProps {
@@ -169,12 +182,13 @@ export interface CanvasProps {
   readonly arriving?: ReadonlySet<string>;
   /** In edit mode: cards placed by hand, by card id; the rest follow the layout (REQ-326). */
   readonly pinned?: Readonly<Record<string, CardPosition>>;
-  /** Every hand placement as it lands, and `{}` on Tidy. */
-  readonly onPinnedChange?: (pinned: Readonly<Record<string, CardPosition>>) => void;
   /** In edit mode: notes drawn among the cards, which Tidy leaves where they are (REQ-326). */
   readonly notes?: readonly Note[];
-  /** Every note with its new place, once a moved note lands. */
-  readonly onNotesChange?: (notes: Note[]) => void;
+  /**
+   * Every move as it lands, the cards and notes it moved together, so one drag is one undo step
+   * (REQ-518). Tidy reports `{ pinned: {} }`.
+   */
+  readonly onMove?: (move: CardMove) => void;
   /** In edit mode: groups, each drawn as a frame around its steps' cards (REQ-326). */
   readonly groups?: readonly Group[];
   /** The group each grouped step is in, by step id. */
@@ -266,6 +280,24 @@ function revealing(graph: Graph, collapsed: ReadonlySet<string>, id: string): Se
 
 const NAV_KEYS = new Set(['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End']);
 
+/** "the card", "2 cards and the note": what an arrow key moved, for the status line. */
+export function movedWords(cards: number, notes: number): string {
+  const part = (n: number, one: string): string =>
+    n === 1 ? `the ${one}` : `${String(n)} ${one}s`;
+  if (notes === 0) return part(cards, 'card');
+  if (cards === 0) return part(notes, 'note');
+  return `${part(cards, 'card')} and ${part(notes, 'note')}`;
+}
+
+/** How far an arrow key moves the selected cards; Shift moves four times as far (REQ-518). */
+export const KEY_MOVE_PX = 16;
+const ARROWS: Readonly<Record<string, { x: number; y: number; word: string }>> = {
+  ArrowUp: { x: 0, y: -1, word: 'up' },
+  ArrowDown: { x: 0, y: 1, word: 'down' },
+  ArrowLeft: { x: -1, y: 0, word: 'left' },
+  ArrowRight: { x: 1, y: 0, word: 'right' },
+};
+
 interface FoldedGroup {
   readonly id: string;
   readonly name: string;
@@ -327,6 +359,23 @@ function dropNoteSelection(nodes: StepNode[]): StepNode[] {
   return nodes.map((n) =>
     n.type === 'note' && n.selected === true ? { ...n, selected: false } : n,
   );
+}
+
+/**
+ * Cards rebuilt from a new layout keep the size React Flow measured before (D-1738). Without one,
+ * visible-only drawing counts every card as unmeasured and draws all of them for a frame, which at
+ * 200 steps made a drop or an edit cost 70 to 170 ms. A card whose size did change is measured
+ * again as soon as it is drawn.
+ */
+function keepMeasured(nodes: StepNode[], before: readonly StepNode[]): StepNode[] {
+  const sizes = new Map(
+    before.flatMap((n) => (n.measured === undefined ? [] : [[n.id, n.measured] as const])),
+  );
+  if (sizes.size === 0) return nodes;
+  return nodes.map((n) => {
+    const measured = sizes.get(n.id);
+    return measured === undefined || n.measured !== undefined ? n : { ...n, measured };
+  });
 }
 
 function withSelection(nodes: StepNode[], selected: ReadonlySet<string> | undefined): StepNode[] {
@@ -481,8 +530,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const nodes =
     state.from !== initial
       ? state.sel === selectedIds || selectedIds === undefined || selectedIds.size === 0
-        ? keepNoteSelection(withSelection(initial, selectedIds), state.nodes)
-        : withSelection(initial, selectedIds)
+        ? keepNoteSelection(
+            withSelection(keepMeasured(initial, state.nodes), selectedIds),
+            state.nodes,
+          )
+        : withSelection(keepMeasured(initial, state.nodes), selectedIds)
       : state.sel !== selectedIds && selectedIds !== undefined
         ? selectedIds.size === 0
           ? syncSelection(state.nodes, selectedIds)
@@ -772,8 +824,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
 
   // Where each card being moved is now; handed up once the move lands.
   const moving = useRef(new Map<string, CardPosition>());
-  const { onPinnedChange, onNotesChange } = props;
-  const onNodesChange = (changes: NodeChange<StepNode>[]): void => {
+  const { onMove } = props;
+  const land = (changes: NodeChange<StepNode>[], keys?: CardMove['keys']): void => {
     setState((s) => ({ ...s, nodes: applyNodeChanges(changes, s.nodes) }));
     // A card moved by hand ends the glide, so an arrow-key move right after Tidy doesn't slide.
     if (settling && changes.some((c) => c.type === 'position')) setSettled(settleN);
@@ -791,10 +843,49 @@ export function Canvas(props: CanvasProps): JSX.Element {
       if (note === null) landed[c.id] = { x: at.x, y: at.y };
       else notesLanded.set(note, { x: at.x, y: at.y });
     }
-    if (Object.keys(landed).length > 0) onPinnedChange?.({ ...pinned, ...landed });
-    if (notesLanded.size > 0 && notes !== undefined) {
-      onNotesChange?.(movedNotes(notes, notesLanded));
-    }
+    const cards = Object.keys(landed).length > 0;
+    const moved = notesLanded.size > 0 && notes !== undefined;
+    if (!cards && !moved) return;
+    onMove?.({
+      ...(cards ? { pinned: { ...pinned, ...landed } } : {}),
+      ...(moved ? { notes: movedNotes(notes, notesLanded) } : {}),
+      ...(keys === undefined ? {} : { keys }),
+    });
+  };
+  const onNodesChange = (changes: NodeChange<StepNode>[]): void => {
+    land(changes);
+  };
+  // React Flow would move the selection 5 px a press; WCAG 2.5.7 asks for a step that's easy to
+  // see, so the canvas takes the arrow keys first for a selected card.
+  const moveByKey = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    const arrow = ARROWS[event.key];
+    if (arrow === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
+    const card = cardOf(event.target);
+    if (card === null || card !== event.target) return;
+    const going = nodes.filter((n) => n.selected === true && n.draggable === true);
+    const id = card.dataset['id'];
+    if (id === undefined || !going.some((n) => n.id === id)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const by = KEY_MOVE_PX * (event.shiftKey ? 4 : 1);
+    const noteCount = going.filter((n) => noteIdOf(n.id) !== null).length;
+    const what = movedWords(going.length - noteCount, noteCount);
+    land(
+      going.map((n) => ({
+        type: 'position',
+        id: n.id,
+        position: { x: n.position.x + arrow.x * by, y: n.position.y + arrow.y * by },
+      })),
+      {
+        said: `Moved ${what} ${arrow.word}.`,
+        run: going
+          .map((n) => n.id)
+          .sort()
+          .join('\u0000'),
+      },
+    );
+    // Keeps the moved card in view, and drawn when only the cards in view are (80 and up).
+    goTo(id);
   };
 
   return (
@@ -817,6 +908,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
                 }
               : undefined
           }
+          onKeyDownCapture={editing ? moveByKey : undefined}
           onKeyDown={(event) => {
             // Bubbling through React, so a control inside the canvas that took the key first wins.
             if (viewKeys.current?.(event.nativeEvent) === true) {
@@ -824,7 +916,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
               return;
             }
             if (!editing) return;
-            // React Flow has already moved a selected card for an arrow key.
+            // A selected card took its arrow key already, as a move (moveByKey).
             if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
             if (event.shiftKey || !NAV_KEYS.has(event.key)) return;
             const card = cardOf(event.target);
@@ -901,7 +993,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
                         ),
                       }));
                       if (pinned !== undefined && Object.keys(pinned).length > 0) {
-                        onPinnedChange?.({});
+                        onMove?.({ pinned: {} });
                       }
                     },
                   }

@@ -46,6 +46,13 @@ export function createHealthService(deps: {
     readonly secretsKek: 'env' | 'file' | 'off';
     readonly previousKeks: number;
     readonly uptimeSeconds: () => number;
+    /** Where this process sends traces and errors (REQ-474); left out of the block when absent. */
+    readonly telemetry?: {
+      readonly tracing: boolean;
+      readonly otlpPreset: 'datadog' | 'grafana' | 'honeycomb' | null;
+      readonly errorReporting: boolean;
+      readonly errorEnvironment: string | null;
+    };
   };
   readonly now?: () => number;
 }): HealthService {
@@ -89,6 +96,16 @@ export function createHealthService(deps: {
                 uptime_seconds: Math.floor(uptime),
                 secrets_kek: instance.secretsKek,
                 previous_keks: instance.previousKeks,
+                ...(instance.telemetry === undefined
+                  ? {}
+                  : {
+                      telemetry: {
+                        tracing: instance.telemetry.tracing,
+                        otlp_preset: instance.telemetry.otlpPreset,
+                        error_reporting: instance.telemetry.errorReporting,
+                        error_environment: instance.telemetry.errorEnvironment,
+                      },
+                    }),
               },
             }),
       });

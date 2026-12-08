@@ -1,4 +1,17 @@
 import type {
+  SaveWorkspaceTemplateRequest,
+  TemplatePreview,
+  TemplatePreviewRequest,
+  WorkspaceTemplate,
+  AiHealth,
+  StepRetries,
+  ApprovalReceiptChain,
+  ExampleList,
+  ExampleLoadResponse,
+  ExampleRemoveResponse,
+  PutSecretBindingsRequest,
+  SecretBindingList,
+  TenantSecretBindings,
   BuilderDraftResponse,
   BuilderView,
   CompileDraftResponse,
@@ -28,6 +41,10 @@ import type {
   SampleCaptureOpened,
   SampleCreateRequest,
   SampleList,
+  TestCase,
+  TestCaseList,
+  TestCaseRunResponse,
+  TestCaseWrite,
   Schedule,
   SimulateRequest,
   SimulationEvent,
@@ -184,6 +201,20 @@ export async function getWorkflowVersion(
   ).body;
 }
 
+/** Each ai step's outcomes over the workflow's newest runs (REQ-376, production profile). */
+export async function getAiHealth(
+  client: ApiClient,
+  workflowId: string,
+  signal?: AbortSignal,
+): Promise<AiHealth> {
+  return (
+    await client.request<AiHealth>(
+      `/workflows/${seg(workflowId)}/ai-health`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
 /** The structural changes from one version, or the draft, to another (REQ-221). */
 export async function getWorkflowDiff(
   client: ApiClient,
@@ -222,6 +253,29 @@ export async function createWorkflow(
   definition: WorkflowDefinition,
 ): Promise<Workflow> {
   return (await client.request<Workflow>('/workflows', { method: 'POST', body: definition })).body;
+}
+
+/** What the workflow would be saved as a template as, with what was stripped (REQ-345). */
+export async function previewWorkspaceTemplate(
+  client: ApiClient,
+  workflowId: string,
+  body: TemplatePreviewRequest,
+): Promise<TemplatePreview> {
+  return (
+    await client.request<TemplatePreview>(`/workflows/${seg(workflowId)}/template-preview`, {
+      method: 'POST',
+      body,
+    })
+  ).body;
+}
+
+/** Saves the previewed template; a stale `preview_sha256` is a 409 (REQ-345). */
+export async function saveWorkspaceTemplate(
+  client: ApiClient,
+  body: SaveWorkspaceTemplateRequest,
+): Promise<WorkspaceTemplate> {
+  return (await client.request<WorkspaceTemplate>('/workspace-templates', { method: 'POST', body }))
+    .body;
 }
 
 /** Replaces the stored definition; a published workflow goes back to draft (D-024). */
@@ -475,6 +529,8 @@ export interface RunListParams {
   idPrefix?: string | null;
   /** Production only (REQ-372): leave out runs someone acknowledged. */
   unacknowledged?: boolean;
+  /** Production only (REQ-369): running runs with a step waiting to retry. */
+  retrying?: boolean;
 }
 
 export async function listRuns(
@@ -492,6 +548,7 @@ export async function listRuns(
     if (value !== null) query.set(key, value);
   }
   if (params.unacknowledged === true) query.set('unacknowledged', 'true');
+  if (params.retrying === true) query.set('retrying', 'true');
   if (params.cursor !== null) query.set('cursor', params.cursor);
   const qs = query.toString();
   return (
@@ -511,6 +568,21 @@ export async function getRunVersion(
 ): Promise<RunVersion> {
   return (await client.request<RunVersion>(`/runs/${seg(runId)}/version`, signal ? { signal } : {}))
     .body;
+}
+
+/** A step's retry policy and each attempt's class and wait (REQ-386, production profile). */
+export async function getStepRetries(
+  client: ApiClient,
+  runId: string,
+  stepSeq: number,
+  signal?: AbortSignal,
+): Promise<StepRetries> {
+  return (
+    await client.request<StepRetries>(
+      `/runs/${seg(runId)}/steps/${String(stepSeq)}/retries`,
+      signal ? { signal } : {},
+    )
+  ).body;
 }
 
 export async function listPendingApprovals(
@@ -558,19 +630,36 @@ export type Decision = 'approve' | 'reject';
 /**
  * Without a comment, no body: v1's decision routes take none (NoBody). A comment is sent as
  * `{comment}`, which only the production profile accepts (REQ-214); only a signed-in session
- * sends one, and sessions exist only under production.
+ * sends one, and sessions exist only under production. The context hash goes back only when the
+ * api served one (REQ-383), so graded and a flag that's off never see the header.
  */
 export async function decideApproval(
   client: ApiClient,
   approvalId: string,
   decision: Decision,
   comment?: string,
+  contextSha256?: string,
 ): Promise<DecisionResponse> {
   return (
     await client.request<DecisionResponse>(`/approvals/${seg(approvalId)}/${decision}`, {
       method: 'POST',
       ...(comment === undefined ? {} : { body: { comment } }),
+      ...(contextSha256 === undefined ? {} : { contextSha256 }),
     })
+  ).body;
+}
+
+/** A run's approval receipt chain, oldest first (REQ-383, production with the flag). */
+export async function getApprovalReceipts(
+  client: ApiClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<ApprovalReceiptChain> {
+  return (
+    await client.request<ApprovalReceiptChain>(
+      `/runs/${seg(runId)}/approval-receipts`,
+      signal ? { signal } : {},
+    )
   ).body;
 }
 
@@ -774,6 +863,60 @@ export async function deletePin(
   });
 }
 
+/** A workflow's saved test cases, by name (REQ-337); production only. */
+export async function listTestCases(
+  client: ApiClient,
+  workflowId: string,
+  signal?: AbortSignal,
+): Promise<TestCaseList> {
+  return (
+    await client.request<TestCaseList>(
+      `/workflows/${seg(workflowId)}/test-cases`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+export async function putTestCase(
+  client: ApiClient,
+  workflowId: string,
+  name: string,
+  body: TestCaseWrite,
+): Promise<TestCase> {
+  return (
+    await client.request<TestCase>(`/workflows/${seg(workflowId)}/test-cases/${seg(name)}`, {
+      method: 'PUT',
+      body,
+    })
+  ).body;
+}
+
+export async function deleteTestCase(
+  client: ApiClient,
+  workflowId: string,
+  name: string,
+): Promise<void> {
+  await client.request<undefined>(`/workflows/${seg(workflowId)}/test-cases/${seg(name)}`, {
+    method: 'DELETE',
+  });
+}
+
+// The api simulates up to 20 cases one after another, so one call can outlast the usual 10 s.
+export const TEST_RUN_TIMEOUT_MS = 60_000;
+
+/** Simulates every saved case against the stored definition; nothing is sent or stored. */
+export async function runTestCases(
+  client: ApiClient,
+  workflowId: string,
+): Promise<TestCaseRunResponse> {
+  return (
+    await client.request<TestCaseRunResponse>(`/workflows/${seg(workflowId)}/test-cases/run`, {
+      method: 'POST',
+      timeoutMs: TEST_RUN_TIMEOUT_MS,
+    })
+  ).body;
+}
+
 /** The api's profile and flags (REQ-201); the shell shows the profile as its environment badge. */
 export function getFlags(
   client: ApiClient,
@@ -912,6 +1055,34 @@ export async function putSecret(
   body: PutSecretRequest,
 ): Promise<void> {
   await client.request<SecretVersion>(`/secrets/${seg(name)}`, { method: 'PUT', body });
+}
+
+/** Each tenant's bindings on a workflow (REQ-384); names only. */
+export async function listSecretBindings(
+  client: ApiClient,
+  workflowId: string,
+  signal: AbortSignal,
+): Promise<TenantSecretBindings[]> {
+  return (
+    await client.request<SecretBindingList>(`/workflows/${seg(workflowId)}/secret-bindings`, {
+      signal,
+    })
+  ).body.tenants;
+}
+
+/** Replaces one tenant's whole map; an empty map removes it (REQ-384). Answers every tenant. */
+export async function putSecretBindings(
+  client: ApiClient,
+  workflowId: string,
+  tenant: string,
+  body: PutSecretBindingsRequest,
+): Promise<TenantSecretBindings[]> {
+  return (
+    await client.request<SecretBindingList>(
+      `/workflows/${seg(workflowId)}/secret-bindings/${seg(tenant)}`,
+      { method: 'PUT', body },
+    )
+  ).body.tenants;
 }
 
 export async function revokeSecretVersion(
@@ -1104,4 +1275,19 @@ export async function removeProjectGrant(
     method: 'DELETE',
     cookieOnly: true,
   });
+}
+
+/** The example workflows loaded in this workspace (REQ-346, production with the flag). */
+export async function listExamples(client: ApiClient, signal?: AbortSignal): Promise<ExampleList> {
+  return (await client.request<ExampleList>('/examples', signal ? { signal } : {})).body;
+}
+
+/** Loads the showcase templates as example drafts; a second call adds nothing (REQ-346). */
+export async function loadExamples(client: ApiClient): Promise<ExampleLoadResponse> {
+  return (await client.request<ExampleLoadResponse>('/examples', { method: 'POST' })).body;
+}
+
+/** Removes every example still untouched; the rest come back with a reason (REQ-346). */
+export async function removeExamples(client: ApiClient): Promise<ExampleRemoveResponse> {
+  return (await client.request<ExampleRemoveResponse>('/examples', { method: 'DELETE' })).body;
 }

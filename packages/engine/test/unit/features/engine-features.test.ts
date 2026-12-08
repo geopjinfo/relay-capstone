@@ -13,6 +13,18 @@ describe('engine features (REQ-223b)', () => {
     expect(requiredFeatures({})).toEqual([]);
   });
 
+  it('REQ-384: a run whose tenant bound a secret needs secret_bindings too; a tenant run that bound nothing does not', () => {
+    expect(
+      requiredFeatures({
+        secretPins: { STRIPE_KEY: 7 },
+        secretAliases: { STRIPE_KEY: 'STRIPE_KEY_ACME' },
+      }),
+    ).toEqual(['secret_bindings', 'secret_refs']);
+    expect(requiredFeatures({ secretPins: { STRIPE_KEY: 2 }, secretAliases: {} })).toEqual([
+      'secret_refs',
+    ]);
+  });
+
   it('REQ-265: a run whose job carries priority credit needs priority_credit, sorted with the rest', () => {
     expect(requiredFeatures({ priorityCredit: true })).toEqual(['priority_credit']);
     expect(requiredFeatures({ priorityCredit: false })).toEqual([]);

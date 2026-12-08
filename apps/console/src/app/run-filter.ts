@@ -49,6 +49,8 @@ export interface RunFilter {
   range: TimeRange | null;
   idPrefix: string | null;
   sort: RunSort;
+  /** Only running runs with a step waiting to retry (REQ-369); the api reads it in production. */
+  retrying: boolean;
 }
 
 /** The URL's search keys for the runs list, each a string or absent. */
@@ -59,6 +61,7 @@ export interface RunsSearchText {
   range?: string | undefined;
   q?: string | undefined;
   sort?: string | undefined;
+  retrying?: string | undefined;
 }
 
 function oneOf<T extends string>(list: readonly T[], value: string | undefined): T | null {
@@ -87,6 +90,7 @@ export function parseRunFilter(search: RunsSearchText): RunFilter {
     range: toTimeRange(search.range),
     idPrefix: ID_PREFIX.test(q) ? q : null,
     sort: toRunSort(search.sort),
+    retrying: search.retrying === '1',
   };
 }
 
@@ -103,6 +107,7 @@ export function runFilterSearch(filter: RunFilter): RunsSearchText {
     range: filter.range ?? undefined,
     q: filter.idPrefix ?? undefined,
     sort: filter.sort === 'newest' ? undefined : filter.sort,
+    retrying: filter.retrying ? '1' : undefined,
   };
 }
 
@@ -112,7 +117,8 @@ export function isFiltered(filter: RunFilter): boolean {
     filter.status.length > 0 ||
     filter.trigger !== null ||
     filter.range !== null ||
-    filter.idPrefix !== null
+    filter.idPrefix !== null ||
+    filter.retrying
   );
 }
 

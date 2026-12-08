@@ -130,6 +130,25 @@ describe('feature guard for limits (REQ-234)', () => {
     expect(describeRefusals(refusals)).toContain('worker-old (claim-features/1)');
   });
 
+  it('REQ-264: RELAY_CONCURRENCY_KEYS on while a live worker lacks concurrency_keys is refused', async () => {
+    const p = presence([{ owner: 'worker-unkeyed', workerVersion: 'claim-features/2' }]);
+    const keysOn: ResolvedFlag[] = [
+      {
+        name: 'RELAY_CONCURRENCY_KEYS',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'concurrency keys',
+      },
+    ];
+    const refusals = await featureRefusals(keysOn, p);
+    expect(p.asked).toEqual([['concurrency_keys', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([
+      { feature: 'concurrency_keys', flag: 'RELAY_CONCURRENCY_KEYS' },
+    ]);
+    expect(describeRefusals(refusals)).toContain('RELAY_CONCURRENCY_KEYS needs every live worker');
+  });
+
   it('REQ-238: RELAY_FAILURE_ROUTING on checks for workers lacking failure_routing', async () => {
     const p = presence([{ owner: 'worker-old', workerVersion: 'claim-features/2' }]);
     const routingOn: ResolvedFlag[] = [
@@ -287,6 +306,25 @@ describe('feature guard for routed ai steps (REQ-416)', () => {
     const refusals = await featureRefusals(on, p);
     expect(p.asked).toEqual([['ai_routes', PRESENCE_FRESH_SECONDS]]);
     expect(refusals).toMatchObject([{ feature: 'ai_routes', flag: 'RELAY_PROVIDER_CONNECTIONS' }]);
+    expect(describeRefusals(refusals)).toContain('worker-direct');
+  });
+});
+
+describe('feature guard for the exact-match cache (REQ-422)', () => {
+  it('REQ-422: RELAY_AI_CACHE on while a live worker lacks ai_cache is refused, naming it', async () => {
+    const on: ResolvedFlag[] = [
+      {
+        name: 'RELAY_AI_CACHE',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'ai cache',
+      },
+    ];
+    const p = presence([{ owner: 'worker-direct', workerVersion: 'claim-features/1' }]);
+    const refusals = await featureRefusals(on, p);
+    expect(p.asked).toEqual([['ai_cache', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'ai_cache', flag: 'RELAY_AI_CACHE' }]);
     expect(describeRefusals(refusals)).toContain('worker-direct');
   });
 });

@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import type { ApprovalExpirySweeper } from '../../src/services/approval-expiry-service.js';
 import type { ApprovalReminderSweeper } from '../../src/services/approval-reminder-service.js';
 import type { SpendAnomalySweeper } from '../../src/services/spend-anomaly-service.js';
+import type { AiDriftSweeper } from '../../src/services/ai-drift-service.js';
+import type { InsightDigestSweeper } from '../../src/services/ai-insight-digest-service.js';
 import { createLocalKekSealer, createLocalSecretCipher, embedderFor } from '@relay/clients';
 import type { Kysely } from 'kysely';
 import { pino } from 'pino';
@@ -24,6 +26,7 @@ import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js
 import { loadApiConfig, purgeDatabaseOf } from '../../src/config.js';
 import { catalogFilesFor, omittedNodeTypes } from '../../src/lib/catalog-files.js';
 import { loadTemplates } from '../../src/lib/template-store.js';
+import { createGatewayRouteChat } from '../../src/adapters/gateway-chat-client.js';
 import { createGatewayAdmin } from '../../src/adapters/gateway-admin-client.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
 import type { Logger } from '../../src/observability/logger.js';
@@ -83,6 +86,10 @@ export interface ApiHarness {
   readonly childRuns?: NonNullable<WiredApi['childRuns']>;
   /** Production with RELAY_SPEND_ANOMALIES: tests call sweep() themselves; nothing starts it. */
   readonly spendAnomalies?: SpendAnomalySweeper;
+  /** Production with RELAY_AI_DRIFT: tests call sweep() themselves; nothing starts it. */
+  readonly aiDrift?: AiDriftSweeper;
+  /** The weekly insight digest job main.ts would start with RELAY_AI_INSIGHTS on (REQ-599). */
+  readonly insightDigests?: InsightDigestSweeper;
   /** The retention job main.ts would start with RELAY_RETENTION on (REQ-267); tests pass it by hand. */
   readonly retentionJob?: RetentionJob;
   /** The hosted trial's sweep (REQ-486), built as main.ts does but never started. */
@@ -177,6 +184,7 @@ export async function startApi(
     catalog: catalogs.pack,
     extension: catalogs.extension,
     stepCeiling: config.stepCeiling,
+    retryRule: config.retry,
     catalogFiles: catalogFilesFor(catalogJson, catalogs.extension !== null, omitNodeTypes),
     // As main.ts does: the checked-in templates, with RELAY_TEMPLATES on (REQ-341).
     ...(config.profile === 'production' && flagOn(config.flags, 'RELAY_TEMPLATES')
@@ -198,6 +206,7 @@ export async function startApi(
     ...(opts.fanOutEvents === undefined ? {} : { fanOutEvents: opts.fanOutEvents }),
     settingsEnv: config.settingsEnv,
     maxReadyJobs: config.maxReadyJobs,
+    maxHeldRuns: config.maxHeldRuns,
     priorityOffsetMs: config.priorityOffsetMs,
     bulk: config.bulk,
     ...(purgeDb === undefined ? {} : { purgeDb }),
@@ -234,6 +243,7 @@ export async function startApi(
           },
         }),
     ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
+    ...(config.aiGateway === null ? {} : { routeChat: createGatewayRouteChat(config.aiGateway) }),
     ...(config.slack === null
       ? {}
       : {
@@ -305,6 +315,8 @@ export async function startApi(
       ? {}
       : { approvalReminders: wired.approvalReminders }),
     ...(wired.spendAnomalies === undefined ? {} : { spendAnomalies: wired.spendAnomalies }),
+    ...(wired.aiDrift === undefined ? {} : { aiDrift: wired.aiDrift }),
+    ...(wired.insightDigests === undefined ? {} : { insightDigests: wired.insightDigests }),
     ...(wired.failureRouter === undefined ? {} : { failureRouter: wired.failureRouter }),
     ...(retentionJob === undefined ? {} : { retentionJob }),
     seed: async () => {

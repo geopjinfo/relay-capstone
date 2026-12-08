@@ -187,6 +187,7 @@ const LIB_IO = ban(
 const GATEWAY_SCHEMAS = [
   'ProviderConnection',
   'ProviderConnectionEnabled',
+  'ProviderConnectionHealthList',
   'ProviderConnectionInput',
   'ProviderConnectionList',
   'ProviderConnectionParams',
@@ -202,6 +203,10 @@ const GATEWAY_SCHEMAS = [
   'RouteParams',
   'RouteRetire',
   'RouteStep',
+  'RouteTestResult',
+  'RouteCompleteResult',
+  'RouteCompleteRequest',
+  'ROUTE_COMPLETE_MAX_CHARS',
 ];
 const LIB_CLIENTS = {
   group: ['@relay/clients'],
@@ -322,7 +327,7 @@ const ROWS = {
         'The MCP server only talks to the public api (addons.md §4).',
       ),
     ],
-    layered: false,
+    layered: true,
   },
   'apps/prism-lite': {
     bans: [

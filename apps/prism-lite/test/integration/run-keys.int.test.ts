@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { hashKey } from '../../src/domain/keys.js';
 import { createKeyRepository } from '../../src/repositories/key-repository.js';
 import { createRunKeyRepository } from '../../src/repositories/run-key-repository.js';
+import { runKeyId } from '../../src/services/route-test.js';
 import { createPrismDb } from '../support/prism-db.js';
 
 const limits = { rpmLimit: 600, monthlyBudgetMicros: 100_000_000 };
@@ -77,6 +78,24 @@ describe('run keys in Postgres (REQ-416)', () => {
         `SELECT workspace_id, key_hash FROM prism.keys WHERE id = 'run:ws_b'`,
       );
       expect(other.rows[0]).toEqual({ workspace_id: 'ws_other', key_hash: hashKey('elsewhere') });
+    } finally {
+      await db.drop();
+    }
+  });
+
+  it("REQ-426: the route test finds a workspace's run key by the id set_run_key gives it", async () => {
+    const db = await createPrismDb();
+    try {
+      const keys = createKeyRepository(db.pool);
+      expect(await keys.findById(runKeyId('ws_t'))).toBeUndefined();
+      const id = await createRunKeyRepository(db.pool).set('ws_t', hashKey('prk_t'), limits);
+      expect(id).toBe(runKeyId('ws_t'));
+      expect(await keys.findById(id)).toMatchObject({
+        id,
+        workspaceId: 'ws_t',
+        enabled: true,
+        allowedModels: ['@routes'],
+      });
     } finally {
       await db.drop();
     }

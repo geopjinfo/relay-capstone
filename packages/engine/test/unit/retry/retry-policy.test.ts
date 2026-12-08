@@ -6,6 +6,7 @@ import {
   decideRetry,
   equalJitterMs,
   retryPolicy,
+  stepCodeClass,
 } from '../../../src/retry/retry-policy.js';
 import type { StepResult } from '../../../src/types.js';
 
@@ -100,5 +101,16 @@ describe('retry policy', () => {
     ] as const) {
       expect(decideRetry(failed(code, 'transient'), 1, policy), code).toEqual({ kind: 'give_up' });
     }
+  });
+});
+
+describe('stepCodeClass', () => {
+  it('REQ-386: names the class decideRetry gives a stored code, and null for an unknown one', () => {
+    expect(stepCodeClass('code_error')).toBe('permanent');
+    expect(stepCodeClass('upstream_timeout')).toBe('caller');
+    expect(stepCodeClass('not_a_code')).toBeNull();
+    // It agrees with decideRetry: a permanent code gives up even when the failure says transient.
+    expect(decideRetry(failed('code_error', 'transient'), 1, policy)).toEqual({ kind: 'give_up' });
+    expect(decideRetry(failed('upstream_timeout', 'transient'), 1, policy).kind).toBe('retry');
   });
 });

@@ -1,10 +1,11 @@
 import type { WorkflowDefinition, WorkflowUi, WorkflowUiNode } from '@relay/contract';
-import type { CardPosition } from './canvas.js';
+import type { CardPosition } from './card-position.js';
 import type { BranchNames } from './condition-model.js';
 import { buildGraph, TRIGGER_ID, type Graph } from './graph-model.js';
 import { layoutGraph } from './layout.js';
 import { mergeGroups, type Group } from './groups.js';
 import { mergeNotes, NOTE_SIZE, type Note } from './notes.js';
+import { stepPrint } from './drafted-steps.js';
 
 /** The layout's step names keep within the sidecar's 120 characters. */
 const LABEL_MAX = 120;
@@ -22,6 +23,8 @@ export interface LayoutSeed {
   readonly groups: readonly Group[];
   readonly groupOf: Readonly<Record<string, string>>;
   readonly knownGroups: ReadonlySet<string>;
+  /** Fingerprints of the steps marked "AI drafted" (REQ-328 part three), by step id. */
+  readonly drafted: Readonly<Record<string, string>>;
 }
 
 export const EMPTY_UI: WorkflowUi = { schema: 1, nodes: {}, notes: [], groups: [] };
@@ -40,6 +43,7 @@ export function seedFromUi(ui: WorkflowUi, laid: Graph): LayoutSeed {
   const branchNames: Record<string, BranchNames> = {};
   const pinned: Record<string, CardPosition> = {};
   const groupOf: Record<string, string> = {};
+  const drafted: Record<string, string> = {};
   const groupIds = new Set(ui.groups.map((g) => g.id));
   for (const [id, node] of Object.entries(ui.nodes)) {
     if (node.label !== undefined && node.label.trim() !== '') names[id] = node.label;
@@ -52,6 +56,7 @@ export function seedFromUi(ui: WorkflowUi, laid: Graph): LayoutSeed {
     }
     if (at.has(id) && moved(node, at.get(id))) pinned[id] = { x: node.x, y: node.y };
     if (node.group_id !== undefined && groupIds.has(node.group_id)) groupOf[id] = node.group_id;
+    if (node.drafted !== undefined) drafted[id] = node.drafted;
   }
   const trigger = ui.trigger;
   if (trigger !== undefined && moved(trigger, at.get(TRIGGER_ID))) {
@@ -66,6 +71,7 @@ export function seedFromUi(ui: WorkflowUi, laid: Graph): LayoutSeed {
     groups: ui.groups,
     groupOf,
     knownGroups: groupIds,
+    drafted,
   };
 }
 
@@ -85,14 +91,15 @@ export function uiFor(
   const groups = mergeGroups(base.groups, seed.groups, seed.knownGroups);
   const groupIds = new Set(groups.map((g) => g.id));
   const nodes: Record<string, WorkflowUiNode> = {};
-  for (const { id } of definition.nodes) {
+  for (const step of definition.nodes) {
+    const id = step.id;
     // A second card for a used id has a card id of its own; the first one owns the entry.
     if (Object.hasOwn(nodes, id)) continue;
     const stored = Object.hasOwn(base.nodes, id) ? base.nodes[id] : undefined;
     // Name, branch names and group come from the editor; a cleared one must not survive.
     const kept = Object.fromEntries(
       Object.entries(stored ?? {}).filter(
-        ([k]) => k !== 'label' && k !== 'branch_labels' && k !== 'group_id',
+        ([k]) => k !== 'label' && k !== 'branch_labels' && k !== 'group_id' && k !== 'drafted',
       ),
     );
     // A step this page never grouped keeps a group another tab made, so that group isn't emptied.
@@ -104,6 +111,11 @@ export function uiFor(
     const { x, y } = placeOf(id);
     const name = Object.hasOwn(seed.names, id) ? seed.names[id]?.trim() : undefined;
     const branches = Object.hasOwn(seed.branchNames, id) ? seed.branchNames[id] : undefined;
+    // A mark another tab stored is kept too; either way only while the step is unchanged, so
+    // whichever of the two still matches wins (this tab's can be older than the store's).
+    const now = stepPrint(step);
+    const mine = Object.hasOwn(seed.drafted, id) ? seed.drafted[id] : undefined;
+    const print = [mine, stored?.drafted].find((p) => p === now);
     nodes[id] = {
       ...kept,
       x,
@@ -111,6 +123,7 @@ export function uiFor(
       ...(name === undefined || name === '' ? {} : { label: name.slice(0, LABEL_MAX) }),
       ...(branches === undefined ? {} : { branch_labels: { ...branches } }),
       ...(group === undefined || !groupIds.has(group) ? {} : { group_id: group }),
+      ...(print === undefined ? {} : { drafted: print }),
     };
   }
   const trigger = placeOf(TRIGGER_ID);

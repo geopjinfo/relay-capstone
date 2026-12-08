@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import type { ApprovalList, DecisionResponse } from '@relay/contract';
+import type { Approval, ApprovalList, DecisionResponse } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
 import { decideApproval, listPendingApprovals, type Decision } from '../api/endpoints.js';
@@ -25,9 +25,14 @@ export type DecisionOutcome =
   | { kind: 'already_decided'; approvalId: string }
   | { kind: 'failed'; approvalId: string; error: unknown };
 
-/** A 409 means someone already decided; that's an outcome to report, not a failure (REQ-034). */
+/**
+ * A 409 means someone already decided; that's an outcome to report, not a failure (REQ-034).
+ * A changed context (REQ-383) decided nothing, so it stays a failure the reader can act on.
+ */
 export function isConflict(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 409;
+  return (
+    error instanceof ApiError && error.status === 409 && error.code !== 'approval_context_mismatch'
+  );
 }
 
 /**
@@ -35,13 +40,15 @@ export function isConflict(error: unknown): boolean {
  * old status (REQ-036); the QueryClient default of `retry: 0` sends each click once.
  */
 export function useDecideApproval(
-  approvalId: string,
+  approval: Pick<Approval, 'id' | 'context_sha256'>,
   onOutcome: (outcome: DecisionOutcome) => void,
 ) {
   const { client } = useApi();
   const queryClient = useQueryClient();
+  const approvalId = approval.id;
   return useMutation({
-    mutationFn: (decision: Decision) => decideApproval(client, approvalId, decision),
+    mutationFn: (decision: Decision) =>
+      decideApproval(client, approvalId, decision, undefined, approval.context_sha256),
     onSuccess: (response, decision) => {
       onOutcome({ kind: 'decided', approvalId, decision, response });
     },

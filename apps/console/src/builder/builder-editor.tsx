@@ -26,7 +26,7 @@ import type { CodeStepEvent } from './code-editor.js';
 import { useView } from '../app/view.js';
 import { DefinitionJsonPanel, useJsonViewPreference } from './definition-json-panel.js';
 import type { AnswerRename } from './ask-ai-composer.js';
-import { Canvas, type CardPosition } from './canvas.js';
+import { Canvas, type CardMove } from './canvas.js';
 import { ComparePanel } from './compare-panel.js';
 import { newNotePlace, seedFromUi, uiFor, type LayoutSeed } from './layout-sidecar.js';
 import { NotesPanel } from './notes-panel.js';
@@ -71,8 +71,11 @@ import {
 } from './edits.js';
 import { buildGraph, TRIGGER_ID } from './graph-model.js';
 import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
+import { withDefinition, type Draft } from './draft.js';
 import { InsertContext } from './insert-edge.js';
 import { IdempotencyContext, IdempotencyNote } from './idempotency-badge.js';
+import { ImportedMarksContext } from './imported-marks.js';
+import { useImportedMarks } from '../hooks/use-integrations.js';
 import { nextProblem, type Fix } from './fixes.js';
 import { countLabel, countsByNode, decorate, stepIssues } from './issues.js';
 import { IssuesPanel } from './issues-panel.js';
@@ -98,6 +101,9 @@ import {
   draftedSteps,
   dropHandoff,
   heldHandoff,
+  markedSteps,
+  printOf,
+  stepPrint,
   stepsOf,
 } from './drafted-steps.js';
 import { addedSteps, useDescribeReview } from './use-describe.js';
@@ -213,11 +219,14 @@ export function BuilderEditor(props: {
           groups: [],
           groupOf: {},
           knownGroups: new Set(),
+          drafted: {},
         }
       : seedFromUi(props.layout.ui, layoutGraph(buildGraph(props.definition))),
   );
-  const [history, setHistory] = useState<History<WorkflowDefinition>>(() =>
-    startHistory(props.definition),
+  // Where cards and notes sit is undone with the steps, so a move is an edit like any other
+  // (REQ-518).
+  const [history, setHistory] = useState<History<Draft>>(() =>
+    startHistory({ definition: props.definition, pinned: seed.pinned, notes: seed.notes }),
   );
   // Undos (REQ-583) are kept apart from the edit history and saved into their own handler; the
   // definition carries the matching on_failure, so the checks, canvas and publish all see it.
@@ -229,7 +238,7 @@ export function BuilderEditor(props: {
   // The definition as the server holds it, for the publish dialog's diff (REQ-323) and
   // the undo handler check (REQ-583).
   const [saved, setSaved] = useState(props.definition);
-  const present = history.present;
+  const { definition: present, pinned, notes } = history.present;
   const catalog = useCatalog();
   const catalogNodes = catalog.data?.nodes;
   const requiresApproval = useMemo(
@@ -284,6 +293,7 @@ export function BuilderEditor(props: {
   const [builderDialog, setBuilderDialog] = useState<BuilderDialog>(null);
   const [deleting, setDeleting] = useState<Readonly<Record<string, BranchChoice>> | null>(null);
   const badges = useStepIdempotency(definition);
+  const importedMarks = useImportedMarks();
   const paletteNotice = catalog.isPending
     ? 'Loading the steps…'
     : catalog.isError
@@ -301,10 +311,8 @@ export function BuilderEditor(props: {
   const [branchNames, setBranchNames] = useState<Readonly<Record<string, BranchNames>>>(
     seed.branchNames,
   );
-  const [pinned, setPinned] = useState<Readonly<Record<string, CardPosition>>>(seed.pinned);
-  // Canvas notes, kept in the layout sidecar (REQ-326 part four); every id this page had, so a
-  // note deleted here isn't taken back from another tab's save.
-  const [notes, setNotes] = useState<readonly Note[]>(seed.notes);
+  // Canvas notes are kept in the layout sidecar (REQ-326 part four); every id this page had, so
+  // a note deleted here isn't taken back from another tab's save.
   const knownNotes = useRef(new Set(seed.knownNotes));
   // Groups and each grouped step's group, kept like notes (REQ-326 part four).
   const [groups, setGroups] = useState<readonly Group[]>(seed.groups);
@@ -348,7 +356,6 @@ export function BuilderEditor(props: {
         : prev;
     setNames(drop);
     setBranchNames(drop);
-    setPinned(drop);
     setGroupOf(drop);
   };
   // Bumped when a field loses focus, which choosing another step always does, so a later edit
@@ -392,6 +399,14 @@ export function BuilderEditor(props: {
   // REQ-328: a workflow the describe page just drafted carries the compiler's words and marks.
   const [fromDescription] = useState(() => heldHandoff(props.workflowId));
   const [noteOpen, setNoteOpen] = useState(fromDescription !== null);
+  // Fingerprints of the marked steps: the stored ones, plus the compiler's on a handoff. They
+  // are saved in the layout sidecar, so the marks outlast this visit (REQ-328 part three).
+  const [prints, setPrints] = useState<Readonly<Record<string, string>>>(() => {
+    if (fromDescription === null) return seed.drafted;
+    const handed: Record<string, string> = { ...seed.drafted };
+    for (const [id, json] of fromDescription.steps) handed[id] = printOf(json);
+    return handed;
+  });
   // Read once into state, then dropped, so a later visit in this page load shows no note or marks.
   useEffect(() => {
     dropHandoff(props.workflowId);
@@ -400,10 +415,7 @@ export function BuilderEditor(props: {
   // Joined to a string first, so an edit that leaves the marks alone keeps the same set and the
   // canvas doesn't lay itself out again (a card moved by hand stays put).
   const draftedKey = useMemo(() => {
-    const marks =
-      fromDescription === null
-        ? new Set<string>()
-        : draftedSteps(fromDescription.steps, definition);
+    const marks = markedSteps(prints, definition);
     if (described !== null) {
       // In a describe review, the steps the description wrote or changed.
       const before = stepsOf(described.previous.nodes);
@@ -413,7 +425,7 @@ export function BuilderEditor(props: {
       }
     }
     return [...marks].sort().join('\n');
-  }, [fromDescription, described, definition]);
+  }, [prints, described, definition]);
   const drafted = useMemo(
     () => new Set(draftedKey === '' ? [] : draftedKey.split('\n')),
     [draftedKey],
@@ -448,11 +460,13 @@ export function BuilderEditor(props: {
         notes,
         groups,
         groupOf,
+        prints,
       ]),
-    [graph, names, branchNames, pinned, notes, groups, groupOf],
+    [graph, names, branchNames, pinned, notes, groups, groupOf, prints],
   );
-  // Compared, not counted, so opening (and StrictMode's second run) saves nothing.
-  const lastLayout = useRef(layoutKey);
+  // Compared, not counted, so opening (and StrictMode's second run) saves nothing, except a
+  // handoff from the describe page, whose marks are saved at once (REQ-328 part three).
+  const lastLayout = useRef(fromDescription === null ? layoutKey : '');
   useEffect(() => {
     if (lastLayout.current === layoutKey) return;
     lastLayout.current = layoutKey;
@@ -465,13 +479,14 @@ export function BuilderEditor(props: {
       groups,
       groupOf,
       knownGroups: knownGroups.current,
+      drafted: prints,
     };
     // Built when the save runs, from the definition as it is then.
     saveLayout((stored) => {
       const at = shownNow.current;
       return uiFor(stored, at, seed, layoutGraph(buildGraph(at)));
     });
-  }, [layoutKey, names, branchNames, pinned, notes, groups, groupOf, saveLayout]);
+  }, [layoutKey, names, branchNames, pinned, notes, groups, groupOf, prints, saveLayout]);
   // Under 768 px the Steps list is the editor and the canvas waits behind a button (REQ-317).
   const [showCanvas, setShowCanvas] = useState(false);
   const canvasId = useId();
@@ -488,7 +503,7 @@ export function BuilderEditor(props: {
     }
     // Every command's result drops routes of steps it removed, fixes and pastes included, so
     // publish never sees an `ai_routes` entry for a missing step (D-1645).
-    setHistory((h) => record(h, pruneRoutes(result.definition)));
+    setHistory((h) => withDefinition(h, pruneRoutes(result.definition)));
     if (select !== undefined) setSelected(new Set(select));
     setStatus(said);
   };
@@ -508,6 +523,24 @@ export function BuilderEditor(props: {
     // the list it was in, never to the page.
     if (result.select !== undefined || from === 'step') toHeading();
     else setIssuesFocus((n) => n + 1);
+  };
+  // A drag is one undo step; a run of arrow presses on the same cards is one too (REQ-518).
+  const onMove = (move: CardMove): void => {
+    setHistory((h) =>
+      record(
+        h,
+        {
+          ...h.present,
+          ...(move.pinned === undefined ? {} : { pinned: move.pinned }),
+          ...(move.notes === undefined ? {} : { notes: move.notes }),
+        },
+        move.keys === undefined ? undefined : `keys\u0000${move.keys.run}`,
+      ),
+    );
+    if (move.keys !== undefined) setStatus(move.keys.said);
+  };
+  const changeNotes = (change: (prev: readonly Note[]) => Note[], typing?: string): void => {
+    setHistory((h) => record(h, { ...h.present, notes: change(h.present.notes) }, typing));
   };
   const step = (move: typeof undo, verb: string): void => {
     const next = move(history);
@@ -636,7 +669,7 @@ export function BuilderEditor(props: {
     // Each keystroke lands at once, so the canvas never shows a stale value; undo takes back
     // the whole value typed into one field.
     setHistory((h) =>
-      record(h, result.definition, `${id}\u0000${key}\u0000${String(typingRound)}`),
+      withDefinition(h, result.definition, `${id}\u0000${key}\u0000${String(typingRound)}`),
     );
   };
 
@@ -647,9 +680,10 @@ export function BuilderEditor(props: {
     update: (params: Readonly<Record<string, unknown>> | undefined) => Record<string, unknown>,
   ): void => {
     setHistory((h) => {
-      const node = h.present.nodes.find((n) => n.id === id);
-      const result = node === undefined ? null : setParams(h.present, id, update(node.params));
-      return result?.ok === true ? record(h, result.definition) : h;
+      const node = h.present.definition.nodes.find((n) => n.id === id);
+      const result =
+        node === undefined ? null : setParams(h.present.definition, id, update(node.params));
+      return result?.ok === true ? withDefinition(h, result.definition) : h;
     });
     setStatus(`Picked an operation for ${id}.`);
   };
@@ -844,7 +878,7 @@ export function BuilderEditor(props: {
           ui={{ names, branch_labels: branchNames }}
           onApply={(next) => {
             // Like a typed field: one undo step per visit to the box, not per keystroke.
-            setHistory((h) => record(h, next, `json\u0000${String(typingRound)}`));
+            setHistory((h) => withDefinition(h, next, `json\u0000${String(typingRound)}`));
           }}
           onLeave={endTyping}
         />
@@ -868,6 +902,13 @@ export function BuilderEditor(props: {
           onKeep={() => {
             void review.keep(definition).then((kept) => {
               if (kept === null) return;
+              // The kept review's marks are stored like a handoff's (REQ-328 part three).
+              // From the committed definition, so a step the server normalised isn't left unmarked.
+              const keptMarks = kept.definition.nodes.filter((n) => drafted.has(n.id));
+              setPrints((p) => ({
+                ...p,
+                ...Object.fromEntries(keptMarks.map((n) => [n.id, stepPrint(n)])),
+              }));
               setSaved(kept.definition);
               setStatus('Kept. The workflow now has what the editor shows.');
               toHeading();
@@ -876,7 +917,7 @@ export function BuilderEditor(props: {
           onDiscard={() => {
             void review.discard().then((previous) => {
               if (previous === null) return;
-              setHistory((h) => record(h, previous));
+              setHistory((h) => withDefinition(h, previous));
               setStatus('Discarded. The editor shows what it had before.');
               toHeading();
             });
@@ -889,7 +930,7 @@ export function BuilderEditor(props: {
             current={definition}
             onDrafted={(d) => {
               const before = shownNow.current;
-              setHistory((h) => record(h, d.drafted));
+              setHistory((h) => withDefinition(h, d.drafted));
               setSelected(new Set());
               review.start({ ...d, previous: before, added: addedSteps(before, d.drafted) });
               const n = d.drafted.nodes.length;
@@ -933,52 +974,55 @@ export function BuilderEditor(props: {
           }}
         >
           <div id={canvasId} className={showCanvas ? '' : 'hidden md:block'}>
-            <IdempotencyContext.Provider value={badges}>
-              <DraftedContext.Provider value={drafted}>
-                <TestRunContext.Provider value={testRun}>
-                  <Canvas
-                    graph={drawn}
-                    label="Builder canvas"
-                    mode="edit"
-                    developer
-                    heightClass="h-[70vh]"
-                    selected={selected}
-                    onSelectionChange={onSelectionChange}
-                    {...(definition.on_failure === undefined
-                      ? {}
-                      : { onFailure: definition.on_failure.workflow_id })}
-                    arriving={review.arriving}
-                    pinned={pinned}
-                    onPinnedChange={setPinned}
-                    {...(props.layout == null
-                      ? {}
-                      : {
-                          notes,
-                          onNotesChange: setNotes,
-                          groups,
-                          groupOf: liveGroupOf,
-                          onGroupFold: foldGroup,
-                        })}
-                    showRef={showCard}
-                  />
-                </TestRunContext.Provider>
-              </DraftedContext.Provider>
-            </IdempotencyContext.Provider>
+            <ImportedMarksContext.Provider value={importedMarks}>
+              <IdempotencyContext.Provider value={badges}>
+                <DraftedContext.Provider value={drafted}>
+                  <TestRunContext.Provider value={testRun}>
+                    <Canvas
+                      graph={drawn}
+                      label="Builder canvas"
+                      mode="edit"
+                      developer
+                      heightClass="h-[70vh]"
+                      selected={selected}
+                      onSelectionChange={onSelectionChange}
+                      {...(definition.on_failure === undefined
+                        ? {}
+                        : { onFailure: definition.on_failure.workflow_id })}
+                      arriving={review.arriving}
+                      pinned={pinned}
+                      onMove={onMove}
+                      {...(props.layout == null
+                        ? {}
+                        : {
+                            notes,
+                            groups,
+                            groupOf: liveGroupOf,
+                            onGroupFold: foldGroup,
+                          })}
+                      showRef={showCard}
+                    />
+                  </TestRunContext.Provider>
+                </DraftedContext.Provider>
+              </IdempotencyContext.Provider>
+            </ImportedMarksContext.Provider>
           </div>
           <div className="order-first md:order-none">
-            <StepsList
-              definition={definition}
-              names={names}
-              typeNames={typeNames}
-              trigger={graph.nodes.find((n) => n.id === TRIGGER_ID)?.data.label ?? 'Trigger'}
-              selected={selected}
-              onSelect={(next) => {
-                setSelected(new Set(next));
-                setStatus(selectionSaid(next));
-              }}
-              onAdd={openPalette}
-              onDelete={startDelete}
-            />
+            <ImportedMarksContext.Provider value={importedMarks}>
+              <StepsList
+                definition={definition}
+                names={names}
+                typeNames={typeNames}
+                trigger={graph.nodes.find((n) => n.id === TRIGGER_ID)?.data.label ?? 'Trigger'}
+                selected={selected}
+                onSelect={(next) => {
+                  setSelected(new Set(next));
+                  setStatus(selectionSaid(next));
+                }}
+                onAdd={openPalette}
+                onDelete={startDelete}
+              />
+            </ImportedMarksContext.Provider>
           </div>
         </div>
       </InsertContext.Provider>
@@ -1227,12 +1271,15 @@ export function BuilderEditor(props: {
         <NotesPanel
           notes={notes}
           onWrite={(id, text) => {
-            setNotes((prev) => prev.map((n) => (n.id === id ? { ...n, text } : n)));
+            changeNotes(
+              (prev) => prev.map((n) => (n.id === id ? { ...n, text } : n)),
+              `note\u0000${id}`,
+            );
           }}
           onAdd={() => {
             const id = newNoteId(notes);
             knownNotes.current.add(id);
-            setNotes((prev) => [
+            changeNotes((prev) => [
               ...prev,
               {
                 id,
@@ -1246,7 +1293,7 @@ export function BuilderEditor(props: {
             return id;
           }}
           onDelete={(id) => {
-            setNotes((prev) => prev.filter((n) => n.id !== id));
+            changeNotes((prev) => prev.filter((n) => n.id !== id));
             setStatus('Deleted the note.');
           }}
           onShow={(id) => {
@@ -1309,6 +1356,7 @@ export function BuilderEditor(props: {
       />
       <TestPanel
         definition={definition}
+        saved={saved}
         workflowId={props.workflowId}
         selected={only?.id ?? null}
         result={simulation}

@@ -95,6 +95,25 @@ describe('console router', () => {
     expect(resolve(hrefFor(route))).toEqual(route);
   });
 
+  it('REQ-337: the Tests page address resolves like parseHash, and nothing deeper does', () => {
+    for (const hash of [
+      '#/workflows/wf_support_triage/tests',
+      '#/workflows/wf%20a%2Fb/tests',
+      '#/workflows/wf_support_triage/tests/x',
+      '#/runs/run_1/tests',
+    ])
+      expect(resolve(hash)).toEqual(parseHash(hash));
+    expect(parseHash('#/workflows/wf_1/tests')).toEqual({
+      name: 'workflow_tests',
+      workflowId: 'wf_1',
+    });
+    const route = { name: 'workflow_tests', workflowId: 'wf a/b?c' } as const;
+    expect(hrefFor(route)).toBe('#/workflows/wf%20a%2Fb%3Fc/tests');
+    expect(resolve(hrefFor(route))).toEqual(route);
+    expect(titleFor(route)).toBe('Tests: wf a/b?c · Relay');
+    expect(sectionOf(route)).toBe('workflows');
+  });
+
   it('REQ-248: a signed-in session reads #/ as the overview, and the overview links to #/', () => {
     const at = (path: string, signedIn: boolean) => {
       const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
@@ -202,6 +221,21 @@ describe('console router', () => {
     expect(version('42')).toBe(42);
     expect(version(7)).toBe(7);
     expect(version(undefined)).toBeNull();
+  });
+
+  it('REQ-475: #/knowledge/{name} is a knowledge base page for a session only', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    const route = { name: 'knowledge_base', base: 'handbook' } as const;
+    expect(hrefFor(route)).toBe('#/knowledge/handbook');
+    expect(at('/knowledge/handbook', true)).toEqual(route);
+    expect(at('/knowledge/handbook', false).name).toBe('not_found');
+    expect(at('/knowledge/handbook/x', true).name).toBe('not_found');
+    expect(at('/knowledge', true).name).toBe('not_found');
+    expect(titleFor(route)).toBe('handbook knowledge base · Relay');
+    expect(sectionOf(route)).toBe('integrations');
   });
 
   it('REQ-342: #/templates is the gallery for a session and not found for a token tab', () => {

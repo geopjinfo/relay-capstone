@@ -152,6 +152,7 @@ export {
   VersionListQuery,
   VersionParams,
   VersionRef,
+  VersionGit,
   VersionSummary,
   WorkflowDiff,
 } from './versions.js';
@@ -167,6 +168,9 @@ export {
   RunList,
   RunListQuery,
   ProductionRunListQuery,
+  ProductionRunList,
+  ProductionRunSummary,
+  RunRetry,
   RunAcknowledgement,
   RunOverview,
   RunParams,
@@ -208,6 +212,10 @@ export {
 } from './bulk-actions.js';
 export {
   Approval,
+  ApprovalContextHeaders,
+  ApprovalReceipt,
+  ApprovalReceiptChain,
+  ContextSha256,
   ApprovalList,
   ApprovalListQuery,
   ApprovalListResponse,
@@ -324,10 +332,22 @@ export {
 export {
   GIT_COMMIT_HEADER,
   GIT_COMMIT_PATTERN,
+  GIT_PULL_REQUEST_HEADER,
+  GIT_PULL_REQUEST_MAX,
+  GIT_PULL_REQUEST_PATTERN,
   GitSource,
   GitSourceResponse,
   PutGitSourceRequest,
 } from './git-sources.js';
+export {
+  PutSecretBindingsRequest,
+  SECRET_BINDINGS_MAX,
+  SecretBindingList,
+  SecretBindingParams,
+  Tenant,
+  TENANT_PATTERN,
+  TenantSecretBindings,
+} from './secret-bindings.js';
 export {
   REVIEW_COMMENTS_MAX,
   REVIEW_LIST_MAX,
@@ -370,8 +390,10 @@ export {
   SystemHealth,
   HealthStatus,
   HealthInstance,
+  HealthTelemetry,
   KEK_SOURCES,
 } from './health.js';
+export { CLIENT_ERROR_SOURCES, ClientErrorReport } from './client-errors.js';
 export {
   FLAG_NAMES,
   FLAG_REGISTRY,
@@ -431,6 +453,14 @@ export {
   RouteChangeOverride,
 } from './ai-route-gates.js';
 export {
+  AI_INSIGHT_DIGEST_ID_PATTERN,
+  AiInsightDigest,
+  AiInsightDigestList,
+  AiInsights,
+  AiInsightsQuery,
+  SpendDigestWebhookPayload,
+} from './ai-insights.js';
+export {
   AiSpendAnomalies,
   AiSpendAnomaliesQuery,
   AiSpendAnomaly,
@@ -440,6 +470,14 @@ export {
   SpendAnomalyDriver,
   SpendAnomalyWebhookPayload,
 } from './ai-spend-anomalies.js';
+export {
+  GatewayKey,
+  GatewayKeyInput,
+  GatewayKeyList,
+  GatewayKeyParams,
+  MAX_ACTIVE_GATEWAY_KEYS,
+  MintedGatewayKey,
+} from './gateway-keys.js';
 export {
   AiSpend,
   AiSpendBreakdown,
@@ -485,6 +523,7 @@ export {
   BuilderPresence,
   BuilderViewer,
 } from './builder-presence.js';
+export { IntakeHoldReleased, IntakeHoldRequest, IntakeHoldState } from './intake-hold.js';
 export {
   CaptureBody,
   CaptureParams,
@@ -517,6 +556,8 @@ export {
   RUN_EVENT_TYPES,
   RunEventType,
   SPEND_ANOMALY_EVENT_TYPE,
+  AI_DRIFT_EVENT_TYPE,
+  SPEND_DIGEST_EVENT_TYPE,
   WEBHOOK_ID_PATTERN,
   WEBHOOK_KINDS,
   WebhookDeliveriesQuery,
@@ -567,7 +608,28 @@ export {
   SettingsRollback,
 } from './settings-rollback.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
-export { TemplateManifest } from './template-manifest.js';
+export {
+  EXAMPLE_TEMPLATES,
+  ExampleKeptReason,
+  ExampleList,
+  ExampleLoadResponse,
+  ExampleRemoveResponse,
+  ExampleWorkflow,
+} from './examples.js';
+export { TemplateManifest, flagsNeeded } from './template-manifest.js';
+export {
+  SaveWorkspaceTemplateRequest,
+  TemplateChange,
+  TemplatePreview,
+  TemplatePreviewRequest,
+  WORKSPACE_TEMPLATE_BYTES,
+  WORKSPACE_TEMPLATE_SAMPLES_MAX,
+  WORKSPACE_TEMPLATES_MAX,
+  WorkspaceTemplate,
+  WorkspaceTemplateList,
+  WorkspaceTemplateParams,
+  WorkspaceTemplateSummary,
+} from './workspace-templates.js';
 export {
   TemplateDetail,
   TemplateInstantiateRequest,
@@ -590,6 +652,7 @@ export {
   RecoveryImpact,
   RecoveryPreview,
   type RunLinks,
+  type RunSecretBinding,
 } from './recovery.js';
 export {
   HierarchyNameWrite,
@@ -651,6 +714,10 @@ export {
   INTEGRATION_METHODS,
   INTEGRATION_SPEC_MAX_CHARS,
   PutIntegrationRequest,
+  IntegrationMark,
+  IntegrationMarkQuery,
+  INTEGRATION_MARK_MAX_BYTES,
+  PutIntegrationMarkRequest,
   SkippedOperation,
   integrationSourceUrl,
   INTEGRATION_URL_MAX_CHARS,
@@ -759,6 +826,17 @@ export {
   type RiskTouch,
 } from './workflow-risk.js';
 export {
+  AI_HEALTH_DEFAULT_DAYS,
+  AI_HEALTH_MAX_DAYS,
+  AI_HEALTH_RUN_CAP,
+  AiDriftWebhookPayload,
+  AiHealth,
+  AiHealthDrift,
+  AiHealthEnum,
+  AiHealthNode,
+  AiHealthQuery,
+} from './ai-health.js';
+export {
   COMMENT_BODY_MAX,
   COMMENT_ID,
   StepComment,
@@ -798,4 +876,28 @@ export {
   PROMOTION_FORMAT,
   PromotedDefinition,
   PromotionBundle,
+  PromotionPreview,
+  PromotionPreviewRequest,
+  PromotionPublishRequest,
 } from './promotions.js';
+export {
+  MAX_TEST_CASE_BYTES,
+  MAX_TEST_CASES,
+  TestCase,
+  TestCaseFile,
+  TestCaseList,
+  TestCaseName,
+  TestCaseParams,
+  TestCaseResult,
+  TestCaseRunResponse,
+  TestCaseWrite,
+} from './test-cases.js';
+export {
+  RETRY_OUTCOMES,
+  RETRY_REASONS,
+  StepRetries,
+  StepRetryAttempt,
+  StepRetryPolicy,
+  type RetryOutcome,
+  type RetryReason,
+} from './step-retries.js';

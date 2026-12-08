@@ -34,6 +34,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_on_failure: 422,
   invalid_guards: 422,
   invalid_ai_routes: 422,
+  invalid_ai_cache: 422,
   invalid_redaction: 422,
   invalid_connection_ref: 422,
   invalid_operation: 422,
@@ -55,6 +56,11 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   revision_conflict: 409,
   sample_limit_reached: 409,
   comment_limit_reached: 409,
+  test_case_limit_reached: 409,
+  template_exists: 409,
+  template_limit_reached: 409,
+  template_preview_stale: 409,
+  template_needs_sample: 409,
   bulk_action_active: 409,
   retention_unavailable: 409,
   bulk_count_changed: 409,
@@ -81,6 +87,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   approval_link_invalid: 422,
   teams_link_invalid: 422,
   spec_refused: 422,
+  invalid_mark: 422,
   budget_not_nested: 422,
   eval_suite_version_conflict: 409,
   eval_suite_limit_reached: 409,
@@ -107,6 +114,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   route_version_limit_reached: 409,
   run_key_mint_in_progress: 409,
   run_key_taken: 409,
+  run_key_missing: 409,
+  approval_context_mismatch: 409,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -153,6 +162,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   invalid_guards: 'Publish: a guards block with RELAY_AI_INPUT_GUARD off (REQ-499)',
   invalid_ai_routes:
     'Publish: an ai_routes block with RELAY_PROVIDER_CONNECTIONS off, an entry for a node that is not an ai node, a route name the gateway would refuse, or more than 100 entries (REQ-416, production profile)',
+  invalid_ai_cache: 'Publish: ai_cache with RELAY_AI_CACHE off (REQ-422, production profile)',
   invalid_redaction:
     'Publish: a redaction path that is not under trigger.body or a node output of this workflow, or an unknown pattern (REQ-571)',
   workflow_already_exists: 'Create with an id that is taken',
@@ -173,11 +183,21 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   run_not_finished:
     'Re-run or erase of a run that is still queued, running or waiting; only a finished run is re-run or erased (production profile)',
   revision_conflict:
-    'Saving the builder layout, or saving, committing or discarding a builder draft, with an If-Match revision that is no longer current; read it again and retry (production profile)',
+    'Saving the builder layout, saving, committing or discarding a builder draft, or saving a test case, with a revision that is no longer current; read it again and retry (production profile)',
   sample_limit_reached:
     'Adding a sample to a workflow that already has 50 live samples and pins; delete one first (production profile)',
   comment_limit_reached:
     'Adding a review comment to a workflow that already has 1,000 comments (production profile)',
+  template_exists:
+    'Saving a workspace template under an id that a checked-in or saved template already has (production profile)',
+  template_limit_reached:
+    'Saving a workspace template when the workspace already keeps 100; delete one first (production profile)',
+  template_preview_stale:
+    'Saving a workspace template whose preview no longer matches the workflow; preview it again (production profile)',
+  template_needs_sample:
+    'Previewing a workspace template from a workflow with no trigger sample that the simulator can run (production profile)',
+  test_case_limit_reached:
+    'Saving a new test case on a workflow that already keeps 20; delete one first (production profile)',
   bulk_action_active:
     'Bulk cancel or re-run while another bulk action of the workspace is still queued or running (production profile)',
   bulk_count_changed:
@@ -238,6 +258,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Slack link: the code is unknown, already used or past its 10 minutes; press a button in Slack again for a new link (REQ-461, production profile)',
   spec_refused:
     'Integration import: the OpenAPI spec is refused as a whole (too large, a remote $ref, an unsupported version and the like); the message names the importer code (REQ-493, production profile)',
+  invalid_mark:
+    'Integration mark: the uploaded SVG is refused (over 32 KiB, script or event handlers, an external reference, an element outside the allowlist and the like); the message names the first problem (REQ-511, production profile)',
   budget_not_nested:
     'AI budget: the change would leave a budget larger than one it spends inside (a workflow budget or run cap above the workspace budget, or a run cap above the budget of a workflow it applies to), raising the inner one or lowering the outer one alike; details name each pair (REQ-417, production profile)',
   eval_suite_version_conflict:
@@ -287,8 +309,12 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'AI route: the route holds 1000 versions; save the chain under a new name (REQ-415, production profile)',
   run_key_mint_in_progress:
     'AI run key: another mint for this workspace is still running; read the run key once it ends (REQ-416, production profile)',
+  approval_context_mismatch:
+    "Approve or reject with a Relay-Context-SHA256 header that is not the gate's context hash; nothing was decided (REQ-383, production profile)",
   run_key_taken:
     "AI run key: the gateway holds another key under this workspace's run key id, so it minted nothing; an operator renames that key (REQ-416, production profile)",
+  run_key_missing:
+    'AI route test: the workspace has no run key at the gateway yet; mint one with POST /ai/run-key, then test again (REQ-426, production profile)',
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:

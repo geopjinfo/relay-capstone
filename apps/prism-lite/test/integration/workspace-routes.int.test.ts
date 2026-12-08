@@ -131,4 +131,73 @@ describe('workspace routes in Postgres (REQ-415)', () => {
       await db.drop();
     }
   });
+
+  it('REQ-420: a version keeps its data requirements, an empty one and a retirement store none, and a bad stored value is never served', async () => {
+    const db = await createPrismDb();
+    try {
+      const repo = createRouteRepository(db.pool);
+      const saved = await repo.add('ws_dc', 'private', [step()], 0, {
+        region: 'eu',
+        zeroRetention: true,
+      });
+      expect(saved).toMatchObject({
+        route: { version: 1, requires: { region: 'eu', zeroRetention: true } },
+      });
+      expect((await repo.find('ws_dc', 'private'))?.requires).toEqual({
+        region: 'eu',
+        zeroRetention: true,
+      });
+      const open = await repo.add('ws_dc', 'private', [step()], 1, {});
+      expect(open.kind === 'ok' ? open.route : undefined).not.toHaveProperty('requires');
+      const retired = await repo.add('ws_dc', 'private', [], 2, { region: 'eu' });
+      expect(retired.kind === 'ok' ? retired.route : undefined).not.toHaveProperty('requires');
+      const stored = await db.pool.query<{ version: number; requires: unknown }>(
+        `SELECT version, requires FROM prism.workspace_routes
+          WHERE workspace_id = 'ws_dc' ORDER BY version`,
+      );
+      expect(stored.rows).toEqual([
+        { version: 1, requires: { region: 'eu', zeroRetention: true } },
+        { version: 2, requires: null },
+        { version: 3, requires: null },
+      ]);
+      // Written around the gateway: a read refuses it rather than serving an unchecked route.
+      await db.pool.query(
+        `UPDATE prism.workspace_routes SET requires = '{"region":"mars"}'
+          WHERE workspace_id = 'ws_dc' AND version = 1`,
+      );
+      await expect(repo.find('ws_dc', 'private', 1)).rejects.toThrow();
+    } finally {
+      await db.drop();
+    }
+  });
+
+  it('REQ-422: a version keeps its cache opt-in, a version without it and a retirement store false, and older rows read as off', async () => {
+    const db = await createPrismDb();
+    try {
+      const repo = createRouteRepository(db.pool);
+      const saved = await repo.add('ws_c', 'cached', [step()], 0, undefined, true);
+      expect(saved).toMatchObject({ route: { version: 1, cache: true } });
+      expect((await repo.find('ws_c', 'cached'))?.cache).toBe(true);
+      const plain = await repo.add('ws_c', 'cached', [step()], 1);
+      expect(plain.kind === 'ok' ? plain.route : undefined).not.toHaveProperty('cache');
+      const retired = await repo.add('ws_c', 'cached', [], 2, undefined, true);
+      expect(retired.kind === 'ok' ? retired.route : undefined).not.toHaveProperty('cache');
+      const stored = await db.pool.query<{ version: number; cache: boolean }>(
+        `SELECT version, cache FROM prism.workspace_routes
+          WHERE workspace_id = 'ws_c' ORDER BY version`,
+      );
+      expect(stored.rows).toEqual([
+        { version: 1, cache: true },
+        { version: 2, cache: false },
+        { version: 3, cache: false },
+      ]);
+      expect((await repo.history('ws_c', 'cached'))?.map((v) => v.cache)).toEqual([
+        undefined,
+        undefined,
+        true,
+      ]);
+    } finally {
+      await db.drop();
+    }
+  });
 });

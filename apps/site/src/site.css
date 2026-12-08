@@ -781,6 +781,108 @@ code {
   font-weight: 600;
 }
 
+/* Template showcase (REQ-395): cards built from the manifests, filtered by team. */
+.template-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0 0.5rem;
+}
+
+.template-filter[hidden] {
+  display: none;
+}
+
+.template-filter button {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.template-filter button[aria-pressed='true'] {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.template-status {
+  min-height: 1.5rem;
+  margin: 0 0 1rem;
+  color: var(--fg-muted);
+}
+
+.template-grid {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 48rem) {
+  .template-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 64rem) {
+  .template-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.template-card {
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+}
+
+.template-card[hidden] {
+  display: none;
+}
+
+.template-card img {
+  width: 100%;
+  height: auto;
+}
+
+.template-card h3 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.template-card p {
+  margin: 0;
+}
+
+.template-team {
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+}
+
+.template-card summary {
+  /* Padding, not flex: a flex summary loses its disclosure triangle. 44 px tall to tap. */
+  min-height: 2.75rem;
+  padding: 0.625rem 0;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.template-card details ol,
+.template-card details ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
 .audience-grid {
   display: grid;
   gap: 1rem;
@@ -809,4 +911,47 @@ code {
   gap: 0.5rem;
   margin: 0;
   padding-left: 1.25rem;
+}
+
+/* REQ-594: each claim links its proof entry, and the proof page lists them. */
+.claim-proof {
+  display: inline-block;
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.claim-proof-line {
+  margin: 0;
+}
+
+.proof-page {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+
+.claims,
+.proof-entries {
+  display: grid;
+  gap: 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.proof-entries {
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+.claim h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.proof-entry h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+  font-weight: 600;
 }

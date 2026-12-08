@@ -31,6 +31,7 @@ import {
   type EmailTransport,
   type ExtensionCatalog,
   type AiRequest,
+  type AiResponse,
   type Catalog,
   type GateRow,
   type NodeExecutor,
@@ -41,6 +42,7 @@ import {
   type RetryPolicy,
   type StepHistoryEntry,
   type SideEffectClient,
+  type StepErrorCode,
   type StepResult,
   type WorkflowDefinition,
 } from '@relay/engine';
@@ -351,6 +353,76 @@ function simulatedModel(
   };
 }
 
+/**
+ * The real model for a simulation's ai steps (REQ-338). The caller picks the step's route and
+ * sends the call; every other step stays simulated.
+ */
+export interface LiveModel {
+  complete(nodeId: string, request: AiRequest, signal: AbortSignal): Promise<AiResponse>;
+  /** Model calls one simulation may make, repairs and retries included. */
+  readonly maxCalls: number;
+  /** Calls answered without reaching the model, which the cap doesn't count (D-1853). */
+  readonly unsentCalls?: () => number;
+}
+
+/** Thrown by a LiveModel when the call can't be made at all; the step fails with its code. */
+export class LiveModelRefusal extends Error {
+  override readonly name = 'LiveModelRefusal';
+  constructor(
+    readonly code: StepErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+// A step's first call and its one repair: a step starts only when both still fit the cap.
+const CALLS_PER_STEP = 2;
+const LIVE_TIMEOUT_MS = 35_000;
+
+function liveAiExecutor(live: LiveModel): NodeExecutor {
+  let calls = 0;
+  let nodeId = '';
+  const executor = aiExecutor({
+    provider: {
+      complete(request, signal) {
+        calls += 1;
+        return live.complete(nodeId, request, signal);
+      },
+    },
+    model: 'route',
+    maxTokens: 1_024,
+    timeoutMs: LIVE_TIMEOUT_MS,
+  });
+  return {
+    type: 'ai',
+    async execute(step, context) {
+      const used = calls - (live.unsentCalls?.() ?? 0);
+      if (used + CALLS_PER_STEP > live.maxCalls) {
+        return {
+          kind: 'failed',
+          class: 'permanent',
+          error: {
+            code: 'ai_budget_exceeded',
+            message: `the simulation has used ${String(used)} of its ${String(live.maxCalls)} live model calls`,
+          },
+        };
+      }
+      nodeId = step.node.id;
+      try {
+        return await executor.execute(step, context);
+      } catch (err) {
+        if (!(err instanceof LiveModelRefusal)) throw err;
+        return {
+          kind: 'failed',
+          class: 'permanent',
+          error: { code: err.code, message: err.message },
+        };
+      }
+    },
+  };
+}
+
 function simulatedAiExecutor(fixtures: SimulationInput['ai']): NodeExecutor {
   let model: AiProvider;
   const executor = aiExecutor({
@@ -576,6 +648,8 @@ export async function simulate(
   onError: (err: unknown) => void = () => undefined,
   onEvent: (event: SimulationEvent) => void = () => undefined,
   code: SimulatedCode | null = null,
+  /** ai steps call the real model instead of their fixtures (REQ-338). */
+  live: LiveModel | null = null,
 ): Promise<SimulationEvent[]> {
   const events: SimulationEvent[] = [];
   const started = now();
@@ -592,7 +666,7 @@ export async function simulate(
   let guardApproval: GateRow | null = null;
   const outputs: Record<string, { readonly output: unknown }> = {};
   const world = { sends: 0, refundedOrders: new Set<string>() };
-  const ai = simulatedAiExecutor(input.ai);
+  const ai = live === null ? simulatedAiExecutor(input.ai) : liveAiExecutor(live);
   const codeStep = code === null ? null : codeExecutor({ runner: code.runner });
   // Pure and side-effect free, so the simulator runs routing for real, as the worker does (REQ-623).
   const matchInput =

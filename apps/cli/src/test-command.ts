@@ -28,6 +28,7 @@ export const ALL_FEATURES: ValidateOptions = {
   failureRouting: true,
   aiInputGuard: true,
   priority: true,
+  aiCache: true,
   enforcedLimits: ['timeout_seconds', 'max_ai_tokens'],
 };
 

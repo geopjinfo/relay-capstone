@@ -519,6 +519,61 @@ describe('OpenAiCompatibleProvider step link (REQ-419)', () => {
     expect(seen.map((h) => h['idempotency-key'])).toEqual(['run_7:3', 'run_7:3', undefined]);
   });
 
+  it('REQ-422: x-prism-cache: allow goes out on a cacheable first call to a gateway only, never a repair', async () => {
+    const sent = async (
+      config: { stepHeaders?: boolean },
+      phase: 'first' | 'repair',
+      over: Partial<AiRequest> = {},
+      scoped = true,
+    ) => {
+      const { pool, ai } = provider(undefined, config);
+      let seen: Record<string, string> = {};
+      pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply((opts) => {
+        seen = Object.fromEntries(
+          Object.entries(opts.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]),
+        );
+        return { statusCode: 200, data: completion, responseOptions: json };
+      });
+      await ai.complete(
+        {
+          ...linked,
+          callPhase: phase,
+          cacheAllowed: true,
+          ...(scoped ? { cacheScope: 'ws_a' } : {}),
+          ...over,
+        },
+        signal,
+      );
+      return [seen['x-prism-cache'], seen['x-prism-cache-scope']];
+    };
+    expect(await sent({ stepHeaders: true }, 'first')).toEqual(['allow', 'ws_a']);
+    expect(await sent({ stepHeaders: true }, 'repair')).toEqual([undefined, undefined]);
+    expect(await sent({}, 'first')).toEqual([undefined, undefined]);
+    // No scope: never asked.
+    expect(await sent({ stepHeaders: true }, 'first', {}, false)).toEqual([undefined, undefined]);
+  });
+
+  it('REQ-422: a routed first call asks the cache too, and a routed repair never does', async () => {
+    const routed = { route: { name: 'smart', apiKey: 'prk_x' } };
+    const sent = async (phase: 'first' | 'repair') => {
+      const { pool, ai } = provider(undefined, { stepHeaders: true });
+      let seen: Record<string, string> = {};
+      pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply((opts) => {
+        seen = Object.fromEntries(
+          Object.entries(opts.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]),
+        );
+        return { statusCode: 200, data: completion, responseOptions: json };
+      });
+      await ai.complete(
+        { ...linked, ...routed, callPhase: phase, cacheAllowed: true, cacheScope: 'ws_a' },
+        signal,
+      );
+      return seen['x-prism-cache'];
+    };
+    expect(await sent('first')).toBe('allow');
+    expect(await sent('repair')).toBeUndefined();
+  });
+
   it('REQ-570: with step headers off the phase is never sent', async () => {
     const { pool, ai } = provider(undefined, {});
     let seen: Record<string, string> = {};

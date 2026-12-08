@@ -45,6 +45,7 @@ const ALLOWED: Record<WorkspaceRole, readonly Action[]> = {
     'approvals:read',
     'ai:read',
     'setup:read',
+    'client_errors:report',
     'slack:link',
     'teams:link',
   ],
@@ -58,6 +59,7 @@ const ALLOWED: Record<WorkspaceRole, readonly Action[]> = {
     'approvals:decide',
     'ai:read',
     'setup:read',
+    'client_errors:report',
     'slack:link',
     'teams:link',
   ],
@@ -74,7 +76,9 @@ const ALLOWED: Record<WorkspaceRole, readonly Action[]> = {
     'approvals:read',
     'approvals:decide',
     'ai:read',
+    'ai:simulate',
     'setup:read',
+    'client_errors:report',
     'slack:link',
     'teams:link',
   ],
@@ -135,6 +139,27 @@ describe('can(actor, action, resource)', () => {
       reason: 'no_key_route',
     });
     expect(KEY_SCOPE['ai:manage']).toBe('no_key');
+  });
+
+  it('REQ-338: editors and above run live simulations, never through a grant or any key', () => {
+    for (const role of WORKSPACE_ROLES) {
+      expect(can(session(role), 'ai:simulate', { workspaceId: WS }), role).toBe(
+        role === 'editor' || role === 'admin' || role === 'owner',
+      );
+    }
+    expect(can(session('viewer', { wf_a: 'editor' }), 'ai:simulate', { workspaceId: WS })).toBe(
+      false,
+    );
+    const key: Actor = {
+      kind: 'api_key',
+      keyId: 'k',
+      workspaceId: WS,
+      scopes: [...API_KEY_SCOPES],
+    };
+    expect(decide(key, 'ai:simulate', { workspaceId: WS })).toEqual({
+      allowed: false,
+      reason: 'no_key_route',
+    });
   });
 
   it('REQ-213: a grant never lowers a role', () => {

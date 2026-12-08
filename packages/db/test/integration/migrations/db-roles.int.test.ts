@@ -68,10 +68,15 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     ai_budgets: ['DELETE', 'INSERT', 'SELECT'],
     // The anomaly sweep records flags; acknowledging is a column grant (checked below; REQ-598).
     ai_spend_anomalies: ['INSERT', 'SELECT'],
+    // The weekly insight check stores a digest once; none is changed or deleted (REQ-599).
+    ai_insight_digests: ['INSERT', 'SELECT'],
     // Rollups are written once and deleted past the window; marking a day judged is a column
     // grant (checked below; REQ-598).
     ai_spend_anomaly_days: ['INSERT', 'SELECT'],
     ai_spend_daily: ['DELETE', 'INSERT', 'SELECT'],
+    // The drift sweep records flags and marks judged days; nothing changes or deletes one (REQ-376).
+    ai_health_drifts: ['INSERT', 'SELECT'],
+    ai_health_drift_days: ['INSERT', 'SELECT'],
     // A workspace's run key (REQ-416): minted and replaced through column grants, never deleted.
     ai_run_keys: ['INSERT', 'SELECT'],
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
@@ -80,6 +85,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     approval_votes: ['INSERT', 'SELECT'],
     approval_answers: ['INSERT', 'SELECT'],
     approval_notices: ['INSERT', 'SELECT'],
+    // A receipt is never changed or removed by the api (REQ-383).
+    approval_receipts: ['INSERT', 'SELECT'],
     // Append-only suite versions (REQ-283): nothing changes or deletes a version.
     eval_suites: ['INSERT', 'SELECT'],
     // Runs are queued and cancelled (a column grant, checked below); results are the worker's (REQ-283).
@@ -99,8 +106,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Bulk cancel and re-run (REQ-232): an action and its frozen runs are created, worked and
     // stopped; never deleted.
     // Builder presence and its soft lock (REQ-330): heartbeats upsert, leaving deletes.
-    builder_locks: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
-    builder_presence: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    builder_locks: ['DELETE', 'INSERT', 'SELECT'],
+    builder_presence: ['DELETE', 'INSERT', 'SELECT'],
     bulk_action_runs: ['INSERT', 'SELECT', 'UPDATE'],
     bulk_actions: ['INSERT', 'SELECT', 'UPDATE'],
     // Connections (REQ-460): versions are added, never rewritten; the connection row moves only
@@ -111,6 +118,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     connection_grants: ['INSERT', 'SELECT'],
     // Integrations (REQ-493): versions, defs and operations are added, never rewritten.
     integration_defs: ['INSERT', 'SELECT'],
+    // An integration's mark (REQ-511) is replaced and removed whole.
+    integration_marks: ['DELETE', 'INSERT', 'SELECT'],
     integration_operations: ['INSERT', 'SELECT'],
     integration_versions: ['INSERT', 'SELECT'],
     integrations: ['INSERT', 'SELECT'],
@@ -140,6 +149,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_reviews: ['INSERT', 'SELECT'],
     // Review comments (REQ-591 part two): only added, never edited or deleted.
     workflow_review_comments: ['INSERT', 'SELECT'],
+    // Intake holds (REQ-385): placed and released, never updated.
+    workflow_intake_holds: ['DELETE', 'INSERT', 'SELECT'],
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).
     schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -187,8 +198,13 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_samples: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Review comments (REQ-331): written once; resolving is a column grant.
     workflow_comments: ['INSERT', 'SELECT'],
+    workspace_templates: ['DELETE', 'INSERT', 'SELECT'],
+    workflow_test_cases: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    workflow_examples: ['INSERT', 'SELECT'],
     // Git links (REQ-504): a CLI deploy sets one, detaching removes it.
     workflow_git_sources: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Tenant secret bindings (REQ-384): a tenant's map is replaced by delete and insert.
+    workflow_secret_bindings: ['DELETE', 'INSERT', 'SELECT'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_keys: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_invites: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -238,6 +254,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Read only, to resolve a pinned secret version at step time (REQ-223).
     secrets: ['SELECT'],
     steps: ['INSERT', 'SELECT', 'UPDATE'],
+    // The keyed claim counts and sweeps throttle windows (REQ-266); UPDATE is on starts only.
+    throttle_buckets: ['DELETE', 'INSERT', 'SELECT'],
     // Opens a wait_event's waitpoint (REQ-284); settling it is a column grant (checked below).
     waitpoints: ['INSERT', 'SELECT'],
     // The sender reads both and deletes finished deliveries past retention; its outcome and
@@ -271,6 +289,21 @@ describe('database roles', () => {
     );
     for (const row of res.rows)
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
+  });
+
+  it('REQ-385: only the api role may run relay_intake_holds_exist, a definer function with a pinned path', async () => {
+    const res = await db.pool.query<{ role: string; ok: boolean }>(
+      `SELECT r AS role, has_function_privilege(r, 'relay_intake_holds_exist()', 'EXECUTE') AS ok
+       FROM unnest($1::text[]) r ORDER BY 1`,
+      [[...ROLES]],
+    );
+    for (const row of res.rows) expect(row.ok, row.role).toBe(row.role === 'relay_api');
+    const fn = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+      `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc
+        WHERE oid = 'relay_intake_holds_exist()'::regprocedure`,
+    );
+    expect(fn.rows[0]?.definer).toBe(true);
+    expect(fn.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog'))).toBe(true);
   });
 
   it('REQ-336: the api can spend a capture session but never change its token, owner or deadline', async () => {
@@ -332,7 +365,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'connections', 'eval_runs', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'builder_locks', 'builder_presence', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'workflow_reviews', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -357,6 +390,14 @@ describe('database roles', () => {
       },
       { table_name: 'ai_spend_anomaly_days', column_name: 'flags', privilege_type: 'UPDATE' },
       { table_name: 'ai_spend_anomaly_days', column_name: 'judged_at', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'expires_at', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'holder', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'holder_label', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'taken_from', privilege_type: 'UPDATE' },
+      { table_name: 'builder_locks', column_name: 'updated_at', privilege_type: 'UPDATE' },
+      { table_name: 'builder_presence', column_name: 'editing', privilege_type: 'UPDATE' },
+      { table_name: 'builder_presence', column_name: 'label', privilege_type: 'UPDATE' },
+      { table_name: 'builder_presence', column_name: 'seen_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_checked_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_error', privilege_type: 'UPDATE' },
@@ -367,6 +408,10 @@ describe('database roles', () => {
       { table_name: 'eval_runs', column_name: 'lease_expires_at', privilege_type: 'UPDATE' },
       { table_name: 'eval_runs', column_name: 'lease_owner', privilege_type: 'UPDATE' },
       { table_name: 'eval_runs', column_name: 'state', privilege_type: 'UPDATE' },
+      { table_name: 'integration_marks', column_name: 'dark', privilege_type: 'UPDATE' },
+      { table_name: 'integration_marks', column_name: 'light', privilege_type: 'UPDATE' },
+      { table_name: 'integration_marks', column_name: 'sha256', privilege_type: 'UPDATE' },
+      { table_name: 'integration_marks', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'integrations', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'integrations', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'project_grants', column_name: 'created_by', privilege_type: 'UPDATE' },
@@ -465,6 +510,14 @@ describe('database roles', () => {
       'relay_worker UPDATE last_run_id',
       'relay_worker UPDATE next_fire_at',
     ]);
+    // The worker can only count a throttle window up, never move it (REQ-266).
+    const throttleCols = await db.pool.query<{ grantee: string; column_name: string }>(
+      `SELECT grantee, column_name FROM information_schema.role_column_grants
+       WHERE table_schema = current_schema() AND table_name = 'throttle_buckets'
+         AND privilege_type = 'UPDATE' AND grantee LIKE 'relay_%'
+       ORDER BY 1, 2`,
+    );
+    expect(throttleCols.rows).toEqual([{ grantee: 'relay_worker', column_name: 'starts' }]);
     // The api names every audit column but id, occurred_at and tx_id, which keep their defaults.
     const audit = await db.pool.query<{ column_name: string }>(
       `SELECT column_name FROM information_schema.role_column_grants

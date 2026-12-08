@@ -10,6 +10,8 @@ import { Loading } from '../components/loading.js';
 import { Time } from '../components/time.js';
 import { useCredentialNavigationGuard } from '../hooks/use-credential-navigation-guard.js';
 import { useApiKeys } from '../hooks/use-api-keys.js';
+import { secretBindingsEnabled, useBootFlags } from '../hooks/use-profile.js';
+import { TENANT } from './tenant-secret-names.js';
 
 const SCOPES = {
   'workflows:read': true,
@@ -52,6 +54,8 @@ export function ApiKeysPage(): JSX.Element {
       window.removeEventListener('pageshow', startVisit);
     };
   }, []);
+  // A key's tenant picks whose bound secrets its runs send (REQ-384); production only.
+  const tenants = secretBindingsEnabled(useBootFlags());
   useCredentialNavigationGuard(API_KEY_CREATION, confirmLeavingDuringKeyCreation);
   const revokeTarget = useRef<HTMLButtonElement>(null);
   const { keys, create, revoke } = useApiKeys(
@@ -78,8 +82,19 @@ export function ApiKeysPage(): JSX.Element {
       setInvalid('Enter a valid expiry date and time.');
       return;
     }
+    const rawTenant = fields.get('tenant');
+    const tenant = tenants && typeof rawTenant === 'string' ? rawTenant.trim() : '';
+    if (tenant !== '' && !TENANT.test(tenant)) {
+      setInvalid('Enter a tenant of lower case letters, digits, _ or -, at most 64.');
+      return;
+    }
     setInvalid(null);
-    create.mutate({ name, scopes, ...(date === null ? {} : { expires_at: date.toISOString() }) });
+    create.mutate({
+      name,
+      scopes,
+      ...(date === null ? {} : { expires_at: date.toISOString() }),
+      ...(tenant === '' ? {} : { tenant }),
+    });
   }
 
   if (keys.isPending) return <Loading />;
@@ -152,6 +167,17 @@ export function ApiKeysPage(): JSX.Element {
               type="datetime-local"
             />
           </label>
+          {tenants && (
+            <label className="grid max-w-72 gap-1 label-caps">
+              Tenant (optional, can’t be changed later)
+              <input
+                className="min-w-0 font-sans text-sm tracking-normal normal-case"
+                name="tenant"
+                maxLength={64}
+                autoComplete="off"
+              />
+            </label>
+          )}
           <fieldset className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">
             <legend className="label-caps">Scopes</legend>
             {Object.keys(SCOPES).map((scope) => (
@@ -187,6 +213,11 @@ export function ApiKeysPage(): JSX.Element {
             <h2 className="m-0 text-base">{key.name}</h2>
             <code>{key.prefix}</code>
             <p>{key.scopes.join(', ')}</p>
+            {key.tenant !== undefined && (
+              <p>
+                Tenant <code>{key.tenant}</code>
+              </p>
+            )}
             <p>
               Created <Time value={key.created_at} /> · Last used{' '}
               <Time value={key.last_used_at} empty="Never" />

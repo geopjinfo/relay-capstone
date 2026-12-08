@@ -3,11 +3,12 @@ import { z } from 'zod';
 import { RELAY_KEY_POLICY, type KeyPolicy, type VirtualKey } from '../domain/keys.js';
 import type { ExternalKeyRepository, ExternalKeyView, KeyStore } from '../domain/ports.js';
 
-const FIND = `
+const KEY_COLUMNS = `
 SELECT id, workspace_id, enabled, allowed_models, rpm_limit, monthly_budget_micros::text AS budget,
   origin, max_retries, semantic_cache, stream
-FROM prism.keys
-WHERE key_hash = $1`;
+FROM prism.keys`;
+const FIND = `${KEY_COLUMNS} WHERE key_hash = $1`;
+const FIND_BY_ID = `${KEY_COLUMNS} WHERE id = $1`;
 
 // The policy is set on insert and on every upsert, so a re-seed can't leave an old policy behind.
 const UPSERT = `
@@ -148,6 +149,8 @@ export function createExternalKeyRepository(pool: pg.Pool): ExternalKeyRepositor
 }
 
 export interface KeyRepository extends KeyStore {
+  /** By id, for a call the gateway makes on a key's behalf (REQ-426); never for a caller. */
+  findById(id: string): Promise<VirtualKey | undefined>;
   upsert(
     key: Omit<VirtualKey, 'enabled' | 'policy'> & {
       readonly keyHash: string;
@@ -159,26 +162,33 @@ export interface KeyRepository extends KeyStore {
   hasShowcaseKeys(): Promise<boolean>;
 }
 
+function toKey(row: unknown): VirtualKey {
+  const r = KeyRow.parse(row);
+  return {
+    id: r.id,
+    ...(r.workspace_id === null ? {} : { workspaceId: r.workspace_id }),
+    enabled: r.enabled,
+    allowedModels: r.allowed_models,
+    rpmLimit: r.rpm_limit,
+    monthlyBudgetMicros: BigInt(r.budget),
+    policy: {
+      origin: r.origin,
+      maxRetries: r.max_retries,
+      semanticCache: r.semantic_cache,
+      stream: r.stream,
+    },
+  };
+}
+
 export function createKeyRepository(pool: pg.Pool | pg.PoolClient): KeyRepository {
   return {
     async findByHash(hash) {
       const res = await pool.query(FIND, [hash]);
-      if (res.rows[0] === undefined) return undefined;
-      const r = KeyRow.parse(res.rows[0]);
-      return {
-        id: r.id,
-        ...(r.workspace_id === null ? {} : { workspaceId: r.workspace_id }),
-        enabled: r.enabled,
-        allowedModels: r.allowed_models,
-        rpmLimit: r.rpm_limit,
-        monthlyBudgetMicros: BigInt(r.budget),
-        policy: {
-          origin: r.origin,
-          maxRetries: r.max_retries,
-          semanticCache: r.semantic_cache,
-          stream: r.stream,
-        },
-      };
+      return res.rows[0] === undefined ? undefined : toKey(res.rows[0]);
+    },
+    async findById(id) {
+      const res = await pool.query(FIND_BY_ID, [id]);
+      return res.rows[0] === undefined ? undefined : toKey(res.rows[0]);
     },
     async hasShowcaseKeys() {
       const res = await pool.query(

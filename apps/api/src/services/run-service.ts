@@ -9,6 +9,8 @@ import type {
   RunRepository,
   RecoveryRepository,
   RunState,
+  OpenRetry,
+  SecretBinding,
   RunSummary,
   StepRecord,
   StepRepository,
@@ -34,11 +36,18 @@ export interface RunTrace {
   readonly parentRun?: ChildRunLink;
   /** The runs this run's call_workflow steps started (REQ-285); production only, absent when none. */
   readonly childRuns?: readonly ChildRunView[];
+  /** The tenant binding pinned at trigger (REQ-384); production with the flag, members only. */
+  readonly secretBinding?: SecretBinding;
+}
+
+/** A run list row; `retry` is read only when the request asks (production, REQ-369). */
+export interface RunListRow extends RunSummary {
+  readonly retry?: OpenRetry | null;
 }
 
 /** One page of the run list, newest first (REQ-030, SAD 13.1.8). */
 export interface RunListPage {
-  readonly runs: readonly RunSummary[];
+  readonly runs: readonly RunListRow[];
   /** Pass back as `cursor`; null on the last page. */
   readonly nextCursor: string | null;
 }
@@ -47,6 +56,8 @@ export interface RunListRequest extends RunListFilter {
   readonly workflowId?: string;
   readonly limit: number;
   readonly cursor?: string;
+  /** Read each running row's step in retry_wait (production only, REQ-369). */
+  readonly withRetries?: boolean;
 }
 
 /** One step of a run, with the approval its gate created (REQ-227). */
@@ -57,7 +68,14 @@ export interface RunStep {
 
 export interface RunService {
   /** `summary` reads the steps without their I/O columns (REQ-227). */
-  get(runId: string, opts?: { readonly summary?: boolean }): Promise<Result<RunTrace>>;
+  get(
+    runId: string,
+    opts?: {
+      readonly summary?: boolean;
+      /** False for an API key: a key reads runs, not which tenant's secrets they sent (D-1804). */
+      readonly showSecretBinding?: boolean;
+    },
+  ): Promise<Result<RunTrace>>;
   getStep(runId: string, stepSeq: number): Promise<Result<RunStep>>;
   list(req: RunListRequest): Promise<Result<RunListPage>>;
   /** The version a run executes and the one its workflow serves now (REQ-374). */
@@ -85,7 +103,7 @@ export interface RunAcknowledged {
 export interface RunRepositories {
   readonly runs: Pick<
     RunRepository,
-    'load' | 'listPage' | 'acknowledgedAt' | 'lockAcknowledgement'
+    'load' | 'listPage' | 'openRetries' | 'acknowledgedAt' | 'lockAcknowledgement'
   >;
   readonly steps: Pick<StepRepository, 'listForRun' | 'listSummariesForRun' | 'getForRun'>;
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
@@ -112,6 +130,8 @@ export function createRunService(deps: {
   readonly pageKey: (createdAt: string, id: string) => RunPageKey | null;
   /** Production with RELAY_SUBWORKFLOWS: a run's trace links its parent and child runs (REQ-285). */
   readonly runLinks?: boolean;
+  /** Production with RELAY_SECRET_BINDINGS (REQ-384): a run's tenant binding can be shown. */
+  readonly secretBindings?: boolean;
 }): RunService {
   return {
     get: (runId, opts) =>
@@ -136,6 +156,11 @@ export function createRunService(deps: {
           ...(recovery == null ? {} : { recoveryChildId: recovery.id }),
           ...(parentRun == null ? {} : { parentRun }),
           ...(childRuns.length === 0 ? {} : { childRuns }),
+          ...(deps.secretBindings === true &&
+          opts?.showSecretBinding === true &&
+          run.secretBinding !== undefined
+            ? { secretBinding: run.secretBinding }
+            : {}),
           approvalBySeq: new Map(approvals.map((a) => [a.stepSeq, a.id])),
         });
       }),
@@ -182,12 +207,22 @@ export function createRunService(deps: {
       )
         return fail('invalid_request', 'createdFrom must be before createdTo');
       // Checked before the transaction: a bad cursor costs no connection.
-      const { cursor, ...filter } = req;
+      const { cursor, withRetries, ...filter } = req;
       const query = { ...filter, ...(cursor === undefined || after === null ? {} : { after }) };
       return deps.uow.transaction(async (repos) => {
         const page = await repos.runs.listPage(query);
+        if (withRetries !== true)
+          return ok({
+            runs: page.runs,
+            nextCursor: page.next === null ? null : encodeRunCursor(page.next),
+          });
+        // Only a running run can be waiting to retry; the rest skip the read. Its own snapshot
+        // under READ COMMITTED: a step dispatched in between reads as no retry, never a wrong one.
+        const retries = await repos.runs.openRetries(
+          page.runs.filter((r) => r.status === 'running').map((r) => r.id),
+        );
         return ok({
-          runs: page.runs,
+          runs: page.runs.map((r) => ({ ...r, retry: retries.get(r.id) ?? null })),
           nextCursor: page.next === null ? null : encodeRunCursor(page.next),
         });
       });

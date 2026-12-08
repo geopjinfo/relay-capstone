@@ -6,6 +6,7 @@ import type {
   RouteInput,
   RouteList,
   RouteRetire,
+  RouteTestResult,
 } from '../lib/gateway-schemas.js';
 import type { AiRouteGateService, RouteChangeProof } from '../services/ai-route-gate-service.js';
 import type { AiRouteService } from '../services/ai-route-service.js';
@@ -26,6 +27,11 @@ export interface AiRouteController {
     input: RouteRetire,
     source: AuditSource,
   ): Promise<HttpResult<RouteChange | ErrorBody>>;
+  test(
+    workspaceId: string,
+    alias: string,
+    source: AuditSource,
+  ): Promise<HttpResult<RouteTestResult | ErrorBody>>;
 }
 
 // Routes name the workspace's connections; no shared cache should keep them.
@@ -60,6 +66,11 @@ export function createAiRouteController(
       const res = await service.retire(workspaceId, alias, input, source);
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.retireAiRoute, body: res.value, headers: NO_STORE };
+    },
+    async test(workspaceId, alias, source) {
+      const res = await service.test(workspaceId, alias, source);
+      if (!res.ok) return toErrorResult(res.error);
+      return { status: SUCCESS_STATUS.testAiRoute, body: res.value, headers: NO_STORE };
     },
   };
 }

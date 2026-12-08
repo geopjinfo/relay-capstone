@@ -67,6 +67,16 @@ describe.each([
   });
 });
 
+describe('showcase templates in the images', () => {
+  it('REQ-509: the worker (migrate seeds them) and chaos (the scripted model answers them) copy templates/', () => {
+    for (const app of ['worker', 'chaos'])
+      expect(instructions(read(`apps/${app}/Dockerfile`)), app).toContain(
+        'COPY --from=build /src/templates /relay/templates',
+      );
+    expect(instructions(read('.dockerignore'))).not.toContain('templates');
+  });
+});
+
 describe('.dockerignore', () => {
   const ignored = instructions(read('.dockerignore'));
 

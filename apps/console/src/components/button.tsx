@@ -5,7 +5,9 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive' | 
 const BASE =
   'inline-flex items-center justify-center gap-1.5 rounded-control py-1 font-medium ' +
   'transition-colors duration-(--dur-instant) ease-instrument motion-cut:transition-none cursor-pointer ' +
-  'disabled:cursor-not-allowed disabled:border-border disabled:bg-subtle disabled:text-fg-subtle';
+  'disabled:cursor-not-allowed disabled:border-border disabled:bg-subtle disabled:text-fg-subtle ' +
+  // A busy or blocked control keeps focus with aria-disabled, so it gets the same look.
+  'aria-disabled:cursor-not-allowed aria-disabled:border-border aria-disabled:bg-subtle aria-disabled:text-fg-subtle';
 
 /**
  * The five button styles of brand direction C (REQ-240). Each one names its text and its

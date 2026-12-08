@@ -2,16 +2,37 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Logger } from 'pino';
 import { bearerMatches, send } from './http.js';
 
+export interface KillAnswer {
+  readonly status: number;
+  readonly retryAfter: string | null;
+  /** The gate's error code, when it sent one. */
+  readonly error?: string | null;
+}
+
 export interface GateClient {
-  /** The gate's status and Retry-After for one kill. */
-  kill(target: string): Promise<{ status: number; retryAfter: string | null }>;
+  /** The gate's status, Retry-After and error code for one kill. */
+  kill(target: string): Promise<KillAnswer>;
+}
+
+/**
+ * What a gate answer means for the caller. Only the gate's own refusals make a worker
+ * unkillable; any other 404, such as a CHAOS_GATE_URL that names the wrong host or path, is the
+ * kill switch failing, not the worker.
+ */
+export function killOutcome(a: KillAnswer): 'killed' | 'too_soon' | 'not_killable' | 'failed' {
+  if (a.status === 200) return 'killed';
+  if (a.status === 429) return 'too_soon';
+  if (a.status === 400 && a.error === 'bad_target') return 'not_killable';
+  if (a.status === 404 && a.error === 'not_a_target') return 'not_killable';
+  return 'failed';
 }
 
 export interface ControllerOptions {
   readonly token: string;
   /** The `lease_owner` of the run's job while it is leased, else null. */
   readonly leaseOwnerOf: (runId: string) => Promise<string | null>;
-  readonly gate: GateClient;
+  /** The kill switch; without one the operator route answers 404 `kill_unavailable`. */
+  readonly gate?: GateClient;
   readonly log: Logger;
   /** The trial visitors' routes under `/demo/` (REQ-490), which take a visitor token instead. */
   readonly visitor?: (req: IncomingMessage, res: ServerResponse, path: string) => Promise<void>;
@@ -43,6 +64,10 @@ export function createController(opts: ControllerOptions) {
         return;
       }
       const runId = match[1];
+      if (opts.gate === undefined) {
+        send(res, 404, { error: 'kill_unavailable' });
+        return;
+      }
       const owner = await opts.leaseOwnerOf(runId);
       if (owner === null) {
         send(res, 409, { error: 'not_leased' });
@@ -51,20 +76,22 @@ export function createController(opts: ControllerOptions) {
       // WORKER_ID defaults to hostname:pid:random, and a container's hostname is its short id.
       const host = owner.split(':')[0] ?? '';
       const result = await opts.gate.kill(host);
-      if (result.status === 200) {
+      const outcome = killOutcome(result);
+      if (outcome === 'killed') {
         opts.log.warn({ run_id: runId }, 'killed the worker holding the lease');
         send(res, 202, { run_id: runId });
-      } else if (result.status === 429) {
+      } else if (outcome === 'too_soon') {
         send(
           res,
           429,
           { error: 'too_soon' },
           result.retryAfter === null ? {} : { 'retry-after': result.retryAfter },
         );
-      } else if (result.status === 400 || result.status === 404) {
+      } else if (outcome === 'not_killable') {
         // A worker run outside the demo's labelled containers, or one named by WORKER_ID.
         send(res, 409, { error: 'worker_not_killable' });
       } else {
+        opts.log.error({ status: result.status, error: result.error }, 'chaos gate refused a kill');
         send(res, 502, { error: 'gate_failed' });
       }
     } catch (err) {
@@ -83,8 +110,17 @@ export function gateOverHttp(baseUrl: string, token: string, timeoutMs = 10_000)
         headers: { authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(timeoutMs),
       });
-      await res.arrayBuffer();
-      return { status: res.status, retryAfter: res.headers.get('retry-after') };
+      const text = await res.text();
+      let error: string | null = null;
+      try {
+        const body: unknown = JSON.parse(text);
+        const code: unknown =
+          typeof body === 'object' && body !== null ? Reflect.get(body, 'error') : null;
+        if (typeof code === 'string') error = code;
+      } catch {
+        // Not the gate's JSON (a proxy's error page, say): no code, so the kill counts as failed.
+      }
+      return { status: res.status, retryAfter: res.headers.get('retry-after'), error };
     },
   };
 }

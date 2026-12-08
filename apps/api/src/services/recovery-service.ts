@@ -13,15 +13,25 @@ import { startRunTrace } from '../observability/tracing.js';
 import { recordAudit } from './audit.js';
 import { deriveRecoveryImpact } from './recovery-impact.js';
 import { planRecovery, recoveryRefusal } from './recovery-plan.js';
+import { jobQueueRules } from './concurrency-key.js';
 type RecoveryRepositories = Pick<
   Repositories,
-  'runs' | 'steps' | 'jobs' | 'approvals' | 'audit'
+  'runs' | 'steps' | 'jobs' | 'approvals' | 'audit' | 'intakeHolds'
 > & {
   readonly recovery: RecoveryRepository;
 };
 type Plan = z.infer<typeof RecoveryPreview>;
 type RecoveryResult =
-  { ok: false } | { ok: true; value: { plan: Plan; created?: z.infer<typeof RecoveryCreated> } };
+  | { ok: false }
+  | {
+      ok: true;
+      value: {
+        plan: Plan;
+        created?: z.infer<typeof RecoveryCreated>;
+        /** Set when the refusal is a held workflow's cap (REQ-385), not queue admission. */
+        heldCap?: number;
+      };
+    };
 type Confirmation = { kind: 'confirm'; actor: AuditSource };
 type Operation = Confirmation | { kind: 'preview' };
 
@@ -32,9 +42,23 @@ interface RecoveryDeps {
   readonly extension?: ExtensionCatalog | null;
   readonly stepCeiling: number;
   readonly priorityOffsetMs?: number;
+  /** RELAY_CONCURRENCY_KEYS (REQ-264): the child's job carries the source run's key. */
+  readonly concurrencyKeys?: boolean;
+  /** RELAY_THROTTLE_KEYS (REQ-266): the child is a new start, throttled as its source was. */
+  readonly throttleKeys?: boolean;
   readonly admission?: { readonly maxReadyJobs: number; readonly onRefused: () => void };
+  /**
+   * RELAY_INTAKE_HOLD (REQ-385): a held workflow's recovery waits parked, and is refused as
+   * queue_full once `maxHeldRuns` of its runs wait.
+   */
+  readonly intakeHold?: { readonly maxHeldRuns: number };
   /** RELAY_CONNECTIONS: each connection's declared support, for the preview's badges (REQ-582). */
   readonly declarations?: () => Promise<ReadonlyMap<string, IdempotencySupport>>;
+  /**
+   * RELAY_SECRET_BINDINGS (REQ-384): the calling key's tenant, read before the recovery
+   * transaction. A key for another tenant can't recover a tenant's run, as it can't re-run one.
+   */
+  readonly callerTenant?: (actor: AuditSource) => Promise<string | null>;
 }
 
 const ok = <T>(value: T) => ({ ok: true, value }) as const;
@@ -80,6 +104,8 @@ export function createRecoveryService(deps: RecoveryDeps) {
     // Read in its own transaction, before the source lock, as the re-run preview does (REQ-482).
     const declared =
       operation.kind === 'confirm' ? null : ((await deps.declarations?.()) ?? new Map());
+    const caller =
+      operation.kind === 'confirm' ? ((await deps.callerTenant?.(operation.actor)) ?? null) : null;
     const result = await deps.uow.transaction<RecoveryResult>(async (repos) => {
       // Job first. Existing approval rows are only read after the run is known terminal.
       const job = operation.kind === 'confirm' ? await repos.jobs.lockForUpdate(runId) : null;
@@ -88,6 +114,9 @@ export function createRecoveryService(deps: RecoveryDeps) {
         operation.kind === 'confirm' ? { forUpdate: true } : { keyShare: true },
       );
       if (run === null) return { ok: false };
+      // Answered as not found, so the key learns nothing about the other tenant's run.
+      const tenant = run.secretBinding?.tenant;
+      if (caller !== null && tenant !== undefined && caller !== tenant) return { ok: false };
       const existing = await repos.recovery.existing(run.id);
       if (existing !== null) {
         const plan: Plan =
@@ -115,14 +144,22 @@ export function createRecoveryService(deps: RecoveryDeps) {
       }
       const priorityMs =
         run.snapshot.trigger.priority === 'high' ? (deps.priorityOffsetMs ?? 0) : 0;
+      const rules = jobQueueRules(run.snapshot.trigger, run.input, deps);
       const ceilingFeature = recoveryCeilingFeature(deps.stepCeiling);
-      // The pins carry over, so a pinned oauth2 version's need does too (REQ-466).
+      // The pins carry over, so a pinned oauth2 version's need does too (REQ-466), and so do a
+      // tenant's secret bindings (REQ-384).
       const carried = (await repos.recovery.sourceFeatures(run.id)).filter(
-        (f) => f === 'oauth2_connections' || f === 'oauth2_consent',
+        (f) => f === 'oauth2_connections' || f === 'oauth2_consent' || f === 'secret_bindings',
       );
       const features = [
         ...new Set([
-          ...requiredFeatures({ ...run, recovery: true, priorityCredit: priorityMs > 0 }),
+          ...requiredFeatures({
+            ...run,
+            recovery: true,
+            priorityCredit: priorityMs > 0,
+            concurrencyKey: rules.concurrency !== undefined,
+            throttleKey: rules.throttle !== undefined,
+          }),
           ...carried,
           ceilingFeature,
         ]),
@@ -135,6 +172,18 @@ export function createRecoveryService(deps: RecoveryDeps) {
         (await repos.jobs.dueReadyUpTo(deps.admission.maxReadyJobs)) >= deps.admission.maxReadyJobs
       ) {
         return ok({ plan: recoveryRefusal('queue_full') });
+      }
+      // The intake gate (D-1760 C1): KEY SHARE on the workflow row before the child's insert.
+      const intake =
+        deps.intakeHold === undefined
+          ? { found: true, held: false, heldRuns: 0 }
+          : await repos.intakeHolds.admission(run.workflowId, deps.intakeHold.maxHeldRuns);
+      if (
+        deps.intakeHold !== undefined &&
+        intake.held &&
+        intake.heldRuns >= deps.intakeHold.maxHeldRuns
+      ) {
+        return ok({ plan: recoveryRefusal('queue_full'), heldCap: deps.intakeHold.maxHeldRuns });
       }
 
       const { continuation, ...plan } = planned;
@@ -156,7 +205,16 @@ export function createRecoveryService(deps: RecoveryDeps) {
         if (!inserted) return ok({ plan: recoveryRefusal('workflow_not_published') });
         await repos.recovery.link(run.id, childId, plan.restart.step_seq);
         await repos.recovery.copyPrefix(run.id, childId);
-        await repos.jobs.enqueue(childId, priorityMs);
+        if (deps.intakeHold === undefined)
+          await repos.jobs.enqueue(childId, priorityMs, rules.concurrency, rules.throttle);
+        else
+          await repos.jobs.enqueueAtIntake(
+            childId,
+            priorityMs,
+            intake.held,
+            rules.concurrency,
+            rules.throttle,
+          );
         await recordAudit(repos.audit, operation.actor, {
           area: 'runs',
           action: 'recovered',
@@ -181,7 +239,8 @@ export function createRecoveryService(deps: RecoveryDeps) {
       result.ok &&
       operation.kind === 'confirm' &&
       result.value.plan.outcome === 'ineligible' &&
-      result.value.plan.reason === 'queue_full'
+      result.value.plan.reason === 'queue_full' &&
+      result.value.heldCap === undefined
     ) {
       deps.admission?.onRefused();
     }

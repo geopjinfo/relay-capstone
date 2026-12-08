@@ -6,7 +6,15 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { ACCEPTED, countBy, latency, parseStages, runIdOf, stageReport } from './load-stages.mjs';
+import {
+  ACCEPTED,
+  countBy,
+  latency,
+  parseStages,
+  refusalsByCode,
+  runIdOf,
+  stageReport,
+} from './load-stages.mjs';
 
 // pnpm 9 passes a `--` separator through, so a leading one is dropped.
 const argv = process.argv.slice(2);
@@ -184,6 +192,7 @@ async function triggerScenario(onTriggered = () => undefined) {
   return {
     requests: responses.length,
     responses_by_status: countBy(responses, (r) => String(r.status)),
+    refusals_by_code: refusalsByCode(responses),
     // Accepted responses only: a fast 503 must not pull the percentiles down.
     trigger_latency_ms: latency(accepted.map((r) => r.ms)),
     ...runStats(traces, unfinished, responses.length),
@@ -203,6 +212,7 @@ async function enqueueScenario() {
   return {
     requests: responses.length,
     responses_by_status: countBy(responses, (r) => String(r.status)),
+    refusals_by_code: refusalsByCode(responses),
     ...runStats(traces, unfinished, responses.length),
   };
 }

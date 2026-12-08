@@ -208,6 +208,10 @@ describe('schedules (REQ-233)', () => {
   it('REQ-233: replicas fire concurrently with no leader, and each occurrence runs exactly once', async () => {
     const ids = ['wf_s_race_a', 'wf_s_race_b', 'wf_s_race_c', 'wf_s_race_d'];
     for (const id of ids) await publish(id, { overlap: 'allow' });
+    // Earlier tests leave every-minute schedules behind; once a minute turns they are due again
+    // and would join the race.
+    await sql`UPDATE schedules SET next_fire_at = now() + interval '1 day'
+               WHERE workflow_id <> ALL(${ids})`.execute(prod.db);
     for (const id of ids) await dueAgo(id, 0);
     const scheduler = prod.scheduler;
     if (scheduler === undefined) throw new Error('no scheduler');

@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-12-07 -->
+<!-- doc: vetted 2026-12-08 -->
 # Published real-model results
 
 Each page here is one real-model eval run, generated from its run file in `runs/` by `pnpm eval:publish` (REQ-550). Don't edit a page by hand: a test compares every page with what its run file renders, and fails a page that drops a record field.
@@ -12,6 +12,10 @@ A run file records what a reader needs to trust or repeat the numbers: the pinne
 3. Read the spend for the three runs from the provider's dashboard (OpenRouter's activity page, or the vendor's usage page). The eval stack runs graded, where Relay's cost ledger is off.
 4. With the worker's `AI_MODEL`, `AI_BASE_URL` and `AI_PROVIDER_ROUTING` exported, run `pnpm eval:publish --suite trustdesk --release <tag> --cost-usd <spend> <dir>/r1.json <dir>/r2.json <dir>/r3.json`.
 5. Commit the new run file and page.
+
+## Running everything on the pinned model
+
+`pnpm eval:real` runs the NL compiler eval with the question prompt three times, E-010's plain pack run once (`nl-pack`), the TrustDesk eval three times, E-011's triage injection corpus once (`triage`) and the routing eval once, on the model pinned in `examples/evals/pinned-model.ts` (D-1780, D-1777). Export `OPENAI_API_KEY` and run it from a clean checkout; without the key it skips and exits 0. Add `--candidate` for the `gpt-6-luna` run D-590 needs before the switch. It writes the reports and `summary.json` to a temporary directory (or `--out-dir`, outside the repo) and prints the `eval:publish` commands for the NL and TrustDesk reports. For the TrustDesk eval it brings up its own stack (compose project `relay-eval`, on the dev stack's host ports, so stop that first) and removes it with its volumes afterwards; `--keep-stack` leaves it up for a look (`docker compose -p relay-eval logs worker`; remove it with `docker compose -p relay-eval down -v`), and `--no-build` reuses built images. Ctrl-C takes the stack down too. The stack comes up first and also seeds the pack's demo workflows, so the triage corpus has `wf_support_triage`. `--only nl,nl-pack,routing` skips it. `pnpm eval:real --mock` dry-runs every step without a key on the pack's mock model (the stack is then needed for the NL steps too); it proves the wiring, not the scores, and never offers to publish. The by-hand steps below still work.
 
 ## Publishing an NL compiler run
 

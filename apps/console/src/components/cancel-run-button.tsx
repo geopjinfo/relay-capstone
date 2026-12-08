@@ -3,6 +3,7 @@ import type { Run } from '@relay/contract';
 import { isTerminal } from '../hooks/polling.js';
 import { useCancelRun, type CancelOutcome } from '../hooks/use-cancel-run.js';
 import type { ConfirmCopy } from './confirm-dialog.js';
+import { buttonClass } from './button.js';
 import { ErrorBanner } from './error-banner.js';
 
 // Only a signed-in session confirms, so a token tab never loads the dialog (REQ-244 budget).
@@ -74,6 +75,9 @@ export function CancelRunButton(props: { run: Run; confirm?: boolean }): JSX.Ele
         <button
           ref={buttonRef}
           type="button"
+          // Cancelling can't be undone, so a session sees the danger style (#662); a token tab
+          // keeps v1's bare button.
+          className={props.confirm === true ? buttonClass('destructive') : undefined}
           // Disabled in flight and once a cancel is pending, so one click sends one request.
           disabled={cancel.isPending || done || run.cancel_requested_at !== null}
           onClick={() => {

@@ -15,17 +15,21 @@ import { Button, buttonClass } from '../components/button.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
+import { aiProviderMissing } from '../app/ai-setup.js';
+import { useRouteChoices } from '../hooks/use-ai-settings.js';
 import { useCatalog } from '../hooks/use-catalog.js';
-import { templatesEnabled, useBootFlagsQuery } from '../hooks/use-profile.js';
+import {
+  aiGatewayEnabled,
+  templatesEnabled,
+  useBootFlags,
+  useBootFlagsQuery,
+} from '../hooks/use-profile.js';
 import { thumbnailUrl, useTemplate, useTemplates } from '../hooks/use-templates.js';
 import { hrefFor } from '../app/router.js';
 import { Narration } from '../narrator/narration.js';
 import { TryIt } from './template-try-it.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
-// Button styles only the native disabled state; these controls stay focusable, so say it visibly.
-const INERT =
-  'aria-disabled:cursor-not-allowed aria-disabled:border-border aria-disabled:bg-subtle aria-disabled:text-fg-subtle';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
 
 /** `#/templates`: the template gallery (REQ-342). */
@@ -56,6 +60,14 @@ export function TemplatesPage(): JSX.Element {
 function Gallery(): JSX.Element {
   const list = useTemplates();
   const catalog = useCatalog();
+  const boot = useBootFlags();
+  // Routes are served only with the gateway and provider connections on; elsewhere AI steps use
+  // the worker's own model, which the deployment sets, so there is nothing to warn about.
+  const routesOn =
+    aiGatewayEnabled(boot) &&
+    boot?.flags.some(({ name, value }) => name === 'RELAY_PROVIDER_CONNECTIONS' && value) === true;
+  const choices = useRouteChoices(routesOn);
+  const needsAi = routesOn && aiProviderMissing(choices.fallback.data, choices.routes.data);
   const [filter, setFilter] = useState<TemplateFilter>(NO_FILTER);
   const [open, setOpen] = useState<TemplateSummary | null>(null);
   const searchId = useId();
@@ -115,6 +127,7 @@ function Gallery(): JSX.Element {
             showcase={group.showcase}
             templates={group.templates}
             catalog={catalog.isError ? null : catalog.data}
+            needsAi={needsAi}
             onPreview={setOpen}
           />
         ))
@@ -201,6 +214,8 @@ function Category(props: {
   /** Null when the catalog couldn't be read: no card is disabled on a guess. */
   catalog: CatalogTypes | null;
   showcase: boolean;
+  /** The workspace has no AI provider set up for new AI steps. */
+  needsAi: boolean;
   onPreview: (t: TemplateSummary) => void;
 }): JSX.Element {
   const id = useId();
@@ -221,6 +236,7 @@ function Category(props: {
             key={t.id}
             template={t}
             reason={props.catalog === null ? null : unavailableReason(t, props.catalog)}
+            needsAi={props.needsAi && t.step_types.includes('ai')}
             onPreview={props.onPreview}
           />
         ))}
@@ -232,6 +248,7 @@ function Category(props: {
 function Card(props: {
   template: TemplateSummary;
   reason: string | null;
+  needsAi: boolean;
   onPreview: (t: TemplateSummary) => void;
 }): JSX.Element {
   const { template: t, reason } = props;
@@ -262,6 +279,12 @@ function Card(props: {
         )}
         <p className="m-0 text-xs text-fg-muted">{`${steps} · starts ${t.trigger_type}`}</p>
         {t.samples.length > 0 && <TestsPass count={t.samples.length} />}
+        {props.needsAi && (
+          <p id={`${id}-ai`} className="m-0 text-sm text-warning-text">
+            Needs an AI provider. An admin adds a provider key and picks a default route in{' '}
+            <a href={hrefFor({ name: 'settings', page: 'ai' })}>Admin &gt; AI</a>.
+          </p>
+        )}
         {reason !== null && (
           <p id={`${id}-reason`} className="m-0 text-sm text-warning-text">
             {reason}
@@ -269,7 +292,7 @@ function Card(props: {
         )}
         <Button
           variant="secondary"
-          className={`${SMALL} ${INERT} justify-self-start`}
+          className={`${SMALL} justify-self-start`}
           aria-disabled={reason !== null}
           aria-describedby={reason === null ? undefined : `${id}-reason`}
           onClick={() => {
@@ -281,6 +304,7 @@ function Card(props: {
         {reason === null && (
           <a
             href={hrefFor({ name: 'template_use', templateId: t.id })}
+            aria-describedby={props.needsAi ? `${id}-ai` : undefined}
             className={buttonClass('primary', `${SMALL} justify-self-start no-underline`)}
           >
             Use this template <span className="sr-only">{t.name}</span>

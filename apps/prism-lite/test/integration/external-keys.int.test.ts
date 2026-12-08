@@ -24,6 +24,8 @@ import {
   type PrismDb,
   UNDO_0022,
   UNDO_0023,
+  UNDO_0024,
+  UNDO_0025,
 } from '../support/prism-db.js';
 
 let db: PrismDb;
@@ -174,6 +176,7 @@ describe('external keys through the real meter and request log (REQ-423)', () =>
                   model: 'chat',
                   price: { inputPerMillion: 1_000_000n, outputPerMillion: 1_000_000n },
                 },
+                dataControls: { region: null, zeroRetention: false, dataCollection: null },
                 structuredOutput: false,
                 call: () => {
                   calls += 1;
@@ -329,6 +332,8 @@ describe('REQ-423: migration 0022 refuses to add the key functions over an unsaf
     async (_name, unsafe, undo, refusal) => {
       const own = await createPrismDb();
       try {
+        await own.pool.query(UNDO_0025);
+        await own.pool.query(UNDO_0024);
         await own.pool.query(UNDO_0023);
         await own.pool.query(UNDO_0022);
         await own.pool.query(unsafe);
@@ -341,6 +346,8 @@ describe('REQ-423: migration 0022 refuses to add the key functions over an unsaf
         expect(await migratePrism({ databaseUrl: own.url })).toEqual([
           '0022_external_keys',
           '0023_semantic_cache',
+          '0024_route_requirements',
+          '0025_route_cache',
         ]);
       } finally {
         await own.drop();

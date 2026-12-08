@@ -25,12 +25,14 @@ export const ACTIONS = [
   'ai:read',
   'provider_connections:manage',
   'ai:manage',
+  'ai:simulate',
   'data:manage',
   'settings:manage',
   'members:manage',
   'setup:read',
   'setup:manage',
   'health:read',
+  'client_errors:report',
   'slack:link',
   'teams:link',
 ] as const;
@@ -96,6 +98,9 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   // Capture and call text hold every prompt the workspace sent; a leaked key must not turn it on
   // or read it (REQ-424).
   'ai:manage': NO_KEY,
+  // A live simulation spends the workspace's run key on the real model (REQ-338): a person in the
+  // builder runs it, never a key.
+  'ai:simulate': NO_KEY,
   // Retention deletes runs for good (REQ-267): a person decides it, never a key.
   'data:manage': NO_KEY,
   'settings:manage': 'settings:manage',
@@ -104,6 +109,8 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'setup:manage': NO_KEY,
   // An ops key (monitoring, relay doctor) may read it: counts and versions, no workspace data.
   'health:read': 'settings:manage',
+  // A key is no browser: only the console reports its own errors (REQ-474).
+  'client_errors:report': NO_KEY,
   // A key is no person, so it has no Slack account to link (REQ-461).
   'slack:link': NO_KEY,
   'teams:link': NO_KEY,
@@ -139,12 +146,14 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'webhooks:manage': 'admin',
   'audit:read': 'admin',
   'ai:manage': 'admin',
+  'ai:simulate': 'editor',
   'data:manage': 'admin',
   'settings:manage': 'admin',
   'members:manage': 'admin',
   'setup:read': 'viewer',
   'setup:manage': 'owner',
   'health:read': 'admin',
+  'client_errors:report': 'viewer',
   // Any member links their own account; the decision itself checks approvals:decide.
   'slack:link': 'viewer',
   'teams:link': 'viewer',

@@ -49,8 +49,10 @@ export function JsonDiff(props: {
   beforeLabel: string;
   afterLabel: string;
 }): JSX.Element {
+  // break-words undoes the app shell's wrap-anywhere, which lets the long values squeeze the
+  // Field column until its names break mid-word.
   return (
-    <table className="w-full text-sm">
+    <table className="w-full text-sm break-words">
       <caption className="text-left font-medium">{props.caption}</caption>
       <thead>
         <tr>

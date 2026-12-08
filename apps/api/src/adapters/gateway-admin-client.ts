@@ -2,10 +2,12 @@ import {
   exchange,
   type ProviderConnectionInput,
   type ProviderKeyInput,
+  type RouteCompleteRequest,
   type RouteInput,
   type RouteRetire,
 } from '@relay/clients';
 import { isIP } from 'node:net';
+import type { GatewayKeyInput } from '@relay/contract';
 import { UpstreamError } from '@relay/engine';
 import { z } from 'zod';
 
@@ -28,6 +30,8 @@ export type GatewayAnswer =
 
 export type ConnectionRequest =
   | { readonly operation: 'list' }
+  /** The gateway's per-connection health and breaker state (REQ-421). */
+  | { readonly operation: 'health' }
   | { readonly operation: 'register'; readonly input: ProviderConnectionInput }
   | { readonly operation: 'test'; readonly id: string }
   | { readonly operation: 'setEnabled'; readonly id: string; readonly enabled: boolean }
@@ -52,15 +56,26 @@ export type RouteRequest =
   | { readonly operation: 'list' }
   | { readonly operation: 'history'; readonly alias: string }
   | { readonly operation: 'save'; readonly alias: string; readonly input: RouteInput }
-  | { readonly operation: 'retire'; readonly alias: string; readonly input: RouteRetire };
+  | { readonly operation: 'retire'; readonly alias: string; readonly input: RouteRetire }
+  /** One test prompt through the route as the workspace's run key (REQ-426). */
+  | { readonly operation: 'test'; readonly alias: string }
+  /** One simulator model call through the route as the run key (REQ-338). */
+  | {
+      readonly operation: 'complete';
+      readonly alias: string;
+      readonly input: RouteCompleteRequest;
+    };
 
-export type RouteStepReason = 'unknown_connection' | 'unknown_model' | 'no_structured_output';
+export type RouteStepReason =
+  'unknown_connection' | 'unknown_model' | 'no_structured_output' | 'data_controls';
 
 export type RouteAnswer =
   | { readonly kind: 'ok'; readonly body: unknown }
   | { readonly kind: 'invalid_step'; readonly index: number; readonly reason: RouteStepReason }
   | { readonly kind: 'conflict'; readonly latestVersion: number }
   | { readonly kind: 'refused' | 'not_found' | 'route_limit' | 'version_limit' }
+  /** A test asked of a workspace whose run key the gateway doesn't hold (REQ-426). */
+  | { readonly kind: 'run_key_missing' }
   /** The reason is for the log only. */
   | { readonly kind: 'unavailable'; readonly reason: string };
 
@@ -75,10 +90,24 @@ export type RunKeyAnswer =
    */
   | { readonly kind: 'unavailable'; readonly reason: string };
 
+export type GatewayKeyRequest =
+  | { readonly operation: 'list' }
+  | { readonly operation: 'mint'; readonly input: GatewayKeyInput }
+  | { readonly operation: 'revoke'; readonly keyId: string };
+
+export type GatewayKeyAnswer =
+  /** A mint's body holds the key: the caller returns it once and never logs it. */
+  | { readonly kind: 'ok'; readonly body: unknown }
+  | { readonly kind: 'refused' | 'unknown_route' | 'key_limit' | 'not_found' }
+  /** A mint or revoke may still have landed. The reason is for the log only. */
+  | { readonly kind: 'unavailable'; readonly reason: string };
+
 export interface GatewayAdmin {
   connection(workspaceId: string, request: ConnectionRequest): Promise<ConnectionAnswer>;
   /** A workspace's named routes (REQ-415). */
   route(workspaceId: string, request: RouteRequest): Promise<RouteAnswer>;
+  /** Keys for apps outside Relay (REQ-423); the gateway keeps only their hashes. */
+  gatewayKey(workspaceId: string, request: GatewayKeyRequest): Promise<GatewayKeyAnswer>;
   /** Mints the workspace's run key; the gateway keeps only its hash (REQ-416). */
   mintRunKey(workspaceId: string): Promise<RunKeyAnswer>;
   /** `GET /admin/requests` with these query parameters (REQ-419). */
@@ -96,6 +125,9 @@ export interface GatewayAdmin {
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 // A route's whole history: up to 1000 versions of 8 steps, about 1.3 MB, with room.
 const MAX_ROUTE_HISTORY_BYTES = 4 * 1024 * 1024;
+// The gateway cuts a route test or completion to 30 s (REQ-426, REQ-338); the rest is room for
+// its own answer.
+const ROUTE_TEST_TIMEOUT_MS = 35_000;
 
 const ConnectionLimitError = z.object({ error: z.object({ code: z.literal('connection_limit') }) });
 const KeyConflict = z.object({
@@ -107,7 +139,12 @@ const RouteRefusal = z.object({
     z.object({
       code: z.literal('invalid_route_step'),
       index: z.int().min(0).max(7),
-      reason: z.enum(['unknown_connection', 'unknown_model', 'no_structured_output']),
+      reason: z.enum([
+        'unknown_connection',
+        'unknown_model',
+        'no_structured_output',
+        'data_controls',
+      ]),
     }),
     z.object({ code: z.literal('route_version_conflict'), latestVersion: z.int().min(0) }),
     z.object({ code: z.literal('route_limit') }),
@@ -196,6 +233,10 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
         case 'list':
           method = 'GET';
           break;
+        case 'health':
+          method = 'GET';
+          url.pathname += '/health';
+          break;
         case 'register':
           method = 'POST';
           json = request.input;
@@ -241,7 +282,8 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
             signal: new AbortController().signal,
           },
         );
-        if (response.status === 400) {
+        // A health read takes no input, so a 400 there is the gateway's fault, not the caller's.
+        if (response.status === 400 && request.operation !== 'health') {
           if (
             request.operation === 'register' &&
             ConnectionLimitError.safeParse(response.body).success
@@ -253,6 +295,7 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
         if (
           response.status === 404 &&
           request.operation !== 'list' &&
+          request.operation !== 'health' &&
           request.operation !== 'register'
         ) {
           return { kind: 'not_found' };
@@ -268,6 +311,50 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
       } catch {
         return { kind: 'unavailable' };
       }
+    },
+    async gatewayKey(workspaceId, request) {
+      const url = new URL(`admin/workspaces/${encodeURIComponent(workspaceId)}/gateway-keys`, base);
+      if (!secureGatewayAdminUrl(url, s.trustedLocalOrigin)) {
+        return { kind: 'unavailable', reason: 'insecure_admin_transport' };
+      }
+      if (request.operation === 'revoke') {
+        url.pathname += `/${encodeURIComponent(request.keyId)}/revoke`;
+      }
+      let response;
+      try {
+        response = await exchange(
+          {
+            method: request.operation === 'list' ? 'GET' : 'POST',
+            url: url.toString(),
+            headers: { authorization: `Bearer ${s.adminToken}` },
+            ...(request.operation === 'mint' ? { json: request.input } : {}),
+          },
+          {
+            timeoutMs: s.timeoutMs,
+            maxResponseBytes: MAX_RESPONSE_BYTES,
+            signal: new AbortController().signal,
+          },
+        );
+      } catch (err) {
+        // A transport failure is an outcome; anything else is a bug and keeps its stack.
+        if (err instanceof UpstreamError) return { kind: 'unavailable', reason: err.code };
+        throw new Error('gateway key request failed', { cause: err });
+      }
+      if (response.tooLarge) return { kind: 'unavailable', reason: 'response_too_large' };
+      if (response.unparsedJson) return { kind: 'unavailable', reason: 'unparsed_json' };
+      const code = codeOf(response.body);
+      const expected = request.operation === 'mint' ? 201 : 200;
+      if (response.status === expected) return { kind: 'ok', body: response.body };
+      if (response.status === 400) {
+        return { kind: code === 'unknown_route' ? 'unknown_route' : 'refused' };
+      }
+      if (response.status === 409 && code === 'key_limit_reached') return { kind: 'key_limit' };
+      // Only the gateway's own not_found means no such key; a bare 404 is a gateway without the
+      // feature turned on, which is a misconfiguration.
+      if (response.status === 404 && request.operation === 'revoke' && code === 'not_found') {
+        return { kind: 'not_found' };
+      }
+      return { kind: 'unavailable', reason: `status_${String(response.status)}` };
     },
     async mintRunKey(workspaceId) {
       const url = new URL(`admin/workspaces/${encodeURIComponent(workspaceId)}/run-key`, base);
@@ -327,7 +414,16 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
         method = 'POST';
         url.pathname += '/retire';
         json = request.input;
+      } else if (request.operation === 'test') {
+        method = 'POST';
+        url.pathname += '/test';
+        json = {};
+      } else if (request.operation === 'complete') {
+        method = 'POST';
+        url.pathname += '/complete';
+        json = request.input;
       }
+      const calls = request.operation === 'test' || request.operation === 'complete';
       try {
         const response = await exchange(
           {
@@ -337,7 +433,7 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
             json,
           },
           {
-            timeoutMs: s.timeoutMs,
+            timeoutMs: calls ? ROUTE_TEST_TIMEOUT_MS : s.timeoutMs,
             maxResponseBytes:
               request.operation === 'history' ? MAX_ROUTE_HISTORY_BYTES : MAX_RESPONSE_BYTES,
             signal: new AbortController().signal,
@@ -346,6 +442,9 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
         if (response.tooLarge) return { kind: 'unavailable', reason: 'response_too_large' };
         if (response.unparsedJson) return { kind: 'unavailable', reason: 'unparsed_json' };
         if (response.status === 200) return { kind: 'ok', body: response.body };
+        if (calls && response.status === 409 && codeOf(response.body) === 'run_key_missing') {
+          return { kind: 'run_key_missing' };
+        }
         if (response.status === 400 || response.status === 409) {
           const refusal = RouteRefusal.safeParse(response.body);
           if (refusal.success) {

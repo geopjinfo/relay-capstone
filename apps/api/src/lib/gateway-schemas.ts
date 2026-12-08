@@ -3,6 +3,7 @@
 export {
   ProviderConnection,
   ProviderConnectionEnabled,
+  ProviderConnectionHealthList,
   ProviderConnectionInput,
   ProviderConnectionList,
   ProviderConnectionParams,
@@ -11,11 +12,15 @@ export {
   ProviderKeyList,
   ProviderKeyParams,
   ProviderModelList,
+  ROUTE_COMPLETE_MAX_CHARS,
   RouteChange,
+  RouteCompleteRequest,
+  RouteCompleteResult,
   RouteHistory,
   RouteInput,
   RouteList,
   RouteParams,
   RouteRetire,
   RouteStep,
+  RouteTestResult,
 } from '@relay/clients';

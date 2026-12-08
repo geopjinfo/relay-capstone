@@ -9,6 +9,8 @@ export const ATTENTION_RUN_STATUSES = [
 /** Every cache key in one place, so a mutation can invalidate by prefix (REQ-036). */
 export const queryKeys = {
   catalog: () => ['catalog'] as const,
+  /** A workflow's saved test cases (REQ-337). */
+  testCases: (workflowId: string) => ['test-cases', workflowId] as const,
   /** The builder's saved trigger samples and pins (REQ-334, REQ-335). */
   testData: (workflowId: string) => ['test-data', workflowId] as const,
   /** Under testData, so saving a sample or pin in the Test panel refreshes the picker's too. */
@@ -25,6 +27,8 @@ export const queryKeys = {
   /** A source's undo handler (REQ-583), or null when none has its id. Its own writes refresh it. */
   undoHandler: (handlerId: string) => ['undo-handler', handlerId] as const,
   workflowPages: () => ['workflow-pages'] as const,
+  // Under workflows, so loading or removing examples refreshes the tags with the lists.
+  examples: () => ['workflows', 'examples'] as const,
   /** Under workflowPages, so anything that refreshes the list refreshes a project's too. */
   folderPages: (projectId: string, nested: boolean) =>
     ['workflow-pages', 'folder', projectId, nested] as const,
@@ -33,6 +37,7 @@ export const queryKeys = {
   projectGrants: (projectId: string) => ['projects', 'grants', projectId] as const,
   allWorkflowStats: () => ['workflow-stats'] as const,
   workflowStats: (workflowId: string | null) => ['workflow-stats', workflowId] as const,
+  aiHealth: (workflowId: string) => ['ai-health', workflowId] as const,
   versions: (workflowId: string) => ['workflow-versions', workflowId] as const,
   workflowDiffs: (workflowId: string) => ['workflow-diff', workflowId] as const,
   // Its own root: a version never changes, so the history's refreshes must not read it again.
@@ -53,6 +58,7 @@ export const queryKeys = {
       filters.idPrefix ?? null,
       filters.trigger ?? null,
       filters.createdFrom ?? null,
+      filters.retrying ?? false,
     ] as const,
   olderRuns: (workflowId: string | null, from: string | null, filters = '') =>
     ['runs', 'older', workflowId, from, filters] as const,
@@ -60,7 +66,13 @@ export const queryKeys = {
   run: (runId: string) => ['runs', 'detail', runId] as const,
   // Its own root: refetching or invalidating runs must not read the version again.
   runVersion: (runId: string) => ['run-version', runId] as const,
+  // Keyed by the step's attempt and status too, so a live trace change reads it again.
+  stepRetries: (runId: string, stepSeq: number, attempt: number, status: string) =>
+    ['step-retries', runId, stepSeq, attempt, status] as const,
   rerunPreview: (runId: string) => ['runs', 'rerun-preview', runId] as const,
+  // Under 'runs', so a decision's invalidation reads the chain again.
+  approvalReceipts: (runId: string, decided: number) =>
+    ['runs', 'approval-receipts', runId, decided] as const,
   overviewStats: (range: string) => ['runs', 'overview-stats', range] as const,
   overviewRuns: (filter: string) => ['runs', 'overview', filter] as const,
   approvals: () => ['approvals'] as const,
@@ -86,6 +98,7 @@ export const queryKeys = {
   apiKeys: () => ['api-keys'] as const,
   secrets: () => ['secrets'] as const,
   secret: (name: string) => ['secrets', name] as const,
+  secretBindings: (workflowId: string) => ['workflows', workflowId, 'secret-bindings'] as const,
   webhooks: () => ['webhooks'] as const,
   teamsConversations: () => ['teams', 'conversations'] as const,
   webhookDeliveries: (id: string, state: string) => ['webhooks', id, 'deliveries', state] as const,
@@ -106,6 +119,7 @@ export const queryKeys = {
   templates: () => ['templates'] as const,
   template: (id: string) => ['templates', id] as const,
   aiConnections: () => ['ai', 'connections'] as const,
+  aiConnectionHealth: () => ['ai', 'connection-health'] as const,
   aiBudgets: () => ['ai', 'budgets'] as const,
   builderLayout: (workflowId: string) => ['workflows', workflowId, 'builder'] as const,
   integrations: () => ['integrations'] as const,
@@ -114,10 +128,14 @@ export const queryKeys = {
     ['integrations', name, 'operations', operation, version] as const,
   integrationDiff: (name: string, from: number | null, to: number | null) =>
     ['integrations', name, 'diff', from, to] as const,
+  knowledgeBases: () => ['knowledge-bases'] as const,
+  knowledgeBase: (name: string) => ['knowledge-bases', name] as const,
+  kbDocuments: (name: string) => ['knowledge-bases', name, 'documents'] as const,
   aiRoutes: () => ['ai', 'routes'] as const,
   aiRoute: (alias: string) => ['ai', 'routes', alias] as const,
   aiRouteGates: () => ['ai', 'route-gates'] as const,
   aiModels: (connectionId: string) => ['ai', 'connections', connectionId, 'models'] as const,
   aiRunKey: () => ['ai', 'run-key'] as const,
   aiDefaultRoute: () => ['ai', 'default-route'] as const,
+  aiGatewayKeys: () => ['ai', 'gateway-keys'] as const,
 };

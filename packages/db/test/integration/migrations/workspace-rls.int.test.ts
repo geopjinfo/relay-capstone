@@ -47,6 +47,8 @@ const TENANT_TABLES = [
   'workflow_ui',
   'workflow_builder_drafts',
   'workflow_samples',
+  // Saved workflow test cases (REQ-337).
+  'workflow_test_cases',
   // The change feed outbox (REQ-235): policy only, no grant; the api reads it through functions.
   'run_events',
   'run_recoveries',
@@ -65,12 +67,16 @@ const TENANT_TABLES = [
   'integration_versions',
   'integration_defs',
   'integration_operations',
+  // Integration marks (REQ-511).
+  'integration_marks',
   // wait_event waitpoints (REQ-284).
   'waitpoints',
   // Approval policies and votes (REQ-287).
   'approval_policies',
   'approval_votes',
   'approval_answers',
+  // Approval receipts (REQ-383).
+  'approval_receipts',
   // Reminder and escalation notices (REQ-488 part two).
   'approval_notices',
   // Slack interactive approvals (REQ-461).
@@ -82,9 +88,14 @@ const TENANT_TABLES = [
   'ai_budgets',
   // AI spend anomaly flags (REQ-598): the api's sweep records them, members acknowledge them.
   'ai_spend_anomalies',
+  // Weekly AI spend digests (REQ-599): the api's weekly check stores them.
+  'ai_insight_digests',
   // Daily spend rollups and the days rolled and judged (REQ-598): the api's sweep writes both.
   'ai_spend_daily',
   'ai_spend_anomaly_days',
+  // AI step drift flags and judged days (REQ-376): the api's sweep writes both.
+  'ai_health_drifts',
+  'ai_health_drift_days',
   // AI budget holds (REQ-417 part two): only workers hold and drop them.
   'ai_budget_holds',
   // Where the Teams bot is installed (REQ-462).
@@ -97,8 +108,12 @@ const TENANT_TABLES = [
   'teams_link_codes',
   // Which workflows a Git repository manages (REQ-504).
   'workflow_git_sources',
+  // Each tenant's secret bindings per workflow (REQ-384).
+  'workflow_secret_bindings',
   // Review comments on steps (REQ-331).
   'workflow_comments',
+  'workflow_examples',
+  'workspace_templates',
   // Hosted-trial visitors and the runs they started (REQ-486).
   'demo_visitors',
   'demo_runs',
@@ -125,10 +140,18 @@ const TENANT_TABLES = [
   'knowledge_bases',
   'kb_documents',
   'kb_chunks',
+  // Intake holds (REQ-385): only the api places and releases them.
+  'workflow_intake_holds',
+  // Throttle windows (REQ-266): only workers count starts in them.
+  'throttle_buckets',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter(
-  (t) => t !== 'run_events' && t !== 'connection_tokens' && t !== 'ai_budget_holds',
+  (t) =>
+    t !== 'run_events' &&
+    t !== 'connection_tokens' &&
+    t !== 'ai_budget_holds' &&
+    t !== 'throttle_buckets',
 );
 
 let db: TestDatabase;
@@ -261,6 +284,15 @@ beforeAll(async () => {
             ('apr_other', 'ws_other', 'usr_x', 'approved', 1, '{}')`,
   );
   await db.pool.query(
+    `INSERT INTO approval_receipts (run_id, chain_index, approval_id, workspace_id, step_seq,
+       decision, decided_by, decided_at, context_sha256, context_verified, receipt_sha256)
+     VALUES ($1, 1, 'apr_home', 'ws_default', 1, 'approved', 'usr_x', '2026-12-08T00:00:00Z',
+             repeat('a', 64), false, repeat('b', 64)),
+            ($2, 1, 'apr_other', 'ws_other', 1, 'approved', 'usr_x', '2026-12-08T00:00:00Z',
+             repeat('a', 64), false, repeat('b', 64))`,
+    [homeRun, otherRun],
+  );
+  await db.pool.query(
     `INSERT INTO approval_notices (approval_id, workspace_id, kind, number)
      VALUES ('apr_home', 'ws_default', 'reminder', 1), ('apr_other', 'ws_other', 'reminder', 1)`,
   );
@@ -279,6 +311,11 @@ beforeAll(async () => {
     `INSERT INTO workflow_review_comments (id, workspace_id, review_id, author, body)
      VALUES ('rvc_home', 'ws_default', 'rev_home', 'usr_x', 'c'),
             ('rvc_other', 'ws_other', 'rev_other', 'usr_x', 'c')`,
+  );
+  await db.pool.query(
+    `INSERT INTO workflow_intake_holds (workspace_id, workflow_id, held_by)
+     VALUES ('ws_default', $1, 'usr_x'), ('ws_other', $2, 'usr_x')`,
+    [homeWf, otherWf],
   );
   // A schedule in each workspace (REQ-233), so the scheduler's claim sees only its own.
   await db.pool.query(
@@ -330,6 +367,25 @@ beforeAll(async () => {
     `INSERT INTO workflow_comments (workspace_id, workflow_id, id, node_id, body, author, author_label)
      VALUES ('ws_default', $1, 'cmt_' || repeat('a', 24), 'n', 'home', 'demo_token', 'Demo token'),
             ('ws_other', $2, 'cmt_' || repeat('b', 24), 'n', 'other', 'demo_token', 'Demo token')`,
+    [homeWf, otherWf],
+  );
+  // And a saved test case in each (REQ-337).
+  await db.pool.query(
+    `INSERT INTO workflow_test_cases (workspace_id, workflow_id, name, body)
+     VALUES ('ws_default', $1, 'home', '{}'), ('ws_other', $2, 'other', '{}')`,
+    [homeWf, otherWf],
+  );
+  // And an example tag in each (REQ-346).
+  await db.pool.query(
+    `INSERT INTO workflow_examples (workspace_id, workflow_id, template_id, loaded_sha256)
+     VALUES ('ws_default', $1, 'tpl_home', sha256('home')), ('ws_other', $2, 'tpl_other', sha256('other'))`,
+    [homeWf, otherWf],
+  );
+  // And a saved template in each (REQ-345).
+  await db.pool.query(
+    `INSERT INTO workspace_templates (workspace_id, id, name, manifest, manifest_sha256, source_workflow_id)
+     VALUES ('ws_default', 'home', 'home', '{}', repeat('0', 64), $1),
+            ('ws_other', 'other', 'other', '{}', repeat('0', 64), $2)`,
     [homeWf, otherWf],
   );
   // And a builder draft in each (REQ-314).
@@ -417,6 +473,12 @@ beforeAll(async () => {
          path, title, params_schema, output_schema, params_check, output_check, def_names)
        VALUES ($1, 'Pets', 1, 'listPets', 0, 'get', '/pets', 'List pets', '{}', 'true', '{}', '{}',
          '{Pet}')`,
+      [ws],
+    );
+    // An uploaded mark for that integration in each workspace (REQ-511).
+    await db.pool.query(
+      `INSERT INTO integration_marks (workspace_id, name, light, sha256)
+       VALUES ($1, 'Pets', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>', repeat('a', 64))`,
       [ws],
     );
     // A webhook endpoint and one delivery in each workspace (REQ-237).
@@ -550,6 +612,13 @@ beforeAll(async () => {
             ($2, 'ws_other', 'workflow', 'wf_other', '2026-12-01', 'daily_spend', 9, 1, 5, 'unclear', '{}')`,
     [`san_${'a'.repeat(32)}`, `san_${'b'.repeat(32)}`],
   );
+  // A weekly insight digest in each workspace (REQ-599).
+  await db.pool.query(
+    `INSERT INTO ai_insight_digests (id, workspace_id, week_from, week_to, insights)
+     VALUES ($1, 'ws_default', '2026-11-30', '2026-12-06', '{}'),
+            ($2, 'ws_other', '2026-11-30', '2026-12-06', '{}')`,
+    [`aid_${'a'.repeat(32)}`, `aid_${'b'.repeat(32)}`],
+  );
   await db.pool.query(
     `INSERT INTO ai_spend_anomaly_days (workspace_id, day)
      VALUES ('ws_default', '2026-12-01'), ('ws_other', '2026-12-01')`,
@@ -559,6 +628,18 @@ beforeAll(async () => {
        tokens, later_calls, fallback_calls, top_model)
      VALUES ('ws_default', '2026-12-01', 'workflow', 'wf_home', 9, 1, 1, 1, 0, 0, 'm'),
             ('ws_other', '2026-12-01', 'workflow', 'wf_other', 9, 1, 1, 1, 0, 0, 'm')`,
+  );
+  // An ai step drift flag and a judged day in each workspace (REQ-376).
+  await db.pool.query(
+    `INSERT INTO ai_health_drifts (id, workspace_id, workflow_id, node_id, day, steps, troubled,
+       baseline_steps, baseline_troubled)
+     VALUES ($1, 'ws_default', 'wf_home', 'pick', '2026-12-01', 20, 6, 50, 5),
+            ($2, 'ws_other', 'wf_other', 'pick', '2026-12-01', 20, 6, 50, 5)`,
+    [`adr_${'a'.repeat(32)}`, `adr_${'b'.repeat(32)}`],
+  );
+  await db.pool.query(
+    `INSERT INTO ai_health_drift_days (workspace_id, day, flags)
+     VALUES ('ws_default', '2026-12-01', 1), ('ws_other', '2026-12-01', 1)`,
   );
   // A knowledge base with one document and chunk in each workspace (REQ-475).
   await db.pool.query(
@@ -590,11 +671,26 @@ beforeAll(async () => {
             ('ws_other', $2, 'https://example.com/r', 'relay/workflows/b.json', 'main', $3, 'usr_x')`,
     [homeWf, otherWf, 'a'.repeat(40)],
   );
+  // A tenant binding in each workspace (REQ-384).
+  await db.pool.query(
+    `INSERT INTO workflow_secret_bindings (workspace_id, workflow_id, tenant, name, bound_to, updated_by)
+     VALUES ('ws_default', $1, 'acme', 'KEY', 'KEY_ACME', 'usr_x'),
+            ('ws_other', $2, 'acme', 'KEY', 'KEY_ACME', 'usr_x')`,
+    [homeWf, otherWf],
+  );
   // A live hold in each workspace (REQ-417 part two).
   await db.pool.query(
     `INSERT INTO ai_budget_holds (run_id, step_seq, attempt, workspace_id, workflow_id, hold_micros, expires_at)
      VALUES ('run_rls_home', 1, 1, 'ws_default', 'wf_home', 1, now() + interval '1 hour'),
             ('run_rls_other', 1, 1, 'ws_other', 'wf_other', 1, now() + interval '1 hour')`,
+  );
+  // An open throttle window in each workspace (REQ-266).
+  await db.pool.query(
+    `INSERT INTO throttle_buckets (workspace_id, throttle_key, period_ms, window_start, window_end, starts)
+     VALUES ('ws_default', 'k', 60000, date_bin('1 minute', now(), timestamptz '2000-01-01 00:00:00+00'),
+             date_bin('1 minute', now(), timestamptz '2000-01-01 00:00:00+00') + interval '1 minute', 1),
+            ('ws_other', 'k', 60000, date_bin('1 minute', now(), timestamptz '2000-01-01 00:00:00+00'),
+             date_bin('1 minute', now(), timestamptz '2000-01-01 00:00:00+00') + interval '1 minute', 1)`,
   );
   // A project grant in each workspace (REQ-451).
   await db.pool.query(
@@ -779,6 +875,53 @@ describe('workspace row-level security', () => {
     ).resolves.toMatchObject({ rowCount: 0 });
     const still = await db.pool.query(`SELECT status FROM approvals WHERE id = 'apr_other'`);
     expect(still.rows[0]).toEqual({ status: 'pending' });
+  });
+
+  it('REQ-330: the api login runs every presence and lock write under its column grants, and no other column', async () => {
+    const wf = await insertWorkflow(db.pool);
+    const pool = createPool(
+      {
+        connectionString: urlAs(API_LOGIN),
+        max: 1,
+        applicationName: 'relay-api:test',
+        statementTimeoutMs: 5_000,
+        idleInTransactionTimeoutMs: 15_000,
+      },
+      { onIdleClientError: () => undefined },
+    );
+    try {
+      const uow = createUnitOfWork(createDb(pool), createRepositories, {
+        workspaceId: 'ws_default',
+      });
+      const ana = { principal: 'user:ana', label: 'ana' };
+      const bo = { principal: 'user:bo', label: 'bo' };
+      const after = await uow.transaction(async (r) => {
+        await r.builderPresence.touch(wf, ana, false);
+        await r.builderPresence.touch(wf, ana, true);
+        await r.builderPresence.claim(wf, ana, 30, false);
+        await r.builderPresence.claim(wf, ana, 30, false);
+        const took = await r.builderPresence.claim(wf, bo, 30, true);
+        const told = await r.builderPresence.acknowledge(wf, ana.principal);
+        return { ok: true, holder: took.holder, takenFrom: took.takenFrom, told };
+      });
+      expect(after).toEqual({ ok: true, holder: 'user:bo', takenFrom: 'user:ana', told: true });
+      await asApi('ws_default', async (c) => {
+        await expect(
+          c.query(`UPDATE builder_presence SET workflow_id = $1 WHERE workflow_id = $1`, [wf]),
+        ).rejects.toThrow(/permission denied/);
+      });
+      await asApi('ws_default', async (c) => {
+        await expect(
+          c.query(`UPDATE builder_locks SET workspace_id = 'ws_other' WHERE workflow_id = $1`, [
+            wf,
+          ]),
+        ).rejects.toThrow(/permission denied/);
+      });
+    } finally {
+      await pool.end();
+      await db.pool.query('DELETE FROM builder_locks WHERE workflow_id = $1', [wf]);
+      await db.pool.query('DELETE FROM builder_presence WHERE workflow_id = $1', [wf]);
+    }
   });
 
   it('REQ-219: a repository that forgets its workspace filter still sees only its workspace', async () => {

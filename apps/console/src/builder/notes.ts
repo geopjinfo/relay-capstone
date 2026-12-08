@@ -1,5 +1,5 @@
 import type { WorkflowUi } from '@relay/contract';
-import type { CardPosition } from './canvas.js';
+import type { CardPosition } from './card-position.js';
 import type { StepNode } from './graph-model.js';
 
 export type Note = WorkflowUi['notes'][number];

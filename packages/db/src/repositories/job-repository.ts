@@ -20,6 +20,28 @@ export type ClaimOutcome = {
   readonly waitedMs: number;
 };
 
+/**
+ * The keyed claim found a due job but couldn't take it this time: another transaction holds its
+ * key's lock, or the key filled up after the probe looked (REQ-264). Not an empty queue, so the
+ * caller polls again at once.
+ */
+export interface ClaimContended {
+  readonly kind: 'contended';
+}
+
+/** A run's concurrency key and its limit, as the job stores them (REQ-264). */
+export interface JobConcurrency {
+  readonly key: string;
+  readonly limit: number;
+}
+
+/** A run's throttle, as the job stores it until the claim admits it (REQ-266). */
+export interface JobThrottle {
+  readonly key: string;
+  readonly limit: number;
+  readonly periodMs: number;
+}
+
 /** Jobs not yet done, by state (relay_queue_depth). */
 export type QueueDepth = Readonly<Record<Exclude<JobStateColumn, 'done'>, number>>;
 
@@ -35,7 +57,26 @@ export interface JobRepository {
    * The queue entry for a new run: `ready` and due now, in the trigger's transaction.
    * `priorityMs` is its priority credit (REQ-265), 0 unless RELAY_PRIORITY.
    */
-  enqueue(runId: string, priorityMs?: number): Promise<void>;
+  enqueue(
+    runId: string,
+    priorityMs?: number,
+    concurrency?: JobConcurrency,
+    throttle?: JobThrottle,
+  ): Promise<void>;
+  /**
+   * `enqueue` with RELAY_INTAKE_HOLD on (REQ-385): the workspace is written explicitly, and a run
+   * of a held workflow goes in `parked` with `intake_held_at` set, as the caller's gate decided
+   * under the workflow's KEY SHARE lock. Flag off keeps `enqueue`'s statement unchanged. A held
+   * job keeps its concurrency key (REQ-264) and its throttle (REQ-266), so release hands the keyed
+   * claim an ordinary keyed job, admitted through its window as before.
+   */
+  enqueueAtIntake(
+    runId: string,
+    priorityMs: number,
+    held: boolean,
+    concurrency?: JobConcurrency,
+    throttle?: JobThrottle,
+  ): Promise<void>;
   /**
    * Claims the next due job with SKIP LOCKED, an expired lease included, and moves its run to
    * `running`, in that lock order (jobs, then runs). Null when nothing is due. Only runs whose
@@ -47,6 +88,21 @@ export interface JobRepository {
     leaseMs: number,
     features?: readonly string[],
   ): Promise<ClaimOutcome | null>;
+  /**
+   * claimNext for a worker with RELAY_CONCURRENCY_KEYS (REQ-264, D-1694, D-1695): the same probes,
+   * except a job whose key already has `concurrency_limit` leased jobs is skipped, and a keyed job
+   * is leased only under its key's transaction lock after a recount. One candidate per call;
+   * `contended` when that candidate couldn't be taken. Lock order: jobs, the key lock, runs.
+   * A job with a throttle (REQ-266, D-1697, D-1698) is skipped while its key's window is full,
+   * and admitted under the throttle key's lock by counting it into the window; admission clears
+   * the throttle. Lock order then: jobs, the concurrency lock, the throttle lock,
+   * throttle_buckets, runs.
+   */
+  claimKeyed(
+    owner: string,
+    leaseMs: number,
+    features?: readonly string[],
+  ): Promise<ClaimOutcome | ClaimContended | null>;
   /** Claims up to limit jobs, with the same eligibility and transaction contract as claimNext. */
   claimBatch(
     owner: string,
@@ -133,6 +189,67 @@ const claimableRun = (features: readonly string[]) => sql<boolean>`(
          AND r.required_features <@ ${features}::text[]
     FROM runs r WHERE r.id = j.run_id)`;
 
+/**
+ * The keyed claim's prefilter (REQ-264): every key's leased jobs, counted once per claim from
+ * the partial index into one flat jsonb map, read by the probes as an InitPlan, so walking past
+ * thousands of a full key's due jobs costs one map lookup each instead of a count each (E-029);
+ * a join to the counts let the planner rescan them per walked job. Flat, because `->` on a nested
+ * map copies the whole inner object for every walked job, which with 10,000 leased keys cost over
+ * half a second per claim. The entry name leads with the workspace id's length, so no workspace
+ * and key pair can spell another's. A slot is any leased job of the key, expired or not: renew
+ * fences on version and owner, not on expiry, so an expired lease can still come back until
+ * someone reclaims it.
+ */
+const keyLoad = sql`key_load AS (
+  SELECT coalesce(jsonb_object_agg(
+           length(workspace_id) || ':' || workspace_id || ':' || concurrency_key, n),
+           '{}'::jsonb) AS leased
+    FROM (SELECT workspace_id, concurrency_key, count(*) AS n
+            FROM jobs
+           WHERE state = 'leased' AND concurrency_key IS NOT NULL
+           GROUP BY workspace_id, concurrency_key) per_key
+)`;
+
+/**
+ * The recount's rule, against the job's own limit, so the probe never offers a job the recount
+ * would refuse: that job would come back as the oldest candidate on every poll and hold up the
+ * queue behind it. An expired job is itself one of the key's leases, so it is left out of its
+ * count, which lets a full key's expired job be reclaimed, handing its slot over.
+ */
+/**
+ * The throttle prefilter (REQ-266): each open window's starts, one flat jsonb map read once per
+ * claim as an InitPlan like key_load. Only open windows are read, through the window_end index,
+ * so it holds one entry per key in use. Flat, because `->` on a nested map copies the whole inner
+ * object for every walked job: with 10,000 open windows that cost over a second per claim (E-030).
+ * The entry name leads with the workspace id's length, so no workspace and key pair can spell
+ * another's.
+ */
+const throttleLoad = sql`throttle_load AS (
+  SELECT coalesce(jsonb_object_agg(
+           length(workspace_id) || ':' || workspace_id || ':' || period_ms || ':' || throttle_key,
+           starts), '{}'::jsonb) AS starts
+    FROM throttle_buckets
+   WHERE window_end > now() AND window_start <= now()
+)`;
+
+/**
+ * Against the job's own limit, as the admission counts, so the probe never offers a job whose
+ * window the admission would call full, except in a race, which the next poll's map sees.
+ */
+const throttleHasRoom = sql<boolean>`(j.throttle_key IS NULL
+  OR coalesce(((SELECT starts FROM throttle_load)
+               ->> (length(j.workspace_id) || ':' || j.workspace_id || ':'
+                    || j.throttle_period_ms || ':' || j.throttle_key))::int, 0)
+     < j.throttle_limit)`;
+
+/** Windows start on this fixed instant, so every worker cuts the same ones. */
+const THROTTLE_EPOCH = '2000-01-01 00:00:00+00';
+
+const keyHasRoom = (self: 'ready' | 'leased') => sql<boolean>`(j.concurrency_key IS NULL
+  OR coalesce(((SELECT leased FROM key_load)
+               ->> (length(j.workspace_id) || ':' || j.workspace_id || ':' || j.concurrency_key))::bigint, 0)
+     - ${self === 'leased' ? sql`1` : sql`0`} < j.concurrency_limit)`;
+
 export function createJobRepository(
   db: Kysely<Database>,
   /** The api's workspace, for `dueReadyUpTo`; the worker passes none and drains every queue. */
@@ -160,6 +277,87 @@ export function createJobRepository(
     requireLeasedRow(res.numUpdatedRows, lease);
   }
 
+  /** Moves a just-leased job's run to `running`, in the claim's transaction. */
+  async function startRun(
+    row: {
+      readonly run_id: string;
+      readonly lease_version: string;
+      readonly reclaimed: boolean;
+      readonly last_error: string | null;
+      readonly waited_ms: number;
+    },
+    owner: string,
+    leaseMs: number,
+  ): Promise<ClaimOutcome> {
+    // Same transaction, after the job row lock: jobs, then runs (D-037).
+    const run = await db
+      .updateTable('runs')
+      .set({
+        status: 'running',
+        started_at: sql<Date>`coalesce(started_at, now())`,
+        reclaim_count: sql<number>`reclaim_count + ${row.reclaimed ? 1 : 0}`,
+      })
+      .where('id', '=', row.run_id)
+      .returning('reclaim_count')
+      .executeTakeFirst();
+    if (run === undefined) {
+      throw new RepositoryError('unexpected_row', `claimed job ${row.run_id} has no run`);
+    }
+    return {
+      kind: 'claimed',
+      lease: {
+        runId: row.run_id,
+        leaseVersion: toSafeInt(row.lease_version, 'jobs.lease_version'),
+        owner,
+        leaseMs,
+        reclaimed: row.reclaimed,
+      },
+      reclaimCount: run.reclaim_count,
+      lastError: row.last_error,
+      waitedMs: row.waited_ms,
+    };
+  }
+
+  /**
+   * Counts one start into the key's open window (REQ-266, D-1698), or refuses when it is full.
+   * T1 and T2 must stay separate statements, T2 sent after T1 returned, as with REQ-264's lock
+   * and recount. A refused T2 writes nothing but keeps the bucket row locked until COMMIT.
+   */
+  async function admitThrottled(
+    workspaceId: string,
+    key: string,
+    limit: number,
+    periodMs: number,
+  ): Promise<boolean> {
+    // T1: a try lock, so admissions of one key never wait on each other while holding a job row.
+    const { rows: lock } = await sql<{ locked: boolean }>`
+      SELECT pg_try_advisory_xact_lock(
+        hashtextextended('relay.throttle:' || ${workspaceId} || ':' || ${key}, 0)
+      ) AS locked`.execute(db);
+    if (lock[0]?.locked !== true) return false;
+    // T2: the window's count goes up only while under the job's own limit.
+    const { rows: counted } = await sql<{ starts: number }>`
+      INSERT INTO throttle_buckets AS b
+             (workspace_id, throttle_key, period_ms, window_start, window_end, starts)
+      SELECT ${workspaceId}, ${key}, ${periodMs}::int, w.s,
+             w.s + ${periodMs}::int * interval '1 millisecond', 1
+        FROM (SELECT date_bin(${periodMs}::int * interval '1 millisecond', now(),
+                              ${THROTTLE_EPOCH}::timestamptz) AS s) w
+      ON CONFLICT (workspace_id, throttle_key, period_ms, window_start)
+      DO UPDATE SET starts = b.starts + 1 WHERE b.starts < ${limit}::int
+      RETURNING b.starts`.execute(db);
+    if (counted.length === 0) return false;
+    // T3: drop a few ended windows of any key, never waiting. The minute's grace assumes a claim
+    // transaction lives well under a minute, so none still counts into a window swept here.
+    await sql`
+      DELETE FROM throttle_buckets
+       WHERE ctid = ANY (ARRAY(SELECT ctid FROM throttle_buckets
+                                WHERE window_end < now() - interval '1 minute'
+                                ORDER BY window_end LIMIT 100
+                                  FOR UPDATE SKIP LOCKED))`.execute(db);
+    return true;
+  }
+
   async function endLease(
     lease: Lease,
     state: 'ready' | 'done' | 'parked',
@@ -181,7 +379,7 @@ export function createJobRepository(
   }
 
   return {
-    async enqueue(runId, priorityMs = 0) {
+    async enqueue(runId, priorityMs = 0, concurrency, throttle) {
       await db
         .insertInto('jobs')
         .values({
@@ -189,6 +387,41 @@ export function createJobRepository(
           state: 'ready',
           priority_ms: priorityMs,
           run_at: sql<Date>`now() - ${priorityMs} * interval '1 millisecond'`,
+          ...(concurrency === undefined
+            ? {}
+            : { concurrency_key: concurrency.key, concurrency_limit: concurrency.limit }),
+          ...(throttle === undefined
+            ? {}
+            : {
+                throttle_key: throttle.key,
+                throttle_limit: throttle.limit,
+                throttle_period_ms: throttle.periodMs,
+              }),
+        })
+        .execute();
+    },
+
+    async enqueueAtIntake(runId, priorityMs, held, concurrency, throttle) {
+      if (ws === undefined) throw new Error('enqueueAtIntake needs a workspace scope');
+      await db
+        .insertInto('jobs')
+        .values({
+          run_id: runId,
+          workspace_id: ws,
+          state: held ? 'parked' : 'ready',
+          priority_ms: priorityMs,
+          run_at: sql<Date>`now() - ${priorityMs} * interval '1 millisecond'`,
+          intake_held_at: held ? sql<Date>`now()` : null,
+          ...(concurrency === undefined
+            ? {}
+            : { concurrency_key: concurrency.key, concurrency_limit: concurrency.limit }),
+          ...(throttle === undefined
+            ? {}
+            : {
+                throttle_key: throttle.key,
+                throttle_limit: throttle.limit,
+                throttle_period_ms: throttle.periodMs,
+              }),
         })
         .execute();
     },
@@ -248,34 +481,118 @@ export function createJobRepository(
       );
       const row = claimed.rows[0];
       if (row === undefined) return null;
+      return startRun(row, owner, leaseMs);
+    },
 
-      // Same transaction, after the job row lock: jobs, then runs (D-037).
-      const run = await db
-        .updateTable('runs')
-        .set({
-          status: 'running',
-          started_at: sql<Date>`coalesce(started_at, now())`,
-          reclaim_count: sql<number>`reclaim_count + ${row.reclaimed ? 1 : 0}`,
-        })
-        .where('id', '=', row.run_id)
-        .returning('reclaim_count')
-        .executeTakeFirst();
-      if (run === undefined) {
-        throw new RepositoryError('unexpected_row', `claimed job ${row.run_id} has no run`);
+    async claimKeyed(owner, leaseMs, features = []) {
+      const feats = [...features];
+      // S1: claimNext's two probes without the UPDATE, plus the room prefilter.
+      const { rows } = await sql<{
+        run_id: string;
+        reclaimed: boolean;
+        waited_ms: number;
+        workspace_id: string;
+        concurrency_key: string | null;
+        concurrency_limit: number | null;
+        throttle_key: string | null;
+        throttle_limit: number | null;
+        throttle_period_ms: number | null;
+      }>`
+        WITH ${keyLoad}, ${throttleLoad}, expired AS (
+          SELECT j.run_id, true AS reclaimed,
+                 greatest(0, extract(epoch FROM now() - j.lease_expires_at) * 1000)::float8
+                   AS waited_ms,
+                 j.workspace_id, j.concurrency_key, j.concurrency_limit,
+                 j.throttle_key, j.throttle_limit, j.throttle_period_ms
+            FROM jobs j
+           WHERE j.state = 'leased' AND j.lease_expires_at < now()
+             AND j.run_at <= now()
+             AND ${claimableRun(feats)}
+             AND ${keyHasRoom('leased')}
+           ORDER BY j.lease_expires_at
+           LIMIT 1
+             FOR UPDATE OF j SKIP LOCKED
+        ), ready AS (
+          SELECT j.run_id, false AS reclaimed,
+                 greatest(0, extract(epoch FROM now() - j.run_at) * 1000 - j.priority_ms)::float8
+                   AS waited_ms,
+                 j.workspace_id, j.concurrency_key, j.concurrency_limit,
+                 j.throttle_key, j.throttle_limit, j.throttle_period_ms
+            FROM jobs j
+           WHERE NOT EXISTS (SELECT 1 FROM expired)
+             AND j.state = 'ready' AND j.run_at <= now()
+             AND ${dueWithCredit}
+             AND ${claimableRun(feats)}
+             AND ${keyHasRoom('ready')}
+             AND ${throttleHasRoom}
+           ORDER BY j.run_at
+           LIMIT 1
+             FOR UPDATE OF j SKIP LOCKED
+        )
+        SELECT * FROM expired UNION ALL SELECT * FROM ready`.execute(db);
+      const candidate = rows[0];
+      if (candidate === undefined) return null;
+
+      const { concurrency_key: key, concurrency_limit: limit } = candidate;
+      if (key !== null && limit !== null) {
+        // S2: the key's transaction lock, held to COMMIT. A try lock never waits, so claimers of
+        // a hot key don't queue here each holding a job row, and it can't be part of a deadlock.
+        const { rows: lock } = await sql<{ locked: boolean }>`
+          SELECT pg_try_advisory_xact_lock(
+            hashtextextended('relay.concurrency:' || ${candidate.workspace_id} || ':' || ${key}, 0)
+          ) AS locked`.execute(db);
+        if (lock[0]?.locked !== true) return { kind: 'contended' };
+        // S3 must stay its own statement, sent after S2 returned: READ COMMITTED takes a new
+        // snapshot per statement, and the previous holder's commit is visible before its lock
+        // is released, so this count sees its lease. Folded into S2 it would not.
+        const { rows: count } = await sql<{ leased: number }>`
+          SELECT count(*)::int AS leased FROM jobs
+           WHERE workspace_id = ${candidate.workspace_id} AND concurrency_key = ${key}
+             AND state = 'leased' AND run_id <> ${candidate.run_id}`.execute(db);
+        if ((count[0]?.leased ?? 0) >= limit) return { kind: 'contended' };
       }
-      return {
-        kind: 'claimed',
-        lease: {
-          runId: row.run_id,
-          leaseVersion: toSafeInt(row.lease_version, 'jobs.lease_version'),
-          owner,
-          leaseMs,
-          reclaimed: row.reclaimed,
+
+      // Nothing is written above, so a refusal so far leaves no trace. The throttle comes last
+      // because its count is a write: once it succeeds, the only ways out are the lease or a
+      // thrown error, whose rollback takes the count back.
+      const { throttle_key: tKey, throttle_limit: tLimit, throttle_period_ms: period } = candidate;
+      if (tKey !== null && tLimit !== null && period !== null) {
+        if (!(await admitThrottled(candidate.workspace_id, tKey, tLimit, period))) {
+          return { kind: 'contended' };
+        }
+      }
+
+      // S4: the lease, as claimNext's UPDATE writes it, on the row S1 locked. It clears the
+      // throttle, which jobs_throttle_check requires of a leased job: any other lease writer must
+      // too, so a run's resume, retry or reclaim is never throttled again.
+      const { rows: leased } = await sql<{ lease_version: string; last_error: string | null }>`
+        UPDATE jobs j
+           SET state = 'leased',
+               throttle_key = NULL,
+               throttle_limit = NULL,
+               throttle_period_ms = NULL,
+               lease_owner = ${owner},
+               lease_expires_at = now() + ${leaseMs} * interval '1 millisecond',
+               lease_version = j.lease_version + 1,
+               claims = j.claims + 1,
+               updated_at = now()
+         WHERE j.run_id = ${candidate.run_id}
+        RETURNING j.lease_version, j.last_error`.execute(db);
+      const job = leased[0];
+      if (job === undefined) {
+        throw new RepositoryError('unexpected_row', `locked job ${candidate.run_id} is gone`);
+      }
+      return startRun(
+        {
+          run_id: candidate.run_id,
+          lease_version: job.lease_version,
+          reclaimed: candidate.reclaimed,
+          last_error: job.last_error,
+          waited_ms: candidate.waited_ms,
         },
-        reclaimCount: run.reclaim_count,
-        lastError: row.last_error,
-        waitedMs: row.waited_ms,
-      };
+        owner,
+        leaseMs,
+      );
     },
 
     async claimBatch(owner, leaseMs, limit, features = []) {

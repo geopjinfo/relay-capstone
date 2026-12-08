@@ -1,15 +1,16 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, type JSX } from 'react';
-import type { Run, RunLinks } from '@relay/contract';
+import type { Run, RunLinks, RunSecretBinding } from '@relay/contract';
 import { useAnnounceChange } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { runStepHref } from '../app/run-step.js';
-import { Duration } from '../components/duration.js';
+import { formatDuration } from '../components/time.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FieldsView } from '../components/fields-view.js';
 import { FieldsWithJson } from '../components/fields-with-json.js';
 import { JsonView } from '../components/json-view.js';
 import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
+import { ApprovalReceipts } from '../components/approval-receipts.js';
 import { RunActions } from '../components/run-actions.js';
 import { RunCallouts } from '../components/run-callouts.js';
 import { SectionBoundary } from '../components/section-boundary.js';
@@ -22,7 +23,7 @@ import { StepInspector } from '../components/step-inspector.js';
 import { TechnicalDetails } from '../components/technical-details.js';
 import { useView } from '../app/view.js';
 import { useRun, useRunVersion } from '../hooks/use-runs.js';
-import { useAiUsageNav } from '../hooks/use-profile.js';
+import { useAiUsageNav, useApprovalReceiptsOn, useBootFlagsQuery } from '../hooks/use-profile.js';
 import { useRunAiCost } from '../hooks/use-run-ai-cost.js';
 import { useSignedIn } from '../app/use-signed-in.js';
 import { formatMicros } from '../app/ai-request-filter.js';
@@ -143,6 +144,29 @@ function CallLinks(props: { run: Run & RunLinks }): JSX.Element | null {
   );
 }
 
+/**
+ * The tenant whose key started the run (REQ-384, D-1873); only a production api with secret
+ * bindings on sends it, and only to members. The Developer view adds which names were swapped.
+ */
+function TenantFact(props: { run: Run & RunSecretBinding; simple: boolean }): JSX.Element | null {
+  const binding = props.run.secret_binding;
+  if (binding === undefined) return null;
+  const swapped = Object.entries(binding.aliases)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, bound]) => (name === bound ? name : `${name} from ${bound}`));
+  return (
+    <div className="flex gap-2">
+      <dt className={TERM}>Tenant</dt>
+      <dd className={VALUE}>
+        <span className="rounded-control bg-subtle px-1.5 font-mono text-xs">{binding.tenant}</span>
+        {!props.simple && swapped.length > 0 && (
+          <span className="text-fg-muted"> secrets: {swapped.join(', ')}</span>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 /** Two rows: what ran and where it stands, then the numbers (REQ-245). */
 function Summary(props: { run: Run; now: number }): JSX.Element {
   const { run, now } = props;
@@ -173,9 +197,8 @@ function Summary(props: { run: Run; now: number }): JSX.Element {
         </div>
         <div className="flex gap-2">
           <dt className={TERM}>Duration</dt>
-          <dd className={VALUE}>
-            <Duration ms={run.duration_ms} />
-          </dd>
+          {/* A header value, not a column: sans like its neighbours, digits still even (#662). */}
+          <dd className={`${VALUE} tabular-nums`}>{formatDuration(run.duration_ms)}</dd>
         </div>
         <div className="flex gap-2">
           <dt className={TERM}>Steps</dt>
@@ -188,6 +211,7 @@ function Summary(props: { run: Run; now: number }): JSX.Element {
           <dd className={VALUE}>{run.ai_tokens_used}</dd>
         </div>
         <RunAiCost run={run} />
+        <TenantFact run={run} simple={simple} />
       </dl>
       <CallLinks run={run} />
     </div>
@@ -203,6 +227,9 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
   const { runId } = props;
   const run = useRun(runId);
   const simple = useView() === 'simple';
+  // The retries route is production only (REQ-386); other profiles never ask for it.
+  const retries = useBootFlagsQuery().data?.profile === 'production';
+  const receiptsOn = useApprovalReceiptsOn(useSignedIn());
   // Said through the shared announcer, at most once per 5 s for this run (REQ-253a).
   const data = run.data;
   const story = useMemo(
@@ -271,7 +298,12 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
         <>
           <Summary run={run.data} now={now} />
           <RunCallouts run={run.data} now={now} stepHref={stepHref} />
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]">
+          <div
+            className={`grid gap-4 ${
+              // The inspector column only while a step is open, so the graph gets the width (#662).
+              props.step === null ? '' : 'xl:grid-cols-[minmax(0,1fr)_28rem]'
+            }`}
+          >
             <div className="grid min-w-0 content-start gap-3">
               <RunStory lines={story} stepHref={stepHref} />
               {run.data.steps.length === 0 ? (
@@ -296,6 +328,9 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                   </Suspense>
                 </SectionBoundary>
               </section>
+              <SectionBoundary fallback="The approval receipts couldn't be shown. Each approval keeps its own record.">
+                <ApprovalReceipts run={run.data} enabled={receiptsOn} />
+              </SectionBoundary>
               {simple ? (
                 // The Simple view's readers come for what was sent, so it is open, not a disclosure.
                 <section aria-labelledby="trigger-input-title" className="grid gap-2">
@@ -349,6 +384,7 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                     step={step}
                     definition={run.data.definition}
                     steps={run.data.steps}
+                    {...(retries ? { runId } : {})}
                   />
                   <a href={runStepHref(runId, null)} className="text-sm">
                     Close step {step.step_seq}

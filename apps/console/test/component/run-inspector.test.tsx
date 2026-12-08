@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Approval, Run } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
@@ -8,7 +8,8 @@ import { AttemptCompare } from '../../src/components/attempt-compare.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded } from '../support/fake-api.js';
 import { runOf, stepOf } from '../support/fixtures.js';
-import { renderConsole, renderSignedIn } from '../support/render.js';
+import { toggleView } from '../../src/app/view.js';
+import { openRun, renderConsole, renderSignedIn } from '../support/render.js';
 
 const T0 = '2026-11-27T10:00:00.000Z';
 const T1 = '2026-11-27T10:00:01.000Z';
@@ -210,6 +211,43 @@ describe('run detail v2', () => {
     expect(await axeViolations(called)).toEqual([]);
   });
 
+  it('REQ-384: a tenant run names its tenant, and the Developer view lists the swapped secrets', async () => {
+    const tenanted = {
+      ...failed,
+      secret_binding: {
+        tenant: 'acme',
+        aliases: { STRIPE_KEY: 'STRIPE_KEY_ACME', API_TOKEN: 'API_TOKEN' },
+      },
+    };
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: { 'GET /runs/run_1': () => json(200, tenanted) },
+    });
+    await openRun('run_1');
+    const tenant = (await screen.findByText('Tenant', { selector: 'dt' })).nextElementSibling;
+    expect(tenant).toHaveTextContent(/^acme/);
+    expect(tenant).toHaveTextContent('API_TOKEN, STRIPE_KEY from STRIPE_KEY_ACME');
+    act(() => {
+      if (toggleView() !== 'simple') toggleView();
+    });
+    try {
+      expect(tenant).toHaveTextContent(/^acme$/);
+    } finally {
+      act(() => {
+        if (toggleView() !== 'developer') toggleView();
+      });
+    }
+  });
+
+  it('REQ-384: a run with no tenant binding shows no tenant', async () => {
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: { 'GET /runs/run_1': () => json(200, failed) },
+    });
+    await openRun('run_1');
+    expect(screen.queryByText('Tenant', { selector: 'dt' })).toBeNull();
+  });
+
   it('REQ-285: a run with no links shows no call section', async () => {
     renderSignedIn({
       hash: '#/runs/run_1',
@@ -256,12 +294,15 @@ describe('run detail v2', () => {
     await user.click(within(tabs).getByRole('tab', { name: 'JSON' }));
     expect(screen.getByLabelText('Input of step 3 as JSON')).toHaveTextContent('"order_id": "o_1"');
     // Opening a step reads nothing new: the run already holds it. The page's own version note
-    // (REQ-374) reads once, whatever step is open.
+    // (REQ-374) reads once, whatever step is open, and the failed step's Retries card (REQ-386)
+    // reads its explanation once.
     const reads = runCalls(calls);
-    expect(reads.filter((c) => c === 'GET /runs/run_1/version').length).toBeLessThanOrEqual(1);
-    expect(
-      reads.filter((c) => c !== 'GET /runs/run_1/version').every((c) => c === 'GET /runs/run_1'),
-    ).toBe(true);
+    const extras = ['GET /runs/run_1/version', 'GET /runs/run_1/steps/3/retries'];
+    for (const extra of extras)
+      expect(reads.filter((c) => c === extra).length).toBeLessThanOrEqual(1);
+    expect(reads.filter((c) => !extras.includes(c)).every((c) => c === 'GET /runs/run_1')).toBe(
+      true,
+    );
   });
 
   it('REQ-245: an AI step shows its model calls and tokens on the AI tab', async () => {

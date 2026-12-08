@@ -1,4 +1,10 @@
-import type { Integration, IntegrationDiff, IntegrationList } from '@relay/contract';
+import type {
+  Integration,
+  IntegrationDiff,
+  IntegrationList,
+  IntegrationMark,
+  PutIntegrationMarkRequest,
+} from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
 
 const seg = (name: string): string => encodeURIComponent(name);
@@ -37,4 +43,22 @@ export async function getIntegrationDiff(
   return (
     await client.request<IntegrationDiff>(`/integrations/${seg(name)}/diff${tail}`, { signal })
   ).body;
+}
+
+/** Uploads the mark, replacing any earlier one; the api sanitises and may refuse it. */
+export async function putIntegrationMark(
+  client: ApiClient,
+  name: string,
+  body: PutIntegrationMarkRequest,
+): Promise<IntegrationMark> {
+  return (
+    await client.request<IntegrationMark>(`/integrations/${seg(name)}/mark`, {
+      method: 'PUT',
+      body,
+    })
+  ).body;
+}
+
+export async function deleteIntegrationMark(client: ApiClient, name: string): Promise<void> {
+  await client.request<null>(`/integrations/${seg(name)}/mark`, { method: 'DELETE' });
 }

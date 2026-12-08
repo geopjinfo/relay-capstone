@@ -25,12 +25,17 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production
+# The service runs node alone; npm and its bundled packages are the base image's main source of
+# known vulnerabilities (REQ-271), so the runtime image drops them.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /relay/apps/worker
 COPY --from=build /out/apps/worker ./
 # Apache-2.0 4(a) and 4(d): the image carries Relay's licence, NOTICE and the dependencies' notices.
 COPY --from=build /src/LICENSE /src/NOTICE /src/THIRD_PARTY_NOTICES.md /relay/
 # dist/main.js reads ../../../pack/data, so the pack sits where it does in the repo.
 COPY --from=build /src/pack/data /relay/pack/data
+# The showcase templates migrate seeds with RELAY_SEED_DEMO=true (REQ-509).
+COPY --from=build /src/templates /relay/templates
 USER node
 # Liveness on the metrics listener; it never queries Postgres.
 # Liveness on the metrics listener. The probe assumes METRICS_HOST is reachable on loopback

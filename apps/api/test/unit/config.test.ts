@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   API_ENV_SCHEMA,
   ConfigError,
@@ -9,6 +9,7 @@ import {
   loadApiConfig,
   MIN_TOKEN_LENGTH,
   purgeDatabaseOf,
+  secretToolValueFromProcess,
 } from '../../src/config.js';
 
 const STRONG = 'k'.repeat(MIN_TOKEN_LENGTH);
@@ -130,6 +131,23 @@ describe('api config', () => {
     ]) {
       expect(errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', [name]: '0' }).variables).toContain(name);
     }
+  });
+
+  it('REQ-386: reads the worker retry rule with the worker defaults, and cap must cover base', () => {
+    const dev = { ...BASE, RELAY_DEMO_TOKEN: 'dev' };
+    expect(loadApiConfig(dev).retry).toEqual({
+      httpMaxRetries: 5,
+      retryBaseMs: 2_000,
+      retryCapMs: 30_000,
+    });
+    expect(
+      loadApiConfig({ ...dev, HTTP_MAX_RETRIES: '0', RETRY_BASE_MS: '100', RETRY_CAP_MS: '100' })
+        .retry,
+    ).toEqual({ httpMaxRetries: 0, retryBaseMs: 100, retryCapMs: 100 });
+    expect(errorFor({ ...dev, RETRY_BASE_MS: '500', RETRY_CAP_MS: '400' }).variables).toEqual([
+      'RETRY_CAP_MS',
+    ]);
+    expect(errorFor({ ...dev, HTTP_MAX_RETRIES: '11' }).variables).toEqual(['HTTP_MAX_RETRIES']);
   });
 
   it('REQ-234: the limits sweeper is configured only with RELAY_ENFORCE_LIMITS, which graded refuses', () => {
@@ -317,6 +335,28 @@ describe('api config', () => {
     ).toEqual(['RELAY_SECRETS']);
   });
 
+  it('REQ-338: live simulations need the AI gateway and provider connections, and graded refuses them', () => {
+    const env = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_PROFILE: 'production',
+      RELAY_SANDBOX_LIVE_AI: 'true',
+    };
+    expect(errorFor(env).variables).toEqual(['RELAY_AI_GATEWAY', 'RELAY_PROVIDER_CONNECTIONS']);
+    const wired = {
+      ...env,
+      RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      RELAY_LOCAL_LOGIN: 'true',
+      AI_GATEWAY_ADMIN_URL: 'https://prism.example.com',
+      AI_GATEWAY_ADMIN_TOKEN: STRONG,
+    };
+    expect(loadApiConfig(wired).aiGateway?.adminUrl).toBe(wired.AI_GATEWAY_ADMIN_URL);
+    expect(errorFor({ ...BASE, RELAY_SANDBOX_LIVE_AI: 'true' }).variables).toEqual([
+      'RELAY_SANDBOX_LIVE_AI',
+    ]);
+  });
+
   it('REQ-411: requires login and a secure or explicitly trusted local gateway admin URL', () => {
     const env = {
       ...BASE,
@@ -354,6 +394,24 @@ describe('api config', () => {
         AI_GATEWAY_TRUSTED_LOCAL_ADMIN_ORIGIN: remote.AI_GATEWAY_ADMIN_URL,
       }).aiGateway,
     ).toMatchObject({ trustedLocalOrigin: remote.AI_GATEWAY_ADMIN_URL });
+  });
+
+  it('REQ-423: gateway keys need provider connections and are refused under graded', () => {
+    const env = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      AI_GATEWAY_ADMIN_URL: 'https://prism.example.com',
+      AI_GATEWAY_ADMIN_TOKEN: STRONG,
+      RELAY_GATEWAY_KEYS: 'true',
+    };
+    expect(errorFor(env).variables).toEqual(['RELAY_PROVIDER_CONNECTIONS']);
+    expect(() => loadApiConfig({ ...env, RELAY_PROVIDER_CONNECTIONS: 'true' })).not.toThrow();
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_GATEWAY_KEYS: 'true' }).variables,
+    ).toContain('RELAY_GATEWAY_KEYS');
   });
 
   it('REQ-419: validates the gateway admin transport even with provider connections off', () => {
@@ -1175,11 +1233,79 @@ describe('api OTLP export config (REQ-274)', () => {
       OTEL_TRACES_SAMPLER_ARG: '0.1',
     });
     expect(c.otel.export).toEqual({
+      endpoint: 'http://localhost:4318',
+      preset: null,
       headers: { 'x-honeycomb-team': 'k_throwaway' },
       timeoutMs: null,
       sampler: 'parentbased_traceidratio',
       samplerArg: 0.1,
     });
+  });
+
+  it('REQ-474: a preset sets the endpoint and auth header tracing uses', () => {
+    const c = loadApiConfig({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_OTLP_PRESET: 'honeycomb',
+      RELAY_OTLP_PRESET_KEY: 'k_throwaway',
+      RELAY_OTLP_PRESET_REGION: 'eu',
+    });
+    expect(c.otel.enabled).toBe(false);
+    expect(c.otel.endpoint).toBe('https://api.eu1.honeycomb.io');
+    expect(c.otel.export).toMatchObject({
+      preset: 'honeycomb',
+      headers: { 'x-honeycomb-team': 'k_throwaway' },
+    });
+  });
+
+  it('REQ-474: a half-set preset stops the boot, naming the variable and never quoting the key', () => {
+    const err = errorFor({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_OTLP_PRESET: 'grafana',
+      RELAY_OTLP_PRESET_KEY: 'k_throwaway',
+      RELAY_OTLP_PRESET_INSTANCE: '42',
+    });
+    expect(err.variables).toEqual(['RELAY_OTLP_PRESET_ENDPOINT']);
+    expect(err.message).not.toContain('k_throwaway');
+  });
+
+  it('REQ-474: Sentry is off by default and on with a DSN, the environment defaulting to the profile', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: STRONG }).errors).toBeNull();
+    const dsn = 'https://k_throwaway@o1.ingest.sentry.io/42';
+    const c = loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: STRONG, SENTRY_DSN: dsn });
+    expect(c.errors).toEqual({ dsn, environment: c.profile });
+    const err = errorFor({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      SENTRY_DSN: 'https://o1.ingest.sentry.io/k_throwaway',
+    });
+    expect(err.variables).toEqual(['SENTRY_DSN']);
+    expect(err.message).not.toContain('k_throwaway');
+  });
+
+  it('REQ-474: System health learns whether traces and errors are on, never the key or DSN', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: STRONG }).telemetry).toEqual({
+      tracing: false,
+      otlpPreset: null,
+      errorReporting: false,
+      errorEnvironment: null,
+    });
+    const c = loadApiConfig({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      OTEL_ENABLED: 'true',
+      RELAY_OTLP_PRESET: 'datadog',
+      RELAY_OTLP_PRESET_KEY: 'k_throwaway',
+      SENTRY_DSN: 'https://k_throwaway@o1.ingest.sentry.io/42',
+    });
+    expect(c.telemetry).toEqual({
+      tracing: true,
+      otlpPreset: 'datadog',
+      errorReporting: true,
+      errorEnvironment: c.profile,
+    });
+    expect(JSON.stringify(c.telemetry)).not.toContain('k_throwaway');
   });
 
   it('REQ-274: a bad export variable stops the boot, naming it and never quoting the value', () => {
@@ -1273,6 +1399,22 @@ describe('REQ-433: what System health says about the instance', () => {
     const c = loadApiConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_BUDGETS: 'true' });
     expect(c.flags.find((f) => f.name === 'RELAY_AI_BUDGETS')).toMatchObject({ value: true });
   });
+  it('REQ-266: throttle keys need concurrency keys and are refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_THROTTLE_KEYS: 'true' }).variables).toEqual([
+      'RELAY_THROTTLE_KEYS',
+    ]);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_THROTTLE_KEYS: 'true' }).variables,
+    ).toContain('RELAY_THROTTLE_KEYS');
+    const c = loadApiConfig({
+      ...PROD,
+      RELAY_CONCURRENCY_KEYS: 'true',
+      RELAY_THROTTLE_KEYS: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_THROTTLE_KEYS')).toMatchObject({ value: true });
+  });
+
   it('REQ-598: spend anomaly flags need the cost ledger and are refused under graded', () => {
     const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
     expect(errorFor({ ...PROD, RELAY_SPEND_ANOMALIES: 'true' }).variables).toEqual([
@@ -1283,6 +1425,48 @@ describe('REQ-433: what System health says about the instance', () => {
     ).toContain('RELAY_SPEND_ANOMALIES');
     const c = loadApiConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_SPEND_ANOMALIES: 'true' });
     expect(c.flags.find((f) => f.name === 'RELAY_SPEND_ANOMALIES')).toMatchObject({ value: true });
+  });
+  it('REQ-599: AI insights need the cost ledger and are refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_AI_INSIGHTS: 'true' }).variables).toEqual([
+      'RELAY_AI_INSIGHTS',
+    ]);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_AI_INSIGHTS: 'true' }).variables,
+    ).toContain('RELAY_AI_INSIGHTS');
+    const c = loadApiConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_INSIGHTS: 'true' });
+    expect(c.flags.find((f) => f.name === 'RELAY_AI_INSIGHTS')).toMatchObject({ value: true });
+  });
+  it('REQ-599: insight wording needs insights, the gateway, provider connections and secrets', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    const missing = errorFor({ ...PROD, RELAY_AI_INSIGHTS_WORDING: 'true' });
+    expect(missing.variables).toContain('RELAY_AI_INSIGHTS_WORDING');
+    for (const needed of [
+      'RELAY_AI_INSIGHTS',
+      'RELAY_AI_GATEWAY',
+      'RELAY_PROVIDER_CONNECTIONS',
+      'RELAY_SECRETS',
+    ])
+      expect(missing.message).toContain(`needs ${needed}=true`);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_AI_INSIGHTS_WORDING: 'true' }).variables,
+    ).toContain('RELAY_AI_INSIGHTS_WORDING');
+    const c = loadApiConfig({
+      ...PROD,
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_COST_LEDGER: 'true',
+      RELAY_AI_INSIGHTS: 'true',
+      RELAY_AI_INSIGHTS_WORDING: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      AI_GATEWAY_ADMIN_URL: 'https://prism.example.com',
+      AI_GATEWAY_ADMIN_TOKEN: STRONG,
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 3).toString('base64'),
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_AI_INSIGHTS_WORDING')).toMatchObject({
+      value: true,
+    });
   });
   it('REQ-470: the MCP client needs connections for its servers and is refused under graded', () => {
     const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
@@ -1368,6 +1552,31 @@ describe('REQ-433: what System health says about the instance', () => {
       expect(errorFor({ ...PROD, RELAY_HOSTED_DEMO: 'true', [name]: value }).variables).toEqual([
         name,
       ]);
+    }
+  });
+});
+
+describe('secret-put value (REQ-509)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('REQ-509: the file wins over the variable, one trailing newline is dropped, and empty is null', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'secret-value-'));
+    try {
+      const file = join(dir, 'value');
+      writeFileSync(file, 'Bearer from-file\n');
+      vi.stubEnv('RELAY_SECRET_VALUE', 'Bearer from-env');
+      expect(secretToolValueFromProcess()).toBe('Bearer from-env');
+      vi.stubEnv('RELAY_SECRET_VALUE_FILE', file);
+      expect(secretToolValueFromProcess()).toBe('Bearer from-file');
+      writeFileSync(file, '');
+      expect(secretToolValueFromProcess()).toBeNull();
+      vi.stubEnv('RELAY_SECRET_VALUE_FILE', '');
+      vi.stubEnv('RELAY_SECRET_VALUE', '');
+      expect(secretToolValueFromProcess()).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

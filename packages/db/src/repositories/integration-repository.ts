@@ -9,6 +9,15 @@ export interface IntegrationSummaryRecord {
   readonly apiVersion: string;
   readonly operationCount: number;
   readonly updatedAt: Date;
+  /** The uploaded mark's hash and whether it has a dark file (REQ-511); null when none. */
+  readonly mark: { readonly sha256: string; readonly hasDark: boolean } | null;
+}
+
+/** An integration's stored mark, already sanitised by the api (REQ-511). */
+export interface IntegrationMarkRecord {
+  readonly light: string;
+  readonly dark: string | null;
+  readonly sha256: string;
 }
 
 export interface IntegrationVersionRecord {
@@ -188,6 +197,11 @@ export interface IntegrationRepository {
     breakingIds: readonly string[],
     limit: number,
   ): Promise<readonly IntegrationPinnedStepRecord[]>;
+  /** Replaces the mark whole; false when there is no such integration. */
+  setMark(name: string, mark: IntegrationMarkRecord): Promise<boolean>;
+  /** False when there was no mark to remove. */
+  removeMark(name: string): Promise<boolean>;
+  mark(name: string): Promise<IntegrationMarkRecord | null>;
 }
 
 const json = (value: unknown): string => JSON.stringify(value);
@@ -220,7 +234,12 @@ export function createIntegrationRepository(
           .onRef('v.name', '=', 'i.name')
           .onRef('v.version', '=', 'i.current_version'),
       )
+      .leftJoin('integration_marks as m', (j) =>
+        j.onRef('m.workspace_id', '=', 'i.workspace_id').onRef('m.name', '=', 'i.name'),
+      )
       .select([
+        'm.sha256 as mark_sha256',
+        sql<boolean>`m.dark IS NOT NULL`.as('mark_has_dark'),
         'i.name',
         'i.current_version',
         'v.title',
@@ -244,6 +263,7 @@ export function createIntegrationRepository(
     apiVersion: r.api_version,
     operationCount: r.operation_count,
     updatedAt: r.updated_at,
+    mark: r.mark_sha256 === null ? null : { sha256: r.mark_sha256, hasDark: r.mark_has_dark },
   });
 
   return {
@@ -616,6 +636,48 @@ export function createIntegrationRepository(
         };
       };
       return { before: await side(from, fromRows), after: await side(to, toRows) };
+    },
+
+    async setMark(name, mark) {
+      // The FK refuses an unknown name inside the insert, so check first for a plain false.
+      const exists = await db
+        .selectFrom('integrations')
+        .select('name')
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .executeTakeFirst();
+      if (exists === undefined) return false;
+      const row = {
+        light: mark.light,
+        dark: mark.dark,
+        sha256: mark.sha256,
+        updated_at: sql<Date>`now()`,
+      };
+      await db
+        .insertInto('integration_marks')
+        .values({ workspace_id: ws, name, ...row })
+        .onConflict((oc) => oc.columns(['workspace_id', 'name']).doUpdateSet(row))
+        .execute();
+      return true;
+    },
+
+    async removeMark(name) {
+      const gone = await db
+        .deleteFrom('integration_marks')
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .executeTakeFirst();
+      return gone.numDeletedRows > 0n;
+    },
+
+    async mark(name) {
+      const row = await db
+        .selectFrom('integration_marks')
+        .select(['light', 'dark', 'sha256'])
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .executeTakeFirst();
+      return row ?? null;
     },
 
     async pinnedSteps(name, version, operationIds, breakingIds, limit) {

@@ -88,6 +88,8 @@ export interface RunsTable {
   recovery_continuation: ColumnType<unknown, string | null | undefined, string | null>;
   /** Node id to model, pinned at the run's first claim with RELAY_AI_NODE_MODELS on (REQ-289). */
   ai_node_models: ColumnType<unknown, string | null | undefined, string | null>;
+  /** The tenant and the names its bindings replaced (REQ-384); null for every other run. */
+  secret_binding: ColumnType<unknown, string | null | undefined, string | null>;
   /** A child run's parent and the call_workflow step that started it (REQ-285); null otherwise. */
   parent_run_id: Defaulted<string | null>;
   parent_step_seq: Defaulted<number | null>;
@@ -179,6 +181,39 @@ export interface JobsTable {
   /** Priority credit in ms (REQ-265): run_at is this much earlier than when the job is due. */
   priority_ms: Defaulted<number>;
   workspace_id: Defaulted<string>;
+  /** The run's concurrency key (REQ-264); null unless RELAY_CONCURRENCY_KEYS set one. */
+  concurrency_key: ColumnType<string | null, string | null | undefined, never>;
+  /** How many of the key's jobs may hold a lease at once; null exactly when the key is. */
+  concurrency_limit: ColumnType<number | null, number | null | undefined, never>;
+  /** The run's throttle key (REQ-266); null unless set, and cleared when the claim admits it. */
+  throttle_key: ColumnType<string | null, string | null | undefined, never>;
+  /** How many of the key's runs may start per window; null exactly when the key is. */
+  throttle_limit: ColumnType<number | null, number | null | undefined, never>;
+  /** The window, in ms; null exactly when the key is. */
+  throttle_period_ms: ColumnType<number | null, number | null | undefined, never>;
+  /** Set while an intake hold keeps this never-started run's job parked (REQ-385). */
+  intake_held_at: Timestamp | null;
+  /** When a hold let the job go; the queue TTL restarts from it (REQ-385). */
+  intake_released_at: Timestamp | null;
+}
+
+/** Runs admitted per open throttle window (REQ-266); only the keyed claim writes it. */
+export interface ThrottleBucketsTable {
+  workspace_id: string;
+  throttle_key: string;
+  period_ms: number;
+  window_start: Date;
+  window_end: Date;
+  starts: number;
+}
+
+/** An intake hold on one workflow (REQ-385): its never-started runs wait parked. */
+export interface WorkflowIntakeHoldsTable {
+  workspace_id: string;
+  workflow_id: string;
+  held_at: Defaulted<Date>;
+  held_by: string;
+  reason: string | null;
 }
 
 export interface OrganizationsTable {
@@ -231,6 +266,8 @@ export interface ApiKeysTable {
   expires_at: Timestamp | null;
   revoked_at: Timestamp | null;
   last_used_at: Timestamp | null;
+  /** The tenant whose runs the key starts (REQ-384); null for an untenanted key. */
+  tenant: Generated<string | null>;
 }
 
 export interface UserCredentialsTable {
@@ -437,6 +474,8 @@ export interface AiCostLedgerTable {
   cost_micros: ColumnType<string | null, number | bigint | string | null, never>;
   cost_source: 'provider' | 'price_table' | 'unpriced';
   price_id: ColumnType<string | null, number | bigint | string | null, never>;
+  /** Answered from the gateway's exact-match cache (REQ-422). */
+  cache_hit: ColumnType<boolean, boolean | undefined, never>;
   created_at: ColumnType<Date, never, never>;
 }
 
@@ -598,6 +637,40 @@ export interface AiSpendAnomaliesTable {
   created_at: ColumnType<Date, Date | string | undefined, never>;
   acknowledged_at: ColumnType<Date | null, never, Date | string | null>;
   acknowledged_by: ColumnType<string | null, never, string | null>;
+}
+
+/** An ai node whose repaired and schema-failed share rose on one UTC day (REQ-376 part two). */
+export interface AiHealthDriftsTable {
+  id: string;
+  seq: ColumnType<string, never, never>;
+  workspace_id: string;
+  workflow_id: string;
+  node_id: string;
+  day: ColumnType<string, string, never>;
+  steps: number;
+  troubled: number;
+  baseline_steps: number;
+  baseline_troubled: number;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
+/** A UTC day the drift sweep has judged, per workspace (REQ-376 part two). */
+export interface AiHealthDriftDaysTable {
+  workspace_id: string;
+  day: ColumnType<string, string, never>;
+  judged_at: ColumnType<Date, Date | string | undefined, never>;
+  flags: number;
+}
+
+/** One workspace's AI spend insights for one UTC week, Monday to Sunday (REQ-599). */
+export interface AiInsightDigestsTable {
+  id: string;
+  seq: ColumnType<string, never, never>;
+  workspace_id: string;
+  week_from: ColumnType<string, string, never>;
+  week_to: ColumnType<string, string, never>;
+  insights: ColumnType<unknown, string, never>;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
 }
 
 /** What an ai step attempt may still spend, held against its budgets until it commits (REQ-417). */
@@ -764,6 +837,10 @@ export interface WorkflowVersionsTable {
   version: number;
   definition: Json;
   created_at: CreatedAt;
+  /** The commit a Git deploy published this version from (REQ-506); null otherwise. */
+  git_commit: string | null;
+  /** The pull request that merged that commit, when the deploy named one. */
+  git_pull_request: string | null;
 }
 
 /** Login attempts per account, by the SHA-256 of the lowercased email (REQ-216). */
@@ -881,6 +958,18 @@ export interface WorkflowCommentsTable {
   created_at: ColumnType<Date, Date | string | undefined, Date | string>;
   resolved_at: Timestamp | null;
   resolved_by_label: string | null;
+}
+
+/** Saved workflow test cases (REQ-337): one `relay/tests/<workflowId>/<name>.json` each. */
+export interface WorkflowTestCasesTable {
+  workspace_id: string;
+  workflow_id: string;
+  name: string;
+  body: Json;
+  revision: Defaulted<number>;
+  updated_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
 /** One row per live worker process and what it declares (REQ-223b, D-313). */
@@ -1038,6 +1127,38 @@ export interface WorkflowGitSourcesTable {
   updated_at: Generated<Date>;
 }
 
+/** An example workflow loaded from a template (REQ-346); removal goes through relay_remove_example. */
+export interface WorkflowExamplesTable {
+  workspace_id: string;
+  workflow_id: string;
+  template_id: string;
+  loaded_sha256: Buffer;
+  loaded_at: Generated<Date>;
+}
+
+/** One name a tenant's runs send another secret for, on one workflow (REQ-384). */
+export interface WorkflowSecretBindingsTable {
+  workspace_id: string;
+  workflow_id: string;
+  tenant: string;
+  name: string;
+  bound_to: string;
+  updated_by: string;
+  updated_at: Generated<Date>;
+}
+
+/** A template a member saved from a workflow (REQ-345); never updated. */
+export interface WorkspaceTemplatesTable {
+  workspace_id: string;
+  id: string;
+  name: string;
+  manifest: Json;
+  manifest_sha256: string;
+  source_workflow_id: string;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}
+
 /** A draft review (REQ-591): bound to the draft's sha256; decided rows stay as history. */
 export type WorkflowReviewStatus = 'requested' | 'approved' | 'changes_requested' | 'withdrawn';
 export interface WorkflowReviewsTable {
@@ -1108,6 +1229,22 @@ export interface ApprovalVotesTable {
   voted_at: Generated<Date>;
 }
 
+export interface ApprovalReceiptsTable {
+  run_id: string;
+  chain_index: number;
+  approval_id: string;
+  workspace_id: string;
+  step_seq: number;
+  decision: 'approved' | 'rejected';
+  decided_by: string;
+  decided_via: string | null;
+  decided_at: Date;
+  context_sha256: string;
+  context_verified: boolean;
+  prev_receipt_sha256: string | null;
+  receipt_sha256: string;
+}
+
 interface WorkspaceSettingsTable {
   workspace_id: string;
   key: string;
@@ -1133,6 +1270,16 @@ export interface IntegrationsTable {
   name: string;
   current_version: number;
   created_at: CreatedAt;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** An integration's mark (REQ-511), as the api wrote it after its allowlist parse. */
+export interface IntegrationMarksTable {
+  workspace_id: string;
+  name: string;
+  light: string;
+  dark: string | null;
+  sha256: string;
   updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
@@ -1190,13 +1337,17 @@ export interface Database {
   workspace_settings: WorkspaceSettingsTable;
   approval_policies: ApprovalPoliciesTable;
   approval_votes: ApprovalVotesTable;
+  approval_receipts: ApprovalReceiptsTable;
   approval_notices: ApprovalNoticesTable;
   security_acceptances: SecurityAcceptancesTable;
   approval_answers: ApprovalAnswersTable;
   retry_policies: RetryPoliciesTable;
   prompts: PromptsTable;
   workflow_git_sources: WorkflowGitSourcesTable;
+  workflow_secret_bindings: WorkflowSecretBindingsTable;
   workflow_reviews: WorkflowReviewsTable;
+  workflow_examples: WorkflowExamplesTable;
+  workspace_templates: WorkspaceTemplatesTable;
   workflow_review_comments: WorkflowReviewCommentsTable;
   org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
@@ -1205,6 +1356,8 @@ export interface Database {
   approvals: ApprovalsTable;
   waitpoints: WaitpointsTable;
   jobs: JobsTable;
+  throttle_buckets: ThrottleBucketsTable;
+  workflow_intake_holds: WorkflowIntakeHoldsTable;
   organizations: OrganizationsTable;
   workspaces: WorkspacesTable;
   projects: ProjectsTable;
@@ -1226,8 +1379,11 @@ export interface Database {
   ai_cost_ledger: AiCostLedgerTable;
   ai_budgets: AiBudgetsTable;
   ai_spend_anomalies: AiSpendAnomaliesTable;
+  ai_insight_digests: AiInsightDigestsTable;
   ai_spend_anomaly_days: AiSpendAnomalyDaysTable;
   ai_spend_daily: AiSpendDailyTable;
+  ai_health_drifts: AiHealthDriftsTable;
+  ai_health_drift_days: AiHealthDriftDaysTable;
   ai_budget_holds: AiBudgetHoldsTable;
   eval_suites: EvalSuitesTable;
   knowledge_bases: KnowledgeBasesTable;
@@ -1245,6 +1401,7 @@ export interface Database {
   demo_visitors: DemoVisitorsTable;
   demo_runs: DemoRunsTable;
   integrations: IntegrationsTable;
+  integration_marks: IntegrationMarksTable;
   integration_versions: IntegrationVersionsTable;
   integration_defs: IntegrationDefsTable;
   integration_operations: IntegrationOperationsTable;
@@ -1264,6 +1421,7 @@ export interface Database {
   builder_presence: BuilderPresenceTable;
   builder_locks: BuilderLocksTable;
   workflow_comments: WorkflowCommentsTable;
+  workflow_test_cases: WorkflowTestCasesTable;
   rate_limit_buckets: RateLimitBucketsTable;
   bulk_actions: BulkActionsTable;
   bulk_action_runs: BulkActionRunsTable;

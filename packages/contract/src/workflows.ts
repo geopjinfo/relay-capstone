@@ -33,6 +33,18 @@ export const TriggerDefinition = z.strictObject({
   catch_up: z.string().optional(),
   /** v2 (REQ-265): `high` runs sort ahead of older due work by RELAY_PRIORITY_OFFSET_SECONDS. */
   priority: z.string().optional(),
+  /**
+   * v2 (REQ-264): at most `limit` runs sharing `key` hold a worker lease at once. `key` is
+   * literal text or `{{trigger.body...}}` paths, read once when the run starts.
+   */
+  concurrency: z.strictObject({ key: z.string(), limit: z.number() }).optional(),
+  /**
+   * v2 (REQ-266): at most `limit` runs sharing `key` start per `period_seconds` window; the rest
+   * wait in the queue. `key` follows concurrency.key's rules.
+   */
+  throttle: z
+    .strictObject({ key: z.string(), limit: z.number(), period_seconds: z.number() })
+    .optional(),
 });
 
 export const Limits = z.strictObject({
@@ -189,6 +201,12 @@ export const WorkflowDefinition = z.strictObject({
     .record(z.string(), z.string())
     .optional()
     .describe("Which of the workspace's AI routes an ai node calls, by node id (REQ-416)"),
+  ai_cache: z
+    .literal(true)
+    .optional()
+    .describe(
+      "The run's ai steps may be answered from the gateway's exact-match cache; first calls only, never a repair (REQ-422)",
+    ),
   entry: NodeRef,
   limits: Limits,
   nodes: z.array(NodeDefinition),

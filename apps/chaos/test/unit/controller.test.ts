@@ -65,7 +65,11 @@ describe('REQ-491: chaos controller', () => {
     const res = await c.call(`/runs/${RUN}/kill-worker`);
     expect(res.status).toBe(429);
     expect(res.headers.get('retry-after')).toBe('12');
-    const outside = await controller('laptop:7:9f3a1c', { status: 400, retryAfter: null });
+    const outside = await controller('laptop:7:9f3a1c', {
+      status: 400,
+      retryAfter: null,
+      error: 'bad_target',
+    });
     expect((await outside.call(`/runs/${RUN}/kill-worker`)).status).toBe(409);
   });
 
@@ -110,7 +114,7 @@ describe('REQ-491: chaos controller wiring', () => {
     const address = server.address();
     const port = typeof address === 'object' && address !== null ? address.port : 0;
     const gate = gateOverHttp(`http://127.0.0.1:${String(port)}`, 'g'.repeat(40));
-    expect(await gate.kill('abc123def456')).toEqual({ status: 429, retryAfter: '7' });
+    expect(await gate.kill('abc123def456')).toEqual({ status: 429, retryAfter: '7', error: null });
     expect(seen).toEqual([`POST /kill/abc123def456 Bearer ${'g'.repeat(40)}`]);
   });
 
@@ -125,8 +129,19 @@ describe('REQ-491: chaos controller wiring', () => {
     ).toBe(8096);
   });
 
+  it('REQ-486: runs with no gate token, for a host with no Docker socket, and still checks one that is set', () => {
+    const env = {
+      DATABASE_URL: 'postgres://relay:relay@postgres:5432/relay',
+      RELAY_CHAOS_TOKEN: TOKEN,
+    };
+    expect(loadControllerConfig(env).CHAOS_GATE_TOKEN).toBeUndefined();
+    expect(() => loadControllerConfig({ ...env, CHAOS_GATE_TOKEN: 'short' })).toThrow(
+      'CHAOS_GATE_TOKEN',
+    );
+  });
+
   it('REQ-490: restarts a killed worker inside the kill gap, and keeps mock latency under the step timeout', () => {
-    const gateEnv = { CHAOS_GATE_TOKEN: 'g'.repeat(40) };
+    const gateEnv = { CHAOS_GATE_TOKEN: 'g'.repeat(40), CHAOS_GATE_PROJECT: 'relay' };
     expect(loadGateConfig(gateEnv).CHAOS_RESTART_AFTER_MS).toBe(10_000);
     expect(() => loadGateConfig({ ...gateEnv, CHAOS_RESTART_AFTER_MS: '30000' })).toThrow(
       'CHAOS_RESTART_AFTER_MS',
@@ -164,5 +179,101 @@ describe('REQ-491: chaos controller wiring', () => {
     ] as const) {
       expect(() => loadControllerConfig({ ...env, [name]: bad })).toThrow(name);
     }
+  });
+
+  it('REQ-509: runs no scripted model unless the demo overlay names its port', () => {
+    const env = {
+      DATABASE_URL: 'postgres://relay:relay@postgres:5432/relay',
+      RELAY_CHAOS_TOKEN: TOKEN,
+      CHAOS_GATE_TOKEN: 'g'.repeat(40),
+    };
+    expect(loadControllerConfig(env)).toMatchObject({
+      RELAY_DEMO_MODEL_PORT: 0,
+      RELAY_DEMO_TEMPLATES_DIR: '/relay/templates',
+    });
+    expect(
+      loadControllerConfig({ ...env, RELAY_DEMO_MODEL_PORT: '9212' }).RELAY_DEMO_MODEL_PORT,
+    ).toBe(9212);
+    expect(() => loadControllerConfig({ ...env, RELAY_DEMO_MODEL_PORT: '70000' })).toThrow(
+      'RELAY_DEMO_MODEL_PORT',
+    );
+  });
+
+  it('REQ-509: runs no mock GitHub by default, and needs a real token to run one', () => {
+    const env = {
+      DATABASE_URL: 'postgres://u:p@db:5432/relay',
+      RELAY_CHAOS_TOKEN: 'c'.repeat(40),
+      CHAOS_GATE_TOKEN: 'g'.repeat(40),
+    };
+    expect(loadControllerConfig(env).RELAY_DEMO_GITHUB_PORT).toBe(0);
+    expect(() => loadControllerConfig({ ...env, RELAY_DEMO_GITHUB_PORT: '9213' })).toThrow(
+      'RELAY_DEMO_GITHUB_TOKEN',
+    );
+    expect(() =>
+      loadControllerConfig({
+        ...env,
+        RELAY_DEMO_GITHUB_PORT: '9213',
+        RELAY_DEMO_GITHUB_TOKEN: 'short',
+      }),
+    ).toThrow('RELAY_DEMO_GITHUB_TOKEN');
+    expect(
+      loadControllerConfig({
+        ...env,
+        RELAY_DEMO_GITHUB_PORT: '9213',
+        RELAY_DEMO_GITHUB_TOKEN: 't'.repeat(40),
+      }),
+    ).toMatchObject({ RELAY_DEMO_GITHUB_PORT: 9213, RELAY_DEMO_GITHUB_TOKEN: 't'.repeat(40) });
+  });
+
+  it('REQ-491: a gate 404 that is not its own refusal is a failed kill switch, not an unkillable worker', async () => {
+    const wrongUrl = await controller('abc123def456:7:9f3a1c', {
+      status: 404,
+      retryAfter: null,
+      error: 'not_found',
+    });
+    const res = await wrongUrl.call(`/runs/${RUN}/kill-worker`);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'gate_failed' });
+    const notGate = await controller('abc123def456:7:9f3a1c', { status: 404, retryAfter: null });
+    expect((await notGate.call(`/runs/${RUN}/kill-worker`)).status).toBe(502);
+    const refused = await controller('abc123def456:7:9f3a1c', {
+      status: 404,
+      retryAfter: null,
+      error: 'not_a_target',
+    });
+    const answer = await refused.call(`/runs/${RUN}/kill-worker`);
+    expect(answer.status).toBe(409);
+    expect(await answer.json()).toEqual({ error: 'worker_not_killable' });
+  });
+
+  it("REQ-491: reads the gate's error code, and none from a body that is not the gate's", async () => {
+    const bodies = ['{"error":"not_a_target"}', '<html>404</html>'];
+    const server = createServer((_req, res) => {
+      res.writeHead(404);
+      res.end(bodies.shift());
+    });
+    servers.push(server);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const address = server.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const gate = gateOverHttp(`http://127.0.0.1:${String(port)}`, 'g'.repeat(40));
+    expect(await gate.kill('abc123def456')).toEqual({
+      status: 404,
+      retryAfter: null,
+      error: 'not_a_target',
+    });
+    expect((await gate.kill('abc123def456')).error).toBeNull();
+  });
+
+  it('REQ-491: the gate needs the compose project it may kill in, as a plain project name', () => {
+    const gateEnv = { CHAOS_GATE_TOKEN: 'g'.repeat(40) };
+    expect(() => loadGateConfig(gateEnv)).toThrow('CHAOS_GATE_PROJECT');
+    for (const bad of ['', 'Relay', 'a b', '../x'])
+      expect(() => loadGateConfig({ ...gateEnv, CHAOS_GATE_PROJECT: bad }), bad).toThrow(
+        'CHAOS_GATE_PROJECT',
+      );
+    const config = loadGateConfig({ ...gateEnv, CHAOS_GATE_PROJECT: 'relay-demo_2' });
+    expect(config.CHAOS_GATE_PROJECT).toBe('relay-demo_2');
+    expect(config.CHAOS_GATE_STATE_FILE).toBeUndefined();
   });
 });

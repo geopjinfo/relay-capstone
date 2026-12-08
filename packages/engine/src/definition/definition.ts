@@ -33,6 +33,12 @@ const triggerSchema = z.strictObject({
   catch_up: z.string().optional(),
   // v2 (REQ-265, D-404): `high` or `normal`; high runs get a run_at credit in the queue.
   priority: z.string().optional(),
+  // v2 (REQ-264, D-1694): at most `limit` runs sharing `key` hold a lease at once.
+  concurrency: z.strictObject({ key: z.string(), limit: z.number() }).optional(),
+  // v2 (REQ-266, D-1697): at most `limit` runs sharing `key` start per window.
+  throttle: z
+    .strictObject({ key: z.string(), limit: z.number(), period_seconds: z.number() })
+    .optional(),
 });
 
 const limitsSchema = z.strictObject({
@@ -121,6 +127,8 @@ const definitionSchema = z.strictObject({
   on_failure: onFailureSchema.optional(),
   redaction: redactionSchema.optional(),
   ai_routes: aiRoutesSchema.optional(),
+  // v2 (REQ-422): the run's ai steps may ask the gateway's exact-match cache; checked at publish.
+  ai_cache: z.literal(true).optional(),
   entry: nodeRef,
   limits: limitsSchema,
   nodes: z.array(nodeSchema),

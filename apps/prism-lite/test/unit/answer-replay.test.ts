@@ -250,6 +250,7 @@ describe('gateway: answer replay (REQ-570)', () => {
                   model: 'vendor-chat',
                   price: { inputPerMillion: 100n, outputPerMillion: 200n },
                 },
+                dataControls: { region: null, zeroRetention: false, dataCollection: null },
                 structuredOutput: true,
                 call: (c) => up.call(c),
               }

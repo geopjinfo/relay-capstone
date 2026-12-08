@@ -7,9 +7,16 @@ import type {
   ConnectionRepository,
   StoredConnection,
 } from '../../src/repositories/connection-repository.js';
+import {
+  type ConnectionHealth,
+  createConnectionHealth,
+} from '../../src/domain/connection-health.js';
 import { createGatewayService } from '../../src/services/gateway-service.js';
 import type { UpstreamCall, UpstreamResult } from '../../src/domain/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
+import { ROUTE_COMPLETE_MAX_CHARS } from '@relay/clients';
+import { createRouteTester, TEST_DEADLINE_MS, TEST_PROMPT } from '../../src/services/route-test.js';
+import { ANY_ROUTE, type VirtualKey } from '../../src/domain/keys.js';
 import {
   fakeCache,
   fakeKeys,
@@ -21,6 +28,7 @@ import {
 } from '../support/fakes.js';
 
 const workspace = randomUUID();
+const OTHER_KEY = 'pk_test_fedcba9876543210fedcba9876543210';
 const BASE = 'https://models.example.com/v1';
 const price = (perMillion: number, structuredOutput = true) => ({
   inputPerMillion: perMillion,
@@ -74,6 +82,10 @@ async function setup(
     allowed?: string[];
     keyWorkspace?: string;
     answerReplay?: boolean;
+    cacheTtlMs?: number;
+    health?: ConnectionHealth;
+    log?: pino.Logger;
+    admission?: Parameters<typeof fakeMeter>[0];
   } = {},
 ) {
   const rows: StoredConnection[] = [];
@@ -127,7 +139,7 @@ async function setup(
     await connections.setEnabled(workspace, ids[name], true);
   }
   const versions: clients.RouteVersion[] = [];
-  const save = (steps: Step[], retired = false) => {
+  const save = (steps: Step[], retired = false, cache = false) => {
     versions.push({
       alias: 'smart',
       version: versions.length + 1,
@@ -137,11 +149,12 @@ async function setup(
         timeoutMs: s.timeoutMs ?? 5_000,
         fallback: s.fallback ?? true,
       })),
+      ...(cache ? { cache: true as const } : {}),
       retired,
       createdAt: '2026-12-07T23:00:00.000000Z',
     });
   };
-  const meter = fakeMeter();
+  const meter = fakeMeter(opts.admission);
   const requests = memoryLog();
   const gateway = createGatewayService(
     {
@@ -150,6 +163,7 @@ async function setup(
       defaultMaxTokens: 100,
       holdGraceMs: 30_000,
       answerReplay: opts.answerReplay ?? false,
+      ...(opts.cacheTtlMs === undefined ? {} : { cacheTtlMs: opts.cacheTtlMs }),
     },
     {
       connections,
@@ -167,14 +181,22 @@ async function setup(
       meter,
       requests,
       upstream: scriptedUpstream([]),
-      log: pino({ level: 'silent' }),
+      log: opts.log ?? pino({ level: 'silent' }),
       newId: randomUUID,
       now: () => 0,
+      ...(opts.health === undefined ? {} : { health: opts.health }),
       keys: fakeKeys({
         [KEY]: {
           ...VKEY,
           workspaceId: opts.keyWorkspace ?? workspace,
           allowedModels: opts.allowed ?? ['smart', `${ids.a}/vendor/smart`],
+        },
+        // A second key of the same workspace, as an external key beside the run key (REQ-423).
+        [OTHER_KEY]: {
+          ...VKEY,
+          id: 'k2',
+          workspaceId: workspace,
+          allowedModels: ['smart'],
         },
       }),
     },
@@ -183,7 +205,8 @@ async function setup(
   const chat = (body: Record<string, unknown>, headers: Record<string, string> = {}) =>
     controller.completions({
       body,
-      header: (name) => (name === 'authorization' ? `Bearer ${KEY}` : headers[name]),
+      header: (name) =>
+        name === 'authorization' ? (headers[name] ?? `Bearer ${KEY}`) : headers[name],
     });
   const calledWith = () =>
     complete.mock.calls.map(([, apiKey, call]) => ({
@@ -191,7 +214,7 @@ async function setup(
       model: call.target.model,
       timeoutMs: call.timeoutMs,
     }));
-  return { chat, complete, calledWith, connections, ids, meter, requests, rows, save };
+  return { chat, complete, calledWith, connections, gateway, ids, meter, requests, rows, save };
 }
 
 describe('serving workspace routes (REQ-415 part two)', () => {
@@ -403,5 +426,452 @@ describe('serving workspace routes (REQ-415 part two)', () => {
     other.save([{ connection: 'a', model: 'vendor/smart' }]);
     expect((await other.chat({ model: 'smart', messages })).status).not.toBe(200);
     expect(other.calledWith()).toHaveLength(0);
+  });
+});
+
+describe('connection health and circuit breaker in the route chain (REQ-421 part one)', () => {
+  const breaker = (trip = true) => {
+    let clock = 0;
+    const health = createConnectionHealth(
+      { trip, failures: 2, coolDownMs: 30_000, windowMs: 300_000 },
+      () => clock,
+    );
+    return {
+      health,
+      tick: (ms: number) => {
+        clock += ms;
+      },
+    };
+  };
+
+  it('REQ-421: failures in a row open a connection, and its step is then skipped without a call while the chain moves on', async () => {
+    const b = breaker();
+    const lines: string[] = [];
+    const log = pino({ level: 'info' }, { write: (line: string) => lines.push(line) });
+    const s = await setup({ answers: { a: down }, health: b.health, log });
+    s.save([
+      { connection: 'a', model: 'vendor/smart' },
+      { connection: 'b', model: 'vendor/smart' },
+    ]);
+    await s.chat({ model: 'smart', messages });
+    await s.chat({ model: 'smart', messages });
+    expect(s.calledWith().map((c) => c.who)).toEqual(['a', 'b', 'a', 'b']);
+    const reply = await s.chat({ model: 'smart', messages });
+    expect(reply.status).toBe(200);
+    expect(reply.headers['x-prism-fallback']).toBe('true');
+    // The third call never reached a.
+    expect(s.calledWith().map((c) => c.who)).toEqual(['a', 'b', 'a', 'b', 'b']);
+    expect(s.requests.rows.at(-1)).toMatchObject({ provider: s.ids.b, attempts: 1 });
+    const skipped = lines
+      .map((l): unknown => JSON.parse(l))
+      .filter((l) => typeof l === 'object' && l !== null && 'reason' in l);
+    expect(skipped).toEqual([
+      expect.objectContaining({
+        msg: 'route step skipped',
+        reason: 'circuit_open',
+        provider: s.ids.a,
+        route: 'smart',
+        route_step: 0,
+      }),
+    ]);
+    expect(b.health.snapshot(workspace).connections).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ connectionId: s.ids.a, state: 'open', consecutiveFailures: 2 }),
+        expect.objectContaining({ connectionId: s.ids.b, state: 'closed' }),
+      ]),
+    );
+  });
+
+  it('REQ-421: with every step cooling down the call is a 502 naming the cool-down, and after it one trial call goes through', async () => {
+    const b = breaker();
+    const s = await setup({ answers: { a: down }, health: b.health });
+    s.save([{ connection: 'a', model: 'vendor/smart' }]);
+    await s.chat({ model: 'smart', messages });
+    await s.chat({ model: 'smart', messages });
+    const skipped = await s.chat({ model: 'smart', messages });
+    expect(skipped.status).toBe(502);
+    expect(JSON.stringify(skipped.body)).toContain('cools down after repeated failures');
+    expect(s.calledWith()).toHaveLength(2);
+    b.tick(30_000);
+    await s.chat({ model: 'smart', messages });
+    expect(s.calledWith()).toHaveLength(3);
+    // The trial failed, so the next call is skipped again.
+    await s.chat({ model: 'smart', messages });
+    expect(s.calledWith()).toHaveLength(3);
+  });
+
+  it('REQ-421: a direct connection/model call is skipped the same way; a 4xx refusal never trips it', async () => {
+    const b = breaker();
+    const s = await setup({ answers: { a: down }, health: b.health });
+    const direct = `${s.ids.a}/vendor/smart`;
+    await s.chat({ model: direct, messages });
+    await s.chat({ model: direct, messages });
+    expect((await s.chat({ model: direct, messages })).status).toBe(502);
+    expect(s.calledWith()).toHaveLength(2);
+
+    const r = breaker();
+    const bad = await setup({ answers: { a: refused }, health: r.health });
+    bad.save([{ connection: 'a', model: 'vendor/smart' }]);
+    for (let i = 0; i < 3; i += 1) await bad.chat({ model: 'smart', messages });
+    expect(bad.calledWith()).toHaveLength(3);
+    expect(r.health.snapshot(workspace).connections[0]).toMatchObject({
+      state: 'closed',
+      window: { calls: 3, failures: 0 },
+    });
+  });
+
+  it('REQ-421: with the breaker off every step is still called, and the window still counts', async () => {
+    const b = breaker(false);
+    const s = await setup({ answers: { a: down }, health: b.health });
+    s.save([{ connection: 'a', model: 'vendor/smart' }]);
+    for (let i = 0; i < 3; i += 1) await s.chat({ model: 'smart', messages });
+    expect(s.calledWith()).toHaveLength(3);
+    expect(b.health.snapshot(workspace)).toMatchObject({
+      breaker: false,
+      connections: [{ state: 'closed', window: { calls: 3, failures: 3, errorRate: 1 } }],
+    });
+  });
+
+  it("REQ-421: a timeout cut short by the caller's deadline, or a refusal made before any call, never counts against the connection", async () => {
+    const timedOut: UpstreamResult = {
+      kind: 'failed',
+      failure: 'timeout',
+      status: 0,
+      message: 'upstream timed out',
+    };
+    const b = breaker();
+    const s = await setup({ answers: { a: timedOut }, health: b.health });
+    s.save([{ connection: 'a', model: 'vendor/smart', timeoutMs: 5_000 }]);
+    for (let i = 0; i < 3; i += 1)
+      await s.chat({ model: 'smart', messages }, { 'x-prism-timeout-ms': '1500' });
+    expect(s.calledWith()).toHaveLength(3);
+    expect(b.health.snapshot(workspace).connections[0]).toMatchObject({
+      state: 'closed',
+      consecutiveFailures: 0,
+      window: { calls: 0 },
+    });
+    // At its own full timeout the same failure counts.
+    await s.chat({ model: 'smart', messages });
+    await s.chat({ model: 'smart', messages });
+    expect(b.health.snapshot(workspace).connections[0]).toMatchObject({ state: 'open' });
+
+    const local: UpstreamResult = { ...refused, local: true };
+    const l = breaker();
+    const mapped = await setup({ answers: { a: local }, health: l.health });
+    mapped.save([{ connection: 'a', model: 'vendor/smart' }]);
+    await mapped.chat({ model: 'smart', messages });
+    expect(l.health.snapshot(workspace).connections[0]?.window.calls).toBe(0);
+  });
+
+  it('REQ-421: a real failure earlier in the chain is the answer, not a later skip; a skipped step with fallback off ends the chain', async () => {
+    const b = breaker();
+    const s = await setup({ answers: { a: down, b: refused }, health: b.health });
+    // Open b's breaker by hand: b fails twice through a route of its own.
+    s.save([{ connection: 'b', model: 'vendor/smart' }]);
+    b.health.record(workspace, s.ids.b, 'failed', 1, false);
+    b.health.record(workspace, s.ids.b, 'failed', 1, false);
+    s.save([
+      { connection: 'a', model: 'vendor/smart' },
+      { connection: 'b', model: 'vendor/smart', fallback: false },
+      { connection: 'a', model: 'vendor/pricey' },
+    ]);
+    const reply = await s.chat({ model: 'smart', messages });
+    expect(reply.status).toBe(502);
+    expect(JSON.stringify(reply.body)).not.toContain('cools down');
+    // a was called, b skipped, and nothing after b's fallback-off step ran.
+    expect(s.calledWith()).toEqual([{ who: 'a', model: 'vendor/smart', timeoutMs: 5_000 }]);
+    expect(s.requests.rows.at(-1)).toMatchObject({ provider: s.ids.a, attempts: 1 });
+  });
+});
+
+describe('testing a route from Admin (REQ-426 part one)', () => {
+  const runKey = (over: Partial<VirtualKey> = {}): VirtualKey => ({
+    ...VKEY,
+    id: `run:${workspace}`,
+    workspaceId: workspace,
+    allowedModels: [ANY_ROUTE],
+    ...over,
+  });
+  const tester = (
+    gateway: Parameters<typeof createRouteTester>[0]['gateway'],
+    key?: VirtualKey,
+    retired = false,
+  ) =>
+    createRouteTester({
+      keys: { findById: (id) => Promise.resolve(id === key?.id ? key : undefined) },
+      routes: {
+        find: (ws, alias) =>
+          Promise.resolve(ws === workspace && alias === 'smart' ? { retired } : undefined),
+      },
+      gateway,
+      now: () => 0,
+    });
+
+  it("REQ-426: sends one fixed prompt through the route as the workspace's run key, metered and logged like a run's call", async () => {
+    const s = await setup({ answers: { a: down } });
+    s.save([
+      { connection: 'a', model: 'vendor/smart' },
+      { connection: 'b', model: 'vendor/smart' },
+    ]);
+    const out = await tester(s.gateway, runKey()).test(workspace, 'smart');
+    expect(out).toEqual({
+      alias: 'smart',
+      ok: true,
+      status: 200,
+      latencyMs: 0,
+      connectionId: s.ids.b,
+      model: null,
+      fallback: true,
+      answer: 'b',
+    });
+    expect(s.complete.mock.calls.map(([, , call]) => call.body['messages'])).toEqual([
+      [{ role: 'user', content: TEST_PROMPT }],
+      [{ role: 'user', content: TEST_PROMPT }],
+    ]);
+    expect(s.meter.admits).toHaveLength(1);
+    expect(s.requests.rows).toEqual([
+      expect.objectContaining({ keyId: `run:${workspace}`, workspaceId: workspace, status: 200 }),
+    ]);
+  });
+
+  it('REQ-426: a route that fails answers its code, and no run key means nothing is sent', async () => {
+    const s = await setup({ answers: { a: down, b: down } });
+    s.save([
+      { connection: 'a', model: 'vendor/smart' },
+      { connection: 'b', model: 'vendor/smart' },
+    ]);
+    const failed = await tester(s.gateway, runKey()).test(workspace, 'smart');
+    expect(failed).toMatchObject({
+      ok: false,
+      status: 502,
+      error: { code: 'upstream_unavailable' },
+    });
+    const calls = s.complete.mock.calls.length;
+    expect(await tester(s.gateway, runKey()).test(workspace, 'nope')).toEqual({
+      kind: 'not_found',
+    });
+    expect(await tester(s.gateway, runKey(), true).test(workspace, 'smart')).toEqual({
+      kind: 'not_found',
+    });
+    for (const key of [
+      undefined,
+      runKey({ enabled: false }),
+      runKey({ workspaceId: 'ws_other' }),
+      // An operator's key that took the run key's id is not the key runs use.
+      runKey({ allowedModels: ['smart'] }),
+      runKey({ policy: { ...VKEY.policy, origin: 'showcase' } }),
+    ]) {
+      expect(await tester(s.gateway, key).test(workspace, 'smart')).toEqual({
+        kind: 'run_key_missing',
+      });
+    }
+    expect(s.complete.mock.calls.length).toBe(calls);
+  });
+
+  it("REQ-426: a test is cut to 30 seconds whatever the step's timeout, and the run key's limits refuse it like a run's call", async () => {
+    const s = await setup();
+    s.save([{ connection: 'a', model: 'vendor/smart', timeoutMs: 120_000 }]);
+    expect(await tester(s.gateway, runKey()).test(workspace, 'smart')).toMatchObject({ ok: true });
+    const [first] = s.calledWith();
+    expect(first?.timeoutMs).toBeGreaterThan(0);
+    expect(first?.timeoutMs).toBeLessThanOrEqual(TEST_DEADLINE_MS);
+
+    for (const [admission, status] of [
+      ['rate_limited', 429],
+      ['budget_exhausted', 402],
+    ] as const) {
+      const limited = await setup({ admission });
+      limited.save([{ connection: 'a', model: 'vendor/smart' }]);
+      expect(await tester(limited.gateway, runKey()).test(workspace, 'smart')).toMatchObject({
+        ok: false,
+        status,
+      });
+      expect(limited.complete).not.toHaveBeenCalled();
+    }
+  });
+
+  it("REQ-338: a simulator call sends the caller's messages as the run key and returns the whole answer and usage", async () => {
+    const s = await setup({
+      answers: {
+        a: {
+          kind: 'ok',
+          body: {
+            model: 'vendor/smart',
+            choices: [
+              { message: { role: 'assistant', content: '{"x":1}' }, finish_reason: 'stop' },
+            ],
+            usage: { prompt_tokens: 12, completion_tokens: 3 },
+          },
+          usage: { prompt: 12, completion: 3 },
+        },
+      },
+    });
+    s.save([{ connection: 'a', model: 'vendor/smart' }]);
+    const sent = [
+      { role: 'system' as const, content: 'Classify.' },
+      { role: 'user' as const, content: 'A refund, please' },
+    ];
+    const out = await tester(s.gateway, runKey()).complete(workspace, 'smart', {
+      messages: sent,
+      maxTokens: 256,
+      temperature: 0,
+    });
+    expect(out).toEqual({
+      alias: 'smart',
+      ok: true,
+      status: 200,
+      latencyMs: 0,
+      connectionId: s.ids.a,
+      model: 'vendor/smart',
+      fallback: false,
+      text: '{"x":1}',
+      finishReason: 'stop',
+      usage: { prompt: 12, completion: 3 },
+    });
+    expect(s.complete.mock.calls.map(([, , call]) => call.body['messages'])).toEqual([sent]);
+    expect(s.requests.rows).toEqual([
+      expect.objectContaining({ keyId: `run:${workspace}`, workspaceId: workspace, status: 200 }),
+    ]);
+  });
+
+  it('REQ-338: a provider answer with no usage is estimated, never read as 0 tokens', async () => {
+    const s = await setup({
+      answers: {
+        a: {
+          kind: 'ok',
+          body: { choices: [{ message: { role: 'assistant', content: '{"label":"spam"}' } }] },
+          usage: undefined,
+        },
+      },
+    });
+    s.save([{ connection: 'a', model: 'vendor/smart' }]);
+    const out = await tester(s.gateway, runKey()).complete(workspace, 'smart', {
+      messages: [{ role: 'user', content: 'Label this message for me, please.' }],
+      maxTokens: 64,
+      temperature: 0,
+    });
+    if (!('ok' in out) || !out.ok) throw new Error('the call failed');
+    // A token per three characters, rounded up: 34 characters in, 16 out.
+    expect(out.usage).toEqual({ prompt: 12, completion: 6 });
+  });
+
+  it('REQ-338: a simulator call needs the run key and a live route, and an answer past the cap is refused, not cut', async () => {
+    // Counted in UTF-16 units, as the api's schema reads it: half as many emoji are already too long.
+    const long = '\u{1F600}'.repeat(ROUTE_COMPLETE_MAX_CHARS / 2 + 1);
+    const s = await setup({ answers: { a: ok(long) } });
+    s.save([{ connection: 'a', model: 'vendor/smart' }]);
+    const req = {
+      messages: [{ role: 'user' as const, content: 'hi' }],
+      maxTokens: 8,
+      temperature: 0,
+    };
+    expect(await tester(s.gateway, undefined).complete(workspace, 'smart', req)).toEqual({
+      kind: 'run_key_missing',
+    });
+    expect(await tester(s.gateway, runKey(), true).complete(workspace, 'smart', req)).toEqual({
+      kind: 'not_found',
+    });
+    expect(s.complete).not.toHaveBeenCalled();
+    expect(await tester(s.gateway, runKey()).complete(workspace, 'smart', req)).toMatchObject({
+      ok: false,
+      status: 502,
+      error: { code: 'answer_too_large' },
+    });
+  });
+});
+
+describe('exact-match cache on workspace routes (REQ-422 part three)', () => {
+  const ask = { 'x-prism-cache': 'allow', 'x-prism-cache-scope': 'ws_a' };
+  const body = { model: 'smart', messages, temperature: 0 };
+
+  it('REQ-422: a route version that opted in answers a repeat call from the cache, naming its version', async () => {
+    const s = await setup({ cacheTtlMs: 60_000 });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    const first = await s.chat(body, ask);
+    expect(first.headers['x-prism-cache']).toBe('miss');
+    const again = await s.chat(body, ask);
+    expect(again.status).toBe(200);
+    expect(again.headers).toMatchObject({
+      'x-prism-cache': 'hit',
+      'x-prism-route-version': '1',
+      'x-prism-cost-usd': '0.000000',
+    });
+    expect(again.body).toEqual(first.body);
+    expect(s.complete).toHaveBeenCalledTimes(1);
+    expect(s.requests.rows.at(-1)).toMatchObject({ cacheHit: true });
+  });
+
+  it('REQ-422: a route that did not opt in, a caller that did not ask, or a temperature above 0 is never cached', async () => {
+    const off = await setup({ cacheTtlMs: 60_000 });
+    off.save([{ connection: 'a', model: 'vendor/smart' }]);
+    await off.chat(body, ask);
+    expect((await off.chat(body, ask)).headers['x-prism-cache']).toBe('miss');
+    expect(off.complete).toHaveBeenCalledTimes(2);
+
+    const on = await setup({ cacheTtlMs: 60_000 });
+    on.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    await on.chat(body);
+    await on.chat(body);
+    await on.chat({ ...body, temperature: 0.7 }, ask);
+    await on.chat({ ...body, temperature: 0.7 }, ask);
+    expect(on.complete).toHaveBeenCalledTimes(4);
+  });
+
+  it('REQ-422: a new route version never gets an older version its answers, and a pinned old version keeps its own', async () => {
+    const s = await setup({ cacheTtlMs: 60_000 });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    await s.chat(body, ask);
+    s.save([{ connection: 'b', model: 'vendor/smart' }], false, true);
+    const next = await s.chat(body, ask);
+    expect(next.headers).toMatchObject({ 'x-prism-cache': 'miss', 'x-prism-route-version': '2' });
+    const pinned = await s.chat(body, { ...ask, 'x-prism-route-version': '1' });
+    expect(pinned.headers).toMatchObject({ 'x-prism-cache': 'hit', 'x-prism-route-version': '1' });
+    expect(s.calledWith().map((c) => c.who)).toEqual(['a', 'b']);
+  });
+
+  it('REQ-422: a repair call on a cached route goes upstream, and a workspace model outside a route is never cached', async () => {
+    const s = await setup({ cacheTtlMs: 60_000 });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    await s.chat(body, ask);
+    const repair = await s.chat(body, {
+      ...ask,
+      'idempotency-key': 'run_1:2',
+      'x-relay-call-phase': 'repair',
+    });
+    expect(repair.headers['x-prism-cache']).toBe('miss');
+    expect(s.complete).toHaveBeenCalledTimes(2);
+
+    const direct = { ...body, model: `${s.ids.a}/vendor/smart` };
+    await s.chat(direct, ask);
+    expect((await s.chat(direct, ask)).headers['x-prism-cache']).toBe('miss');
+    expect(s.complete).toHaveBeenCalledTimes(4);
+  });
+
+  it('REQ-422: entries are read back only for the key that stored them, so no other key, and no other workspace, gets them', async () => {
+    const s = await setup({ cacheTtlMs: 60_000 });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    await s.chat(body, ask);
+    const other = await s.chat(body, { ...ask, authorization: `Bearer ${OTHER_KEY}` });
+    expect(other.headers['x-prism-cache']).toBe('miss');
+    expect(s.complete).toHaveBeenCalledTimes(2);
+    expect((await s.chat(body, ask)).headers['x-prism-cache']).toBe('hit');
+  });
+
+  it('REQ-422: a stored answer from a step the operator has since disabled is never served, and the call goes on to the next step', async () => {
+    const s = await setup({ cacheTtlMs: 60_000 });
+    s.save(
+      [
+        { connection: 'a', model: 'vendor/smart' },
+        { connection: 'b', model: 'vendor/smart' },
+      ],
+      false,
+      true,
+    );
+    await s.chat(body, ask);
+    await s.connections.setEnabled(workspace, s.ids.a, false);
+    const after = await s.chat(body, ask);
+    expect(after.headers['x-prism-cache']).toBe('miss');
+    expect(after.headers['x-prism-provider']).toBe(s.ids.b);
+    expect(s.calledWith().map((c) => c.who)).toEqual(['a', 'b']);
   });
 });

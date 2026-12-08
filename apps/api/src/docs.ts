@@ -31,7 +31,7 @@ const PRODUCTION_ONLY: ReadonlySet<string> = new Set(PRODUCTION_ONLY_ERROR_CODES
 const gradedCode = (code: string): boolean => !PRODUCTION_ONLY.has(code);
 
 /** Definition fields only production accepts; the graded document leaves them out (REQ-085). */
-const PRODUCTION_ONLY_DEFINITION_FIELDS = ['guards', 'redaction', 'ai_routes'] as const;
+const PRODUCTION_ONLY_DEFINITION_FIELDS = ['guards', 'redaction', 'ai_routes', 'ai_cache'] as const;
 /** Trigger fields only production accepts (REQ-469); a trigger schema has both secret and cron. */
 const PRODUCTION_ONLY_TRIGGER_FIELDS = ['signature_scheme'] as const;
 

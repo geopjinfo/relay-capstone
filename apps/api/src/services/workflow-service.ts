@@ -3,6 +3,7 @@ import {
   idempotencyLabel,
   isCheckedFirst,
   isSendNode,
+  REDACTED,
   stepIdempotency,
   type ErrorDetail,
   type IdempotencySupport,
@@ -130,11 +131,15 @@ export interface WorkflowService {
     readonly limit: number;
     readonly cursor?: string;
   }): Promise<Result<DiscoveryPageView>>;
-  /** A draft holding the definition as sent; validation waits for publish (D-093). */
+  /**
+   * A draft holding the definition as sent; validation waits for publish (D-093). `afterCreate`
+   * runs in the same transaction, and a failure it returns rolls the draft back too.
+   */
   create(
     definition: WorkflowDefinition,
     log: Logger,
     source: AuditSource,
+    afterCreate?: AfterCreate,
   ): Promise<Result<WorkflowRecord>>;
   /**
    * Replaces the definition. A published workflow moves back to draft (D-024), or with live edit
@@ -179,6 +184,25 @@ export interface WorkflowService {
   ): Promise<Result<PublishedWorkflow>>;
   /** Publish's checks on a definition that isn't stored; no transaction, no write (REQ-222). */
   validate(definition: WorkflowDefinition): Promise<ValidationView>;
+  /**
+   * Publishes a promoted definition (REQ-590): creates the workflow or replaces its draft, then
+   * runs the one publish path, all in one transaction. Refused as workflow_changed unless the
+   * serving version is still `expectedVersion` (null: no workflow yet). A webhook trigger keeps
+   * the stored secret unless `webhookSecret` is given; a new webhook workflow needs one.
+   */
+  promote(
+    definition: WorkflowDefinition,
+    opts: {
+      readonly expectedVersion: number | null;
+      readonly webhookSecret: string | null;
+      readonly log: Logger;
+      readonly source: AuditSource;
+      readonly actor: Actor | undefined;
+      readonly clientIp: string;
+      /** Recorded as promotion_published in the same transaction, after the publish. */
+      readonly audit: Readonly<Record<string, unknown>>;
+    },
+  ): Promise<Result<PublishedWorkflow>>;
 }
 
 /** Each check starts a sandbox thread (about 60 ms, E-020), so one publish runs at most these. */
@@ -230,9 +254,20 @@ async function managedInGit(
   );
 }
 
-/** The commit a Git deploy named, for the audit summary (REQ-504). */
+/** The commit a Git deploy named, and its pull request, for the audit summary (REQ-504, REQ-506). */
 const commitOf = (gitWorkflows: boolean, source: AuditSource) =>
-  gitWorkflows && source.gitCommit !== undefined ? { git_commit: source.gitCommit } : {};
+  gitWorkflows && source.gitCommit !== undefined
+    ? {
+        git_commit: source.gitCommit,
+        ...(source.gitPullRequest === undefined ? {} : { git_pull_request: source.gitPullRequest }),
+      }
+    : {};
+
+/** What a new version records of the Git deploy that published it (REQ-506). */
+const versionGitOf = (gitWorkflows: boolean, source: AuditSource) =>
+  gitWorkflows && source.gitCommit !== undefined
+    ? { commit: source.gitCommit, pullRequest: source.gitPullRequest ?? null }
+    : undefined;
 
 /**
  * PUT /workflows/{id}'s write inside the caller's transaction, so a builder draft commit
@@ -316,6 +351,9 @@ export function unprotectedSends(
   });
 }
 
+/** Work done in a new draft's own transaction (REQ-346 tags an example there). */
+export type AfterCreate = (repos: Repositories, workflow: WorkflowRecord) => Promise<Result<void>>;
+
 export function createWorkflowService(deps: {
   readonly uow: UnitOfWork<Repositories>;
   readonly workspaceId: string;
@@ -350,6 +388,10 @@ export function createWorkflowService(deps: {
   readonly enforceLimits?: boolean;
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
+  /** RELAY_CONCURRENCY_KEYS: a trigger may set `concurrency` (REQ-264). */
+  readonly concurrencyKeys?: boolean;
+  /** RELAY_THROTTLE_KEYS: a trigger may set `throttle` (REQ-266). */
+  readonly throttleKeys?: boolean;
   /** RELAY_FAILURE_ROUTING: the `on_failure` trigger and field (REQ-238). */
   readonly failureRouting?: boolean;
   /** RELAY_AI_INPUT_GUARD: a definition may carry a `guards` block (REQ-499). */
@@ -370,6 +412,8 @@ export function createWorkflowService(deps: {
   readonly guardsField?: boolean;
   /** RELAY_PROVIDER_CONNECTIONS: a definition may carry an `ai_routes` block (REQ-416). */
   readonly aiRoutes?: boolean;
+  /** RELAY_AI_CACHE: a definition may set `ai_cache` (REQ-422). */
+  readonly aiCache?: boolean;
   /**
    * Masking a new workflow gets when its definition has no `redaction` block of its own; production
    * sets the built-in patterns (REQ-571). An explicit block, even an empty one, is kept as sent.
@@ -406,6 +450,8 @@ export function createWorkflowService(deps: {
    * workspace (REQ-475, D-1665). Publish refuses a missing one.
    */
   readonly knowledgeBaseReads?: (names: readonly string[]) => Promise<ReadonlyMap<string, boolean>>;
+  /** The compiled-check cache publishes share; the process-wide one unless a test passes its own. */
+  readonly operationCheckCache?: CheckCache;
 }): WorkflowService {
   const { uow, catalog } = deps;
   const guardsRefused = (definition: WorkflowDefinition) =>
@@ -418,7 +464,8 @@ export function createWorkflowService(deps: {
           },
         ])
       : undefined;
-  // Graded never takes ai_routes (REQ-416): refused as v1 refused any unknown key.
+  // Graded never takes ai_routes (REQ-416) or ai_cache (REQ-422): refused as v1 refused any
+  // unknown key.
   const aiRoutesRefused = (definition: WorkflowDefinition) =>
     deps.guardsField === false && definition.ai_routes !== undefined
       ? fail('invalid_request', 'ai_routes is accepted under the production profile only', [
@@ -428,7 +475,15 @@ export function createWorkflowService(deps: {
             message: 'not accepted under the graded profile',
           },
         ])
-      : undefined;
+      : deps.guardsField === false && definition.ai_cache !== undefined
+        ? fail('invalid_request', 'ai_cache is accepted under the production profile only', [
+            {
+              code: 'invalid_request',
+              path: 'body.ai_cache',
+              message: 'not accepted under the graded profile',
+            },
+          ])
+        : undefined;
 
   const redactionRefused = (definition: WorkflowDefinition) =>
     deps.redaction === false && definition.redaction !== undefined
@@ -458,9 +513,12 @@ export function createWorkflowService(deps: {
     schedules: deps.schedules === true,
     workflowUsage: deps.workflowUsage === true,
     priority: deps.priority === true,
+    concurrencyKeys: deps.concurrencyKeys === true,
+    throttleKeys: deps.throttleKeys === true,
     failureRouting: deps.failureRouting === true,
     aiInputGuard: deps.aiInputGuard === true,
     aiRoutes: deps.aiRoutes === true,
+    aiCache: deps.aiCache === true,
     agentNode: deps.agentNode === true,
     mcpTools: deps.mcpConnections !== undefined,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
@@ -489,14 +547,15 @@ export function createWorkflowService(deps: {
     }
     if (pins.size === 0) return withMcp;
     const operations = await reads([...pins.values()]);
-    // Compile here, outside publish's transaction: a large check takes most of a second (#466),
-    // and the cache holds every one this publish read, so validation then only looks them up.
+    // Compile here, outside publish's transaction: a large check takes most of a second (#466).
+    // Validation gets this publish's own compiled set, so another publish evicting them from the
+    // shared cache meanwhile can't make it compile inside the transaction (#538).
+    const checks: unknown[] = [];
     for (const op of operations.values()) {
-      if (op === null) continue;
-      operationChecks.get(op.paramsCheck);
-      operationChecks.get(op.outputCheck);
+      if (op !== null) checks.push(op.paramsCheck, op.outputCheck);
     }
-    return { ...withMcp, operations, operationChecks };
+    const shared = deps.operationCheckCache ?? operationChecks;
+    return { ...withMcp, operations, operationChecks: shared.pin(checks) };
   };
 
   /** The knowledge bases retrieve nodes name, read before publish's transaction (REQ-475). */
@@ -732,8 +791,14 @@ export function createWorkflowService(deps: {
         return fail('forbidden', denialMessage(verdict, action));
       }
     }
-    // The draft keeps its references; the version holds the text they named (REQ-282).
-    const res = await repos.workflows.publish(id, wf.definition, frozen.value);
+    // The draft keeps its references; the version holds the text they named (REQ-282). A rollback
+    // restores an old definition; only a publish of the file records the deploy.
+    const res = await repos.workflows.publish(
+      id,
+      wf.definition,
+      frozen.value,
+      fromVersion === undefined ? versionGitOf(deps.gitWorkflows === true, source) : undefined,
+    );
     if (res.kind === 'not_found') return notFound(id);
     if (res.kind === 'changed') {
       return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
@@ -826,7 +891,7 @@ export function createWorkflowService(deps: {
         return wf === null ? notFound(id) : ok(wf);
       }),
 
-    create: (definition, log, source) =>
+    create: (definition, log, source, afterCreate) =>
       uow.transaction(async (repos) => {
         const refused = guardsRefused(definition);
         if (refused !== undefined) return refused;
@@ -846,6 +911,10 @@ export function createWorkflowService(deps: {
         );
         if (res.kind === 'duplicate') {
           return fail('workflow_already_exists', `Workflow ${definition.id} already exists`);
+        }
+        if (afterCreate !== undefined) {
+          const after = await afterCreate(repos, res.workflow);
+          if (!after.ok) return after;
         }
         await recordAudit(repos.audit, source, {
           ...target(res.workflow),
@@ -996,6 +1065,99 @@ export function createWorkflowService(deps: {
         log.info({ workflow_id: id, from_version: version }, 'workflow rollback');
         // Rollback isn't gated: an incident fix must not wait for a reviewer.
         return publishIn(repos, id, log, source, actor, clientIp, checks, false, version);
+      });
+    },
+
+    promote: async (definition, opts) => {
+      const refused = guardsRefused(definition);
+      if (refused !== undefined) return refused;
+      const masked = redactionRefused(definition);
+      if (masked !== undefined) return masked;
+      const id = definition.id;
+      const webhook = definition.trigger.type === 'webhook';
+      const checks = await optionsFor(definition);
+      // A promotion is never a Git deploy: a Relay-Git-Commit header must not get it past the guard.
+      const source: AuditSource = {
+        actorType: opts.source.actorType,
+        actorId: opts.source.actorId,
+        channel: opts.source.channel,
+        requestId: opts.source.requestId,
+        traceId: opts.source.traceId,
+      };
+      return uow.transaction(async (repos) => {
+        const stored = await repos.workflows.getForUpdate(id);
+        const serving = stored === null ? null : stored.publishedVersion;
+        if (serving !== opts.expectedVersion)
+          return fail(
+            'workflow_changed',
+            `Workflow ${id} serves ${serving === null ? 'nothing' : `version ${String(serving)}`} now, not what the preview showed; preview it again`,
+          );
+        if (
+          webhook &&
+          opts.webhookSecret === null &&
+          stored?.definition.trigger.secret === undefined
+        )
+          return fail(
+            'invalid_request',
+            `Workflow ${id} has no webhook secret here, so send webhook_secret`,
+            [
+              {
+                code: 'invalid_request',
+                path: 'body.webhook_secret',
+                message: 'required for a new webhook workflow',
+              },
+            ],
+          );
+        const trigger = !webhook
+          ? definition.trigger
+          : // REDACTED keeps the stored secret, as an edit read back from a GET does.
+            { ...definition.trigger, secret: opts.webhookSecret ?? REDACTED };
+        const next = { ...definition, trigger };
+        if (stored === null) {
+          const fresh = deps.defaultRedaction;
+          const res = await repos.workflows.create(
+            fresh === undefined || next.redaction !== undefined
+              ? next
+              : { ...next, redaction: { patterns: [...fresh.patterns] } },
+          );
+          if (res.kind === 'duplicate')
+            return fail(
+              'workflow_changed',
+              `Workflow ${id} was created meanwhile; preview it again`,
+            );
+          await recordAudit(repos.audit, source, {
+            ...target(res.workflow),
+            action: 'created',
+            summary: { after: { name: res.workflow.name, status: res.workflow.status } },
+          });
+        } else {
+          // Kept serving until publish below freezes the new version in this same transaction.
+          const updated = await updateDefinitionIn(repos, id, next, {
+            liveEdit: true,
+            log: opts.log,
+            source,
+            gitWorkflows: deps.gitWorkflows === true,
+          });
+          if (!updated.ok) return updated;
+        }
+        const published = await publishIn(
+          repos,
+          id,
+          opts.log,
+          source,
+          opts.actor,
+          opts.clientIp,
+          checks,
+          // A promotion is the approver's decision; it doesn't wait for a draft review (D-1701).
+          false,
+        );
+        if (!published.ok) return published;
+        await recordAudit(repos.audit, source, {
+          ...target(published.value.workflow),
+          action: 'promotion_published',
+          summary: { ...opts.audit, new_version: published.value.workflow.publishedVersion },
+        });
+        return published;
       });
     },
   };

@@ -21,6 +21,8 @@ import {
   embedderFor,
   ResendTransport,
   SmtpTransport,
+  createErrorReporter,
+  type ErrorReporter,
 } from '@relay/clients';
 import { EVAL_SUITE_LIMITS, flagOn } from '@relay/contract';
 import {
@@ -185,6 +187,8 @@ export interface ComposeOptions {
 
 export interface ComposedWorker {
   readonly logger: Logger;
+  /** Sentry (REQ-474); main.ts flushes it last at shutdown. Null when off. */
+  readonly errors: ErrorReporter | null;
   /** What onShutdownSignals drains and closes. */
   readonly shutdown: ShutdownTarget;
   /** main.ts serves its registry on the metrics listener. */
@@ -297,17 +301,24 @@ export function declaredFeatures(on: {
   readonly connections?: boolean;
   /** A worker that calls the gateway can send an ai step to its route (REQ-416). */
   readonly aiRoutes?: boolean;
+  /** A worker that calls the gateway can ask its exact-match cache (REQ-422). */
+  readonly aiCache?: boolean;
   /** RELAY_MCP_CLIENT: this worker sends agent MCP tool calls (REQ-470). */
   readonly mcp?: boolean;
   readonly enforceLimits: boolean;
   /** RELAY_RETRY_POLICIES: the worker reads each run's pinned node retry policy (REQ-584). */
   readonly retryPolicies?: boolean;
+  /** RELAY_CONCURRENCY_KEYS: this worker claims with the keyed claim (REQ-264). */
+  readonly concurrencyKeys?: boolean;
+  /** RELAY_THROTTLE_KEYS: this worker's keyed claim counts throttled starts (REQ-266). */
+  readonly throttleKeys?: boolean;
   readonly recoveryStepCeiling?: number;
   /** The node types this worker's extension catalog lists; each adds its step feature (D-1222, D-1193). */
   readonly extensionNodeTypes?: readonly string[];
 }): string[] {
   return [
-    ...(on.secrets ? (['secret_refs'] as const) : []),
+    // Every worker with the store from REQ-384 on sends a tenant's bound secret.
+    ...(on.secrets ? (['secret_refs', 'secret_bindings'] as const) : []),
     // The connection resolver gets oauth2 tokens from REQ-466 on, and consent grants from part two.
     ...(on.connections === true
       ? (['connection_refs', 'oauth2_connections', 'oauth2_consent'] as const)
@@ -315,7 +326,14 @@ export function declaredFeatures(on: {
     ...(on.connections === true && on.mcp === true ? (['mcp_tools'] as const) : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
     ...(on.aiRoutes === true ? (['ai_routes'] as const) : []),
+    ...(on.aiCache === true ? (['ai_cache'] as const) : []),
     ...(on.retryPolicies === true ? (['retry_policies'] as const) : []),
+    // Only the keyed claim honours a key's limit, so only a worker using it may take keyed runs.
+    ...(on.concurrencyKeys === true ? (['concurrency_keys'] as const) : []),
+    // The keyed claim admits a throttled job only when counting is on, so it needs both.
+    ...(on.concurrencyKeys === true && on.throttleKeys === true
+      ? (['throttle_keys'] as const)
+      : []),
     'priority_credit',
     'failure_routing',
     'ai_input_guard',
@@ -501,7 +519,11 @@ export function workerExecutors(
 }
 
 export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): ComposedWorker {
-  const logger = createLogger(config.log);
+  const errors =
+    config.errors === null
+      ? null
+      : createErrorReporter({ ...config.errors, service: 'relay-worker' });
+  const logger = createLogger(config.log, undefined, errors);
   const pool = createPool(config.database, {
     onIdleClientError: (err) => {
       logger.warn({ err }, 'idle database client failed');
@@ -599,7 +621,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const attachmentHttp = attachmentHttpClient(config, guard);
   const attachmentClient = opts.wrapClient ? opts.wrapClient(attachmentHttp) : attachmentHttp;
   // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
-  const traced = tracedAiProvider(aiProviderFor(config, logger));
+  const traced = tracedAiProvider(aiProviderFor(config, logger), {
+    provider: config.ai.provider,
+    baseUrl: config.ai.baseUrl,
+    captureContent: config.otel.captureAiContent,
+  });
   const provider = opts.wrapAi ? opts.wrapAi(traced) : traced;
   // REQ-470: the config refuses RELAY_MCP_CLIENT without RELAY_CONNECTIONS, and the resolver
   // below is what fills each call's url and token, so both gate the caller.
@@ -687,12 +713,20 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     connections: connections !== null,
     // Only a worker holding the run key resolver (gateway provider, secrets on) claims routed runs.
     aiRoutes: runKeys !== null,
+    // Only a worker that calls the gateway sends the cache header, so only it claims such runs.
+    aiCache: config.ai.stepHeaders,
     mcp: mcpOn,
     enforceLimits: config.enforceLimits,
     retryPolicies: config.retryPolicies,
+    concurrencyKeys: config.concurrencyKeys,
+    throttleKeys: config.throttleKeys,
     extensionNodeTypes,
   });
-  const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
+  const leases = createLeaseService(
+    uow,
+    { ...config.lease, features, ...(config.concurrencyKeys ? { concurrencyKeys: true } : {}) },
+    { log: logger, metrics },
+  );
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its
   // runs need no feature).
   const presence =
@@ -746,6 +780,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   });
   return {
     logger,
+    errors,
     metrics,
     shutdown: {
       stop: async () => {

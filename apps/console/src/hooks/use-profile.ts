@@ -39,6 +39,14 @@ export function aiGatewayEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** Save as template needs the production profile and `RELAY_WORKSPACE_TEMPLATES` (REQ-345). */
+export function workspaceTemplatesEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_WORKSPACE_TEMPLATES' && value)
+  );
+}
+
 /** The api serves builder presence only in production with `RELAY_BUILDER_PRESENCE` on (REQ-330). */
 export function builderPresenceEnabled(boot: FlagsResponse | undefined): boolean {
   return (
@@ -52,6 +60,30 @@ export function costLedgerEnabled(boot: FlagsResponse | undefined): boolean {
   return (
     boot?.profile === 'production' &&
     boot.flags.some(({ name, value }) => name === 'RELAY_COST_LEDGER' && value)
+  );
+}
+
+/** The api serves spend flags only in production with `RELAY_SPEND_ANOMALIES` on (REQ-598). */
+export function spendAnomaliesEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_SPEND_ANOMALIES' && value)
+  );
+}
+
+/** The api serves `/examples` only in production with `RELAY_EXAMPLES` on (REQ-346). */
+export function examplesEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_EXAMPLES' && value)
+  );
+}
+
+/** Spend insights need the ledger too; the api serves them only with both on (REQ-599). */
+export function aiInsightsEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    costLedgerEnabled(boot) &&
+    boot?.flags.some(({ name, value }) => name === 'RELAY_AI_INSIGHTS' && value) === true
   );
 }
 
@@ -71,12 +103,25 @@ export function secretsEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** Tenant keys and bindings exist only in production with `RELAY_SECRET_BINDINGS` on (REQ-384). */
+export function secretBindingsEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    secretsEnabled(boot) &&
+    boot?.flags.some(({ name, value }) => name === 'RELAY_SECRET_BINDINGS' && value) === true
+  );
+}
+
 /** The api serves review comments only in production with `RELAY_STEP_COMMENTS` on (REQ-331). */
 export function stepCommentsEnabled(boot: FlagsResponse | undefined): boolean {
   return (
     boot?.profile === 'production' &&
     boot.flags.some(({ name, value }) => name === 'RELAY_STEP_COMMENTS' && value)
   );
+}
+
+/** The worker and the limits sweeper enforce the timeout and AI token caps only with `RELAY_ENFORCE_LIMITS` on (REQ-234). */
+export function limitsEnforced(boot: FlagsResponse | undefined): boolean {
+  return boot?.flags.some(({ name, value }) => name === 'RELAY_ENFORCE_LIMITS' && value) === true;
 }
 
 /** The api serves templates only in production with `RELAY_TEMPLATES` on (REQ-341). */
@@ -122,6 +167,19 @@ export function useAiUsageNav(signedIn: boolean): boolean {
 }
 
 /**
+ * Whether spend flags apply here, for a caller that must not read "not known yet" as "off"
+ * (REQ-598): the overview's all-clear waits for the flags, and a failed flags read is no
+ * all-clear either. Read from the cache like the nav, so a token tab asks nothing.
+ */
+export function useSpendAnomaliesGate(signedIn: boolean): 'off' | 'unknown' | 'failed' | 'on' {
+  const boot = useCachedBootFlags();
+  const status = useCachedBootFlagsStatus();
+  if (!signedIn) return 'off';
+  if (boot === undefined) return status === 'error' ? 'failed' : 'unknown';
+  return spendAnomaliesEnabled(boot) ? 'on' : 'off';
+}
+
+/**
  * Whether the shell shows the AI request log's nav link. It reads the flags the signed-in
  * shell's badge already fetched, straight from the cache: no observer, so a token tab asks
  * nothing and a cleared cache stays empty. Kept here, in the first load, so the page's own code
@@ -145,7 +203,33 @@ export function useRecoveryAction(signedIn: boolean): boolean {
   );
 }
 
-function useCachedBootFlags(): FlagsResponse | undefined {
+/**
+ * Whether run detail reads the approval receipt chain (REQ-383): production with
+ * `RELAY_APPROVAL_RECEIPTS` on, from the cache like Recover above.
+ */
+export function useApprovalReceiptsOn(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return (
+    signedIn &&
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_APPROVAL_RECEIPTS' && value)
+  );
+}
+
+function useCachedBootFlagsStatus(): string | undefined {
+  const queryClient = useQueryClient();
+  const subscribe = useCallback(
+    (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
+    [queryClient],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => queryClient.getQueryState(queryKeys.flags())?.status,
+  );
+}
+
+/** The boot flags the shell already read, without asking for them again. */
+export function useCachedBootFlags(): FlagsResponse | undefined {
   const queryClient = useQueryClient();
   const subscribe = useCallback(
     (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),

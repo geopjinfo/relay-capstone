@@ -1,3 +1,4 @@
 pack/
 pnpm-lock.yaml
 *.md
+apps/site/proof.html

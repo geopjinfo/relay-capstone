@@ -72,6 +72,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
   },
   {
+    name: 'RELAY_AI_CACHE',
+    description:
+      "A workflow may set ai_cache, so its ai steps' first calls ask the gateway's exact-match cache: needs RELAY_AI_GATEWAY (REQ-422)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    reportInGraded: false,
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_PROVIDER_CONNECTIONS',
     description: 'Workspace provider connection management (REQ-411)',
     graded: 'forced_off',
@@ -239,6 +248,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     graded: 'forced_off',
     defaults: { graded: false, production: true },
     readBy: ['api'],
+  },
+  {
+    name: 'RELAY_INTAKE_HOLD',
+    description:
+      "Intake hold: PUT/DELETE /workflows/{id}/intake-hold pauses a workflow's new runs (accepted, parked unclaimed) and releases them in order; a held workflow refuses retryable triggers with 503 queue_full past RELAY_MAX_HELD_RUNS (REQ-385)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
   },
   {
     name: 'RELAY_PRIORITY',
@@ -461,6 +479,16 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_SECRET_BINDINGS',
+    description:
+      "Per-tenant secret bindings: an API key can carry a tenant, and /workflows/{id}/secret-bindings maps the secret names a workflow references to that tenant's own secrets, pinned on each run the key starts; needs RELAY_SECRETS (REQ-384)",
+    graded: 'forced_off',
+    // Off by default: it needs RELAY_SECRETS, which needs an operator's KEK.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_DRAFT_REVIEW',
     description:
       'Draft review: /workflows/{id}/reviews asks for a review of the stored draft, another member approves or asks for changes, and with publish_requires_review on, publish needs an approved review of the exact draft (REQ-591)',
@@ -550,6 +578,96 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_SANDBOX_LIVE_AI',
+    description:
+      "A signed-in editor may run a simulation's ai steps on the real model: each call goes through the step's gateway route (else the workspace default) as the workspace run key, at most 10 per simulation, with one audit row; every other step stays simulated. Needs RELAY_AI_GATEWAY and RELAY_PROVIDER_CONNECTIONS (REQ-338)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_AI_INSIGHTS',
+    description:
+      "AI spend insights: GET /ai/insights reads the last week's ledger, forecast and open spend flags and answers the facts, candidate savings (repair calls, a cheaper model the workspace already runs, budgets, flags) and a plain summary; suggestions link to settings and are never applied; needs RELAY_COST_LEDGER (REQ-599)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_AI_DRIFT',
+    description:
+      "AI step drift alerts: an hourly api sweep judges yesterday's repaired and schema-failed share of each ai node's ended steps against its 7 days before (at least 20 and 50 steps, 0.10 higher and twice the rate), records each flag once, queues an ai.health_drift delivery and shows it on the workflow page (REQ-376)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_APPROVAL_RECEIPTS',
+    description:
+      "Approval receipts: approvals carry context_sha256, approve and reject refuse a Relay-Context-SHA256 header that doesn't match it, and each decision appends to its run's receipt chain at /runs/{runId}/approval-receipts (REQ-383)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_EXAMPLES',
+    description:
+      'Example workflows: /examples loads the showcase templates as drafts tagged Example and removes the ones still untouched in one call; needs RELAY_TEMPLATES (REQ-346)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_GATEWAY_KEYS',
+    description:
+      'Admins mint and revoke gateway keys for apps outside Relay at /ai/gateway-keys, audited (REQ-423); needs RELAY_PROVIDER_CONNECTIONS',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_WORKSPACE_TEMPLATES',
+    description:
+      'Workspace templates: save a workflow as a template only this workspace sees, after a preview with secrets stripped and samples anonymised; needs RELAY_TEMPLATES (REQ-345)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_AI_INSIGHTS_WORDING',
+    description:
+      "AI spend insights: each weekly digest's summary is worded by the workspace's default route, called with its run key, and kept only when every figure in it is one of the computed facts, else the template stays; needs RELAY_AI_INSIGHTS, RELAY_AI_GATEWAY, RELAY_PROVIDER_CONNECTIONS and RELAY_SECRETS (REQ-599)",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_CONCURRENCY_KEYS',
+    description:
+      'A trigger may set concurrency: { key, limit }, and at most limit runs of one key hold a worker lease at once while other keys run past them (REQ-264)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_THROTTLE_KEYS',
+    description:
+      'A trigger may set throttle: { key, limit, period_seconds }, and at most limit runs of one key start per window while the rest wait in the queue (REQ-266); needs RELAY_CONCURRENCY_KEYS',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -559,6 +677,7 @@ export const FLAG_NAMES = [
   'RELAY_EXT_CATALOG',
   'RELAY_AI_STRUCTURED_OUTPUT',
   'RELAY_AI_GATEWAY',
+  'RELAY_AI_CACHE',
   'RELAY_PROVIDER_CONNECTIONS',
   'RELAY_API_KEYS',
   'RELAY_DEMO_TOKEN_DISABLED',
@@ -579,6 +698,7 @@ export const FLAG_NAMES = [
   'RELAY_ENFORCE_LIMITS',
   'RELAY_EVENT_STREAM',
   'RELAY_QUEUE_ADMISSION',
+  'RELAY_INTAKE_HOLD',
   'RELAY_PRIORITY',
   'RELAY_RETENTION',
   'RELAY_NOTIFY_WAKE',
@@ -604,6 +724,7 @@ export const FLAG_NAMES = [
   'RELAY_MCP_CLIENT',
   'RELAY_INBOUND_EMAIL',
   'RELAY_GIT_WORKFLOWS',
+  'RELAY_SECRET_BINDINGS',
   'RELAY_DRAFT_REVIEW',
   'RELAY_HOSTED_DEMO',
   'RELAY_AI_NODE_MODELS',
@@ -614,6 +735,16 @@ export const FLAG_NAMES = [
   'RELAY_PROMPT_REGISTRY',
   'RELAY_KNOWLEDGE_BASE',
   'RELAY_PROMOTIONS',
+  'RELAY_SANDBOX_LIVE_AI',
+  'RELAY_AI_INSIGHTS',
+  'RELAY_AI_DRIFT',
+  'RELAY_APPROVAL_RECEIPTS',
+  'RELAY_EXAMPLES',
+  'RELAY_GATEWAY_KEYS',
+  'RELAY_WORKSPACE_TEMPLATES',
+  'RELAY_AI_INSIGHTS_WORDING',
+  'RELAY_CONCURRENCY_KEYS',
+  'RELAY_THROTTLE_KEYS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

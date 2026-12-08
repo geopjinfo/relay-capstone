@@ -5,8 +5,10 @@ import type {
   WebhookKind,
 } from '@relay/contract';
 import {
+  AI_DRIFT_EVENT_TYPE,
   isMailtoUrl,
   SPEND_ANOMALY_EVENT_TYPE,
+  SPEND_DIGEST_EVENT_TYPE,
   WebhookEventType,
 } from '@relay/contract/webhook-events';
 import { useId, useState, type JSX, type Ref, type SubmitEvent } from 'react';
@@ -69,17 +71,20 @@ export function WebhookForm({
   // Kept once loaded, so a failed refetch can't swap the picker back to a free URL mid-form.
   const botOffered = webhook === undefined && conversations.data !== undefined;
   const picking = botOffered && chosenKind === 'teams_bot';
-  // The api refuses ai.spend_anomaly without its sweep (REQ-598); an edit keeps one already set.
+  // The api refuses ai.spend_anomaly, ai.spend_digest and ai.health_drift without the job that
+  // sends them (REQ-598, REQ-599, REQ-376); an edit keeps one already set.
   const boot = useBootFlags();
-  const anomaliesOn =
-    boot?.profile === 'production' &&
-    boot.flags.some(({ name, value }) => name === 'RELAY_SPEND_ANOMALIES' && value);
-  const eventChoices = WebhookEventType.options.filter(
-    (value) =>
-      value !== SPEND_ANOMALY_EVENT_TYPE ||
-      anomaliesOn ||
-      webhook?.event_types.includes(value) === true,
-  );
+  const flagOn = (flag: string): boolean =>
+    boot?.profile === 'production' && boot.flags.some(({ name, value }) => name === flag && value);
+  const gated = new Map<WebhookEventType, string>([
+    [SPEND_ANOMALY_EVENT_TYPE, 'RELAY_SPEND_ANOMALIES'],
+    [SPEND_DIGEST_EVENT_TYPE, 'RELAY_AI_INSIGHTS'],
+    [AI_DRIFT_EVENT_TYPE, 'RELAY_AI_DRIFT'],
+  ]);
+  const eventChoices = WebhookEventType.options.filter((value) => {
+    const flag = gated.get(value);
+    return flag === undefined || flagOn(flag) || webhook?.event_types.includes(value) === true;
+  });
   const hintId = useId();
   function submit(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();
