@@ -68,7 +68,14 @@ import { keepUnchanged } from './stable-graph.js';
 import { useStepIdempotency } from './use-idempotency.js';
 import { useSampleData } from './use-sample-data.js';
 import { useValidation } from './use-validation.js';
-import { DescribePanel, DescribeReview } from './describe-panel.js';
+import { DescribePanel, DescribeReview, DraftedNote } from './describe-panel.js';
+import {
+  DraftedContext,
+  draftedSteps,
+  dropHandoff,
+  heldHandoff,
+  stepsOf,
+} from './drafted-steps.js';
 import { addedSteps, useDescribeReview } from './use-describe.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
@@ -254,6 +261,35 @@ export function BuilderEditor(props: {
   useEffect(() => {
     shownNow.current = definition;
   }, [definition]);
+  // REQ-328: a workflow the describe page just drafted carries the compiler's words and marks.
+  const [fromDescription] = useState(() => heldHandoff(props.workflowId));
+  const [noteOpen, setNoteOpen] = useState(fromDescription !== null);
+  // Read once into state, then dropped, so a later visit in this page load shows no note or marks.
+  useEffect(() => {
+    dropHandoff(props.workflowId);
+  }, [props.workflowId]);
+  const described = review.described;
+  // Joined to a string first, so an edit that leaves the marks alone keeps the same set and the
+  // canvas doesn't lay itself out again (a card moved by hand stays put).
+  const draftedKey = useMemo(() => {
+    const marks =
+      fromDescription === null
+        ? new Set<string>()
+        : draftedSteps(fromDescription.steps, definition);
+    if (described !== null) {
+      // In a describe review, the steps the description wrote or changed.
+      const before = stepsOf(described.previous.nodes);
+      const wrote = stepsOf(described.drafted.nodes);
+      for (const id of draftedSteps(wrote, definition)) {
+        if (before.get(id) !== wrote.get(id)) marks.add(id);
+      }
+    }
+    return [...marks].sort().join('\n');
+  }, [fromDescription, described, definition]);
+  const drafted = useMemo(
+    () => new Set(draftedKey === '' ? [] : draftedKey.split('\n')),
+    [draftedKey],
+  );
   const [shownPath, setShownPath] = useState<string | null>(null);
   const pathIds = checks.issues.find((i) => i.key === shownPath)?.path_node_ids;
   const graph = useMemo(
@@ -605,6 +641,15 @@ export function BuilderEditor(props: {
           onLeave={endTyping}
         />
       )}
+      {fromDescription !== null && noteOpen && (
+        <DraftedNote
+          handoff={fromDescription}
+          onDismiss={() => {
+            setNoteOpen(false);
+            toHeading();
+          }}
+        />
+      )}
       {review.described !== null ? (
         <DescribeReview
           described={review.described}
@@ -681,21 +726,23 @@ export function BuilderEditor(props: {
         >
           <div id={canvasId} className={showCanvas ? '' : 'hidden md:block'}>
             <IdempotencyContext.Provider value={badges}>
-              <TestRunContext.Provider value={testRun}>
-                <Canvas
-                  graph={drawn}
-                  label="Builder canvas"
-                  mode="edit"
-                  developer
-                  heightClass="h-[70vh]"
-                  selected={selected}
-                  onSelectionChange={onSelectionChange}
-                  {...(definition.on_failure === undefined
-                    ? {}
-                    : { onFailure: definition.on_failure.workflow_id })}
-                  arriving={review.arriving}
-                />
-              </TestRunContext.Provider>
+              <DraftedContext.Provider value={drafted}>
+                <TestRunContext.Provider value={testRun}>
+                  <Canvas
+                    graph={drawn}
+                    label="Builder canvas"
+                    mode="edit"
+                    developer
+                    heightClass="h-[70vh]"
+                    selected={selected}
+                    onSelectionChange={onSelectionChange}
+                    {...(definition.on_failure === undefined
+                      ? {}
+                      : { onFailure: definition.on_failure.workflow_id })}
+                    arriving={review.arriving}
+                  />
+                </TestRunContext.Provider>
+              </DraftedContext.Provider>
             </IdempotencyContext.Provider>
           </div>
           <div className="order-first md:order-none">
