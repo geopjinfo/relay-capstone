@@ -36,13 +36,14 @@ const detail: VersionDetail = {
   version: 1,
   created_at: '2026-11-29T10:00:00.000Z',
   serving: true,
+  git: null,
   workflow_id: WF,
   definition: V1,
 };
 
 async function openBuilder(
   versions: VersionList['versions'] = [
-    { version: 1, created_at: detail.created_at, serving: true },
+    { version: 1, created_at: detail.created_at, serving: true, git: null },
   ],
 ) {
   const view = renderSignedIn({

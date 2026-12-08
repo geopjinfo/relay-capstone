@@ -9,7 +9,7 @@ import { can } from '../../../src/lib/permissions.js';
 import { createGatewayAdmin } from '../../../src/adapters/gateway-admin-client.js';
 import { providerConnectionRoutes } from '../../../src/routes/provider-connection-routes.js';
 import { permissionFor } from '../../../src/routes/route-scopes.js';
-import type { ConnectionAnswer, ConnectionRequest } from '../../../src/lib/gateway-admin-client.js';
+import type { ConnectionAnswer, ConnectionRequest } from '../../../src/adapters/gateway-admin-client.js';
 import type { AccessResolver } from '../../../src/lib/permissions.js';
 import { hashSessionToken, type SessionVerifier } from '../../../src/lib/session-token.js';
 
