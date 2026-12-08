@@ -179,4 +179,61 @@ describe('showcase switcher fixtures (REQ-508)', () => {
     expect(isShowcase({ id: 'refund' }, 'refund')).toBe(false);
     expect(isShowcase(null, 'refund')).toBe(false);
   });
+
+  it('REQ-392: Play, Pause and Replay move the player; a restart while waiting keeps waiting', () => {
+    const beats = beatsOf(fixture('refund').run);
+    expect(play(['play', 'tick', 'pause', 'tick', 'tick'], beats).shown).toBe(1);
+    const end = play(['play', ...ticks(beats.length + 3)], beats);
+    expect(end.live).toBe(false);
+    expect(play(['replay'], beats)).toEqual({ ...START, live: true });
+    const atWait = beats.findIndex((b) => b.state === 'waiting') + 1;
+    const { seq } = beats[atWait - 1] ?? { seq: -1 };
+    const stopped = play(['play', ...ticks(atWait), 'restart'], beats);
+    // Once per play: a second press does nothing.
+    expect(step(stopped, 'restart', beats)).toEqual(stopped);
+    const lines = transcriptOf(
+      play(['play', ...ticks(atWait), 'restart', ...ticks(beats.length)], beats),
+      beats,
+    );
+    expect(lines).toContain(
+      `Another worker claims the run and picks up at step ${String(seq)}, from the last checkpoint.`,
+    );
+    expect(lines.filter((l) => l.includes('waits for an approval'))).toHaveLength(2);
+    expect(lines.at(-1)).toBe(
+      'Nothing was sent twice: the worker stopped before that step had sent anything.',
+    );
+    // No restart on a step that already finished.
+    const afterDone = play(['play', ...ticks(atWait - 1)], beats);
+    expect(beats[afterDone.shown - 1]?.state).toBe('done');
+    expect(canRestart(afterDone, beats)).toBe(false);
+  });
+
+  it('REQ-508: Restart worker is not offered while the incident calls GitHub, which ignores keys', () => {
+    const beats = beatsOf(fixture('incident').run);
+    const atRevert = beats.findIndex((b) => b.node === 'open_revert' && b.state === 'running') + 1;
+    const there = play(['play', ...ticks(atRevert)], beats);
+    expect(beats[there.shown - 1]?.honoured).toBe(false);
+    expect(canRestart(there, beats)).toBe(false);
+    // The status message after it goes to a service that honours its key, so it can be restarted.
+    const atStatus =
+      beats.findIndex((b) => b.node === 'status_rolled_back' && b.state === 'running') + 1;
+    expect(canRestart(play(['play', ...ticks(atStatus)], beats), beats)).toBe(true);
+    const close = transcriptOf(
+      play(['play', ...ticks(atStatus), 'restart', ...ticks(beats.length)], beats),
+      beats,
+    ).at(-1);
+    expect(close).toBe(
+      'Nothing was sent twice: the step that ran again kept its key, and the service it calls honours it.',
+    );
+  });
+
+  it('REQ-508: an AI step the guard held and a person rejected is drawn as not taken', () => {
+    const { injection } = fixture('triage');
+    if (injection === undefined) throw new Error('triage has no injection recording');
+    const beats = beatsOf(injection);
+    expect(beats.filter((b) => b.node === 'classify').map((b) => b.state)).toEqual([
+      'waiting',
+      'skipped',
+    ]);
+  });
 });

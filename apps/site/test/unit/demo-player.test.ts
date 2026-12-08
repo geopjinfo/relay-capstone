@@ -171,4 +171,99 @@ describe('showcase switcher player (REQ-508)', () => {
     button(root, 'Play').click();
     expect(lines(root)).toEqual([]);
   });
+
+  it('REQ-392: Play steps the run, Pause holds it, the end offers Replay, and Replay clears the log', async () => {
+    const root = await mount();
+    const status = () => root.querySelector('[data-demo="status"]')?.textContent;
+    expect(root.querySelector('[data-demo="status"]')?.getAttribute('aria-live')).toBe('polite');
+    button(root, 'Play').click();
+    expect(status()).toBe('Live');
+    vi.advanceTimersByTime(BEAT_MS * 3);
+    expect(lines(root)).toHaveLength(3);
+    button(root, 'Pause').click();
+    expect(status()).toBe('Paused');
+    vi.advanceTimersByTime(BEAT_MS * 5);
+    expect(lines(root)).toHaveLength(3);
+    button(root, 'Play').click();
+    vi.advanceTimersByTime(BEAT_MS * 30);
+    expect(status()).toBe('Finished');
+    expect(lines(root).at(-1)).toBe('The run succeeded after 6 steps.');
+    button(root, 'Replay').click();
+    expect(lines(root)).toEqual([]);
+    expect(nodeState(root, 'email_customer')).toBe('idle');
+  });
+
+  it('REQ-508: switching tabs mid-load leaves nothing of the last tab playable, and a failed load plays nothing', async () => {
+    let fail: (reason: Error) => void = () => undefined;
+    const load: LoadShowcase = (id) =>
+      id === 'incident'
+        ? new Promise((_resolve, reject) => {
+            fail = reject;
+          })
+        : fromDisk(id);
+    const root = await mount('#triage', load);
+    expect(button(root, 'Try an injection').getAttribute('aria-disabled')).toBe('false');
+    tab(root, 'incident').click();
+    expect(root.querySelector('[data-demo="status"]')?.textContent).toBe('Loading');
+    const moment = root.querySelector<HTMLButtonElement>('[data-demo="restart"]');
+    expect(moment?.getAttribute('aria-disabled')).toBe('true');
+    expect(root.querySelector('[data-node]')).toBeNull();
+    moment?.click();
+    button(root, 'Play').click();
+    fail(new Error('offline'));
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-demo="status"]')?.textContent).toBe(
+        'Couldn’t load this recording',
+      );
+    });
+    vi.advanceTimersByTime(BEAT_MS * 5);
+    expect(lines(root)).toEqual([]);
+  });
+
+  it('REQ-508: a tab picked again mid-load is fetched once, and a fixture of the wrong shape is refused', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let triageCalls = 0;
+    const load: LoadShowcase = async (id) => {
+      if (id !== 'triage') return fromDisk(id);
+      triageCalls += 1;
+      await gate;
+      return { id: 'triage', title: 'not a recording' };
+    };
+    const root = await mount('', load);
+    tab(root, 'triage').click();
+    tab(root, 'refund').click();
+    tab(root, 'triage').click();
+    release();
+    await settle();
+    expect(triageCalls).toBe(1);
+    expect(root.querySelector('[data-demo="status"]')?.textContent).toBe(
+      'Couldn’t load this recording',
+    );
+  });
+
+  it('REQ-508: a link to another tab switches to it; ArrowLeft and Home wrap and jump', async () => {
+    const root = await mount();
+    history.replaceState(null, '', '/#incident');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await settle();
+    expect(selected(root)).toBe('incident');
+    // The hash for the open tab changes nothing.
+    button(root, 'Play').click();
+    vi.advanceTimersByTime(BEAT_MS * 2);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    expect(lines(root)).toHaveLength(2);
+    tab(root, 'incident').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Home', bubbles: true }),
+    );
+    await settle();
+    expect(selected(root)).toBe('refund');
+    tab(root, 'refund').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }),
+    );
+    await settle();
+    expect(selected(root)).toBe('incident');
+  });
 });

@@ -84,11 +84,21 @@ export interface Beat {
   readonly line: string;
   /** Whether this beat's step sends anything under an idempotency key. */
   readonly keyed: boolean;
+  /**
+   * Whether the service this step calls is one that honours the key. A restart is offered only
+   * where the close can truthfully say nothing was sent twice.
+   */
+  readonly honoured: boolean;
 }
+
+// The mock world's order and message services honour Idempotency-Key; GitHub's API doesn't.
+const HONOURS_KEY = new Set(['order_action', 'notify']);
 
 /** The run as the beats a visitor watches, in order, each with one transcript line. */
 export function beatsOf(run: DemoRun): Beat[] {
-  const beats: Beat[] = [{ node: null, state: 'done', seq: 0, line: run.trigger, keyed: false }];
+  const beats: Beat[] = [
+    { node: null, state: 'done', seq: 0, line: run.trigger, keyed: false, honoured: true },
+  ];
   for (const event of run.events) {
     if (event.kind === 'approval') {
       // The gate's own step comes after its decision, so the wait belongs to that step.
@@ -104,16 +114,19 @@ export function beatsOf(run: DemoRun): Beat[] {
           ? `The input guard holds ${event.node}: the ticket tries to give the AI instructions. Nothing reaches the model until a person decides.`
           : `Step ${String(seq)}, ${event.node}, waits for an approval. Nothing runs until someone decides.`,
         keyed: false,
+        honoured: true,
       });
       if (event.decision === 'reject')
         beats.push({
           node: event.node,
-          state: 'done',
+          // A held AI step that was rejected never ran, so it is drawn as not taken.
+          state: event.guard ? 'skipped' : 'done',
           seq,
           line: event.guard
             ? 'A person rejects it, so the model never sees the ticket.'
             : `A person rejects ${event.node}, so nothing after it runs.`,
           keyed: false,
+          honoured: true,
         });
       continue;
     }
@@ -128,17 +141,20 @@ export function beatsOf(run: DemoRun): Beat[] {
             ? 'The run ends cancelled.'
             : `The run ${event.status} after ${steps}.`,
         keyed: false,
+        honoured: true,
       });
       continue;
     }
     const label = `Step ${String(event.seq)}, ${event.node}`;
     const keyed = event.keys.length > 0;
+    const honoured = !keyed || HONOURS_KEY.has(event.type);
     beats.push({
       node: event.node,
       state: 'running',
       seq: event.seq,
       line: `${label} starts.`,
       keyed,
+      honoured,
     });
     beats.push({
       node: event.node,
@@ -146,6 +162,7 @@ export function beatsOf(run: DemoRun): Beat[] {
       seq: event.seq,
       line: `${label}: ${outcome(event)}`,
       keyed,
+      honoured,
     });
   }
   return beats;
@@ -249,7 +266,8 @@ export function canRestart(state: PlayerState, beats: readonly Beat[]): boolean 
     state.live &&
     state.restartedAt === null &&
     current?.node !== null &&
-    (current?.state === 'running' || current?.state === 'waiting')
+    current?.honoured === true &&
+    (current.state === 'running' || current.state === 'waiting')
   );
 }
 

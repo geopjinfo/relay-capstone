@@ -64,7 +64,25 @@ export function mountDemo(root: HTMLElement, load: LoadShowcase = fetchShowcase)
     return () => undefined;
   const tabs = [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const cache = new Map<ShowcaseId, Showcase>();
+  // The promise is kept, so a tab picked again mid-load waits on the same request. A failed one
+  // is dropped, so picking the tab again retries.
+  const cache = new Map<ShowcaseId, Promise<Showcase>>();
+  const fetchOnce = (id: ShowcaseId): Promise<Showcase> => {
+    const known = cache.get(id);
+    if (known !== undefined) return known;
+    const pending = load(id).then((raw) => {
+      if (!isShowcase(raw, id)) throw new Error(`demo ${id}: not a showcase recording`);
+      return raw;
+    });
+    cache.set(id, pending);
+    pending.catch(() => cache.delete(id));
+    return pending;
+  };
+  let selectedId: ShowcaseId | null = null;
+  const say = (text: string): void => {
+    // The status is a live region: only a change is announced.
+    if (status.textContent !== text) status.textContent = text;
+  };
 
   let showcase: Showcase | null = null;
   let run: DemoRun | null = null;
@@ -84,9 +102,11 @@ export function mountDemo(root: HTMLElement, load: LoadShowcase = fetchShowcase)
   };
 
   const momentReady = (): boolean =>
-    showcase?.moment === 'injection'
+    showcase !== null &&
+    run !== null &&
+    (showcase.moment === 'injection'
       ? showcase.injection !== undefined && run !== showcase.injection
-      : canRestart(state, beats);
+      : canRestart(state, beats));
 
   const render = (): void => {
     for (const el of nodes()) {
@@ -111,7 +131,7 @@ export function mountDemo(root: HTMLElement, load: LoadShowcase = fetchShowcase)
     const finished = beats.length > 0 && state.shown >= beats.length;
     toggle.textContent = state.live ? 'Pause' : finished ? 'Replay' : 'Play';
     toggle.setAttribute('aria-disabled', String(run === null));
-    if (run !== null) status.textContent = state.live ? 'Live' : finished ? 'Finished' : 'Paused';
+    if (run !== null) say(state.live ? 'Live' : finished ? 'Finished' : 'Paused');
     moment.setAttribute('aria-disabled', String(!momentReady()));
   };
 
@@ -159,23 +179,25 @@ export function mountDemo(root: HTMLElement, load: LoadShowcase = fetchShowcase)
     // A deep link (`/#triage`) opens its tab; picking a tab updates it without a history entry.
     if (how !== 'start') history.replaceState(null, '', `#${id}`);
     const ticket = (opening += 1);
+    selectedId = id;
     clearTimeout(timer);
+    // Nothing of the last tab stays playable while this one loads, or if it fails.
+    showcase = null;
     run = null;
+    beats = [];
     state = START;
+    svg.replaceChildren();
+    transcript.replaceChildren();
+    hint.textContent = '';
     render();
     caption.textContent = CAPTIONS[id];
-    status.textContent = 'Loading';
-    let loaded = cache.get(id);
-    if (loaded === undefined) {
-      try {
-        const raw = await load(id);
-        if (!isShowcase(raw, id)) throw new Error(`demo ${id}: not a showcase recording`);
-        loaded = raw;
-        cache.set(id, raw);
-      } catch {
-        if (ticket === opening) status.textContent = 'Couldn’t load this recording';
-        return;
-      }
+    say('Loading');
+    let loaded: Showcase;
+    try {
+      loaded = await fetchOnce(id);
+    } catch {
+      if (ticket === opening) say('Couldn’t load this recording');
+      return;
     }
     // A later pick won while this one loaded.
     if (ticket !== opening) return;
@@ -246,7 +268,8 @@ export function mountDemo(root: HTMLElement, load: LoadShowcase = fetchShowcase)
     'hashchange',
     () => {
       const id = location.hash.slice(1);
-      if (isShowcaseId(id)) void select(id, 'start');
+      // Picking a tab sets the hash itself; only a link to another tab switches.
+      if (isShowcaseId(id) && id !== selectedId) void select(id, 'start');
     },
     { signal },
   );
@@ -255,6 +278,8 @@ export function mountDemo(root: HTMLElement, load: LoadShowcase = fetchShowcase)
   tablist.hidden = false;
   controls.hidden = false;
   const linked = location.hash.slice(1);
+  // No element carries a tab's id, so a deep link brings the demo into view itself.
+  if (isShowcaseId(linked) && typeof root.scrollIntoView === 'function') root.scrollIntoView();
   void select(isShowcaseId(linked) ? linked : SHOWCASE_IDS[0], 'start');
   return () => {
     clearTimeout(timer);

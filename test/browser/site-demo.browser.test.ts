@@ -177,7 +177,7 @@ describe('live run demo (REQ-392)', () => {
     await expect.poll(() => refund.getAttribute('aria-selected')).toBe('true');
     expect(demoCalls()).toEqual([demoUrl('refund'), demoUrl('triage')]);
     await page.getByRole('button', { name: 'Restart worker' }).waitFor();
-    // Try an injection: the guard holds the ticket and the model never sees it.
+    // Try an injection, reached by a link on the same page: the guard holds the ticket.
     await page.goto(new URL('/#triage', site?.url).href);
     await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1);
     await page.getByRole('button', { name: 'Try an injection' }).click();
@@ -193,6 +193,7 @@ describe('live run demo (REQ-392)', () => {
       .toBe('true');
     expect(deep.requests.filter((url) => url.includes('/demo/'))).toEqual([demoUrl('incident')]);
     expect(errors).toEqual([]);
+    expect(deep.errors).toEqual([]);
     await page.close();
     await deep.page.close();
   }, 60_000);
