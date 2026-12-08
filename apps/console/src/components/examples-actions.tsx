@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import type {
   ExampleKeptReason,
   ExampleLoadResponse,
@@ -10,12 +10,15 @@ import { ConfirmDialog, type ConfirmCopy } from './confirm-dialog.js';
 import { CopyButton } from './copy-button.js';
 import { ErrorBanner } from './error-banner.js';
 
-const KEPT_BECAUSE: Readonly<Record<ExampleKeptReason, string>> = {
-  published: 'it was published',
-  has_runs: 'it has runs',
-  edited: 'it was edited',
-  configured: 'settings were added to it',
-};
+const KEPT_BECAUSE: ReadonlyMap<string, string> = new Map<ExampleKeptReason, string>([
+  ['published', 'it was published'],
+  ['has_runs', 'it has runs'],
+  ['edited', 'it was edited'],
+  ['configured', 'settings were added to it'],
+]);
+
+// A reason a newer api adds still reads as something, never "undefined".
+const keptBecause = (reason: string): string => KEPT_BECAUSE.get(reason) ?? reason;
 
 const REMOVE: ConfirmCopy = {
   title: 'Remove untouched examples?',
@@ -70,7 +73,7 @@ function Removed(props: { result: ExampleRemoveResponse }): JSX.Element {
       </p>
       {kept.map(({ workflow_id, reason }) => (
         <p key={workflow_id} className="m-0">
-          Kept {workflow_id}: {KEPT_BECAUSE[reason]}.
+          Kept {workflow_id}: {keptBecause(reason)}.
         </p>
       ))}
     </section>
@@ -82,11 +85,26 @@ function Removed(props: { result: ExampleRemoveResponse }): JSX.Element {
  * The api keeps anything someone published, ran, edited or configured, and says why.
  */
 export function ExamplesActions(props: { hasExamples: boolean }): JSX.Element {
-  const load = useLoadExamples();
-  const remove = useRemoveExamples();
+  // Only the latest answer shows, so a load after a removal replaces its summary.
+  const [result, setResult] = useState<
+    | { kind: 'load'; data: ExampleLoadResponse }
+    | { kind: 'remove'; data: ExampleRemoveResponse }
+    | null
+  >(null);
+  const load = useLoadExamples((data) => {
+    setResult({ kind: 'load', data });
+  });
+  const remove = useRemoveExamples((data) => {
+    setResult({ kind: 'remove', data });
+  });
   const [confirming, setConfirming] = useState(false);
-  // Only the latest action's answer shows, so a load after a removal replaces its summary.
   const [last, setLast] = useState<'load' | 'remove' | null>(null);
+  const summary = useRef<HTMLDivElement>(null);
+  // Removing every example takes away the Remove button the confirm would hand focus back to,
+  // so the summary takes it instead.
+  useEffect(() => {
+    if (result?.kind === 'remove') summary.current?.focus();
+  }, [result]);
   const busy = load.isPending || remove.isPending;
   return (
     <div className="grid gap-2">
@@ -96,10 +114,11 @@ export function ExamplesActions(props: { hasExamples: boolean }): JSX.Element {
           disabled={busy}
           onClick={() => {
             setLast('load');
+            setResult(null);
             load.mutate();
           }}
         >
-          Load examples
+          {load.isPending ? 'Loading examples…' : 'Load examples'}
         </Button>
         {props.hasExamples && (
           <Button
@@ -109,14 +128,17 @@ export function ExamplesActions(props: { hasExamples: boolean }): JSX.Element {
               setConfirming(true);
             }}
           >
-            Remove untouched examples
+            {remove.isPending ? 'Removing examples…' : 'Remove untouched examples'}
           </Button>
         )}
       </div>
       {last === 'load' && load.isError && <ErrorBanner error={load.error} />}
-      {last === 'load' && load.data !== undefined && <Loaded result={load.data} />}
       {last === 'remove' && remove.isError && <ErrorBanner error={remove.error} />}
-      {last === 'remove' && remove.data !== undefined && <Removed result={remove.data} />}
+      {/* Mounted from the start, so a screen reader hears the summary when it lands. */}
+      <div ref={summary} tabIndex={-1} aria-live="polite" className="empty:hidden">
+        {result?.kind === 'load' && <Loaded result={result.data} />}
+        {result?.kind === 'remove' && <Removed result={result.data} />}
+      </div>
       <ConfirmDialog
         copy={confirming ? REMOVE : null}
         onCancel={() => {
@@ -125,6 +147,7 @@ export function ExamplesActions(props: { hasExamples: boolean }): JSX.Element {
         onConfirm={() => {
           setConfirming(false);
           setLast('remove');
+          setResult(null);
           remove.mutate();
         }}
       />

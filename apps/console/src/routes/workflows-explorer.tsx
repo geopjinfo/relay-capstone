@@ -157,7 +157,7 @@ export function WorkflowsExplorer(props: {
   const exampleIds = new Set((examples.data?.examples ?? []).map((e) => e.workflow_id));
   const role = useWorkspaceRole();
   // Loading needs workflows:write and removing workflows:publish, both editor and up.
-  const managesExamples = examplesOn && role !== 'viewer' && role !== 'approver';
+  const managesExamples = examplesOn && (role === 'editor' || role === 'admin' || role === 'owner');
   // Without projects the address's project is ignored, so the list stays the whole workspace.
   const folder = enabled && props.project !== undefined ? props.project : undefined;
   const current = projects.data?.find((p) => p.id === folder);

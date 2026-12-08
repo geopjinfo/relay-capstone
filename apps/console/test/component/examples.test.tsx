@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import type { ExampleList, WorkflowSummary } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 import { axeViolations } from '../support/axe.js';
-import { json, type Recorded, type Responder } from '../support/fake-api.js';
+import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderConsole, renderSignedIn, TEST_SESSION } from '../support/render.js';
 
 const FLAG = {
@@ -57,6 +57,7 @@ function world(opts: { loaded?: boolean } = {}) {
   });
   const routes: Record<string, Responder> = {
     'GET /ops/flags': flagsOn,
+    'GET /auth/session': () => json(200, { ...TEST_SESSION, workspace_role: 'editor' }),
     'GET /workflows?limit=50': () =>
       json(200, { workflows: loaded ? [TRIAGE, REFUND, MINE] : [MINE], next_cursor: null }),
     'GET /examples': () => json(200, examples()),
@@ -143,23 +144,61 @@ describe('example workflows in the console (REQ-346)', () => {
     const result = await screen.findByRole('region', { name: 'Examples removed' });
     expect(result).toHaveTextContent('Removed 1 example: example_wf_refund_once.');
     expect(result).toHaveTextContent('Kept example_wf_triage_guarded: it has runs.');
+    // The Remove button can be gone now, so the summary takes focus.
+    expect(result.parentElement).toHaveFocus();
     expect(exampleCalls(calls)).toContain('DELETE');
   });
 
-  it('REQ-346: a viewer sees the Example tags but no load or remove buttons', async () => {
-    renderSignedIn({
-      hash: '#/workflows',
-      routes: {
-        ...world({ loaded: true }),
-        'GET /auth/session': () => json(200, { ...TEST_SESSION, workspace_role: 'viewer' }),
-      },
-    });
+  it.each(['viewer', 'approver'] as const)(
+    'REQ-346: a %s sees the Example tags but no load or remove buttons',
+    async (role) => {
+      renderSignedIn({
+        hash: '#/workflows',
+        routes: {
+          ...world({ loaded: true }),
+          'GET /auth/session': () => json(200, { ...TEST_SESSION, workspace_role: role }),
+        },
+      });
+      await pageHeading('Workflows');
+      await waitFor(() => {
+        expect(within(table()).getAllByText('Example')).toHaveLength(2);
+      });
+      expect(screen.queryByRole('button', { name: 'Load examples' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Remove untouched examples' })).toBeNull();
+    },
+  );
+
+  it('REQ-346: a refused load shows the api error and loads nothing', async () => {
+    const user = userEvent.setup();
+    const routes = world();
+    routes['POST /examples'] = () =>
+      apiError(409, 'conflict', 'Another load of the examples is still running');
+    renderSignedIn({ hash: '#/workflows', routes });
     await pageHeading('Workflows');
+    await user.click(await screen.findByRole('button', { name: 'Load examples' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Another load of the examples is still running',
+    );
+    expect(screen.queryByRole('region', { name: 'Examples loaded' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Load examples' })).toBeEnabled();
+  });
+
+  it('REQ-346: the webhook secret is not kept in the query client once the load settles', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderSignedIn({ hash: '#/workflows', routes: world() });
+    await pageHeading('Workflows');
+    await user.click(await screen.findByRole('button', { name: 'Load examples' }));
+    await screen.findByRole('region', { name: 'Examples loaded' });
     await waitFor(() => {
-      expect(within(table()).getAllByText('Example')).toHaveLength(2);
+      expect(
+        JSON.stringify(
+          queryClient
+            .getMutationCache()
+            .getAll()
+            .map((m) => m.state.data),
+        ),
+      ).not.toContain('s3cr3t');
     });
-    expect(screen.queryByRole('button', { name: 'Load examples' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Remove untouched examples' })).toBeNull();
   });
 
   it('REQ-346: without the flag, or on a token tab, the page asks nothing about examples', async () => {
@@ -179,6 +218,9 @@ describe('example workflows in the console (REQ-346)', () => {
 
     const token = renderConsole({ hash: '#/workflows', routes });
     await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => {
+      expect(token.calls.some((c) => c.path.startsWith('/workflows'))).toBe(true);
+    });
     expect(screen.queryByRole('button', { name: 'Load examples' })).toBeNull();
     expect(exampleCalls(token.calls)).toEqual([]);
   });
