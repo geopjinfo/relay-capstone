@@ -149,7 +149,20 @@ describe('sheets_find_rows step', () => {
         opened(planned(find({ A: 'Open' }, { limit: 1 }))),
         ctx,
       ),
-    ).toMatchObject({ output: { count: 1, rows: [{ row: 4 }] } });
+    ).toMatchObject({ output: { count: 1, truncated: true, rows: [{ row: 4 }] } });
+    // A block that ends at the grid's last row has nothing past it to miss.
+    const atEnd = new FakeSideEffectClient().answer(
+      read(Array.from({ length: 1000 }, () => ['x'])),
+    );
+    expect(
+      await sheetsFindRowsExecutor({ client: atEnd }).execute(
+        opened(planned(find({ A: 'y' }, { first_row: 9_999_001 }))),
+        ctx,
+      ),
+    ).toMatchObject({ output: { count: 0, truncated: false } });
+    expect(decodeURIComponent(atEnd.requests[0]?.url ?? '')).toContain(
+      "'Leads'!A9999001:Z10000000",
+    );
     const empty = await sheetsFindRowsExecutor({
       client: new FakeSideEffectClient().answer(read(undefined)),
     }).execute(opened(planned(find({ A: 'Open' }))), ctx);
@@ -367,6 +380,9 @@ describe('sheets find and update publish checks', () => {
     ).toEqual([]);
     expect(paths(find({ b: 1 }), 'sheets_find_rows')).toEqual(['nodes.0.params.match']);
     expect(paths(find({ A: [1] }), 'sheets_find_rows')).toEqual(['nodes.0.params.match.A']);
+    expect(paths(find({ A: null }), 'sheets_find_rows')).toEqual(['nodes.0.params.match.A']);
+    expect(paths(find({ AB: 1 }), 'sheets_find_rows')).toEqual(['nodes.0.params.match.AB']);
+    expect(errors(find({ AB: 1 }, { last_column: 'AC' }), 'sheets_find_rows')).toEqual([]);
     expect(paths(find({ A: 1 }, { limit: 101 }), 'sheets_find_rows')).toEqual([
       'nodes.0.params.limit',
     ]);

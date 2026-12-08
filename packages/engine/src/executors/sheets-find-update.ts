@@ -120,8 +120,10 @@ const isCell = (v: unknown): v is Cell =>
 /**
  * Lists the rows of a tab whose cells equal `match` (REQ-473 part five, D-1661). A read: no step
  * key, retried like any read. Sheets can't filter by value, so the step reads SHEETS_SCAN_ROWS rows
- * from first_row, as unformatted values, and compares every cell exactly; `truncated` says when
- * the scan was full, so rows past it went unread.
+ * from first_row, as unformatted values, and compares every cell exactly. `truncated` says more
+ * rows may match than are listed: more matched than `limit`, or the block's last row holds data,
+ * so the tab goes on past it. Sheets leaves blank rows at the end of a block out of its answer, so
+ * data that resumes after them can't be seen from here.
  */
 export function sheetsFindRowsExecutor(deps: { client: SideEffectClient }): NodeExecutor {
   return {
@@ -176,18 +178,21 @@ export function sheetsFindRowsExecutor(deps: { client: SideEffectClient }): Node
             ...refused('upstream_invalid_response', 'Sheets answered with values not a list'),
             attempts: [sentRecord(response, 'upstream_invalid_response')],
           };
-        const truncated = values.length >= SHEETS_SCAN_ROWS && end < SHEETS_ROW_LIMIT;
+        const blockFull = values.length >= SHEETS_SCAN_ROWS && end < SHEETS_ROW_LIMIT;
         const rows: unknown[] = [];
+        let matched = 0;
         for (const [i, raw] of values.entries()) {
           const row: unknown[] = Array.isArray(raw) ? raw : [];
           const cellAt = (column: number): unknown => row[column - 1] ?? '';
           if (!match.wanted.every(([column, want]) => cellAt(column) === want)) continue;
+          matched += 1;
+          if (matched > limit) break;
           const cells: [string, Cell][] = [];
           for (const [c, cell] of row.entries())
             if (isCell(cell)) cells.push([columnLetters(c + 1), cell]);
           rows.push({ row: first + i, values: Object.fromEntries(cells) });
-          if (rows.length >= limit) break;
         }
+        const truncated = blockFull || matched > limit;
         return {
           kind: 'succeeded',
           output: { rows, count: rows.length, truncated },
@@ -273,7 +278,7 @@ export function sheetsUpdateRowExecutor(deps: { client: SideEffectClient }): Nod
           };
         return {
           kind: 'succeeded',
-          // Sheets leaves totalUpdatedCells out when nothing changed.
+          // proto3 JSON leaves a zero count out; read a missing one as 0 rather than fail.
           output: {
             spreadsheet_id: parts.id,
             row,

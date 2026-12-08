@@ -349,6 +349,19 @@ describe('sheets find and update through the worker', () => {
     expect(client.sent).toEqual([]);
   });
 
+  it("REQ-473: a connection that doesn't allow sheets.googleapis.com blocks an update too", async () => {
+    const v = await put('other_token_2', {
+      type: 'bearer',
+      secrets: { token: 'ya29Other' },
+      origins: ['https://docs.google.com:443'],
+    });
+    const runId = await trigger(post('other_token_2', 'sheets_find_rows'), { other_token_2: v });
+    const { step, run } = await runOnce(runId);
+    expect(step?.error?.code).toBe('destination_blocked');
+    expect(run?.status).toBe('failed');
+    expect(client.sent).toEqual([]);
+  });
+
   it('REQ-473: a worker with the extension catalog declares sheets_find_update_steps', () => {
     expect(
       declaredFeatures({

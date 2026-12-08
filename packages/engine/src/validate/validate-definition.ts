@@ -31,6 +31,7 @@ import {
 } from '../executors/sheets-find-update.js';
 import {
   badTabName,
+  columnNumber,
   SHEETS_COLUMN,
   SHEETS_COLUMNS_MAX,
   SPREADSHEET_ID,
@@ -1067,13 +1068,24 @@ function checkSheetsFindUpdate(node: NodeDef, base: string, issues: IssueList): 
   if (isJsonObject(match)) {
     const problem = sheetsMatchShapeProblem(match);
     if (problem !== null) issues.error('invalid_param_type', `${base}.params.match`, problem);
-    for (const [key, value] of Object.entries(match))
-      if (typeof value === 'object' && value !== null)
+    const last = node.params?.['last_column'];
+    const width = columnNumber(typeof last === 'string' && SHEETS_COLUMN.test(last) ? last : 'Z');
+    for (const [key, value] of Object.entries(match)) {
+      if (typeof value === 'object')
         issues.error(
           'invalid_param_type',
           `${base}.params.match.${key}`,
-          'a match value is text, a number, true/false or a template',
+          value === null
+            ? 'a match value is never null; use "" to match an empty cell'
+            : 'a match value is text, a number, true/false or a template',
         );
+      else if (SHEETS_COLUMN.test(key) && columnNumber(key) > width)
+        issues.error(
+          'invalid_param_type',
+          `${base}.params.match.${key}`,
+          `${key} sits past last_column; the find reads columns A to ${typeof last === 'string' ? last : 'Z'}`,
+        );
+    }
   }
   const limit = node.params?.['limit'];
   if (typeof limit === 'number' && findLimit(limit, SHEETS_FIND_MAX) === null)

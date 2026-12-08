@@ -546,7 +546,7 @@ export const EXTENSION_CATALOG_FILE: {
       }),
       output: Object.freeze({ rows: 'array', count: 'number', truncated: 'boolean' }),
       notes:
-        'Each row is {row, values}, with row its number on the tab and values keyed by column letter. Sheets cannot filter by value, so the step reads 1,000 rows from first_row as unformatted values (numbers as numbers, dates as shown) and compares each cell exactly: text compares case and all, and a number never equals its text. When truncated is true the scan was full, so rows past it went unread. A tab too wide for the answer cap fails the step; set last_column lower.',
+        "Each row is {row, values}, with row its number on the tab and values keyed by column letter. Sheets cannot filter by value, so the step reads 1,000 rows from first_row as unformatted values (numbers as numbers, dates as shown) and compares each cell exactly: text compares case and all, and a number never equals its text. truncated is true when more rows matched than limit, or the block's last row holds data so the tab goes on past it; data that resumes after blank rows at the end of the block is not seen. A tab too wide for the answer cap fails the step; set last_column lower. A first_row past the tab's grid fails the step (400).",
     }),
     Object.freeze({
       type: 'sheets_update_row',
@@ -589,7 +589,7 @@ export const EXTENSION_CATALOG_FILE: {
       }),
       output: Object.freeze({ spreadsheet_id: 'string', row: 'number', updated_cells: 'number' }),
       notes:
-        'Each named cell is its own range, so the cells between stay as they are. updated_cells counts the cells Sheets changed; writing the same values again counts them again.',
+        'Each named cell is its own range, so the cells between stay as they are. updated_cells counts the cells written; writing the same values again counts them again. A row or column past the tab\'s grid fails the step (400) rather than growing the tab. A literal row is text, such as "7".',
     }),
   ]),
 });
