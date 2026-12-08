@@ -160,9 +160,15 @@ export function WorkflowDetailPage(props: {
           </section>
           <Suspense fallback={<Loading />}>
             <WorkflowOperations workflow={masked(workflow.data)} compare={props.compare ?? null} />
-            {secretBindingsEnabled(boot) && <TenantSecrets workflow={workflow.data} />}
             <AuditHistory targetType="workflow" targetId={workflow.data.id} />
           </Suspense>
+          {secretBindingsEnabled(boot) && (
+            <SectionBoundary fallback="Tenant secrets couldn't be shown. Reload the page to try again.">
+              <Suspense fallback={<Loading />}>
+                <TenantSecrets workflow={workflow.data} />
+              </Suspense>
+            </SectionBoundary>
+          )}
         </>
       )}
     </section>

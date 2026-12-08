@@ -134,7 +134,7 @@ describe('tenant secrets on a workflow (REQ-384)', () => {
     expect(await axeViolations(section)).toEqual([]);
   });
 
-  it('REQ-384: Edit loads a tenant’s map, and clearing every name removes the tenant', async () => {
+  it('REQ-384: Edit loads a tenant’s map, and clearing every name removes the tenant after a confirm', async () => {
     const { user, calls } = openWorkflow({
       routes: {
         [`GET /workflows/${WF}/secret-bindings`]: () =>
@@ -160,8 +160,13 @@ describe('tenant secrets on a workflow (REQ-384)', () => {
     expect(stripe).toHaveValue('STRIPE_KEY_ACME');
     await user.selectOptions(stripe, '');
     await user.click(within(section).getByRole('button', { name: 'Save tenant secrets' }));
+    // Removing a tenant asks first; nothing is sent until it's confirmed.
+    const dialog = await screen.findByRole('alertdialog', { name: 'Remove acme’s secrets?' });
+    expect(puts(calls)).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
     expect(await within(section).findByText('Removed the bindings for acme.')).toBeInTheDocument();
     expect(JSON.parse(puts(calls)[0]?.body ?? 'null')).toEqual({ bindings: {} });
+    expect(within(section).getByRole('textbox', { name: 'Tenant' })).toHaveValue('');
   });
 
   it('REQ-384: refuses a malformed tenant before calling the api and shows the api’s refusal', async () => {
@@ -191,6 +196,101 @@ describe('tenant secrets on a workflow (REQ-384)', () => {
     expect(
       await within(section).findByText(/STRIPE_KEY_ACME has no active version/),
     ).toBeInTheDocument();
+  });
+
+  it('REQ-384: typing a listed tenant starts from its map, and a new tenant needs at least one pick', async () => {
+    const { user, calls } = openWorkflow({
+      routes: {
+        [`GET /workflows/${WF}/secret-bindings`]: () =>
+          json(200, {
+            tenants: [
+              {
+                tenant: 'acme',
+                bindings: { STRIPE_KEY: 'STRIPE_KEY_ACME' },
+                updated_at: AT,
+                updated_by: 'user:usr_1',
+              },
+            ],
+          }),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Tenant secrets' });
+    const tenant = await within(section).findByRole('textbox', { name: 'Tenant' });
+    await user.type(tenant, 'acme');
+    expect(within(section).getByRole('combobox', { name: 'Sends for STRIPE_KEY' })).toHaveValue(
+      'STRIPE_KEY_ACME',
+    );
+    await user.clear(tenant);
+    await user.type(tenant, 'newco');
+    // acme binds STRIPE_KEY, so leaving it unbound for newco would get newco's runs refused.
+    const stripe = within(section).getByRole('combobox', { name: 'Sends for STRIPE_KEY' });
+    expect(
+      within(stripe).getByRole('option', { name: 'Not bound (runs are refused)' }),
+    ).toBeInTheDocument();
+    expect(
+      within(section)
+        .getByRole('combobox', { name: 'Sends for CRM_TOKEN' })
+        .querySelector('option[value=""]')?.textContent,
+    ).toBe('Workspace secret CRM_TOKEN');
+    await user.selectOptions(stripe, '');
+    await user.click(within(section).getByRole('button', { name: 'Save tenant secrets' }));
+    expect(within(section).getByRole('alert')).toHaveTextContent(
+      'Pick at least one secret for newco.',
+    );
+    expect(puts(calls)).toEqual([]);
+  });
+
+  it('REQ-384: a bound secret without an active version stays visible in its picker', async () => {
+    const { user } = openWorkflow({
+      routes: {
+        [`GET /workflows/${WF}/secret-bindings`]: () =>
+          json(200, {
+            tenants: [
+              {
+                tenant: 'acme',
+                bindings: { STRIPE_KEY: 'OLD_KEY' },
+                updated_at: AT,
+                updated_by: 'user:usr_1',
+              },
+            ],
+          }),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Tenant secrets' });
+    await user.click(await within(section).findByRole('button', { name: /^Edit ?acme$/ }));
+    const stripe = within(section).getByRole('combobox', { name: 'Sends for STRIPE_KEY' });
+    expect(stripe).toHaveValue('OLD_KEY');
+    expect(
+      within(stripe).getByRole('option', { name: 'OLD_KEY (no active version)', selected: true }),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-384: without secrets:manage the bindings stay readable and no form is offered', async () => {
+    const { calls } = openWorkflow({
+      routes: {
+        [`GET /workflows/${WF}/secret-bindings`]: () =>
+          json(200, {
+            tenants: [
+              {
+                tenant: 'acme',
+                bindings: { STRIPE_KEY: 'STRIPE_KEY_ACME' },
+                updated_at: AT,
+                updated_by: 'user:usr_1',
+              },
+            ],
+          }),
+        'GET /secrets': () => apiError(403, 'forbidden', 'needs secrets:manage'),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Tenant secrets' });
+    expect(
+      await within(section).findByText('Only people who can manage secrets can change these.'),
+    ).toBeInTheDocument();
+    expect(within(section).getByRole('rowheader', { name: 'acme' })).toBeInTheDocument();
+    expect(within(section).queryByRole('button', { name: /^Edit/ })).toBeNull();
+    expect(within(section).queryByRole('textbox', { name: 'Tenant' })).toBeNull();
+    expect(puts(calls)).toEqual([]);
+    expect(await axeViolations(section)).toEqual([]);
   });
 
   it('REQ-384: the section and its read stay away with the flag off or outside production', async () => {
@@ -244,6 +344,9 @@ describe('API keys carry a tenant (REQ-384)', () => {
       'globex',
     );
     await user.click(screen.getByRole('checkbox', { name: 'runs:write' }));
+    const form = screen.getByRole('button', { name: 'Create API key' }).closest('form');
+    if (form === null) throw new Error('no form');
+    expect(await axeViolations(form)).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Create API key' }));
     expect(await screen.findByRole('heading', { name: 'API key created' })).toBeInTheDocument();
     const post = calls.find((c) => c.method === 'POST' && c.path === '/api-keys');

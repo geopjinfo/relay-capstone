@@ -1,20 +1,33 @@
-import type { Workflow } from '@relay/contract';
+import type { TenantSecretBindings, Workflow } from '@relay/contract';
 import { useId, useRef, useState, type JSX, type SubmitEvent } from 'react';
-import { ApiError } from '../api/api-fetch.js';
 import { Button } from '../components/button.js';
+import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { Time } from '../components/time.js';
 import { useSecretBindings } from '../hooks/use-secret-bindings.js';
 import { useSecrets } from '../hooks/use-secrets.js';
+import { isForbidden } from './settings-controls.js';
 import { referencedSecretNames, TENANT } from './tenant-secret-names.js';
 
 const FIELD = 'min-w-0 font-sans text-sm tracking-normal normal-case';
 
+type Bindings = Readonly<Record<string, string>>;
+
+function onlyChosen(names: readonly string[], map: Bindings): Record<string, string> {
+  return Object.fromEntries(
+    names.flatMap((n) => {
+      const bound = map[n];
+      return bound === undefined || bound === '' ? [] : [[n, bound] as const];
+    }),
+  );
+}
+
 /**
  * Per-tenant secret bindings on a workflow (REQ-384, D-1831): which workspace secret a run
  * started by a tenant's API key sends in place of each name the definition references. Shown
- * only in production with `RELAY_SECRET_BINDINGS` on; the api checks the role on save.
+ * only in production with `RELAY_SECRET_BINDINGS` on. The list needs `workflows:read`; the
+ * form needs `secrets:manage`, so without it the list stays read-only.
  */
 export function TenantSecrets(props: { workflow: Workflow }): JSX.Element {
   const { workflow } = props;
@@ -22,45 +35,48 @@ export function TenantSecrets(props: { workflow: Workflow }): JSX.Element {
   const { bindings, save } = useSecretBindings(workflow.id);
   const { secrets } = useSecrets();
   const [tenant, setTenant] = useState('');
-  const [map, setMap] = useState<Record<string, string>>({});
+  const [map, setMap] = useState<Bindings>({});
   const [invalid, setInvalid] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const tenantInput = useRef<HTMLInputElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const hintId = useId();
+  const tenantError = useId();
 
-  const choices = (secrets.data ?? [])
-    .filter((s) => s.current_version !== null)
-    .map((s) => s.name)
-    .sort();
+  const listed = bindings.data ?? [];
+  const find = (label: string): TenantSecretBindings | undefined =>
+    listed.find((t) => t.tenant === label);
+  const active = new Set(
+    (secrets.data ?? []).filter((s) => s.current_version !== null).map((s) => s.name),
+  );
+  const choices = [...active].sort();
 
-  function edit(target: string, current: Readonly<Record<string, string>>): void {
-    setTenant(target);
+  function load(label: string, current: Bindings): void {
+    setTenant(label);
     setMap({ ...current });
+  }
+
+  function clearMessages(): void {
     setInvalid(null);
     setSaved(null);
+    save.reset();
+  }
+
+  function edit(target: TenantSecretBindings): void {
+    clearMessages();
+    load(target.tenant, target.bindings);
     tenantInput.current?.focus();
   }
 
-  function submit(event: SubmitEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    const label = tenant.trim();
-    if (!TENANT.test(label)) {
-      setInvalid('Enter a tenant: lower case letters, digits, _ or -, at most 64.');
-      return;
-    }
-    setInvalid(null);
-    setSaved(null);
-    const chosen = Object.fromEntries(
-      names.flatMap((n) => {
-        const bound = map[n];
-        return bound === undefined || bound === '' ? [] : [[n, bound] as const];
-      }),
-    );
+  function send(label: string, chosen: Record<string, string>): void {
     save.mutate(
       { tenant: label, bindings: chosen },
       {
         onSuccess: () => {
+          // A fresh form, so the next tenant never inherits this one's picks.
+          load('', {});
           setSaved(
             Object.keys(chosen).length === 0
               ? `Removed the bindings for ${label}.`
@@ -71,139 +87,240 @@ export function TenantSecrets(props: { workflow: Workflow }): JSX.Element {
     );
   }
 
-  let body: JSX.Element;
-  if (bindings.isPending) body = <Loading />;
-  else if (bindings.error instanceof ApiError && bindings.error.status === 403)
-    body = <p className="m-0">You can't view tenant secrets for this workflow.</p>;
-  else if (bindings.data === undefined)
-    body = (
+  function submit(event: SubmitEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    clearMessages();
+    const label = tenant.trim();
+    if (!TENANT.test(label)) {
+      setInvalid('Enter a tenant: lower case letters, digits, _ or -, at most 64.');
+      tenantInput.current?.focus();
+      return;
+    }
+    const chosen = onlyChosen(names, map);
+    if (Object.keys(chosen).length === 0) {
+      if (find(label) === undefined) {
+        setInvalid(`Pick at least one secret for ${label}.`);
+        return;
+      }
+      // An empty map deletes the tenant, and its runs may then be refused: ask first.
+      setRemoving(label);
+      return;
+    }
+    send(label, chosen);
+  }
+
+  function boundByOthers(name: string, label: string): boolean {
+    return listed.some((t) => t.tenant !== label && Object.hasOwn(t.bindings, name));
+  }
+
+  function section(body: JSX.Element): JSX.Element {
+    return (
+      <section aria-labelledby={titleId} className="grid gap-2">
+        <h2 id={titleId}>Tenant secrets</h2>
+        <p className="m-0 text-sm">
+          A run started by a tenant’s API key sends the secret bound here in place of the one the
+          workflow names.
+        </p>
+        {body}
+      </section>
+    );
+  }
+
+  if (bindings.isPending) return section(<Loading />);
+  if (bindings.data === undefined)
+    return section(
+      isForbidden(bindings.error) ? (
+        <p className="m-0">You can’t view tenant secrets for this workflow.</p>
+      ) : (
+        <ErrorBanner
+          error={bindings.error}
+          onRetry={() => {
+            void bindings.refetch();
+          }}
+        />
+      ),
+    );
+  const canManage = !isForbidden(secrets.error);
+
+  let form: JSX.Element;
+  if (!canManage)
+    form = <p className="m-0 text-sm">Only people who can manage secrets can change these.</p>;
+  else if (names.length === 0)
+    form = <p className="m-0">This workflow references no secrets, so there is nothing to bind.</p>;
+  else if (secrets.isPending) form = <Loading />;
+  else if (secrets.data === undefined)
+    form = (
       <ErrorBanner
-        error={bindings.error}
+        error={secrets.error}
         onRetry={() => {
-          void bindings.refetch();
+          void secrets.refetch();
         }}
       />
     );
   else
-    body = (
-      <>
-        {bindings.data.length === 0 ? (
-          <p className="m-0">No tenant has its own secrets on this workflow.</p>
-        ) : (
-          <div className="table-scroll" role="region" aria-label="Tenant bindings" tabIndex={0}>
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Tenant</th>
-                  <th scope="col">Sends</th>
-                  <th scope="col">Updated</th>
+    form = (
+      <form
+        onSubmit={submit}
+        aria-describedby={hintId}
+        className="grid gap-2 rounded-control border border-border bg-surface p-3"
+      >
+        <p id={hintId} className="m-0 text-sm">
+          Saving replaces the tenant’s whole map. Pick the secret its runs send for each name; a
+          name left unbound sends the workspace secret, unless another tenant binds it, and then the
+          tenant’s runs are refused. Leave every name unbound to remove the tenant.
+        </p>
+        <label className="grid max-w-72 gap-1 label-caps">
+          Tenant
+          <input
+            ref={tenantInput}
+            className={FIELD}
+            name="tenant"
+            maxLength={64}
+            autoComplete="off"
+            value={tenant}
+            aria-invalid={invalid !== null && !TENANT.test(tenant.trim())}
+            aria-describedby={invalid === null ? undefined : tenantError}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              // Typing a listed tenant starts from its map, so a save never drops a binding
+              // nobody looked at.
+              const existing = find(value.trim());
+              if (existing !== undefined) load(value, existing.bindings);
+              else setTenant(value);
+            }}
+          />
+        </label>
+        {names.map((name) => {
+          const value = map[name] ?? '';
+          const stale = value !== '' && !active.has(value);
+          return (
+            <label key={name} className="grid max-w-72 gap-1 label-caps">
+              {`Sends for ${name}`}
+              <select
+                className={FIELD}
+                value={value}
+                onChange={(event) => {
+                  const next = event.currentTarget.value;
+                  setMap((m) => ({ ...m, [name]: next }));
+                }}
+              >
+                <option value="">
+                  {boundByOthers(name, tenant.trim())
+                    ? 'Not bound (runs are refused)'
+                    : `Workspace secret ${name}`}
+                </option>
+                {stale && <option value={value}>{`${value} (no active version)`}</option>}
+                {choices.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+          );
+        })}
+        {invalid !== null && (
+          <p id={tenantError} role="alert">
+            {invalid}
+          </p>
+        )}
+        {save.isError && <ErrorBanner error={save.error} />}
+        <Button
+          ref={saveButton}
+          type="submit"
+          className="justify-self-start"
+          disabled={save.isPending}
+        >
+          Save tenant secrets
+        </Button>
+      </form>
+    );
+
+  return section(
+    <>
+      {listed.length === 0 ? (
+        <p className="m-0">No tenant has its own secrets on this workflow.</p>
+      ) : (
+        <div className="table-scroll" role="region" aria-label="Tenant bindings" tabIndex={0}>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Tenant</th>
+                <th scope="col">Sends</th>
+                <th scope="col">Updated</th>
+                {canManage && (
                   <th scope="col">
                     <span className="sr-only">Actions</span>
                   </th>
-                </tr>
-              </thead>
-              <tbody>
-                {bindings.data.map((t) => (
-                  <tr key={t.tenant}>
-                    <th scope="row">
-                      <code>{t.tenant}</code>
-                    </th>
-                    <td>
-                      <ul className="m-0 grid list-none gap-1 p-0">
-                        {Object.entries(t.bindings).map(([name, bound]) => (
-                          <li key={name}>
-                            <code>{bound}</code> for <code>{name}</code>
-                          </li>
-                        ))}
-                      </ul>
-                    </td>
-                    <td>
-                      <Time value={t.updated_at} /> by {t.updated_by}
-                    </td>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {listed.map((t) => (
+                <tr key={t.tenant}>
+                  <th scope="row">
+                    <code>{t.tenant}</code>
+                  </th>
+                  <td>
+                    <ul className="m-0 grid list-none gap-1 p-0">
+                      {Object.entries(t.bindings).map(([name, bound]) => (
+                        <li key={name}>
+                          <code>{bound}</code> for <code>{name}</code>
+                        </li>
+                      ))}
+                    </ul>
+                  </td>
+                  <td>
+                    <Time value={t.updated_at} /> by {t.updated_by}
+                  </td>
+                  {canManage && (
                     <td>
                       <Button
                         variant="secondary"
                         onClick={() => {
-                          edit(t.tenant, t.bindings);
+                          edit(t);
                         }}
                       >
                         Edit<span className="sr-only"> {t.tenant}</span>
                       </Button>
                     </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {names.length === 0 ? (
-          <p className="m-0">This workflow references no secrets, so there is nothing to bind.</p>
-        ) : (
-          <form
-            onSubmit={submit}
-            aria-describedby={hintId}
-            className="grid gap-2 rounded-control border border-border bg-surface p-3"
-          >
-            <p id={hintId} className="m-0 text-sm">
-              Pick the secret this tenant’s runs send for each name. Leave every name on the
-              workspace secret to remove the tenant.
-            </p>
-            <label className="grid max-w-72 gap-1 label-caps">
-              Tenant
-              <input
-                ref={tenantInput}
-                className={FIELD}
-                name="tenant"
-                maxLength={64}
-                autoComplete="off"
-                value={tenant}
-                onChange={(event) => {
-                  setTenant(event.currentTarget.value);
-                }}
-              />
-            </label>
-            {names.map((name) => (
-              <label key={name} className="grid max-w-72 gap-1 label-caps">
-                {`Sends for ${name}`}
-                <select
-                  className={FIELD}
-                  value={map[name] ?? ''}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setMap((m) => ({ ...m, [name]: value }));
-                  }}
-                >
-                  <option value="">Workspace secret {name}</option>
-                  {choices.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-            {invalid !== null && <p role="alert">{invalid}</p>}
-            {save.isError && <ErrorBanner error={save.error} />}
-            {secrets.isError && <ErrorBanner error={secrets.error} />}
-            <p aria-live="polite" className="m-0 text-sm">
-              {saved}
-            </p>
-            <Button type="submit" className="justify-self-start" disabled={save.isPending}>
-              Save tenant secrets
-            </Button>
-          </form>
-        )}
-      </>
-    );
-
-  return (
-    <section aria-labelledby={titleId} className="grid gap-2">
-      <h2 id={titleId}>Tenant secrets</h2>
-      <p className="m-0 text-sm">
-        A run started by a tenant’s API key sends the secret bound here in place of the one the
-        workflow names. A tenant without a binding that another tenant has is refused.
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {form}
+      <p aria-live="polite" className="m-0 text-sm">
+        {saved}
       </p>
-      {body}
-    </section>
+      <ConfirmDialog
+        copy={
+          removing === null
+            ? null
+            : {
+                title: `Remove ${removing}’s secrets?`,
+                description: (
+                  <span className="wrap-anywhere">
+                    Runs started by {removing}’s keys will send the workspace secrets, or be refused
+                    where another tenant binds a name.
+                  </span>
+                ),
+                confirm: 'Remove',
+                destructive: true,
+              }
+        }
+        onCancel={() => {
+          setRemoving(null);
+          saveButton.current?.focus();
+        }}
+        onConfirm={() => {
+          if (removing === null) return;
+          send(removing, {});
+          setRemoving(null);
+        }}
+      />
+    </>,
   );
 }

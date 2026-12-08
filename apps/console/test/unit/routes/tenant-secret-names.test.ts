@@ -20,7 +20,12 @@ describe('tenant secret names (REQ-384)', () => {
           ...first,
           params: {
             headers: { a: { $secret: 'ZED' }, b: { $secret: 'ALPHA' } },
-            body: [{ deep: { $secret: 'ZED' } }, { $secret: 'X', more: true }, { $secret: 3 }],
+            body: [
+              { deep: { $secret: 'ZED' } },
+              { $secret: 'X', more: { $secret: 'INSIDE' } },
+              { $secret: 3 },
+              { $secret: '9bad' },
+            ],
           },
         },
         ...rest,
