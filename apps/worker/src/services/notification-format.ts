@@ -116,7 +116,7 @@ function enumDriftText(data: Record<string, unknown>): string {
   const day = isDay(data.day) ? data.day : 'an unknown day';
   const total = positive(data.total);
   const base = positive(data.baseline_total);
-  return `AI enum drift: step ${node} of workflow ${workflow} answered ${field} = ${enumValue(data.value)} in ${sharePercent(data.share)} of ${total === null ? 'its' : `${total}`} declared answers on ${day}, against ${sharePercent(data.baseline_share)}${base === null ? '' : ` of ${base}`} over the 7 days before.`;
+  return `AI enum drift: step ${node} of workflow ${workflow} answered ${field} = ${enumValue(data.value)} in ${sharePercent(data.share)} of ${total ?? 'its'} declared answers on ${day}, against ${sharePercent(data.baseline_share)}${base === null ? '' : ` of ${base}`} over the 7 days before.`;
 }
 
 /** One line for a person, from a delivery's stored payload (REQ-440). */
