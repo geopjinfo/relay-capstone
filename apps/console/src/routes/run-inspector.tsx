@@ -278,7 +278,12 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                 </p>
               ) : (
                 <div className="grid content-start gap-2">
-                  <StepInspector key={step.step_seq} step={step} definition={run.data.definition} />
+                  <StepInspector
+                    key={step.step_seq}
+                    step={step}
+                    definition={run.data.definition}
+                    steps={run.data.steps}
+                  />
                   <a href={runStepHref(runId, null)} className="text-sm">
                     Close step {step.step_seq}
                   </a>
