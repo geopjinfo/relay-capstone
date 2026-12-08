@@ -1182,6 +1182,22 @@ Support triage is left out of `RELAY_DEMO_WORKFLOWS`: the mock model answers in 
 
 To move the mock GitHub or change the token after the first deploy, start from a fresh database: the seeds and the stored token are insert-if-absent (D-1715).
 
+### Hosted trial on a shared VPS
+
+`deploy/hosted-trial/vps/` runs the same showcase trial on a VPS that already serves other things (D-1718). The trial is a guest there: project `relay-trial`, its own network, volume and Postgres, no published port except the edge on `127.0.0.1:18088`, a CPU and memory cap on every service (2.7 GB at the caps while running, 3.5 GB during the start-up migration, so give it about 4 GB free), and no Docker socket, so the Try page has no Kill worker. The host's reverse proxy keeps 80 and 443 and forwards the trial's domain to the edge.
+
+1. Install Docker Engine with the Compose plugin, 2.24 or later (`docker compose version`). Point the trial's domain (for example `trial.example.com`) at the VPS with an A record.
+2. Clone the repository on the VPS and, from its root, run `bash deploy/hosted-trial/vps/deploy.sh up`. The first run writes the secrets to `~/.config/relay-trial/env` (mode 600; `RELAY_VPS_ENV` moves it), builds the images, starts the stack and ends with `Trial is up`. Keep that file: the KEK in it unseals the stored token.
+3. Add the domain to the host's proxy:
+   - nginx: `deploy/hosted-trial/vps/proxy/nginx.conf`, then `certbot --nginx -d trial.example.com`.
+   - Caddy: the site block in `proxy/Caddyfile`, then `caddy reload`.
+   - Traefik on the host: `proxy/traefik.yml` in its file provider's directory.
+   - A proxy that runs in a container (Traefik, Caddy, nginx proxy manager): it can't reach the host's loopback. Set `RELAY_VPS_PROXY_NETWORK` to its Docker network and `RELAY_VPS_DOMAIN` to the domain in the env file, and run `deploy.sh up` again. The edge joins that network as `relay-trial-edge:8088`, with Traefik labels for the domain.
+4. Open `https://trial.example.com/console/#/try`, start the trial and run the showcases. Then check that visitors are counted apart, as for Render: from two networks, the api log's `remote_address` for `POST /demo/visitors` must differ (`deploy.sh logs | grep demo/visitors`). The same address twice means the proxy isn't appending the visitor to `X-Forwarded-For`.
+5. Optional landing page: set `RELAY_VPS_SITE_URL` (the site's own https origin) and `RELAY_VPS_TRY_URL` (`https://trial.example.com/console/#/try`) in the env file, run `deploy.sh up`, and point the site's domain at `127.0.0.1:18085` the same way.
+
+`deploy.sh status` shows the services and the edge's `/ready`; `deploy.sh down` stops the trial and keeps the database. To update, `git pull` and `deploy.sh up`. To start over, `deploy.sh down` and `docker volume rm relay-trial_pgdata`.
+
 
 ## Limits
 

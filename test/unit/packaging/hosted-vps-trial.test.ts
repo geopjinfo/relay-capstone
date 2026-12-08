@@ -1,0 +1,219 @@
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+
+// REQ-486 part six (D-1718): the hosted trial on a VPS that runs other services too.
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+const read = (path: string): string => readFileSync(join(repoRoot, path), 'utf8');
+const record = (v: unknown): Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? { ...v } : {};
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? Array.from<unknown>(v) : []);
+
+const TOKENS = {
+  RELAY_DEMO_TOKEN: 'x'.repeat(43),
+  RELAY_CHAOS_TOKEN: 'c'.repeat(40),
+  CHAOS_GATE_TOKEN: 'g'.repeat(40),
+  RELAY_DEMO_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
+  RELAY_DEMO_GITHUB_TOKEN: 'h'.repeat(40),
+};
+const VPS = 'deploy/hosted-trial/vps/compose.vps.yaml';
+const PROXY_NET = 'deploy/hosted-trial/vps/compose.vps-proxy-network.yaml';
+
+function config(extra: readonly string[], profiles: readonly string[], env = {}) {
+  const out = execFileSync(
+    'docker',
+    [
+      'compose',
+      ...['compose.yaml', 'compose.demo.yaml', VPS, ...extra].flatMap((f) => ['-f', f]),
+      ...profiles.flatMap((p) => ['--profile', p]),
+      'config',
+      '--format',
+      'json',
+    ],
+    { cwd: repoRoot, encoding: 'utf8', env: { ...process.env, ...TOKENS, ...env } },
+  );
+  return record(JSON.parse(out));
+}
+
+const trial = config([], ['demo']);
+const services = record(trial['services']);
+const service = (name: string) => record(services[name]);
+const ONE_SHOT = new Set(['migrate', 'demo-secrets']);
+
+describe('REQ-486: the hosted trial on a shared VPS', () => {
+  it('REQ-486: runs as its own project, network and volume, with its own Postgres', () => {
+    expect(trial['name']).toBe('relay-trial');
+    expect(record(record(trial['networks'])['default'])['name']).toBe('relay-trial_default');
+    expect(Object.keys(record(trial['volumes']))).toEqual(['pgdata']);
+    expect(list(service('postgres')['volumes']).map((v) => record(v)['source'])).toEqual([
+      'pgdata',
+    ]);
+    // Every app talks to the stack's own Postgres by its service name, never the host's.
+    for (const name of ['api', 'worker', 'chaos', 'migrate', 'demo-secrets'])
+      expect(String(record(service(name)['environment'])['DATABASE_URL']), name).toMatch(
+        /@postgres:5432\//,
+      );
+  });
+
+  it('REQ-486: publishes nothing but the edge, on loopback', () => {
+    const published = Object.entries(services).flatMap(([name, s]) =>
+      list(record(s)['ports']).map(
+        (p) => `${name} ${String(record(p)['host_ip'])}:${String(record(p)['published'])}`,
+      ),
+    );
+    expect(published).toEqual(['demo-edge 127.0.0.1:18088']);
+    const withSite = record(config([], ['demo', 'site'])['services']);
+    expect(list(record(withSite['site'])['ports']).map((p) => record(p)['host_ip'])).toEqual([
+      '127.0.0.1',
+    ]);
+  });
+
+  it('REQ-486: caps memory and CPU on every service, and restarts the long-running ones', () => {
+    const all = { ...services, site: record(config([], ['demo', 'site'])['services'])['site'] };
+    for (const [name, s] of Object.entries(all)) {
+      const limits = record(record(record(record(s)['deploy'])['resources'])['limits']);
+      expect(Number(limits['memory']), name).toBeGreaterThan(0);
+      expect(Number(limits['cpus']), name).toBeGreaterThan(0);
+      if (!ONE_SHOT.has(name)) expect(record(s)['restart'], name).toBe('unless-stopped');
+    }
+    expect(record(service('worker')['deploy'])['replicas']).toBe(2);
+  });
+
+  it('REQ-486: never mounts the Docker socket, so there is no gate and no kill switch', () => {
+    expect(Object.keys(services)).not.toContain('chaos-gate');
+    for (const [name, s] of Object.entries(services))
+      for (const v of list(record(s)['volumes']))
+        expect(String(record(v)['source']), name).not.toContain('docker.sock');
+    expect(Object.keys(record(service('chaos')['environment']))).not.toContain('CHAOS_GATE_TOKEN');
+    expect(Object.keys(record(service('chaos')['depends_on'])).sort()).toEqual([
+      'mock-world',
+      'postgres',
+    ]);
+    // No profile deploy.sh turns on starts the gate.
+    const script = read('deploy/hosted-trial/vps/deploy.sh');
+    const profiles = [...script.matchAll(/--profile (\w[\w-]*)/g)].map((m) => m[1]);
+    expect([...new Set(profiles)].sort()).toEqual(['demo', 'site']);
+    expect(list(service('chaos-gate')['profiles'])).toEqual([]);
+  });
+
+  it('REQ-486: the edge is the hosted one, reading the visitor past the host proxy', () => {
+    const edge = service('demo-edge');
+    expect(list(edge['volumes']).map((v) => record(v)['source'])).toEqual([
+      join(repoRoot, 'deploy/hosted-trial/edge.Caddyfile'),
+    ]);
+    expect(record(edge['environment'])).toEqual({
+      PORT: '8088',
+      RELAY_API_HOST: 'api',
+      RELAY_CHAOS_HOST: 'chaos',
+    });
+  });
+
+  it('REQ-486: a proxy in a container reaches the edge on its own network, with Traefik labels', () => {
+    const viaNet = config([PROXY_NET], ['demo'], {
+      RELAY_VPS_PROXY_NETWORK: 'proxy-net',
+      RELAY_VPS_DOMAIN: 'trial.example.com',
+    });
+    const edge = record(record(viaNet['services'])['demo-edge']);
+    expect(record(record(edge['networks'])['proxy'])['aliases']).toEqual(['relay-trial-edge']);
+    expect(record(record(viaNet['networks'])['proxy'])).toMatchObject({
+      name: 'proxy-net',
+      external: true,
+    });
+    expect(record(edge['labels'])).toMatchObject({
+      'traefik.enable': 'true',
+      'traefik.docker.network': 'proxy-net',
+      'traefik.http.routers.relay-trial.rule': 'Host(`trial.example.com`)',
+      'traefik.http.services.relay-trial.loadbalancer.server.port': '8088',
+    });
+  });
+
+  it('REQ-486: the proxy snippets forward to the loopback edge and append the visitor', () => {
+    const nginx = read('deploy/hosted-trial/vps/proxy/nginx.conf');
+    expect(nginx).toContain('proxy_pass http://127.0.0.1:18088;');
+    expect(nginx).toContain('proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;');
+    expect(nginx).toContain('proxy_buffering off;');
+    expect(read('deploy/hosted-trial/vps/proxy/Caddyfile')).toMatch(
+      /reverse_proxy 127\.0\.0\.1:18088/,
+    );
+    expect(read('deploy/hosted-trial/vps/proxy/traefik.yml')).toContain(
+      'url: http://127.0.0.1:18088',
+    );
+  });
+});
+
+describe('REQ-486: deploy.sh', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relay-vps-'));
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  // Stand-ins that record their arguments, so the script runs without Docker or a network.
+  const fake = (name: string, body: string) => {
+    writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(dir, name), 0o755);
+  };
+  fake(
+    'docker',
+    `if [ "$2" = version ]; then echo 2.29.1; exit 0; fi\necho "$@" >> "${dir}/docker.log"`,
+  );
+  fake('curl', 'exit 0');
+  const run = (args: readonly string[], env: Record<string, string> = {}) =>
+    execFileSync('bash', ['deploy/hosted-trial/vps/deploy.sh', ...args], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      env: { PATH: `${dir}:${String(process.env.PATH)}`, HOME: dir, ...env },
+    });
+
+  it('REQ-486: makes the secrets once, readable by its owner only, and keeps them', () => {
+    const envFile = join(dir, 'trial.env');
+    run(['status'], { RELAY_VPS_ENV: envFile });
+    expect(statSync(envFile).mode & 0o777).toBe(0o600);
+    const first = readFileSync(envFile, 'utf8');
+    for (const key of [
+      'RELAY_DEMO_TOKEN',
+      'RELAY_CHAOS_TOKEN',
+      'RELAY_DEMO_SECRETS_KEK',
+      'RELAY_DEMO_GITHUB_TOKEN',
+      'CHAOS_GATE_TOKEN',
+    ])
+      expect(first, key).toMatch(new RegExp(`^${key}=[A-Za-z0-9+/]{43}=$`, 'm'));
+    run(['status'], { RELAY_VPS_ENV: envFile });
+    expect(readFileSync(envFile, 'utf8')).toBe(first);
+  });
+
+  it('REQ-486: runs one project from the three files, and down keeps the database', () => {
+    const envFile = join(dir, 'down.env');
+    rmSync(join(dir, 'docker.log'), { force: true });
+    run(['down'], { RELAY_VPS_ENV: envFile });
+    const calls = readFileSync(join(dir, 'docker.log'), 'utf8').trim().split('\n');
+    expect(calls).toEqual([
+      `compose -p relay-trial -f compose.yaml -f compose.demo.yaml -f ${VPS} --profile demo down --remove-orphans`,
+    ]);
+  });
+
+  it('REQ-486: adds the site and the proxy network only when asked', () => {
+    const envFile = join(dir, 'site.env');
+    run(['status'], { RELAY_VPS_ENV: envFile });
+    writeFileSync(
+      envFile,
+      readFileSync(envFile, 'utf8')
+        .replace('RELAY_VPS_SITE_URL=', 'RELAY_VPS_SITE_URL=https://relay.example.com')
+        .replace('RELAY_VPS_PROXY_NETWORK=', 'RELAY_VPS_PROXY_NETWORK=proxy-net')
+        .replace('RELAY_VPS_DOMAIN=', 'RELAY_VPS_DOMAIN=trial.example.com'),
+    );
+    rmSync(join(dir, 'docker.log'), { force: true });
+    run(['down'], { RELAY_VPS_ENV: envFile });
+    expect(readFileSync(join(dir, 'docker.log'), 'utf8').trim()).toBe(
+      `compose -p relay-trial -f compose.yaml -f compose.demo.yaml -f ${VPS} -f ${PROXY_NET} --profile demo --profile site down --remove-orphans`,
+    );
+  });
+
+  it('REQ-486: refuses a Compose too old for the override tags', () => {
+    fake('docker', 'echo 2.20.3');
+    expect(() => run(['status'], { RELAY_VPS_ENV: join(dir, 'old.env') })).toThrow(
+      /2\.24 or later/,
+    );
+  });
+});

@@ -1,0 +1,8 @@
+# The hosted trial behind the host's Caddy (REQ-486 part six). Add this site block to the host's
+# Caddyfile, replace trial.example.com with the trial's domain, and run caddy reload. Caddy gets
+# the certificate itself and appends the visitor to X-Forwarded-For, which the trial edge reads.
+trial.example.com {
+	reverse_proxy 127.0.0.1:18088 {
+		flush_interval -1
+	}
+}

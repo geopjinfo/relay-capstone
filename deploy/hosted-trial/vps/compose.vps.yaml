@@ -1,0 +1,105 @@
+# The hosted trial on a shared VPS (REQ-486 part six, D-1718): the demo overlay's showcases on a
+# host that runs other services too. Load it last, through deploy.sh in this folder:
+#   docker compose -p relay-trial -f compose.yaml -f compose.demo.yaml \
+#     -f deploy/hosted-trial/vps/compose.vps.yaml --profile demo up -d
+# Its own project, network and volumes; no host port except the edge (and the site, if asked
+# for) on 127.0.0.1, behind the host's reverse proxy; a memory and CPU cap on every service;
+# its own Postgres. No Docker socket: the gate stays off, so the Try page has no Kill worker.
+name: relay-trial
+
+x-limits: &limits
+  restart: unless-stopped
+
+services:
+  # Nothing of the core stack is published: the host's own services may use these ports.
+  postgres:
+    <<: *limits
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 768M }
+
+  mock-world:
+    <<: *limits
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128M }
+
+  # The pack's mock model; the demo workers use the scripted model on the controller instead.
+  mock-llm:
+    <<: *limits
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128M }
+
+  migrate:
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+  demo-secrets:
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  api:
+    <<: *limits
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+  # Two workers, so a run survives one of them restarting; each capped on its own.
+  worker:
+    <<: *limits
+    deploy:
+      replicas: 2
+      resources:
+        limits: { cpus: "0.75", memory: 384M }
+
+  # The controller without its gate (D-1714): email outage, order reset, scripted model and mock
+  # GitHub, no kill switch. compose.demo.yaml still needs CHAOS_GATE_TOKEN set to load; deploy.sh
+  # fills it with a value nothing reads.
+  chaos:
+    <<: *limits
+    environment:
+      CHAOS_GATE_TOKEN: !reset null
+    depends_on: !override
+      postgres: { condition: service_healthy }
+      mock-world: { condition: service_started }
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
+  # The gate holds the Docker socket, which on a shared host means every container on it, so it
+  # never starts here: no profile this deploy turns on names it.
+  chaos-gate:
+    profiles: !override ["docker-socket-never-on-a-shared-host"]
+
+  # The one way in: the hosted trial's edge, on loopback for the host's reverse proxy. It reads
+  # X-Forwarded-For right to left past private hops, so the proxy must append the visitor to it.
+  demo-edge:
+    <<: *limits
+    environment:
+      PORT: "8088"
+      RELAY_API_HOST: api
+      RELAY_CHAOS_HOST: chaos
+    volumes: !override ["./deploy/hosted-trial/edge.Caddyfile:/etc/caddy/Caddyfile:ro"]
+    ports: !override ["127.0.0.1:${RELAY_VPS_EDGE_PORT:-18088}:8088"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 128M }
+
+  # The landing page, only with `--profile site`; its Try link points at the trial's domain.
+  site:
+    <<: *limits
+    build:
+      args:
+        RELAY_SITE_URL: ${RELAY_VPS_SITE_URL:-http://127.0.0.1:8085}
+        RELAY_SITE_TRY_URL: ${RELAY_VPS_TRY_URL:-}
+    ports: !override ["127.0.0.1:${RELAY_VPS_SITE_PORT:-18085}:8080"]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128M }
