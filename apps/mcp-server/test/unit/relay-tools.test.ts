@@ -1,9 +1,9 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { Run } from '@relay/contract';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ApiResult, RelayApi } from '../../src/api-client/relay-api.js';
+import type { ApiResult, RelayApi } from '../../src/clients/relay-api.js';
 import { createRelayToolsService } from '../../src/services/relay-tools-service.js';
-import { createRelayMcpServer, TOOL_NAMES } from '../../src/tools/relay-tools.js';
+import { createRelayMcpServer, TOOL_NAMES } from '../../src/controllers/relay-tools.js';
 
 const MARKER = 'PLANTED-MARKER-7f3a';
 const T = '2026-12-08T00:00:00.000Z';

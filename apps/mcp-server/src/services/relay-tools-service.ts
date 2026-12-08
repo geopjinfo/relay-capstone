@@ -1,5 +1,5 @@
 import type { Run } from '@relay/contract';
-import type { ApiResult, RelayApi } from '../api-client/relay-api.js';
+import type { ApiResult, RelayApi } from '../clients/relay-api.js';
 
 /** What `get_run` shows: ids and statuses only, never inputs, outputs or model text (REQ-133). */
 export interface RunView {

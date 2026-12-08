@@ -246,7 +246,7 @@ Patterns we avoid: active record (rows with `.save()`), service locator (fetchin
 | `packages/nl-compiler` (add-on, D-232) | `packages/engine` through its `index.ts` (validator, catalog, `AiProvider` port), zod | `packages/db`, `packages/clients`, fastify, any `apps/*` |
 | Who imports `packages/nl-compiler` | only `apps/api` `compile-*` files and `main.ts`, plus the eval runner in `examples/nl-eval/` | every other file |
 | `apps/prism-lite` (add-on, location open) | its own layers, as above | `packages/engine`, `packages/db`, `packages/clients` (addons.md section 3) |
-| `apps/mcp-server` (add-on) | its own `tools/` (controller role), `services/` and `api-client/` (outbound HTTP with timeouts); `packages/contract` schemas, undici, zod, pino, `@modelcontextprotocol/server` | `packages/engine`, `packages/db`, `packages/clients`, fastify (addons.md section 4) |
+| `apps/mcp-server` (add-on) | its own `controllers/` (the MCP tools), `services/` and `clients/` (outbound HTTP with timeouts), checked by the same layer rows as the api (D-1736); `packages/contract` schemas, undici, zod, pino, `@modelcontextprotocol/server` | `packages/engine`, `packages/db`, `packages/clients`, fastify (addons.md section 4) |
 | `examples/`, `test/adversarial` (not workspaces) | test files may read their fixtures | no `src/**` file in any workspace imports from them |
 | `main.ts` | everything in its app | (it's the only file allowed to see concrete classes from every layer) |
 | `apps/console` | `packages/contract` with `import type`, and by value only its browser entry points (`@relay/contract/<entry>`, Zod Mini or plain TypeScript, listed in `CONTRACT_BROWSER_ENTRIES`, D-1316) | `packages/engine`, `packages/db`, `packages/clients`, any Node module |
