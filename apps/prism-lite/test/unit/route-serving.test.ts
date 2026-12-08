@@ -50,9 +50,9 @@ const FORMAT = {
   json_schema: { name: 'triage', schema: { type: 'object' } },
 };
 const messages = [{ role: 'user', content: 'hello' }];
-const ok = (who: string): UpstreamResult => ({
+const ok = (who: string, finish = 'stop'): UpstreamResult => ({
   kind: 'ok',
-  body: { choices: [{ message: { role: 'assistant', content: who } }] },
+  body: { choices: [{ message: { role: 'assistant', content: who }, finish_reason: finish }] },
   usage: { prompt: 10, completion: 5 },
 });
 const down: UpstreamResult = {
@@ -86,8 +86,13 @@ async function setup(
     admission?: Parameters<typeof fakeMeter>[0];
     cacheTtlMs?: number;
     external?: boolean;
+    /** Shared between setups, to prove one key's or workspace's entries don't serve another. */
+    cache?: ReturnType<typeof fakeCache>;
+    keyId?: string;
+    workspace?: string;
   } = {},
 ) {
+  const ws = opts.workspace ?? workspace;
   const rows: StoredConnection[] = [];
   const repo: ConnectionRepository = {
     insert: (row) => {
@@ -129,14 +134,14 @@ async function setup(
     ['a', keyA],
     ['b', keyB],
   ] as const) {
-    const created = await connections.register(workspace, {
+    const created = await connections.register(ws, {
       provider: 'example',
       baseUrl: BASE,
       models: ['vendor/smart', 'vendor/pricey', 'vendor/plain'],
       apiKey,
     });
     ids[name] = created?.id ?? '';
-    await connections.setEnabled(workspace, ids[name], true);
+    await connections.setEnabled(ws, ids[name], true);
   }
   const versions: clients.RouteVersion[] = [];
   const save = (steps: Step[], retired = false, cache = false) => {
@@ -155,7 +160,7 @@ async function setup(
     });
   };
   const meter = fakeMeter(opts.admission);
-  const cache = fakeCache();
+  const cache = opts.cache ?? fakeCache();
   const requests = memoryLog();
   const gateway = createGatewayService(
     {
@@ -170,9 +175,9 @@ async function setup(
       connections,
       cache,
       routes: {
-        find: (ws, alias, version) =>
+        find: (asked, alias, version) =>
           Promise.resolve(
-            ws !== workspace || alias !== 'smart'
+            asked !== ws || alias !== 'smart'
               ? undefined
               : version === undefined
                 ? versions.at(-1)
@@ -190,7 +195,8 @@ async function setup(
       keys: fakeKeys({
         [KEY]: {
           ...VKEY,
-          workspaceId: opts.keyWorkspace ?? workspace,
+          ...(opts.keyId === undefined ? {} : { id: opts.keyId }),
+          workspaceId: opts.keyWorkspace ?? ws,
           allowedModels: opts.allowed ?? ['smart', `${ids.a}/vendor/smart`],
           ...(opts.external === true ? { policy: EXTERNAL_KEY_POLICY } : {}),
         },
@@ -832,6 +838,111 @@ describe('the exact-match cache on a workspace route (REQ-422)', () => {
     expect(s.calledWith()).toHaveLength(2);
     expect(s.cache.gets).toHaveLength(0);
     expect(s.cache.puts).toHaveLength(0);
+  });
+
+  it('REQ-422: a different response_format is a different entry', async () => {
+    const s = await setup({ cacheTtlMs: TTL, answers: { a: ok('{"category":"refund"}') } });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    const formatted = { ...call, response_format: FORMAT };
+    expect((await s.chat(formatted, allow)).headers['x-prism-cache']).toBe('miss');
+    expect((await s.chat(formatted, allow)).headers['x-prism-cache']).toBe('hit');
+    const other = {
+      ...call,
+      response_format: {
+        type: 'json_schema',
+        json_schema: { name: 'triage', schema: { type: 'object', required: ['category'] } },
+      },
+    };
+    expect((await s.chat(other, allow)).headers['x-prism-cache']).toBe('miss');
+    expect((await s.chat(call, allow)).headers['x-prism-cache']).toBe('miss');
+    expect(s.calledWith()).toHaveLength(3);
+  });
+
+  it("REQ-422: another key's or another workspace's identical call never gets this one's entry", async () => {
+    const shared = fakeCache();
+    const first = await setup({ cacheTtlMs: TTL, cache: shared });
+    first.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    expect((await first.chat(call, allow)).headers['x-prism-cache']).toBe('miss');
+    expect((await first.chat(call, allow)).headers['x-prism-cache']).toBe('hit');
+    // Same workspace and route version, another key.
+    const otherKey = await setup({ cacheTtlMs: TTL, cache: shared, keyId: 'k2' });
+    otherKey.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    expect((await otherKey.chat(call, allow)).headers['x-prism-cache']).toBe('miss');
+    // Another workspace with the same key id and route version 1.
+    const otherWs = await setup({ cacheTtlMs: TTL, cache: shared, workspace: randomUUID() });
+    otherWs.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    expect((await otherWs.chat(call, allow)).headers['x-prism-cache']).toBe('miss');
+    expect(otherKey.calledWith()).toHaveLength(1);
+    expect(otherWs.calledWith()).toHaveLength(1);
+    expect(new Set(shared.puts.map((p) => p.entryHash)).size).toBe(3);
+  });
+
+  it('REQ-422: a streamed call through a cached route neither reads nor writes the cache', async () => {
+    const s = await setup({ cacheTtlMs: TTL });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    await s.chat(call, allow);
+    expect(s.cache.puts).toHaveLength(1);
+    const gets = s.cache.gets.length;
+    const streamed = await s.chat({ ...call, stream: true }, allow);
+    expect(streamed.headers['x-prism-cache']).not.toBe('hit');
+    expect(s.cache.gets).toHaveLength(gets);
+    expect(s.cache.puts).toHaveLength(1);
+  });
+
+  it("REQ-422: a hit writes no replay entry for the step that got it (REQ-570's rows stay the step's own answers)", async () => {
+    const s = await setup({ cacheTtlMs: TTL, answerReplay: true });
+    s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+    const step = (key: string) => ({
+      ...allow,
+      'idempotency-key': key,
+      'x-relay-call-phase': 'first',
+    });
+    expect((await s.chat(call, step('run_a:1'))).headers['x-prism-cache']).toBe('miss');
+    // The first answer is kept twice: as run_a's replay row and as the route's cache entry.
+    expect(s.cache.puts).toHaveLength(2);
+    const hit = await s.chat(call, step('run_b:1'));
+    expect(hit.headers['x-prism-cache']).toBe('hit');
+    expect(hit.headers['x-prism-replay']).toBeUndefined();
+    expect(s.cache.puts).toHaveLength(2);
+    expect(s.calledWith()).toHaveLength(1);
+  });
+
+  it('REQ-422: a route answer is kept only when it finished with stop and, under a response_format, is JSON', async () => {
+    const cases: [string, UpstreamResult, Record<string, unknown>, boolean][] = [
+      ['stop', ok('plain'), call, true],
+      ['length', ok('plain', 'length'), call, false],
+      ['content_filter', ok('plain', 'content_filter'), call, false],
+      [
+        'no finish_reason',
+        {
+          kind: 'ok',
+          body: { choices: [{ message: { content: 'x' } }] },
+          usage: { prompt: 1, completion: 1 },
+        },
+        call,
+        false,
+      ],
+      [
+        'json under a format',
+        ok('{"category":"refund"}'),
+        { ...call, response_format: FORMAT },
+        true,
+      ],
+      [
+        'not json under a format',
+        ok('Sure! {"category"'),
+        { ...call, response_format: FORMAT },
+        false,
+      ],
+    ];
+    for (const [name, answer, body, kept] of cases) {
+      const s = await setup({ cacheTtlMs: TTL, answers: { a: answer } });
+      s.save([{ connection: 'a', model: 'vendor/smart' }], false, true);
+      expect((await s.chat(body, allow)).status, name).toBe(200);
+      expect(s.cache.puts, name).toHaveLength(kept ? 1 : 0);
+      await s.chat(body, allow);
+      expect(s.calledWith(), name).toHaveLength(kept ? 1 : 2);
+    }
   });
 
   it('REQ-422: a new route version starts cold, and a different prompt or max_tokens is a different entry', async () => {

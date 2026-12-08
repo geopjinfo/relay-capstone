@@ -264,6 +264,30 @@ function answerOf(body: unknown): string | null {
   return typeof message.content === 'string' ? message.content : null;
 }
 
+/**
+ * Whether a route answer may be kept for the exact-match cache (REQ-422, D-1618): it finished on
+ * its own (`stop`, not cut at `length` or filtered), and under a `response_format` its content
+ * parses as JSON. The schema itself isn't checked here; the worker's repair handles an answer
+ * that parses but fails it, which can then be served until the TTL passes.
+ */
+function worthKeeping(answer: unknown, request: ChatBody): boolean {
+  if (typeof answer !== 'object' || answer === null || !('choices' in answer)) return false;
+  const choices = answer.choices;
+  if (!Array.isArray(choices)) return false;
+  const first: unknown = choices[0];
+  if (typeof first !== 'object' || first === null || !('finish_reason' in first)) return false;
+  if (first.finish_reason !== 'stop') return false;
+  if (request['response_format'] === undefined) return true;
+  const content = answerOf(answer);
+  if (content === null) return false;
+  try {
+    JSON.parse(content);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The first choice's delta text in a stream chunk, or ''. */
 function deltaText(data: Readonly<Record<string, unknown>>): string {
   const choices = data['choices'];
@@ -1062,7 +1086,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
                     REPLAY_TTL_MS,
                     'replay',
                   ),
-              cacheHash === undefined
+              cacheHash === undefined || (viaConnection && !worthKeeping(result.body, req.body))
                 ? undefined
                 : store(
                     {
